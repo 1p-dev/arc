@@ -89,6 +89,9 @@ async function main(argv = process.argv.slice(2)) {
     case "call-agent":
       payload = await cmdCallAgent(args, createTransport());
       break;
+    case "skills-resolve":
+      payload = await cmdSkillsResolve(args, createTransport());
+      break;
     case "tool":
     case "tools":
       payload = await cmdTool(args);
@@ -347,10 +350,12 @@ async function cmdCallAgent(args, transport) {
       "metadata-json",
       "metadata-file",
     ],
+    multi: ["skill"],
   });
   const prompt = parsed.values.prompt ?? readTextFileValue(parsed.values["prompt-file"], "prompt-file");
   const schema = readSchema(parsed);
   const metadata = readOptionalJson(parsed, "metadata");
+  const skills = (parsed.multi?.skill ?? []).filter((s) => typeof s === "string" && s.trim()).map((s) => s.trim());
   return callRuntime(transport, "flow.runtime.callAgent", {
     agentId: parsed.values.agent ?? undefined,
     prompt: requiredString(prompt, "prompt"),
@@ -366,7 +371,17 @@ async function cmdCallAgent(args, transport) {
       ? undefined
       : requiredNumber(parsed.values["max-validation-attempts"], "max-validation-attempts"),
     metadata: metadata ?? null,
+    ...(skills.length > 0 ? { skills } : {}),
   });
+}
+
+async function cmdSkillsResolve(args, transport) {
+  const parsed = parseOptions(args, {
+    multi: ["skill"],
+  });
+  const names = (parsed.multi?.skill ?? []).filter((s) => typeof s === "string" && s.trim()).map((s) => s.trim());
+  if (names.length === 0) throw new Error("at least one --skill <name> is required");
+  return callRuntime(transport, "flow.runtime.skills.resolve", { names });
 }
 
 async function cmdResult(args, transport) {
@@ -930,9 +945,12 @@ function parseOptions(args, spec = {}) {
     flags: {},
     values: {},
     positionals: [],
+    multi: {},
   };
   const flags = new Set(spec.flags ?? []);
   const values = new Set(spec.values ?? []);
+  const multi = new Set(spec.multi ?? []);
+  for (const m of multi) parsed.multi[m] = [];
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -947,6 +965,12 @@ function parseOptions(args, spec = {}) {
     const name = arg.slice(2);
     if (flags.has(name)) {
       parsed.flags[name] = true;
+      continue;
+    }
+    if (multi.has(name)) {
+      const value = args[++i];
+      if (value == null) throw new CliError(`--${name} requires a value`, EXIT_INVALID_INPUT);
+      parsed.multi[name].push(value);
       continue;
     }
     if (!values.has(name)) {

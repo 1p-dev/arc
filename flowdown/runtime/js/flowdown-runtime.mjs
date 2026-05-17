@@ -154,6 +154,12 @@ export class FlowdownRuntime {
     const prompt = requiredString(options.prompt, "prompt");
     const responseFormat = normaliseResponseFormat(options);
     const agentId = optionalString(options.agentId);
+    // `skills`: optional array of skill names. The gateway resolves each to
+    // its SKILL.md body and auto-prepends an instructional preamble to the
+    // prompt. Replaces the older "tell the LLM to call skills_load" pattern
+    // (which leaked <skills_load> tags into agent output -- see
+    // flowdown-compiler-credentials § 6).
+    const skills = normaliseSkillNames(options.skills);
     return this.call("flow.runtime.callAgent", {
       ...(agentId ? { agentId } : {}),
       prompt,
@@ -161,6 +167,7 @@ export class FlowdownRuntime {
       responseFormat,
       maxValidationAttempts: options.maxValidationAttempts ?? undefined,
       metadata: options.metadata ?? null,
+      ...(skills.length > 0 ? { skills } : {}),
     });
   }
 
@@ -169,6 +176,21 @@ export class FlowdownRuntime {
       ...options,
       prompt,
       responseFormat: "text",
+    });
+  }
+
+  /**
+   * Resolve skill names to their SKILL.md bodies. Returns
+   *   { skills: [{ name, source, content }, ...] }
+   *
+   * For most artifacts you should just pass `skills: config.skills` into
+   * `callAgent` / `callAgentText` / `callAgentJson` -- the gateway will
+   * resolve and auto-prepend. Use this lower-level call only when you
+   * want to inspect / cache / template the skill body yourself.
+   */
+  async resolveSkills(names) {
+    return this.call("flow.runtime.skills.resolve", {
+      names: normaliseSkillNames(names),
     });
   }
 
@@ -728,6 +750,21 @@ function requiredString(value, name) {
 
 function optionalString(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function normaliseSkillNames(value) {
+  if (value == null) return [];
+  if (!Array.isArray(value)) {
+    throw new Error("skills must be an array of skill names");
+  }
+  const out = [];
+  for (const v of value) {
+    if (typeof v !== "string") continue;
+    const name = v.trim();
+    if (!name) continue;
+    if (!out.includes(name)) out.push(name);
+  }
+  return out;
 }
 
 function isPlainObject(value) {

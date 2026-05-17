@@ -35,6 +35,20 @@ export interface AgentCallOptions {
   schemaName?: string;
   maxValidationAttempts?: number;
   metadata?: unknown;
+  /**
+   * Optional list of skill names. The gateway resolves each to its
+   * SKILL.md body and auto-prepends an instructional preamble to the
+   * prompt before the bound agent reads it. Use this instead of telling
+   * the agent to call `skills_load` -- the body is already there.
+   */
+  skills?: string[];
+}
+
+export interface ResolvedSkill {
+  name: string;
+  /** "workspace" | "global/<role>" | "global" | "child" | "missing". */
+  source: string;
+  content: string;
 }
 
 // Flow Runtime v4 — types (mirror plugin/src/runtime-v4/types.ts).
@@ -142,6 +156,7 @@ export declare class FlowdownRuntime {
   callAgent(options: AgentCallOptions): Promise<any>;
   callAgentText(prompt: string, options?: Omit<AgentCallOptions, "prompt" | "responseFormat" | "schema" | "schemaName">): Promise<any>;
   callAgentJson(options: AgentCallOptions & { schema: Record<string, unknown> }): Promise<any>;
+  resolveSkills(names: string[]): Promise<{ skills: ResolvedSkill[] }>;
   listTools(): Promise<any>;
   describeTool(name: string): Promise<any>;
   probeTool(name: string, options?: { live?: boolean; input?: Record<string, unknown> }): Promise<any>;

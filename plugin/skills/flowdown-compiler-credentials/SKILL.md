@@ -58,45 +58,65 @@ session-bound mediator), do this in the artifact:
    `/manage/flows → Configs` without a recompile, and skill renames
    don't require touching artifact code.
 
-2. **Prepend a `skillPreamble` to the prompt / goal** passed to
-   `ask_agent` / `ask_human`. The pattern (verbatim from the
-   `agent-classify.mjs` and `customer-conversation.mjs` templates):
+2. **Pass `config.skills` to `rt.callAgentText` / `rt.callAgentJson`
+   via the `skills` option.** The gateway resolves each name to its
+   SKILL.md body (workspace → role → global → child catalogue, same
+   resolution order as `skills_load`) and auto-prepends the bodies as
+   an instructional preamble before the bound agent reads your prompt.
+   The artifact just declares which skills to apply:
 
    ```js
-   const skillPreamble = (config.skills?.length ?? 0) > 0
-     ? "Before answering, load these skills BY NAME via `skills_load` " +
-       "and follow their guidance — do not improvise from the skill " +
-       "name alone:\n" +
-       config.skills.map((s) => `  - ${s}`).join("\n") +
-       "\n\n"
-     : "";
+   const response = await rt.callAgentText(prompt, {
+     agentId: config.agentId,
+     timeoutMs: config.agentTimeoutMs,
+     skills: config.skills,        // ← gateway auto-prepends bodies
+     metadata: { step: "draft_support_reply", ticketId, skills: config.skills ?? [] },
+   });
    ```
 
-3. **Do NOT inline the skill body into the prompt.** The whole point
-   is that the skill lives in `<workspace>/skills/<name>/SKILL.md` (or
-   the plugin skill catalogue) and the LLM loads the current version on
-   every run. Templating the body in at compile time defeats the "edit
-   skill, no recompile" property and bloats every prompt.
+   Why this shape — the **prior** pattern (deprecated 2026-05-18) was
+   to prepend a `skillPreamble` instructing the bound LLM to call
+   `skills_load` itself. That pattern shipped the
+   `<skills_load names="..." />` directive in the prompt, which models
+   bound to skill-aware agent profiles would sometimes echo back into
+   their text response — landing as literal markup in customer-facing
+   Zendesk drafts, Slack replies, etc. (real failure: session
+   `47318df3-...` on 2026-05-17). Passing the body in directly removes
+   the `<skills_load>` directive from the prompt entirely, so there is
+   nothing for the model to echo.
+
+3. **The body is loaded at RUNTIME, not compile time.** The artifact
+   just declares names; the gateway reads the live SKILL.md off disk
+   on every call. Edits to the skill take effect immediately — no
+   recompile — and the artifact stays small. Don't template the body
+   into the prompt at compile time and don't copy/paste the rules
+   into `buildDraftPrompt`-style helpers.
 
 4. **Trust the linter.** R2 and C2 verify that every `RUN SKILL`
    target is declared and present in the catalogue before the compile
    is allowed. If you're here at compile time, the skill exists; don't
    second-guess it from the worker.
 
-5. **No new runtime verb.** The "load this skill" instruction lives in
-   the LLM-visible prompt, not in the runtime SDK. The bound LLM owns
-   `skills_load` from its own tool catalogue — see `nano-skill-loading`
-   and `universal-skills-manager`.
+5. **Skill resolution happens server-side.** The gateway loads the
+   SKILL.md bodies via `flow.runtime.skills.resolve` (workspace → role
+   → global → child catalogue) and prepends them. The bound LLM does
+   not need to call `skills_load` itself — the body is already in its
+   prompt. The `nano-skill-loading` / `universal-skills-manager`
+   skills still apply for agents calling `skills_load` interactively
+   (chat sessions etc.), not for flow runtime calls.
 
-6. **Sanitise the agent response — REQUIRED when skills are passed.**
-   Any artifact site that calls `rt.callAgentText` (or
-   `rt.callAgentJson` returning a `text` field) and forwards the result
-   to a human-visible surface (a Zendesk note, an email body, a Slack
-   message, a draft reply, a public chat reply) MUST funnel the
-   response through a defensive sanitiser before consuming it. Don't
-   trust the prompt to keep the LLM disciplined — agents leak
-   tool-call markup and JSON envelopes back into prose even when the
-   prompt says "plain text only".
+6. **Sanitise the agent response — defence-in-depth.**
+   The primary leak vector (a `<skills_load>` directive in the prompt
+   that the model echoes back) is gone once you switch to step 2's
+   `skills: config.skills` shape — there's no directive to echo. But
+   models still occasionally wrap responses in JSON envelopes or
+   markdown fences even when the prompt says "plain text only", and a
+   non-passthrough agent profile might still emit `skills_load`-shaped
+   text from its own behaviour. So: any artifact site that calls
+   `rt.callAgentText` and forwards the result to a human-visible
+   surface (a Zendesk note, an email body, a Slack message, a draft
+   reply, a public chat reply) SHOULD funnel the response through
+   `sanitiseAgentText` before consuming it.
 
    The exact failure on 2026-05-17 (session `47318df3-...`,
    zendesk-draft-replies): a draft was posted to a Zendesk internal
@@ -154,10 +174,16 @@ session-bound mediator), do this in the artifact:
    }
    ```
 
-   Call site shape:
+   Call site shape (new — skills passed via the `skills` option, body
+   auto-prepended server-side, response sanitised):
 
    ```js
-   const response = await rt.callAgentText(prompt, { agentId, timeoutMs, metadata });
+   const response = await rt.callAgentText(prompt, {
+     agentId,
+     timeoutMs,
+     skills: config.skills,                    // ← gateway prepends bodies
+     metadata: { step, ticketId, skills: config.skills ?? [] },
+   });
    if (response.status !== "completed") throw new Error(`agent failed: ${response.error ?? response.status}`);
    const clean = sanitiseAgentText(response.text ?? response.data?.text ?? response.data ?? "");
    if (!clean) throw new Error("agent returned empty after sanitisation");

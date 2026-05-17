@@ -502,17 +502,29 @@ build merely exists.
       `active`. If the worker emitted `webhook.fired` triggers in our
       DB without registering with the external service, the build is
       dead on arrival — amendment.
+- [ ] **Skills passed via the `skills` option, not a `skills_load`
+      directive** (only when `config.skills` is non-empty): grep the
+      artifact for `rt.callAgentText` and `rt.callAgentJson` call
+      sites. For each, verify they pass `skills: config.skills` (or
+      an explicit subset of `config.skills`) so the gateway can
+      auto-prepend the skill bodies. If the artifact instead
+      hand-builds a `skillPreamble` string telling the bound LLM to
+      call `skills_load` — that's the deprecated 2026-05-18 shape
+      and ships the leak vector. Reject. Also reject artifacts that
+      inline the skill body into the prompt template — fresh bodies
+      should come from the runtime, not from compile-time strings.
+      Per `flowdown-compiler-credentials` §§ 2-5.
 - [ ] **Agent-output sanitiser present** (only when the artifact calls
-      `rt.callAgentText` AND `config.skills` is non-empty AND the
-      result reaches a human-visible surface): grep the artifact for
-      `sanitiseAgentText` (or an equivalent helper that strips
-      `<skills_load>` tags + JSON envelopes + markdown fences) and
-      verify EVERY `callAgentText` await funnels through it before
-      being passed to `notify_human` / posted to an external service /
-      persisted. Per `flowdown-compiler-credentials` § 6. Missing
-      sanitiser ships drafts containing literal
-      `<skills_load names="..." />` and `{"body":"..."}` envelopes —
-      that's the 2026-05-17 zendesk-draft-replies bug.
+      `rt.callAgentText` AND the result reaches a human-visible
+      surface): grep the artifact for `sanitiseAgentText` (or an
+      equivalent helper that strips `<skills_load>` tags + JSON
+      envelopes + markdown fences) and verify EVERY `callAgentText`
+      await funnels through it before being passed to `notify_human` /
+      posted to an external service / persisted. Per
+      `flowdown-compiler-credentials` § 6. The new `skills` option
+      removes the primary leak vector but the sanitiser stays as
+      defence-in-depth (JSON envelopes, markdown fences, behaviour
+      from other agent profiles).
 - [ ] **Real-fire smoke** (only when triggers were emitted): post one
       sample event from `trigger-providers/<name>/sample-events/`
       against the real artifact via `flow_runs_start` and watch

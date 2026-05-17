@@ -36,6 +36,7 @@ const DEFAULT_ALLOWED_METHODS = [
   "flow.runtime.saveResult",
   "flow.runtime.heartbeat",
   "flow.runtime.callAgent",
+  "flow.runtime.skills.resolve",
   "flow.runtime.doctor",
   "flow.runtime.tools.list",
   "flow.runtime.tools.describe",
@@ -66,7 +67,11 @@ const DEFAULT_ALLOWED_METHODS = [
 const DEFAULT_LIMITS: Required<FlowRuntimeGrantLimits> = {
   maxAgentCalls: 100,
   maxRuntimeMinutes: 60,
-  maxPromptChars: 40_000,
+  // Bumped from 40k -> 200k on 2026-05-18 to give the new "auto-prepend
+  // resolved skill bodies" path room. Skill bodies routinely add 1-6 KB
+  // each, and a flow can reference several; 40k was being hit. Per-call
+  // hard ceiling stays via the underlying agent's own context budget.
+  maxPromptChars: 200_000,
   maxResultBytes: 1_000_000,
 };
 

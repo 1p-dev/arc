@@ -553,13 +553,33 @@ list comes from the first real-world deploy on mai
     not a `setTimeout` loop. The dispatcher's sweep handles it.
 
 13. **`rt.callAgentText` output that reaches a human MUST be
-    sanitised.** Agents bound to a skillPreamble leak `<skills_load>`
-    tags and JSON envelopes back into prose responses, regardless of
-    what the prompt says. Wrap every `callAgentText` whose result is
-    posted to an external service / persisted for a human / sent via
-    `notify_human` in the `sanitiseAgentText(...)` helper defined in
-    `flowdown-compiler-credentials` § 6. Real failure on 2026-05-17 —
-    a Zendesk draft was posted as the literal text
-    `<skills_load names="..." />\n{"body":"Hi,..."}`. Pure programmatic
-    consumers (a `callAgentJson` whose JSON schema validation guards
-    the shape) do not need this — the schema IS the guard.
+    sanitised, and skills MUST be passed via the `skills` option, not
+    a hand-rolled `skills_load` directive in the prompt.**
+
+    Right shape:
+
+    ```js
+    const response = await rt.callAgentText(prompt, {
+      agentId, timeoutMs,
+      skills: config.skills,           // ← gateway resolves + prepends
+      metadata: { step, skills: config.skills ?? [] },
+    });
+    const clean = sanitiseAgentText(response.text ?? "");
+    ```
+
+    Wrong (deprecated 2026-05-18) — prepending an instruction telling
+    the bound LLM to call `skills_load` itself. Models echo the
+    directive back as literal text into customer-facing surfaces.
+    Real failure on 2026-05-17: a Zendesk draft was posted as
+    `<skills_load names="..." />\n{"body":"Hi,..."}`.
+
+    Also wrong — inlining the skill body into a hand-rolled prompt
+    template. That keeps the body in two places and drifts on the
+    next skill edit. The `skills` option resolves the body fresh on
+    every call, no recompile needed.
+
+    See `flowdown-compiler-credentials` §§ 2-6 for the full pattern.
+    Pure programmatic consumers (a `callAgentJson` whose JSON schema
+    validation guards the shape) still don't need `sanitiseAgentText`
+    — the schema is the guard — but they SHOULD still pass `skills`
+    if the call benefits from skill guidance.

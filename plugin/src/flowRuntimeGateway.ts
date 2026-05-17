@@ -42,6 +42,8 @@ import {
   createPluginSubagentBackend,
   shouldFallbackToLoopbackSubagent,
 } from "./subagentRuntimeFallback.js";
+import { resolveSkill } from "./skill-resolution.js";
+import { workspaceGet } from "./tools/workspace-manager.js";
 
 type GatewayHandler = (args: { params?: Record<string, unknown>; respond: (ok: boolean, payload?: unknown) => void }) => Promise<void> | void;
 
@@ -665,7 +667,86 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
     return callAgent(api, params);
   });
 
+  handlers.set("flow.runtime.skills.resolve", async (params) => {
+    validateRuntimeGrantIfPresent("flow.runtime.skills.resolve", params);
+    const run = requireRun(params);
+    const names = parseSkillNames(params.names);
+    return { skills: await resolveSkillsForRun(run, names) };
+  });
+
   return handlers;
+}
+
+function parseSkillNames(value: unknown): string[] {
+  if (!Array.isArray(value)) throw new Error("names must be an array of skill names");
+  const out: string[] = [];
+  for (const v of value) {
+    if (typeof v !== "string" || !v.trim()) continue;
+    const name = v.trim();
+    if (!out.includes(name)) out.push(name);
+  }
+  return out;
+}
+
+/**
+ * Resolve a list of skill names to {name, source, content}. Looks first in
+ * the workspace's local path (so workspace-scoped skill overrides win), then
+ * in the role/global/child catalogues via resolveSkill().
+ *
+ * Used by:
+ *   - flow.runtime.skills.resolve verb (artifact pulls bodies on demand)
+ *   - flow.runtime.callAgent with options.skills (gateway-side auto-prepend)
+ */
+async function resolveSkillsForRun(
+  run: FlowRun,
+  names: string[],
+): Promise<Array<{ name: string; source: string; content: string }>> {
+  if (names.length === 0) return [];
+  let workspaceDir: string | undefined;
+  try {
+    const ws = await workspaceGet(run.workspaceId);
+    if (ws?.localPath) workspaceDir = ws.localPath;
+  } catch {
+    // best effort -- a missing workspace just means no workspace-scoped lookup
+  }
+  const out: Array<{ name: string; source: string; content: string }> = [];
+  for (const name of names) {
+    const resolved = await resolveSkill(name, workspaceDir);
+    if (resolved) {
+      out.push({ name, source: resolved.source, content: resolved.content });
+    } else {
+      out.push({
+        name,
+        source: "missing",
+        content: `# ${name}\n\n(Skill body not found at compile or runtime. The artifact declared this skill in config.skills but no SKILL.md was located in the workspace, role, global, or child catalogues. Continue with general best practice.)`,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Format resolved skill bodies as a single instructional preamble. Goes
+ * AHEAD of the artifact's prompt so the bound LLM applies the guidance
+ * before reading the task. No `<skills_load>` tag -- the body is already
+ * here; nothing to call.
+ */
+function buildSkillsPreamble(
+  skills: Array<{ name: string; source: string; content: string }>,
+): string {
+  if (skills.length === 0) return "";
+  const sections = skills.map((s) => `<<< SKILL: ${s.name} (${s.source}) >>>\n${s.content}\n<<< END SKILL: ${s.name} >>>`);
+  return [
+    "Apply the following skill guidance to your reply. These are the active",
+    "operating instructions for this call. Read them before the task block",
+    "below; follow them unless the task explicitly overrides. Do not call",
+    "skills_load -- the bodies are already provided.",
+    "",
+    ...sections,
+    "",
+    "--- TASK ---",
+    "",
+  ].join("\n");
 }
 
 interface AcceptanceSmokeResult {
@@ -1101,7 +1182,19 @@ export async function callAgent(api: OpenClawPluginApi, params: Record<string, u
   const agentId = typeof params.agentId === "string" && params.agentId.trim()
     ? params.agentId.trim()
     : DEFAULT_RAW_LLM_AGENT_ID;
-  const prompt = requiredString(params.prompt, "prompt");
+  const userPrompt = requiredString(params.prompt, "prompt");
+  // Optional: auto-prepend skill bodies. The artifact passes config.skills
+  // through as options.skills; we resolve to text and inline. This replaces
+  // the older "tell the LLM to call skills_load" pattern that leaked
+  // <skills_load> tags into agent responses (see flowdown-compiler-credentials
+  // § 6 and engram/inbox/2026-05-18-skills-as-runtime-injection.md).
+  const skillNames = Array.isArray(params.skills) ? parseSkillNames(params.skills) : [];
+  const resolvedSkills = skillNames.length > 0
+    ? await resolveSkillsForRun(run, skillNames)
+    : [];
+  const prompt = resolvedSkills.length > 0
+    ? `${buildSkillsPreamble(resolvedSkills)}${userPrompt}`
+    : userPrompt;
   const timeoutMs = params.timeoutMs == null ? 300_000 : numberParam(params.timeoutMs, "timeoutMs");
   const responseFormat = parseResponseFormat(params.responseFormat);
   const maxValidationAttempts = Math.max(
@@ -1115,6 +1208,9 @@ export async function callAgent(api: OpenClawPluginApi, params: Record<string, u
     agentId,
     responseFormat: responseFormat.kind,
     metadata: params.metadata ?? null,
+    skills: resolvedSkills.length > 0
+      ? resolvedSkills.map((s) => ({ name: s.name, source: s.source, chars: s.content.length }))
+      : null,
   });
 
   let lastText = "";
