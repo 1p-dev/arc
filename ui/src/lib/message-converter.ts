@@ -490,6 +490,13 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
 const convertedCache = new Map<string, { fingerprint: string; converted: ThreadMessageLike }>();
 const CACHE_GC_THRESHOLD = 500;
 
+/** Last returned array, kept so we can return the same reference when no
+ *  message actually changed. assistant-ui's runtime checks the messages prop
+ *  by reference -- a new array on every call (even with identical entries)
+ *  triggers a list rebuild that unmounts and remounts every message subtree,
+ *  visible as every audio bubble reloading on every parent re-render. */
+let prevOutput: ThreadMessageLike[] = [];
+
 function fingerprint(msg: RawChatMessage): string {
   const role = msg.role;
   const ts = msg.transcriptSeqs?.join(",") ?? "";
@@ -563,6 +570,18 @@ export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessa
     }
   }
 
+  // Identity-preserving array: if every entry is === to the previous output's
+  // corresponding entry, return the previous reference. This lets assistant-ui
+  // bail out of its messages-changed diff on renders where nothing actually
+  // changed (idle re-renders driven by unrelated context updates).
+  if (result.length === prevOutput.length) {
+    let allSame = true;
+    for (let i = 0; i < result.length; i++) {
+      if (result[i] !== prevOutput[i]) { allSame = false; break; }
+    }
+    if (allSame) return prevOutput;
+  }
+  prevOutput = result;
   return result;
 }
 
