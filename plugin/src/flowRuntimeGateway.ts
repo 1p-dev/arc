@@ -42,8 +42,11 @@ import {
   createPluginSubagentBackend,
   shouldFallbackToLoopbackSubagent,
 } from "./subagentRuntimeFallback.js";
-import { resolveSkill } from "./skill-resolution.js";
-import { workspaceGet } from "./tools/workspace-manager.js";
+import {
+  parseSkillNames,
+  resolveSkillsForRun,
+  buildSkillsPreamble,
+} from "./runtime-v4/skills-injection.js";
 
 type GatewayHandler = (args: { params?: Record<string, unknown>; respond: (ok: boolean, payload?: unknown) => void }) => Promise<void> | void;
 
@@ -675,78 +678,6 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
   });
 
   return handlers;
-}
-
-function parseSkillNames(value: unknown): string[] {
-  if (!Array.isArray(value)) throw new Error("names must be an array of skill names");
-  const out: string[] = [];
-  for (const v of value) {
-    if (typeof v !== "string" || !v.trim()) continue;
-    const name = v.trim();
-    if (!out.includes(name)) out.push(name);
-  }
-  return out;
-}
-
-/**
- * Resolve a list of skill names to {name, source, content}. Looks first in
- * the workspace's local path (so workspace-scoped skill overrides win), then
- * in the role/global/child catalogues via resolveSkill().
- *
- * Used by:
- *   - flow.runtime.skills.resolve verb (artifact pulls bodies on demand)
- *   - flow.runtime.callAgent with options.skills (gateway-side auto-prepend)
- */
-async function resolveSkillsForRun(
-  run: FlowRun,
-  names: string[],
-): Promise<Array<{ name: string; source: string; content: string }>> {
-  if (names.length === 0) return [];
-  let workspaceDir: string | undefined;
-  try {
-    const ws = await workspaceGet(run.workspaceId);
-    if (ws?.localPath) workspaceDir = ws.localPath;
-  } catch {
-    // best effort -- a missing workspace just means no workspace-scoped lookup
-  }
-  const out: Array<{ name: string; source: string; content: string }> = [];
-  for (const name of names) {
-    const resolved = await resolveSkill(name, workspaceDir);
-    if (resolved) {
-      out.push({ name, source: resolved.source, content: resolved.content });
-    } else {
-      out.push({
-        name,
-        source: "missing",
-        content: `# ${name}\n\n(Skill body not found at compile or runtime. The artifact declared this skill in config.skills but no SKILL.md was located in the workspace, role, global, or child catalogues. Continue with general best practice.)`,
-      });
-    }
-  }
-  return out;
-}
-
-/**
- * Format resolved skill bodies as a single instructional preamble. Goes
- * AHEAD of the artifact's prompt so the bound LLM applies the guidance
- * before reading the task. No `<skills_load>` tag -- the body is already
- * here; nothing to call.
- */
-function buildSkillsPreamble(
-  skills: Array<{ name: string; source: string; content: string }>,
-): string {
-  if (skills.length === 0) return "";
-  const sections = skills.map((s) => `<<< SKILL: ${s.name} (${s.source}) >>>\n${s.content}\n<<< END SKILL: ${s.name} >>>`);
-  return [
-    "Apply the following skill guidance to your reply. These are the active",
-    "operating instructions for this call. Read them before the task block",
-    "below; follow them unless the task explicitly overrides. Do not call",
-    "skills_load -- the bodies are already provided.",
-    "",
-    ...sections,
-    "",
-    "--- TASK ---",
-    "",
-  ].join("\n");
 }
 
 interface AcceptanceSmokeResult {

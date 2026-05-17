@@ -31,6 +31,11 @@ import { getRun } from "../flowRegistry.js";
 import { DEFAULT_CONTACTS_WORKSPACE_ID } from "./contacts.js";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 import type { AskHumanTarget } from "./types.js";
+import {
+  parseSkillNames,
+  resolveSkillsForRun,
+  buildSkillsPreamble,
+} from "./skills-injection.js";
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
@@ -59,7 +64,12 @@ async function askHuman(
   params: Record<string, unknown>,
 ): Promise<{ correlationId: string } | { error: string; message: string }> {
   const ownerRunId = requiredString(params.runId, "runId");
-  const goal = requiredString(params.goal, "goal");
+  const goalText = requiredString(params.goal, "goal");
+  // skills: optional list of skill names. We resolve bodies and prepend
+  // them under an instructional preamble so the mediator (or any agent
+  // the ask binds to) reads them BEFORE the goal. Replaces the v3
+  // skillPreamble shape. See engram/2026-05-18-skills-as-runtime-injection.md.
+  const skillNames = parseSkillNames(params.skills);
   const schema = requireObject(params.schema, "schema");
   const target = requireTarget(params.target);
   const ownerStep = typeof params.ownerStep === "string" ? params.ownerStep : null;
@@ -79,6 +89,18 @@ async function askHuman(
   if (!run) {
     return { error: "run_not_found", message: `Owner run ${ownerRunId} not found` };
   }
+
+  // Resolve skill bodies + prepend to goal, so the mediator (and
+  // Pattern A's bound session, via the PENDING_FLOW_ASKS prompt hook)
+  // sees the skill guidance ahead of the task framing. The mediator
+  // does NOT need to call skills_load -- the body is already in the
+  // goal text it reads.
+  const resolvedSkills = skillNames.length > 0
+    ? await resolveSkillsForRun(run, skillNames)
+    : [];
+  const goal = resolvedSkills.length > 0
+    ? `${buildSkillsPreamble(resolvedSkills)}${goalText}`
+    : goalText;
 
   // Contacts directory is single-tenant in v1 (see
   // DEFAULT_CONTACTS_WORKSPACE_ID). The run's workspaceId carries the

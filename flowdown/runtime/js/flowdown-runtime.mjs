@@ -268,6 +268,7 @@ export class FlowdownRuntime {
   /** ASK_AGENT — fire a passthrough/named-agent LLM call; resolves via ask.completed. */
   async askAgent(options) {
     if (!isPlainObject(options)) throw new Error("askAgent options are required");
+    const skills = normaliseSkillNames(options.skills);
     return this.call("flow.runtime.askAgent", {
       agent: optionalString(options.agent) ?? undefined,
       prompt: requiredString(options.prompt, "prompt"),
@@ -275,6 +276,7 @@ export class FlowdownRuntime {
       hardTimeoutMs: options.hardTimeoutMs ?? undefined,
       metadata: options.metadata ?? null,
       idempotencyKey: optionalString(options.idempotencyKey) ?? undefined,
+      ...(skills.length > 0 ? { skills } : {}),
     });
   }
 
@@ -282,6 +284,7 @@ export class FlowdownRuntime {
   async askHuman(options) {
     if (!isPlainObject(options)) throw new Error("askHuman options are required");
     if (!options.target) throw new Error("askHuman target is required");
+    const skills = normaliseSkillNames(options.skills);
     return this.call("flow.runtime.askHuman", {
       target: options.target,
       goal: requiredString(options.goal, "goal"),
@@ -293,6 +296,7 @@ export class FlowdownRuntime {
       metadata: options.metadata ?? null,
       greeting: optionalString(options.greeting) ?? undefined,
       idempotencyKey: optionalString(options.idempotencyKey) ?? undefined,
+      ...(skills.length > 0 ? { skills } : {}),
     });
   }
 

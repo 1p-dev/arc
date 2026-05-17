@@ -201,6 +201,15 @@ question. If you can't answer one, ASK the build chat — don't guess.
 **External service?** Does the FLOW.md mention Zendesk, Stripe,
 GitHub, Slack, Calendly, IMAP/SMTP, a webhook endpoint, OR any HTTP
 API call? If yes → answer the next set:
+  - **Gateway capability check**: BEFORE picking webhooks, call
+    `flow.runtime.capabilities()` and inspect `webhooks.available`.
+    If `false`, the reason names a missing env var (typically
+    `OPENCLAW_PUBLIC_URL`). Two options: (a) refuse the compile and
+    return the reason verbatim to the build chat so the operator can
+    set the env var, OR (b) fall back to polling and document the
+    capability-gate state in `compilation-notes.md`. NEVER emit a
+    `webhook.fired` trigger when `webhooks.available === false` —
+    the URL we'd mint is unreachable from outside the gateway.
   - **Webhooks available?** Check via WebSearch / context7 / known
     list in `flowdown-compiler-triggers`. Yes / no.
   - **Programmatic registration?** Can the credentials we already
@@ -488,6 +497,14 @@ build merely exists.
       `bindings.json` / `bindings.schema.json`, NOT inline in the
       artifact body. Grep the artifact for literal-looking values
       that should be `config.<x>` instead.
+- [ ] **Capability gate respected** (only when Section 0 mentioned an
+      external service): if the artifact's manifest declares
+      `webhook.fired` triggers, OR the artifact calls
+      `rt.webhook.register`, re-check `flow.runtime.capabilities()`.
+      If `webhooks.available === false`, the build must NOT land —
+      refuse it and return the gateway's `reason` to the build chat.
+      Catches the failure where the worker emitted webhook subscriptions
+      against a gateway that can't actually receive them.
 - [ ] **External webhook registration completed** (only when Section 0
       decision was webhooks): `compilation-notes.md` contains an
       `external-webhook-registration:` block matching the schema in

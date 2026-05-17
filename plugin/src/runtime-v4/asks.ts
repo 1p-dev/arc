@@ -20,6 +20,7 @@ import { createAsk, listAsks as listPendingAsks, markCompleted, markFailed, mark
 import { publishEvent } from "./eventBus.js";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 import type { PendingAskStatus } from "./types.js";
+import { parseSkillNames } from "./skills-injection.js";
 
 // rt.ask_agent invokes the same `callAgent` helper that backs the
 // `flow.runtime.callAgent` gateway method. We import the function
@@ -77,6 +78,10 @@ async function askAgent(api: OpenClawPluginApi, params: Record<string, unknown>)
   const idempotencyKey = typeof params.idempotencyKey === "string" && params.idempotencyKey
     ? params.idempotencyKey
     : undefined;
+  // skills: passed through to callAgent which auto-prepends bodies.
+  // Same pattern as the rt.callAgentText option. Replaces the v3
+  // skillPreamble shape. See engram/2026-05-18-skills-as-runtime-injection.md.
+  const skills = parseSkillNames(params.skills);
 
   const correlationId = idempotencyKey ?? `cor_${randomUUID().replace(/-/g, "")}`;
 
@@ -103,6 +108,7 @@ async function askAgent(api: OpenClawPluginApi, params: Record<string, unknown>)
     schema,
     hardTimeoutMs,
     metadata,
+    skills,
   }).catch((err) => {
     markFailed(ask.correlationId, "system_error", { error: String(err) });
     publishEvent({
@@ -126,13 +132,15 @@ async function runAgentCall(
     schema: Record<string, unknown>;
     hardTimeoutMs: number;
     metadata: Record<string, unknown> | null;
+    skills: string[];
   },
 ): Promise<void> {
   // callAgent runs the prompt against the requested agent via the
   // shared subagent backend (the same one spawnFreshMediator uses).
   // Signature: { runId, agentId, prompt, responseFormat,
-  // maxValidationAttempts, timeoutMs }. Returns { status, text, data,
-  // timedOut, validation? }.
+  // maxValidationAttempts, timeoutMs, skills? }. Returns { status, text,
+  // data, timedOut, validation? }. When `skills` is non-empty the
+  // gateway resolves bodies and auto-prepends them to the prompt.
   const result = await invokeCallAgent(api, {
     runId: call.ownerRunId,
     agentId: call.agent,
@@ -141,6 +149,7 @@ async function runAgentCall(
     responseFormat: { type: "json_schema", name: "askAgentSchema", schema: call.schema },
     maxValidationAttempts: 2,
     metadata: call.metadata,
+    ...(call.skills.length > 0 ? { skills: call.skills } : {}),
   });
 
   // Map v3 result → ask outcome.

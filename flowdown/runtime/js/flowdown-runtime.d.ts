@@ -72,6 +72,13 @@ export interface AskAgentOptions {
   hardTimeoutMs?: number;
   metadata?: unknown;
   idempotencyKey?: string;
+  /**
+   * Optional list of skill names. The gateway resolves each to its
+   * SKILL.md body and auto-prepends an instructional preamble to the
+   * prompt before the bound agent reads it. Replaces the deprecated
+   * `skillPreamble` shape — see flowdown-compiler-credentials § 6.
+   */
+  skills?: string[];
 }
 
 export interface AskHumanOptions {
@@ -85,6 +92,13 @@ export interface AskHumanOptions {
   metadata?: unknown;
   greeting?: string;
   idempotencyKey?: string;
+  /**
+   * Optional list of skill names. The gateway resolves each to its
+   * SKILL.md body and auto-prepends an instructional preamble to the
+   * goal before the mediator reads it. Replaces the deprecated
+   * `skillPreamble` shape — see flowdown-compiler-credentials § 6.
+   */
+  skills?: string[];
 }
 
 export interface AskFlowOptions {
