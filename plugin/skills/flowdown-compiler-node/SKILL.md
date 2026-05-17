@@ -97,6 +97,36 @@ replies builds because no agent step cleaned it. The trigger row
 was visible in `/manage/flows`, claimed fireCount: 1, and confused
 operators. Run the cleanup above first.
 
+## Step 0 (BLOCKING): read `plan.md` before anything else
+
+Your spawn prompt names the absolute path to `plan.md`
+(`<basePath>/plan.md`). Read it from disk RIGHT NOW, before you load
+any sub-skill, before you read the FLOW.md, before you touch the
+workspace. The coordinator did the design thinking; your job is to
+execute it. Re-deriving in a shallower context than the coordinator
+had is the failure mode this skill exists to prevent.
+
+```text
+workspace_read_file({ workspaceId, basePath, path: "plan.md" })
+```
+
+**If the file is missing, empty, or only contains section headings
+with no body** — stop. Do not start compiling. The coordinator
+violated the plan-before-spawn invariant. Call `task_fail` with
+reason `"plan.md missing or incomplete — coordinator dispatched
+without finishing the plan, see flowdown-compile-coordinator §
+Plan-before-spawn invariant"` and let the coordinator (or a fresh
+coordinator) finish the plan. Don't guess your way through.
+
+The spawn prompt may have inlined the plan content for orientation,
+but the disk copy is the source of truth — the coordinator may have
+amended sections after spawning you, and you want the latest. Read
+the disk copy.
+
+After reading, keep `plan.md` open in your context (re-reference as
+you go); every design decision the worker would otherwise make on
+its own is sitting there as a written answer.
+
 ## Sub-skills — load the ones the flow actually needs
 
 Load all relevant in ONE call:

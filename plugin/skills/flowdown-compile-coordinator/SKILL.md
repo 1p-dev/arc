@@ -426,9 +426,64 @@ something the plan didn't anticipate, it returns to the coordinator
 
 ## Dispatching
 
+### Plan-before-spawn invariant (HARD GATE)
+
+You MUST NOT spawn the compile worker until `plan.md` is written and
+complete. "Complete" means every mandatory section (0 through 8) has
+a concrete answer for THIS flow — not "TBD", not a placeholder, not
+the section heading with no body. The worker will follow whatever's
+in `plan.md` line by line; a thin or absent plan produces a thin or
+re-derived-in-the-dark artifact.
+
+Before calling `sessions_spawn` for the worker, verify in this
+session:
+
+1. `workspace_read_file(workspaceId, basePath, "plan.md")` returns
+   non-empty content.
+2. Every section header `### 0.` through `### 8.` appears.
+3. Section 0 (Decision Gates) has a written answer to every
+   mandatory question.
+4. If you can't write a real answer for any question, ASK THE BUILD
+   CHAT — do not spawn with a partial plan.
+
+If `plan.md` is missing or incomplete: write/finish it first. Never
+let the spawn happen with the worker pointed at a stale, empty, or
+half-written plan — that's the failure mode where the worker quietly
+re-derives the design in a shallower context than yours and ships an
+artifact that doesn't match what you actually designed.
+
+### Spawn-prompt shape
+
 The compile task assigns the per-kind worker skill (today
 `flowdown-compiler-node`; future kinds use sibling skills selected
 in the plan).
+
+Every `sessions_spawn` for the compile worker MUST include in its
+spawn prompt:
+
+- **`workspaceId` and `basePath`** — so the worker can resolve any
+  job-scoped path including `plan.md`.
+- **Absolute path to `plan.md`** — the canonical version on disk
+  (`<basePath>/plan.md`). Phrase as an imperative: "Read this file
+  BEFORE doing anything else."
+- **Absolute path to the source `FLOW.md`** — the worker confirms it
+  exists and matches the plan.
+- **Full inlined `plan.md` content** — Flowdown compile is a
+  single-task job; the "active phase section only" rule from
+  `job-coordinator` does NOT apply, the whole plan is the brief.
+  Inlining is for quick orientation; the worker still re-reads from
+  disk as the source of truth so any amendment you make propagates.
+- **Task ID + job ID + run ID** — for the worker's `task_claim` call.
+- **First-action directive** — "Your FIRST action is to call
+  `task_claim(taskId, jobId)`. Your SECOND action is to read
+  `<basePath>/plan.md` from disk and treat it as your normative
+  brief."
+
+If you skip any of these, the worker can guess — and "guess" is the
+failure mode the coordinator exists to prevent.
+
+### What the worker does after the spawn
+
 The worker reads your `plan.md`, the source, the notes, and the
 sample events; writes `artifact.mjs` + `manifest.json` (with
 `smokeTape`) + the bindings files; updates the notes; and calls
