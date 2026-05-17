@@ -61,7 +61,7 @@ import { useAudioRecorder } from "@/hooks/useAudioRecorder";
 import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { cn } from "@/lib/utils";
-import { bumpRender } from "@/lib/render-debug";
+import { bumpRender, isRenderDebugEnabled } from "@/lib/render-debug";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
 import { useChatComposer, useChatUploadProgress, useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { UserPromptCard } from "@/components/chat/UserPromptCard";
@@ -899,6 +899,36 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
     if (!el || !el.src) return;
     autoplayCoordinator.request(el, src);
   }, [autoplay, compact, mediaType, src, signedUrl]);
+
+  // Reload diagnostic. With `oc_debug_renders=1`, every audio element
+  // attaches one-time loadstart / emptied / loadeddata listeners. These
+  // are the browser-side signals for "src was changed or load() called"
+  // (loadstart), "media data was thrown away" (emptied), and "media is
+  // ready to play" (loadeddata). When the operator sees a visible
+  // control flash, these logs show exactly which audio reloaded and
+  // when, separating React-render churn from actual media-load churn.
+  // Wrapped in a single useEffect with empty deps so listeners attach
+  // once per mount and don't multiply.
+  useEffect(() => {
+    if (!isRenderDebugEnabled()) return;
+    if (mediaType !== "audio") return;
+    const el = audioRef.current;
+    if (!el) return;
+    const label = src.split("/").pop() ?? src;
+    const onLoadStart = () => console.log(`[audio-debug] loadstart  ${label}  src=${el.src.slice(0, 80)}`);
+    const onEmptied = () => console.log(`[audio-debug] emptied    ${label}`);
+    const onLoadedData = () => console.log(`[audio-debug] loadeddata ${label}  dur=${el.duration.toFixed(1)}s`);
+    el.addEventListener("loadstart", onLoadStart);
+    el.addEventListener("emptied", onEmptied);
+    el.addEventListener("loadeddata", onLoadedData);
+    console.log(`[audio-debug] MOUNT     ${label}`);
+    return () => {
+      console.log(`[audio-debug] UNMOUNT   ${label}`);
+      el.removeEventListener("loadstart", onLoadStart);
+      el.removeEventListener("emptied", onEmptied);
+      el.removeEventListener("loadeddata", onLoadedData);
+    };
+  }, [mediaType, src]);
 
   if (!parsed) {
     // Not a workspace URL -- resolve relative gateway paths (/__files__/, /__jobs__/) against the gateway origin
@@ -1958,10 +1988,7 @@ const Thread = ({
 
         {hasOlder && <LoadOlderSentinel loadOlder={loadOlder} />}
         <ThreadPrimitive.Messages
-          components={{
-            UserMessage,
-            AssistantMessage,
-          }}
+          components={MESSAGE_COMPONENTS}
         />
         {!compact && !sidebarHidden && <div className="shrink-0" style={{ height: voiceMode ? 90 : 40, transition: "height 400ms ease-in-out" }} />}
         </div>
@@ -4010,5 +4037,12 @@ const AssistantMessage = memo(function AssistantMessage() {
     </div>
   );
 });
+
+/** Stable reference for ThreadPrimitive.Messages' `components` prop. An
+ *  inline object literal would create a new reference on every Thread
+ *  render and might be used by assistant-ui as a re-init signal for the
+ *  message list. Pinning it at module scope eliminates that source of
+ *  remount churn. */
+const MESSAGE_COMPONENTS = { UserMessage, AssistantMessage };
 
 export default Thread;
