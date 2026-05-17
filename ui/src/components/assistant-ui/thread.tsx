@@ -949,8 +949,18 @@ interface MarkdownTextProps {
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
 }
 
-/** Renders text content as markdown and supports artifact and workspace link cards. */
-const MarkdownText = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextProps) => (
+/** Renders text content as markdown and supports artifact and workspace link cards.
+ *
+ *  Memoised on `text` only. The callback props (onArtifactOpen / onWorkspaceOpen)
+ *  are not part of the equality check on purpose -- their behaviour is stable
+ *  and including them would defeat memo, since most parents create fresh
+ *  function references each render. The text content is the only thing
+ *  that drives ReactMarkdown's expensive re-parse on each streaming chunk;
+ *  if the text hasn't changed we want to skip the whole thing.
+ */
+const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextProps) => {
+  bumpRender("MarkdownText");
+  return (
   <div className="prose prose-base dark:prose-invert max-w-none text-foreground prose-p:my-1 prose-p:leading-relaxed prose-headings:my-2 prose-headings:text-foreground prose-h1:text-xl prose-h2:text-lg prose-h3:text-base prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-li:text-foreground prose-strong:text-foreground prose-pre:my-2 prose-pre:bg-muted prose-pre:text-foreground prose-code:text-sm prose-code:bg-muted prose-code:rounded prose-code:px-1.5 prose-code:py-0.5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 leading-relaxed">
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkBreaks]}
@@ -1075,7 +1085,10 @@ const MarkdownText = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextPro
       {text}
     </ReactMarkdown>
   </div>
-);
+  );
+};
+
+const MarkdownText = memo(MarkdownTextInner, (prev, next) => prev.text === next.text);
 
 /** Format a Date to a human-readable time string. */
 function formatMessageTime(date: Date): string {
@@ -3461,7 +3474,8 @@ function parseSystemEventCard(text: string): React.ReactNode | null {
   return null;
 }
 
-const SmartText = ({ text }: { text: string }) => {
+const SmartTextInner = ({ text }: { text: string }) => {
+  bumpRender("SmartText");
   const { onArtifactOpen, onWorkspaceOpen } = useContext(MessageCallbacksContext);
   const masked = maskSecrets(text);
   const eventCard = parseSystemEventCard(masked);
@@ -3476,6 +3490,8 @@ const SmartText = ({ text }: { text: string }) => {
   }
   return <MarkdownText text={masked} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />;
 };
+
+const SmartText = memo(SmartTextInner, (prev, next) => prev.text === next.text);
 
 function getUserContentParts(content: ReturnType<typeof useMessage>["content"]): ReadonlyArray<UserContentPart> {
   return Array.isArray(content) ? (content as ReadonlyArray<UserContentPart>) : [];

@@ -34,14 +34,10 @@ function ensureFlushScheduled() {
     if (counts.size === 0) return;
     const entries = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
     const total = entries.reduce((s, [, n]) => s + n, 0);
+    const breakdown = entries.map(([name, count]) => `${name}=${count}`).join(" ");
+    // Single-line summary so the breakdown is visible without expanding.
     // eslint-disable-next-line no-console
-    console.groupCollapsed(`[oc-renders] last 1s: ${total} renders`);
-    for (const [name, count] of entries) {
-      // eslint-disable-next-line no-console
-      console.log(`  ${name}: ${count}`);
-    }
-    // eslint-disable-next-line no-console
-    console.groupEnd();
+    console.log(`[oc-renders 1s] total=${total} ${breakdown}`);
     counts.clear();
   }, 1000);
 }

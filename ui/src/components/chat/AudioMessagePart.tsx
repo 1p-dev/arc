@@ -60,12 +60,18 @@ export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>
       );
     }
     return (
-      // bg-zinc-100 matches Chrome's native <audio controls> panel colour so
-      // the rounded pill doesn't show its silhouette against a contrasting
-      // figure background ("rounded control on a half-rounded box" look).
-      // Dark mode mirrors with zinc-800. Browsers other than Chrome may show
-      // a thin colour seam -- acceptable trade-off for not styling shadow DOM.
-      <figure className="not-prose my-1 w-full min-w-[260px] max-w-[320px] overflow-hidden rounded-xl bg-zinc-100 dark:bg-zinc-800">
+      // We use spans (not figure/figcaption) because the assistant's audio
+      // markdown can render inside a ReactMarkdown <p>, and <figure>/<div>
+      // as a descendant of <p> trips React's validateDOMNesting warning
+      // (which can cause hydration mismatches and silent remounts -- a
+      // likely contributor to earlier flicker). `block` on the wrapping
+      // spans gives the same visual layout as figure without the invalid
+      // HTML nesting.
+      //
+      // bg-zinc-100 matches Chrome's native <audio controls> panel colour
+      // so the rounded pill doesn't show a silhouette against a different-
+      // coloured frame; dark mode mirrors with zinc-800.
+      <span className="not-prose my-1 block w-full min-w-[260px] max-w-[320px] overflow-hidden rounded-xl bg-zinc-100 dark:bg-zinc-800" role="group" aria-label="audio with transcript">
         <audio
           ref={ref}
           controls
@@ -75,10 +81,10 @@ export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>
           className={PLAYER_BASE}
           style={PLAYER_FLAT_STYLE}
         />
-        <figcaption className={`block px-3 py-2 text-xs italic leading-snug ${CAPTION_VARIANT_CLASS[variant]}`}>
+        <span className={`block px-3 py-2 text-xs italic leading-snug ${CAPTION_VARIANT_CLASS[variant]}`}>
           {caption}
-        </figcaption>
-      </figure>
+        </span>
+      </span>
     );
   },
 ));
