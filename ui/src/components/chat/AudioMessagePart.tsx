@@ -40,14 +40,11 @@ export function getOrCreatePersistentAudio(src: string, opts?: { autoplay?: bool
     el.src = src;
     el.className = "block w-full h-10";
     el.style.borderRadius = "0";
-    // Suppress per-clip download prompts:
-    //  - `controlsList="nodownload"` hides the native download menu item
-    //    AND is the standard signal that well-behaved download managers
-    //    (IDM, jDownloader, Video DownloadHelper) check before offering
-    //    to download. Remote-playback and playback-rate menu items stay.
-    //  - `data-no-idm="1"` is the IDM-specific opt-out marker
-    //    (kept for belt-and-braces even though it didn't help on its own).
-    el.setAttribute("controlsList", "nodownload");
+    // `data-no-idm="1"` is the IDM-specific opt-out marker. Kept as
+    // belt-and-braces. We deliberately do NOT set controlsList=nodownload
+    // -- empirically it seems to make IDM detection worse on this setup
+    // rather than better, and we want the native download menu item to
+    // stay available for operators.
     el.dataset.noIdm = "1";
     if (opts?.autoplay) el.dataset.autoplay = "1";
     audioElementCache.set(src, el);
