@@ -794,12 +794,39 @@ const autoplayCoordinator: AutoplayCoordinator = {
   },
 };
 
-/** Module-scope cache of signed URLs so a remount doesn't flash the
- *  "Loading audio..." placeholder while it re-fetches a token we already
- *  know is valid. Keyed by the gateway-URL string we'd request a signature
- *  for, so different gateways (or path changes) miss the cache as
- *  intended. */
+/** Module-scope cache of signed URLs so a remount doesn't flash a fresh
+ *  fetch + audio reload. Keyed by the gateway-URL string we'd request a
+ *  signature for, so different gateways (or path changes) miss the cache
+ *  as intended.
+ *
+ *  Paired in-flight map: gateway.signedUrl() is NOT idempotent (each call
+ *  returns a fresh URL with a new token/timestamp). When multiple audio
+ *  components mount in parallel and all miss the cache, each one races a
+ *  separate fetch, each gets a different signed URL, the cache stores
+ *  whichever wrote last, and the others' state drifts out of sync with
+ *  the cache -- every subsequent effect run then "corrects" their state
+ *  to the cached value, which changes the audio `src` attribute and
+ *  triggers a browser reload. The in-flight map deduplicates parallel
+ *  fetches so every caller for the same key gets the same URL. */
 const signedUrlCache = new Map<string, string>();
+const signedUrlInflight = new Map<string, Promise<string>>();
+
+function fetchSignedUrlOnce(
+  key: string,
+  gateway: { signedUrl: (u: string) => Promise<string> },
+): Promise<string> {
+  const cached = signedUrlCache.get(key);
+  if (cached) return Promise.resolve(cached);
+  const inflight = signedUrlInflight.get(key);
+  if (inflight) return inflight;
+  const p = gateway.signedUrl(key).then((signed) => {
+    signedUrlCache.set(key, signed);
+    signedUrlInflight.delete(key);
+    return signed;
+  });
+  signedUrlInflight.set(key, p);
+  return p;
+}
 
 /** Resolves a workspace:// URL to a signed HTTP URL and renders via FileViewer.
  *  For short audio clips, pass `compact` to render the native HTML5 player
@@ -844,20 +871,20 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
   const mimeType = useMemo(() => mime.getType(fileName) ?? (mediaType === "video" ? "video/webm" : "audio/mpeg"), [fileName, mediaType]);
 
   useEffect(() => {
+    // Once we have a signed URL for this component, never overwrite it. Every
+    // re-render that touches the gateway object (token rotation, stream
+    // chunks bumping context, etc.) used to drop us back through this effect
+    // and re-set the URL, which the browser sees as a real `src` change and
+    // unloads + reloads the audio -- visible as constant flicker during
+    // streaming. The fetch-once helper handles the multi-mount race separately.
+    if (signedUrl) return;
     if (!cacheKey || !gateway.token) return;
-    const cached = signedUrlCache.get(cacheKey);
-    if (cached) {
-      setSignedUrl(cached);
-      return;
-    }
     let cancelled = false;
-    gateway.signedUrl(cacheKey).then((signed) => {
-      if (cancelled) return;
-      signedUrlCache.set(cacheKey, signed);
-      setSignedUrl(signed);
+    fetchSignedUrlOnce(cacheKey, gateway).then((url) => {
+      if (!cancelled) setSignedUrl(url);
     });
     return () => { cancelled = true; };
-  }, [cacheKey, gateway]);
+  }, [cacheKey, gateway, signedUrl]);
 
   // Autoplay: compact-only. Hand the audio element off to the global
   // coordinator; it handles freshness, hydration grace, last-wins selection,
