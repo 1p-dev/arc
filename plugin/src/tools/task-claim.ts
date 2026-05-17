@@ -61,6 +61,17 @@ export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
 
       task.status = "claimed";
       const resolvedAgentId = explicitAgentId || agentId || "unknown";
+      // `main` is the operator chat agent. Worker tasks claimed by `main`
+      // typically result in the agent loading tools and chatting instead
+      // of producing the deliverable (observed job 2bcf587a). Warn loudly
+      // so the source becomes visible in journald; the skill enforces the
+      // soft rule, this server-side log catches drift.
+      if (resolvedAgentId === "main" && resolvedAgentId !== job.team.coordinator.agentId) {
+        console.warn(
+          `[team-orchestration] main agent claimed worker task ${taskId} (${task.title}) in job ${jobId}. ` +
+          `main should only handle operator dialogue; coordinator should route worker tasks to general or a specialist.`,
+        );
+      }
       task.assignedTo = resolvedAgentId;
       task.claimedAt = new Date().toISOString();
       if (ctxSessionKey) task.sessionKey = ctxSessionKey;

@@ -459,6 +459,12 @@ When a job involves writing tasks:
 
 ## Agent & Skill Selection
 
+### Hard rule: never assign worker tasks to `main`
+
+`main` is the operator's chat agent. It is for talking to the user, not for executing job tasks. **Never** spawn a worker session with `agentId: "main"` and never dispatch a task to `main`. If you do, `main` will load tools and try to chat instead of producing the deliverable -- this has been observed (job 2bcf587a) costing a full task retry cycle.
+
+If the right specialist for a task isn't obvious, default to `general` -- not to `main`.
+
 ### Skills first
 
 Before assigning any task, call `skills_search` with a natural-language description of the work. Skills contain domain knowledge, tool patterns, and constraints that improve task quality. Include the matching skill name in the spawn prompt: "Read the `<skill-name>` skill before starting."
@@ -467,7 +473,11 @@ If a skill exists for the task, do not skip it. Workers who load the right skill
 
 ### Strengths-only routing
 
-Match task requirements to agent strengths from their profiles. Prefer specialists over `general`. The agent selection block in your system prompt lists all available agents with their strengths.
+Match task requirements to agent strengths from their profiles. Prefer specialists over `general`. The agent selection block in your system prompt lists all available agents with their strengths. `main` never qualifies -- it is excluded from worker-task routing entirely (see hard rule above).
+
+### Default agent when unspecified
+
+When no specialist is a clear match, the default is `general`. Never default to `main`, even when the task looks "conversational" -- `main` is reserved for the operator dialogue.
 
 ### No specialist available
 

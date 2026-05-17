@@ -35,6 +35,16 @@ const AGENT = "orchestrator";
 
 /** Heuristic busy window: transcript modified within this many ms => session is mid-turn. */
 const SESSION_BUSY_WINDOW_MS = 5_000;
+/**
+ * Grace period before declaring a run "stale active" (all tasks terminal,
+ * run still active). The coordinator legitimately needs time to react to
+ * the latest task completion -- read the result, plan next batch, call
+ * task_add. Firing a resume into that thinking window disrupts the
+ * coordinator and was observed causing wrong-agent assignments (job
+ * 2bcf587a). Wait at least this long after the latest task completion
+ * before flagging the run as stuck.
+ */
+const STALE_RUN_GRACE_MS = 90_000;
 /** Stop retrying a queued completion delivery after this many failed busy-checks. */
 const MAX_COMPLETION_DELIVERY_ATTEMPTS = 60; // 60 * 30s ≈ 30 minutes of "still busy"
 /** Hard cap on nudges per webchat session before user input resets it. */
@@ -563,6 +573,11 @@ export async function checkJob(job: Job, log: TaggedLogger): Promise<void> {
   // run_complete (e.g. ended its turn after operator_notify and never
   // returned). Without this, the job stays stuck active forever and the
   // completion-notification path never fires.
+  //
+  // Grace period: skip when the latest task completion is recent, because
+  // the coordinator is almost certainly mid-turn planning the next batch
+  // -- firing a "call run_complete" message at this point overrides what
+  // the coordinator was about to do and causes wrong-agent assignments.
   if (!needsResume) {
     for (const run of runs) {
       if (run.status !== "active") continue;
@@ -572,6 +587,17 @@ export async function checkJob(job: Job, log: TaggedLogger): Promise<void> {
         ["pending", "approved", "claimed", "planning"].includes(task.status),
       );
       if (inFlight.length > 0) continue;
+      // Find the most recent terminal-task timestamp -- either completedAt
+      // on a done/failed task, or claimedAt as a fallback. If nothing is
+      // recent enough, skip; the coordinator gets its thinking room.
+      let latestActivityMs = 0;
+      for (const t of runTasks) {
+        const ts = t.completedAt ?? t.claimedAt ?? t.createdAt;
+        if (!ts) continue;
+        const tsMs = new Date(ts).getTime();
+        if (tsMs > latestActivityMs) latestActivityMs = tsMs;
+      }
+      if (latestActivityMs > 0 && now - latestActivityMs < STALE_RUN_GRACE_MS) continue;
       needsResume = true;
       resumeReason =
         `Run ${run.id} has all tasks terminal but is still active. ` +
