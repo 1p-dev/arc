@@ -225,6 +225,14 @@ Coordinator owns the health of the whole task board, not just the task being spa
 - **Dead weight** -- tasks no longer needed because the plan changed, the operator redirected, or work moved elsewhere. `task_fail(reason: "superseded by <new task ids>")` or `"no longer required: <why>"`. **There is no `task_delete`.** Failing a task with an explicit reason is the correct shape; this preserves the audit trail. Never silently ignore a task -- close it cleanly.
 - **Loops** -- see "Loop detection" below.
 
+**Patience floor before declaring "stale claim" or "timed out"**: a task that has been `claimed` for under **15 minutes** is not stale, even if the worker hasn't announced yet. Modern planners and compile workers regularly run a single LLM turn for 3-8 minutes; silence is not death. Before calling `task_fail(reason: "timed out")`, always:
+
+1. Call `session_digest` on the worker session. If the digest shows recent tool calls or model output (timestamps in the last 5 minutes), the worker is alive -- wait.
+2. Check the job workspace for partial output (`workspace_list_files` on the job path). Partial output means the worker is mid-flight.
+3. Only after **15 minutes** of *measured* silence (no transcript activity, no workspace writes), fail with a specific reason naming what you checked.
+
+Operator-confirmed precedent (job df80a3df, 2026-05-17): a planner task was failed at 3m 53s with the message "Timed out before writing plan.md", but the worker session continued streaming for another 3 minutes after the kill. That impatience cost an entire planner cycle. Match the orchestrator's 15-minute server-side window; let the platform escalate before you assume failure.
+
 If you change task state during the audit, update `plan.md` in the same turn. The plan and the task board must agree.
 
 ### Loop detection

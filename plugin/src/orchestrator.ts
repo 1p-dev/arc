@@ -25,8 +25,13 @@ import { createTaggedLogger, type TaggedLogger } from "./log.js";
 import type { CompletionDelivery, Job, Task, TaskResumeNudge } from "./types.js";
 
 const POLL_INTERVAL_MS = 30_000;
-const CLAIMED_TIMEOUT_MS = 10 * 60 * 1000;
-const PLANNING_TIMEOUT_MS = 10 * 60 * 1000;
+// 15 min was the operator-confirmed planner ceiling after job df80a3df:
+// the coordinator gave up at 3m 53s but the planner session was still
+// streaming three minutes later. The server-side detectors are the
+// outer safety net and should never fire before the coordinator's own
+// patience window expires.
+const CLAIMED_TIMEOUT_MS = 15 * 60 * 1000;
+const PLANNING_TIMEOUT_MS = 15 * 60 * 1000;
 const RECENT_ACTIVITY_MS = 5 * 60 * 1000;
 const IDLE_THRESHOLD_MS = 2 * 60 * 1000;
 const RESUME_COOLDOWN_MS = 90_000;
