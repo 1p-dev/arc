@@ -861,11 +861,13 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
 
   // Autoplay: compact-only. Hand the audio element off to the global
   // coordinator; it handles freshness, hydration grace, last-wins selection,
-  // and the one-at-a-time pause-others rule.
+  // and the one-at-a-time pause-others rule. Only request once the audio
+  // actually has a playable source -- otherwise the coordinator would mark
+  // this clip as "handled" before play() could succeed.
   useEffect(() => {
     if (!autoplay || !compact || mediaType !== "audio") return;
     const el = audioRef.current;
-    if (!el) return;
+    if (!el || !el.src) return;
     autoplayCoordinator.request(el, src);
   }, [autoplay, compact, mediaType, src, signedUrl]);
 
@@ -887,6 +889,15 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
     );
   }
 
+  // For compact audio: always render the audio element, even before the
+  // signed URL resolves. Empty src is fine -- the native controls stay
+  // visually stable instead of swapping a loading placeholder for an audio
+  // element (different layouts -> visible flicker on every re-render).
+  // The autoplay effect waits for signedUrl before requesting playback.
+  if (compact && mediaType === "audio") {
+    return <CompactAudio ref={audioRef} src={signedUrl ?? ""} autoplay={autoplay} caption={caption} variant="assistant" />;
+  }
+
   if (!signedUrl) {
     return (
       <div className="not-prose my-2 flex items-center gap-2 text-sm text-muted-foreground">
@@ -894,10 +905,6 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
         Loading {mediaType}...
       </div>
     );
-  }
-
-  if (compact && mediaType === "audio") {
-    return <CompactAudio ref={audioRef} src={signedUrl} autoplay={autoplay} caption={caption} variant="assistant" />;
   }
 
   return (

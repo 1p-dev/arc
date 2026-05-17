@@ -20,7 +20,7 @@
  *    very short captions like "Hello.".
  */
 
-import { forwardRef } from "react";
+import { forwardRef, memo } from "react";
 
 const PLAYER_BASE = "block w-full h-10";
 const PLAYER_FLAT_STYLE: React.CSSProperties = { borderRadius: 0 };
@@ -43,7 +43,7 @@ interface CompactAudioProps {
   variant?: CompactAudioVariant;
 }
 
-export const CompactAudio = forwardRef<HTMLAudioElement, CompactAudioProps>(
+export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>(
   function CompactAudio({ src, caption, autoplay, variant = "operator" }, ref) {
     if (!caption) {
       return (
@@ -79,7 +79,7 @@ export const CompactAudio = forwardRef<HTMLAudioElement, CompactAudioProps>(
       </figure>
     );
   },
-);
+));
 
 interface AudioMessagePartProps {
   url: string;
