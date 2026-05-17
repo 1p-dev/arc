@@ -2146,24 +2146,23 @@ export function useJobHealthCheck() {
   const connectedRef = useRef(status === "connected");
   connectedRef.current = status === "connected";
 
+  // Coordinator resume is now dispatched server-side by the orchestrator
+  // (plugin/src/orchestrator.ts) so jobs progress with no browser open.
+  // This hook is kept for two things still client-side:
+  //   1. Completion notifications -- a chat.inject into the originating
+  //      webchat session, which needs a live UI to deliver the message.
+  //   2. Worker-session resume nudges after a gateway restart -- only the
+  //      browser-driven agent RPC has the right channel routing for the
+  //      worker's webchat-shaped sessionKey.
+  // The `alerts` array is intentionally ignored; older server bundles may
+  // still emit it but the server now also fires those resumes itself.
   useEffect(() => {
     const poll = async () => {
       if (!connectedRef.current) return;
       try {
         const res = await gw.request("job.healthCheck");
         if (!res.ok) return;
-        const { alerts, completions, taskResumeAlerts } = res.payload as {
-          alerts: Array<{
-            jobId: string;
-            jobTitle: string;
-            coordinatorAgentId: string;
-            resumePrompt: string;
-            sessionKey: string;
-            reason: string;
-            createdBySession?: string;
-            /** Session key of an existing coordinator session that can be messaged directly. */
-            existingSessionKey?: string;
-          }>;
+        const { completions, taskResumeAlerts } = res.payload as {
           completions?: Array<{
             jobId: string;
             jobTitle: string;
@@ -2180,7 +2179,6 @@ export function useJobHealthCheck() {
           }>;
         };
 
-        // Inject completion notifications into the originating webchat session
         for (const c of completions ?? []) {
           gw.request("chat.inject", {
             sessionKey: c.createdBySession,
@@ -2189,10 +2187,6 @@ export function useJobHealthCheck() {
           });
         }
 
-        // Resume task workers in their existing sessions (preserves working
-        // context across gateway restarts). Fire-and-forget: if the session
-        // is genuinely dead, OpenClaw will return an error and the next
-        // orchestrator poll (stuck-claimed detector) will reset the task.
         for (const t of taskResumeAlerts ?? []) {
           gw.request("agent", {
             message:
@@ -2203,53 +2197,6 @@ export function useJobHealthCheck() {
             sessionKey: t.sessionKey,
             idempotencyKey: crypto.randomUUID(),
           });
-        }
-
-        for (const alert of alerts) {
-          // If the coordinator session already exists, inject a resume message
-          // directly instead of spawning a new session (avoids "label already in
-          // use" collisions that can cause the LLM to destructively delete the
-          // existing session, losing chat history).
-          if (alert.existingSessionKey) {
-            const resolved = await gw.request("sessions.resolve", { key: alert.existingSessionKey });
-            if (resolved.ok) {
-              gw.request("agent", {
-                message: alert.resumePrompt,
-                sessionKey: alert.existingSessionKey,
-                idempotencyKey: crypto.randomUUID(),
-              });
-              continue;
-            }
-          }
-
-          // Unique label suffix prevents "label already in use" collisions
-          const uniqueLabel = `Coordinator resume: ${alert.jobTitle} (${Date.now()})`;
-
-          if (alert.createdBySession) {
-            // Re-parent: send resume through originating session so the webchat
-            // agent spawns the coordinator as a child (preserving the spawn chain
-            // for auto-announce, /subagents visibility, and steer/kill).
-            gw.request("agent", {
-              message:
-                `[Subagent Context] A gateway restart interrupted the coordinator for job "${alert.jobTitle}". ` +
-                `Resume it now by spawning a coordinator session:\n\n` +
-                `sessions_spawn(task: ${JSON.stringify(alert.resumePrompt)}, ` +
-                `agentId: "${alert.coordinatorAgentId}", ` +
-                `label: "${uniqueLabel}")\n\n` +
-                `IMPORTANT: Do NOT call sessions_delete under any circumstances. ` +
-                `If sessions_spawn fails, report the error to the operator instead.`,
-              sessionKey: alert.createdBySession,
-              idempotencyKey: crypto.randomUUID(),
-            });
-          } else {
-            // Fallback: spawn coordinator directly (no parent linkage)
-            gw.request("agent", {
-              message: alert.resumePrompt,
-              agentId: alert.coordinatorAgentId,
-              sessionKey: alert.sessionKey,
-              idempotencyKey: crypto.randomUUID(),
-            });
-          }
         }
       } catch {
         // Silently ignore when gateway is unavailable.

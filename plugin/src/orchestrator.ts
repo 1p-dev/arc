@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import type { PluginLogger } from "openclaw/plugin-sdk";
 import {
   appendActivity,
   buildActivity,
@@ -11,7 +12,10 @@ import {
   saveMessages,
   saveTasks,
 } from "./registry.js";
+import { ensureJobWorkspace, makeCoordinationSessionKey } from "./coordination-context.js";
+import { buildJobResumePrompt } from "./job-prompt.js";
 import { pollRunningSyncOperations } from "./tools/workspace-sync.js";
+import { createTaggedLogger, type TaggedLogger } from "./log.js";
 import type { Job, Task, TaskResumeNudge } from "./types.js";
 
 const POLL_INTERVAL_MS = 30_000;
@@ -23,10 +27,18 @@ const RESUME_COOLDOWN_MS = 90_000;
 const MAX_RESUME_ATTEMPTS = 3;
 const AGENT = "orchestrator";
 
-interface Logger {
-  info: (msg: string) => void;
-  error: (msg: string) => void;
-}
+/**
+ * Server-side agent dispatcher injected at service construction. Mirrors
+ * `api.runtime.subagent.run` so the orchestrator can wake a coordinator
+ * without depending on a browser tab polling `job.healthCheck`.
+ */
+export type SubagentRun = (params: {
+  sessionKey: string;
+  message: string;
+  agentId?: string;
+  idempotencyKey?: string;
+  deliver?: boolean;
+}) => Promise<{ runId: string }>;
 
 function canSetNeedsResume(job: Job): boolean {
   if (!job.orchestrator) return true;
@@ -60,7 +72,7 @@ async function alertOperator(job: Job, message: string): Promise<void> {
   await saveMessages(job.id, msgs);
 }
 
-async function resetTask(job: Job, task: Task, tasks: Task[], reason: string): Promise<void> {
+async function resetTask(job: Job, task: Task, tasks: Task[], reason: string, log: TaggedLogger): Promise<void> {
   const hadApprovedPlan = task.plan && task.planApprovedBy;
   const wasPlanning = task.status === "planning";
 
@@ -101,9 +113,90 @@ async function resetTask(job: Job, task: Task, tasks: Task[], reason: string): P
     readBy: [],
   });
   await saveMessages(job.id, msgs);
+
+  log.info(
+    { evt: "task-reset", job: job.id, task: task.id, attempt: String(attempt), status: task.status },
+    reason,
+  );
 }
 
-export async function checkJob(job: Job, logger: Logger): Promise<void> {
+/**
+ * Wake the coordinator for a job that has `needsResume=true`. Builds the
+ * standard resume prompt and dispatches it through the in-process subagent
+ * runtime. Returns true if the dispatch attempt completed (regardless of
+ * whether the coordinator did anything useful with it); false if dispatch
+ * threw -- the caller should keep `needsResume` set so we retry next tick.
+ *
+ * Sets `lastResumedAt`, bumps `resumeAttempts`, clears `needsResume` and
+ * `needsResumeSince` (fix for the bookkeeping bug where `needsResumeSince`
+ * stayed pinned to the very first detection forever).
+ */
+export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedLogger): Promise<boolean> {
+  await ensureJobWorkspace(job);
+
+  const reason = job.orchestrator?.needsResumeReason ?? "Unknown";
+  const tasks = await listTasks(job.id);
+  const pendingTasks = tasks.filter((task) => ["pending", "approved"].includes(task.status));
+
+  // Prefer injecting into the existing coordinator session if there is an
+  // active run with a live coordinatorSessionKey. Spawning a new session
+  // mid-run loses context and is what the old "label collision" workarounds
+  // were patching around.
+  const activeRuns = (await listRuns(job.id)).filter((r) => r.status === "active" && r.coordinatorSessionKey);
+  const existingSessionKey = activeRuns[0]?.coordinatorSessionKey ?? undefined;
+
+  const resumePrompt = await buildJobResumePrompt(job, pendingTasks, existingSessionKey);
+
+  let targetSessionKey: string;
+  let agentId: string | undefined;
+  if (existingSessionKey) {
+    targetSessionKey = existingSessionKey;
+  } else {
+    const runIdForResume = pendingTasks[0]?.runId ?? `resume-${randomUUID()}`;
+    targetSessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, job.id, runIdForResume);
+    agentId = job.team.coordinator.agentId;
+  }
+
+  try {
+    await subagentRun({
+      sessionKey: targetSessionKey,
+      message: resumePrompt,
+      ...(agentId ? { agentId } : {}),
+      idempotencyKey: randomUUID(),
+    });
+  } catch (err: any) {
+    log.error(
+      { evt: "resume-dispatch-failed", job: job.id, session: targetSessionKey, error: err?.message ?? String(err) },
+      reason,
+    );
+    return false;
+  }
+
+  job.orchestrator = {
+    ...job.orchestrator,
+    needsResume: false,
+    needsResumeReason: undefined,
+    needsResumeSince: undefined,
+    lastResumedAt: new Date().toISOString(),
+    resumeAttempts: (job.orchestrator?.resumeAttempts ?? 0) + 1,
+  };
+  job.updatedAt = new Date().toISOString();
+  await saveJob(job);
+
+  log.info(
+    {
+      evt: "resume-dispatched",
+      job: job.id,
+      session: targetSessionKey,
+      attempt: String(job.orchestrator.resumeAttempts),
+      mode: existingSessionKey ? "inject" : "spawn",
+    },
+    reason,
+  );
+  return true;
+}
+
+export async function checkJob(job: Job, log: TaggedLogger): Promise<void> {
   // Hard stop: the orchestrator already gave up on this job. Do not poll,
   // do not spawn, do not log "idle coordinator" once per tick (that line
   // alone burned through one instance's quota overnight). Sticky across restarts;
@@ -120,7 +213,7 @@ export async function checkJob(job: Job, logger: Logger): Promise<void> {
     job.status = "completed";
     job.updatedAt = new Date().toISOString();
     await saveJob(job);
-    logger.info(`orchestrator: job "${job.title}" auto-completed (all runs terminal)`);
+    log.info({ evt: "job-auto-completed", job: job.id }, "all runs terminal");
     return;
   }
 
@@ -138,8 +231,11 @@ export async function checkJob(job: Job, logger: Logger): Promise<void> {
 
     const mins = Math.round(age / 60_000);
     const reason = `Task stuck in claimed for ${mins}m (agent likely died)`;
-    logger.info(`orchestrator: ${reason} -- "${task.title}" in job "${job.title}"`);
-    await resetTask(job, task, tasks, reason);
+    log.info(
+      { evt: "task-stuck-claimed", job: job.id, task: task.id, ageMin: String(mins) },
+      reason,
+    );
+    await resetTask(job, task, tasks, reason, log);
     needsResume = true;
     resumeReason = reason;
   }
@@ -152,8 +248,8 @@ export async function checkJob(job: Job, logger: Logger): Promise<void> {
     if (now - lastTime < PLANNING_TIMEOUT_MS) continue;
 
     const reason = "Task stuck in planning (no activity for 10m)";
-    logger.info(`orchestrator: ${reason} -- "${task.title}" in job "${job.title}"`);
-    await resetTask(job, task, tasks, reason);
+    log.info({ evt: "task-stuck-planning", job: job.id, task: task.id }, reason);
+    await resetTask(job, task, tasks, reason, log);
     needsResume = true;
     resumeReason = reason;
   }
@@ -166,7 +262,7 @@ export async function checkJob(job: Job, logger: Logger): Promise<void> {
     );
     if (hasEscalation) continue;
 
-    logger.info(`orchestrator: unhandled failure -- "${task.title}" in job "${job.title}"`);
+    log.info({ evt: "task-unhandled-failure", job: job.id, task: task.id });
     await appendActivity(job.id, buildActivity(job.id, task.id, "escalated", AGENT, "Unhandled failure detected by orchestrator"));
 
     const msgs = await listMessages(job.id);
@@ -194,7 +290,12 @@ export async function checkJob(job: Job, logger: Logger): Promise<void> {
       if (allRecent.length === 0) {
         needsResume = true;
         resumeReason = `${pendingCount} pending task(s) with no active work`;
-        logger.info(`orchestrator: idle coordinator -- ${resumeReason} in job "${job.title}"`);
+        // Dedup so a multi-minute idle window doesn't dump one line every 30s.
+        // `sig` includes the pending count so a transition (4 -> 3) re-emits.
+        log.infoDedup(
+          { evt: "idle-coordinator", job: job.id, pending: String(pendingCount), sig: String(pendingCount) },
+          resumeReason,
+        );
       }
     }
   }
@@ -205,7 +306,10 @@ export async function checkJob(job: Job, logger: Logger): Promise<void> {
     if (pendingRuns > 0 && activeRuns === 0) {
       needsResume = true;
       resumeReason = `${pendingRuns} pending run(s) awaiting coordinator start`;
-      logger.info(`orchestrator: run dependency trigger -- ${resumeReason} in job "${job.title}"`);
+      log.infoDedup(
+        { evt: "pending-run", job: job.id, pendingRuns: String(pendingRuns), sig: String(pendingRuns) },
+        resumeReason,
+      );
     }
   }
 
@@ -225,9 +329,12 @@ export async function checkJob(job: Job, logger: Logger): Promise<void> {
       if (inFlight.length > 0) continue;
       needsResume = true;
       resumeReason =
-        `Run "${run.instruction}" (${run.id}) has all tasks terminal but is still active. ` +
+        `Run ${run.id} has all tasks terminal but is still active. ` +
         `Call run_complete(jobId, runId="${run.id}", summary=...) to finalise it, then job_close if appropriate.`;
-      logger.info(`orchestrator: stale active run -- ${resumeReason} in job "${job.title}"`);
+      log.infoDedup(
+        { evt: "stale-active-run", job: job.id, run: run.id, sig: run.id },
+        "all tasks terminal; coordinator must call run_complete",
+      );
       break;
     }
   }
@@ -258,16 +365,16 @@ export async function checkJob(job: Job, logger: Logger): Promise<void> {
         bailedOutAt: nowIso,
       };
       await saveJob(job);
-      logger.info(
-        `orchestrator: bailed out on job "${job.title}" after ` +
-          `${MAX_RESUME_ATTEMPTS} resume attempts; awaiting operator action`,
+      log.warn(
+        { evt: "bailed-out", job: job.id, attempts: String(MAX_RESUME_ATTEMPTS) },
+        "awaiting operator action",
       );
     }
   }
 }
 
-async function startupRecovery(logger: Logger): Promise<void> {
-  logger.info("orchestrator: running startup recovery scan");
+async function startupRecovery(log: TaggedLogger): Promise<void> {
+  log.info({ evt: "startup-recovery-scan" });
   const jobs = await listJobs();
   const nowIso = new Date().toISOString();
 
@@ -276,7 +383,10 @@ async function startupRecovery(logger: Logger): Promise<void> {
     const inFlight = tasks.filter((task) => ["claimed", "planning"].includes(task.status));
     if (inFlight.length === 0) continue;
 
-    logger.info(`orchestrator: job "${job.title}" has ${inFlight.length} in-flight task(s) after restart`);
+    log.info(
+      { evt: "startup-inflight-detected", job: job.id, count: String(inFlight.length) },
+      "in-flight tasks after restart",
+    );
 
     // Split: tasks with a worker sessionKey get an in-session resume nudge
     // (preserve context, just tell the existing worker to continue).
@@ -292,7 +402,7 @@ async function startupRecovery(logger: Logger): Promise<void> {
     }
 
     for (const task of toReset) {
-      await resetTask(job, task, tasks, `Recovered after gateway restart (was ${task.status})`);
+      await resetTask(job, task, tasks, `Recovered after gateway restart (was ${task.status})`, log);
     }
 
     const nudges: TaskResumeNudge[] = inSession.map((task) => ({
@@ -330,14 +440,20 @@ async function startupRecovery(logger: Logger): Promise<void> {
   }
 }
 
-export function createOrchestrationService() {
+export interface OrchestrationServiceDeps {
+  /** Server-side agent dispatcher; required for autonomous resume. */
+  subagentRun?: SubagentRun;
+}
+
+export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) {
   let timer: ReturnType<typeof setInterval> | null = null;
 
   return {
     id: "team-orchestration",
 
-    async start(ctx: { logger: Logger }) {
-      await startupRecovery(ctx.logger);
+    async start(ctx: { logger: PluginLogger }) {
+      const log = createTaggedLogger(ctx.logger, "orch");
+      await startupRecovery(log);
 
       timer = setInterval(async () => {
         try {
@@ -345,10 +461,19 @@ export function createOrchestrationService() {
           const jobs = await listJobs();
           for (const job of jobs) {
             if (job.status !== "active") continue;
-            await checkJob(job, ctx.logger);
+            await checkJob(job, log);
+
+            // Server-side resume: as soon as a check flagged needsResume
+            // and the cooldown allows, dispatch the resume in-process.
+            // Without this the coordinator sits idle until a browser tab
+            // opens and polls job.healthCheck -- which is exactly what
+            // wedged job 474d0ec4 for ~25 minutes.
+            if (deps.subagentRun && job.orchestrator?.needsResume && canSetNeedsResume(job)) {
+              await resumeJob(job, deps.subagentRun, log);
+            }
           }
         } catch (err) {
-          ctx.logger.error(`orchestrator poll error: ${err}`);
+          log.error({ evt: "poll-error", error: String(err) });
         }
       }, POLL_INTERVAL_MS);
     },

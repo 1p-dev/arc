@@ -10,7 +10,8 @@ import { VoiceTunnelClient } from "./src/voice-tunnel.js";
 import { streamRewriteTranscript } from "./src/transcript-stream.js";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
-import { createOrchestrationService } from "./src/orchestrator.js";
+import { createOrchestrationService, resumeJob } from "./src/orchestrator.js";
+import { createTaggedLogger } from "./src/log.js";
 import { withJobLock } from "./src/job-mutex.js";
 import {
   getCuratedAnthropicCatalog,
@@ -271,6 +272,7 @@ import {
 } from "./src/flowRegistry.js";
 import { stopArtifactRun } from "./src/flowArtifactRunner.js";
 import { createDebugJobTraceTool } from "./src/tools/debug-job-trace.js";
+import { createLogsQueryTool } from "./src/tools/logs-query.js";
 import { createUserPromptTool } from "./src/tools/user-prompt.js";
 import { createVaultResolveTool } from "./src/tools/vault-resolve.js";
 import { createVaultResolveNamedTool } from "./src/tools/vault-resolve-named.js";
@@ -759,7 +761,11 @@ const teamOrchestration = {
     const gOrch = globalThis as Record<string, unknown>;
     if (!gOrch.__teamOrchestrationServiceRegistered) {
       gOrch.__teamOrchestrationServiceRegistered = true;
-      api.registerService(createOrchestrationService());
+      api.registerService(
+        createOrchestrationService({
+          subagentRun: (params) => api.runtime.subagent.run(params),
+        }),
+      );
     }
 
     // --- Wrap api.registerTool so every plugin tool definition lands in
@@ -909,6 +915,7 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createDebugSessionListTool());
     api.registerTool((_ctx: any) => createDebugSessionReadTool());
     api.registerTool((_ctx: any) => createDebugJobTraceTool());
+    api.registerTool((_ctx: any) => createLogsQueryTool());
 
     // --- Session digest (clean transcript for Engram) ---
     api.registerTool((ctx: any) => createSessionDigestTool(ctx.sessionKey));
@@ -6136,23 +6143,26 @@ const teamOrchestration = {
       }
     });
 
-    api.registerGatewayMethod("job.healthCheck", async ({ respond }: any) => {
-      const jobs = await listJobs();
-      const alerts: Array<{
-        jobId: string;
-        jobTitle: string;
-        coordinatorAgentId: string;
-        resumePrompt: string;
-        sessionKey: string;
-        reason: string;
-        /** Originating session so the UI can re-parent the coordinator spawn. */
-        createdBySession?: string;
-        /** Existing coordinator session key -- if still alive, the UI should
-         *  inject a resume message into it instead of spawning a new session. */
-        existingSessionKey?: string;
-      }> = [];
+    // Server-side resume cooldown gate. The orchestrator timer uses the
+    // same window inside canSetNeedsResume; the RPC re-checks to avoid a
+    // double-fire when the UI poll lands within ms of the timer tick.
+    const RESUME_COOLDOWN_MS = 90_000;
+    const MAX_RESUME_ATTEMPTS = 3;
+    const canResumeNow = (job: any): boolean => {
+      const o = job.orchestrator;
+      if (!o) return true;
+      if ((o.resumeAttempts ?? 0) >= MAX_RESUME_ATTEMPTS) return false;
+      if (!o.lastResumedAt) return true;
+      return Date.now() - new Date(o.lastResumedAt).getTime() > RESUME_COOLDOWN_MS;
+    };
 
-      // Completion notifications for jobs that finished but haven't notified the originating session
+    api.registerGatewayMethod("job.healthCheck", async ({ respond }: any) => {
+      const healthLog = createTaggedLogger(api.logger, "health-check");
+      const jobs = await listJobs();
+
+      // Completion notifications for jobs that finished but haven't notified
+      // the originating session. UI still does the chat.inject -- this needs
+      // a live webchat session, so server-side dispatch isn't a fit.
       const completions: Array<{
         jobId: string;
         jobTitle: string;
@@ -6161,7 +6171,9 @@ const teamOrchestration = {
       }> = [];
 
       // Task-level resume nudges: tell an existing worker session to continue
-      // (preserves working context, avoids spawning a fresh worker).
+      // (preserves working context, avoids spawning a fresh worker). Drained
+      // here and handed to the UI -- the worker resume goes through the
+      // existing gateway agent API which the UI already wraps.
       const taskResumeAlerts: Array<{
         jobId: string;
         jobTitle: string;
@@ -6172,7 +6184,6 @@ const teamOrchestration = {
       }> = [];
 
       for (const job of jobs) {
-        // Check for completed jobs needing originating-session notification
         if (
           job.status === "completed" &&
           job.createdBySession &&
@@ -6189,7 +6200,6 @@ const teamOrchestration = {
             summary,
           });
 
-          // Mark as notified so we don't repeat
           job.orchestrator = {
             ...job.orchestrator,
             completionNotifiedAt: new Date().toISOString(),
@@ -6198,8 +6208,6 @@ const teamOrchestration = {
           await saveJob(job);
         }
 
-        // Drain queued task resume nudges. Each fires exactly once -- entries
-        // are removed from the job after we hand them to the UI.
         const pendingNudges = (job.orchestrator?.taskResumeNudges ?? []).filter((n) => !n.deliveredAt);
         if (pendingNudges.length > 0) {
           for (const n of pendingNudges) {
@@ -6222,47 +6230,18 @@ const teamOrchestration = {
           await saveJob(job);
         }
 
-        if (!job.orchestrator?.needsResume) continue;
-        await ensureJobWorkspace(job);
-
-        const reason = job.orchestrator.needsResumeReason ?? "Unknown";
-        const tasks = await listTasks(job.id);
-        const pendingTasks = tasks.filter((task) => ["pending", "approved"].includes(task.status));
-        const runIdForResume = pendingTasks[0]?.runId ?? `resume-${randomUUID()}`;
-        const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, job.id, runIdForResume);
-
-        // Find the existing coordinator session key from active runs so the UI
-        // can inject a resume message into it directly (avoiding label collisions
-        // and preventing destructive session deletion).
-        const activeRuns = (await listRuns(job.id)).filter((r) => r.status === "active" && r.coordinatorSessionKey);
-        const existingSessionKey = activeRuns[0]?.coordinatorSessionKey ?? undefined;
-
-        // Pass the old session key so the new coordinator can digest the
-        // previous conversation and recover operator decisions/context.
-        const resumePrompt = await buildJobResumePrompt(job, pendingTasks, existingSessionKey);
-
-        job.orchestrator = {
-          ...job.orchestrator,
-          needsResume: false,
-          lastResumedAt: new Date().toISOString(),
-          resumeAttempts: (job.orchestrator.resumeAttempts ?? 0) + 1,
-        };
-        job.updatedAt = new Date().toISOString();
-        await saveJob(job);
-
-        alerts.push({
-          jobId: job.id,
-          jobTitle: job.title,
-          coordinatorAgentId: job.team.coordinator.agentId,
-          resumePrompt,
-          sessionKey,
-          reason,
-          createdBySession: job.createdBySession,
-          existingSessionKey,
-        });
+        // Coordinator resume: now dispatched server-side. The orchestrator
+        // timer (30s) already does this autonomously; firing here too means
+        // the UI poll (15s) gives a snappier reaction when a user opens the
+        // tab right after a stall is detected.
+        if (job.orchestrator?.needsResume && canResumeNow(job)) {
+          await resumeJob(job, (p) => api.runtime.subagent.run(p), healthLog);
+        }
       }
 
-      respond(true, { alerts, completions, taskResumeAlerts });
+      // `alerts` retained as empty for one release so older UI bundles that
+      // still expect the field do not crash; remove once UI is past v?.?.?.
+      respond(true, { alerts: [], completions, taskResumeAlerts });
     });
 
     // --- Onboarding status (cached -- instant response) ---

@@ -47,6 +47,21 @@ debug_job_trace(jobId: "abc123", includeSystemPrompts: true)      -- preview wha
 debug_job_trace(jobId: "abc123", includeTokenAnalysis: true, includeSystemPrompts: true)  -- full picture
 ```
 
+### logs_query
+
+Read structured plugin log lines from journald. Every line emitted by the orchestrator, the health-check RPC, the coordinator runtime, and task-recovery paths carries tagged fields (`component`, `evt`, `job`, `run`, `task`, `session`) so you can pinpoint exactly what the platform decided and when -- without grepping by hand on the host.
+
+```
+logs_query(job: "474d0ec4")                                       -- everything about one job in the last hour
+logs_query(job: "474d0ec4", since: "6h")                          -- widen the window
+logs_query(component: "orch", evt: "stale-active-run")            -- specific orchestrator decision
+logs_query(component: "orch", level: "warn", since: "1d")         -- recent warnings/errors
+logs_query(task: "f1e85b54", since: "2h")                         -- everything about one task
+logs_query(evt: "resume-dispatched", since: "1d", limit: 50)      -- every coordinator resume in the last day
+```
+
+Bare-metal hosts (mai, host.example.com) only -- containerised deploys log to stdout, where logs_query has no source to read.
+
 ## Investigation Workflows
 
 ### "How was this job done?"
@@ -88,6 +103,12 @@ The system prompt includes everything: the agent's base instructions, workspace 
 1. `debug_job_trace(jobId)` -- find the failed task and its session key
 2. `debug_session_read(sessionKey)` -- read the full execution transcript
 3. Look for: tool errors, confused agent behaviour, missing context, timeout
+
+### "Why did the coordinator stall or take so long?"
+
+1. `logs_query(job: <jobId>, since: <window>)` -- pull every platform decision about the job (orchestrator detections, resume dispatches, task recoveries, idle-coordinator gates)
+2. Look for: `evt=stale-active-run` (coordinator finished work but never called `run_complete`), `evt=idle-coordinator` (no claimed tasks, coordinator silent), `evt=task-stuck-claimed` (worker died), `evt=resume-dispatched` (auto-resume fired), `evt=bailed-out` (3 failed resumes; manual intervention required)
+3. Cross-reference timestamps with the coordinator transcript via `debug_session_read` -- a gap in `logs_query` output between detection and resume is a sign the auto-resume cooldown blocked an immediate retry; a gap in the transcript despite resumes firing is a sign the LLM is genuinely stuck or rate-limited
 
 ## Output Format
 
