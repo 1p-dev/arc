@@ -1,0 +1,952 @@
+import { randomUUID } from "crypto";
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+
+import type { Run, WorkspaceRef } from "../types.js";
+import {
+  appendActivity,
+  appendJobRunId,
+  buildActivity,
+  clearJobs,
+  deleteJob,
+  getJob,
+  insertRun,
+  listActivities,
+  listJobs,
+  listJobsPaged,
+  listMessages,
+  listRuns,
+  listTasks,
+  listTasksByAgent,
+  saveJob,
+  saveMessages,
+  saveTasks,
+  updateRun,
+} from "../registry.js";
+import {
+  backfillRunSessionKeys,
+  deriveRunStatus,
+  ensureJobWorkspace,
+  ensureJobWorkspaceSelection,
+  makeCoordinationSessionKey,
+  normaliseLocalPath,
+  workspaceErrorMessage,
+} from "../coordination-context.js";
+import { withJobLock } from "../job-mutex.js";
+import { resumeJob } from "../orchestrator.js";
+import { createTaggedLogger } from "../log.js";
+import { buildJobResumePrompt } from "../job-prompt.js";
+import { getDb, sqlParams } from "../db.js";
+import { getBuildInfo } from "../build-info.js";
+import {
+  workspaceFindByLocalPath,
+  ensureNamedWorkspaceForLocalPath,
+} from "../tools/workspace-manager.js";
+import {
+  listWorkspaceDirectory,
+  readWorkspaceFileForDownload,
+  searchWorkspace,
+  writeWorkspaceFileFromBase64,
+} from "../workspace.js";
+import {
+  emitJobDeleted,
+  emitJobUpdated,
+  emitWorkspaceFilesUpdated,
+} from "../events/publishers.js";
+import { findOwningWorkspaceIdForLocalPath } from "../events/search-documents.js";
+
+/**
+ * Register every `job.*` gateway method plus the closely-related `agent.tasks`
+ * lookup. Covers job lifecycle (list / get / close / delete / clear), run
+ * orchestration (runs / runStart / run / approvePlan / rejectPlan /
+ * retryTask), task readouts (tasks / messages / activities / taskDetail),
+ * operator inbox + read-marking, usage analytics, the per-job workspace
+ * browser (list / search / download / upload), and the orchestrator
+ * health-check sweep that drives completion + resume nudges.
+ *
+ * The healthCheck handler calls `api.runtime.subagent.run` (to fire the
+ * coordinator-resume) and `api.logger` (for tagged logging) — both come from
+ * the `api` parameter. No other shared closure state.
+ */
+export function registerJobRpcs(api: OpenClawPluginApi): void {
+  api.registerGatewayMethod("job.ping", async ({ respond }: any) => {
+    const jobs = await listJobs();
+    const build = getBuildInfo();
+    respond(true, { ok: true, jobCount: jobs.length, build });
+  });
+
+  api.registerGatewayMethod("job.list", async ({ params, respond }: any) => {
+    try {
+      const { search, status, offset, limit } = (params ?? {}) as {
+        search?: string;
+        status?: string;
+        offset?: number;
+        limit?: number;
+      };
+      // If any filter/pagination params are provided, use paged query
+      if (search || status || typeof offset === "number" || typeof limit === "number") {
+        const result = await listJobsPaged({ search, status: status as any, offset, limit });
+        respond(true, result);
+      } else {
+        // Backward compat: return plain array when no params
+        const jobs = await listJobs();
+        respond(true, jobs);
+      }
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to list jobs" });
+    }
+  });
+
+  api.registerGatewayMethod("job.clear", async ({ respond }: any) => {
+    try {
+      const jobs = await listJobs();
+      const result = await clearJobs();
+      for (const job of jobs) {
+        emitJobDeleted(job.id, { action: "clear" });
+      }
+      respond(true, result);
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to clear jobs" });
+    }
+  });
+
+  api.registerGatewayMethod("job.delete", async ({ params, respond }: any) => {
+    const { jobId } = params as { jobId: string };
+    if (!jobId) { respond(false, { error: "missing jobId" }); return; }
+    try {
+      const result = await deleteJob(jobId);
+      respond(true, result);
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to delete job" });
+    }
+  });
+
+  api.registerGatewayMethod("job.close", async ({ params, respond }: any) => {
+    const { jobId } = params as { jobId: string };
+    if (!jobId) { respond(false, { error: "missing jobId" }); return; }
+    try {
+      const job = await getJob(jobId);
+      if (!job) { respond(false, { error: "not_found" }); return; }
+      if (job.status !== "active") {
+        respond(false, { error: "invalid_status", message: `Job is already ${job.status}` });
+        return;
+      }
+      job.status = "completed";
+      job.updatedAt = new Date().toISOString();
+      await saveJob(job);
+      emitJobUpdated(jobId, { field: "status", status: "completed" });
+      respond(true, { ok: true, status: "completed" });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to close job" });
+    }
+  });
+
+  api.registerGatewayMethod("job.workspaces.update", async ({ params, respond }: any) => {
+    const { jobId, workspaces } = params as { jobId: string; workspaces: WorkspaceRef[] };
+    if (!jobId) { respond(false, { error: "missing jobId" }); return; }
+    if (!Array.isArray(workspaces)) { respond(false, { error: "invalid_workspaces" }); return; }
+    try {
+      const job = await getJob(jobId);
+      if (!job) { respond(false, { error: "not_found" }); return; }
+      const resolvedWorkspaces: WorkspaceRef[] = [];
+      for (const workspace of workspaces) {
+        if (workspace.provider !== "local") {
+          resolvedWorkspaces.push(workspace);
+          continue;
+        }
+
+        let workspaceId = workspace.workspaceId;
+        if (!workspaceId) {
+          const directMatch = await workspaceFindByLocalPath(workspace.uri);
+          if (directMatch) {
+            workspaceId = directMatch.id;
+          } else {
+            const existingMatch = (job.workspaces ?? []).find((candidate) =>
+              candidate.provider === "local"
+              && candidate.workspaceId
+              && normaliseLocalPath(candidate.uri) === normaliseLocalPath(workspace.uri),
+            );
+            if (existingMatch?.workspaceId) {
+              workspaceId = existingMatch.workspaceId;
+            } else {
+              const namedWorkspace = await ensureNamedWorkspaceForLocalPath({
+                localPath: workspace.uri,
+                name: workspace.label?.trim() || job.title,
+                description: `Workspace for job "${job.title}"`,
+                isManual: false,
+              });
+              workspaceId = namedWorkspace.id;
+            }
+          }
+        }
+
+        resolvedWorkspaces.push({ ...workspace, workspaceId });
+      }
+
+      job.workspaces = resolvedWorkspaces;
+      job.updatedAt = new Date().toISOString();
+      await saveJob(job);
+      emitJobUpdated(jobId, { field: "workspaces" });
+      respond(true, { ok: true, workspaces: job.workspaces });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to update job workspaces" });
+    }
+  });
+
+  api.registerGatewayMethod("job.get", async ({ params, respond }: any) => {
+    const { jobId } = params as { jobId: string };
+    const job = await getJob(jobId);
+    if (!job) {
+      respond(false, { error: "not_found" });
+      return;
+    }
+    await ensureJobWorkspace(job);
+
+    const tasks = await listTasks(jobId);
+    const messages = await listMessages(jobId);
+    const runs = await listRuns(jobId);
+    await backfillRunSessionKeys(job, runs);
+    const runsById = new Map(runs.map((run) => [run.id, run]));
+    const orderedRuns = job.runs
+      .map((runId) => runsById.get(runId))
+      .filter((run): run is Run => Boolean(run))
+      .map((run) => ({ ...run, status: deriveRunStatus(run, tasks) }));
+
+    const SKIP_AGENTS = new Set(["coordinator", "unknown"]);
+    job.agents = [...new Set(tasks.map((t) => t.assignedTo).filter((a): a is string => !!a && !SKIP_AGENTS.has(a)))];
+
+    respond(true, { job, tasks, messages: messages.slice(-50), runs: orderedRuns });
+  });
+
+  api.registerGatewayMethod("job.runs", async ({ params, respond }: any) => {
+    const { jobId } = params as { jobId: string };
+    const job = await getJob(jobId);
+    if (!job) {
+      respond(false, { error: "not_found" });
+      return;
+    }
+
+    const tasks = await listTasks(jobId);
+    const runs = await listRuns(jobId);
+    await backfillRunSessionKeys(job, runs);
+    const runsById = new Map(runs.map((run) => [run.id, run]));
+    const orderedRuns = job.runs
+      .map((runId) => runsById.get(runId))
+      .filter((run): run is Run => Boolean(run))
+      .map((run) => ({ ...run, status: deriveRunStatus(run, tasks) }));
+
+    respond(true, orderedRuns);
+  });
+
+
+  api.registerGatewayMethod("job.runStart", async ({ params, respond }: any) => {
+    const { jobId, runId, strategy } = params as { jobId: string; runId: string; strategy?: string };
+    const job = await getJob(jobId);
+    if (!job) {
+      respond(false, { error: "not_found" });
+      return;
+    }
+    await ensureJobWorkspace(job);
+
+    const runs = await listRuns(jobId);
+    const run = runs.find((candidate) => candidate.id === runId);
+    if (!run) {
+      respond(false, { error: "not_found", message: `Run ${runId} not found.` });
+      return;
+    }
+
+    if (run.status === "done" || run.status === "failed") {
+      respond(false, { error: "invalid_status", message: `Run ${runId} is ${run.status}.` });
+      return;
+    }
+
+    const runsById = new Map<string, Run>(runs.map((candidate) => [candidate.id, candidate]));
+    const unresolvedDeps = run.dependsOn.filter((depId) => runsById.get(depId)?.status !== "done");
+    if (unresolvedDeps.length > 0) {
+      respond(false, {
+        error: "dependencies_blocked",
+        message: "Run dependencies are not completed.",
+        waitingOn: unresolvedDeps,
+      });
+      return;
+    }
+
+    const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+    await updateRun(run.id, { status: "active", coordinatorSessionKey: sessionKey });
+
+    // Short task for sessions_spawn -- the full coordinator protocol is
+    // injected server-side via the before_prompt_build hook.
+    const prompt = [
+      `Coordinate job "${job.title}".`,
+      `Job ID: ${jobId}`,
+      `Run ID: ${run.id}`,
+      `Strategy: ${strategy ?? "captain"}`,
+      `Instruction: ${run.instruction}`,
+    ].join("\n");
+    respond(true, {
+      coordinatorAgentId: job.team.coordinator.agentId,
+      prompt,
+      sessionKey,
+      coordinationSessionKey: sessionKey,
+      runId: run.id,
+    });
+  });
+
+  api.registerGatewayMethod("job.workspace.list", async ({ params, respond }: any) => {
+    const { jobId, path, includeHidden, workspaceIndex, workspaceLabel } = params as {
+      jobId: string;
+      path?: string;
+      includeHidden?: boolean;
+      workspaceIndex?: number;
+      workspaceLabel?: string;
+    };
+
+    const job = await getJob(jobId);
+    if (!job) {
+      respond(false, { error: "not_found", message: `Job ${jobId} not found.` });
+      return;
+    }
+
+    try {
+      const { workspace } = await ensureJobWorkspaceSelection(job, { workspaceIndex, workspaceLabel });
+      const result = await listWorkspaceDirectory(workspace, path, includeHidden === true);
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+    }
+  });
+
+  api.registerGatewayMethod("job.workspace.search", async ({ params, respond }: any) => {
+    const { jobId, query, path, limit, workspaceIndex, workspaceLabel } = params as {
+      jobId: string;
+      query: string;
+      path?: string;
+      limit?: number;
+      workspaceIndex?: number;
+      workspaceLabel?: string;
+    };
+
+    const job = await getJob(jobId);
+    if (!job) {
+      respond(false, { error: "not_found", message: `Job ${jobId} not found.` });
+      return;
+    }
+
+    try {
+      const { workspace } = await ensureJobWorkspaceSelection(job, { workspaceIndex, workspaceLabel });
+      const result = await searchWorkspace(workspace, query, path, limit ?? 100);
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+    }
+  });
+
+  api.registerGatewayMethod("job.workspace.download", async ({ params, respond }: any) => {
+    const { jobId, path, workspaceIndex, workspaceLabel } = params as {
+      jobId: string;
+      path: string;
+      workspaceIndex?: number;
+      workspaceLabel?: string;
+    };
+
+    const job = await getJob(jobId);
+    if (!job) {
+      respond(false, { error: "not_found", message: `Job ${jobId} not found.` });
+      return;
+    }
+
+    try {
+      const { workspace } = await ensureJobWorkspaceSelection(job, { workspaceIndex, workspaceLabel });
+      const result = await readWorkspaceFileForDownload(workspace, path);
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+    }
+  });
+
+  api.registerGatewayMethod("job.workspace.upload", async ({ params, respond }: any) => {
+    const { jobId, path, contentBase64, overwrite, workspaceIndex, workspaceLabel } = params as {
+      jobId: string;
+      path: string;
+      contentBase64: string;
+      overwrite?: boolean;
+      workspaceIndex?: number;
+      workspaceLabel?: string;
+    };
+
+    const job = await getJob(jobId);
+    if (!job) {
+      respond(false, { error: "not_found", message: `Job ${jobId} not found.` });
+      return;
+    }
+
+    try {
+      const { workspace } = await ensureJobWorkspaceSelection(job, { workspaceIndex, workspaceLabel });
+      const result = await writeWorkspaceFileFromBase64(
+        workspace,
+        path,
+        contentBase64,
+        overwrite !== false,
+      );
+      if (workspace.provider === "local") {
+        const workspaceId = await findOwningWorkspaceIdForLocalPath(workspace.uri);
+        if (workspaceId) emitWorkspaceFilesUpdated(workspaceId, { action: "upload", origin: "user", path });
+      }
+      respond(true, result);
+    } catch (error) {
+      respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
+    }
+  });
+
+  // --- Job tasks & activities ---
+
+  api.registerGatewayMethod("job.tasks", async ({ params, respond }: any) => {
+    const { jobId } = params as { jobId: string };
+    const tasks = await listTasks(jobId);
+    respond(true, tasks);
+  });
+
+  api.registerGatewayMethod("agent.tasks", async ({ params, respond }: any) => {
+    const { agentId, offset, limit } = params as { agentId: string; offset?: number; limit?: number };
+    const result = await listTasksByAgent({ agentId, offset, limit });
+    respond(true, result);
+  });
+
+  api.registerGatewayMethod("job.messages", async ({ params, respond }: any) => {
+    const { jobId, limit } = params as { jobId: string; limit?: number };
+    const msgs = await listMessages(jobId);
+    respond(true, msgs.slice(-(limit ?? 50)));
+  });
+
+  api.registerGatewayMethod("job.activities", async ({ params, respond }: any) => {
+    const { jobId, taskId, limit } = params as { jobId: string; taskId?: string; limit?: number };
+    let activities = await listActivities(jobId);
+    if (taskId) activities = activities.filter((activity) => activity.taskId === taskId);
+    respond(true, activities.slice(-(limit ?? 100)));
+  });
+
+  api.registerGatewayMethod("job.taskDetail", async ({ params, respond }: any) => {
+    const { jobId, taskId } = params as { jobId: string; taskId: string };
+    const tasks = await listTasks(jobId);
+    const task = tasks.find((candidate) => candidate.id === taskId);
+    if (!task) {
+      respond(false, { error: "not_found" });
+      return;
+    }
+
+    const activities = (await listActivities(jobId)).filter((activity) => activity.taskId === taskId);
+    respond(true, { task, activities });
+  });
+
+  api.registerGatewayMethod("job.approvePlan", async ({ params, respond }: any) => {
+    const { taskId, jobId, notes } = params as { taskId: string; jobId: string; notes?: string };
+    const tasks = await listTasks(jobId);
+    const task = tasks.find((candidate) => candidate.id === taskId);
+    if (!task || task.status !== "planning") {
+      respond(false, { error: "invalid", message: "Task not found or not in planning status." });
+      return;
+    }
+
+    task.status = "approved";
+    task.planApprovedBy = "operator";
+    await saveTasks(jobId, tasks);
+    await appendActivity(jobId, buildActivity(jobId, taskId, "plan_approved", "operator", task.title));
+
+    if (notes && task.assignedTo) {
+      const msg = {
+        id: randomUUID(),
+        jobId,
+        fromAgentId: "operator",
+        toAgentId: task.assignedTo,
+        subject: `Plan approved: ${task.title}`,
+        body: `Your plan has been approved by the operator.\n\nNotes: ${notes}`,
+        sentAt: new Date().toISOString(),
+        readBy: [] as string[],
+      };
+
+      const msgs = await listMessages(jobId);
+      msgs.push(msg);
+      await saveMessages(jobId, msgs);
+    }
+
+    respond(true, { approved: true, taskId });
+  });
+
+  api.registerGatewayMethod("job.rejectPlan", async ({ params, respond }: any) => {
+    const { taskId, jobId, reason } = params as { taskId: string; jobId: string; reason: string };
+    const tasks = await listTasks(jobId);
+    const task = tasks.find((candidate) => candidate.id === taskId);
+    if (!task || task.status !== "planning") {
+      respond(false, { error: "invalid", message: "Task not found or not in planning status." });
+      return;
+    }
+
+    const submitter = task.assignedTo;
+    task.status = "pending";
+    task.plan = undefined;
+    task.assignedTo = undefined;
+    await saveTasks(jobId, tasks);
+    await appendActivity(jobId, buildActivity(jobId, taskId, "plan_rejected", "operator", reason.slice(0, 120)));
+
+    if (submitter) {
+      const msg = {
+        id: randomUUID(),
+        jobId,
+        fromAgentId: "operator",
+        toAgentId: submitter,
+        subject: `Plan rejected: ${task.title}`,
+        body: `Your plan was rejected by the operator.\n\nReason: ${reason}`,
+        sentAt: new Date().toISOString(),
+        readBy: [] as string[],
+      };
+
+      const msgs = await listMessages(jobId);
+      msgs.push(msg);
+      await saveMessages(jobId, msgs);
+    }
+
+    respond(true, { rejected: true, taskId });
+  });
+
+  api.registerGatewayMethod("job.retryTask", async ({ params, respond }: any) => {
+    const { taskId, jobId, reason } = params as { taskId: string; jobId: string; reason?: string };
+    const tasks = await listTasks(jobId);
+    const task = tasks.find((candidate) => candidate.id === taskId);
+    if (!task) {
+      respond(false, { error: "not_found", message: `Task ${taskId} not found.` });
+      return;
+    }
+
+    if (task.status === "done") {
+      respond(false, { error: "invalid", message: "Cannot retry a completed task." });
+      return;
+    }
+
+    const failureResult = task.result;
+    const previousAssignee = task.assignedTo;
+
+    const hadApprovedPlan = task.plan && task.planApprovedBy;
+    task.status = hadApprovedPlan ? "approved" : "pending";
+    task.assignedTo = undefined;
+    task.claimedAt = undefined;
+    task.completedAt = undefined;
+    task.sessionKey = undefined;
+    task.result = undefined;
+
+    await saveTasks(jobId, tasks);
+    await appendActivity(jobId, buildActivity(jobId, taskId, "escalated", "operator", reason ?? "Escalated from UI"));
+
+    const job = await getJob(jobId);
+    if (job) {
+      const msg = {
+        id: randomUUID(),
+        jobId,
+        fromAgentId: "operator",
+        toAgentId: job.team.coordinator.agentId,
+        subject: `Escalated: ${task.title}`,
+        body: [
+          `Task "${task.title}" (${taskId}) has been escalated for re-evaluation.`,
+          reason ? `Reason: ${reason}` : "",
+          failureResult ? `Previous result: ${failureResult}` : "",
+          previousAssignee ? `Previously assigned to: ${previousAssignee}` : "",
+          `The task is now ${task.status} and ready to be re-assigned.`,
+        ].filter(Boolean).join("\n\n"),
+        sentAt: new Date().toISOString(),
+        readBy: [] as string[],
+      };
+
+      const msgs = await listMessages(jobId);
+      msgs.push(msg);
+      await saveMessages(jobId, msgs);
+    }
+
+    const pendingTasks = tasks.filter((candidate) => ["pending", "approved"].includes(candidate.status));
+    if (job) await ensureJobWorkspace(job);
+    const resumePrompt = job ? await buildJobResumePrompt(job, pendingTasks) : undefined;
+
+    let sessionKey: string | undefined;
+    if (job) {
+      sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, task.runId);
+    }
+
+    respond(true, {
+      retried: true,
+      taskId,
+      newStatus: task.status,
+      coordinatorAgentId: job?.team.coordinator.agentId,
+      resumePrompt,
+      sessionKey,
+    });
+  });
+
+  api.registerGatewayMethod("job.operatorInbox", async ({ params, respond }: any) => {
+    const {
+      limit = 50,
+      offset = 0,
+      includeRead = false,
+      onlyInputNeeded = true,
+      toOperatorOnly = true,
+      onlyTaskFailureAlerts = false,
+    } = (params ?? {}) as {
+      limit?: number;
+      offset?: number;
+      includeRead?: boolean;
+      onlyInputNeeded?: boolean;
+      toOperatorOnly?: boolean;
+      onlyTaskFailureAlerts?: boolean;
+    };
+    const jobs = await listJobs();
+    const allOperatorMessages: Array<{
+      id: string;
+      jobId: string;
+      fromAgentId: string;
+      toAgentId?: string;
+      inputNeeded?: boolean;
+      alertKind?: "task_failure";
+      subject?: string;
+      body: string;
+      sentAt: string;
+      readBy: string[];
+    }> = [];
+
+    for (const job of jobs) {
+      const msgs = await listMessages(job.id);
+      const operatorMsgs = msgs.filter((msg) => {
+        if (toOperatorOnly && msg.toAgentId !== "operator") return false;
+        if (!includeRead) {
+          if (msg.toAgentId !== "operator") return false;
+          if (msg.readBy.includes("operator")) return false;
+        }
+        if (onlyInputNeeded && msg.toAgentId === "operator" && msg.inputNeeded !== true) return false;
+        if (onlyTaskFailureAlerts && msg.alertKind !== "task_failure") return false;
+        return true;
+      });
+      allOperatorMessages.push(...operatorMsgs);
+    }
+
+    allOperatorMessages.sort((a, b) => b.sentAt.localeCompare(a.sentAt));
+    const safeOffset = Math.max(0, offset);
+    const safeLimit = Math.max(1, limit);
+    respond(true, {
+      messages: allOperatorMessages.slice(safeOffset, safeOffset + safeLimit),
+      total: allOperatorMessages.length,
+      offset: safeOffset,
+      limit: safeLimit,
+    });
+  });
+
+  api.registerGatewayMethod("job.operatorMarkRead", async ({ params, respond }: any) => {
+    const { messageIds } = params as { messageIds: string[] };
+    const jobs = await listJobs();
+
+    let marked = 0;
+    for (const job of jobs) {
+      const msgs = await listMessages(job.id);
+      let changed = false;
+      for (const msg of msgs) {
+        if (messageIds.includes(msg.id) && !msg.readBy.includes("operator")) {
+          msg.readBy.push("operator");
+          changed = true;
+          marked += 1;
+        }
+      }
+
+      if (changed) {
+        await saveMessages(job.id, msgs);
+      }
+    }
+
+    respond(true, { marked });
+  });
+
+  api.registerGatewayMethod("job.run", async ({ params, respond }: any) => {
+    const { jobId, task, strategy } = params as { jobId: string; task: string; strategy?: string };
+    const job = await getJob(jobId);
+    if (!job) {
+      respond(false, { error: "not_found" });
+      return;
+    }
+    await ensureJobWorkspace(job);
+
+    // Lock: dedup check + create/reuse is a read-modify-write cycle
+    const { run, sessionKey } = await withJobLock(jobId, async () => {
+      const runs = await listRuns(jobId);
+
+      // Dedup: if a run with the same instruction was created in the last 60s, reuse it
+      const recent = runs.find(
+        (r) =>
+          r.instruction === task &&
+          Date.now() - new Date(r.createdAt).getTime() < 60_000,
+      );
+
+      let run: Run;
+      if (recent) {
+        run = recent;
+        const sk = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+        const needsUpdate =
+          run.status === "planned" || run.status === "pending" || run.coordinatorSessionKey !== sk;
+        if (needsUpdate) {
+          await updateRun(run.id, { status: "active", coordinatorSessionKey: sk });
+          run.status = "active";
+          run.coordinatorSessionKey = sk;
+        }
+      } else {
+        run = {
+          id: randomUUID(),
+          jobId,
+          instruction: task,
+          createdAt: new Date().toISOString(),
+          status: "active",
+          tasks: [],
+          dependsOn: [],
+          plan: undefined,
+          summary: undefined,
+          order: runs.length,
+          coordinatorSessionKey: undefined,
+        };
+        const sk = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+        run.coordinatorSessionKey = sk;
+        await insertRun(run);
+        await appendJobRunId(jobId, run.id);
+      }
+
+      return { run, sessionKey: run.coordinatorSessionKey! };
+    });
+
+    // Short task for sessions_spawn -- the full coordinator protocol is
+    // injected server-side via the before_prompt_build hook.
+    const prompt = [
+      `Coordinate job "${job.title}".`,
+      `Job ID: ${jobId}`,
+      `Run ID: ${run.id}`,
+      `Strategy: ${strategy ?? "captain"}`,
+      `Instruction: ${task}`,
+    ].join("\n");
+    respond(true, {
+      coordinatorAgentId: job.team.coordinator.agentId,
+      prompt,
+      sessionKey,
+      coordinationSessionKey: sessionKey,
+      runId: run.id,
+    });
+  });
+
+  api.registerGatewayMethod("job.usage", async ({ params, respond }: any) => {
+    try {
+      const { since, until } = (params ?? {}) as { since?: string; until?: string };
+
+      const db = getDb();
+
+      // Build WHERE clause for date filtering
+      const conditions: string[] = [];
+      const bindings: unknown[] = [];
+      if (since) { conditions.push("createdAt >= ?"); bindings.push(since); }
+      if (until) { conditions.push("createdAt <= ?"); bindings.push(until); }
+      const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+      // Jobs in range
+      const jobRows = db.prepare(`SELECT id, title, status, createdAt, createdByAgent FROM jobs ${where} ORDER BY createdAt ASC`).all(...sqlParams(...bindings)) as Array<Record<string, unknown>>;
+
+      // Tasks -- filter by date window using createdAt
+      const taskConditions: string[] = [];
+      const taskBindings: unknown[] = [];
+      if (since) { taskConditions.push("createdAt >= ?"); taskBindings.push(since); }
+      if (until) { taskConditions.push("createdAt <= ?"); taskBindings.push(until); }
+      const taskWhere = taskConditions.length > 0 ? `WHERE ${taskConditions.join(" AND ")}` : "";
+      const taskRows = db.prepare(`SELECT id, jobId, status, assignedTo, createdAt, completedAt FROM tasks ${taskWhere} ORDER BY createdAt ASC`).all(...sqlParams(...taskBindings)) as Array<Record<string, unknown>>;
+
+      // Activities in range -- for timeline
+      const activityBindings: unknown[] = [];
+      const activityConditions: string[] = [];
+      if (since) { activityConditions.push("timestamp >= ?"); activityBindings.push(since); }
+      if (until) { activityConditions.push("timestamp <= ?"); activityBindings.push(until); }
+      const activityWhere = activityConditions.length > 0 ? `WHERE ${activityConditions.join(" AND ")}` : "";
+      const activityRows = db.prepare(`SELECT kind, agent, timestamp FROM activities ${activityWhere} ORDER BY timestamp ASC`).all(...sqlParams(...activityBindings)) as Array<Record<string, unknown>>;
+
+      // --- Daily buckets (for chart) ---
+      const dayMap = new Map<string, { jobs: number; tasks: number; activity: number }>();
+
+      const dayKey = (ts: string): string | null => {
+        const d = new Date(ts);
+        if (Number.isNaN(d.getTime())) return null;
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      };
+
+      const ensureDay = (key: string) => {
+        if (!dayMap.has(key)) dayMap.set(key, { jobs: 0, tasks: 0, activity: 0 });
+        return dayMap.get(key)!;
+      };
+
+      for (const row of jobRows) {
+        const key = dayKey(row.createdAt as string);
+        if (key) ensureDay(key).jobs++;
+      }
+      for (const row of taskRows) {
+        const ts = (row.completedAt as string) || (row.createdAt as string);
+        const key = dayKey(ts);
+        if (key) ensureDay(key).tasks++;
+      }
+      for (const row of activityRows) {
+        const key = dayKey(row.timestamp as string);
+        if (key) ensureDay(key).activity++;
+      }
+
+      const chartData = Array.from(dayMap.entries())
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([date, counts]) => ({ date, ...counts }));
+
+      // --- By-agent breakdown ---
+      const agentTaskMap = new Map<string, number>();
+      const agentJobMap = new Map<string, number>();
+
+      for (const row of taskRows) {
+        if (row.assignedTo) {
+          agentTaskMap.set(row.assignedTo as string, (agentTaskMap.get(row.assignedTo as string) ?? 0) + 1);
+        }
+      }
+      for (const row of jobRows) {
+        const agent = (row.createdByAgent as string) || "unknown";
+        agentJobMap.set(agent, (agentJobMap.get(agent) ?? 0) + 1);
+      }
+
+      const allAgents = new Set([...agentTaskMap.keys(), ...agentJobMap.keys()]);
+      const totalTasks = Math.max(taskRows.length, 1);
+      const byAgent = Array.from(allAgents)
+        .map((agent) => ({
+          agent,
+          tasks: agentTaskMap.get(agent) ?? 0,
+          jobs: agentJobMap.get(agent) ?? 0,
+          pct: Math.round(((agentTaskMap.get(agent) ?? 0) / totalTasks) * 1000) / 10,
+        }))
+        .sort((a, b) => b.tasks - a.tasks);
+
+      // --- Totals ---
+      const totals = {
+        jobs: jobRows.length,
+        tasks: taskRows.length,
+        completedTasks: taskRows.filter((r) => r.status === "done").length,
+        failedTasks: taskRows.filter((r) => r.status === "failed").length,
+        activities: activityRows.length,
+      };
+
+      respond(true, { chartData, byAgent, totals });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to compute usage" });
+    }
+  });
+
+  // Server-side resume cooldown gate. The orchestrator timer uses the
+  // same window inside canSetNeedsResume; the RPC re-checks to avoid a
+  // double-fire when the UI poll lands within ms of the timer tick.
+  const RESUME_COOLDOWN_MS = 90_000;
+  const MAX_RESUME_ATTEMPTS = 3;
+  const canResumeNow = (job: any): boolean => {
+    const o = job.orchestrator;
+    if (!o) return true;
+    if ((o.resumeAttempts ?? 0) >= MAX_RESUME_ATTEMPTS) return false;
+    if (!o.lastResumedAt) return true;
+    return Date.now() - new Date(o.lastResumedAt).getTime() > RESUME_COOLDOWN_MS;
+  };
+
+  api.registerGatewayMethod("job.healthCheck", async ({ respond }: any) => {
+    const healthLog = createTaggedLogger(api.logger, "health-check");
+    const jobs = await listJobs();
+
+    // Completion notifications for jobs that finished but haven't notified
+    // the originating session. UI still does the chat.inject -- this needs
+    // a live webchat session, so server-side dispatch isn't a fit.
+    const completions: Array<{
+      jobId: string;
+      jobTitle: string;
+      createdBySession: string;
+      summary: string;
+    }> = [];
+
+    // Task-level resume nudges: tell an existing worker session to continue
+    // (preserves working context, avoids spawning a fresh worker). Drained
+    // here and handed to the UI -- the worker resume goes through the
+    // existing gateway agent API which the UI already wraps.
+    const taskResumeAlerts: Array<{
+      jobId: string;
+      jobTitle: string;
+      taskId: string;
+      taskTitle: string;
+      sessionKey: string;
+      reason: string;
+    }> = [];
+
+    for (const job of jobs) {
+      if (
+        job.status === "completed" &&
+        job.createdBySession &&
+        !job.orchestrator?.completionNotifiedAt
+      ) {
+        const runs = await listRuns(job.id);
+        const lastDoneRun = [...runs].reverse().find((r) => r.status === "done");
+        const summary = lastDoneRun?.summary ?? "Job completed.";
+
+        // UI side: render the JobCompletionCard via chat.inject. This writes
+        // an assistant-role transcript entry; it shows the card but does
+        // NOT trigger an LLM turn.
+        //
+        // We deliberately do NOT enqueue a server-side completion nudge
+        // here. The natural sessions_spawn / job-tool return path already
+        // delivers a tool result to the calling LLM, which IS a user-role
+        // event that wakes the model. Firing an additional nudge caused
+        // the assistant to duplicate its completion announcement.
+        //
+        // The pendingCompletionDeliveries queue + drainCompletionDeliveries
+        // infrastructure stays in place (see orchestrator.ts) for future
+        // fire-and-forget scenarios where the originating session moved on
+        // before the job finished. Call `enqueueCompletionDelivery(job, ...)`
+        // from that code path to opt in.
+        completions.push({
+          jobId: job.id,
+          jobTitle: job.title,
+          createdBySession: job.createdBySession,
+          summary,
+        });
+
+        job.orchestrator = {
+          ...job.orchestrator,
+          completionNotifiedAt: new Date().toISOString(),
+        };
+        job.updatedAt = new Date().toISOString();
+        await saveJob(job);
+      }
+
+      const pendingNudges = (job.orchestrator?.taskResumeNudges ?? []).filter((n) => !n.deliveredAt);
+      if (pendingNudges.length > 0) {
+        for (const n of pendingNudges) {
+          taskResumeAlerts.push({
+            jobId: job.id,
+            jobTitle: job.title,
+            taskId: n.taskId,
+            taskTitle: n.taskTitle,
+            sessionKey: n.sessionKey,
+            reason: n.reason,
+          });
+        }
+        job.orchestrator = {
+          ...job.orchestrator,
+          taskResumeNudges: (job.orchestrator?.taskResumeNudges ?? []).filter(
+            (n) => !pendingNudges.some((p) => p.taskId === n.taskId && p.queuedAt === n.queuedAt),
+          ),
+        };
+        job.updatedAt = new Date().toISOString();
+        await saveJob(job);
+      }
+
+      // Coordinator resume: now dispatched server-side. The orchestrator
+      // timer (30s) already does this autonomously; firing here too means
+      // the UI poll (15s) gives a snappier reaction when a user opens the
+      // tab right after a stall is detected.
+      if (job.orchestrator?.needsResume && canResumeNow(job)) {
+        await resumeJob(job, (p) => api.runtime.subagent.run(p), healthLog);
+      }
+    }
+
+    // `alerts` retained as empty for one release so older UI bundles that
+    // still expect the field do not crash; remove once UI is past v?.?.?.
+    respond(true, { alerts: [], completions, taskResumeAlerts });
+  });
+}

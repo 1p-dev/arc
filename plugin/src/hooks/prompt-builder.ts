@@ -1,0 +1,662 @@
+import * as fs from "fs/promises";
+import * as os from "os";
+import * as nodePath from "path";
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+
+import type { Run } from "../types.js";
+import {
+  STANDARD_BOOTSTRAP_FILES,
+  FORCE_DISABLED_FILES,
+  getPromptConfigCached,
+  getEnabledCustomFiles,
+  isBootstrapFileEnabled,
+  shouldSuppressBasePrompt,
+  getCustomBasePrompt,
+} from "../prompt-config.js";
+import { resolveRoleHint } from "../role-resolvers.js";
+import { resolveSkillVisibility, readSkillContent } from "../skills-visibility.js";
+import { resolveToolVisibility, selfHealFromHistory } from "../tools-visibility.js";
+import { buildHintedToolsSection, buildToolsetsSection } from "../tools-prompt-builder.js";
+import { buildForceLoadedSection, buildHintedSection } from "../skills-prompt-builder.js";
+import { detectPromptSource } from "../prompt-source.js";
+import { extractGatewayChannelFromSessionKey } from "../session-key-channel.js";
+import { buildVoiceSessionContext } from "../voice-sessions.js";
+import { buildForgeSessionDirective, isForgeSession } from "../forge-directive.js";
+import { buildFlowEditorDirective, isFlowEditorSession } from "../flow-editor-directive.js";
+import { consumeNotFoundWarning } from "../tool-not-found-tracker.js";
+import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../runtime-v4/promptHook.js";
+import { shouldAutoLoadMediatorSkill, FLOW_ASK_MEDIATOR_SKILL } from "../runtime-v4/mediatorAgent.js";
+import { getPreloadSkills } from "../agent-registry.js";
+import {
+  getLatestUserText,
+  isDirectImageRequest,
+  buildImageIntentDirective,
+} from "../prompt-helpers.js";
+import { buildMainUpdateDirective } from "../update-gate.js";
+import { getBuildInfo } from "../build-info.js";
+import { isCoordinatorAgent, isOrchestrationAgent } from "../tool-schemas.js";
+import {
+  listJobs,
+  listRuns,
+  listTasks,
+  saveJob,
+  updateRun,
+} from "../registry.js";
+import { buildJobSystemPrompt } from "../job-prompt.js";
+import {
+  buildCoordinatorContext,
+  buildTaskWorkerContext,
+  ensureJobWorkspace,
+  ensureJobWorkspaceSelection,
+  escapeRegex,
+  isActiveJob,
+  readPlanFile,
+} from "../coordination-context.js";
+import { buildSandboxStatusLine } from "../sandbox.js";
+
+/**
+ * Register the `before_prompt_build` hook on the OpenClaw plugin API.
+ *
+ * Two phases are handled in a single callback (OpenClaw fires both):
+ *   1. `phase === "tools"`: returns `{ tools: { allow } }` so the per-turn
+ *      API tools list is filtered to only force-loaded tools (plus mediator
+ *      tools when this session has open pending asks).
+ *   2. `phase === "context"` (default): builds the system prompt for this
+ *      turn. Custom builder mode (the default since the cutover) returns
+ *      `{ systemPrompt: ... }`. Legacy fallback returns
+ *      `{ appendSystemContext: ... }` for installs that haven't migrated.
+ *
+ * Job context (coordinator-of-active-job, task-worker-with-claim) is
+ * computed in an inner async function so that early returns from any branch
+ * cleanly flow up. Sandboxed agents additionally get KNOWLEDGE/*.md
+ * injected as authoritative facts.
+ *
+ * No shared closure state with the rest of the plugin — every dependency
+ * is a module import.
+ */
+export function installPromptBuilderHook(api: OpenClawPluginApi): void {
+  api.on("before_prompt_build", async (_event: any, ctx: any) => {
+    const agentId = ctx.agentId ?? "unknown";
+    const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+    const event = _event as { messages?: unknown[]; extraSystemPrompt?: string; phase?: "tools" | "context" };
+    const isFirstTurn = !event.messages || event.messages.length === 0;
+
+    // G1 patch (tiered-tools-visibility): "tools" phase fires early, before
+    // OpenClaw builds effectiveTools. We return only the per-turn API tools
+    // filter here; the prompt context is built on the "context" phase below.
+    // See planning/tiered-tools-visibility/README.md.
+    if (event.phase === "tools") {
+      try {
+        const agentEntry = (ctx.config?.agents?.list ?? []).find(
+          (a: any) => a.id === agentId || (a.default && agentId === "main"),
+        );
+        const workspaceDir = agentEntry?.workspace
+          ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+        const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
+
+        // Self-heal: scan recent message history for prior `tools_load`
+        // results and re-promote any names missing from the (in-memory +
+        // on-disk) promotion store. Catches sessions that crossed a
+        // gateway restart before disk persistence shipped, and any case
+        // where the disk write was missed. Idempotent.
+        if (sessionKey && Array.isArray(event.messages)) {
+          const healed = selfHealFromHistory(sessionKey, event.messages);
+          if (healed.restored.length > 0) {
+            console.log(`[tools-visibility] self-healed ${healed.restored.length} promoted tool(s) for ${sessionKey}: ${healed.restored.join(", ")}`);
+          }
+        }
+
+        const visibility = resolveToolVisibility(promptConfig, agentId, sessionKey);
+        const allow = visibility.forceLoaded.map((t) => t.name);
+
+        // Flow Runtime v4 — when this session has open pending asks
+        // (Pattern A injection), the LLM needs the mediator tools
+        // attached IMMEDIATELY this turn. The previous attempt to use
+        // tools_load + auto-bump failed because the LLM would yield,
+        // the bump message would arrive, the LLM would yield again,
+        // forever. Force-attaching the schemas the moment an ask is
+        // pending bypasses that whole dance. The tools' execute()
+        // already scope-checks against pending_asks.mediatorSessionKey
+        // so granting them universally when an ask is open is safe.
+        if (sessionKey) {
+          try {
+            const { listOpenAsksForMediator } = await import("../runtime-v4/pendingAsks.js");
+            if (listOpenAsksForMediator(sessionKey).length > 0) {
+              for (const t of ["complete_ask", "fail_ask", "touch", "extend"]) {
+                if (!allow.includes(t)) allow.push(t);
+              }
+            }
+          } catch { /* runtime-v4 not loaded; skip */ }
+        }
+
+        if (allow.length === 0) return {};
+        return { tools: { allow } };
+      } catch (err) {
+        console.warn(`[tools-visibility] tools phase failed: ${(err as Error).message}`);
+        return {};
+      }
+    }
+
+
+    // Resolve agent workspace for prompt config lookup
+    const agentEntry = (ctx.config?.agents?.list ?? []).find((a: any) => a.id === agentId || (a.default && agentId === "main"));
+    const workspaceDir = agentEntry?.workspace ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+    const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
+
+    // Channel-specific guidance is now auto-force-loaded as a `channel-<name>`
+    // skill inside the skillPreload block below. See SKILL.md files at
+    // plugin/skills/channel-{webchat,voice,telegram,...}.
+    const voiceContext = buildVoiceSessionContext(sessionKey, isFirstTurn);
+
+    // Easy identity and platform knowledge are in the
+    // `system-knowledge` skill (hinted on main by default) and referenced from
+    // `nano-main-identity` (force-loaded on main). Only environment-specific paths
+    // are injected here -- the skill points at this block as the source of
+    // truth for them.
+    const systemPaths = (() => {
+      const { existsSync } = require("fs") as typeof import("fs");
+      let openclawDocs = "https://docs.openclaw.ai";
+      try {
+        const pkgPath = require.resolve("openclaw/package.json");
+        const local = nodePath.join(nodePath.dirname(pkgPath), "docs");
+        if (existsSync(local)) openclawDocs = local;
+      } catch { /* ignore */ }
+      if (openclawDocs.startsWith("https://")) {
+        const fallback = nodePath.join(os.homedir(), ".npm-global", "lib", "node_modules", "openclaw", "docs");
+        if (existsSync(fallback)) openclawDocs = fallback;
+        const cwdDocs = nodePath.join(process.cwd(), "docs");
+        if (existsSync(cwdDocs)) openclawDocs = cwdDocs;
+      }
+      const skillsRoot = nodePath.join(os.homedir(), ".openclaw", "skills");
+      const workspacesRoot = nodePath.join(os.homedir(), ".openclaw", "workspaces");
+      const servicesFile = nodePath.join(os.homedir(), ".openclaw", "services.json");
+      return [
+        "## System paths",
+        `- OpenClaw docs: \`${openclawDocs}\``,
+        `- Skills root: \`${skillsRoot}\``,
+        `- Workspaces root: \`${workspacesRoot}\``,
+        `- Service registry: \`${servicesFile}\``,
+      ].join("\n");
+    })();
+
+    // Config-driven prompt suppression (replaces hardcoded passthrough check).
+    if (shouldSuppressBasePrompt(promptConfig)) {
+      return { systemPrompt: "." };
+    }
+
+    // Update gate directive -- empty for non-main agents, non-main turns,
+    // env-disabled hosts, or when update-db.json says we're current. On a
+    // stale version, prepends a short "load main-update skill" block.
+    let updateGateDirective = "";
+    const isMainAgent = agentEntry?.default === true || agentId === "main";
+    if (isMainAgent) {
+      try {
+        const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
+          ?? agentEntry?.workspace
+          ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", "main");
+        const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
+          ?? getBuildInfo().version;
+        updateGateDirective = await buildMainUpdateDirective({ mainWorkspace: mainWs, currentVersion });
+      } catch { /* gate is best-effort -- never block the prompt build */ }
+    }
+
+    // Custom base prompt override
+    const customBase = getCustomBasePrompt(promptConfig);
+    if (customBase) {
+      return { systemPrompt: updateGateDirective ? `${updateGateDirective}\n${customBase}` : customBase };
+    }
+
+    // --- Updates injection: disabled permanently.
+    const updatesDirective = "";
+
+    // --- Tiered skills injection: force-loaded (full content) + hinted (name+desc).
+    // Gated by the skillPreload toggle in prompt config.
+    // Our hook injects skills sections directly; OpenClaw's native <available_skills>
+    // is suppressed via skills.limits.maxSkillsInPrompt=0 (set by skills-sync).
+    let skillsPrompt = "";
+    if (promptConfig.plugin.skillPreload) {
+      const skillsVisibility = await resolveSkillVisibility(promptConfig, agentId, sessionKey);
+
+      // Forge session: inject create-agent + forge skills into the
+      // force-loaded set so the LLM has the full creation flow and UI
+      // mechanics from the first turn, without the user needing to type.
+      const forgeSessionActive = isForgeSession(sessionKey);
+      if (forgeSessionActive) {
+        const forgeSkillNames = ["create-agent", "forge"];
+        const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
+        for (const name of forgeSkillNames) {
+          if (alreadyLoaded.has(name)) continue;
+          const content = await readSkillContent(name);
+          if (content) {
+            const skillPath = nodePath.join(os.homedir(), ".openclaw", "skills", name, "SKILL.md");
+            skillsVisibility.forceLoaded.push({ name, content, path: skillPath });
+          }
+        }
+      }
+
+      // Flow-editor session: inject Flowdown routing + authoring skills so
+      // the LLM starts in v2 mode from the first turn. `flow-router` comes
+      // before `flowdown` so run/test/provider requests do not jump straight
+      // into source editing.
+      const flowEditorActive = isFlowEditorSession(sessionKey);
+      if (flowEditorActive) {
+        const flowEditorSkillNames = ["flow-router", "flowdown"];
+        const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
+        for (const name of flowEditorSkillNames) {
+          if (alreadyLoaded.has(name)) continue;
+          const content = await readSkillContent(name);
+          if (content) {
+            const skillPath = nodePath.join(os.homedir(), ".openclaw", "skills", name, "SKILL.md");
+            skillsVisibility.forceLoaded.push({ name, content, path: skillPath });
+          }
+        }
+      }
+
+      // Channel skill: auto-force-load `channel-<name>` so the agent knows
+      // how to format its reply for the transport this session is bound to
+      // (webchat / voice / telegram / slack / ...). Source-of-truth for the
+      // mapping lives in detectPromptSource + extractGatewayChannelFromSessionKey.
+      // Missing skills (e.g. `channel-discord` if not authored yet) degrade
+      // silently — readSkillContent returns empty and the loop skips.
+      try {
+        const promptSource = detectPromptSource(sessionKey);
+        const gatewayChannel = extractGatewayChannelFromSessionKey(sessionKey);
+        const channelSkillName = gatewayChannel
+          ? `channel-${gatewayChannel}`
+          : promptSource === "webchat" || promptSource === "voice"
+            ? `channel-${promptSource}`
+            : undefined;
+        if (channelSkillName) {
+          const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
+          if (!alreadyLoaded.has(channelSkillName)) {
+            const content = await readSkillContent(channelSkillName);
+            if (content) {
+              const skillPath = nodePath.join(os.homedir(), ".openclaw", "skills", channelSkillName, "SKILL.md");
+              skillsVisibility.forceLoaded.push({ name: channelSkillName, content, path: skillPath });
+            }
+          }
+        }
+      } catch (err) {
+        console.warn(`[channel-skill] auto-load failed: ${(err as Error).message}`);
+      }
+
+      // Flow Runtime v4 — auto-load the `flow-ask-mediator` skill for any
+      // non-sandboxed, non-passthrough agent. The skill is purely additive
+      // and tells the agent how to handle PENDING_FLOW_ASKS injected at
+      // the top of the system prompt. Sandboxed agents are excluded by
+      // design (customer-facing surface), as is passthrough (bare LLM).
+      // SURFACE.md § 7. We resolve role from the agent's tools profile
+      // (matches the heuristic in agent-provision.ts).
+      try {
+        const { isAgentSandboxed } = await import("../agent-sandbox.js");
+        const inferredRole = agentEntry?.tools?.profile === "passthrough" ? "passthrough"
+          : agentEntry?.tools?.profile === "messaging" ? "coordinator"
+          : "worker";
+        if (shouldAutoLoadMediatorSkill({
+          agentId,
+          role: inferredRole,
+          isSandboxed: isAgentSandboxed(agentId),
+        })) {
+          const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
+          if (!alreadyLoaded.has(FLOW_ASK_MEDIATOR_SKILL)) {
+            const content = await readSkillContent(FLOW_ASK_MEDIATOR_SKILL);
+            if (content) {
+              const skillPath = nodePath.join(os.homedir(), ".openclaw", "skills", FLOW_ASK_MEDIATOR_SKILL, "SKILL.md");
+              skillsVisibility.forceLoaded.push({ name: FLOW_ASK_MEDIATOR_SKILL, content, path: skillPath });
+            }
+          }
+        }
+      } catch (err) {
+        console.warn(`[runtime-v4] flow-ask-mediator skill auto-load failed: ${(err as Error).message}`);
+      }
+
+      console.log(`[skills-visibility] agent=${agentId} force=${skillsVisibility.forceLoaded.map(s => s.name).join(",")} hinted=${skillsVisibility.hinted.map(s => s.name).join(",")} discoverable=${skillsVisibility.discoverable.length}`);
+      skillsPrompt = [
+        buildForceLoadedSection(skillsVisibility.forceLoaded),
+        buildHintedSection(skillsVisibility.hinted),
+      ].filter(Boolean).join("\n\n");
+    }
+
+    // --- Tiered tools injection: render the `## Available Tools` table for
+    // hinted tools. Force-loaded tools rely on the API tools field; the
+    // per-turn filter that subsets the API tools list lands in Phase 2 via
+    // a small G1 patch (see planning/tiered-tools-visibility/README.md).
+    // Phase 1 only renders the hint table -- promotions are recorded in the
+    // session map but have no observable effect until the patch ships.
+    const toolsVisibility = resolveToolVisibility(promptConfig, agentId, sessionKey);
+    console.log(`[tools-visibility] agent=${agentId} force=${toolsVisibility.forceLoaded.length} hinted=${toolsVisibility.hinted.length} discoverable=${toolsVisibility.discoverable.length}`);
+    const toolsPrompt = [
+      buildHintedToolsSection(toolsVisibility.hinted),
+      buildToolsetsSection(),
+    ].filter(Boolean).join("\n\n");
+
+    // Legacy preload directive -- kept as fallback if the new system has zero force-loaded skills
+    // AND the old preloadSkills config exists. Will be removed once all agents migrate.
+    const skillsDir = nodePath.join(os.homedir(), ".openclaw", "skills");
+    const preloadSkillNames = (!skillsPrompt && promptConfig.plugin.skillPreload && isFirstTurn) ? getPreloadSkills(agentId) : [];
+    const preloadDirective = preloadSkillNames.length > 0
+      ? [
+          "## Preloaded Skills (MANDATORY)",
+          "",
+          "Before starting work, read each of these skills using the `read` tool. They contain domain-specific protocols for your role:",
+          "",
+          ...preloadSkillNames.map((s) => `- \`${nodePath.join(skillsDir, s, "SKILL.md")}\``),
+          "",
+        ].join("\n")
+      : "";
+
+    // Custom prepend/append text from prompt config
+    const customPrepend = promptConfig.plugin.prependText?.trim() || "";
+    const customAppend = promptConfig.plugin.appendText?.trim() || "";
+    const latestUserText = getLatestUserText(event.messages);
+    const imageIntentDirective = isDirectImageRequest(latestUserText)
+      ? buildImageIntentDirective(latestUserText)
+      : "";
+    const forgeSessionDirective = isForgeSession(sessionKey)
+      ? buildForgeSessionDirective(sessionKey)
+      : "";
+    const flowEditorDirective = isFlowEditorSession(sessionKey)
+      ? buildFlowEditorDirective(sessionKey)
+      : "";
+
+    // --- Bootstrap files (rendered ourselves under custom mode) ----------
+    // Read each enabled bootstrap file from the workspace and concatenate
+    // them with simple `## <filename>` headers. No `# Project Context`
+    // wrapper, no `## Workspace Files (injected)` preamble. Force-disabled
+    // files (SOUL.md / IDENTITY.md / TOOLS.md) are skipped regardless of
+    // config, matching the legacy bootstrap-strip patches.
+    // Strip HTML comments + the leading H1-that-matches-filename so we can
+    // detect "content-empty" files (templates that are only dev comments).
+    const hasMeaningfulContent = (filename: string, raw: string): boolean => {
+      const noComments = raw.replace(/<!--[\s\S]*?-->/g, "");
+      const baseName = filename.replace(/\.md$/i, "");
+      const noTitleH1 = noComments.replace(new RegExp(`^#\\s+${baseName}\\b.*$`, "mi"), "");
+      return noTitleH1.trim().length > 0;
+    };
+    const bootstrapBlock = await (async () => {
+      const parts: string[] = [];
+      // STANDARD = ALWAYS_LOADED (BOOTSTRAP.md, for onboarding) + TOGGLEABLE
+      // (AGENTS.md, ROLE.md, USER.md, etc.). isBootstrapFileEnabled returns
+      // true unconditionally for ALWAYS_LOADED so the user can't disable them.
+      for (const filename of STANDARD_BOOTSTRAP_FILES) {
+        if ((FORCE_DISABLED_FILES as readonly string[]).includes(filename)) continue;
+        if (!isBootstrapFileEnabled(promptConfig, filename)) continue;
+        try {
+          const content = await fs.readFile(nodePath.join(workspaceDir, filename), "utf-8");
+          const trimmed = content.trim();
+          if (trimmed && hasMeaningfulContent(filename, trimmed)) {
+            parts.push(`## ${filename}\n\n${trimmed}`);
+          }
+        } catch { /* missing -- skip */ }
+      }
+      for (const custom of getEnabledCustomFiles(promptConfig)) {
+        try {
+          const content = await fs.readFile(nodePath.join(workspaceDir, custom), "utf-8");
+          const trimmed = content.trim();
+          if (trimmed && hasMeaningfulContent(nodePath.basename(custom), trimmed)) {
+            parts.push(`## ${custom}\n\n${trimmed}`);
+          }
+        } catch { /* missing -- skip */ }
+      }
+      return parts.join("\n\n");
+    })();
+
+    // --- Compact runtime footer (replaces OpenClaw's verbose ## Runtime).
+    // One line. Full status is available via oc_session_status / /status.
+    // Includes the agent's friendly name so the LLM knows what to call
+    // itself even when ROLE.md is empty or doesn't carry an identity anchor.
+    const agentFriendlyName = agentEntry?.identity?.name ?? agentEntry?.name ?? agentId;
+    const runtimeFooter = (() => {
+      const source = detectPromptSource(sessionKey);
+      const gatewayChannel = extractGatewayChannelFromSessionKey(sessionKey);
+      // `source` is the coarse bucket (webchat / voice / subagent / channel / unknown).
+      // `channel` is the specific transport when we can derive it (telegram, slack,
+      // email, ...) or falls back to the source bucket so the field is never empty.
+      const channel = gatewayChannel
+        ?? (source === "webchat" || source === "voice" ? source : source);
+      const tz = process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      const now = new Date().toISOString();
+      return `## Runtime\nname=\`${agentFriendlyName}\` | agent=\`${agentId}\` | ws=\`${workspaceDir}\` | source=\`${source}\` | channel=\`${channel}\` | tz=\`${tz}\` | now=\`${now}\``;
+    })();
+
+    // Whether to build a complete custom systemPrompt (the new default) or
+    // fall back to legacy appendSystemContext (kept as a safety net while
+    // the cutover is verified -- only triggers if mode somehow isn't custom).
+    const useCustomBuilder = promptConfig.basePrompt.mode === "custom";
+
+    // NOTE: buildFailuresWarning is NOT included in the systemPrompt. A
+    // per-session warning that flips with failure state would invalidate
+    // the Anthropic prompt cache every turn it changed, which is both
+    // expensive and slow. Step-3 enforcement lives in the tool-result
+    // inline hints (TOOL_FAILURE_INLINE_HINT + TOOL_SUCCESS_AFTER_FAILURE_HINT)
+    // -- those are part of message history, not the cached system prefix,
+    // so they cost nothing in cache churn.
+
+    // Loop-guard warning: if the agent has hit "Tool X not found" twice in
+    // a row on the same tool, inject a strong note telling it to stop and
+    // re-load via tools_load. Cleared once any other call succeeds (or
+    // changes target). See plugin/src/tool-not-found-tracker.ts.
+    const notFoundWarning = sessionKey ? consumeNotFoundWarning(sessionKey) : null;
+
+    // Flow Runtime v4 — Pattern A pending asks injection. If any flow has
+    // fired ask_human() against this session, render the open-asks block
+    // here so the LLM sees it alongside its normal context. Empty string
+    // when no asks are open (the common case), so this is zero-cost.
+    // See planning/runtime-v4/SURFACE.md § 7.
+    const pendingFlowAsksSection = sessionKey ? renderPendingAsksSectionV4(sessionKey) : "";
+
+    const buildSystemPrompt = (jobContextText?: string): string => {
+      // Stable ordering. The nano-* skills (force-loaded) define the
+      // operating model before personality, user profile, or memory --
+      // `nano-main-identity` (main only) + `nano-loop` (all active agents)
+      // anchor the block.
+      const sections = [
+        notFoundWarning,     // urgent loop-break, top so the agent sees it first
+        pendingFlowAsksSection, // PENDING_FLOW_ASKS — high-priority interrupt-style block
+        updateGateDirective, // main-only; empty unless platform is stale
+        customPrepend,
+        forgeSessionDirective,
+        flowEditorDirective,
+        skillsPrompt,        // nano-* are anchored first inside; load before anything else
+        toolsPrompt,         // ## Available Tools (hinted tier)
+        systemPaths,
+        bootstrapBlock,      // ROLE.md, USER.md, AGENTS.md, memory dumps
+        voiceContext,
+        updatesDirective,
+        preloadDirective,
+        imageIntentDirective,
+        jobContextText,
+        runtimeFooter,
+        customAppend,
+      ];
+      return sections.filter(Boolean).join("\n\n");
+    };
+
+    // Non-orchestration agents only get skills + custom text (no job context).
+    if (!isOrchestrationAgent(agentId)) {
+      if (useCustomBuilder) {
+        return { systemPrompt: buildSystemPrompt() };
+      }
+      const combined = [
+        pendingFlowAsksSection, // v4 PENDING_FLOW_ASKS for non-orchestration agents under legacy mode too
+        updateGateDirective,
+        customPrepend,
+        voiceContext,
+        updatesDirective,
+        skillsPrompt,
+        toolsPrompt,
+        systemPaths,
+        preloadDirective,
+        imageIntentDirective,
+        customAppend,
+      ].filter(Boolean).join("\n\n");
+      return combined ? { appendSystemContext: combined } : {};
+    }
+
+    // Inner function collects the job-context result (preserves all early returns).
+    const buildJobContext = async (): Promise<{ appendSystemContext: string } | undefined> => {
+      const jobs = (await listJobs()).filter(isActiveJob);
+      if (jobs.length === 0) return undefined;
+
+      // --- Coordinator agent: always gets full job context for any session ---
+      if (isCoordinatorAgent(agentId)) {
+        const coordinatorJobs = jobs.filter((job) => job.team.coordinator.agentId === agentId);
+        if (coordinatorJobs.length === 0) return undefined;
+
+        // Match coordinator session → job by session key.
+        // The key always contains the job ID: agent:coordinator:subagent:job-<jobId>-<runId>.
+        // This is guaranteed by the sessionKey parameter on sessions_spawn (G1 patch)
+        // and the direct agent RPC from the UI. Once matched on first turn, the key
+        // is persisted on the job so subsequent turns match by exact equality.
+        const matchedJob = coordinatorJobs.find((job) => {
+          if (job.team.coordinator.sessionKey && job.team.coordinator.sessionKey === sessionKey) return true;
+          const pattern = new RegExp(`^agent:${escapeRegex(agentId)}:subagent:job-${escapeRegex(job.id)}-`);
+          return pattern.test(sessionKey);
+        });
+
+        // No match → don't inject job context. Avoids cross-job pollution when
+        // the coordinator chats in a session for a different job.
+        if (!matchedJob) return undefined;
+
+        const job = matchedJob;
+        await ensureJobWorkspace(job);
+
+        if (sessionKey && job.team.coordinator.sessionKey !== sessionKey) {
+          job.team.coordinator.sessionKey = sessionKey;
+          job.updatedAt = new Date().toISOString();
+          await saveJob(job);
+        }
+
+        const runs = await listRuns(job.id);
+        const runPrefix = `agent:${agentId}:subagent:job-${job.id}-`;
+        const runIdFromSession =
+          sessionKey?.startsWith(runPrefix) ? sessionKey.slice(runPrefix.length) : undefined;
+        const runFromSession = runIdFromSession ? runs.find((r) => r.id === runIdFromSession) : undefined;
+        const newestRun = job.runs
+          .map((runId) => runs.find((r) => r.id === runId))
+          .filter((r): r is Run => Boolean(r))
+          .at(-1);
+
+        const runToSync =
+          runFromSession ??
+          (
+            !runIdFromSession
+              ? (() => {
+                const activeRuns = runs.filter((run) => run.status === "active");
+                return activeRuns.length === 1 ? activeRuns[0] : undefined;
+              })()
+              : undefined
+          );
+        if (sessionKey && runToSync && runToSync.coordinatorSessionKey !== sessionKey) {
+          runToSync.coordinatorSessionKey = sessionKey;
+          await updateRun(runToSync.id, { coordinatorSessionKey: sessionKey });
+        }
+
+        if (runFromSession || newestRun) {
+          if (isFirstTurn) {
+            const run = runFromSession ?? newestRun!;
+            const { workspace } = await ensureJobWorkspaceSelection(job);
+            const planText = await readPlanFile(workspace.uri);
+            // Look up the pre-created Setup & Plan task so the coordinator knows its ID
+            const tasks = await listTasks(job.id);
+            const setupTask = tasks.find((t) => t.runId === run.id && t.title === "Setup & Plan" && ["pending", "claimed"].includes(t.status));
+            return { appendSystemContext: await buildJobSystemPrompt(job, run, "captain", planText, setupTask?.id) };
+          }
+          const tasks = await listTasks(job.id);
+          const pendingCount = tasks.filter((t) => t.status === "pending").length;
+          const inProgressCount = tasks.filter((t) => ["planning", "approved", "claimed"].includes(t.status)).length;
+          const doneCount = tasks.filter((t) => t.status === "done").length;
+          const failedCount = tasks.filter((t) => t.status === "failed").length;
+          const plannedRunCount = runs.filter((run) => run.status === "planned").length;
+          const pendingRunCount = runs.filter((run) => run.status === "pending").length;
+          const activeRunCount = runs.filter((run) => run.status === "active").length;
+          const doneRunCount = runs.filter((run) => run.status === "done").length;
+
+          let statusLine = `[Job "${job.title}" status: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done, ${failedCount} failed | Job ID: ${job.id}]`;
+          if (job.team.config.sandbox?.enabled) {
+            statusLine += " " + buildSandboxStatusLine(job.team.config.sandbox);
+          }
+          if (job.planUpdatedAt || runs.length > 1) {
+            statusLine += `\n[Runs: ${plannedRunCount} planned, ${pendingRunCount} pending, ${activeRunCount} active, ${doneRunCount} done]`;
+            if (job.planUpdatedAt) {
+              statusLine += `\n[Plan last updated: ${job.planUpdatedAt}. Check plan.md in workspace.]`;
+            }
+          }
+          return { appendSystemContext: statusLine };
+        }
+
+        const tasks = await listTasks(job.id);
+        if (isFirstTurn) {
+          return { appendSystemContext: buildCoordinatorContext(job, tasks, agentId) };
+        }
+        // Subsequent turns: lightweight status only
+        const pendingCount = tasks.filter((t) => t.status === "pending").length;
+        const inProgressCount = tasks.filter((t) => ["planning", "approved", "claimed"].includes(t.status)).length;
+        const doneCount = tasks.filter((t) => t.status === "done").length;
+        return { appendSystemContext: `[Job "${job.title}" | Tasks: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done | Job ID: ${job.id}]` };
+      }
+
+      // --- Task worker: agent with an active task in this session ---
+      if (sessionKey) {
+        const memberJobs = jobs.filter((job) =>
+          job.team.members.some((m) => m.agentId === agentId),
+        );
+        for (const job of memberJobs) {
+          const tasks = await listTasks(job.id);
+          const match = tasks.find(
+            (task) =>
+              task.assignedTo === agentId &&
+              task.sessionKey === sessionKey &&
+              ["planning", "approved", "claimed"].includes(task.status),
+          );
+          if (!match) continue;
+          const workerFirstTurn = !event.messages || event.messages.length === 0;
+          if (workerFirstTurn) {
+            const { workspaces } = await ensureJobWorkspaceSelection(job);
+            return { appendSystemContext: await buildTaskWorkerContext(job, match, workspaces) };
+          }
+          const sandboxLine = job.team.config.sandbox?.enabled ? " " + buildSandboxStatusLine(job.team.config.sandbox) : "";
+          return { appendSystemContext: `[Task: "${match.title}" (${match.status}) | Job: "${job.title}" | Job ID: ${job.id}]${sandboxLine}` };
+        }
+      }
+
+      // ⚠️  All job context uses appendSystemContext (native since v2026.3.7,
+      // appended to the system prompt). Never use prependContext -- it
+      // concatenates into the user's message text and pollutes chat history.
+      //
+      // The triage nudge for main chat lives in the UI's
+      // ChatArtifactWorkspace.tsx transformUserMessage callback.
+      return undefined;
+    };
+
+    // Job context is gated by promptConfig.plugin.jobContext
+    const jobContext = promptConfig.plugin.jobContext ? await buildJobContext() : undefined;
+
+    // Sandboxed agents: inject KNOWLEDGE/*.md as authoritative facts.
+    // Only read the folder when this agent is sandboxed -- avoids a
+    // disk round-trip per turn for non-sandbox agents.
+    let sandboxKnowledge: string | null = null;
+    if (agentEntry?.sandbox) {
+      try {
+        const { loadSandboxKnowledge } = await import("../sandbox-knowledge.js");
+        const result = await loadSandboxKnowledge(workspaceDir);
+        sandboxKnowledge = result?.content ?? null;
+      } catch {
+        // Non-fatal: absence just means no knowledge injected this turn.
+      }
+    }
+
+    if (useCustomBuilder) {
+      const combined = [sandboxKnowledge, jobContext?.appendSystemContext].filter(Boolean).join("\n\n");
+      return { systemPrompt: buildSystemPrompt(combined || undefined) };
+    }
+
+    // Legacy fallback: merge skills + job context + custom text. Channel guidance
+    // ships via auto-force-loaded `channel-*` skills in skillsPrompt.
+    const parts = [customPrepend, voiceContext, updatesDirective, skillsPrompt, systemPaths, preloadDirective, sandboxKnowledge, jobContext?.appendSystemContext, customAppend].filter(Boolean);
+    if (parts.length > 0) {
+      return { appendSystemContext: parts.join("\n\n") };
+    }
+    return {};
+  });
+}
