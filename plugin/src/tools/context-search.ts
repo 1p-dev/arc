@@ -34,6 +34,10 @@ import { resolveEffectiveHintedSkills } from "../prompt-config.js";
 import { searchTools } from "../tool-registry.js";
 import { searchFlows, type SearchableFlow } from "../flowSearch.js";
 import {
+  searchFlowRuntime,
+  type FlowRuntimeHit,
+} from "../flowRuntimeSearch.js";
+import {
   searchForgeTemplates,
   type ForgeTemplateSearchResult,
 } from "../forge-templates.js";
@@ -55,6 +59,7 @@ const DEFAULT_FTS5_TIMEOUT_MS = 5000;
 const DEFAULT_FTS5_LIMIT = 5;
 const DEFAULT_SKILLS_LIMIT = 2;
 const DEFAULT_FLOWS_LIMIT = 2;
+const DEFAULT_TRIGGERS_LIMIT = 2;
 const DEFAULT_FOLD_LIMIT = 5;
 const DEFAULT_TOOLS_LIMIT = 2;
 const DEFAULT_FORGE_TEMPLATES_LIMIT = 8;
@@ -95,6 +100,7 @@ type ContextSearchParams = {
     fts5?: number;
     skills?: number;
     flows?: number;
+    triggers?: number;
     tools?: number;
     forge_templates?: number;
   };
@@ -124,7 +130,7 @@ export function createContextSearchTool(
     name: "context_search",
     label: "Context Search",
     description:
-      "Unified search across all sources: Fold (semantic), FTS5 (jobs, tasks, sessions, messages, files, agents, skills), skill matching, Flowdown flow matching, and Forge gallery templates. One call, all sources, parallel execution.",
+      "Unified search across all sources: Fold (semantic), FTS5 (jobs, tasks, sessions, messages, files, agents, skills), skill matching, Flowdown flow source matching, Flowdown runtime matching (registered event providers + trigger subscriptions), and Forge gallery templates. One call, all sources, parallel execution.",
     parameters: {
       type: "object",
       properties: {
@@ -193,6 +199,11 @@ export function createContextSearchTool(
               type: "number",
               description: "Max Flowdown flow results (0 = skip). Default: 2. Workspace-local only.",
             },
+            triggers: {
+              type: "number",
+              description:
+                "Max Flowdown runtime hits (registered event providers + trigger subscriptions) (0 = skip). Default: 2.",
+            },
             forge_templates: {
               type: "number",
               description: "Max Forge gallery template results (0 = skip). Default: 8.",
@@ -242,7 +253,7 @@ export function createContextSearchTool(
               ...p,
               types: ["workspace_file"],
               sources: [],
-              providers: { fts5: p.providers?.fts5 ?? DEFAULT_FTS5_LIMIT, fold: 0, skills: 0, flows: 0, forge_templates: 0 },
+              providers: { fts5: p.providers?.fts5 ?? DEFAULT_FTS5_LIMIT, fold: 0, skills: 0, flows: 0, triggers: 0, forge_templates: 0 },
               sandbox: { filter: filterClause },
             } as ContextSearchParams & { sandbox?: { filter: string } };
             return handleSearch(agentId, clamped, workspaceDir);
@@ -303,7 +314,10 @@ async function handleSources(agentId: string): Promise<string> {
     "  skills    | Stemmed skill matching by capability description",
   );
   lines.push(
-    "  flows     | Stemmed Flowdown flow matching (workspace-local *.flow.md)",
+    "  flows     | Stemmed Flowdown flow matching (workspace-local FLOW.md source files)",
+  );
+  lines.push(
+    "  triggers  | Stemmed Flowdown runtime matching: registered event providers + trigger subscriptions",
   );
   lines.push(
     "  forge_templates | Token-match over the Forge gallery catalogue (bundled agent packs)",
@@ -506,12 +520,13 @@ async function handleSearch(
   // provider caps always win.
   const hasQuery2 = !!params.query2;
   const providerDefaults = hasQuery2
-    ? { fts5: 3, skills: 1, tools: 1, flows: 1, fold: 3, forge_templates: 4 }
+    ? { fts5: 3, skills: 1, tools: 1, flows: 1, triggers: 1, fold: 3, forge_templates: 4 }
     : {
         fts5: DEFAULT_FTS5_LIMIT,
         skills: DEFAULT_SKILLS_LIMIT,
         tools: DEFAULT_TOOLS_LIMIT,
         flows: DEFAULT_FLOWS_LIMIT,
+        triggers: DEFAULT_TRIGGERS_LIMIT,
         fold: DEFAULT_FOLD_LIMIT,
         forge_templates: DEFAULT_FORGE_TEMPLATES_LIMIT,
       };
@@ -522,6 +537,7 @@ async function handleSearch(
     skills: params.providers?.skills ?? providerDefaults.skills,
     tools: params.providers?.tools ?? providerDefaults.tools,
     flows: params.providers?.flows ?? providerDefaults.flows,
+    triggers: params.providers?.triggers ?? providerDefaults.triggers,
     fold: params.providers?.fold ?? providerDefaults.fold,
     forge_templates:
       params.providers?.forge_templates ?? providerDefaults.forge_templates,
@@ -556,6 +572,7 @@ async function handleSearch(
     if (limits.skills > 0) skipped.push("skills (no timestamp support)");
     if (limits.tools > 0) skipped.push("tools (no timestamp support)");
     if (limits.flows > 0 && workspaceDir) skipped.push("flows (no timestamp support)");
+    if (limits.triggers > 0) skipped.push("triggers (no timestamp support)");
     if (limits.forge_templates > 0) skipped.push("forge_templates (no timestamp support)");
   }
 
@@ -627,6 +644,15 @@ async function handleSearch(
         label: "flows",
         timeoutMs,
         promise: searchFlowsProvider(keywords, limits.flows, workspaceDir),
+      });
+    }
+
+    if (limits.triggers > 0 && keywords && !hasTimeFilter) {
+      searches.push({
+        bucketIdx: idx,
+        label: "triggers",
+        timeoutMs,
+        promise: searchTriggersProvider(keywords, limits.triggers),
       });
     }
 
@@ -815,6 +841,42 @@ async function searchFlowsProvider(
       type: "flow",
       path: `${f.name} [${scope}] -> ${f.path}`,
       snippet: truncate(f.description || fallbackSnippet, 120),
+    };
+  });
+}
+
+async function searchTriggersProvider(
+  keywords: string,
+  limit: number,
+): Promise<UnifiedResult[]> {
+  const hits = await searchFlowRuntime(keywords, {}, limit);
+  return hits.map((h: FlowRuntimeHit) => {
+    if (h.kind === "provider") {
+      const wsTag = h.workspaceId === "*" ? "ws:*" : `ws:${h.workspaceId.slice(0, 8)}`;
+      const errTag = h.lastError ? ` ⚠ ${truncate(h.lastError, 60)}` : "";
+      const snippet = truncate(
+        h.description || `(${h.providerKind} provider, ${h.state}, no description)`,
+        160,
+      );
+      return {
+        provider: "triggers",
+        type: "provider",
+        score: h.score,
+        path: `provider:${h.name} [${h.providerKind}|${h.state}|${wsTag}]${errTag}`,
+        snippet,
+      };
+    }
+    // trigger subscription
+    const wsTag = h.workspaceId === "*" ? "ws:*" : `ws:${h.workspaceId.slice(0, 8)}`;
+    const errTag = h.lastError ? ` ⚠ ${truncate(h.lastError, 60)}` : "";
+    const fireTag = h.fireCount > 0 ? ` fired:${h.fireCount}` : "";
+    const snippet = `${h.triggerType} -> ${truncate(h.binding, 120)}`;
+    return {
+      provider: "triggers",
+      type: "trigger",
+      score: h.score,
+      path: `trigger:${h.flowName} [${h.state}|${wsTag}]${fireTag}${errTag}`,
+      snippet,
     };
   });
 }
