@@ -10,7 +10,7 @@ import { VoiceTunnelClient } from "./src/voice-tunnel.js";
 import { streamRewriteTranscript } from "./src/transcript-stream.js";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
-import { createOrchestrationService, enqueueCompletionDelivery, resumeJob } from "./src/orchestrator.js";
+import { createOrchestrationService, resumeJob } from "./src/orchestrator.js";
 import { createTaggedLogger } from "./src/log.js";
 import { withJobLock } from "./src/job-mutex.js";
 import {
@@ -6196,21 +6196,23 @@ const teamOrchestration = {
           // UI side: render the JobCompletionCard via chat.inject. This writes
           // an assistant-role transcript entry; it shows the card but does
           // NOT trigger an LLM turn.
+          //
+          // We deliberately do NOT enqueue a server-side completion nudge
+          // here. The natural sessions_spawn / job-tool return path already
+          // delivers a tool result to the calling LLM, which IS a user-role
+          // event that wakes the model. Firing an additional nudge caused
+          // the assistant to duplicate its completion announcement.
+          //
+          // The pendingCompletionDeliveries queue + drainCompletionDeliveries
+          // infrastructure stays in place (see orchestrator.ts) for future
+          // fire-and-forget scenarios where the originating session moved on
+          // before the job finished. Call `enqueueCompletionDelivery(job, ...)`
+          // from that code path to opt in.
           completions.push({
             jobId: job.id,
             jobTitle: job.title,
             createdBySession: job.createdBySession,
             summary,
-          });
-
-          // Server side: enqueue a directive-shaped nudge that drains on the
-          // orchestrator's tick once the target session is idle. This is what
-          // actually wakes the LLM so the assistant responds to the
-          // completion instead of leaving the card hanging in the chat.
-          enqueueCompletionDelivery(job, {
-            jobTitle: job.title,
-            summary,
-            sessionKey: job.createdBySession,
           });
 
           job.orchestrator = {
