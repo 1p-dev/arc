@@ -363,13 +363,23 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
   return parts;
 }
 
+/** Compute a stable message id. Prefers transcriptSeqs (gateway-assigned,
+ *  preserved across window slides / load-older) so a message keeps the same
+ *  React identity as its position in the windowed array shifts. Falls back to
+ *  position-based id for orphan / pre-seq messages. */
+function stableMessageId(msg: RawChatMessage, index: number): string {
+  const seqs = msg.transcriptSeqs;
+  if (seqs && seqs.length > 0) return `msg-seq-${seqs.join("-")}`;
+  return `msg-${index}`;
+}
+
 /** Convert a single raw gateway message to a ThreadMessageLike. */
 function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike | null {
   const role = msg.role;
   if (role !== "user" && role !== "assistant" && role !== "system") return null;
 
   const createdAt = resolveTimestamp(msg);
-  const id = `msg-${index}`;
+  const id = stableMessageId(msg, index);
   const seqs = msg.transcriptSeqs;
 
   // System messages: keep as plain text
@@ -465,23 +475,22 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
  * cascades a full thread re-render -- including ReactMarkdown re-runs on
  * settled assistant messages with audio/images.
  *
- * Strategy: per merged-message-position, compute a cheap content fingerprint
- * (role, transcriptSeqs, content shape + lengths). If position `i` has the
- * same fingerprint as last call, return the previously-converted reference
- * verbatim. Only positions whose fingerprint changed (in practice, just the
- * streaming message) get re-converted.
+ * Strategy: per **stable message id** (derived from transcriptSeqs, falling
+ * back to position), compute a cheap content fingerprint (role, model,
+ * content shape + lengths). If the id has the same fingerprint as last call,
+ * return the previously-converted reference verbatim. Only messages whose
+ * fingerprint changed (in practice, just the currently-streaming one) get
+ * re-converted.
  *
- * The cache is keyed by array position, not by message id, because position
- * is what `convertMessage` uses to assign `msg-${index}` ids. When older
- * history loads in, positions shift and most entries miss -- which is correct
- * (loading older messages IS a structural change worth re-converting). The
- * stable path is the streaming case: positions stay put, only the last
- * fingerprint changes.
+ * Keying by id (not position) means window slides -- a new message arriving
+ * at the end pushes oldest off the front -- don't invalidate the cache. Each
+ * message keeps the same React identity as its array position shifts, so
+ * assistant-ui sees no churn and no full-thread re-render.
  */
-let prevConvertedOutput: ThreadMessageLike[] = [];
-let prevFingerprints: string[] = [];
+const convertedCache = new Map<string, { fingerprint: string; converted: ThreadMessageLike }>();
+const CACHE_GC_THRESHOLD = 500;
 
-function fingerprint(msg: RawChatMessage, index: number): string {
+function fingerprint(msg: RawChatMessage): string {
   const role = msg.role;
   const ts = msg.transcriptSeqs?.join(",") ?? "";
   const model = msg.model ?? "";
@@ -512,7 +521,7 @@ function fingerprint(msg: RawChatMessage, index: number): string {
   } else {
     contentSig = "0";
   }
-  return `${index}:${role}:${ts}:${model}:${contentSig}`;
+  return `${role}:${ts}:${model}:${contentSig}`;
 }
 
 export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessageLike[] {
@@ -523,33 +532,37 @@ export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessa
   const merged = mergeConsecutiveAssistant(paired);
 
   const result: ThreadMessageLike[] = [];
-  const newFingerprints: string[] = [];
+  const seenIds = new Set<string>();
 
   for (let i = 0; i < merged.length; i++) {
-    const fp = fingerprint(merged[i], i);
-    // Cache hit: position matches AND fingerprint unchanged -> reuse the
-    // previously-converted object reference. The assistant-ui runtime's
-    // shallow equality check on the messages array then short-circuits
-    // re-rendering this message and its entire subtree.
-    if (i < prevConvertedOutput.length && prevFingerprints[i] === fp) {
-      result.push(prevConvertedOutput[i]);
-      newFingerprints.push(fp);
+    const m = merged[i];
+    const id = stableMessageId(m, i);
+    const fp = fingerprint(m);
+    seenIds.add(id);
+
+    const cached = convertedCache.get(id);
+    if (cached && cached.fingerprint === fp) {
+      // Same content as last time -- reuse the reference. assistant-ui sees
+      // an unchanged message and skips its entire render subtree.
+      result.push(cached.converted);
       continue;
     }
-    const converted = convertMessage(merged[i], i);
+    const converted = convertMessage(m, i);
     if (converted) {
+      convertedCache.set(id, { fingerprint: fp, converted });
       result.push(converted);
-      newFingerprints.push(fp);
-    } else {
-      // Skip: emit a sentinel fingerprint so positions stay aligned with
-      // result indices. Position i in newFingerprints corresponds to
-      // result[i].
-      // (do nothing -- skipped messages aren't in result)
     }
   }
 
-  prevConvertedOutput = result;
-  prevFingerprints = newFingerprints;
+  // Periodic GC: drop entries for messages that have scrolled out of the
+  // window and aren't being asked for. Only runs when the cache grows past
+  // a threshold so we don't pay the cost on the hot streaming path.
+  if (convertedCache.size > CACHE_GC_THRESHOLD) {
+    for (const key of convertedCache.keys()) {
+      if (!seenIds.has(key)) convertedCache.delete(key);
+    }
+  }
+
   return result;
 }
 
