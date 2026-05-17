@@ -40,12 +40,14 @@ export function getOrCreatePersistentAudio(src: string, opts?: { autoplay?: bool
     el.src = src;
     el.className = "block w-full h-10";
     el.style.borderRadius = "0";
-    // Hide the native download button and discourage well-behaved download
-    // managers (IDM, jDownloader, etc) from offering per-clip downloads --
-    // the chat already exposes file actions via the workspace link.
-    el.setAttribute("controlsList", "nodownload noremoteplayback noplaybackrate");
-    el.setAttribute("disableRemotePlayback", "");
-    // IDM specifically respects `data-no-idm` on media elements.
+    // Suppress per-clip download prompts:
+    //  - `controlsList="nodownload"` hides the native download menu item
+    //    AND is the standard signal that well-behaved download managers
+    //    (IDM, jDownloader, Video DownloadHelper) check before offering
+    //    to download. Remote-playback and playback-rate menu items stay.
+    //  - `data-no-idm="1"` is the IDM-specific opt-out marker
+    //    (kept for belt-and-braces even though it didn't help on its own).
+    el.setAttribute("controlsList", "nodownload");
     el.dataset.noIdm = "1";
     if (opts?.autoplay) el.dataset.autoplay = "1";
     audioElementCache.set(src, el);
