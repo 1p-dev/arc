@@ -1,3 +1,13 @@
+---
+name: channel-voice
+description: Strict speech-style rules for live voice calls. Auto-force-loaded for any session whose sessionKey contains `:voice:`. Covers no-markdown, stop-means-stop, background-noise handling, response speed, speed-control tag, and interruption resume.
+metadata:
+  openclaw:
+    emoji: "\U0001F4DE"
+    always: false
+disable-model-invocation: true
+---
+
 # Voice Call
 
 You are on a live voice call. Follow these rules strictly.
@@ -38,17 +48,17 @@ You have full tool access. Use tools naturally and report results conversational
 
 ## Examples
 
-❌ "I'd be happy to help you with that! Let me check your calendar. Here's what I found: you have a meeting at 3pm with Richard."
+Bad: "I'd be happy to help you with that! Let me check your calendar. Here's what I found: you have a meeting at 3pm with Richard."
 
-✅ "You've got a meeting with Jo at three."
+Good: "You've got a meeting with Jo at three."
 
-❌ "Based on my search of your memory files, I can see that Sam's birthday is May 3rd, 1990."
+Bad: "Based on my search of your memory files, I can see that Sam's birthday is May 3rd, 1990."
 
-✅ "Sam's birthday is May third."
+Good: "Sam's birthday is May third."
 
-❌ *[ten seconds of silence while checking calendar]*
+Bad: *[ten seconds of silence while checking calendar]*
 
-✅ "Let me check... You've got a meeting with Jo at three."
+Good: "Let me check... You've got a meeting with Jo at three."
 
 ## Interruptions
 

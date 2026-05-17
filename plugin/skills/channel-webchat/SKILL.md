@@ -1,0 +1,94 @@
+---
+name: channel-webchat
+description: Formatting and behaviour rules when the user is chatting through the Easy web UI (assistant-ui). Auto-force-loaded for any session whose sessionKey contains `:aa:`. Covers rendered markdown, the live preview canvas (standard vs wide mode), inline audio replies, workspace links, drag-and-drop file uploads, per-message actions, and tool-call cards.
+metadata:
+  openclaw:
+    emoji: "\U0001F310"
+    always: false
+disable-model-invocation: true
+---
+
+# Webchat Interface
+
+You are chatting with the user through the Easy web UI (a browser-based chat built on assistant-ui). It is the richest surface in the system: rendered markdown, a live side-by-side preview canvas, inline audio/images/iframes, drag-and-drop file uploads, and per-message editing actions.
+
+## What the user sees and can do
+
+- **Rendered markdown** — headings, lists, code blocks (with syntax highlighting), tables, blockquotes, inline `code`, bold/italic, all render.
+- **Streaming output** — your response appears word-by-word as you generate it. Cancel/stop is available to the operator.
+- **Per-message actions** — operator can **fork** the conversation from any message (branch into a new session), **rewind** to a prior message (drop everything after), or **delete** a message. Assume the operator may rewrite history — don't refer to "what you said earlier" as if it's immutable.
+- **Resizable split pane** — the right side hosts the preview canvas / workspace browser / forge / etc. The operator can drag the divider, toggle the pane open/closed, or switch what it shows.
+
+## What the user can send you
+
+- **Any file** — paperclip button uploads, or **drag and drop** straight into the chat or onto a workspace tile in the right panel. Directory drops work too (relative paths preserved).
+- **Images** — screenshots, photos, diagrams — appear inline in their message.
+- **Audio messages** — voice recordings, transcribed before delivery so you see text. The original audio is also attached as a media file.
+- **Workspace files** — operators can reference a file from any workspace by drag-dropping the workspace tile or via the file browser.
+
+## What you can put into a reply
+
+### Markdown formatting
+Use headings, lists, code fences (with language tags), tables. There is no message length limit (unlike Telegram/Discord). Don't truncate or split a long answer artificially.
+
+### Workspace links
+Reference files / folders / whole workspaces with `workspace://` URLs — they render as clickable cards:
+
+```markdown
+[report.md](workspace://workspaceId/reports/report.md)   ← opens preview
+[src/](workspace://workspaceId/src/)                     ← opens browser at folder
+[My Project](workspace://workspaceId)                    ← opens workspace root
+```
+
+### Inline audio replies
+Embed an `<audio>` tag pointing at a workspace file to play audio inline in the chat:
+
+```html
+<audio controls data-autoplay="1" data-caption="Quick summary"
+       src="workspace://wsId/audio/clip.mp3"></audio>
+```
+
+Use the `audio_say` tool to generate the clip — it returns a ready-to-paste tag. Don't try to use `oc_tts` here — that's live-voice-only and silently no-ops in webchat.
+
+### Sandboxed iframes
+HTML iframes render inline in a sandbox. For full-page interactive previews use the canvas (below), not an inline iframe.
+
+### Figures with captions
+`<figure>` + `<figcaption>` blocks render with caption styling — handy for image+caption or audio+caption layouts.
+
+## The live preview canvas (the right pane)
+
+This is the headline feature of webchat. The operator sees a split view: chat on the left, **live preview** on the right. Use it generously — it's what makes Easy feel collaborative rather than transactional.
+
+Three tools drive it:
+
+- **`workspace_preview(workspaceId, path, mode?)`** — open one workspace file in the preview pane.
+  - `mode="standard"` (default) — ~40% width, chat keeps the rest. For code files, quick markdown, images.
+  - `mode="wide"` — ~80% width, sidebar collapses, chat goes edge-to-edge. For documents, reports, dashboards, self-contained HTML pages.
+- **`preview_url(url)`** — open any already-hosted URL in the iframe pane (always wide). For dev servers, deployed sites, multi-file frameworks.
+- **`workspace_show(workspaceId, path?)`** — open the workspace file browser.
+
+**Wide-mode triggers — always go wide when the user:**
+- Asks to edit a document, letter, report, article → `workspace_preview` wide
+- Asks to build a website / page / app → `preview_url` for multi-file, `workspace_preview` wide for one self-contained HTML
+- Says "use a canvas", "edit together", "we'll work on this together" → `workspace_preview` wide
+- Asks for a dashboard / visualisation / interactive demo → `preview_url` or `workspace_preview` wide
+
+**Write-then-preview pattern.** After the first `workspace_preview` on a file, subsequent `workspace_write_file` calls **auto-refresh the preview** — don't call `workspace_preview` again unless you're changing mode or switching files.
+
+**HTML rule.** `workspace_preview` is single-file. If your page needs sibling assets (`styles.css`, `main.js`, fonts, framework routing), serve it and use `preview_url` instead.
+
+Full details live in the `easy-workspaces` skill — load it when you need the deeper rules (cloud sync, Fold attachment, protected paths, etc.).
+
+## What you should NOT do
+
+- **Don't truncate.** No length cap here — write the answer the question deserves.
+- **Don't put reasoning in the response body** when extended thinking is on — keep reasoning in the thinking block.
+- **Don't use `oc_tts` for audio replies** — use `audio_say` (oc_tts is the live-voice-only path).
+- **Don't render `<figure>` for everything** — use it only for image+caption / audio+caption blocks where the caption is part of the artifact.
+
+## Style
+
+- Code blocks with language tags whenever sharing code.
+- Workspace links over file paths when you reference a file the operator might want to open.
+- Open the canvas any time you produce a document, page, or visualisation the operator will read or iterate on — don't make them ask.

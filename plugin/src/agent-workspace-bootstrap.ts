@@ -70,7 +70,7 @@ const WORKSPACE_FILES = [
 ] as const;
 
 /** Files shared across all roles, loaded from main/ templates (no interpolation). */
-const SHARED_FILES = ["WEBCHAT.md", "VOICE.md", "VOICE-SETUP.md"] as const;
+const SHARED_FILES = ["VOICE-SETUP.md"] as const;
 
 /**
  * Deprecated OpenClaw core files. Core's ensureAgentWorkspace seeds these via

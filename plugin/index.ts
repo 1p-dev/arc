@@ -89,7 +89,7 @@ import {
 import { resolveSkillVisibility, promoteSkill, readSkillContent } from "./src/skills-visibility.js";
 import { extractGatewayChannelFromSessionKey } from "./src/session-key-channel.js";
 import { buildForceLoadedSection, buildHintedSection } from "./src/skills-prompt-builder.js";
-import { loadSourceInstructions } from "./src/prompt-source.js";
+import { detectPromptSource } from "./src/prompt-source.js";
 import {
   buildVoiceSessionContext,
   endVoiceSession,
@@ -2251,8 +2251,9 @@ const teamOrchestration = {
       const workspaceDir = agentEntry?.workspace ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
       const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
 
-      // Channel-specific instructions (WEBCHAT.md, VOICE.md, etc.)
-      const sourceInstructions = await loadSourceInstructions(workspaceDir, sessionKey);
+      // Channel-specific guidance is now auto-force-loaded as a `channel-<name>`
+      // skill inside the skillPreload block below. See SKILL.md files at
+      // plugin/skills/channel-{webchat,voice,telegram,...}.
       const voiceContext = buildVoiceSessionContext(sessionKey, isFirstTurn);
 
       // Easy identity and platform knowledge are in the
@@ -2357,6 +2358,34 @@ const teamOrchestration = {
               skillsVisibility.forceLoaded.push({ name, content, path: skillPath });
             }
           }
+        }
+
+        // Channel skill: auto-force-load `channel-<name>` so the agent knows
+        // how to format its reply for the transport this session is bound to
+        // (webchat / voice / telegram / slack / ...). Source-of-truth for the
+        // mapping lives in detectPromptSource + extractGatewayChannelFromSessionKey.
+        // Missing skills (e.g. `channel-discord` if not authored yet) degrade
+        // silently — readSkillContent returns empty and the loop skips.
+        try {
+          const promptSource = detectPromptSource(sessionKey);
+          const gatewayChannel = extractGatewayChannelFromSessionKey(sessionKey);
+          const channelSkillName = gatewayChannel
+            ? `channel-${gatewayChannel}`
+            : promptSource === "webchat" || promptSource === "voice"
+              ? `channel-${promptSource}`
+              : undefined;
+          if (channelSkillName) {
+            const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
+            if (!alreadyLoaded.has(channelSkillName)) {
+              const content = await readSkillContent(channelSkillName);
+              if (content) {
+                const skillPath = nodePath.join(os.homedir(), ".openclaw", "skills", channelSkillName, "SKILL.md");
+                skillsVisibility.forceLoaded.push({ name: channelSkillName, content, path: skillPath });
+              }
+            }
+          }
+        } catch (err) {
+          console.warn(`[channel-skill] auto-load failed: ${(err as Error).message}`);
         }
 
         // Flow Runtime v4 — auto-load the `flow-ask-mediator` skill for any
@@ -2486,10 +2515,16 @@ const teamOrchestration = {
       // itself even when ROLE.md is empty or doesn't carry an identity anchor.
       const agentFriendlyName = agentEntry?.identity?.name ?? agentEntry?.name ?? agentId;
       const runtimeFooter = (() => {
-        const source = sessionKey ? (sessionKey.includes(":aa:") ? "webchat" : sessionKey.includes(":voice:") ? "voice" : sessionKey.includes(":subagent:") ? "subagent" : "channel") : "unknown";
+        const source = detectPromptSource(sessionKey);
+        const gatewayChannel = extractGatewayChannelFromSessionKey(sessionKey);
+        // `source` is the coarse bucket (webchat / voice / subagent / channel / unknown).
+        // `channel` is the specific transport when we can derive it (telegram, slack,
+        // email, ...) or falls back to the source bucket so the field is never empty.
+        const channel = gatewayChannel
+          ?? (source === "webchat" || source === "voice" ? source : source);
         const tz = process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
         const now = new Date().toISOString();
-        return `## Runtime\nname=\`${agentFriendlyName}\` | agent=\`${agentId}\` | ws=\`${workspaceDir}\` | channel=\`${source}\` | tz=\`${tz}\` | now=\`${now}\``;
+        return `## Runtime\nname=\`${agentFriendlyName}\` | agent=\`${agentId}\` | ws=\`${workspaceDir}\` | source=\`${source}\` | channel=\`${channel}\` | tz=\`${tz}\` | now=\`${now}\``;
       })();
 
       // Whether to build a complete custom systemPrompt (the new default) or
@@ -2534,7 +2569,6 @@ const teamOrchestration = {
           toolsPrompt,         // ## Available Tools (hinted tier)
           systemPaths,
           bootstrapBlock,      // ROLE.md, USER.md, AGENTS.md, memory dumps
-          sourceInstructions,  // channel instructions (WEBCHAT.md / VOICE.md)
           voiceContext,
           updatesDirective,
           preloadDirective,
@@ -2555,7 +2589,6 @@ const teamOrchestration = {
           pendingFlowAsksSection, // v4 PENDING_FLOW_ASKS for non-orchestration agents under legacy mode too
           updateGateDirective,
           customPrepend,
-          sourceInstructions,
           voiceContext,
           updatesDirective,
           skillsPrompt,
@@ -2726,8 +2759,9 @@ const teamOrchestration = {
         return { systemPrompt: buildSystemPrompt(combined || undefined) };
       }
 
-      // Legacy fallback: merge skills + job context + channel instructions + custom text.
-      const parts = [customPrepend, sourceInstructions, voiceContext, updatesDirective, skillsPrompt, systemPaths, preloadDirective, sandboxKnowledge, jobContext?.appendSystemContext, customAppend].filter(Boolean);
+      // Legacy fallback: merge skills + job context + custom text. Channel guidance
+      // ships via auto-force-loaded `channel-*` skills in skillsPrompt.
+      const parts = [customPrepend, voiceContext, updatesDirective, skillsPrompt, systemPaths, preloadDirective, sandboxKnowledge, jobContext?.appendSystemContext, customAppend].filter(Boolean);
       if (parts.length > 0) {
         return { appendSystemContext: parts.join("\n\n") };
       }
