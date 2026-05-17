@@ -64,9 +64,6 @@ async function appendToCore(memoryPath: string, entry: string): Promise<void> {
   await fs.writeFile(memoryPath, updated, "utf-8");
 }
 
-const NOTES_HEADER = (skillName: string) =>
-  `# Skill Notes: ${skillName}\n\nAppend-only lessons learned about this skill across sessions. \`skills_load\` surfaces this file under a "Skill Notes" section every time the skill is loaded. Newest entries are at the top.\n`;
-
 const MONTHS_SHORT = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -90,29 +87,20 @@ function formatFriendlyDate(d: Date): string {
 }
 
 /**
- * Append a lesson to <skill-dir>/NOTES.md. Creates the file with a header
- * if missing. New entries go at the top so the freshest lesson surfaces
- * first when skills_load reads it back.
+ * Append a lesson to <skill-dir>/NOTES.md. The file holds only dated bullet
+ * entries -- no embedded header. skills_load wraps the contents under a
+ * single `## Skill Notes` heading when it surfaces the file. Newest entry
+ * goes at the top.
  */
-async function appendToSkillNotes(notesPath: string, skillName: string, entry: string): Promise<void> {
+async function appendToSkillNotes(notesPath: string, entry: string): Promise<void> {
   let existing = "";
   try {
     existing = await fs.readFile(notesPath, "utf-8");
   } catch { /* missing -- seed it */ }
 
-  if (!existing.trim()) {
-    await fs.writeFile(notesPath, `${NOTES_HEADER(skillName)}\n${entry}\n`, "utf-8");
-    return;
-  }
-
-  const headerEnd = existing.indexOf("\n\n");
-  const insertAt = headerEnd >= 0 ? headerEnd + 2 : existing.length;
-  const updated =
-    existing.slice(0, insertAt) +
-    `${entry}\n` +
-    existing.slice(insertAt);
-
-  await fs.writeFile(notesPath, updated, "utf-8");
+  const body = existing.trimStart();
+  const next = body ? `${entry}\n${body}` : `${entry}\n`;
+  await fs.writeFile(notesPath, next, "utf-8");
 }
 
 export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string, agentId?: string) {
@@ -163,7 +151,7 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
 
           const skillEntry = `- ${formatFriendlyDate(now)} [${kind}] ${lesson}`;
           const notesPath = path.join(resolved.dir, "NOTES.md");
-          await appendToSkillNotes(notesPath, skillName, skillEntry);
+          await appendToSkillNotes(notesPath, skillEntry);
 
           if (sessionKey) clearFailures(sessionKey);
 

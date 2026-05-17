@@ -36,7 +36,7 @@ function formatHit(name: string, source: string, filePath: string, content: stri
   const head = `# Skill: ${name}\nSource: ${source} (\`${filePath}\`)\n\n${content}`;
   if (!notes || !notes.trim()) return head;
   const sep = content.endsWith("\n") ? "" : "\n";
-  return `${head}${sep}\n## Skill Notes\n\nLessons accumulated from earlier sessions. Treat these as authoritative corrections to the skill body above.\n\n${notes.trim()}\n`;
+  return `${head}${sep}\n## Skill Notes\n\n${notes.trim()}\n`;
 }
 
 function collectNames(params: Record<string, unknown>): string[] {
