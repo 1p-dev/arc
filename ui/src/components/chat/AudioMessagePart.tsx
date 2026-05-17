@@ -21,16 +21,19 @@
  */
 
 import { forwardRef } from "react";
-import { Quote } from "lucide-react";
 
 const PLAYER_BASE = "block w-full h-10";
 const PLAYER_FLAT_STYLE: React.CSSProperties = { borderRadius: 0 };
 
 type CompactAudioVariant = "operator" | "assistant";
 
+// `!text-white` (Tailwind 3 important modifier) overrides the Typography
+// plugin's prose figcaption color (zinc-500-ish) when the assistant's audio
+// renders inside a `prose` markdown wrapper. not-prose on the figure should
+// be enough but the important flag is belt-and-braces.
 const CAPTION_VARIANT_CLASS: Record<CompactAudioVariant, string> = {
-  operator: "bg-zinc-900 text-zinc-100 dark:bg-zinc-800",
-  assistant: "bg-indigo-900 text-indigo-50 dark:bg-indigo-950",
+  operator: "bg-zinc-900 !text-white dark:bg-zinc-800",
+  assistant: "bg-indigo-900 !text-white dark:bg-indigo-950",
 };
 
 interface CompactAudioProps {
@@ -55,7 +58,12 @@ export const CompactAudio = forwardRef<HTMLAudioElement, CompactAudioProps>(
       );
     }
     return (
-      <figure className="not-prose my-1 w-full min-w-[260px] max-w-[320px] overflow-hidden rounded-xl">
+      // bg-zinc-100 matches Chrome's native <audio controls> panel colour so
+      // the rounded pill doesn't show its silhouette against a contrasting
+      // figure background ("rounded control on a half-rounded box" look).
+      // Dark mode mirrors with zinc-800. Browsers other than Chrome may show
+      // a thin colour seam -- acceptable trade-off for not styling shadow DOM.
+      <figure className="not-prose my-1 w-full min-w-[260px] max-w-[320px] overflow-hidden rounded-xl bg-zinc-100 dark:bg-zinc-800">
         <audio
           ref={ref}
           controls
@@ -65,9 +73,8 @@ export const CompactAudio = forwardRef<HTMLAudioElement, CompactAudioProps>(
           className={PLAYER_BASE}
           style={PLAYER_FLAT_STYLE}
         />
-        <figcaption className={`flex items-start gap-1.5 px-3 py-2 text-xs italic leading-snug ${CAPTION_VARIANT_CLASS[variant]}`}>
-          <Quote className="mt-0.5 h-3 w-3 shrink-0 opacity-60" aria-hidden="true" />
-          <span>{caption}</span>
+        <figcaption className={`block px-3 py-2 text-xs italic leading-snug ${CAPTION_VARIANT_CLASS[variant]}`}>
+          {caption}
         </figcaption>
       </figure>
     );

@@ -42,6 +42,7 @@ import {
   type PointerEvent,
   type HTMLAttributes,
   type ReactNode,
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -661,39 +662,38 @@ function parseWorkspaceHref(href: string): WorkspaceOpenTarget {
 }
 
 /**
- * Module-scope autoplay safety net for inline audio bubbles. The fundamental
- * problem: every compact `audio_say` clip carries `data-autoplay`, so without
- * gating, every old clip in the chat replays whenever something triggers a
- * remount (gateway token refresh, message stream re-render, scroll
- * virtualization). The defensive layers:
+ * Single global coordinator for autoplaying inline audio bubbles. The
+ * per-component scheduler this replaced raced when clips arrived seconds
+ * apart (each scheduleAutoplay fired its own debounce, each played, the
+ * pause-others fired too late to prevent concurrent playback).
  *
- *  1. **Generation-timestamp gate** -- the audio_say tool writes its files
- *     under `audio/YYYYMMDDhhmmss-<slug>.mp3`. We parse that timestamp out of
- *     the URL and only consider autoplaying a clip if it was generated
- *     within the last `AUTOPLAY_FRESHNESS_MS`. Old clips never autoplay,
- *     period -- no matter what causes them to re-mount. This is the load-
- *     bearing rule; everything below is belt-and-braces.
- *  2. **Hydration grace** -- ignore autoplay requests in the first
- *     `AUTOPLAY_HYDRATION_GRACE_MS` after page load so an open-on-the-last-
- *     reply doesn't shout in your ear.
- *  3. **Per-URL Set** -- a clip plays at most once per page session.
- *  4. **Debounced "last wins"** -- bursts of mounts within 150 ms collapse
- *     to whichever clip registered last (effects fire in mount/document
- *     order, so that's the most recent clip).
- *  5. **Pause-others-on-play** -- before play, pause any other autoplay-
- *     managed audio. Scoped to `audio[data-autoplay]` so we don't interrupt
- *     a clip the user clicked manually.
+ * Design:
+ *  - Every `<CompactAudio autoplay>` mount calls `autoplayCoordinator.request(el, src)`.
+ *  - Requests collect into a pending map; a single shared 300 ms debounce
+ *    drains it. Whichever clip is **last in document order** at drain time
+ *    wins -- bursts of mounts (history hydration, multiple clips in one
+ *    streamed reply) collapse to exactly one play() call.
+ *  - Once a clip's URL has been considered (played or skipped) it's marked
+ *    `seen` so a remount cannot replay it.
+ *  - **Generation-timestamp freshness gate**: the audio_say tool writes
+ *    files at `audio/YYYYMMDDhhmmss-<slug>.mp3`. We parse the timestamp
+ *    from the URL and only autoplay clips less than 30 s old. Old clips
+ *    are silently marked seen.
+ *  - **Hydration grace** suppresses autoplay for the first 2.5 s after
+ *    page load so reopening an old chat doesn't shout in your ear.
+ *  - A capture-phase global `play` listener pauses every other `<audio>`
+ *    on the page whenever one starts -- the "one at a time" guarantee,
+ *    independent of how playback was triggered. This is what kills the
+ *    "they're all playing at once" failure mode if any sneaks past the
+ *    coordinator (e.g. preload heuristics, browser bugs).
  *
- * If `audio.play()` is rejected by browser policy, the catch is silent and
- * the play button is the fallback.
+ * If browser policy rejects `play()` the catch is silent and the play
+ * button is the fallback.
  */
 const AUTOPLAY_HYDRATION_GRACE_MS = 2500;
-const AUTOPLAY_DEBOUNCE_MS = 150;
+const AUTOPLAY_DEBOUNCE_MS = 300;
 const AUTOPLAY_FRESHNESS_MS = 30_000;
 const PAGE_LOAD_TIME = Date.now();
-const autoplayedAudioUrls = new Set<string>();
-let pendingAutoplay: { el: HTMLAudioElement; key: string } | null = null;
-let pendingAutoplayTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** Parse the YYYYMMDDhhmmss timestamp embedded in an audio_say-generated path. */
 function extractAudioGenerationTime(url: string): number | null {
@@ -705,32 +705,94 @@ function extractAudioGenerationTime(url: string): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
-function scheduleAutoplay(el: HTMLAudioElement, key: string) {
-  if (autoplayedAudioUrls.has(key)) return;
-  const generatedAt = extractAudioGenerationTime(key);
-  if (generatedAt === null || Date.now() - generatedAt > AUTOPLAY_FRESHNESS_MS) {
-    // Too old (or unparseable). Mark as seen so we never retry on remount.
-    autoplayedAudioUrls.add(key);
-    return;
-  }
-  if (Date.now() - PAGE_LOAD_TIME < AUTOPLAY_HYDRATION_GRACE_MS) return;
-
-  pendingAutoplay = { el, key };
-  if (pendingAutoplayTimer !== null) clearTimeout(pendingAutoplayTimer);
-  pendingAutoplayTimer = setTimeout(() => {
-    const target = pendingAutoplay;
-    pendingAutoplay = null;
-    pendingAutoplayTimer = null;
-    if (!target) return;
-    if (!document.body.contains(target.el)) return;
-    if (autoplayedAudioUrls.has(target.key)) return;
-    autoplayedAudioUrls.add(target.key);
-    document.querySelectorAll<HTMLAudioElement>("audio[data-autoplay]").forEach((a) => {
-      if (a !== target.el && !a.paused) a.pause();
-    });
-    target.el.play().catch(() => { /* browser policy blocked -- play button is the fallback */ });
-  }, AUTOPLAY_DEBOUNCE_MS);
+interface AutoplayCoordinator {
+  pending: Map<HTMLAudioElement, string>;
+  seen: Set<string>;
+  timer: ReturnType<typeof setTimeout> | null;
+  globalListenerInstalled: boolean;
+  request(el: HTMLAudioElement, key: string): void;
+  flush(): void;
+  installGlobalListenerOnce(): void;
 }
+
+const autoplayCoordinator: AutoplayCoordinator = {
+  pending: new Map(),
+  seen: new Set(),
+  timer: null,
+  globalListenerInstalled: false,
+
+  installGlobalListenerOnce() {
+    if (this.globalListenerInstalled || typeof document === "undefined") return;
+    this.globalListenerInstalled = true;
+    // One-at-a-time rule: whenever ANY audio starts playing, pause all other
+    // audios on the page. Capture phase so we beat per-element handlers.
+    document.addEventListener(
+      "play",
+      (e) => {
+        const target = e.target;
+        if (!(target instanceof HTMLAudioElement)) return;
+        document.querySelectorAll<HTMLAudioElement>("audio").forEach((a) => {
+          if (a !== target && !a.paused) a.pause();
+        });
+      },
+      true,
+    );
+  },
+
+  request(el, key) {
+    this.installGlobalListenerOnce();
+    if (this.seen.has(key)) return;
+    const generatedAt = extractAudioGenerationTime(key);
+    if (generatedAt === null || Date.now() - generatedAt > AUTOPLAY_FRESHNESS_MS) {
+      this.seen.add(key);
+      return;
+    }
+    this.pending.set(el, key);
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.flush(), AUTOPLAY_DEBOUNCE_MS);
+  },
+
+  flush() {
+    this.timer = null;
+    const requests = Array.from(this.pending.entries());
+    this.pending.clear();
+    if (requests.length === 0) return;
+
+    // Mark every request as seen -- played or skipped, this URL is decided.
+    for (const [, key] of requests) this.seen.add(key);
+
+    // Hydration grace: silently swallow during page-load burst.
+    if (Date.now() - PAGE_LOAD_TIME < AUTOPLAY_HYDRATION_GRACE_MS) return;
+
+    // Keep only elements still in the DOM.
+    const alive = requests.filter(([el]) => document.body.contains(el));
+    if (alive.length === 0) return;
+
+    // Pick the last in document order -- that's the most recent clip the
+    // user can see right now. compareDocumentPosition handles arbitrary
+    // virtualisation / portal placement.
+    const winner = alive
+      .map(([el]) => el)
+      .sort((a, b) => {
+        const pos = a.compareDocumentPosition(b);
+        if (pos & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
+        if (pos & Node.DOCUMENT_POSITION_PRECEDING) return 1;
+        return 0;
+      })
+      .pop();
+    if (!winner) return;
+    // Defensive: if something already started this clip (manual click,
+    // duplicate render race, browser preload heuristic), pause + rewind
+    // before play() so we don't end up with two overlapping reads of the
+    // same buffer ("doubled audio" effect the user reported).
+    if (!winner.paused) {
+      winner.pause();
+    }
+    try { winner.currentTime = 0; } catch { /* may throw if not seekable yet */ }
+
+    winner.play().catch(() => { /* browser policy blocked -- play button is the fallback */ });
+  },
+};
 
 /** Module-scope cache of signed URLs so a remount doesn't flash the
  *  "Loading audio..." placeholder while it re-fetches a token we already
@@ -746,8 +808,13 @@ const signedUrlCache = new Map<string, string>();
  *  clips, only for clips generated in the last 30s (per the timestamp embedded
  *  in the workspace path), and only after the page-hydration grace window.
  *  `caption` adds a dark transcript tab beneath the player so the assistant's
- *  spoken text is visibly attached to its audio bubble. */
-function InlineWorkspaceMedia({ src, mediaType, compact, autoplay, caption }: { src: string; mediaType: "video" | "audio"; compact?: boolean; autoplay?: boolean; caption?: string }) {
+ *  spoken text is visibly attached to its audio bubble.
+ *
+ *  Wrapped in React.memo + paired with a stable `key={src}` at every call
+ *  site so streaming markdown re-renders don't tear down the audio element
+ *  (which would reset metadata, restart the network fetch, and flicker the
+ *  controls back to "0:00"). */
+const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType, compact, autoplay, caption }: { src: string; mediaType: "video" | "audio"; compact?: boolean; autoplay?: boolean; caption?: string }) {
   const gateway = useGateway();
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -792,18 +859,14 @@ function InlineWorkspaceMedia({ src, mediaType, compact, autoplay, caption }: { 
     return () => { cancelled = true; };
   }, [cacheKey, gateway]);
 
-  // Autoplay: compact-only, opt-in via the `autoplay` prop, gated on
-  // hydration grace (silences reload/reopen autoplay of the last clip) and
-  // a per-session URL set (silences re-mounts from virtualization or HMR).
+  // Autoplay: compact-only. Hand the audio element off to the global
+  // coordinator; it handles freshness, hydration grace, last-wins selection,
+  // and the one-at-a-time pause-others rule.
   useEffect(() => {
     if (!autoplay || !compact || mediaType !== "audio") return;
     const el = audioRef.current;
     if (!el) return;
-    const key = src; // stable workspace:// URL, not the rotating signed URL
-    if (autoplayedAudioUrls.has(key)) return;
-    if (Date.now() - PAGE_LOAD_TIME < AUTOPLAY_HYDRATION_GRACE_MS) return;
-    autoplayedAudioUrls.add(key);
-    el.play().catch(() => { /* browser policy blocked autoplay -- the play button is the fallback */ });
+    autoplayCoordinator.request(el, src);
   }, [autoplay, compact, mediaType, src, signedUrl]);
 
   if (!parsed) {
@@ -842,7 +905,7 @@ function InlineWorkspaceMedia({ src, mediaType, compact, autoplay, caption }: { 
       <FileViewer content="" mimeType={mimeType} directUrl={signedUrl} fileName={fileName} />
     </div>
   );
-}
+});
 
 interface MarkdownTextProps {
   text: string;
@@ -932,7 +995,7 @@ const MarkdownText = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextPro
               }
             }
           }
-          return <InlineWorkspaceMedia src={mediaSrc} mediaType="video" />;
+          return <InlineWorkspaceMedia key={mediaSrc} src={mediaSrc} mediaType="video" />;
         },
         audio: ({ node, src, children, ...props }: ComponentPropsWithoutRef<"audio"> & { node?: any; children?: React.ReactNode }) => {
           let mediaSrc = src ?? "";
@@ -960,7 +1023,7 @@ const MarkdownText = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextPro
           const caption = typeof captionProp === "string" && captionProp.trim()
             ? captionProp
             : undefined;
-          return <InlineWorkspaceMedia src={mediaSrc} mediaType="audio" compact={compact} autoplay={autoplay} caption={caption} />;
+          return <InlineWorkspaceMedia key={mediaSrc} src={mediaSrc} mediaType="audio" compact={compact} autoplay={autoplay} caption={caption} />;
         },
         iframe: ({ node: _node, ...props }: ComponentPropsWithoutRef<"iframe"> & { node?: unknown }) => (
           <iframe
