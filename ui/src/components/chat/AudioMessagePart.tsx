@@ -30,8 +30,54 @@ import { bumpRender, isRenderDebugEnabled } from "@/lib/render-debug";
  *  loads each audio file once. */
 const audioElementCache = new Map<string, HTMLAudioElement>();
 
+/** Strip Internet Download Manager's `__idm_id__` capture marker from
+ *  audio elements as IDM injects it. IDM ignores `controlsList`,
+ *  `data-no-idm`, and every other documented attribute; the only
+ *  client-side technique with empirical evidence (per IDM forum repros)
+ *  is to delete the marker before IDM's panel logic acts on it. This
+ *  is cat-and-mouse: IDM has renamed the marker across versions, and
+ *  the only fully-reliable suppression is operator-side (add the host
+ *  to IDM's File Types -> Sites exclusion list, or uncheck mp3 in File
+ *  Types). Installed once at module load. */
+const IDM_MARKER_ATTRS = ["__idm_id__", "__idm_frame__"];
+let idmStripperInstalled = false;
+function installIdmStripper(): void {
+  if (idmStripperInstalled) return;
+  if (typeof document === "undefined" || typeof MutationObserver === "undefined") return;
+  idmStripperInstalled = true;
+  const strip = (el: Element): void => {
+    for (const a of IDM_MARKER_ATTRS) {
+      if (el.hasAttribute(a)) el.removeAttribute(a);
+    }
+  };
+  const observer = new MutationObserver((mutations) => {
+    for (const m of mutations) {
+      if (m.target instanceof Element) strip(m.target);
+      for (const n of m.addedNodes) {
+        if (n instanceof Element) {
+          strip(n);
+          for (const attr of IDM_MARKER_ATTRS) {
+            n.querySelectorAll?.(`[${attr}]`).forEach(strip);
+          }
+        }
+      }
+    }
+  });
+  observer.observe(document.documentElement, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: IDM_MARKER_ATTRS,
+  });
+  // Strip any markers already in the page
+  for (const attr of IDM_MARKER_ATTRS) {
+    document.querySelectorAll(`[${attr}]`).forEach(strip);
+  }
+}
+
 /** Look up (or create) the persistent audio element for this src. */
 export function getOrCreatePersistentAudio(src: string, opts?: { autoplay?: boolean }): HTMLAudioElement {
+  installIdmStripper();
   let el = audioElementCache.get(src);
   if (!el) {
     el = document.createElement("audio");
@@ -40,13 +86,6 @@ export function getOrCreatePersistentAudio(src: string, opts?: { autoplay?: bool
     el.src = src;
     el.className = "block w-full h-10";
     el.style.borderRadius = "0";
-    // Hide the native download button and discourage well-behaved download
-    // managers (IDM, jDownloader, etc) from offering per-clip downloads --
-    // the chat already exposes file actions via the workspace link.
-    el.setAttribute("controlsList", "nodownload noremoteplayback noplaybackrate");
-    el.setAttribute("disableRemotePlayback", "");
-    // IDM specifically respects `data-no-idm` on media elements.
-    el.dataset.noIdm = "1";
     if (opts?.autoplay) el.dataset.autoplay = "1";
     audioElementCache.set(src, el);
 
