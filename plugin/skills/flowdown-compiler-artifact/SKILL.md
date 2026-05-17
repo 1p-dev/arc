@@ -551,3 +551,15 @@ list comes from the first real-world deploy on mai
     minutes then check" is
     `rt.await({match: {kind:"timer", at: nowPlusMs(5*60_000)}, timeoutMs: ...})`,
     not a `setTimeout` loop. The dispatcher's sweep handles it.
+
+13. **`rt.callAgentText` output that reaches a human MUST be
+    sanitised.** Agents bound to a skillPreamble leak `<skills_load>`
+    tags and JSON envelopes back into prose responses, regardless of
+    what the prompt says. Wrap every `callAgentText` whose result is
+    posted to an external service / persisted for a human / sent via
+    `notify_human` in the `sanitiseAgentText(...)` helper defined in
+    `flowdown-compiler-credentials` § 6. Real failure on 2026-05-17 —
+    a Zendesk draft was posted as the literal text
+    `<skills_load names="..." />\n{"body":"Hi,..."}`. Pure programmatic
+    consumers (a `callAgentJson` whose JSON schema validation guards
+    the shape) do not need this — the schema IS the guard.

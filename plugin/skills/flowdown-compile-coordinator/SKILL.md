@@ -502,6 +502,17 @@ build merely exists.
       `active`. If the worker emitted `webhook.fired` triggers in our
       DB without registering with the external service, the build is
       dead on arrival — amendment.
+- [ ] **Agent-output sanitiser present** (only when the artifact calls
+      `rt.callAgentText` AND `config.skills` is non-empty AND the
+      result reaches a human-visible surface): grep the artifact for
+      `sanitiseAgentText` (or an equivalent helper that strips
+      `<skills_load>` tags + JSON envelopes + markdown fences) and
+      verify EVERY `callAgentText` await funnels through it before
+      being passed to `notify_human` / posted to an external service /
+      persisted. Per `flowdown-compiler-credentials` § 6. Missing
+      sanitiser ships drafts containing literal
+      `<skills_load names="..." />` and `{"body":"..."}` envelopes —
+      that's the 2026-05-17 zendesk-draft-replies bug.
 - [ ] **Real-fire smoke** (only when triggers were emitted): post one
       sample event from `trigger-providers/<name>/sample-events/`
       against the real artifact via `flow_runs_start` and watch
