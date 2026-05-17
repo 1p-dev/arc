@@ -1,16 +1,19 @@
 import { randomUUID } from "crypto";
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { PluginLogger } from "openclaw/plugin-sdk";
 import {
   appendActivity,
   buildActivity,
+  clearSessionNudges,
+  getSessionNudgeState,
   listActivities,
   listJobs,
   listMessages,
   listRuns,
   listTasks,
+  recordSessionNudge,
   saveJob,
   saveMessages,
   saveTasks,
@@ -34,6 +37,10 @@ const AGENT = "orchestrator";
 const SESSION_BUSY_WINDOW_MS = 5_000;
 /** Stop retrying a queued completion delivery after this many failed busy-checks. */
 const MAX_COMPLETION_DELIVERY_ATTEMPTS = 60; // 60 * 30s ≈ 30 minutes of "still busy"
+/** Hard cap on nudges per webchat session before user input resets it. */
+const MAX_NUDGES_PER_SESSION_QUIET = 3;
+/** Prefix on every server-side nudge -- used to skip our own messages when scanning the transcript for "did the user actually speak?". */
+const NUDGE_PREFIX = "[Job complete]";
 
 /**
  * Server-side agent dispatcher injected at service construction. Mirrors
@@ -156,6 +163,54 @@ function resolveTranscriptPathForSession(sessionKey: string): string | null {
 }
 
 /**
+ * Did the user post anything to this session after `since`? Used to decide
+ * whether to reset the per-session nudge counter -- if the user re-engaged,
+ * the quiet window is over and we can nudge again on fresh completions.
+ *
+ * Scans the transcript tail and counts only USER-role messages that aren't
+ * one of our own server-side nudges (those carry the `[Job complete]`
+ * prefix). We stop scanning as soon as we hit a message older than `since`
+ * because transcripts are append-only chronological -- nothing earlier
+ * than that timestamp is relevant.
+ */
+function userSpokeAfter(sessionKey: string, since: string): boolean {
+  const transcriptPath = resolveTranscriptPathForSession(sessionKey);
+  if (!transcriptPath) return false;
+  let raw: string;
+  try {
+    raw = readFileSync(transcriptPath, "utf-8");
+  } catch {
+    return false;
+  }
+  const sinceMs = new Date(since).getTime();
+  const lines = raw.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (!line) continue;
+    let msg: any;
+    try { msg = JSON.parse(line); } catch { continue; }
+    const ts = msg.timestamp ?? msg.createdAt;
+    if (!ts) continue;
+    const tsMs = typeof ts === "number" ? ts : new Date(ts).getTime();
+    if (Number.isNaN(tsMs)) continue;
+    if (tsMs <= sinceMs) break; // older than the last nudge; nothing earlier is fresher
+    if (msg.role !== "user") continue;
+    // Extract message text -- shape varies (string | array of parts | nested content)
+    let text = "";
+    if (typeof msg.content === "string") text = msg.content;
+    else if (Array.isArray(msg.content)) {
+      for (const part of msg.content) {
+        if (typeof part === "string") text += part;
+        else if (part && typeof part.text === "string") text += part.text;
+      }
+    }
+    if (text.trim().startsWith(NUDGE_PREFIX)) continue; // our own injected nudge -- skip
+    return true; // genuine user message
+  }
+  return false;
+}
+
+/**
  * Heuristic "is this session mid-turn?" check.
  *
  * Server-side we can't reliably reach the gateway's in-memory
@@ -230,12 +285,38 @@ async function drainCompletionDeliveries(
       mutated = true;
       continue;
     }
+
+    // Per-session cap with user-activity reset. If we've already nudged
+    // this session N times since the user last spoke, hold this delivery
+    // back. The next genuine user message will clear the counter and let
+    // queued deliveries flow again. Without this, a chatty job stream
+    // could machine-gun nudges into an unattended session.
+    const nudgeState = getSessionNudgeState(delivery.sessionKey);
+    if (nudgeState) {
+      if (userSpokeAfter(delivery.sessionKey, nudgeState.lastNudgeAt)) {
+        clearSessionNudges(delivery.sessionKey);
+        log.info(
+          { evt: "nudge-counter-reset", session: delivery.sessionKey },
+          "user re-engaged",
+        );
+      } else if (nudgeState.count >= MAX_NUDGES_PER_SESSION_QUIET) {
+        log.infoDedup(
+          { evt: "nudge-cap-reached", job: job.id, session: delivery.sessionKey, count: String(nudgeState.count), sig: delivery.sessionKey },
+          "holding completion nudge until user re-engages",
+        );
+        kept.push({ ...delivery, attempts: (delivery.attempts ?? 0) + 1 });
+        mutated = true;
+        continue;
+      }
+    }
+
     try {
       await subagentRun({
         sessionKey: delivery.sessionKey,
         message: buildCompletionNudge(delivery),
         idempotencyKey: delivery.idempotencyKey,
       });
+      recordSessionNudge(delivery.sessionKey);
       log.info(
         { evt: "completion-nudge-dispatched", job: job.id, session: delivery.sessionKey, attempts: String(delivery.attempts ?? 0) },
         delivery.jobTitle,
