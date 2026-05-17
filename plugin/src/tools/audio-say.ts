@@ -72,6 +72,14 @@ function fail(code: string, message: string, extra?: Record<string, unknown>) {
   return { content: [{ type: "text" as const, text: JSON.stringify({ error: code, message, ...extra }) }] };
 }
 
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
 function slugify(text: string, maxLen = 40): string {
   return text
     .toLowerCase()
@@ -298,11 +306,15 @@ export function createAudioSayTool(callerAgentId: string = "") {
       const compact = written.size <= COMPACT_THRESHOLD_BYTES;
       const approxSeconds = Math.round(written.size / 16000);
       // Autoplay opt-in only for compact (short) clips. The UI still gates
-      // autoplay on a page-hydration grace window + a per-session "already
-      // played" set, so this flag is permission-to-try, not a mandate.
+      // autoplay on freshness (timestamp parsed out of the audio path) +
+      // hydration grace + per-session set, so this flag is permission-to-
+      // try, not a mandate. `data-caption` carries the spoken text so the
+      // UI can render it as a transcript tab below the player -- same
+      // framing as operator voice notes, different colour.
+      const captionAttr = ` data-caption="${escapeHtmlAttr(text)}"`;
       const audioTag = compact
-        ? `<audio controls data-compact="1" data-autoplay="1" src="${workspaceUrl}"></audio>`
-        : `<audio controls src="${workspaceUrl}"></audio>`;
+        ? `<audio controls data-compact="1" data-autoplay="1"${captionAttr} src="${workspaceUrl}"></audio>`
+        : `<audio controls${captionAttr} src="${workspaceUrl}"></audio>`;
 
       return ok({
         provider,
