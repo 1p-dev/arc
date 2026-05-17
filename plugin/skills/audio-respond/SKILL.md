@@ -1,0 +1,132 @@
+---
+name: audio-respond
+description: "Reply with inline audio in webchat using the `audio_say` tool -- generates a short TTS clip and embeds it as a player bubble. Use when the operator asks you to 'say it / read this out / send an audio / voice this / pronounce / speak that' or when the answer is genuinely better heard than read (pronunciations, accent demos, short voice messages). Auto-detects whichever TTS provider (ElevenLabs / OpenAI) has a credential configured; if none, ask the operator for a key via `user_prompt` (secret), save with `voice_setup save_credential`, then retry. NEVER use `oc_tts` for inline webchat audio -- that tool is for live voice calls and silently produces nothing visible in chat."
+metadata:
+  openclaw:
+    emoji: "🔊"
+    always: false
+disable-model-invocation: true
+---
+
+# Inline Audio Reply
+
+For audio you want the operator to hear **inside the chat bubble**, use
+`audio_say`. It generates a short MP3 from text, saves it to the workspace,
+and returns ready-to-paste `<audio>` markdown that the UI renders as the
+same compact player widget used for voice attachments.
+
+## When to use this
+
+- Operator asks: *"say it / read this out / send me an audio / voice this /
+  pronounce / how do you say X"*
+- The answer is genuinely better as audio than as text: a pronunciation, an
+  accent demo, a short spoken reply when text would feel clinical, an
+  ambience-style response for a casual chat.
+- You want a short voice clip embedded in your normal text reply -- not a
+  live voice call.
+
+## When NOT to use this
+
+- **Live voice calls** -- the operator started a real voice call. That's
+  `oc_tts` and the voice pipeline, not this. `audio_say` is for inline
+  chat bubbles only.
+- **Long-form narration** -- if it's more than a few sentences, ask first.
+  Inline audio is for short clips; long clips bloat the workspace and
+  burn provider credits.
+- **Every reply by default** -- only when the operator asked for audio or
+  the medium is clearly better. Text remains the default channel.
+
+## NEVER use `oc_tts` for inline chat
+
+`oc_tts` is wired into the live voice-call pipeline. In webchat it will
+return *"Generated audio reply"* and produce nothing the operator can
+hear or see. If you find yourself thinking *"the audio reply didn't
+show up"*, you reached for the wrong tool. Switch to `audio_say`.
+
+## Workflow
+
+### 1. Try the tool first
+
+```
+audio_say({ text: "<short text to speak>" })
+```
+
+The tool auto-resolves provider, voice, and workspace. On success it returns
+`{ workspaceUrl, workspaceLink, audioTag, provider, voiceId, ... }`. Paste
+the `audioTag` verbatim into your text reply:
+
+> Sure -- Chenonceau. Pronounced like this:
+>
+> `<audio controls src="workspace://<id>/audio/<filename>.mp3"></audio>`
+
+Keep your text reply natural; the audio sits inline alongside it. The
+`workspaceLink` is a fallback file-card; you don't usually need both.
+
+### 2. Handle `no_credential`
+
+If the tool returns `error: no_credential`, no TTS provider key is
+configured. Don't fall back to shell hacks (espeak, festival, python urllib
+to ElevenLabs). Instead:
+
+1. **Ask the operator** with `user_prompt` of type `secret`. Phrase it
+   provider-agnostically -- they may have an ElevenLabs key, an OpenAI key,
+   or neither yet. Suggest ElevenLabs first (it's the better-sounding option
+   and free tier works).
+
+   ```
+   user_prompt({
+     type: "secret",
+     label: "TTS API key",
+     description: "Paste an ElevenLabs API key (elevenlabs.io/app/settings/api-keys) or an OpenAI API key (platform.openai.com/api-keys). Either works.",
+   })
+   ```
+
+2. **Detect which provider** from the key shape (ElevenLabs keys start
+   `xi_` or are hex-only; OpenAI keys start `sk-`). If you can't tell,
+   ask the operator which provider it's for.
+
+3. **Save the credential**:
+   ```
+   voice_setup({ action: "save_credential", provider: "elevenlabs", apiKey: "<key>" })
+   ```
+
+4. **Retry** `audio_say` with the same text. It will now pick the newly
+   saved credential automatically.
+
+Never repeat the API key back to the operator -- `voice_setup` returns a
+masked preview which is what you confirm against.
+
+### 3. Voice selection (when it matters)
+
+`audio_say` defaults to:
+- the agent's per-agent `ttsVoiceId` from `voice-config.json` (the same
+  voice used for live calls -- Heather for `main`, Daniel for `coordinator`,
+  etc.)
+- failing that, the provider's house default (Rachel on ElevenLabs, alloy
+  on OpenAI).
+
+You only need to pass `voiceId` if the operator specifically asked for a
+different voice (e.g. *"say it in a French accent"* -- pick a French voice
+via `voice_setup list_voices` first, then pass the id to `audio_say`).
+
+## Anti-patterns
+
+- **Don't** shell out to `espeak`, `festival`, `pico2wave`, `python -m gtts`,
+  `python urllib -> elevenlabs`. The 2026-05-17 Chenonceau session burnt
+  six minutes on exactly this path before the agent stumbled onto the env
+  var. `audio_say` is the one move.
+- **Don't** call `oc_tts` and trust its "Generated audio reply" message in
+  webchat. It is silently a no-op there.
+- **Don't** save the MP3 to `/tmp` and only return a file-card link. The
+  whole point is the inline player bubble -- use the `audioTag` from the
+  tool response.
+- **Don't** make every reply audio just because you can. Operators get to
+  decide the channel; respect the request.
+
+## Speed / personality
+
+If the operator wants a different speed, instruction, or voice persona,
+use `voice_setup set_voice` to persist it on the agent (then future
+`audio_say` calls pick it up). One-off tweaks per call are not supported
+yet -- if the operator asks for a one-off, set it, use it, and offer to
+revert if they want.

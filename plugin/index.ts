@@ -227,6 +227,7 @@ import { createSandboxAgentEditTool } from "./src/tools/sandbox-agent-edit.js";
 import { createAvatarSetTool } from "./src/tools/avatar-set.js";
 import { createOnboardingCompleteTool } from "./src/tools/onboarding-complete.js";
 import { createVoiceCredentialSaveTool } from "./src/tools/voice-credential-save.js";
+import { createAudioSayTool } from "./src/tools/audio-say.js";
 import { createServeFileTool, serveFileHttpHandler } from "./src/tools/serve-file.js";
 import { createWhatsAppConnectTool } from "./src/tools/whatsapp-connect.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "./src/voice-config.js";
@@ -871,6 +872,7 @@ const teamOrchestration = {
     }
 
     api.registerTool((_ctx: any) => createVoiceCredentialSaveTool());
+    api.registerTool((ctx: any) => createAudioSayTool(ctx.agentId));
     api.registerTool((_ctx: any) => createSiteAdminTool());
     api.registerTool((_ctx: any) => createServeFileTool());
     api.registerTool((ctx: any) => createWhatsAppConnectTool(ctx.sessionKey));
