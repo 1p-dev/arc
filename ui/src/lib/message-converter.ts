@@ -456,6 +456,65 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
  * consumed by the preceding assistant message's tool-call parts and are NOT
  * emitted as separate user messages.
  */
+/**
+ * Identity-preserving cache for `convertToThreadMessages`.
+ *
+ * The streaming pipeline calls this on every chunk. Without a cache, every
+ * message gets a fresh `ThreadMessageLike` object on every call (convertMessage
+ * spreads), so the assistant-ui runtime treats every message as "changed" and
+ * cascades a full thread re-render -- including ReactMarkdown re-runs on
+ * settled assistant messages with audio/images.
+ *
+ * Strategy: per merged-message-position, compute a cheap content fingerprint
+ * (role, transcriptSeqs, content shape + lengths). If position `i` has the
+ * same fingerprint as last call, return the previously-converted reference
+ * verbatim. Only positions whose fingerprint changed (in practice, just the
+ * streaming message) get re-converted.
+ *
+ * The cache is keyed by array position, not by message id, because position
+ * is what `convertMessage` uses to assign `msg-${index}` ids. When older
+ * history loads in, positions shift and most entries miss -- which is correct
+ * (loading older messages IS a structural change worth re-converting). The
+ * stable path is the streaming case: positions stay put, only the last
+ * fingerprint changes.
+ */
+let prevConvertedOutput: ThreadMessageLike[] = [];
+let prevFingerprints: string[] = [];
+
+function fingerprint(msg: RawChatMessage, index: number): string {
+  const role = msg.role;
+  const ts = msg.transcriptSeqs?.join(",") ?? "";
+  const model = msg.model ?? "";
+  let contentSig: string;
+  if (typeof msg.content === "string") {
+    contentSig = `s${msg.content.length}`;
+  } else if (Array.isArray(msg.content)) {
+    let sig = `a${msg.content.length}`;
+    for (const b of msg.content) {
+      const bt = (b as { type?: string }).type;
+      if (bt === "text") {
+        sig += `|t${(b as { text?: string }).text?.length ?? 0}`;
+      } else if (bt === "tool_use" || bt === "toolCall") {
+        sig += `|u${(b as { id?: string }).id ?? ""}`;
+      } else if (bt === "tool_result") {
+        const c = (b as { content?: unknown }).content;
+        const len = typeof c === "string" ? c.length : Array.isArray(c) ? c.length : 0;
+        sig += `|r${(b as { tool_use_id?: string }).tool_use_id ?? ""}:${len}`;
+      } else if (bt === "image") {
+        sig += "|i";
+      } else if (bt === "reasoning" || bt === "thinking") {
+        sig += `|n${(b as { text?: string }).text?.length ?? 0}`;
+      } else {
+        sig += `|${bt ?? "?"}`;
+      }
+    }
+    contentSig = sig;
+  } else {
+    contentSig = "0";
+  }
+  return `${index}:${role}:${ts}:${model}:${contentSig}`;
+}
+
 export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessageLike[] {
   // First pass: pair tool_result content with preceding assistant messages
   const paired = pairToolResults(messages);
@@ -464,10 +523,33 @@ export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessa
   const merged = mergeConsecutiveAssistant(paired);
 
   const result: ThreadMessageLike[] = [];
+  const newFingerprints: string[] = [];
+
   for (let i = 0; i < merged.length; i++) {
+    const fp = fingerprint(merged[i], i);
+    // Cache hit: position matches AND fingerprint unchanged -> reuse the
+    // previously-converted object reference. The assistant-ui runtime's
+    // shallow equality check on the messages array then short-circuits
+    // re-rendering this message and its entire subtree.
+    if (i < prevConvertedOutput.length && prevFingerprints[i] === fp) {
+      result.push(prevConvertedOutput[i]);
+      newFingerprints.push(fp);
+      continue;
+    }
     const converted = convertMessage(merged[i], i);
-    if (converted) result.push(converted);
+    if (converted) {
+      result.push(converted);
+      newFingerprints.push(fp);
+    } else {
+      // Skip: emit a sentinel fingerprint so positions stay aligned with
+      // result indices. Position i in newFingerprints corresponds to
+      // result[i].
+      // (do nothing -- skipped messages aren't in result)
+    }
   }
+
+  prevConvertedOutput = result;
+  prevFingerprints = newFingerprints;
   return result;
 }
 

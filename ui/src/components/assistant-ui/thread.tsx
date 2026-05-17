@@ -61,6 +61,7 @@ import { useAudioRecorder } from "@/hooks/useAudioRecorder";
 import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { cn } from "@/lib/utils";
+import { bumpRender } from "@/lib/render-debug";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
 import { useChatComposer, useChatUploadProgress, useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { UserPromptCard } from "@/components/chat/UserPromptCard";
@@ -842,6 +843,7 @@ function fetchSignedUrlOnce(
  *  (which would reset metadata, restart the network fetch, and flicker the
  *  controls back to "0:00"). */
 const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType, compact, autoplay, caption }: { src: string; mediaType: "video" | "audio"; compact?: boolean; autoplay?: boolean; caption?: string }) {
+  bumpRender("InlineWorkspaceMedia");
   const gateway = useGateway();
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -3521,7 +3523,8 @@ function parseInterruptPrefix(text: string): { interruptedAt: string | null; cle
   return { interruptedAt: m[1], cleanText: text.slice(m[0].length) };
 }
 
-const UserMessage = () => {
+const UserMessage = memo(function UserMessage() {
+  bumpRender("UserMessage");
   const message = useMessage();
   const handoff = useContext(HandoffContext);
   const rawText = typeof message.content === "string"
@@ -3732,7 +3735,7 @@ const UserMessage = () => {
       </span>
     </MessagePrimitive.Root>
   );
-};
+});
 
 /** Minimum time (ms) to show the thinking indicator so it doesn't flash. */
 const THINKING_MIN_MS = 400;
@@ -3824,7 +3827,8 @@ function useMessageSegments(message: ReturnType<typeof useMessage>) {
   return { segments, isRunning: !!isRunning };
 }
 
-const AssistantMessage = () => {
+const AssistantMessage = memo(function AssistantMessage() {
+  bumpRender("AssistantMessage");
   const message = useMessage();
   const artifactStreaming = useContext(ArtifactStreamingContext);
   const { segments, isRunning } = useMessageSegments(message);
@@ -3989,6 +3993,6 @@ const AssistantMessage = () => {
       </MessagePrimitive.Root>
     </div>
   );
-};
+});
 
 export default Thread;

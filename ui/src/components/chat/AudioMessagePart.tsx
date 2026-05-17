@@ -21,6 +21,7 @@
  */
 
 import { forwardRef, memo } from "react";
+import { bumpRender } from "@/lib/render-debug";
 
 const PLAYER_BASE = "block w-full h-10";
 const PLAYER_FLAT_STYLE: React.CSSProperties = { borderRadius: 0 };
@@ -45,6 +46,7 @@ interface CompactAudioProps {
 
 export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>(
   function CompactAudio({ src, caption, autoplay, variant = "operator" }, ref) {
+    bumpRender("CompactAudio");
     if (!caption) {
       return (
         <audio
