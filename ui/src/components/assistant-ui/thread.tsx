@@ -1106,7 +1106,8 @@ const TOOL_DISPLAY_NAMES: Record<string, string> = {
 };
 
 function friendlyToolName(raw: string): string {
-  return TOOL_DISPLAY_NAMES[raw] ?? raw.replace(/_/g, " ");
+  const base = TOOL_DISPLAY_NAMES[raw] ?? raw.replace(/_/g, " ");
+  return base.replace(/\b\p{Ll}/gu, (c) => c.toUpperCase());
 }
 
 /** Small copy-to-clipboard button overlay for pre blocks. */
