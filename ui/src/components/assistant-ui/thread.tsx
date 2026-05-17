@@ -948,13 +948,21 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
     );
   }
 
-  // For compact audio: always render the audio element, even before the
-  // signed URL resolves. Empty src is fine -- the native controls stay
-  // visually stable instead of swapping a loading placeholder for an audio
-  // element (different layouts -> visible flicker on every re-render).
-  // The autoplay effect waits for signedUrl before requesting playback.
+  // For compact audio: render a dimension-matched placeholder until the
+  // signed URL is ready, then render the audio element ONCE with the real
+  // src. The earlier "always render with empty src" approach caused
+  // browser emptied + loadstart cycles every time signedUrl flipped --
+  // verified via the [audio-debug] logs, every audio went through
+  // MOUNT (empty src) -> emptied -> loadstart -> loadeddata on page
+  // reload, with the visible "0:00 / --:--" flash. Deferring the mount
+  // gives the browser one clean load with no empty intermediate.
   if (compact && mediaType === "audio") {
-    return <CompactAudio ref={audioRef} src={signedUrl ?? ""} autoplay={autoplay} caption={caption} variant="assistant" />;
+    if (!signedUrl) {
+      return (
+        <span className="not-prose my-1 block w-full min-w-[260px] max-w-[320px] h-10 rounded-xl bg-zinc-100 dark:bg-zinc-800" aria-label="loading audio" />
+      );
+    }
+    return <CompactAudio ref={audioRef} src={signedUrl} autoplay={autoplay} caption={caption} variant="assistant" />;
   }
 
   if (!signedUrl) {
