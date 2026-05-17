@@ -10,7 +10,7 @@ import { VoiceTunnelClient } from "./src/voice-tunnel.js";
 import { streamRewriteTranscript } from "./src/transcript-stream.js";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
-import { createOrchestrationService, resumeJob } from "./src/orchestrator.js";
+import { createOrchestrationService, enqueueCompletionDelivery, resumeJob } from "./src/orchestrator.js";
 import { createTaggedLogger } from "./src/log.js";
 import { withJobLock } from "./src/job-mutex.js";
 import {
@@ -6193,11 +6193,24 @@ const teamOrchestration = {
           const lastDoneRun = [...runs].reverse().find((r) => r.status === "done");
           const summary = lastDoneRun?.summary ?? "Job completed.";
 
+          // UI side: render the JobCompletionCard via chat.inject. This writes
+          // an assistant-role transcript entry; it shows the card but does
+          // NOT trigger an LLM turn.
           completions.push({
             jobId: job.id,
             jobTitle: job.title,
             createdBySession: job.createdBySession,
             summary,
+          });
+
+          // Server side: enqueue a directive-shaped nudge that drains on the
+          // orchestrator's tick once the target session is idle. This is what
+          // actually wakes the LLM so the assistant responds to the
+          // completion instead of leaving the card hanging in the chat.
+          enqueueCompletionDelivery(job, {
+            jobTitle: job.title,
+            summary,
+            sessionKey: job.createdBySession,
           });
 
           job.orchestrator = {
