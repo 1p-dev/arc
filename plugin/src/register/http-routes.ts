@@ -1,0 +1,178 @@
+import * as fs from "fs/promises";
+import * as os from "os";
+import * as nodePath from "path";
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+
+import { jobsHttpHandler } from "../http-handler.js";
+import { serveFileHttpHandler } from "../tools/serve-file.js";
+import { createBrandingHttpHandler } from "../site-settings.js";
+import { handleWorkspaceOAuthCallback } from "../tools/workspace-sync.js";
+
+/**
+ * Register every HTTP route the plugin owns:
+ *
+ *   - `/__jobs__/...` — workspace file serving with range requests +
+ *     chunked upload sessions + voice session/credential endpoints
+ *   - `/__files__/...` — generic file-serve handler (skill assets,
+ *     workspace media)
+ *   - `/__branding__/...` — operator-customisable branding assets
+ *     (logo, favicon, theme) read from a stateDir-rooted directory
+ *   - `/__avatars__/<agentId>` — agent avatar lookup. Replaces the
+ *     inline base64 data URL that `agents.list` used to embed (G1 fork
+ *     patch in openclaw/src/gateway/session-utils.ts). The UI lazy-loads
+ *     each avatar on demand via a normal <img> fetch.
+ *   - `/oauth/callback` (+ legacy alias) — workspace OAuth callback
+ *     (Google Drive, Dropbox, etc.)
+ *
+ * The avatar handler does its own path-traversal guard (the resolved
+ * avatar path must stay inside the workspace directory) so a crafted
+ * agentId can't be used to read arbitrary files.
+ */
+export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): void {
+  api.registerHttpRoute({
+    path: "/__jobs__",
+    handler: jobsHttpHandler,
+    auth: "plugin",
+    match: "prefix",
+  });
+  api.registerHttpRoute({
+    path: "/__files__",
+    handler: serveFileHttpHandler,
+    auth: "plugin",
+    match: "prefix",
+  });
+  api.registerHttpRoute({
+    path: "/__branding__",
+    handler: createBrandingHttpHandler(stateDir),
+    auth: "plugin",
+    match: "prefix",
+  });
+
+  // Agent avatar HTTP route. The gateway's `agents.list` RPC used to
+  // embed each agent's avatar.webp as an inline base64 data URL, which
+  // broke the connection for tenants with many agents (see G1 fork patch
+  // in openclaw/src/gateway/session-utils.ts). agents.list now returns a
+  // URL pointing at this route instead, and the UI lazy-loads each
+  // avatar on demand via a normal <img> fetch.
+  const agentAvatarHttpHandler = async (req: any, res: any) => {
+    try {
+      const parsedUrl = new URL(req.url ?? "/", "http://localhost");
+      // Path shape: /__avatars__/<agentId>
+      const match = parsedUrl.pathname.match(/^\/__avatars__\/([^/]+)\/?$/);
+      if (!match) {
+        res.writeHead(404, { "Content-Type": "text/plain" });
+        res.end("not found");
+        return;
+      }
+      const agentId = decodeURIComponent(match[1] ?? "");
+      if (!agentId) {
+        res.writeHead(400, { "Content-Type": "text/plain" });
+        res.end("bad agent id");
+        return;
+      }
+      // Resolve workspace dir and join with the configured avatar filename
+      // from openclaw.json. Default to 'avatar.webp' if not specified.
+      const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+      let avatarFilename = "avatar.webp";
+      let workspaceDir: string | undefined;
+      try {
+        const config = JSON.parse(await fs.readFile(configPath, "utf-8"));
+        const agent = (config?.agents?.list ?? []).find(
+          (a: any) => a?.id === agentId || (a?.default && agentId === "main"),
+        );
+        if (agent?.workspace) workspaceDir = agent.workspace;
+        const configured =
+          typeof agent?.identity?.avatar === "string" ? agent.identity.avatar.trim() : "";
+        if (configured) avatarFilename = configured;
+      } catch { /* fall through to default */ }
+      if (!workspaceDir) {
+        workspaceDir = nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+      }
+      // Guard against path traversal: the resolved avatar path must be
+      // inside the workspace directory.
+      let avatarPath = nodePath.resolve(workspaceDir, avatarFilename);
+      const workspaceRoot = nodePath.resolve(workspaceDir);
+      if (!avatarPath.startsWith(workspaceRoot + nodePath.sep) && avatarPath !== workspaceRoot) {
+        res.writeHead(400, { "Content-Type": "text/plain" });
+        res.end("invalid avatar path");
+        return;
+      }
+      let data: Buffer;
+      try {
+        data = await fs.readFile(avatarPath);
+      } catch {
+        const fallbackPath = nodePath.resolve(workspaceDir, "avatar.webp");
+        if (fallbackPath !== avatarPath) {
+          try {
+            data = await fs.readFile(fallbackPath);
+            avatarPath = fallbackPath;
+          } catch {
+            res.writeHead(404, { "Content-Type": "text/plain" });
+            res.end("avatar not found");
+            return;
+          }
+        } else {
+          res.writeHead(404, { "Content-Type": "text/plain" });
+          res.end("avatar not found");
+          return;
+        }
+      }
+      // Guess a content type from the extension. WebP is the default.
+      const ext = nodePath.extname(avatarPath).toLowerCase();
+      const contentType =
+        ext === ".webp"
+          ? "image/webp"
+          : ext === ".png"
+            ? "image/png"
+            : ext === ".jpg" || ext === ".jpeg"
+              ? "image/jpeg"
+              : ext === ".gif"
+                ? "image/gif"
+                : ext === ".svg"
+                  ? "image/svg+xml"
+                  : "application/octet-stream";
+      res.writeHead(200, {
+        "Content-Type": contentType,
+        "Content-Length": data.length,
+        "Cache-Control": "public, max-age=300",
+      });
+      res.end(data);
+    } catch (err) {
+      api.logger.warn(
+        `[__avatars__] handler error: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      try {
+        res.writeHead(500, { "Content-Type": "text/plain" });
+        res.end("server error");
+      } catch { /* ignore */ }
+    }
+  };
+  api.registerHttpRoute({
+    path: "/__avatars__",
+    handler: agentAvatarHttpHandler,
+    auth: "plugin",
+    match: "prefix",
+  });
+
+  const oauthCallbackHandler = async (req: any, res: any) => {
+    const parsedUrl = new URL(req.url ?? "/", "http://localhost");
+    const result = await handleWorkspaceOAuthCallback({
+      code: parsedUrl.searchParams.get("code") ?? undefined,
+      error: parsedUrl.searchParams.get("error") ?? undefined,
+      state: parsedUrl.searchParams.get("state") ?? undefined,
+    });
+    res.writeHead(result.statusCode, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(result.html);
+  };
+  api.registerHttpRoute({
+    path: "/oauth/callback",
+    handler: oauthCallbackHandler,
+    auth: "plugin",
+  });
+  // Backward-compatible alias for older generated callback URLs.
+  api.registerHttpRoute({
+    path: "/plugin/team-orchestration/oauth/callback",
+    handler: oauthCallbackHandler,
+    auth: "plugin",
+  });
+}

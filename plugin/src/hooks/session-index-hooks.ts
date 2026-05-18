@@ -1,0 +1,116 @@
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+
+import {
+  sessionIndexAddTokens,
+  sessionIndexOnEnd,
+  sessionIndexOnMessage,
+  sessionIndexOnStart,
+} from "../session-index.js";
+import { emitSessionIndexUpdated } from "../events/publishers.js";
+import { autoTouchForSession as autoTouchForSessionV4 } from "../runtime-v4/dispatcher.js";
+
+/**
+ * Install the four hooks that keep the per-session SQLite index in sync
+ * with the live OpenClaw transcript events:
+ *
+ *   - `session_start` — insert the row (sessionKey + sessionId + agentId)
+ *   - `session_end` — record messageCount + durationMs
+ *   - `before_message_write` — extract text content from each transcript
+ *     entry, update the session's last-text + message-count, AND fire the
+ *     Flow Runtime v4 outbound auto-touch (SURFACE.md § 7) so any pending
+ *     asks on this session reset their idle deadlines whenever the
+ *     assistant produces non-empty output. Inbound auto-touch is handled
+ *     by the dispatcher's message_received handler — this is the
+ *     outbound counterpart.
+ *   - `llm_output` — accumulate input/output token counts on the session
+ *     row (the prompt-capture llm_output hook in `hooks/llm-capture.ts`
+ *     stores the per-agent latest input; this one keeps per-session
+ *     running totals for the dashboard).
+ *
+ * Every handler is best-effort: a thrown error is logged and swallowed
+ * so the hook chain never breaks on a session-index failure.
+ */
+export function installSessionIndexHooks(api: OpenClawPluginApi): void {
+  api.on("session_start", (_event: any, ctx: any) => {
+    const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+    const sessionId = typeof _event.sessionId === "string" ? _event.sessionId : "";
+    if (!sessionKey) return;
+    try {
+      sessionIndexOnStart({ sessionKey, sessionId, agentId: ctx.agentId });
+      emitSessionIndexUpdated(sessionKey, { action: "session_start", agentId: ctx.agentId });
+    } catch (err) {
+      api.logger.warn(`session-index: session_start failed: ${err}`);
+    }
+  });
+
+  api.on("session_end", (_event: any, ctx: any) => {
+    const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+    if (!sessionKey) return;
+    try {
+      sessionIndexOnEnd({
+        sessionKey,
+        messageCount: typeof _event.messageCount === "number" ? _event.messageCount : undefined,
+        durationMs: typeof _event.durationMs === "number" ? _event.durationMs : undefined,
+      });
+      emitSessionIndexUpdated(sessionKey, { action: "session_end", agentId: ctx.agentId });
+    } catch (err) {
+      api.logger.warn(`session-index: session_end failed: ${err}`);
+    }
+  });
+
+  api.on("before_message_write", (_event: any, ctx: any) => {
+    const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+    if (!sessionKey) return;
+    const msg = _event.message;
+    if (!msg) return;
+    // Extract text content from the message
+    const role = typeof msg.role === "string" ? msg.role : undefined;
+    let text = "";
+    if (typeof msg.content === "string") {
+      text = msg.content;
+    } else if (Array.isArray(msg.content)) {
+      text = msg.content
+        .filter((p: any) => p.type === "text" && typeof p.text === "string")
+        .map((p: any) => p.text)
+        .join("\n");
+    }
+    if (!text.trim()) return;
+    try {
+      sessionIndexOnMessage({ sessionKey, text, role, agentId: ctx.agentId });
+      emitSessionIndexUpdated(sessionKey, { action: "message", agentId: ctx.agentId });
+    } catch (err) {
+      api.logger.warn(`session-index: before_message_write failed: ${err}`);
+    }
+
+    // Flow Runtime v4 — outbound auto-touch (SURFACE.md § 7). When
+    // the assistant produces a non-empty outbound on a session that
+    // owns open pending asks, reset their idle deadlines. This is
+    // the outbound counterpart to the inbound auto-touch already in
+    // the dispatcher's message_received handler. Without this, an
+    // ask whose host is doing all the talking would idle-time-out
+    // mid-conversation. Best-effort only; failures are logged but
+    // never block the message write.
+    if (role === "assistant") {
+      try {
+        autoTouchForSessionV4(sessionKey);
+      } catch (err) {
+        api.logger.warn(`[runtime-v4 auto-touch] outbound: ${(err as Error).message}`);
+      }
+    }
+  });
+
+  api.on("llm_output", (_event: any, ctx: any) => {
+    const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+    if (!sessionKey) return;
+    const usage = _event.usage;
+    if (!usage) return;
+    const input = typeof usage.input === "number" ? usage.input : 0;
+    const output = typeof usage.output === "number" ? usage.output : 0;
+    if (input === 0 && output === 0) return;
+    try {
+      sessionIndexAddTokens(sessionKey, input, output);
+    } catch (err) {
+      api.logger.warn(`session-index: llm_output failed: ${err}`);
+    }
+  });
+}
