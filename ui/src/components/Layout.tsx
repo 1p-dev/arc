@@ -33,6 +33,8 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/manage/flows/runs": { title: "Flows", subtitle: "Flow management" },
   "/manage/flows/providers": { title: "Flows", subtitle: "Flow management" },
   "/manage/alerts": { title: "Alerts", subtitle: "Reply channels and routing" },
+  "/manage/contacts": { title: "Contacts", subtitle: "Lists, contacts, and how to reach them" },
+  "/manage/webhooks": { title: "Webhooks", subtitle: "Inbound HTTP endpoints across one-shot, flow triggers, and consumers" },
   "/manage/messaging": { title: "Messaging", subtitle: "Connected platforms and accounts" },
   "/manage/automations": { title: "Automations", subtitle: "Embedded Node-RED runtime + flow library" },
   "/backups": { title: "Backups", subtitle: "Export and restore platform state" },
