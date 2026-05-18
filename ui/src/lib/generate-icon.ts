@@ -1,6 +1,6 @@
 const BG = "#0099ff";
 const FG = "#fff";
-const DEFAULT_NAME = "Example Site";
+const DEFAULT_NAME = "Easy";
 const DEFAULT_DESCRIPTION = "AI agent orchestration platform";
 let manifestObjectUrl: string | null = null;
 
@@ -202,7 +202,7 @@ export async function updateAppIcons(
     const meta = document.querySelector<HTMLMetaElement>(
       'meta[name="apple-mobile-web-app-title"]',
     );
-    if (meta) meta.content = siteName || "Example Site";
+    if (meta) meta.content = siteName || "Easy";
 
     const ogImage = logoDataUrl && assetBaseUrl
       ? assetUrl("og.svg")

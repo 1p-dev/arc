@@ -29,7 +29,7 @@ export interface SiteSettings {
 }
 
 const defaults: SiteSettings = {
-  siteName: "Example Site",
+  siteName: "Easy",
   siteDescription: "AI agent orchestration platform",
   userName: "User",
   userRole: "Head of AI",

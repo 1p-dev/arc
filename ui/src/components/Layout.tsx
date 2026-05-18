@@ -17,7 +17,7 @@ import { NewStickerCorner } from "./notes/NewStickerCorner";
 import { PluginBanner } from "./setup/PluginBanner";
 import Sidebar, { SidebarRestoreButton } from "./Sidebar";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
-import { SigmaWordmark } from "./SigmaWordmark";
+import { EasyWordmark } from "./EasyWordmark";
 import { AnthropicBurst, OpenAISwirl } from "./icons/ProviderIcons";
 
 const pageInfo: Record<string, { title: string; subtitle?: string }> = {
@@ -672,7 +672,7 @@ export default function Layout() {
     <SidebarCollapseProvider>
     <div className="flex flex-col bg-background overflow-hidden" style={{ height: "calc(100dvh - var(--debug-panel-h, 0px))", marginTop: "var(--debug-panel-h, 0px)" }}>
       {/*
-       * Figma: the topbar spans the full viewport width with the SiGMA
+       * Figma: the topbar spans the full viewport width with the Easy
        * wordmark on the far left, centered pill search, and the right
        * cluster (notes / inbox / task chip / usage). The sidebar lives
        * BELOW the topbar (top:92px in Figma's Frame 38), so we structure
@@ -723,7 +723,7 @@ export default function Layout() {
             />
           ) : (
             /* Text fallback at the same visual scale as a real wordmark. */
-            <SigmaWordmark className="text-[44px] leading-none" />
+            <EasyWordmark className="text-[44px] leading-none" />
           )}
         </div>
           <div className="shrink-0 flex items-center gap-2">
