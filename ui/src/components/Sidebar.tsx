@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, Archive, BarChart3, Bot, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Cog, Contact, FileText, GitFork, HardDrive, Home, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, Pencil, Pin, Plug, PlugZap, Search, Settings, SlidersHorizontal, Sparkles, SquarePen, Trash2, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, BarChart3, Bot, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Cog, Contact, FileText, GitFork, HardDrive, Home, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, Pencil, Pin, PlugZap, Search, Settings, SlidersHorizontal, Sparkles, SquarePen, Trash2, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { AdvancedIcon } from "./icons/SidebarIcons";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useDevMode } from "@/contexts/DevModeContext";
@@ -569,8 +569,6 @@ const manageNavItems: NavItem[] = [
   { to: "/manage/contacts", label: "Contacts", icon: Contact },
   { to: "/manage/webhooks", label: "Webhooks", icon: Webhook },
   { to: "/manage/messaging", label: "Messaging", icon: PlugZap },
-  { to: "/manage/tier-router", label: "Tier Router", icon: GitFork },
-  { to: "/manage/integrations", label: "Integrations", icon: Plug },
   { to: "/manage/automations", label: "Automations", icon: Zap },
   { to: "/usage", label: "Usage", icon: BarChart3 },
 ];

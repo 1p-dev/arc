@@ -51,8 +51,6 @@ import Webhooks from "./pages/Webhooks";
 import Messaging from "./pages/Messaging";
 import LogViewer from "./pages/LogViewer";
 import Backups from "./pages/Backups";
-import TierRouter from "./pages/TierRouter";
-import Integrations from "./pages/Integrations";
 import Automations from "./pages/Automations";
 import { useAutomationsBrandSync } from "./hooks/useAutomationsBrandSync";
 
@@ -125,8 +123,6 @@ const App = () => (
                     <Route path="/debug/sessions" element={<DebugSessions />} />
                     <Route path="/debug/logs" element={<LogViewer />} />
                     <Route path="/backups" element={<Backups />} />
-                    <Route path="/manage/tier-router" element={<TierRouter />} />
-                    <Route path="/manage/integrations" element={<Integrations />} />
                     <Route path="/manage/automations" element={<Automations />} />
                     <Route path="/settings/*" element={<Settings />} />
                   </Route>
