@@ -35,6 +35,7 @@ import { registerAdminRpcs } from "./src/rpc/admin.js";
 import { registerSkillsRpcs } from "./src/rpc/skills.js";
 import { registerSearchAndEventsRpcs } from "./src/rpc/search-events.js";
 import { registerStatusRpcs } from "./src/rpc/status.js";
+import { registerAutomationsRpcs } from "./src/rpc/automations.js";
 
 // Flowdown linting RPC handlers (one-line stubs registered here so the
 // pair stays close to the other flowdown.* glue below).
@@ -377,6 +378,12 @@ const teamOrchestration = {
     // chat.* gateway methods (appendMessage / fork / deleteMessage / rewind)
     // moved to src/rpc/chat.ts.
     registerChatRpcs(api);
+
+    // automations.* — embedded Node-RED runtime lifecycle + brand + approval
+    // queue + read-only flows summary. Gateway does NOT auto-start the
+    // Node-RED subprocess; the operator opts in by calling
+    // `automations.start` (typically from /manage/automations).
+    registerAutomationsRpcs(api);
   },
 };
 
