@@ -717,6 +717,53 @@ interface MarkdownTextProps {
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
 }
 
+/** HTML tags that ReactMarkdown swaps into a custom React component (audio
+ *  player, video player, sandboxed iframe). While the tag is mid-stream the
+ *  raw markup briefly shows as text before rehype-raw recognises the complete
+ *  element — the visible "flash of HTML" during a streaming response. Other
+ *  tags (`<a>`, `<code>`, etc) render acceptably as plain text in the
+ *  meantime so we leave them alone. Frank's c71d91d1 generalised this from
+ *  the earlier audio-only `hideIncompleteAudioTags`.
+ */
+const STREAMING_HIDE_TAGS = ["audio", "video", "iframe"] as const;
+
+/** Strip any tag from `STREAMING_HIDE_TAGS` whose matching close hasn't
+ *  arrived yet. Complete pairs are passed through untouched. */
+function hideIncompleteHtml(text: string): string {
+  let result = text;
+  for (const tag of STREAMING_HIDE_TAGS) {
+    if (result.indexOf(`<${tag}`) === -1) continue;
+    let out = "";
+    let pos = 0;
+    const openNeedle = `<${tag}`;
+    const closeNeedle = `</${tag}>`;
+    while (pos < result.length) {
+      const open = result.indexOf(openNeedle, pos);
+      if (open === -1) {
+        out += result.slice(pos);
+        break;
+      }
+      // Tag-name boundary check: `<videofoo` shouldn't match `<video`.
+      const afterName = result.charCodeAt(open + openNeedle.length);
+      const isBoundary = afterName === 32 || afterName === 9 || afterName === 10
+        || afterName === 13 || afterName === 47 || afterName === 62; // space, tab, \n, \r, /, >
+      if (!isBoundary) {
+        out += result.slice(pos, open + openNeedle.length);
+        pos = open + openNeedle.length;
+        continue;
+      }
+      out += result.slice(pos, open);
+      const close = result.indexOf(closeNeedle, open);
+      if (close === -1) break; // tail is mid-stream; hide from here on
+      const endOfClose = close + closeNeedle.length;
+      out += result.slice(open, endOfClose);
+      pos = endOfClose;
+    }
+    result = out;
+  }
+  return result;
+}
+
 /** Renders text content as markdown and supports artifact and workspace link cards.
  *
  *  Memoised on `text` only (see exported `MarkdownText` below). Callback props
@@ -726,7 +773,9 @@ interface MarkdownTextProps {
  *  that drives ReactMarkdown's expensive re-parse on each streaming chunk —
  *  Frank's perf fix from ce47a703.
  */
-const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextProps) => (
+const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextProps) => {
+  const cleanText = hideIncompleteHtml(text);
+  return (
   <div className="prose prose-base dark:prose-invert max-w-none text-foreground prose-p:my-1 prose-p:leading-relaxed prose-headings:my-2 prose-headings:text-foreground prose-h1:text-xl prose-h2:text-lg prose-h3:text-base prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-li:text-foreground prose-strong:text-foreground prose-pre:my-2 prose-pre:bg-muted prose-pre:text-foreground prose-code:text-sm prose-code:bg-muted prose-code:rounded prose-code:px-1.5 prose-code:py-0.5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 leading-relaxed">
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkBreaks]}
@@ -832,10 +881,11 @@ const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTe
         ),
       }}
     >
-      {text}
+      {cleanText}
     </ReactMarkdown>
   </div>
-);
+  );
+};
 
 const MarkdownText = memo(MarkdownTextInner, (prev, next) => prev.text === next.text);
 
