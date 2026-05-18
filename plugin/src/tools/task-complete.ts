@@ -46,8 +46,10 @@ export function createTaskCompleteTool() {
           })
       );
 
-      // Auto-complete job when all tasks are terminal and no runs remain active
-      const allTasksTerminal = tasks.length > 0 && tasks.every((t) => t.status === "done" || t.status === "failed");
+      // Auto-complete job when all tasks are terminal and no runs remain active.
+      // "dropped" counts as terminal here -- a coordinator-superseded task
+      // shouldn't block the job from closing if every other task is done.
+      const allTasksTerminal = tasks.length > 0 && tasks.every((t) => t.status === "done" || t.status === "failed" || t.status === "dropped");
       if (allTasksTerminal) {
         const runs = await listRuns(jobId);
         const allRunsTerminal = runs.length === 0 || runs.every((r) => r.status === "done" || r.status === "failed");

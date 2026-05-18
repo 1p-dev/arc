@@ -293,7 +293,16 @@ export type Task = {
   runId: string;
   title: string;
   description: string;
-  status: "pending" | "planning" | "approved" | "claimed" | "done" | "failed";
+  /**
+   * Terminal: done | failed | dropped.
+   * - `done`: worker completed successfully (task_complete).
+   * - `failed`: worker tried and could not finish (task_fail). The
+   *   orchestrator's unhandled-failure detector surfaces these.
+   * - `dropped`: coordinator decided the task is no longer needed
+   *   (replanned, superseded by another task, trivial-gate kicked in).
+   *   Treated as terminal but NOT surfaced as a failure -- see task_drop.
+   */
+  status: "pending" | "planning" | "approved" | "claimed" | "done" | "failed" | "dropped";
   assignedTo?: string;
   dependsOn: string[];
   createdBy: string;
@@ -324,6 +333,7 @@ export type TaskActivityKind =
   | "claimed"
   | "completed"
   | "failed"
+  | "dropped"
   | "session_linked"
   | "log"
   | "retried"

@@ -1,0 +1,71 @@
+import { TaskDropInput } from "../tool-schemas.js";
+import { appendActivity, buildActivity, getJob, listTasks, saveJob, saveTasks } from "../registry.js";
+
+/**
+ * Drop a task that is no longer needed. Distinct from `task_fail` because:
+ *
+ *   - `task_fail` means "the worker attempted this and could not complete
+ *     it" -- the orchestrator's unhandled-failure detector surfaces these
+ *     to the operator as something that needs attention.
+ *   - `task_drop` means "this task no longer needs doing" -- the plan
+ *     changed, another task supersedes it, the triviality gate fired and
+ *     the pre-created Setup & Plan isn't needed. NOT a failure; the
+ *     orchestrator's unhandled-failure detector ignores `dropped` status.
+ *
+ * Status flow: pending|approved|claimed|planning -> dropped (terminal).
+ * Already-terminal tasks (done/failed/dropped) cannot be dropped again.
+ *
+ * Unlike task_fail, this does NOT send an operator alert -- a dropped
+ * task is an intentional orchestration decision, not an error condition.
+ */
+export function createTaskDropTool(agentId?: string) {
+  return {
+    name: "task_drop",
+    label: "Drop Task",
+    description:
+      "Mark a task as no longer needed. Use this -- NOT task_fail -- when the plan changed, " +
+      "another task supersedes this one, the triviality gate decided no planning is needed, " +
+      "or the operator redirected work elsewhere. `task_fail` is reserved for actual failures " +
+      "(the worker tried and could not finish). Dropping a task is a clean orchestration " +
+      "action and does NOT surface as an error to the operator.",
+    parameters: TaskDropInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { taskId, jobId, reason } = params as {
+        taskId: string;
+        jobId: string;
+        reason: string;
+      };
+
+      const tasks = await listTasks(jobId);
+      const task = tasks.find((t) => t.id === taskId);
+      if (!task) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Task ${taskId} not found.` }) }],
+        };
+      }
+
+      if (task.status === "done" || task.status === "failed" || task.status === "dropped") {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ error: "invalid_status", message: `Task is already terminal ("${task.status}"); cannot drop.` }) }],
+        };
+      }
+
+      task.status = "dropped";
+      task.completedAt = new Date().toISOString();
+      task.result = reason;
+      await saveTasks(jobId, tasks);
+      const reporter = agentId ?? task.assignedTo ?? "unknown";
+      await appendActivity(jobId, buildActivity(jobId, taskId, "dropped", reporter, reason.slice(0, 120)));
+
+      const job = await getJob(jobId);
+      if (job) {
+        job.updatedAt = new Date().toISOString();
+        await saveJob(job);
+      }
+
+      return {
+        content: [{ type: "text", text: JSON.stringify(task, null, 2) }],
+      };
+    },
+  };
+}

@@ -15,6 +15,7 @@ import { createTaskAttachTool } from "./tools/task-attach.js";
 import { createTaskApprovePlanTool } from "./tools/task-approve-plan.js";
 import { createTaskClaimTool } from "./tools/task-claim.js";
 import { createTaskCompleteTool } from "./tools/task-complete.js";
+import { createTaskDropTool } from "./tools/task-drop.js";
 import { createTaskFailTool } from "./tools/task-fail.js";
 import { createTaskLinkSessionTool } from "./tools/task-link-session.js";
 import { createTaskLogTool } from "./tools/task-log.js";
@@ -136,6 +137,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createTaskClaimTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((_ctx: any) => createTaskCompleteTool());
   api.registerTool((ctx: any) => createTaskFailTool(ctx.agentId));
+  api.registerTool((ctx: any) => createTaskDropTool(ctx.agentId));
 
   api.registerTool((ctx: any) => createTeammateMessageTool(ctx.agentId));
   api.registerTool((ctx: any) => createTeammateBroadcastTool(ctx.agentId));

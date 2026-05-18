@@ -67,9 +67,27 @@ you create any Setup & Plan task, check this gate.
 
 If ALL of the above are true:
 
-1. **Do NOT create a Setup & Plan task.** Skip planning delegation entirely.
-   Optionally write a one-line `plan.md` yourself for traceability, but do
-   not spawn a planner agent for it.
+1. **A Setup & Plan task is auto-created on every new job** -- you will
+   see it in your first `job_status` call. When the triviality gate
+   applies, drop it with `task_drop`:
+
+   ```
+   task_drop(
+     taskId: "<the Setup & Plan task id from job_status>",
+     jobId: "<this job id>",
+     reason: "trivial job, no planning phase needed"
+   )
+   ```
+
+   **Use `task_drop`, not `task_fail`.** `task_fail` means "the worker
+   tried and could not finish" and surfaces as an error to the operator
+   (an "Unhandled failure" alert fires). `task_drop` means "this task is
+   no longer needed" and is a clean orchestration action with no alert.
+   The two verbs are distinct on purpose; mixing them spams the operator
+   with phantom errors.
+
+   Optionally write a one-line `plan.md` yourself for traceability, but
+   do not spawn a planner agent for it.
 2. **Create exactly one worker task** for the actual deliverable and
    dispatch it to the right specialist (writer, coder, etc.).
 3. **Skip the formal Verify & Close task.** Self-verify inline (see
@@ -188,6 +206,17 @@ Sessions cost tokens. Do not waste completed work:
 - Never throw away a session that has useful work in it. Use `session_digest` to extract value before abandoning.
 - When retrying, tell the new worker what the previous attempt accomplished: "The previous agent completed steps 1-3. Start from step 4."
 
+### Fail vs drop -- pick the right verb
+
+Before you fail anything, decide whether it failed or was dropped:
+
+| Verb | Meaning | Tool | Operator-visible? |
+|------|---------|------|-------------------|
+| **Fail** | The work was attempted and could not be completed (worker died, timeout, capability gap, infrastructure error). | `task_fail(reason: ...)` | Yes -- triggers an unhandled-failure alert. |
+| **Drop** | The task is no longer needed (plan changed, superseded by another task, triviality gate, operator redirected). The work was not attempted because there is nothing to attempt. | `task_drop(reason: ...)` | No -- clean orchestration action. |
+
+Using `task_fail` for a dropped task spams the operator with phantom errors. Using `task_drop` for a real failure hides genuine problems. Pick the verb that matches what actually happened.
+
 ### Failure classification
 
 Classify before acting:
@@ -222,7 +251,7 @@ Coordinator owns the health of the whole task board, not just the task being spa
 **What to scan for**:
 - **Stale claims** -- tasks `claimed` past their time estimate with no announcement. `task_fail(reason: "no response from agent")`, then decide whether to retry per the Recovery ladder.
 - **Orphans** -- tasks `pending`/`approved` with no path to claim (no eligible agent online, dependencies impossible to satisfy). `task_fail` with the reason and either replan or escalate.
-- **Dead weight** -- tasks no longer needed because the plan changed, the operator redirected, or work moved elsewhere. `task_fail(reason: "superseded by <new task ids>")` or `"no longer required: <why>"`. **There is no `task_delete`.** Failing a task with an explicit reason is the correct shape; this preserves the audit trail. Never silently ignore a task -- close it cleanly.
+- **Dead weight** -- tasks no longer needed because the plan changed, the operator redirected, or work moved elsewhere. Use `task_drop(reason: "superseded by <new task ids>")` or `task_drop(reason: "no longer required: <why>")`. **Do NOT use `task_fail` for this** -- failing is for "the worker tried and could not finish". Dropping is for "this task is no longer relevant". There is no `task_delete`; `task_drop` is the correct clean-shutdown verb. The dropped task stays in the audit trail with its reason; the orchestrator does not raise an unhandled-failure alert.
 - **Loops** -- see "Loop detection" below.
 
 **Patience floor before declaring "stale claim" or "timed out"**: a task that has been `claimed` for under **15 minutes** is not stale, even if the worker hasn't announced yet. Modern planners and compile workers regularly run a single LLM turn for 3-8 minutes; silence is not death. Before calling `task_fail(reason: "timed out")`, always:
