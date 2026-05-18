@@ -27,9 +27,9 @@ function EstimateNotice() {
   };
 
   return (
-    <div className="rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-3">
+    <div className="rounded-lg border border-destructive/30 bg-destructive/12 px-4 py-3">
       <div className="flex items-start gap-3">
-        <Info className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
+        <Info className="w-4 h-4 text-destructive mt-0.5 shrink-0" />
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-foreground">
             These numbers are estimates only.
@@ -167,7 +167,7 @@ export default function Usage() {
         <button
           key={p}
           onClick={() => setPeriod(p)}
-          className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+          className={`px-3 py-1.5 text-xs font-medium rounded-xl transition-colors ${
             period === p
               ? "bg-card text-foreground shadow-sm"
               : "text-muted-foreground hover:text-foreground"
@@ -181,7 +181,7 @@ export default function Usage() {
 
   if (loading) {
     return (
-      <PageShell>
+      <PageShell maxWidth="full">
         <div className="space-y-6">
           <EstimateNotice />
           <div className="flex items-center justify-between gap-4">
@@ -224,7 +224,7 @@ export default function Usage() {
   }
 
   return (
-    <PageShell>
+    <PageShell maxWidth="full">
       <div className="space-y-6">
       <EstimateNotice />
       {/* Period picker + totals bar */}
@@ -261,7 +261,7 @@ export default function Usage() {
               <button
                 key={t}
                 onClick={() => setChartTab(t)}
-                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+                className={`px-3 py-1 text-xs font-medium rounded-xl transition-colors ${
                   chartTab === t
                     ? "bg-card text-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground"

@@ -47,7 +47,7 @@ function StatusBadge({ job }: { job: CronJob }) {
       );
     case "error":
       return (
-        <Badge variant="outline" className="text-red-600 border-red-300 bg-red-50 dark:bg-red-950 dark:text-red-400 dark:border-red-800 gap-1">
+        <Badge variant="outline" className="text-destructive border-red-300 bg-red-50 dark:bg-red-950 dark:text-destructive dark:border-red-800 gap-1">
           <XCircle className="w-3 h-3" />
           Error
         </Badge>
@@ -126,7 +126,7 @@ export default function CronJobRow({ job, onToggle, onRun, onEdit, onClone, onRe
           </span>
         )}
         {job.state.consecutiveErrors ? (
-          <span className="text-xs text-red-500">{job.state.consecutiveErrors} fails</span>
+          <span className="text-xs text-destructive">{job.state.consecutiveErrors} fails</span>
         ) : null}
       </div>
 

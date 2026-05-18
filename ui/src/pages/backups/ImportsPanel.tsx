@@ -182,7 +182,7 @@ export default function ImportsPanel() {
                 {s.error ? (
                   <XCircle className="w-4 h-4 text-destructive shrink-0" />
                 ) : s.done ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 text-[hsl(var(--status-done))] shrink-0" />
                 ) : (
                   <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin shrink-0" />
                 )}
@@ -222,7 +222,7 @@ export default function ImportsPanel() {
           <p className="text-sm text-muted-foreground mb-3">
             Export {diff.exportId} · {diff.partCount} parts · {diff.entities.length} entities ·{" "}
             {diff.schemaVersionOk ? (
-              <span className="text-emerald-600">schema ok</span>
+              <span className="text-[hsl(var(--status-done))]">schema ok</span>
             ) : (
               <span className="text-destructive">schema mismatch</span>
             )}
@@ -262,9 +262,9 @@ function DiffTable({
         const key = `${e.type}:${e.id}`;
         const actionColor =
           e.action === "new"
-            ? "text-emerald-600"
+            ? "text-[hsl(var(--status-done))]"
             : e.action === "collision"
-            ? "text-amber-600"
+            ? "text-[hsl(var(--status-warn))]"
             : "text-destructive";
         return (
           <div key={key} className="flex items-center gap-3 text-sm py-1 border-b border-border/50">

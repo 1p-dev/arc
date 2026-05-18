@@ -91,7 +91,7 @@ export function AudioRecorder({ state, controls, onComplete, onCancel }: AudioRe
       <button
         type="button"
         onClick={handleCancel}
-        className="shrink-0 w-8 h-8 rounded-full bg-red-500 hover:bg-red-600 flex items-center justify-center transition-colors text-white"
+        className="shrink-0 w-8 h-8 rounded-full bg-destructive hover:bg-destructive flex items-center justify-center transition-colors text-white"
         title="Stop recording"
       >
         <Square className="w-3.5 h-3.5 fill-current" />
@@ -99,13 +99,13 @@ export function AudioRecorder({ state, controls, onComplete, onCancel }: AudioRe
 
       {/* Pulsing record indicator + time */}
       <div className="flex items-center gap-2 shrink-0">
-        <div className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
+        <div className="w-2.5 h-2.5 rounded-full bg-destructive animate-pulse" />
         <span className="text-sm font-mono text-foreground tabular-nums min-w-[3ch]">
           {formatTime(state.elapsed)}
         </span>
         {state.streaming && (
           <span
-            className="text-[10px] uppercase tracking-wider font-medium text-purple-500 px-1.5 py-0.5 rounded bg-purple-500/10"
+            className="text-[10px] uppercase tracking-wider font-medium text-brand-icon px-1.5 py-0.5 rounded bg-brand-icon/12"
             title="Streaming chunks to chat"
           >
             Stream

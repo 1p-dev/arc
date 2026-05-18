@@ -36,20 +36,20 @@ type ModelEntry = {
 // ---------------------------------------------------------------------------
 
 const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
-  anthropic: { name: "Claude Code", color: "bg-amber-500/10 text-amber-600" },
-  "openai-codex": { name: "ChatGPT Subscription", color: "bg-emerald-500/10 text-emerald-600" },
-  openai: { name: "OpenAI API", color: "bg-emerald-500/10 text-emerald-600" },
-  openrouter: { name: "OpenRouter", color: "bg-violet-500/10 text-violet-600" },
+  anthropic: { name: "Claude Code", color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]" },
+  "openai-codex": { name: "ChatGPT Subscription", color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]" },
+  openai: { name: "OpenAI API", color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]" },
+  openrouter: { name: "OpenRouter", color: "bg-brand-icon/12 text-brand-icon" },
   gemini: { name: "Google Gemini", color: "bg-blue-500/10 text-blue-600" },
   google: { name: "Google", color: "bg-blue-500/10 text-blue-600" },
   "google-vertex": { name: "Google Vertex", color: "bg-blue-500/10 text-blue-600" },
-  mistral: { name: "Mistral", color: "bg-orange-500/10 text-orange-600" },
+  mistral: { name: "Mistral", color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]" },
   cohere: { name: "Cohere", color: "bg-pink-500/10 text-pink-600" },
   together: { name: "Together", color: "bg-cyan-500/10 text-cyan-600" },
   deepseek: { name: "DeepSeek", color: "bg-indigo-500/10 text-indigo-600" },
-  groq: { name: "Groq", color: "bg-red-500/10 text-red-600" },
+  groq: { name: "Groq", color: "bg-destructive/12 text-destructive" },
   xai: { name: "Grok (xAI)", color: "bg-neutral-500/10 text-neutral-600" },
-  "cloud-ollama": { name: "Ollama Cloud", color: "bg-sky-500/10 text-sky-600" },
+  "cloud-ollama": { name: "Ollama Cloud", color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]" },
 };
 
 /** Map from ProviderInfo.provider to ProviderSetupScreen's ProviderDef id. */
@@ -411,10 +411,10 @@ export function ProvidersSection() {
       </div>
 
       {/* Cost warning */}
-      <div className="flex gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3.5 py-3">
-        <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+      <div className="flex gap-2.5 rounded-lg border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] px-3.5 py-3">
+        <AlertTriangle className="w-4 h-4 text-[hsl(var(--status-warn))] shrink-0 mt-0.5" />
         <div className="text-xs text-amber-900 dark:text-amber-200/80 leading-relaxed">
-          <span className="font-semibold text-amber-950 dark:text-amber-300">Agents burn through tokens fast.</span>{" "}
+          <span className="font-semibold text-amber-950 dark:text-[hsl(var(--status-warn))]">Agents burn through tokens fast.</span>{" "}
           Subscription services like Claude Code and ChatGPT are subsidised by their
           providers and typically cost 5–10x less than direct API keys for the same
           models.
@@ -592,7 +592,7 @@ export function ProvidersSection() {
       {/* Add provider button at the bottom */}
       <button
         onClick={() => openModal()}
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors whitespace-nowrap"
+        className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors whitespace-nowrap"
       >
         <Plus className="w-3.5 h-3.5 shrink-0" />
         Add provider

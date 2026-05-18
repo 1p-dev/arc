@@ -268,7 +268,7 @@ function ListView({
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search notes..."
-            className="w-full h-8 rounded-md pl-8 pr-3 text-xs text-foreground placeholder:text-muted-foreground bg-muted outline-none focus:ring-1 focus:ring-ring"
+            className="w-full h-8 rounded-xl pl-8 pr-3 text-xs text-foreground placeholder:text-muted-foreground bg-muted outline-none focus:ring-1 focus:ring-ring"
           />
         </div>
       </div>
@@ -313,7 +313,7 @@ function ListView({
       <div className="border-t border-border p-2">
         <button
           onClick={onNew}
-          className="w-full inline-flex items-center justify-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-xs text-foreground hover:bg-accent transition-colors"
+          className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs text-foreground hover:bg-accent transition-colors"
         >
           <Plus className="w-3.5 h-3.5" />
           New note

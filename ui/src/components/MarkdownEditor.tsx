@@ -211,7 +211,7 @@ export function MarkdownEditorContent({
 // -- Toolbar ------------------------------------------------------------------
 
 const btnBase = cn(
-  "inline-flex items-center justify-center rounded-md",
+  "inline-flex items-center justify-center rounded-xl",
   "h-7 min-w-7 px-1 text-xs font-medium",
   "text-muted-foreground transition-colors",
   "hover:bg-muted hover:text-foreground",

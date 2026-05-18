@@ -45,7 +45,9 @@ const FILE_TABS = [
 
 // -- Top-level tabs ------------------------------------------------------------
 
-const BASE_TABS = ["Info", "Skills", "Workspace", "Tasks", "Chats", "Advanced"] as const;
+// Figma labels are singular ("Task", "Chat", "Advance") not plural.
+// Matches the Agent Detail frame the operator screenshotted.
+const BASE_TABS = ["Info", "Skills", "Workspace", "Task", "Chat", "Advance"] as const;
 const DEV_TABS = [] as const;
 type AgentTab = (typeof BASE_TABS)[number] | (typeof DEV_TABS)[number];
 
@@ -74,7 +76,7 @@ function displayName(agent: { id: string; name?: string }): string {
 
 const TASK_STATUS_DOT: Record<Task["status"], string> = {
   pending: "bg-muted-foreground",
-  planning: "bg-violet-500",
+  planning: "bg-brand-icon",
   approved: "bg-blue-500",
   claimed: "bg-warning",
   done: "bg-success",
@@ -196,7 +198,7 @@ export default function AgentDetail() {
 
   const handleStartImportChat = useCallback((pending: PendingSession) => {
     setPendingImportChat(pending);
-    setTopTab("Chats");
+    setTopTab("Chat");
   }, []);
 
   // Delete agent
@@ -384,7 +386,7 @@ export default function AgentDetail() {
 
   if (loading && files.length === 0 && !agent) {
     return (
-      <PageShell>
+      <PageShell maxWidth="full">
         <div className="flex items-center gap-2 text-sm text-muted-foreground py-12 justify-center">
           <Loader2 className="w-4 h-4 animate-spin" />
           Loading agent...
@@ -402,8 +404,8 @@ export default function AgentDetail() {
   // to tabs that prefer maximum vertical space for their content (Chats and
   // Advanced). `chatBody` is narrower: only Chats renders the full-height
   // AgentChatsPage body. All other tabs render the normal constrained body.
-  const compactHeader = topTab === "Chats" || topTab === "Advanced";
-  const chatBody = topTab === "Chats";
+  const compactHeader = topTab === "Chat" || topTab === "Advance";
+  const chatBody = topTab === "Chat";
   const compact = compactHeader; // kept for the header JSX branches below
 
   const agentHeaderJSX = (
@@ -458,16 +460,22 @@ export default function AgentDetail() {
     </>
   );
 
-  const tabBarJSX = (sticky: boolean, noBorder?: boolean) => (
-    <div className={`${sticky ? "sticky top-0 z-10 " : ""}flex items-center gap-6 ${noBorder ? "" : "border-b border-border "}bg-background overflow-x-auto scrollbar-none`}>
+  /*
+   * Figma Agent Detail tab strip — pill style inside a rounded card,
+   * matching the Job Detail tab strip and the rest of the design system
+   * since the last Figma pass. Active = navy filled pill (rounded-2xl),
+   * inactive = transparent muted text + soft accent hover.
+   */
+  const tabBarJSX = (sticky: boolean) => (
+    <div className={`${sticky ? "sticky top-0 z-10 " : ""}bg-card rounded-2xl border border-border px-2 py-2 flex items-center gap-1 overflow-x-auto scrollbar-none`}>
       {agentTabs.map((tab) => (
         <button
           key={tab}
           onClick={() => setTopTab(tab)}
-          className={`pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+          className={`px-4 py-2 text-sm font-medium rounded-2xl transition-colors whitespace-nowrap ${
             topTab === tab
-              ? "border-primary text-primary"
-              : "border-transparent text-muted-foreground hover:text-foreground"
+              ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 shadow-sm"
+              : "text-muted-foreground hover:text-foreground hover:bg-accent"
           }`}
         >
           {tab}
@@ -481,7 +489,7 @@ export default function AgentDetail() {
       {/* Header + tabs -- always mounted, transitions between compact/full */}
       <div className={`shrink-0 px-6 max-w-5xl mx-auto w-full transition-all duration-150 ease-in-out ${compactHeader ? "pt-3 space-y-2" : "pt-6 space-y-6"}`}>
         {agentHeaderJSX}
-        {tabBarJSX(false, compactHeader)}
+        {tabBarJSX(false)}
       </div>
 
       {/* Chat body -- full width, flex-fills remaining height */}
@@ -498,7 +506,7 @@ export default function AgentDetail() {
           <div className="max-w-5xl mx-auto px-6 pt-6 pb-6 space-y-6 w-full">
 
       {/* Tab content */}
-      {topTab === "Tasks" && (
+      {topTab === "Task" && (
         <TasksTab agentId={agentId} api={api} />
       )}
 
@@ -557,7 +565,7 @@ export default function AgentDetail() {
         />
       )}
 
-      {topTab === "Advanced" && (
+      {topTab === "Advance" && (
         <div>
           {/* Sub-tab bar -- pill style */}
           <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-background pt-1 -mt-1 pb-0 mb-6">
@@ -612,11 +620,38 @@ export default function AgentDetail() {
 
           {advancedSubTab === "dangerous" && (
             <div className="space-y-6">
+              {agent && !agent.isDefault && (
+                <div className="rounded-2xl border border-brand-icon/30 bg-brand-icon/5 p-5">
+                  <h3 className="text-sm font-bold text-foreground mb-1">Make default agent</h3>
+                  <p className="text-sm text-muted-foreground mb-4">
+                    Route the &ldquo;main&rdquo; chat surface and unprefixed messages to this agent. Useful for orchestrators that delegate to other agents. Only one default at a time.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const res = await gw.request("agent.setDefault", { agentId });
+                        if (res.ok) {
+                          toast.success(`${name} is now the default agent.`);
+                        } else {
+                          toast.error(res.error?.message || (res.payload as { message?: string })?.message || "Failed to set default agent.");
+                        }
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : "Failed to set default agent.");
+                      }
+                    }}
+                    className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
+                  >
+                    Make {name} the default
+                  </button>
+                </div>
+              )}
+
               {agent && !agent.isDefault ? (
-                <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-5">
+                <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-5">
                   <div className="flex items-center gap-2 mb-2">
                     <AlertTriangle className="w-4 h-4 text-destructive" />
-                    <h3 className="text-sm font-semibold text-destructive">Danger Zone</h3>
+                    <h3 className="text-sm font-bold text-destructive">Danger zone</h3>
                   </div>
                   <p className="text-sm text-muted-foreground mb-4">
                     Permanently delete this agent, its workspaces, sessions, Fold project, and connected cloud storage. This action cannot be undone.
@@ -624,7 +659,7 @@ export default function AgentDetail() {
                   <button
                     type="button"
                     onClick={() => setDeleteStep(1)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg border border-destructive text-destructive hover:bg-destructive hover:text-destructive-foreground transition-colors"
+                    className="inline-flex items-center gap-2 px-5 py-2 rounded-full border border-destructive text-destructive text-sm font-semibold hover:bg-destructive hover:text-destructive-foreground transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Delete this agent
@@ -632,7 +667,7 @@ export default function AgentDetail() {
                 </div>
               ) : (
                 <p className="text-sm text-muted-foreground py-12 text-center">
-                  The default agent cannot be deleted.
+                  This is the default agent. To make a different agent the default, open that agent's Advance → Dangerous tab.
                 </p>
               )}
             </div>
@@ -668,7 +703,7 @@ export default function AgentDetail() {
               <button
                 type="button"
                 onClick={() => doGroupSwitch(pendingGroupSwitch.groupId)}
-                className="px-3 py-1.5 text-sm rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+                className="px-3 py-1.5 text-sm rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
               >
                 Continue
               </button>
@@ -695,7 +730,7 @@ export default function AgentDetail() {
               <li>Connected cloud storage (Google Drive, etc.)</li>
               <li>Security group assignment</li>
             </ul>
-            <p className="text-xs text-amber-600 dark:text-amber-400 mb-3">
+            <p className="text-xs text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))] mb-3">
               The gateway will restart after deletion. The page will reload automatically.
             </p>
             <label className="flex items-center gap-2 text-sm mb-4 cursor-pointer">
@@ -720,7 +755,7 @@ export default function AgentDetail() {
               <button
                 type="button"
                 onClick={() => setDeleteStep(2)}
-                className="px-3 py-1.5 text-sm rounded-lg bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors"
+                className="px-3 py-1.5 text-sm rounded-full bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors"
               >
                 Continue
               </button>
@@ -743,7 +778,7 @@ export default function AgentDetail() {
             <p className="text-sm text-muted-foreground mb-2">
               All data will be lost{deleteMovingFiles ? " (workspace files will be copied to the default workspace first)" : ""}. There is no way to recover this agent after deletion.
             </p>
-            <p className="text-xs text-amber-600 dark:text-amber-400 mb-4">
+            <p className="text-xs text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))] mb-4">
               The gateway will restart after this operation completes.
             </p>
             <div className="flex items-center justify-end gap-2">
@@ -759,7 +794,7 @@ export default function AgentDetail() {
                 type="button"
                 onClick={handleDeleteAgent}
                 disabled={deleting}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-full bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors disabled:opacity-50"
               >
                 {deleting ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1138,7 +1173,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
                 <button
                   key={f}
                   onClick={() => setFilter(f)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                  className={`px-3 py-1.5 text-xs font-medium rounded-xl transition-colors ${
                     filter === f
                       ? "bg-background text-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
@@ -1197,7 +1232,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
                               <button
                                 onClick={() => addHinted(s.name)}
                                 disabled={saving}
-                                className="px-2 py-1 text-xs rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                                className="px-2 py-1 text-xs rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/50"
                                 title="Demote to hinted"
                               >
                                 Hint
@@ -1205,7 +1240,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
                               <button
                                 onClick={() => removeSkill(s.name)}
                                 disabled={saving}
-                                className="p-1 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                                className="p-1 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                                 title="Remove"
                               >
                                 <X className="w-3.5 h-3.5" />
@@ -1217,7 +1252,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
                               <button
                                 onClick={() => addForceLoaded(s.name)}
                                 disabled={saving}
-                                className="px-2 py-1 text-xs rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10"
+                                className="px-2 py-1 text-xs rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10"
                                 title="Promote to force-loaded"
                               >
                                 Force
@@ -1225,7 +1260,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
                               <button
                                 onClick={() => removeSkill(s.name)}
                                 disabled={saving}
-                                className="p-1 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                                className="p-1 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10"
                                 title="Remove"
                               >
                                 <X className="w-3.5 h-3.5" />
@@ -1237,7 +1272,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
                               <button
                                 onClick={() => addForceLoaded(s.name)}
                                 disabled={saving}
-                                className="px-2 py-1 text-xs rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10"
+                                className="px-2 py-1 text-xs rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10"
                                 title="Force-load"
                               >
                                 Force
@@ -1245,7 +1280,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
                               <button
                                 onClick={() => addHinted(s.name)}
                                 disabled={saving}
-                                className="px-2 py-1 text-xs rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                                className="px-2 py-1 text-xs rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/50"
                                 title="Add as hint"
                               >
                                 Hint
@@ -1285,7 +1320,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
                     <button
                       onClick={saveStrengths}
                       disabled={savingStrengths}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50"
                     >
                       {savingStrengths ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
                       Save
@@ -1378,7 +1413,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
                     }
                   }}
                   disabled={!urlInput.trim() || !/^https?:\/\//i.test(urlInput.trim())}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Import
                 </button>
@@ -1708,19 +1743,19 @@ function AgentChatsPage({ agentId, agentName, namedWorkspaceId, pendingSession, 
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search..."
-                  className="w-full bg-muted rounded-md pl-6 pr-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring"
+                  className="w-full bg-muted rounded-xl pl-6 pr-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring"
                 />
               </div>
               <button
                 onClick={handleNewChat}
-                className="shrink-0 p-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+                className="shrink-0 p-1.5 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
                 title="New chat"
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={() => setSidebarOpen(false)}
-                className="shrink-0 p-1 rounded-md text-muted-foreground hover:text-foreground transition-colors"
+                className="shrink-0 p-1 rounded-xl text-muted-foreground hover:text-foreground transition-colors"
                 title="Collapse sidebar"
               >
                 <PanelLeftClose className="w-3.5 h-3.5" />
@@ -1745,7 +1780,7 @@ function AgentChatsPage({ agentId, agentName, namedWorkspaceId, pendingSession, 
                       <button
                         key={s.key}
                         onClick={() => void handleOpenSession(s.key)}
-                        className={`w-full text-left px-2 py-2 rounded-md transition-colors ${
+                        className={`w-full text-left px-2 py-2 rounded-xl transition-colors ${
                           isActive
                             ? "bg-accent text-foreground"
                             : "hover:bg-accent/50 text-muted-foreground hover:text-foreground"
@@ -1767,7 +1802,7 @@ function AgentChatsPage({ agentId, agentName, namedWorkspaceId, pendingSession, 
         {!sidebarOpen && (
           <button
             onClick={() => setSidebarOpen(true)}
-            className="absolute top-2 left-2 z-10 p-1.5 rounded-md bg-muted/80 text-muted-foreground hover:text-foreground transition-colors"
+            className="absolute top-2 left-2 z-10 p-1.5 rounded-xl bg-muted/80 text-muted-foreground hover:text-foreground transition-colors"
             title="Show chat history"
           >
             <PanelLeft className="w-4 h-4" />
@@ -2030,7 +2065,7 @@ function InfoTab({ workspaceId, initialSubTab, onSubTabChange }: { workspaceId: 
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={() => setEditWarning(false)}>
           <div className="bg-card border border-border rounded-xl p-6 max-w-md mx-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-2 mb-3">
-              <AlertTriangle className="w-5 h-5 text-amber-500" />
+              <AlertTriangle className="w-5 h-5 text-[hsl(var(--status-warn))]" />
               <h3 className="text-sm font-semibold">Edit with care</h3>
             </div>
             <p className="text-sm text-muted-foreground mb-4">
@@ -2045,7 +2080,7 @@ function InfoTab({ workspaceId, initialSubTab, onSubTabChange }: { workspaceId: 
               </button>
               <button
                 onClick={startEditing}
-                className="px-3 py-1.5 text-sm rounded-lg bg-amber-500/10 text-amber-500 hover:bg-amber-500/20 transition-colors"
+                className="px-3 py-1.5 text-sm rounded-lg bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))] hover:bg-[hsl(var(--status-warn)/0.12)] transition-colors"
               >
                 Edit anyway
               </button>

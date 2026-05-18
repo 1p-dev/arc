@@ -46,10 +46,10 @@ function statusesForFilter(filter: StatusFilter): FlowRunStatus[] | undefined {
 }
 
 const STATUS_CLASS: Record<FlowRunStatus, string> = {
-  running:        "bg-sky-500/15 text-sky-600 border-sky-500/30",
-  suspended:      "bg-amber-500/15 text-amber-700 border-amber-500/30",
-  awaiting_child: "bg-violet-500/15 text-violet-600 border-violet-500/30",
-  completed:      "bg-emerald-500/12 text-emerald-700 border-emerald-500/30",
+  running:        "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))] border-[hsl(var(--status-running)/0.3)]",
+  suspended:      "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))] border-[hsl(var(--status-warn)/0.3)]",
+  awaiting_child: "bg-brand-icon/12 text-brand-icon border-brand-icon/30",
+  completed:      "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] border-[hsl(var(--status-done)/0.3)]",
   failed:         "bg-rose-500/12 text-rose-600 border-rose-500/30",
   stopped:        "bg-slate-500/15 text-slate-700 border-slate-500/30",
   cancelled:      "bg-slate-500/12 text-slate-500 border-slate-500/30",
@@ -202,7 +202,7 @@ export default function FlowRunsTable({ onTotalChange }: FlowRunsTableProps) {
       </div>
 
       {error && (
-        <div className="mb-4 rounded-md border border-rose-500/40 bg-rose-500/8 px-3 py-2 text-sm text-rose-700">
+        <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/8 px-3 py-2 text-sm text-rose-700">
           {error}
         </div>
       )}
@@ -218,17 +218,17 @@ export default function FlowRunsTable({ onTotalChange }: FlowRunsTableProps) {
       )}
 
       {filtered.length > 0 && (
-        <div className="overflow-hidden rounded-md border bg-card">
+        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
           <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-[11px] uppercase tracking-wide text-muted-foreground">
+            <thead className="bg-muted/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
               <tr>
-                <th className="text-left font-medium px-2 py-1.5">Flow</th>
-                <th className="text-left font-medium px-2 py-1.5">Status</th>
-                <th className="text-left font-medium px-2 py-1.5">Current step</th>
-                <th className="text-left font-medium px-2 py-1.5">Started</th>
-                <th className="text-left font-medium px-2 py-1.5">Duration</th>
-                <th className="text-left font-medium px-2 py-1.5">Events</th>
-                <th className="w-10 px-2 py-1.5"></th>
+                <th className="text-left font-medium px-4 py-3">Flow</th>
+                <th className="text-left font-medium px-4 py-3">Status</th>
+                <th className="text-left font-medium px-4 py-3">Current step</th>
+                <th className="text-left font-medium px-4 py-3">Started</th>
+                <th className="text-left font-medium px-4 py-3">Duration</th>
+                <th className="text-left font-medium px-4 py-3">Events</th>
+                <th className="w-10 px-4 py-3"></th>
               </tr>
             </thead>
             <tbody>

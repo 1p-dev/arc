@@ -5,9 +5,11 @@ import { useAgentList, usePinnedSessions, renameSession } from "@/monitors/hooks
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { formatAge, cleanTitle } from "@/components/SessionRow";
 import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useSessionUsage, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot } from "@/gateway/jobsApi";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useSession } from "@/contexts/SessionContext";
+import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { GatewayContext } from "@/gateway/store";
 import OperatorInbox from "./OperatorInbox";
 import { NotesButton } from "./notes/NotesButton";
@@ -15,6 +17,8 @@ import { NewStickerCorner, STICKER_CORNER_ENABLED } from "./notes/NewStickerCorn
 import { PluginBanner } from "./setup/PluginBanner";
 import Sidebar, { SidebarRestoreButton } from "./Sidebar";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
+import { EasyWordmark } from "./EasyWordmark";
+import { AnthropicBurst, OpenAISwirl } from "./icons/ProviderIcons";
 
 const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/": { title: "Search Chats" },
@@ -28,10 +32,11 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/manage/flows/library": { title: "Flows", subtitle: "Flow management" },
   "/manage/flows/runs": { title: "Flows", subtitle: "Flow management" },
   "/manage/flows/providers": { title: "Flows", subtitle: "Flow management" },
+  "/manage/alerts": { title: "Alerts", subtitle: "Reply channels and routing" },
   "/manage/contacts": { title: "Contacts", subtitle: "Lists, contacts, and how to reach them" },
   "/manage/webhooks": { title: "Webhooks", subtitle: "Inbound HTTP endpoints across one-shot, flow triggers, and consumers" },
-  "/manage/alerts": { title: "Alerts", subtitle: "Reply channels and routing" },
   "/manage/messaging": { title: "Messaging", subtitle: "Connected platforms and accounts" },
+  "/manage/automations": { title: "Automations", subtitle: "Embedded Node-RED runtime + flow library" },
   "/backups": { title: "Backups", subtitle: "Export and restore platform state" },
   "/debug/sessions": { title: "Sessions", subtitle: "Session inspector" },
   "/debug/logs": { title: "System Logs", subtitle: "Gateway and plugin logs" },
@@ -74,11 +79,6 @@ function shortProviderName(displayName: string): string {
   return displayName.replace(/\s+API$/i, "");
 }
 
-/**
- * Pick the 5-hour and weekly windows for the header summary.
- * Model-specific windows (e.g. "Sonnet 5hr") are skipped in favour of the
- * aggregate window whose label is just the time period.
- */
 function pickHeaderWindows(windows: { label: string; usedPercent: number }[]): number[] {
   const clamp = (w: { usedPercent: number }) => Math.round(Math.max(0, Math.min(100, w.usedPercent)));
   // Prefer the shortest-named match (aggregate, not model-specific)
@@ -113,21 +113,18 @@ function getProviderUsageSummaries(
 }
 
 function usageColor(percent: number): string {
-  if (percent >= 85) return "text-red-500";
-  if (percent >= 60) return "text-amber-500";
+  if (percent >= 85) return "text-destructive";
+  if (percent >= 60) return "text-[hsl(var(--status-warn))]";
   return "text-foreground";
 }
 
 function usageBarColor(percent: number): string {
-  if (percent >= 85) return "bg-red-500";
-  if (percent >= 60) return "bg-amber-500";
+  if (percent >= 85) return "bg-destructive";
+  if (percent >= 60) return "bg-[hsl(var(--status-warn))]";
   return "bg-blue-500";
 }
-
-// ---------------------------------------------------------------------------
 // Header usage indicator -- shows instant local token counts, upgrades to
 // provider rate-limit bars once usage.status resolves (lazy, with 10s timeout).
-// ---------------------------------------------------------------------------
 
 function formatTokenCount(tokens: number): string {
   if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
@@ -135,25 +132,87 @@ function formatTokenCount(tokens: number): string {
   return String(tokens);
 }
 
+/**
+ * Aggregate cloud-ollama / ollama token usage from the gateway's session list.
+ * `usage.status` only tracks rate-limit windows, which Ollama doesn't have
+ * (local + cloud variants aren't capped the same way as Anthropic/OpenAI), so
+ * we fall back to summing per-session token counts from `debug.session.list`
+ * to give the chip a meaningful number.
+ */
+function useOllamaTokenUsage(windowHours = 5): { totalTokens: number; sessionCount: number } | null {
+  const gw = useGateway();
+  const { status } = useGatewayStatus();
+  const [data, setData] = useState<{ totalTokens: number; sessionCount: number } | null>(null);
+  useEffect(() => {
+    if (status !== "connected") return;
+    let cancelled = false;
+    const fetch = async () => {
+      const res = await gw.request("debug.session.list", { limit: 500 });
+      if (cancelled || !res.ok) return;
+      const sessions = (res.payload as { sessions?: Array<{ updatedAt?: string; provider?: string; totalTokens?: number }> })?.sessions ?? [];
+      const cutoff = Date.now() - windowHours * 60 * 60 * 1000;
+      let totalTokens = 0;
+      let sessionCount = 0;
+      for (const s of sessions) {
+        const at = s.updatedAt ? new Date(s.updatedAt).getTime() : 0;
+        if (at < cutoff) continue;
+        if (!/ollama/i.test(s.provider ?? "")) continue;
+        totalTokens += s.totalTokens ?? 0;
+        sessionCount += 1;
+      }
+      setData({ totalTokens, sessionCount });
+    };
+    void fetch();
+    const timer = setInterval(fetch, 30_000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [gw, status, windowHours]);
+  return data;
+}
+
 function HeaderUsageIndicator() {
   const { data: sessionUsage } = useSessionUsage(5);
   const { data: providerData } = useProviderUsage();
+  const ollamaTokens = useOllamaTokenUsage(5);
   const providers = providerData?.providers ?? [];
   const summaries = getProviderUsageSummaries(providers);
 
-  // Once provider rate-limit data arrives, show the bars
-  if (summaries.length > 0) {
+  const baseline: { name: string; percents: number[]; max: number }[] = [
+    { name: "Claude", percents: [0, 0], max: 0 },
+    { name: "ChatGPT", percents: [0, 0], max: 0 },
+    { name: "Ollama", percents: [0, 0], max: 0 },
+  ];
+  const merged = baseline.map((b) => {
+    const live = summaries.find((s) => {
+      if (b.name === "Claude") return /claude|anthrop/i.test(s.name);
+      if (b.name === "ChatGPT") return /chatgpt|openai|codex|gpt/i.test(s.name);
+      if (b.name === "Ollama") return /ollama/i.test(s.name);
+      return false;
+    });
+    return live ?? b;
+  });
+
+  // Hide the indicator entirely on first paint before any usage data is
+  // even attempted — the session-index fallback below covers that case.
+  const hasAnyLive = summaries.length > 0;
+  if (hasAnyLive) {
     return (
       <div className="flex items-start gap-3">
-        {summaries.map((s) => {
-          const provider = providers.find((p) => shortProviderName(p.displayName) === s.name);
+        {merged.map((s) => {
+          const exact = providers.find((p) => shortProviderName(p.displayName) === s.name);
+          const loose = exact ?? providers.find((p) => new RegExp(s.name, "i").test(p.displayName));
+          const provider = loose ?? null;
+          // Ollama doesn't surface rate-limit windows like Claude/ChatGPT, so
+          // when we have no matching provider for it, fall back to the local
+          // token-aggregate count so the chip still shows a meaningful number.
+          const tokenUsage = s.name === "Ollama" && !provider ? ollamaTokens : null;
           return (
             <ProviderUsageDropdown
               key={s.name}
               name={s.name}
               percents={s.percents}
               max={s.max}
-              provider={provider ?? null}
+              provider={provider}
+              tokenUsage={tokenUsage}
             />
           );
         })}
@@ -171,10 +230,20 @@ function HeaderUsageIndicator() {
     );
   }
 
+  // Final fallback BEFORE any data lands — render the baseline chips so
+  // the topbar shape stays stable instead of reflowing once usage loads.
   return (
-    <div className="text-right">
-      <div className="text-[11px] text-muted-foreground uppercase tracking-wider">Usage</div>
-      <div className="font-semibold text-foreground">--</div>
+    <div className="flex items-start gap-3">
+      {merged.map((s) => (
+        <ProviderUsageDropdown
+          key={s.name}
+          name={s.name}
+          percents={s.percents}
+          max={s.max}
+          provider={null}
+          tokenUsage={s.name === "Ollama" ? ollamaTokens : null}
+        />
+      ))}
     </div>
   );
 }
@@ -184,11 +253,16 @@ function ProviderUsageDropdown({
   percents,
   max,
   provider,
+  tokenUsage,
 }: {
   name: string;
   percents: number[];
   max: number;
   provider: ProviderUsageSnapshot | null;
+  /** Optional token-aggregate for providers (like Ollama) that don't surface
+   *  rate-limit percentages. When present, the chip switches from a
+   *  "37-12" percent display to a compact "9.4M" token count. */
+  tokenUsage?: { totalTokens: number; sessionCount: number } | null;
 }) {
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -221,24 +295,79 @@ function ProviderUsageDropdown({
     return () => window.removeEventListener("keydown", handler);
   }, [open]);
 
+  const isClaude = /claude|anthrop/i.test(name);
+  const isChatGPT = /chatgpt|openai|codex|gpt/i.test(name);
+  const isOllama = /ollama/i.test(name);
   return (
     <div className="relative" ref={triggerRef}>
-      <div
-        className="text-right cursor-pointer hover:opacity-80 transition-opacity select-none"
+      <button
+        type="button"
+        className="flex flex-col items-center gap-1 cursor-pointer hover:opacity-80 transition-opacity select-none"
         onClick={() => setOpen((v) => !v)}
+        title={name}
       >
-        <div className="text-[11px] text-muted-foreground uppercase tracking-wider">{name}</div>
-        <div className={`font-semibold ${usageColor(max)}`}>
-          {percents.join("-")}
+        {isClaude ? (
+          <AnthropicBurst className="w-5 h-5 text-[#D97757]" />
+        ) : isChatGPT ? (
+          // Force white explicitly — the topbar's text color cascade
+          // resolves to the dark foreground token, which made the
+          // OpenAI blossom render invisible (dark on dark navy).
+          <OpenAISwirl className="w-5 h-5 text-white" />
+        ) : isOllama ? (
+          // Use the project's existing ollama-logo.png (the same brand asset
+          // shown in the providers picker). Wrapped in a white square so the
+          // image sits legibly on the navy topbar background.
+          <span className="w-5 h-5 inline-flex items-center justify-center rounded bg-white">
+            <img src="/ollama-logo.png" alt="" aria-hidden className="w-4 h-4 object-contain" />
+          </span>
+        ) : (
+          <span className="text-[11px] uppercase tracking-wider opacity-70">{name}</span>
+        )}
+        <div className={`text-sm font-bold tabular-nums ${tokenUsage && tokenUsage.totalTokens > 0 ? "text-foreground" : usageColor(max)}`}>
+          {tokenUsage && tokenUsage.totalTokens > 0
+            ? formatTokenCount(tokenUsage.totalTokens)
+            : percents.join("-")}
         </div>
-      </div>
+      </button>
 
-      {open && provider && (
+      {open && (
         <div
           ref={panelRef}
           className="absolute top-full right-0 mt-2 w-72 bg-card border border-border rounded-xl shadow-lg z-50 overflow-hidden"
         >
-          <ProviderUsagePanel provider={provider} />
+          {provider ? (
+            <ProviderUsagePanel provider={provider} />
+          ) : tokenUsage && tokenUsage.totalTokens > 0 ? (
+            <div className="px-3 py-3 space-y-2">
+              <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
+                {name} · 5h window
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-foreground">Total tokens</span>
+                <span className="text-xs tabular-nums font-semibold text-foreground">
+                  {formatTokenCount(tokenUsage.totalTokens)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-foreground">Sessions</span>
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  {tokenUsage.sessionCount}
+                </span>
+              </div>
+              <p className="text-[10px] text-muted-foreground/70 pt-1 border-t border-border">
+                Aggregated from local session index — {name} doesn't surface rate-limit windows.
+              </p>
+            </div>
+          ) : (
+            <div className="px-3 py-3">
+              <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold mb-1">
+                {name}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                No usage tracked yet. Once {name} runs a request through the gateway, usage will appear here.
+              </p>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -322,6 +451,32 @@ export default function Layout() {
   };
 
   const { activeSession, chatActive, resetChat, chatTitle, setChatTitle } = useSession();
+  const { settings: siteSettings } = useSiteSettings();
+
+  /*
+   * Topbar color resolution. When `siteSettings.topbarColor` is unset
+   * we keep the default `hsl(var(--brand-950))` so the design ships
+   * unchanged. When set, we use the operator-chosen color and compute
+   * a perceived-luminance check to decide whether the topbar should
+   * render in dark-mode contrast (white icons/text) or light-mode
+   * contrast (dark icons/text). Hex parsing covers the common picker
+   * output; anything else falls through to dark-mode contrast.
+   */
+  const topbarBg = siteSettings.topbarColor || "hsl(var(--brand-950))";
+  const topbarIsDark = useMemo(() => {
+    const color = siteSettings.topbarColor?.trim();
+    if (!color) return true; // default navy is dark
+    const hex = color.startsWith("#") ? color.slice(1) : null;
+    if (!hex || (hex.length !== 3 && hex.length !== 6)) return true;
+    const norm = hex.length === 3 ? hex.split("").map((c) => c + c).join("") : hex;
+    const r = parseInt(norm.slice(0, 2), 16) / 255;
+    const g = parseInt(norm.slice(2, 4), 16) / 255;
+    const b = parseInt(norm.slice(4, 6), 16) / 255;
+    if ([r, g, b].some((v) => Number.isNaN(v))) return true;
+    // Rec. 709 relative luminance; <0.55 reads as dark enough for white text.
+    const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return luminance < 0.55;
+  }, [siteSettings.topbarColor]);
   const gw = useContext(GatewayContext);
   const { pins, pin, unpin } = usePinnedSessions();
   const pinnedKeys = useMemo(() => new Set(pins.map((p) => p.sessionKey)), [pins]);
@@ -517,16 +672,68 @@ export default function Layout() {
 
   return (
     <SidebarCollapseProvider>
-    <div className="flex bg-background overflow-hidden" style={{ height: "calc(100dvh - var(--debug-panel-h, 0px))", marginTop: "var(--debug-panel-h, 0px)" }}>
-      <Sidebar />
-      <div className="flex-1 flex flex-col min-w-0 relative">
-        <header className="relative h-14 shrink-0 border-b border-border flex items-center px-6 pl-14 md:pl-6 gap-4 bg-card z-20">
+    <div className="flex flex-col bg-background overflow-hidden" style={{ height: "calc(100dvh - var(--debug-panel-h, 0px))", marginTop: "var(--debug-panel-h, 0px)" }}>
+      {/*
+       * Figma: the topbar spans the full viewport width with the Easy
+       * wordmark on the far left, centered pill search, and the right
+       * cluster (notes / inbox / task chip / usage). The sidebar lives
+       * BELOW the topbar (top:92px in Figma's Frame 38), so we structure
+       * the layout as column [header | row [sidebar | main]] rather than
+       * the older row [sidebar | column [header | main]].
+       */}
+      {/*
+       * Topbar background color is operator-configurable via
+       * Settings → Branding → Topbar color. When unset, falls back to
+       * the default `hsl(var(--brand-950))` navy so the design stays
+       * the same out-of-the-box. We compute a relative luminance for
+       * the chosen color and toggle the `topbar-dark` / `topbar-light`
+       * class — that swaps the CSS variables driving icon + text
+       * contrast (defined in index.css) so a white wordmark stays
+       * readable on a dark color and flips to dark on a light color.
+       */}
+      <header
+        className={`${topbarIsDark ? "topbar-dark" : "topbar-light"} relative h-[var(--topbar-height)] shrink-0 border-b border-border flex items-center px-6 pl-14 md:pl-6 gap-4 z-20`}
+        style={{ backgroundColor: topbarBg }}
+      >
+        {/*
+         * Topbar logo. No plate, no shrink — the logo gets the full 92px
+         * topbar height (minus 16px breathing room top/bottom = 60px tall
+         * max) and up to 280px wide. If your uploaded logo is dark on
+         * transparent, upload a light variant to Settings → Branding →
+         * "Topbar logo" so it reads on the navy bar. We deliberately
+         * removed the white plate per operator feedback: the plate
+         * looked like a chiclet stamped onto the topbar, not part of
+         * the brand.
+         */}
+        <div className="shrink-0 mr-4 hidden md:flex items-center">
+          {(siteSettings.topbarLogoDataUrl || siteSettings.siteLogoDataUrl) ? (
+            <img
+              src={siteSettings.topbarLogoDataUrl ?? siteSettings.siteLogoDataUrl}
+              alt={siteSettings.siteName}
+              /*
+               * Logo fills the topbar with comfortable breathing room:
+               *   - max-h 76px = 92px topbar - 16px (8px gutter top + bottom)
+               *   - max-w 420px so wide wordmarks read large without pushing
+               *     the centred search bar
+               *   - object-contain preserves aspect ratio
+               * Wide wordmark uploads (rectangular images saved directly by
+               * BrandingSettingsForm without the square-crop dialog) now
+               * scale up to fill the height edge-to-edge.
+               */
+              className="max-h-[76px] max-w-[420px] w-auto h-auto object-contain"
+              draggable={false}
+            />
+          ) : (
+            /* Text fallback at the same visual scale as a real wordmark. */
+            <EasyWordmark className="text-[44px] leading-none" />
+          )}
+        </div>
           <div className="shrink-0 flex items-center gap-2">
             <SidebarRestoreButton />
             {showBackButton && (
               <button
                 onClick={() => { resetChat(); if (location.pathname !== "/") navigate("/"); }}
-                className="flex items-center justify-center w-7 h-7 rounded-md hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
+                className="flex items-center justify-center w-7 h-7 rounded-xl hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
                 title="New chat"
               >
                 <ArrowLeft className="w-4 h-4" />
@@ -535,7 +742,7 @@ export default function Layout() {
             {showJobsBackButton && (
               <button
                 onClick={() => navigate("/jobs")}
-                className="flex items-center justify-center w-7 h-7 rounded-md hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
+                className="flex items-center justify-center w-7 h-7 rounded-xl hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
                 title="Back to Jobs"
               >
                 <ArrowLeft className="w-4 h-4" />
@@ -544,7 +751,7 @@ export default function Layout() {
             {showAgentsBackButton && (
               <button
                 onClick={() => navigate("/agents")}
-                className="flex items-center justify-center w-7 h-7 rounded-md hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
+                className="flex items-center justify-center w-7 h-7 rounded-xl hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
                 title="Back to Agents"
               >
                 <ArrowLeft className="w-4 h-4" />
@@ -553,7 +760,7 @@ export default function Layout() {
             {showWorkspacesBackButton && (
               <button
                 onClick={() => navigate("/workspaces")}
-                className="flex items-center justify-center w-7 h-7 rounded-md hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
+                className="flex items-center justify-center w-7 h-7 rounded-xl hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
                 title="Back to Workspaces"
               >
                 <ArrowLeft className="w-4 h-4" />
@@ -625,32 +832,36 @@ export default function Layout() {
                   </button>
                 </div>
               ) : isOnSearch ? (
-                /* Mobile: inline search input replaces title; Desktop: title hidden, centred input used */
-                <>
-                  <div className="lg:hidden flex-1 min-w-0">
-                    <div className="relative rounded-xl">
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                      <input
-                        ref={inputRef}
-                        type="search"
-                        enterKeyHint="search"
-                        value={headerQuery}
-                        onChange={(e) => handleHeaderSearchChange(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
-                        placeholder={searchPlaceholder}
-                        className="w-full h-9 rounded-xl pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground bg-muted outline-none"
-                        autoFocus
-                      />
-                    </div>
+                /*
+                 * /search: keep the inline search input on mobile (so
+                 * users on a phone still get a keyboard surface).
+                 * Desktop has the centred pill search, so no title needed.
+                 */
+                <div className="lg:hidden flex-1 min-w-0">
+                  <div className="relative rounded-xl">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                    <input
+                      ref={inputRef}
+                      type="search"
+                      enterKeyHint="search"
+                      value={headerQuery}
+                      onChange={(e) => handleHeaderSearchChange(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+                      placeholder={searchPlaceholder}
+                      className="w-full h-9 rounded-xl pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground bg-muted outline-none"
+                      autoFocus
+                    />
                   </div>
-                  <span className="hidden lg:inline text-sm font-semibold text-foreground">{info.title}</span>
-                </>
-              ) : (
-                <div>
-                  <span className="text-sm font-semibold text-foreground">{info.title}</span>
-                  {info.subtitle && <p className="text-xs text-muted-foreground leading-tight">{info.subtitle}</p>}
                 </div>
-              )}
+              ) : null /*
+                  Page title (info.title/info.subtitle) intentionally
+                  removed from the topbar per operator feedback — the
+                  sidebar's active nav item already shows what page you're
+                  on, so the title was redundant and stole horizontal
+                  space the logo wants. Chat-route title + pin + back
+                  arrows above are kept because they're functional, not
+                  decorative.
+                */}
             </div>
           </div>
           {/* Centred search -- absolutely positioned so left/right items can't push it */}
@@ -687,14 +898,32 @@ export default function Layout() {
           </button>
           <NotesButton />
           <OperatorInbox />
-          <div className="hidden md:flex items-center gap-4 text-sm">
-            <div className="text-right cursor-pointer hover:opacity-80 transition-opacity" onClick={() => navigate("/jobs")}>
-              <div className="text-[11px] text-muted-foreground uppercase tracking-wider">Tasks</div>
-              <div className="font-semibold text-foreground">{stats.runsActive}</div>
-            </div>
+          {/*
+           * Right cluster — mirrors the Figma topbar exactly:
+           *   TASK 1   (Anthropic burst) 61-9   (OpenAI swirl) 3-41
+           * The Tasks chip stacks "TASK" label over the active-run count,
+           * matching the typography of the provider usage chips next to
+           * it. The provider chips come from `HeaderUsageIndicator`, which
+           * renders one stacked icon-over-numbers entry per active provider
+           * using the brand mark SVGs from `icons/ProviderIcons`.
+           */}
+          <div className="hidden md:flex items-start gap-5 text-sm">
+            <button
+              type="button"
+              onClick={() => navigate("/jobs")}
+              className="flex flex-col items-center gap-1 cursor-pointer hover:opacity-80 transition-opacity select-none"
+              title="Open Jobs"
+            >
+              <div className="text-[11px] uppercase tracking-wider opacity-70">Task</div>
+              <div className="text-sm font-bold tabular-nums text-foreground">{stats.runsActive}</div>
+            </button>
             <HeaderUsageIndicator />
           </div>
         </header>
+        {/* Bottom row: sidebar (left) + main content (right). */}
+        <div className="flex flex-1 min-h-0 overflow-hidden">
+          <Sidebar />
+          <div className="flex-1 flex flex-col min-w-0 relative">
         {isOnSearch && (
           <div className="shrink-0 border-b border-border bg-card z-20 flex justify-center px-6 py-2 overflow-x-auto scrollbar-none">
             <div className="flex gap-1.5 shrink-0">
@@ -756,8 +985,9 @@ export default function Layout() {
               like the page corner is tucked behind the sidebar. */}
           {STICKER_CORNER_ENABLED && <NewStickerCorner />}
         </main>
+          </div>
+        </div>
       </div>
-    </div>
     </SidebarCollapseProvider>
   );
 }

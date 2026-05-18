@@ -59,7 +59,7 @@ export function AutoGrowTextarea(
 // ---------------------------------------------------------------------------
 
 const tabCls =
-  "inline-flex items-center justify-center rounded-md h-8 px-2.5 text-xs font-medium transition-colors cursor-pointer";
+  "inline-flex items-center justify-center rounded-xl h-8 px-2.5 text-xs font-medium transition-colors cursor-pointer";
 
 export function ModeToggle({
   mode,
@@ -114,14 +114,14 @@ export function ActionButtons({
       <button
         onClick={onCancel}
         disabled={saving}
-        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground rounded-md border border-border bg-card hover:bg-muted transition-colors disabled:opacity-50 cursor-pointer"
+        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground rounded-xl border border-border bg-card hover:bg-muted transition-colors disabled:opacity-50 cursor-pointer"
       >
         <X className="w-3 h-3" /> Cancel
       </button>
       <button
         onClick={onSave}
         disabled={saving}
-        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-primary-foreground bg-primary rounded-md hover:bg-primary/90 transition-colors disabled:opacity-50 cursor-pointer"
+        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-primary-foreground bg-primary rounded-xl hover:bg-primary/90 transition-colors disabled:opacity-50 cursor-pointer"
       >
         {saving ? (
           <Loader2 className="w-3 h-3 animate-spin" />

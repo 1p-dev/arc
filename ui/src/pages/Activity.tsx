@@ -10,14 +10,14 @@ import { useOperatorInbox } from "@/gateway/jobsApi";
 const PAGE_SIZE = 20;
 
 const AVATAR_COLOURS = [
-  "bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300",
+  "bg-sky-100 text-[hsl(var(--status-running))] dark:bg-sky-900/40 dark:text-[hsl(var(--status-running))]",
   "bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300",
-  "bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300",
-  "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
+  "bg-purple-100 text-brand-icon dark:bg-purple-900/40 dark:text-brand-icon",
+  "bg-amber-100 text-[hsl(var(--status-warn))] dark:bg-amber-900/40 dark:text-[hsl(var(--status-warn))]",
   "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300",
-  "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300",
+  "bg-emerald-100 text-[hsl(var(--status-done))] dark:bg-emerald-900/40 dark:text-[hsl(var(--status-done))]",
   "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300",
-  "bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300",
+  "bg-orange-100 text-[hsl(var(--status-warn))] dark:bg-orange-900/40 dark:text-[hsl(var(--status-warn))]",
 ];
 
 function hashStr(s: string): number {
@@ -114,7 +114,7 @@ export default function ActivityPage() {
   }, [messages]);
 
   return (
-    <PageShell>
+    <PageShell maxWidth="full">
       <div className="space-y-4">
       {/* Mark All Read button */}
       {unreadIdsOnPage.length > 0 && (

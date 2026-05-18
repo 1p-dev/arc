@@ -128,7 +128,7 @@ export default function WorkspaceRemotePanel({ jobId }: WorkspaceRemotePanelProp
       </div>
 
       {ordered.length === 0 ? (
-        <div className="rounded-md border border-dashed border-border px-3 py-4 text-xs text-muted-foreground">
+        <div className="rounded-xl border border-dashed border-border px-3 py-4 text-xs text-muted-foreground">
           No remote storage connected for this job yet.
         </div>
       ) : (
@@ -136,7 +136,7 @@ export default function WorkspaceRemotePanel({ jobId }: WorkspaceRemotePanelProp
           {ordered.map((remote) => {
             const last = lastStatusByRemote[remote.id];
             return (
-              <div key={remote.id} className="rounded-md border border-border bg-background px-3 py-2">
+              <div key={remote.id} className="rounded-xl border border-border bg-background px-3 py-2">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium text-foreground truncate">{remote.label || remote.remoteName}</span>
                   <Badge variant="secondary" className="text-[11px]">{providerLabel(remote.provider)}</Badge>

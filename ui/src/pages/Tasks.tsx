@@ -92,7 +92,7 @@ export default function Tasks() {
   );
 
   return (
-    <PageShell stickyHeader={stickyHeader}>
+    <PageShell maxWidth="full" stickyHeader={stickyHeader}>
       <div className="space-y-5">
       <div className="flex items-center justify-end">
         <div className="flex items-center gap-2">

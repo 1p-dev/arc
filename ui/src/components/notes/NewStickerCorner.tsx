@@ -13,6 +13,8 @@ import {
 import { useStickerCapable } from "./useStickerCapable";
 import { cn } from "@/lib/utils";
 
+// Frank's 66e26002 — disable the corner sticker by default so it doesn't
+// appear on every page. Re-enable per build by flipping this to true.
 export const STICKER_CORNER_ENABLED = false;
 
 type CornerSide = "left" | "right";
@@ -87,7 +89,7 @@ export function NewStickerCorner() {
             // portion of the page is clipped (looks like the corner is
             // tucked behind the sidebar / past the viewport edge).
             "group absolute top-[70%] -translate-y-1/2 z-30",
-            "w-32 h-40 rounded-sm border border-yellow-400/25",
+            "w-32 h-40 rounded-lg border border-yellow-400/25",
             "from-yellow-50 to-yellow-200",
             "group-hover:from-yellow-100 group-hover:to-yellow-200",
             "transition-all duration-200 ease-out",
@@ -105,7 +107,7 @@ export function NewStickerCorner() {
         sideOffset={8}
         className="w-auto p-0 bg-transparent border-none shadow-none space-y-1.5"
       >
-        <div className="bg-popover text-popover-foreground border border-border rounded-md shadow-md px-3 py-1.5 text-sm font-medium">
+        <div className="bg-popover text-popover-foreground border border-border rounded-xl shadow-md px-3 py-1.5 text-sm font-medium">
           {atLimit
             ? `Sticker limit (${NOTES_STICKER_LIMIT}) reached`
             : "Add a note"}

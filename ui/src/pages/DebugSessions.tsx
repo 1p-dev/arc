@@ -114,13 +114,13 @@ function contentToString(content: unknown): string {
 function roleBadgeColour(role?: string): string {
   switch (role) {
     case "system":
-      return "bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300";
+      return "bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-brand-icon";
     case "user":
       return "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300";
     case "assistant":
       return "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300";
     case "tool":
-      return "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300";
+      return "bg-orange-100 text-[hsl(var(--status-warn))] dark:bg-orange-900/40 dark:text-[hsl(var(--status-warn))]";
     default:
       return "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-300";
   }
@@ -307,7 +307,7 @@ function SessionList({
               Copy
             </Button>
           </div>
-          <pre className="text-xs font-mono whitespace-pre-wrap break-words bg-muted/50 rounded-md p-3 border border-border/50">
+          <pre className="text-xs font-mono whitespace-pre-wrap break-words bg-muted/50 rounded-xl p-3 border border-border/50">
             {JSON.stringify(filtered, null, 2)}
           </pre>
         </div>
@@ -458,7 +458,7 @@ function MessageRow({ msg, prevTimestamp }: { msg: TranscriptMessage; prevTimest
           {msg.role ?? "?"}
         </span>
         {msg.toolName && (
-          <span className="text-[11px] font-mono text-orange-600 dark:text-orange-400 shrink-0">
+          <span className="text-[11px] font-mono text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))] shrink-0">
             {msg.toolName}
           </span>
         )}
@@ -506,7 +506,7 @@ function MessageRow({ msg, prevTimestamp }: { msg: TranscriptMessage; prevTimest
                 ` / ~${formatNumber(msg.estimatedTokens)} estimated tokens`}
             </span>
           </div>
-          <pre className="text-xs font-mono whitespace-pre-wrap break-words bg-muted/50 rounded-md p-3 max-h-[600px] overflow-auto border border-border/50">
+          <pre className="text-xs font-mono whitespace-pre-wrap break-words bg-muted/50 rounded-xl p-3 max-h-[600px] overflow-auto border border-border/50">
             {text}
           </pre>
           {msg.toolCalls && msg.toolCalls.length > 0 && (
@@ -808,7 +808,7 @@ function SessionDetailView({
               Copy
             </Button>
           </div>
-          <pre className="text-xs font-mono whitespace-pre-wrap break-words bg-muted/50 rounded-md p-3 border border-border/50">
+          <pre className="text-xs font-mono whitespace-pre-wrap break-words bg-muted/50 rounded-xl p-3 border border-border/50">
             {JSON.stringify({ summary: session, detail }, null, 2)}
           </pre>
         </div>
@@ -840,7 +840,7 @@ export default function DebugSessions() {
   const [selected, setSelected] = useState<SessionSummary | null>(null);
 
   return (
-    <PageShell padding="p-0" className="flex flex-col">
+    <PageShell maxWidth="full" padding="p-0" className="flex flex-col">
       <div className="flex-1 min-h-0">
         {selected ? (
           <SessionDetailView

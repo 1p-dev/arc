@@ -135,7 +135,7 @@ function BlockedCard({ url, block }: { url: string; block: { reason: string; hea
 
   return (
     <div className="flex h-full min-h-0 flex-col items-center justify-center gap-4 p-8 text-center">
-      <div className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-amber-500/10 text-amber-500">
+      <div className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]">
         <ShieldAlert className="h-6 w-6" />
       </div>
       <div className="max-w-md space-y-2">
@@ -150,7 +150,7 @@ function BlockedCard({ url, block }: { url: string; block: { reason: string; hea
         href={url}
         target="_blank"
         rel="noreferrer noopener"
-        className="inline-flex items-center gap-2 rounded-md border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground"
+        className="inline-flex items-center gap-2 rounded-xl border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground"
       >
         <ExternalLink className="h-3.5 w-3.5" />
         Open in new tab

@@ -262,9 +262,9 @@ function UsageBar({ label, percent, resetAt }: { label: string; percent: number;
   // Colour: blue under 60%, amber 60-85%, red above 85%
   const barColor =
     clamped >= 85
-      ? "bg-red-500"
+      ? "bg-destructive"
       : clamped >= 60
-        ? "bg-amber-500"
+        ? "bg-[hsl(var(--status-warn))]"
         : "bg-blue-500";
 
   return (

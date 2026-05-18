@@ -1,0 +1,153 @@
+/**
+ * Classify free-text LLM error content into a structured category so the UI
+ * can render typed affordances (model fallback chips, settings links, retry
+ * buttons) instead of just dumping the raw error.
+ *
+ * Why this exists: LLM error responses come back as free-form strings ("⚠️
+ * API rate limit reached", "You're out of extra usage. Add more at...", etc).
+ * The chat just renders them inline with no path forward. With a classifier,
+ * the surface can attach action chips ("Switch to Sonnet 4.6") that turn a
+ * dead-end error into a one-click recovery.
+ *
+ * Pure: no React, no fetch, no side effects. Easy to unit-test and reuse.
+ */
+
+export type LLMErrorCategory =
+  | { type: "rate_limit"; provider?: string; retryAfterMs?: number; raw: string }
+  | { type: "quota_exhausted"; provider?: string; settingsUrl?: string; raw: string }
+  | { type: "auth"; provider?: string; raw: string }
+  | { type: "timeout"; raw: string }
+  | { type: "model_error"; raw: string }
+  | { type: "context_overflow"; raw: string };
+
+const URL_RE = /https?:\/\/[^\s)>"']+/i;
+
+/**
+ * Returns a typed category for the message, or `null` if nothing matched.
+ * Assumes input is the user-visible error text (already stripped of any
+ * "Error: " prefix is fine but not required — patterns are robust to it).
+ */
+export function classifyLLMError(text: string | undefined | null): LLMErrorCategory | null {
+  if (!text) return null;
+  const t = text.toLowerCase();
+
+  // Quota exhausted: more specific than rate-limit; check first.
+  // Anthropic's wording: "You're out of extra usage. Add more at <url>"
+  // OpenAI: "exceeded your current quota", "insufficient quota"
+  if (
+    /out of (?:extra )?usage/.test(t) ||
+    /exceeded your (?:current )?quota/.test(t) ||
+    /insufficient (?:credits?|quota|funds)/.test(t) ||
+    /no (?:credits?|quota) (?:remaining|left)/.test(t) ||
+    /billing/.test(t) && /required/.test(t)
+  ) {
+    const urlMatch = text.match(URL_RE);
+    return {
+      type: "quota_exhausted",
+      provider: detectProvider(t),
+      settingsUrl: urlMatch?.[0],
+      raw: text,
+    };
+  }
+
+  // Rate limit: 429 / "too many requests" / "rate limit reached".
+  if (
+    /rate[- ]?limit/.test(t) ||
+    /\b429\b/.test(t) ||
+    /too many requests/.test(t) ||
+    /requests per minute/.test(t)
+  ) {
+    return {
+      type: "rate_limit",
+      provider: detectProvider(t),
+      retryAfterMs: extractRetryAfterMs(text),
+      raw: text,
+    };
+  }
+
+  // Auth / API key issues
+  if (
+    /\binvalid (?:api )?key\b/.test(t) ||
+    /\bauthentication failed\b/.test(t) ||
+    /\bunauthori[sz]ed\b/.test(t) ||
+    /\b401\b/.test(t) ||
+    /\b403\b/.test(t)
+  ) {
+    return { type: "auth", provider: detectProvider(t), raw: text };
+  }
+
+  // Timeout / aborted / disconnected
+  if (
+    /\b(?:request|connection) timed out\b/.test(t) ||
+    /\baborted\b/.test(t) ||
+    /\beconnreset\b/.test(t) ||
+    /\betimedout\b/.test(t)
+  ) {
+    return { type: "timeout", raw: text };
+  }
+
+  // Context window exceeded
+  if (
+    /context (?:window|length) (?:exceeded|too long)/.test(t) ||
+    /maximum context length/.test(t) ||
+    /tokens.*exceed.*limit/.test(t)
+  ) {
+    return { type: "context_overflow", raw: text };
+  }
+
+  // Generic upstream model error: only classify if the text starts with
+  // "Error:" or similar marker — otherwise we'd over-trigger on assistant
+  // content discussing errors (e.g. tutorial responses).
+  if (/^(?:error|⚠️|❌|❗)/i.test(text.trim())) {
+    return { type: "model_error", raw: text };
+  }
+
+  return null;
+}
+
+function detectProvider(lowered: string): string | undefined {
+  if (/anthropic|claude/.test(lowered)) return "anthropic";
+  if (/openai|chatgpt|gpt-/.test(lowered)) return "openai";
+  if (/google|gemini/.test(lowered)) return "google";
+  if (/openrouter/.test(lowered)) return "openrouter";
+  return undefined;
+}
+
+/**
+ * Best-effort extraction of "retry after N seconds/minutes" hints. Returns
+ * milliseconds. Only handles the common phrasings — anything else falls back
+ * to undefined and the UI uses its default backoff.
+ */
+function extractRetryAfterMs(text: string): number | undefined {
+  // "retry after 30s" / "try again in 2 minutes"
+  const sec = text.match(/(?:retry after|try again in|wait)\s+(\d+)\s*(?:s|sec|second)/i);
+  if (sec) return Number(sec[1]) * 1000;
+  const min = text.match(/(?:retry after|try again in|wait)\s+(\d+)\s*(?:m|min|minute)/i);
+  if (min) return Number(min[1]) * 60 * 1000;
+  return undefined;
+}
+
+/**
+ * Suggest fallback models when the user's current pick is rate-limited or
+ * over quota. Returns model display names — the UI maps them to picker IDs.
+ *
+ * Keeps the list short and family-aware: if Claude is throttled, suggest
+ * GPT-5.4 first (different provider), then a different Claude tier.
+ */
+export function suggestFallbackModels(
+  currentProvider: string | undefined,
+  category: LLMErrorCategory["type"],
+): string[] {
+  // Different provider = different quota pool, the most useful suggestion.
+  if (category === "rate_limit" || category === "quota_exhausted") {
+    if (currentProvider === "anthropic") {
+      return ["GPT-5.4", "Claude Haiku 4.5"];
+    }
+    if (currentProvider === "openai") {
+      return ["Claude Sonnet 4.6", "Claude Haiku 4.5"];
+    }
+    // Unknown provider — give a balanced shortlist.
+    return ["Claude Sonnet 4.6", "GPT-5.4", "Claude Haiku 4.5"];
+  }
+  return [];
+}

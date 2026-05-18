@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, Archive, BarChart3, Bot, Bug, CheckSquare, ChevronDown, ChevronLeft, Clock, Contact, FileText, GitFork, HardDrive, List, Loader2, LogOut, Menu, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Settings, Sparkles, Trash2, Webhook, Workflow, Wrench, X, Phone } from "lucide-react";
+import { Activity, Archive, BarChart3, Bot, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Cog, Contact, FileText, GitFork, HardDrive, Home, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, Pencil, Pin, Plug, PlugZap, Search, Settings, SlidersHorizontal, Sparkles, SquarePen, Trash2, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { AdvancedIcon } from "./icons/SidebarIcons";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
@@ -33,10 +34,7 @@ import {
 } from "@/components/ui/alert-dialog";
 
 type NavItem = { to: string; label: string; icon: typeof MessageSquare };
-
-// ---------------------------------------------------------------------------
 // Day label -- same logic as Activity page
-// ---------------------------------------------------------------------------
 
 function dateLabel(ts: number): string {
   const d = new Date(ts);
@@ -64,10 +62,7 @@ function groupByDay(sessions: TaggedSessionRow[]): DayGroup[] {
   }
   return groups;
 }
-
-// ---------------------------------------------------------------------------
 // Sidebar sessions fetch via session index
-// ---------------------------------------------------------------------------
 
 const SIDEBAR_SESSIONS_LIMIT = 100;
 const PINNED_FETCH_LIMIT = 200;
@@ -115,10 +110,17 @@ function useSidebarSessions(agents: { id: string }[]) {
     // Fetch the recent window and the pinned set in parallel. Pins are
     // fetched independently so they're never hidden when older than the
     // recent-window cutoff.
+    // Phase 49+: drop the hardcoded `agentId: "main"` filter so the sidebar
+    // shows recent chats across ALL user-facing agents (dev, general,
+    // coordinator, research-assistant, etc.), not just main-agent sessions.
+    // Without this, the sidebar was effectively empty for anyone whose work
+    // happens under a non-main agent — the actual chat list at /search
+    // showed 12+ chats while the sidebar showed only "New Agent" stubs.
+    // Passthrough sessions (title-generation, etc.) are filtered out below
+    // in the row mapper since the RPC doesn't support exclude-by-agentId.
     Promise.all([
       gw.request("session_index.list", {
-        agentId: "main",
-        limit: SIDEBAR_SESSIONS_LIMIT,
+        limit: SIDEBAR_SESSIONS_LIMIT * 2, // fetch extra to absorb passthrough drops
         orderBy: "lastTextAt",
         order: "desc",
         slim: true,
@@ -126,7 +128,6 @@ function useSidebarSessions(agents: { id: string }[]) {
         includeTotal: false,
       }),
       gw.request("session_index.list", {
-        agentId: "main",
         isPinned: true,
         limit: PINNED_FETCH_LIMIT,
         orderBy: "updatedAt",
@@ -143,8 +144,24 @@ function useSidebarSessions(agents: { id: string }[]) {
         const pinnedRows = (pinnedRes.ok && pinnedRes.payload
           ? ((pinnedRes.payload as any).sessions ?? [])
           : []) as SessionIndexListRow[];
-        setSessions(recentRows.map(rowToSidebarSession));
-        setPinned(pinnedRows.map(rowToSidebarSession));
+        // Drop system-agent sessions (passthrough is title-generation,
+        // coordinator/workers are job-orchestration noise the operator
+        // doesn't want to scroll through in the recents list).
+        //
+        // Also hide every spawned-subagent session (`agent:<id>:subagent:*`)
+        // — they're rendered inline inside their parent chat as Slack-style
+        // bubbles + tool pills, so surfacing them as standalone history rows
+        // would just split the operator's view into "ghost" chats.
+        const SIDEBAR_HIDDEN_AGENTS = new Set(["passthrough"]);
+        const isSubagentKey = (key: string) => /:subagent:/.test(key);
+        const visible = (rows: SessionIndexListRow[]) =>
+          rows.filter((r) => {
+            if (r.agentId && SIDEBAR_HIDDEN_AGENTS.has(r.agentId)) return false;
+            if (isSubagentKey(r.sessionKey)) return false;
+            return true;
+          });
+        setSessions(visible(recentRows).slice(0, SIDEBAR_SESSIONS_LIMIT).map(rowToSidebarSession));
+        setPinned(visible(pinnedRows).map(rowToSidebarSession));
         setLoading(false);
       },
       () => {
@@ -178,10 +195,7 @@ function useSidebarSessions(agents: { id: string }[]) {
 
   return { sessions, pinned, loading, refetch: doFetch };
 }
-
-// ---------------------------------------------------------------------------
 // Sidebar recent chats -- native scroll with sticky day headers + pin toggle
-// ---------------------------------------------------------------------------
 
 function displayTitle(raw: string): string {
   return raw === "..." || raw === "\u2026" ? "Unknown chat" : raw;
@@ -392,13 +406,14 @@ function SidebarRecentChats() {
                 );
               }
               return (
-                <div key={s.key} className="group relative rounded-lg hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent transition-colors">
+                <div key={s.key} className="group relative rounded-full hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent transition-colors">
                   <button
                     onClick={() => openSession(s.key)}
-                    className="w-full text-left px-3 py-1.5 text-[13px] text-sidebar-foreground truncate"
+                    className="w-full text-left px-3 py-2 text-[14px] font-semibold text-sidebar-foreground flex items-center gap-2.5 min-w-0"
                     title={title}
                   >
-                    {title}
+                    <MessageSquare className="w-[18px] h-[18px] shrink-0 text-brand-icon" strokeWidth={2} />
+                    <span className="truncate flex-1">{title}</span>
                   </button>
                   {busyKeys.has(s.key) ? (
                     <span className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">
@@ -409,7 +424,7 @@ function SidebarRecentChats() {
                       <DropdownMenuTrigger asChild>
                         <button
                           onClick={(e) => e.stopPropagation()}
-                          className="absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 rounded-r-lg opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 text-muted-foreground hover:text-foreground data-[state=open]:text-foreground transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-sidebar-accent to-40% [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"
+                          className="absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 rounded-r-full opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 text-muted-foreground hover:text-foreground data-[state=open]:text-foreground transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-sidebar-accent to-40% [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"
                         >
                           <span className="rounded-full p-0.5"><MoreHorizontal className="w-3.5 h-3.5" /></span>
                         </button>
@@ -458,14 +473,26 @@ function SidebarRecentChats() {
                   );
                 }
                 return (
-                  <div key={s.key} className="group relative rounded-lg hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent transition-colors">
+                  <div key={s.key} className="group relative rounded-full hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent transition-colors">
                     <button
                       onClick={() => openSession(s.key)}
-                      className="w-full text-left px-3 py-1.5 text-[13px] text-sidebar-foreground truncate flex items-center gap-1.5"
+                      className="w-full text-left px-3 py-2 text-[14px] font-semibold text-sidebar-foreground flex items-center gap-2.5 min-w-0"
                       title={title}
                     >
-                      {isPinned && <Pin className="w-3 h-3 text-muted-foreground shrink-0" />}
-                      <span className="truncate">{title}</span>
+                      {/*
+                       * Figma history rows show a brand-navy speech bubble
+                       * to the LEFT of the title, with the date on the
+                       * second line in muted text. The two-line layout
+                       * makes the list read as "chat thread with a
+                       * timestamp" rather than just a clickable string.
+                       */}
+                      <MessageSquare className="w-[18px] h-[18px] shrink-0 text-brand-icon" strokeWidth={2} />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          {isPinned && <Pin className="w-3 h-3 text-muted-foreground shrink-0" />}
+                          <span className="truncate">{title}</span>
+                        </div>
+                      </div>
                     </button>
                     {busyKeys.has(s.key) ? (
                       <span className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">
@@ -476,7 +503,7 @@ function SidebarRecentChats() {
                         <DropdownMenuTrigger asChild>
                           <button
                             onClick={(e) => e.stopPropagation()}
-                            className="absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 rounded-r-lg opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 text-muted-foreground hover:text-foreground data-[state=open]:text-foreground transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-sidebar-accent to-40% [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"
+                            className="absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 rounded-r-full opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 text-muted-foreground hover:text-foreground data-[state=open]:text-foreground transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-sidebar-accent to-40% [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"
                           >
                             <span className="rounded-full p-0.5"><MoreHorizontal className="w-3.5 h-3.5" /></span>
                           </button>
@@ -526,23 +553,25 @@ function SidebarRecentChats() {
 type NavGroup = NavItem & { children?: NavItem[] };
 
 const navItems: NavGroup[] = [
-  { to: "/", label: "New Chat", icon: MessageSquare },
-  { to: "/jobs", label: "Jobs", icon: CheckSquare, children: [
-    { to: "/activity", label: "Messages", icon: Activity },
+  { to: "/dashboard", label: "Dashboard", icon: Home },
+  { to: "/", label: "New chat", icon: MessageSquare },
+  { to: "/jobs", label: "Jobs", icon: Briefcase, children: [
+    { to: "/activity", label: "Messages", icon: MessageSquare },
   ]},
-  { to: "/manage/flows", label: "Flows", icon: Workflow },
-  { to: "/agents", label: "Agents", icon: Bot, children: [
-    { to: "/skills", label: "Skills", icon: Sparkles },
-  ]},
+  { to: "/agents", label: "Agents", icon: MessageCircle },
 ];
 
 const manageNavItems: NavItem[] = [
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
+  { to: "/manage/flows", label: "Flows", icon: Workflow },
   { to: "/cron", label: "Scheduled Jobs", icon: Clock },
+  { to: "/manage/alerts", label: "Alerts", icon: MessageSquare },
   { to: "/manage/contacts", label: "Contacts", icon: Contact },
   { to: "/manage/webhooks", label: "Webhooks", icon: Webhook },
-  { to: "/manage/alerts", label: "Alerts", icon: MessageSquare },
   { to: "/manage/messaging", label: "Messaging", icon: PlugZap },
+  { to: "/manage/tier-router", label: "Tier Router", icon: GitFork },
+  { to: "/manage/integrations", label: "Integrations", icon: Plug },
+  { to: "/manage/automations", label: "Automations", icon: Zap },
   { to: "/usage", label: "Usage", icon: BarChart3 },
 ];
 
@@ -558,10 +587,13 @@ const advancedNavItems: NavItem[] = [
 ];
 
 const OPEN_MENU_KEY = "aa:openMenu";
+// We keep ±20% range so users can still resize, but bump the default to
+// match the design. Persisted values from older builds (typically ~256)
+// fall outside the new clamp and gracefully reset to the new default.
 const SIDEBAR_WIDTH_KEY = "aa:sidebarWidth";
-const SIDEBAR_DEFAULT_WIDTH = 256;
-const SIDEBAR_MIN_WIDTH = Math.round(SIDEBAR_DEFAULT_WIDTH * 0.8); // -20%
-const SIDEBAR_MAX_WIDTH = Math.round(SIDEBAR_DEFAULT_WIDTH * 1.2); // +20%
+const SIDEBAR_DEFAULT_WIDTH = 393;
+const SIDEBAR_MIN_WIDTH = Math.round(SIDEBAR_DEFAULT_WIDTH * 0.8); // -20% = 314
+const SIDEBAR_MAX_WIDTH = Math.round(SIDEBAR_DEFAULT_WIDTH * 1.2); // +20% = 472
 
 export default function Sidebar() {
   const { overrideHidden, previewActive, requestHide, requestShow } = useSidebarCollapse();
@@ -647,47 +679,82 @@ export default function Sidebar() {
 
   const sidebarContent = (
     <>
-      <div className={`flex items-center h-14 border-b border-sidebar-border ${collapsed ? "justify-center px-2" : "gap-2 px-4"}`}>
-        <button
-          onClick={previewActive ? requestHide : () => setCollapsed(!collapsed)}
-          className="shrink-0 cursor-pointer hidden md:flex"
-          title={previewActive ? "Hide sidebar" : collapsed ? "Expand sidebar" : "Collapse sidebar"}
-        >
-          <BrandMark
-            name={siteSettings.siteName}
-            logoDataUrl={siteSettings.siteLogoDataUrl}
-            className="h-7 w-7"
-          />
-        </button>
-        <button onClick={() => setMobileOpen(false)} className="shrink-0 md:hidden">
-          <BrandMark
-            name={siteSettings.siteName}
-            logoDataUrl={siteSettings.siteLogoDataUrl}
-            className="h-7 w-7"
-          />
-        </button>
-        {!collapsed && <button onClick={() => setMobileOpen(false)} className="font-semibold text-sidebar-foreground text-sm tracking-tight md:pointer-events-none">{siteSettings.siteName}</button>}
-        {!collapsed && (
+      {/*
+       * Figma user card — replaces the older "BrandMark + site name"
+       * header. Avatar (rounded square 40px) + name + "Head of AI"
+       * navy badge + collapse icon on the right. In collapsed state we
+       * keep just the avatar centered to mirror the Figma's
+       * `Homepage - chat-Collapsed` variant.
+       */}
+      <div className={`shrink-0 ${collapsed ? "px-2 pt-3 pb-3" : "px-4 pt-4 pb-3"}`}>
+        <div className={`flex items-center gap-3 ${collapsed ? "justify-center" : ""}`}>
+          {/*
+           * User avatar precedence:
+           *   1. siteSettings.userAvatarDataUrl  -- uploaded via Settings → Branding → Your profile
+           *   2. initials in a navy-filled square -- text fallback
+           *
+           * Brand logos (siteLogoDataUrl / topbarLogoDataUrl) explicitly
+           * do NOT show here -- the user card represents the signed-in
+           * person, not the company.
+           */}
+          {/*
+           * Round avatar per Figma spec (rounded-full not rounded-lg).
+           * Sized at 40px expanded / 36px collapsed.
+           */}
           <button
-            onClick={() => setCollapsed(true)}
-            className="ml-auto text-muted-foreground hover:text-foreground transition-colors hidden md:block"
+            onClick={previewActive ? requestHide : () => setCollapsed(!collapsed)}
+            className={`shrink-0 rounded-full bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center overflow-hidden cursor-pointer transition-colors hover:bg-sidebar-primary/90 ${collapsed ? "w-9 h-9" : "w-10 h-10"}`}
+            title={previewActive ? "Hide sidebar" : collapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
-            <ChevronLeft className="w-4 h-4" />
+            {siteSettings.userAvatarDataUrl ? (
+              <img src={siteSettings.userAvatarDataUrl} alt="" className="w-full h-full object-cover" draggable={false} />
+            ) : (
+              <span className="text-sm font-bold tracking-wider">{initials}</span>
+            )}
           </button>
-        )}
-        <button
-          onClick={() => setMobileOpen(false)}
-          className="ml-auto text-muted-foreground hover:text-foreground transition-colors md:hidden"
-        >
-          <X className="w-4 h-4" />
-        </button>
+          {!collapsed && (
+            <>
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold text-[15px] text-sidebar-foreground truncate leading-tight">{siteSettings.userName}</div>
+                {siteSettings.userRole && (
+                  <span className="inline-flex items-center px-2 py-0.5 mt-1 rounded-xl bg-sidebar-primary text-sidebar-primary-foreground text-[10px] font-semibold tracking-tight">{siteSettings.userRole}</span>
+                )}
+              </div>
+              {/*
+               * Collapse button — Figma spec: 24×24 icon, rounded corners.
+               * We size the icon to 24×24 (w-6 h-6) and wrap it in a 32×32
+               * rounded-xl hit target so the icon doesn't feel like a 24px
+               * dead-zone — the visual icon stays 24×24 but the click
+               * target gets a comfortable 4px halo.
+               */}
+              <button
+                onClick={() => setCollapsed(true)}
+                className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors hidden md:flex shrink-0"
+                title="Collapse sidebar"
+              >
+                <PanelLeftClose className="w-6 h-6" strokeWidth={1.75} />
+              </button>
+              <button
+                onClick={() => setMobileOpen(false)}
+                className="text-muted-foreground hover:text-sidebar-foreground transition-colors md:hidden shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
-      <nav className="py-2 px-2 space-y-0.5 shrink-0">
+      <nav className={`${collapsed && !mobileOpen ? "py-3 px-1 space-y-1.5" : "py-2 px-3 space-y-1"} shrink-0`}>
         {visibleNavItems.map((item) => {
           const isActive = item.to === "/"
             ? location.pathname === "/" || location.pathname.startsWith("/chat/")
             : location.pathname === item.to;
+          const isNewChat = item.to === "/";
+          const newChatClasses = isActive
+            ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 shadow-sm"
+            : "text-sidebar-foreground hover:bg-sidebar-accent";
+          const iconColorClass = isActive ? "text-sidebar-primary-foreground" : "text-brand-icon";
           return (
             <div key={item.to}>
               <div className="relative">
@@ -700,19 +767,20 @@ export default function Sidebar() {
                       navigate("/");
                     }
                   }}
-                  className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    isActive ? "bg-sidebar-accent text-primary" : "text-sidebar-foreground hover:bg-sidebar-accent"
-                  }`}
+                  className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center" : "px-4 py-2 gap-2"} flex items-center rounded-full text-[15px] font-semibold transition-colors ${newChatClasses}`}
+                  title={collapsed && !mobileOpen ? item.label : undefined}
                 >
-                  <item.icon className="w-[18px] h-[18px] shrink-0" />
+                  <item.icon className={`w-[22px] h-[22px] shrink-0 ${iconColorClass}`} strokeWidth={2} />
                   {(!collapsed || mobileOpen) && (
                     <>
                       <span className="flex-1">{item.label}</span>
-                      {item.children && (
+                      {item.children ? (
                         <ChevronDown
-                          className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${(openMenu === item.to) ? "" : "-rotate-90"}`}
+                          className={`w-4 h-4 opacity-60 transition-transform ${(openMenu === item.to) ? "" : "-rotate-90"}`}
                         />
-                      )}
+                      ) : !isNewChat ? (
+                        <ChevronRight className="w-4 h-4 opacity-60" />
+                      ) : null}
                     </>
                   )}
                 </NavLink>
@@ -729,11 +797,11 @@ export default function Sidebar() {
                   <NavLink
                     key={child.to}
                     to={child.to}
-                    className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                      childActive ? "bg-sidebar-accent text-primary" : "text-sidebar-foreground hover:bg-sidebar-accent"
+                    className={`flex items-center gap-3 pl-9 pr-4 py-2 rounded-full text-sm font-semibold transition-colors ${
+                      childActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
                     }`}
                   >
-                    <child.icon className="w-4 h-4 shrink-0" />
+                    <child.icon className="w-[18px] h-[18px] shrink-0 text-brand-icon" strokeWidth={2} />
                     <span>{child.label}</span>
                   </NavLink>
                 );
@@ -743,15 +811,16 @@ export default function Sidebar() {
         })}
         <button
           onClick={() => toggleMenu("manage")}
-          className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors w-full ${
-            isManageItemActive && !manageMenuOpen ? "bg-sidebar-accent text-primary" : "text-sidebar-foreground hover:bg-sidebar-accent"
+          title={collapsed && !mobileOpen ? "Manage" : undefined}
+          className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center" : "px-4 py-2 gap-2 w-full"} flex items-center rounded-full text-[15px] font-semibold transition-colors ${
+            isManageItemActive && !manageMenuOpen ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
           }`}
         >
-          <Wrench className="w-[18px] h-[18px] shrink-0" />
+          <Cog className="w-[22px] h-[22px] shrink-0 text-brand-icon" strokeWidth={2} />
           {(!collapsed || mobileOpen) && (
             <>
               <span className="flex-1 text-left">Manage</span>
-              <ChevronDown className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${manageMenuOpen ? "" : "-rotate-90"}`} />
+              <ChevronRight className={`w-4 h-4 text-muted-foreground transition-transform ${manageMenuOpen ? "rotate-90" : ""}`} />
             </>
           )}
         </button>
@@ -762,14 +831,14 @@ export default function Sidebar() {
             <NavLink
               key={item.to}
               to={item.to}
-              className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                isActive ? "bg-sidebar-accent text-primary" : "text-sidebar-foreground hover:bg-sidebar-accent"
+              className={`flex items-center gap-3 pl-9 pr-4 py-2 rounded-full text-sm font-semibold transition-colors ${
+                isActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
               }`}
             >
-              <item.icon className="w-4 h-4 shrink-0" />
+              <item.icon className="w-[18px] h-[18px] shrink-0 text-brand-icon" strokeWidth={2} />
               <span className="flex-1">{item.label}</span>
               {showFlowBadge && (
-                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-sky-500/15 text-sky-600 text-[10px] font-semibold tabular-nums">
+                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))] text-[10px] font-semibold tabular-nums">
                   {activeFlowRunCount}
                 </span>
               )}
@@ -780,15 +849,16 @@ export default function Sidebar() {
           <>
             <button
               onClick={() => toggleMenu("dev")}
-              className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors w-full ${
-                isDevItemActive && !devMenuOpen ? "bg-sidebar-accent text-primary" : "text-sidebar-foreground hover:bg-sidebar-accent"
+              title={collapsed && !mobileOpen ? "Advanced" : undefined}
+              className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center" : "px-4 py-2 gap-2 w-full"} flex items-center rounded-full text-[15px] font-semibold transition-colors ${
+                isDevItemActive && !devMenuOpen ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
               }`}
             >
-              <Bug className="w-[18px] h-[18px] shrink-0" />
+              <AdvancedIcon className="w-[22px] h-[22px] shrink-0 text-brand-icon" />
               {(!collapsed || mobileOpen) && (
                 <>
                   <span className="flex-1 text-left">Advanced</span>
-                  <ChevronDown className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${devMenuOpen ? "" : "-rotate-90"}`} />
+                  <ChevronRight className={`w-4 h-4 text-muted-foreground transition-transform ${devMenuOpen ? "rotate-90" : ""}`} />
                 </>
               )}
             </button>
@@ -798,76 +868,99 @@ export default function Sidebar() {
                 <NavLink
                   key={item.to}
                   to={item.to}
-                  className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-                    isActive ? "bg-sidebar-accent text-primary" : "text-sidebar-foreground hover:bg-sidebar-accent"
+                  className={`flex items-center gap-3 pl-9 pr-4 py-2 rounded-full text-sm font-semibold transition-colors ${
+                    isActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
                   }`}
                 >
-                  <item.icon className="w-4 h-4 shrink-0" />
+                  <item.icon className="w-[18px] h-[18px] shrink-0 text-brand-icon" strokeWidth={2} />
                   <span>{item.label}</span>
                 </NavLink>
               );
             })}
           </>
         )}
+
+        {/*
+         * Figma sidebar mirror: Settings + Log out are inline nav rows
+         * (with chevron-right and the proper icons), not a slim footer
+         * row of icons. Settings routes to /settings; Log out fires the
+         * existing logout flow.
+         */}
+        <NavLink
+          to="/settings"
+          title={collapsed && !mobileOpen ? "Settings" : undefined}
+          className={({ isActive }) =>
+            `${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center" : "px-4 py-2 gap-2"} flex items-center rounded-full text-[15px] font-semibold transition-colors ${
+              isActive
+                ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 shadow-sm"
+                : "text-sidebar-foreground hover:bg-sidebar-accent"
+            }`
+          }
+        >
+          {({ isActive }) => (
+            <>
+              <SlidersHorizontal
+                className={`w-[22px] h-[22px] shrink-0 ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`}
+                strokeWidth={2}
+              />
+              {(!collapsed || mobileOpen) && (
+                <>
+                  <span className="flex-1">Settings</span>
+                  <ChevronRight className="w-4 h-4 opacity-60" />
+                </>
+              )}
+            </>
+          )}
+        </NavLink>
+        <button
+          onClick={async () => {
+            if (!isDirectMode()) {
+              try {
+                const config = loadConfig();
+                const api = createSidecarApi(getApiUrl(), () => config.sidecarToken);
+                await api.logout();
+              } catch { /* best-effort */ }
+            }
+            saveConfig({ ...defaultConfig });
+            gateway.disconnect();
+          }}
+          title={collapsed && !mobileOpen ? "Log out" : undefined}
+          className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center" : "px-4 py-2 gap-2 w-full"} flex items-center rounded-full text-[15px] font-semibold transition-colors text-sidebar-foreground hover:bg-sidebar-accent`}
+        >
+          <LogOut className="w-[22px] h-[22px] shrink-0 text-brand-icon" strokeWidth={2} />
+          {(!collapsed || mobileOpen) && <span className="flex-1 text-left">Log out</span>}
+        </button>
       </nav>
+
+      {/*
+       * Sidebar "Search chats" input — Figma sidebar mirror.
+       * Sits between the nav rows above and the recent-chats list
+       * below. Clicking focuses navigates to /search?scope=sessions so
+       * the operator gets the full filterable surface, matching the
+       * topbar search but scoped to chats specifically.
+       */}
+      {(!collapsed || mobileOpen) && (
+        <div className="px-4 pb-3 shrink-0">
+          {/*
+           * Figma: Search chats input is a full pill (`rounded-full`)
+           * with a 1px slate-200 border, brand-navy magnifier icon, and
+           * a "Search chats" placeholder in muted body color. Clicking
+           * routes to /search?scope=sessions so the operator still gets
+           * the full filterable surface — same as topbar search.
+           */}
+          <button
+            type="button"
+            onClick={() => navigate("/search?scope=sessions")}
+            className="w-full flex items-center gap-3 px-5 py-3 rounded-full border border-sidebar-border bg-transparent text-[15px] text-muted-foreground hover:bg-sidebar-accent hover:border-sidebar-border/80 transition-colors"
+          >
+            <Search className="w-[18px] h-[18px] shrink-0 text-brand-icon" strokeWidth={2.25} />
+            <span className="flex-1 text-left">Search chats</span>
+          </button>
+        </div>
+      )}
 
       {/* Recent chats -- virtual scrolled, fills remaining space */}
       {(!collapsed || mobileOpen) && <SidebarRecentChats />}
-
-      <div className="border-t border-sidebar-border p-2">
-        <div className={`flex items-center gap-3 px-3 py-2 ${collapsed && !mobileOpen ? "justify-center" : ""}`}>
-          <div className="w-7 h-7 rounded-full bg-muted flex items-center justify-center shrink-0">
-            <span className="text-xs font-medium text-muted-foreground">{initials}</span>
-          </div>
-          {(!collapsed || mobileOpen) && (
-            <>
-              <span className="text-sm font-medium text-sidebar-foreground truncate flex-1">{siteSettings.userName}</span>
-              <div className="flex items-center gap-0.5">
-                <NavLink
-                  to="/settings"
-                  className={({ isActive }) =>
-                    `p-1.5 rounded-md transition-colors ${
-                      isActive ? "text-primary bg-sidebar-accent" : "text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent"
-                    }`
-                  }
-                >
-                  <Settings className="w-4 h-4" />
-                </NavLink>
-                <button
-                  onClick={async () => {
-                    if (!isDirectMode()) {
-                      try {
-                        const config = loadConfig();
-                        const api = createSidecarApi(getApiUrl(), () => config.sidecarToken);
-                        await api.logout();
-                      } catch { /* best-effort */ }
-                    }
-                    saveConfig({ ...defaultConfig });
-                    gateway.disconnect();
-                  }}
-                  className="p-1.5 rounded-md text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-        {collapsed && !mobileOpen && (
-          <div className="flex justify-center py-1">
-            <NavLink
-              to="/settings"
-              className={({ isActive }) =>
-                `p-1.5 rounded-md transition-colors ${
-                  isActive ? "text-primary bg-sidebar-accent" : "text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent"
-                }`
-              }
-            >
-              <Settings className="w-4 h-4" />
-            </NavLink>
-          </div>
-        )}
-      </div>
     </>
   );
 
@@ -896,8 +989,8 @@ export default function Sidebar() {
 
 
       {!overrideHidden && <aside
-        className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-screen sticky top-0 overflow-hidden relative transition-[width,border] duration-150 ${
-          collapsed ? "w-16" : ""
+        className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-full overflow-hidden relative shrink-0 transition-[width,border] duration-150 ${
+          collapsed ? "w-[54px]" : ""
         }`}
         style={!collapsed ? { width: sidebarWidth } : undefined}
       >
@@ -916,15 +1009,23 @@ export default function Sidebar() {
 /** Inline M button shown in the header when sidebar is fully hidden (wide preview). */
 /** PanelLeft icon button shown in the header when sidebar is hidden (wide preview). */
 export function SidebarRestoreButton() {
-  const { overrideHidden, previewActive, requestShow } = useSidebarCollapse();
-  if (!overrideHidden || !previewActive) return null;
+  /*
+   * Show the restore button whenever the sidebar is `overrideHidden`,
+   * regardless of `previewActive`. The earlier `!overrideHidden ||
+   * !previewActive` guard left operators stuck with no way to bring the
+   * sidebar back if they got into the {hidden, no-preview} state
+   * (which happens e.g. on first load on a narrow viewport, or after
+   * any `requestHide` call without a subsequent preview reset).
+   */
+  const { overrideHidden, requestShow } = useSidebarCollapse();
+  if (!overrideHidden) return null;
   return (
     <button
       onClick={requestShow}
-      className="flex items-center justify-center w-7 h-7 rounded-md hover:bg-accent transition-colors text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+      className="flex items-center justify-center w-8 h-8 rounded-xl hover:bg-white/10 transition-colors text-white/80 hover:text-white cursor-pointer shrink-0"
       title="Show sidebar"
     >
-      <PanelLeft className="w-4 h-4" />
+      <PanelLeft className="w-5 h-5" />
     </button>
   );
 }

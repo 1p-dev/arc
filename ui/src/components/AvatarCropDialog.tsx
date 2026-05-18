@@ -21,7 +21,11 @@ import { Slider } from "@/components/ui/slider";
 
 const OUTPUT_SIZE = 512;
 const WEBP_QUALITY = 0.85;
-const MIN_ZOOM = 1;
+// MIN_ZOOM allows zooming out enough to fit a very wide or very tall
+// image entirely inside the square crop frame. 0.1 covers extreme
+// aspect ratios (10:1 wordmarks) without forcing the user to drop the
+// asset more than once.
+const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 4;
 const DEFAULT_VIEWPORT = 280;
 
@@ -66,10 +70,22 @@ export function AvatarCropDialog({
 
     const img = new Image();
     img.onload = () => {
-      setNaturalW(img.naturalWidth);
-      setNaturalH(img.naturalHeight);
-      // Reset state for new image
-      setZoom(1);
+      const w = img.naturalWidth;
+      const h = img.naturalHeight;
+      setNaturalW(w);
+      setNaturalH(h);
+      // Reset state for new image. Compute the zoom value that makes
+      // the ENTIRE image fit inside the square viewport (not just
+      // cover it). The render uses
+      //   imgDisplayW = w * (viewportSize / Math.min(w, h)) * zoom
+      // so to fit, we need
+      //   zoom = Math.min(w, h) / Math.max(w, h)
+      // For square images that's 1 (fills, no margin). For a 10:1
+      // wordmark it's 0.1 (huge margins above/below the wordmark) —
+      // exactly what wide logos want. Clamped to MIN_ZOOM so we never
+      // make the slider go negative.
+      const aspectFit = w && h ? Math.min(w, h) / Math.max(w, h) : 1;
+      setZoom(Math.max(MIN_ZOOM, aspectFit));
       setPan({ x: 0, y: 0 });
     };
     img.src = url;

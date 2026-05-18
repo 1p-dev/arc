@@ -582,11 +582,9 @@ async function storeSecret(
   const res = await fetch(`${baseUrl}/__jobs__/vault/store`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    // `ttl: 3600` is the non-owner floor (1h); the server upgrades to 24h
+    // `ttl: 120` is the non-owner floor; the server upgrades to 15 min
     // when agentId matches an owner-class agent (main + recorded owners).
-    // Use MAX(body, agent) on the server -- either side can raise but not
-    // lower.
-    body: JSON.stringify({ value, ttl: 3600, agentId, persist }),
+    body: JSON.stringify({ value, ttl: 120, agentId, persist }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({} as Record<string, unknown>));
@@ -598,8 +596,8 @@ async function storeSecret(
     ttlMs?: number;
     persisted?: PersistedSecretInfo;
   };
-  // Fallback for older servers that didn't echo the TTL: assume the 1h floor.
-  const ttlMs = typeof data.ttlMs === "number" ? data.ttlMs : 3_600_000;
+  // Fallback for older servers that didn't echo the TTL: assume the 2-min floor.
+  const ttlMs = typeof data.ttlMs === "number" ? data.ttlMs : 120_000;
   const expiresAt = typeof data.expiresAt === "number" ? data.expiresAt : Date.now() + ttlMs;
   return { token: data.token, expiresAt, ttlMs, persisted: data.persisted };
 }

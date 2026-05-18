@@ -160,7 +160,7 @@ export default function ManageJobWorkspacesModal({
             <div className="relative">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
               <input
-                className="w-full h-8 rounded-md border border-border bg-background pl-8 pr-2 text-sm text-foreground placeholder:text-muted-foreground"
+                className="w-full h-8 rounded-xl border border-border bg-background pl-8 pr-2 text-sm text-foreground placeholder:text-muted-foreground"
                 placeholder="Search workspaces..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -185,7 +185,7 @@ export default function ManageJobWorkspacesModal({
                     key={ws.id}
                     type="button"
                     onClick={() => toggle(ws.id)}
-                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-md text-left transition-colors cursor-pointer ${
+                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left transition-colors cursor-pointer ${
                       checked
                         ? "bg-primary/10 text-foreground"
                         : "text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -205,7 +205,7 @@ export default function ManageJobWorkspacesModal({
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-medium truncate">{ws.name}</span>
                         {ws.isDefault && (
-                          <Star className="h-3 w-3 text-amber-500 shrink-0" fill="currentColor" />
+                          <Star className="h-3 w-3 text-[hsl(var(--status-warn))] shrink-0" fill="currentColor" />
                         )}
                       </div>
                       {ws.description && (

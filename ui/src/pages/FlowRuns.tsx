@@ -68,20 +68,20 @@ export default function FlowRuns() {
   }, [navigate, search]);
 
   return (
-    <PageShell
+    <PageShell maxWidth="full"
       fullBleedHeader
       stickyHeader={
-        <div className="flex items-center border-b border-border bg-card px-4 overflow-x-auto scrollbar-none">
+        <div className="flex items-center gap-1.5 px-6 py-3 overflow-x-auto scrollbar-none">
           {TAB_ORDER.map((value) => {
             const isActive = tab === value;
             return (
               <button
                 key={value}
                 onClick={() => setTab(value)}
-                className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+                className={`px-4 py-1.5 rounded-full text-sm font-semibold transition-colors whitespace-nowrap ${
                   isActive
-                    ? "border-primary text-primary"
-                    : "border-transparent text-muted-foreground hover:text-foreground"
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted"
                 }`}
               >
                 {TAB_LABELS[value]}

@@ -4,14 +4,20 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const badgeVariants = cva(
-  "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2",
+  "inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 [&_svg]:size-3 [&_svg]:shrink-0 gap-1",
   {
     variants: {
       variant: {
         default: "border-transparent bg-primary text-primary-foreground hover:bg-primary/80",
         secondary: "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80",
         destructive: "border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/80",
-        outline: "text-foreground",
+        outline: "border-border text-foreground bg-transparent",
+        running: "border-transparent bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]",
+        done:    "border-transparent bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]",
+        active:  "border-transparent bg-[hsl(var(--status-active)/0.12)] text-[hsl(var(--status-active))]",
+        idle:    "border-transparent bg-[hsl(var(--status-idle)/0.12)] text-[hsl(var(--status-idle))]",
+        warn:    "border-transparent bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]",
+        info:    "border-transparent bg-[hsl(var(--status-info)/0.12)] text-[hsl(var(--status-info))]",
       },
     },
     defaultVariants: {

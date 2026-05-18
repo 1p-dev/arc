@@ -197,8 +197,8 @@ function ToggleableFileSection({
 
   const kindColor =
     section.kind === "bootstrap" ? "bg-blue-500/10 text-blue-600 dark:text-blue-400" :
-    section.kind === "custom" ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" :
-    "bg-amber-500/10 text-amber-600 dark:text-amber-400";
+    section.kind === "custom" ? "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] dark:text-[hsl(var(--status-done))]" :
+    "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]";
 
   return (
     <div className={`border border-border rounded-xl overflow-hidden ${!section.enabled ? "opacity-50" : ""}`}>
@@ -471,7 +471,7 @@ function CapturedSystemPromptCard({
         )}
         {capturedInput.inputTokens != null && (
           <span
-            className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 tabular-nums"
+            className="text-[10px] px-2 py-0.5 rounded bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] dark:text-[hsl(var(--status-done))] tabular-nums"
             title="Full input to LLM last turn (system + tools + history + user message). Includes conversation history not shown above."
           >
             last turn: {formatCount(capturedInput.inputTokens)} tok in

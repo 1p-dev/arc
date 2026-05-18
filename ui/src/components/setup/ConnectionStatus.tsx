@@ -8,7 +8,7 @@ const DOT_COLOURS: Record<Status, string> = {
   authenticating: "bg-yellow-500 animate-pulse",
   reconnecting: "bg-yellow-500 animate-pulse",
   "pairing-required": "bg-blue-500",
-  error: "bg-red-500",
+  error: "bg-destructive",
   disconnected: "bg-zinc-400",
 };
 

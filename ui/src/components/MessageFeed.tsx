@@ -63,26 +63,44 @@ export default function MessageFeed({ messages, scrollElement }: Props) {
     );
   }
 
+  /*
+   * Figma `Messages` tab \u2014 2-column grid of message cards.
+   * Each card has:
+   *   - Title (subject) in bold
+   *   - Sender \u2192 recipient chain with a small avatar
+   *   - Run id (if visible in body)
+   *   - Reason / body in muted text
+   *   - Timestamp on the top-right
+   * Cards stack 1-col on narrow viewports, 2-col on lg+.
+   */
   return (
-    <div className="space-y-3">
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
       {messages.map((msg) => (
-        <div key={msg.id} className="bg-card rounded-lg border border-border p-3">
-          <div className="flex items-center gap-2">
-            <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[11px] font-medium text-muted-foreground">
-              {msg.fromAgentId[0]?.toUpperCase() ?? "?"}
+        <div key={msg.id} className="bg-card rounded-2xl border border-border p-4">
+          <div className="flex items-baseline justify-between gap-2 min-w-0">
+            <div className="text-sm font-semibold text-foreground truncate">
+              {msg.subject || msg.body.slice(0, 60)}
             </div>
-            <span className="text-xs font-medium text-foreground">{msg.fromAgentId}</span>
-            <span className="text-xs text-muted-foreground">
-              {msg.toAgentId ? `\u2192 ${msg.toAgentId}` : "\u2192 broadcast"}
-            </span>
-            <span className="text-xs text-muted-foreground ml-auto" title={msg.sentAt}>
+            <span className="text-[11px] text-muted-foreground shrink-0" title={msg.sentAt}>
               {relativeTime(msg.sentAt)}
             </span>
           </div>
           {msg.subject && (
-            <div className="text-xs font-medium text-foreground mt-1.5">{msg.subject}</div>
+            <div className="text-[11px] text-muted-foreground mt-0.5">{msg.subject}</div>
           )}
-          <div className="prose prose-sm dark:prose-invert max-w-none text-card-foreground mt-1 text-[15px] prose-p:my-0.5 prose-ul:my-0.5 prose-ol:my-0.5 prose-li:my-0 prose-headings:text-card-foreground prose-headings:text-[15px] prose-headings:mt-1 prose-headings:mb-0.5 prose-code:text-xs prose-pre:my-1 prose-pre:text-xs">
+          <div className="flex items-center gap-2 mt-2">
+            <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[10px] font-bold text-muted-foreground">
+              {msg.fromAgentId[0]?.toUpperCase() ?? "?"}
+            </div>
+            <span className="text-xs font-semibold text-foreground">{msg.fromAgentId}</span>
+            {msg.toAgentId && (
+              <>
+                <span className="text-xs text-muted-foreground">\u203a</span>
+                <span className="text-xs font-semibold text-foreground">{msg.toAgentId}</span>
+              </>
+            )}
+          </div>
+          <div className="prose prose-sm dark:prose-invert max-w-none text-card-foreground mt-2 text-[13px] prose-p:my-0.5 prose-ul:my-0.5 prose-ol:my-0.5 prose-li:my-0 prose-headings:text-card-foreground prose-headings:text-[14px] prose-headings:mt-1 prose-headings:mb-0.5 prose-code:text-xs prose-pre:my-1 prose-pre:text-xs">
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.body}</ReactMarkdown>
           </div>
         </div>

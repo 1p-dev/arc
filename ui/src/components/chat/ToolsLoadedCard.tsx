@@ -26,15 +26,15 @@ export function ToolsLoadedCard({ toolsets, tools, bumpsRemaining }: ToolsLoaded
   return (
     <div className="flex w-full justify-end">
       <div
-        className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30
-                   bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-700 dark:text-emerald-300"
+        className="inline-flex items-center gap-2 rounded-full border border-[hsl(var(--status-done)/0.3)]
+                   bg-[hsl(var(--status-done)/0.12)] px-3 py-1.5 text-xs text-[hsl(var(--status-done))] dark:text-[hsl(var(--status-done))]"
         title={
           tools.length > 0
             ? `Tools attached: ${tools.join(", ")}`
             : `Toolsets attached: ${toolsets.join(", ")}`
         }
       >
-        <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500/20">
+        <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[hsl(var(--status-done)/0.12)]">
           <Check className="h-3 w-3" strokeWidth={3} />
         </span>
         <Wrench className="h-3 w-3 opacity-60" />
@@ -43,7 +43,7 @@ export function ToolsLoadedCard({ toolsets, tools, bumpsRemaining }: ToolsLoaded
           <span className="opacity-70">— {subline}</span>
         )}
         {typeof bumpsRemaining === "number" && bumpsRemaining <= 1 && (
-          <span className="ml-1 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
+          <span className="ml-1 rounded-full bg-[hsl(var(--status-warn)/0.12)] px-1.5 py-0.5 text-[10px] text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]">
             {bumpsRemaining} bump{bumpsRemaining === 1 ? "" : "s"} left
           </span>
         )}

@@ -8,20 +8,20 @@ import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 // ---------------------------------------------------------------------------
 
 const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
-  anthropic: { name: "Anthropic", color: "bg-amber-500/10 text-amber-600" },
-  "openai-codex": { name: "ChatGPT", color: "bg-emerald-500/10 text-emerald-600" },
-  openai: { name: "OpenAI", color: "bg-emerald-500/10 text-emerald-600" },
-  openrouter: { name: "OpenRouter", color: "bg-violet-500/10 text-violet-600" },
+  anthropic: { name: "Anthropic", color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]" },
+  "openai-codex": { name: "ChatGPT", color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]" },
+  openai: { name: "OpenAI", color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]" },
+  openrouter: { name: "OpenRouter", color: "bg-brand-icon/12 text-brand-icon" },
   gemini: { name: "Google Gemini", color: "bg-blue-500/10 text-blue-600" },
   google: { name: "Google", color: "bg-blue-500/10 text-blue-600" },
   "google-vertex": { name: "Google Vertex", color: "bg-blue-500/10 text-blue-600" },
-  mistral: { name: "Mistral", color: "bg-orange-500/10 text-orange-600" },
+  mistral: { name: "Mistral", color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]" },
   cohere: { name: "Cohere", color: "bg-pink-500/10 text-pink-600" },
   together: { name: "Together", color: "bg-cyan-500/10 text-cyan-600" },
   deepseek: { name: "DeepSeek", color: "bg-indigo-500/10 text-indigo-600" },
-  groq: { name: "Groq", color: "bg-red-500/10 text-red-600" },
+  groq: { name: "Groq", color: "bg-destructive/12 text-destructive" },
   xai: { name: "Grok (xAI)", color: "bg-neutral-500/10 text-neutral-600" },
-  "cloud-ollama": { name: "Ollama Cloud", color: "bg-sky-500/10 text-sky-600" },
+  "cloud-ollama": { name: "Ollama Cloud", color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]" },
 };
 
 function providerDisplayName(provider: string): string {
@@ -57,7 +57,7 @@ function getRecommendation(
       label: "Recommended",
       tooltip:
         "Opus 4.6 is the current recommended default. Stable behaviour with the full platform.",
-      className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
+      className: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] dark:text-[hsl(var(--status-done))]",
     };
   }
   if (/(^|\/)claude-opus-4[.\-]7(\b|$)/i.test(modelId)) {
@@ -65,7 +65,7 @@ function getRecommendation(
       label: "Preview",
       tooltip:
         "Opus 4.7 is available but not yet the recommended default -- behaviour is still stabilising. Use when you specifically need 4.7.",
-      className: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+      className: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]",
     };
   }
   return null;
@@ -181,14 +181,8 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
   {
     provider: /^openai-codex$/,
     rules: [
-      // Older Codex variants (5.1, 5.2, 5.2-codex) are plan-gated by OpenAI
-      // and hard-reject on ChatGPT Plus. Keep 5.3-codex, 5.4, and 5.5; hide
-      // the spark side-variant and everything older.
       [/spark/, false],
-      [/gpt-5[.\-]5/, true],
-      [/gpt-5[.\-]4/, true],
-      [/gpt-5[.\-]3-codex/, true],
-      [/gpt-5/, false],
+      [/gpt-5\.1|gpt-5-1/, false],
     ],
   },
   {
@@ -502,51 +496,73 @@ export function ModelPickerModal({
     return map;
   }, [filtered]);
 
+  /*
+   * Vibrant Figma mirror for the model picker:
+   *  - Header is now 64px tall with the same indigo radial gradient
+   *    the dashboard uses, so the picker feels like part of the app
+   *    not a flat modal slammed on top.
+   *  - Search input is a full pill (`rounded-full`) with a focus ring
+   *    in the brand-icon hue.
+   *  - Provider filter chips are pilled and use the brand-icon hover.
+   *  - Close button is a circular icon button on the right edge of
+   *    the header — matches the rest of the app's pill language.
+   */
+  const backdropStyle = {
+    backgroundImage:
+      "radial-gradient(1200px 600px at 100% 0%, hsl(var(--brand-icon) / 0.10), transparent 60%), radial-gradient(900px 700px at 0% 100%, hsl(var(--brand-icon) / 0.06), transparent 55%)",
+  } as const;
   return createPortal(
-    <div className="fixed inset-0 z-[200] flex flex-col bg-background animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-[200] flex flex-col bg-background animate-in fade-in duration-150" style={backdropStyle}>
       {/* Header with search */}
-      <div className="shrink-0 h-12 border-b border-border bg-card flex items-center gap-3 px-4">
-        <span className="text-sm font-semibold text-foreground shrink-0">Select Model</span>
+      <div className="shrink-0 h-16 border-b border-border bg-card/80 backdrop-blur-md flex items-center gap-3 px-6">
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="inline-flex w-7 h-7 rounded-full bg-brand-icon/12 items-center justify-center">
+            <Brain className="w-4 h-4 text-brand-icon" strokeWidth={2.25} />
+          </span>
+          <span className="text-[15px] font-bold text-foreground">Select Model</span>
+        </div>
         <div className="flex-1 flex justify-center">
-          <div className="relative w-full max-w-sm">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+          <div className="relative w-full max-w-md">
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-brand-icon" strokeWidth={2.25} />
             <input
               ref={searchRef}
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search models..."
-              className="w-full bg-muted rounded-lg pl-8 pr-3 py-1.5 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-ring"
+              className="w-full bg-muted rounded-full pl-10 pr-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-brand-icon/40 focus:bg-card transition-all"
             />
           </div>
         </div>
-        <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none shrink-0 hover:text-foreground transition-colors">
+        <label className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground cursor-pointer select-none shrink-0 hover:text-foreground transition-colors">
           <input
             type="checkbox"
             checked={showGcp}
             onChange={toggleGcp}
-            className="w-3.5 h-3.5 rounded border-border accent-primary cursor-pointer"
+            className="w-4 h-4 rounded border-border accent-primary cursor-pointer"
           />
           GCP
         </label>
         <button
           onClick={onClose}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground rounded-md hover:bg-muted transition-colors shrink-0"
+          className="inline-flex items-center justify-center w-10 h-10 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition-colors shrink-0"
+          title="Close"
+          aria-label="Close model picker"
         >
-          <X className="w-3.5 h-3.5" /> Close
+          <X className="w-4 h-4" />
         </button>
       </div>
 
       {/* Provider filter chips */}
       {allProviders.length > 1 && (
-        <div className="shrink-0 border-b border-border bg-card/50 px-4 py-2 flex items-center gap-1.5 overflow-x-auto">
+        <div className="shrink-0 border-b border-border bg-card/50 px-6 py-3 flex items-center gap-2 overflow-x-auto">
           <button
             type="button"
             onClick={() => setProviderFilter(null)}
-            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors shrink-0 ${
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 ${
               !providerFilter
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted"
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "text-muted-foreground hover:text-brand-icon hover:bg-brand-icon/8 border border-border"
             }`}
           >
             All
@@ -556,10 +572,10 @@ export function ModelPickerModal({
               key={displayName}
               type="button"
               onClick={() => setProviderFilter(providerFilter === displayName ? null : displayName)}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors shrink-0 ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 ${
                 providerFilter === displayName
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground hover:bg-muted"
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-brand-icon hover:bg-brand-icon/8 border border-border"
               }`}
             >
               {displayName}
@@ -575,42 +591,47 @@ export function ModelPickerModal({
             No models match your search.
           </div>
         ) : (
-          <div className="inline-flex gap-6 px-6 py-6 min-w-full justify-center items-start">
+          <div className="inline-flex gap-5 px-6 py-6 min-w-full justify-center items-start">
             {[...grouped.entries()].map(([displayName, providerModels]) => {
               // Find meta from any raw provider in this group
               const firstProvider = providerModels[0]?.provider;
               const meta = providerMetaMap.get(firstProvider);
               return (
-                <div key={displayName} className="w-72 shrink-0">
-                  {/* Provider header */}
-                  <div className="flex items-center gap-2 mb-3 px-1">
-                    <div className={`w-6 h-6 rounded-md ${providerColor(firstProvider)} flex items-center justify-center shrink-0`}>
+                <div key={displayName} className="w-80 shrink-0">
+                  {/*
+                   * Provider header — pulled into its own rounded card
+                   * with the brand-icon halo so each provider column
+                   * reads as a coherent unit, not a header floating
+                   * over a blank list.
+                   */}
+                  <div className="flex items-center gap-3 mb-4 px-3 py-3 rounded-2xl border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.10)]">
+                    <div className={`w-10 h-10 rounded-full ${providerColor(firstProvider)} flex items-center justify-center shrink-0`}>
                       {meta?.source === "env" ? (
-                        <Globe className="w-3.5 h-3.5" />
+                        <Globe className="w-5 h-5" strokeWidth={2.25} />
                       ) : meta?.type === "oauth" ? (
-                        <Shield className="w-3.5 h-3.5" />
+                        <Shield className="w-5 h-5" strokeWidth={2.25} />
                       ) : (
-                        <Key className="w-3.5 h-3.5" />
+                        <Key className="w-5 h-5" strokeWidth={2.25} />
                       )}
                     </div>
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-bold text-foreground leading-tight">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-[15px] font-bold text-foreground leading-tight truncate">
                         {displayName}
                       </h3>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-2 mt-0.5">
                         {meta && (
-                          <span className="text-[10px] text-muted-foreground/60 font-medium">
+                          <span className="text-[11px] text-muted-foreground font-semibold">
                             {credTypeBadge(meta)}
                           </span>
                         )}
-                        <span className="text-[10px] text-muted-foreground/40">
+                        <span className="text-[11px] text-muted-foreground/60">
                           {providerModels.length} model{providerModels.length !== 1 ? "s" : ""}
                         </span>
                       </div>
                     </div>
                   </div>
                   {/* Model list */}
-                  <div className="space-y-0.5">
+                  <div className="space-y-1.5">
                     {providerModels.map((m) => {
                       const qualifiedId = `${m.provider}/${m.id}`;
                       const selected =
@@ -622,42 +643,44 @@ export function ModelPickerModal({
                           key={m.id}
                           type="button"
                           onClick={() => selected && onClear ? onClear() : onSelect(qualifiedId)}
-                          className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left transition-colors ${
+                          className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-left transition-all ${
                             selected
-                              ? "bg-primary/10 border border-primary/20"
-                              : "hover:bg-muted border border-transparent"
+                              ? "bg-brand-icon/10 border-2 border-brand-icon shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.35)]"
+                              : "hover:bg-muted border border-transparent hover:border-brand-icon/30"
                           }`}
                         >
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-[13px] font-medium text-foreground truncate">
+                              <span className={`text-[14px] truncate ${selected ? "font-bold text-brand-icon" : "font-semibold text-foreground"}`}>
                                 {m.name}
                               </span>
                               {m.reasoning && (
-                                <Brain className="w-3 h-3 text-violet-500 shrink-0" title="reasoning" />
+                                <Brain className="w-3.5 h-3.5 text-brand-icon shrink-0" title="reasoning" strokeWidth={2.25} />
                               )}
                               {recommendation && (
                                 <span
-                                  className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full shrink-0 ${recommendation.className}`}
+                                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${recommendation.className}`}
                                   title={recommendation.tooltip}
                                 >
                                   {recommendation.label}
                                 </span>
                               )}
                             </div>
-                            <div className="flex items-center gap-2 mt-0.5">
+                            <div className="flex items-center gap-2 mt-1">
                               <span className="text-[11px] text-muted-foreground font-mono truncate">
                                 {m.id}
                               </span>
                               {m.contextWindow && (
-                                <span className="text-[10px] text-muted-foreground/50 shrink-0">
+                                <span className="text-[10px] text-muted-foreground/60 shrink-0 px-1.5 py-0.5 rounded-full bg-muted">
                                   {Math.round(m.contextWindow / 1000)}k
                                 </span>
                               )}
                             </div>
                           </div>
                           {selected && (
-                            <Check className="w-3.5 h-3.5 text-primary shrink-0" />
+                            <div className="w-6 h-6 rounded-full bg-brand-icon text-white flex items-center justify-center shrink-0 shadow-sm">
+                              <Check className="w-3.5 h-3.5" strokeWidth={3} />
+                            </div>
                           )}
                         </button>
                       );

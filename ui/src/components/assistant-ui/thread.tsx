@@ -55,17 +55,17 @@ import { useVoiceEnabled } from "@/gateway/voiceGatewayApi";
 import FlowingRope from "@/components/FlowingRope";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
-import { AudioMessagePart, CompactAudio, getOrCreatePersistentAudio } from "@/components/chat/AudioMessagePart";
+import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { Progress } from "@/components/ui/progress";
 import { useAudioRecorder } from "@/hooks/useAudioRecorder";
 import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { cn } from "@/lib/utils";
-import { bumpRender } from "@/lib/render-debug";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
 import { useChatComposer, useChatUploadProgress, useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { UserPromptCard } from "@/components/chat/UserPromptCard";
-import { HandoffCard, HandoffArrivalCard } from "@/components/chat/HandoffCard";
+import { HandoffCard, HandoffArrivalCard, SubagentInlineToggle, SubagentInlineTranscript } from "@/components/chat/HandoffCard";
+import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
@@ -77,13 +77,10 @@ import remarkGfm from "remark-gfm";
 import mime from "mime";
 import { useGateway } from "@/gateway/hooks";
 import FileViewer from "@/components/workspace/FileViewer";
+import { useAgentList } from "@/monitors/hooks";
+import { useSiteSettings } from "@/contexts/SiteSettingsContext";
+import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 
-/**
- * Sanitisation schema: extends the default (which strips all dangerous HTML)
- * to allow media tags that agents may emit in chat messages.
- *   <video>, <audio>, <source> -- inline media players
- *   <iframe> -- sandboxed same-origin previews (served files, HTML previews)
- */
 const mediaSanitizeSchema = {
   ...defaultSchema,
   tagNames: [
@@ -98,7 +95,7 @@ const mediaSanitizeSchema = {
   attributes: {
     ...defaultSchema.attributes,
     video: ["controls", "src", "width", "height", "style", "preload", "poster", "playsinline", "muted", "loop", "autoplay"],
-    audio: ["controls", "src", "preload", "loop", "muted", "data*"],
+    audio: ["controls", "src", "preload", "loop", "muted"],
     source: ["src", "type"],
     iframe: ["src", "width", "height", "style", "sandbox", "allow", "loading", "title"],
   },
@@ -162,7 +159,7 @@ const InlineCode = ({ children }: { children: ReactNode }) => {
       </code>
       <span
         role="tooltip"
-        className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 z-10 whitespace-nowrap rounded-md border border-border bg-popover px-2 py-0.5 text-xs text-popover-foreground shadow-sm opacity-0 group-hover/inline-code:opacity-100 group-focus-within/inline-code:opacity-100 transition-opacity"
+        className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 z-10 whitespace-nowrap rounded-xl border border-border bg-popover px-2 py-0.5 text-xs text-popover-foreground shadow-sm opacity-0 group-hover/inline-code:opacity-100 group-focus-within/inline-code:opacity-100 transition-opacity"
       >
         {copied ? "Copied!" : "Click to copy"}
       </span>
@@ -198,31 +195,28 @@ const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreEleme
           handleCopy();
         }
       }}
-      className="relative group/code cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
+      className="relative group/code cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
     >
       <pre className={`${className ?? ""} overflow-x-auto`} {...rest}>{children}</pre>
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute top-2 right-2 p-1.5 rounded-md bg-background/80 border border-border text-muted-foreground opacity-0 group-hover/code:opacity-100 group-focus-visible/code:opacity-100 transition-opacity"
+        className="pointer-events-none absolute top-2 right-2 p-1.5 rounded-xl bg-background/80 border border-border text-muted-foreground opacity-0 group-hover/code:opacity-100 group-focus-visible/code:opacity-100 transition-opacity"
       >
         {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
       </span>
       <span
         role="tooltip"
-        className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md border border-border bg-popover px-2 py-0.5 text-xs text-popover-foreground shadow-sm opacity-0 group-hover/code:opacity-100 group-focus-visible/code:opacity-100 transition-opacity"
+        className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-xl border border-border bg-popover px-2 py-0.5 text-xs text-popover-foreground shadow-sm opacity-0 group-hover/code:opacity-100 group-focus-visible/code:opacity-100 transition-opacity"
       >
         {tooltip}
       </span>
     </div>
   );
 };
-
-// ---------------------------------------------------------------------------
 // Clipboard paste card — large text pastes become a synthetic .txt attachment
-// ---------------------------------------------------------------------------
 
 const CLIPBOARD_PASTE_CHAR_THRESHOLD = 1500;
-const CLIPBOARD_PASTE_LINE_THRESHOLD = 20;
+const CLIPBOARD_PASTE_LINE_THRESHOLD = 10;
 const CLIPBOARD_PASTE_FILENAME_PREFIX = "pasted-";
 
 function makeClipboardPasteFileName(now: Date = new Date()): string {
@@ -286,23 +280,20 @@ const ClipboardPreviewDialog = ({
             type="button"
             onClick={handleCopy}
             disabled={!text}
-            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
           >
             {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
             {copied ? "Copied" : "Copy"}
           </button>
         </div>
-        <pre className="flex-1 min-h-0 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-3 text-xs text-foreground font-mono">
+        <pre className="flex-1 min-h-0 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-border bg-muted/40 p-3 text-xs text-foreground font-mono">
           {text ?? "Loading…"}
         </pre>
       </DialogContent>
     </Dialog>
   );
 };
-
-// ---------------------------------------------------------------------------
 // Subagent context message parsing & rendering
-// ---------------------------------------------------------------------------
 
 interface ParsedChildResult {
   label: string;
@@ -325,21 +316,10 @@ const UNTRUSTED_END = "<<<END_UNTRUSTED_CHILD_RESULT>>>";
 // Metadata keys to hide from the instruction text (shown in the card header)
 const SUBAGENT_META_KEYS = new Set(["Job ID", "Run ID", "Strategy"]);
 
-/**
- * Insert line breaks after sentence-ending punctuation when followed by a
- * space and an uppercase letter. remarkBreaks converts \n to <br>, so this
- * turns a wall-of-text paragraph into visually separated sentences.
- */
 function breakSentences(text: string): string {
   return text.replace(/([.!?])\s+(?=[A-Z])/g, "$1\n\n");
 }
 
-/**
- * Try to parse a text block as a subagent-context message.
- * Handles two variants:
- *   1. Wake message: "[Subagent Context] Your prior run ended..." + child results
- *   2. Spawn context: "[Subagent Context] You are running..." + [Subagent Task]:
- */
 function parseSubagentContext(text: string): ParsedSubagentContext | undefined {
   if (!text.includes(SUBAGENT_CONTEXT_MARKER)) return undefined;
 
@@ -425,10 +405,7 @@ function parseSubagentContext(text: string): ParsedSubagentContext | undefined {
     remainder: remainderLines.join("\n"),
   };
 }
-
-// ---------------------------------------------------------------------------
 // Internal task completion event parsing
-// ---------------------------------------------------------------------------
 
 const INTERNAL_CONTEXT_MARKER = "OpenClaw runtime context (internal):";
 const INTERNAL_EVENT_MARKER = "[Internal task completion event]";
@@ -438,6 +415,12 @@ interface ParsedInternalEvent {
   status: string;
   result: string;
   statsLine?: string;
+  /** Session key of the subagent that produced the event. Parsed from the
+   *  `session_key:` line in the internal marker. */
+  sessionKey?: string;
+  /** Agent id parsed from the session key (e.g. `agent:jude:subagent:...` →
+   *  `jude`), used to render the agent's avatar on the completion card. */
+  agentId?: string;
 }
 
 interface ParsedInternalContext {
@@ -460,11 +443,13 @@ function parseInternalContext(text: string): ParsedInternalContext | undefined {
     let task = "";
     let status = "";
     let statsLine = "";
+    let sessionKey = "";
 
     for (const line of lines) {
       if (line.startsWith("task: ")) task = line.slice(6).trim();
       else if (line.startsWith("status: ")) status = line.slice(8).trim();
       else if (line.startsWith("Stats: ")) statsLine = line.trim();
+      else if (line.startsWith("session_key: ")) sessionKey = line.slice(13).trim();
     }
 
     // Extract untrusted result
@@ -476,7 +461,11 @@ function parseInternalContext(text: string): ParsedInternalContext | undefined {
     }
 
     if (task) {
-      events.push({ task, status, result, statsLine: statsLine || undefined });
+      // session_key format: `agent:<id>:(aa|subagent|...):*` — the id sits at
+      // index 1. We use it to look up the agent's avatar on the card so the
+      // operator can identify which agent emitted the completion.
+      const agentId = sessionKey.startsWith("agent:") ? sessionKey.split(":")[1] : undefined;
+      events.push({ task, status, result, statsLine: statsLine || undefined, sessionKey: sessionKey || undefined, agentId });
     }
   }
 
@@ -494,9 +483,9 @@ function normaliseEventStatus(raw: string): string {
 }
 
 const STATUS_STYLES: Record<string, { bg: string; text: string; label: string }> = {
-  ok: { bg: "bg-emerald-500/15", text: "text-emerald-600 dark:text-emerald-400", label: "Done" },
-  error: { bg: "bg-red-500/15", text: "text-red-600 dark:text-red-400", label: "Error" },
-  timeout: { bg: "bg-amber-500/15", text: "text-amber-600 dark:text-amber-400", label: "Timeout" },
+  ok: { bg: "bg-[hsl(var(--status-done)/0.12)]", text: "text-[hsl(var(--status-done))] dark:text-[hsl(var(--status-done))]", label: "Done" },
+  error: { bg: "bg-destructive/12", text: "text-destructive dark:text-destructive", label: "Error" },
+  timeout: { bg: "bg-[hsl(var(--status-warn)/0.12)]", text: "text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]", label: "Timeout" },
   unknown: { bg: "bg-zinc-500/15", text: "text-zinc-500", label: "Unknown" },
 };
 
@@ -662,242 +651,34 @@ function parseWorkspaceHref(href: string): WorkspaceOpenTarget {
   };
 }
 
-/**
- * Single global coordinator for autoplaying inline audio bubbles. The
- * per-component scheduler this replaced raced when clips arrived seconds
- * apart (each scheduleAutoplay fired its own debounce, each played, the
- * pause-others fired too late to prevent concurrent playback).
- *
- * Design:
- *  - Every `<CompactAudio autoplay>` mount calls `autoplayCoordinator.request(el, src)`.
- *  - Requests collect into a pending map; a single shared 300 ms debounce
- *    drains it. Whichever clip is **last in document order** at drain time
- *    wins -- bursts of mounts (history hydration, multiple clips in one
- *    streamed reply) collapse to exactly one play() call.
- *  - Once a clip's URL has been considered (played or skipped) it's marked
- *    `seen` so a remount cannot replay it.
- *  - **Generation-timestamp freshness gate**: the audio_say tool writes
- *    files at `audio/YYYYMMDDhhmmss-<slug>.mp3`. We parse the timestamp
- *    from the URL and only autoplay clips less than 30 s old. Old clips
- *    are silently marked seen.
- *  - **Hydration grace** suppresses autoplay for the first 2.5 s after
- *    page load so reopening an old chat doesn't shout in your ear.
- *  - A capture-phase global `play` listener pauses every other `<audio>`
- *    on the page whenever one starts -- the "one at a time" guarantee,
- *    independent of how playback was triggered. This is what kills the
- *    "they're all playing at once" failure mode if any sneaks past the
- *    coordinator (e.g. preload heuristics, browser bugs).
- *
- * If browser policy rejects `play()` the catch is silent and the play
- * button is the fallback.
- */
-const AUTOPLAY_HYDRATION_GRACE_MS = 2500;
-const AUTOPLAY_DEBOUNCE_MS = 300;
-const AUTOPLAY_FRESHNESS_MS = 30_000;
-const PAGE_LOAD_TIME = Date.now();
-
-/** Parse the YYYYMMDDhhmmss timestamp embedded in an audio_say-generated path. */
-function extractAudioGenerationTime(url: string): number | null {
-  const m = url.match(/\/audio\/(\d{14})/);
-  if (!m) return null;
-  const t = m[1];
-  const iso = `${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)}T${t.slice(8, 10)}:${t.slice(10, 12)}:${t.slice(12, 14)}Z`;
-  const ms = Date.parse(iso);
-  return Number.isFinite(ms) ? ms : null;
-}
-
-interface AutoplayCoordinator {
-  pending: Map<HTMLAudioElement, string>;
-  seen: Set<string>;
-  timer: ReturnType<typeof setTimeout> | null;
-  globalListenerInstalled: boolean;
-  request(el: HTMLAudioElement, key: string): void;
-  flush(): void;
-  installGlobalListenerOnce(): void;
-}
-
-const autoplayCoordinator: AutoplayCoordinator = {
-  pending: new Map(),
-  seen: new Set(),
-  timer: null,
-  globalListenerInstalled: false,
-
-  installGlobalListenerOnce() {
-    if (this.globalListenerInstalled || typeof document === "undefined") return;
-    this.globalListenerInstalled = true;
-    // One-at-a-time rule: whenever ANY audio starts playing, pause all other
-    // audios on the page. Capture phase so we beat per-element handlers.
-    document.addEventListener(
-      "play",
-      (e) => {
-        const target = e.target;
-        if (!(target instanceof HTMLAudioElement)) return;
-        document.querySelectorAll<HTMLAudioElement>("audio").forEach((a) => {
-          if (a !== target && !a.paused) a.pause();
-        });
-      },
-      true,
-    );
-  },
-
-  request(el, key) {
-    this.installGlobalListenerOnce();
-    if (this.seen.has(key)) return;
-    const generatedAt = extractAudioGenerationTime(key);
-    if (generatedAt === null || Date.now() - generatedAt > AUTOPLAY_FRESHNESS_MS) {
-      this.seen.add(key);
-      return;
-    }
-    this.pending.set(el, key);
-    if (this.timer !== null) clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.flush(), AUTOPLAY_DEBOUNCE_MS);
-  },
-
-  flush() {
-    this.timer = null;
-    const requests = Array.from(this.pending.entries());
-    this.pending.clear();
-    if (requests.length === 0) return;
-
-    // Mark every request as seen -- played or skipped, this URL is decided.
-    for (const [, key] of requests) this.seen.add(key);
-
-    // Hydration grace: silently swallow during page-load burst.
-    if (Date.now() - PAGE_LOAD_TIME < AUTOPLAY_HYDRATION_GRACE_MS) return;
-
-    // Keep only elements still in the DOM.
-    const alive = requests.filter(([el]) => document.body.contains(el));
-    if (alive.length === 0) return;
-
-    // Pick the last in document order -- that's the most recent clip the
-    // user can see right now. compareDocumentPosition handles arbitrary
-    // virtualisation / portal placement.
-    const winner = alive
-      .map(([el]) => el)
-      .sort((a, b) => {
-        const pos = a.compareDocumentPosition(b);
-        if (pos & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
-        if (pos & Node.DOCUMENT_POSITION_PRECEDING) return 1;
-        return 0;
-      })
-      .pop();
-    if (!winner) return;
-    // Defensive: if something already started this clip (manual click,
-    // duplicate render race, browser preload heuristic), pause + rewind
-    // before play() so we don't end up with two overlapping reads of the
-    // same buffer ("doubled audio" effect the user reported).
-    if (!winner.paused) {
-      winner.pause();
-    }
-    try { winner.currentTime = 0; } catch { /* may throw if not seekable yet */ }
-
-    winner.play().catch(() => { /* browser policy blocked -- play button is the fallback */ });
-  },
-};
-
-/** Module-scope cache of signed URLs so a remount doesn't flash a fresh
- *  fetch + audio reload. Keyed by the gateway-URL string we'd request a
- *  signature for, so different gateways (or path changes) miss the cache
- *  as intended.
- *
- *  Paired in-flight map: gateway.signedUrl() is NOT idempotent (each call
- *  returns a fresh URL with a new token/timestamp). When multiple audio
- *  components mount in parallel and all miss the cache, each one races a
- *  separate fetch, each gets a different signed URL, the cache stores
- *  whichever wrote last, and the others' state drifts out of sync with
- *  the cache -- every subsequent effect run then "corrects" their state
- *  to the cached value, which changes the audio `src` attribute and
- *  triggers a browser reload. The in-flight map deduplicates parallel
- *  fetches so every caller for the same key gets the same URL. */
-const signedUrlCache = new Map<string, string>();
-const signedUrlInflight = new Map<string, Promise<string>>();
-
-function fetchSignedUrlOnce(
-  key: string,
-  gateway: { signedUrl: (u: string) => Promise<string> },
-): Promise<string> {
-  const cached = signedUrlCache.get(key);
-  if (cached) return Promise.resolve(cached);
-  const inflight = signedUrlInflight.get(key);
-  if (inflight) return inflight;
-  const p = gateway.signedUrl(key).then((signed) => {
-    signedUrlCache.set(key, signed);
-    signedUrlInflight.delete(key);
-    return signed;
-  });
-  signedUrlInflight.set(key, p);
-  return p;
-}
-
-/** Resolves a workspace:// URL to a signed HTTP URL and renders via FileViewer.
- *  For short audio clips, pass `compact` to render the native HTML5 player
- *  instead of the WaveSurfer-based FileViewer (which is overkill for ~60s
- *  pronunciations and voice replies). `autoplay` is honoured only for compact
- *  clips, only for clips generated in the last 30s (per the timestamp embedded
- *  in the workspace path), and only after the page-hydration grace window.
- *  `caption` adds a dark transcript tab beneath the player so the assistant's
- *  spoken text is visibly attached to its audio bubble.
- *
- *  Wrapped in React.memo + paired with a stable `key={src}` at every call
- *  site so streaming markdown re-renders don't tear down the audio element
- *  (which would reset metadata, restart the network fetch, and flicker the
- *  controls back to "0:00"). */
-const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType, compact, autoplay, caption }: { src: string; mediaType: "video" | "audio"; compact?: boolean; autoplay?: boolean; caption?: string }) {
-  bumpRender("InlineWorkspaceMedia");
+/** Resolves a workspace:// URL to a signed HTTP URL and renders via FileViewer. */
+function InlineWorkspaceMedia({ src, mediaType }: { src: string; mediaType: "video" | "audio" }) {
   const gateway = useGateway();
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [signedUrl, setSignedUrl] = useState<string | undefined>();
 
   const parsed = useMemo(() => {
     if (!src.startsWith(WORKSPACE_LINK_PREFIX)) return null;
     return parseWorkspaceHref(src);
   }, [src]);
 
-  // Stable cache key for the signing request. Used both to seed initial
-  // signedUrl state (avoiding the "Loading audio..." flash on remount) and
-  // to memoise the fetch.
-  const cacheKey = useMemo(() => {
-    if (!parsed?.workspaceId || !parsed?.path) return null;
-    const base = gateway.httpBaseUrl;
-    if (!base) return null;
-    const u = new URL("/__jobs__/workspace-file", base);
-    u.searchParams.set("workspaceId", parsed.workspaceId);
-    u.searchParams.set("path", parsed.path);
-    return u.toString();
-  }, [parsed, gateway.httpBaseUrl]);
-
-  const [signedUrl, setSignedUrl] = useState<string | undefined>(() =>
-    cacheKey ? signedUrlCache.get(cacheKey) : undefined,
-  );
-
   const fileName = parsed?.path?.split("/").pop() ?? "";
   const mimeType = useMemo(() => mime.getType(fileName) ?? (mediaType === "video" ? "video/webm" : "audio/mpeg"), [fileName, mediaType]);
 
   useEffect(() => {
-    // Once we have a signed URL for this component, never overwrite it. Every
-    // re-render that touches the gateway object (token rotation, stream
-    // chunks bumping context, etc.) used to drop us back through this effect
-    // and re-set the URL, which the browser sees as a real `src` change and
-    // unloads + reloads the audio -- visible as constant flicker during
-    // streaming. The fetch-once helper handles the multi-mount race separately.
-    if (signedUrl) return;
-    if (!cacheKey || !gateway.token) return;
+    if (!parsed?.workspaceId || !parsed?.path) return;
+    const base = gateway.httpBaseUrl;
+    if (!base || !gateway.token) return;
+
+    const u = new URL("/__jobs__/workspace-file", base);
+    u.searchParams.set("workspaceId", parsed.workspaceId);
+    u.searchParams.set("path", parsed.path);
+
     let cancelled = false;
-    fetchSignedUrlOnce(cacheKey, gateway).then((url) => {
-      if (!cancelled) setSignedUrl(url);
+    gateway.signedUrl(u.toString()).then((signed) => {
+      if (!cancelled) setSignedUrl(signed);
     });
     return () => { cancelled = true; };
-  }, [cacheKey, gateway, signedUrl]);
-
-  // Autoplay: compact-only. The audio element lives in the persistent cache,
-  // so we look it up directly by signedUrl rather than via audioRef -- the
-  // forwarded ref is populated asynchronously after attach. The coordinator
-  // handles freshness, hydration grace, last-wins, and pause-others.
-  useEffect(() => {
-    if (!autoplay || !compact || mediaType !== "audio") return;
-    if (!signedUrl) return;
-    const el = getOrCreatePersistentAudio(signedUrl, { autoplay: true });
-    autoplayCoordinator.request(el, src);
-  }, [autoplay, compact, mediaType, src, signedUrl]);
+  }, [parsed, gateway]);
 
   if (!parsed) {
     // Not a workspace URL -- resolve relative gateway paths (/__files__/, /__jobs__/) against the gateway origin
@@ -907,31 +688,11 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
     }
     const inferredMime = mime.getType(resolvedSrc.split("?")[0]) ?? (mediaType === "video" ? "video/mp4" : "audio/mpeg");
     const inferredName = resolvedSrc.split("/").pop()?.split("?")[0] ?? "";
-    if (compact && mediaType === "audio") {
-      return <CompactAudio ref={audioRef} src={resolvedSrc} autoplay={autoplay} caption={caption} variant="assistant" />;
-    }
     return (
       <div className="not-prose my-2 rounded-lg border border-border overflow-hidden">
         <FileViewer content="" mimeType={inferredMime} directUrl={resolvedSrc} fileName={inferredName} />
       </div>
     );
-  }
-
-  // For compact audio: render a dimension-matched placeholder until the
-  // signed URL is ready, then render the audio element ONCE with the real
-  // src. The earlier "always render with empty src" approach caused
-  // browser emptied + loadstart cycles every time signedUrl flipped --
-  // verified via the [audio-debug] logs, every audio went through
-  // MOUNT (empty src) -> emptied -> loadstart -> loadeddata on page
-  // reload, with the visible "0:00 / --:--" flash. Deferring the mount
-  // gives the browser one clean load with no empty intermediate.
-  if (compact && mediaType === "audio") {
-    if (!signedUrl) {
-      return (
-        <span className="not-prose my-1 block w-full min-w-[260px] max-w-[320px] h-10 rounded-xl bg-zinc-100 dark:bg-zinc-800" aria-label="loading audio" />
-      );
-    }
-    return <CompactAudio ref={audioRef} src={signedUrl} autoplay={autoplay} caption={caption} variant="assistant" />;
   }
 
   if (!signedUrl) {
@@ -948,7 +709,7 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
       <FileViewer content="" mimeType={mimeType} directUrl={signedUrl} fileName={fileName} />
     </div>
   );
-});
+}
 
 interface MarkdownTextProps {
   text: string;
@@ -958,11 +719,13 @@ interface MarkdownTextProps {
 
 /** HTML tags that ReactMarkdown swaps into a custom React component (audio
  *  player, video player, sandboxed iframe). While the tag is mid-stream the
- *  raw markup shows as text before rehype-raw recognises the complete
- *  element -- the visible "flash of HTML" the operator sees. Other tags
- *  (`<a>`, `<code>`, etc) render acceptably as plain text in the meantime
- *  so we leave them alone. */
-const STREAMING_HIDE_TAGS = ["audio", "video", "iframe"];
+ *  raw markup briefly shows as text before rehype-raw recognises the complete
+ *  element — the visible "flash of HTML" during a streaming response. Other
+ *  tags (`<a>`, `<code>`, etc) render acceptably as plain text in the
+ *  meantime so we leave them alone. Frank's c71d91d1 generalised this from
+ *  the earlier audio-only `hideIncompleteAudioTags`.
+ */
+const STREAMING_HIDE_TAGS = ["audio", "video", "iframe"] as const;
 
 /** Strip any tag from `STREAMING_HIDE_TAGS` whose matching close hasn't
  *  arrived yet. Complete pairs are passed through untouched. */
@@ -980,7 +743,7 @@ function hideIncompleteHtml(text: string): string {
         out += result.slice(pos);
         break;
       }
-      // Make sure the tag name boundary is real -- `<videofoo` shouldn't match `<video`.
+      // Tag-name boundary check: `<videofoo` shouldn't match `<video`.
       const afterName = result.charCodeAt(open + openNeedle.length);
       const isBoundary = afterName === 32 || afterName === 9 || afterName === 10
         || afterName === 13 || afterName === 47 || afterName === 62; // space, tab, \n, \r, /, >
@@ -1003,15 +766,14 @@ function hideIncompleteHtml(text: string): string {
 
 /** Renders text content as markdown and supports artifact and workspace link cards.
  *
- *  Memoised on `text` only. The callback props (onArtifactOpen / onWorkspaceOpen)
- *  are not part of the equality check on purpose -- their behaviour is stable
+ *  Memoised on `text` only (see exported `MarkdownText` below). Callback props
+ *  are not part of the equality check on purpose — their behaviour is stable
  *  and including them would defeat memo, since most parents create fresh
  *  function references each render. The text content is the only thing
- *  that drives ReactMarkdown's expensive re-parse on each streaming chunk;
- *  if the text hasn't changed we want to skip the whole thing.
+ *  that drives ReactMarkdown's expensive re-parse on each streaming chunk —
+ *  Frank's perf fix from ce47a703.
  */
 const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextProps) => {
-  bumpRender("MarkdownText");
   const cleanText = hideIncompleteHtml(text);
   return (
   <div className="prose prose-base dark:prose-invert max-w-none text-foreground prose-p:my-1 prose-p:leading-relaxed prose-headings:my-2 prose-headings:text-foreground prose-h1:text-xl prose-h2:text-lg prose-h3:text-base prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-li:text-foreground prose-strong:text-foreground prose-pre:my-2 prose-pre:bg-muted prose-pre:text-foreground prose-code:text-sm prose-code:bg-muted prose-code:rounded prose-code:px-1.5 prose-code:py-0.5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 leading-relaxed">
@@ -1065,7 +827,7 @@ const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTe
               <button
                 type="button"
                 onClick={() => onWorkspaceOpen?.(parsed)}
-                className="not-prose my-1 inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2 py-1 no-underline transition-colors hover:bg-accent text-sm cursor-pointer"
+                className="not-prose my-1 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-2 py-1 no-underline transition-colors hover:bg-accent text-sm cursor-pointer"
               >
                 <Folder className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 <span className="truncate text-foreground">{title}</span>
@@ -1094,7 +856,7 @@ const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTe
               }
             }
           }
-          return <InlineWorkspaceMedia key={mediaSrc} src={mediaSrc} mediaType="video" />;
+          return <InlineWorkspaceMedia src={mediaSrc} mediaType="video" />;
         },
         audio: ({ node, src, children, ...props }: ComponentPropsWithoutRef<"audio"> & { node?: any; children?: React.ReactNode }) => {
           let mediaSrc = src ?? "";
@@ -1106,23 +868,7 @@ const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTe
               }
             }
           }
-          // `data-compact` (set by audio_say for clips <= ~60s) opts into the
-          // small native HTML5 player instead of the WaveSurfer viewer.
-          // `data-autoplay` requests one-shot autoplay (the UI gates that on
-          // a freshness check + hydration grace + per-session set, so this
-          // flag is permission-to-try, not a mandate). `data-caption` carries
-          // the spoken text so it can render as a transcript tab beneath the
-          // player, framing the audio + its source text as one unit (with the
-          // assistant-coloured caption distinguishing it from operator
-          // voice notes). rehype-sanitize maps data-* attributes to camelCase
-          // HAST properties.
-          const compact = Boolean(node?.properties?.dataCompact);
-          const autoplay = Boolean(node?.properties?.dataAutoplay);
-          const captionProp = node?.properties?.dataCaption;
-          const caption = typeof captionProp === "string" && captionProp.trim()
-            ? captionProp
-            : undefined;
-          return <InlineWorkspaceMedia key={mediaSrc} src={mediaSrc} mediaType="audio" compact={compact} autoplay={autoplay} caption={caption} />;
+          return <InlineWorkspaceMedia src={mediaSrc} mediaType="audio" />;
         },
         iframe: ({ node: _node, ...props }: ComponentPropsWithoutRef<"iframe"> & { node?: unknown }) => (
           <iframe
@@ -1166,13 +912,6 @@ function formatMessageTime(date: Date): string {
   return `${time} (${dateStr})`;
 }
 
-/**
- * Strip provider prefixes from a model string and humanise it.
- * e.g. "anthropic/claude-opus-4-6" -> "opus 4.6"
- *      "claude-sonnet-4-5-20251001" -> "sonnet 4.5"
- * When `full` is true, keeps the "claude-" prefix:
- *      "anthropic/claude-opus-4-6" -> "claude opus 4.6"
- */
 function formatModelLabel(raw: string, full?: boolean): string {
   // Strip provider prefix (everything up to and including the last slash)
   let m = raw.includes("/") ? raw.slice(raw.lastIndexOf("/") + 1) : raw;
@@ -1212,10 +951,7 @@ const ArtifactStreamingIndicator = () => (
     <span className="text-sm text-muted-foreground">Generating artifact...</span>
   </div>
 );
-
-// ---------------------------------------------------------------------------
 // Expanded-state store (survives component remounts during streaming)
-// ---------------------------------------------------------------------------
 
 /** Module-level map so expanded state persists across remounts during streaming. */
 const expandedStore = new Map<string, boolean>();
@@ -1265,10 +1001,6 @@ function useCardExpanded(storeKey: string): [number | null, (idx: number | null)
   return [expandedIdx, setExpandedIdx];
 }
 
-/**
- * Animated collapsible wrapper. Measures content height and transitions
- * between 0 and auto height for smooth expand/collapse.
- */
 const AnimatedCollapse = ({ open, children }: { open: boolean; children: ReactNode }) => {
   const contentRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState<number | "auto">(open ? "auto" : 0);
@@ -1316,10 +1048,7 @@ function activityGroupStableKey(parts: ActivityPart[]): string | null {
   }
   return null;
 }
-
-// ---------------------------------------------------------------------------
 // Rich content components: Reasoning, ToolCall, ActivityGroup
-// ---------------------------------------------------------------------------
 
 /** Map raw gateway tool names to human-friendly labels. */
 const TOOL_DISPLAY_NAMES: Record<string, string> = {
@@ -1411,8 +1140,7 @@ const TOOL_DISPLAY_NAMES: Record<string, string> = {
 };
 
 function friendlyToolName(raw: string): string {
-  const base = TOOL_DISPLAY_NAMES[raw] ?? raw.replace(/_/g, " ");
-  return base.replace(/\b\p{Ll}/gu, (c) => c.toUpperCase());
+  return TOOL_DISPLAY_NAMES[raw] ?? raw.replace(/_/g, " ");
 }
 
 /** Small copy-to-clipboard button overlay for pre blocks. */
@@ -1436,16 +1164,9 @@ const CopyablePre = ({ text, className }: { text: string; className?: string }) 
     </div>
   );
 };
-
-// ---------------------------------------------------------------------------
 // Secret masking -- track values resolved from vault_resolve and scrub them
 // from displayed tool call args and results so they don't leak in the UI.
-// ---------------------------------------------------------------------------
 
-/**
- * Mask strings that look like API keys, tokens, or secrets.
- * Single regex pass -- no tracking needed.
- */
 const SECRET_PATTERNS = [
   /\b(sk-[a-zA-Z0-9]{20,})\b/g,                        // OpenAI-style sk-...
   /\b(pk-[a-zA-Z0-9]{20,})\b/g,                        // pk-...
@@ -1555,16 +1276,38 @@ interface ActivityPart {
 }
 
 /**
- * Groups all tool calls and reasoning into a single compact, collapsible
- * section. When active, shows a rotating border animation. Collapsed by
- * default -- shows a summary line with counts.
+ * Scan an activity group for an `oc_sessions_spawn` call and return the
+ * spawned subagent's `sessionKey` + `agentId` so the parent chat can render
+ * its transcript inline. Looks first at the args (the canonical key passed in
+ * by the parent), and falls back to parsing `childSessionKey` out of the JSON
+ * result if the args version is missing.
  */
+function findSpawnedSubagent(parts: ActivityPart[]): { sessionKey: string; agentId?: string; isRunning?: boolean } | null {
+  for (const p of parts) {
+    if (p.type !== "tool-call") continue;
+    if (p.toolName !== "oc_sessions_spawn") continue;
+    const args = (p.args ?? {}) as { sessionKey?: string; agentId?: string; label?: string };
+    let sessionKey = typeof args.sessionKey === "string" ? args.sessionKey : undefined;
+    const agentId = typeof args.agentId === "string" ? args.agentId : undefined;
+    if (!sessionKey && p.result) {
+      try {
+        const parsed = typeof p.result === "string" ? JSON.parse(p.result) : (p.result as { childSessionKey?: string });
+        if (parsed && typeof parsed.childSessionKey === "string") sessionKey = parsed.childSessionKey;
+      } catch { /* ignore */ }
+    }
+    if (sessionKey) return { sessionKey, agentId, isRunning: p.isRunning };
+  }
+  return null;
+}
+
 const ActivityGroup = ({ parts, isActive, model, usage }: {
   parts: ActivityPart[];
   isActive: boolean;
   model?: string;
   usage?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number };
 }) => {
+  const { showInline } = useSubagentInline();
+  const spawned = findSpawnedSubagent(parts);
   const stableKey = activityGroupStableKey(parts);
   const [expanded, setExpandedRaw] = useState(() =>
     stableKey ? expandedStore.get(stableKey) ?? false : false,
@@ -1614,6 +1357,7 @@ const ActivityGroup = ({ parts, isActive, model, usage }: {
   const summary = summaryParts.join(" · ") || (isActive ? "Working..." : "Activity");
 
   return (
+    <div className="contents">
     <div className={`my-2 rounded-lg overflow-hidden ${isActive ? "border-pulse" : "border border-border"}`}>
       <button
         type="button"
@@ -1673,10 +1417,18 @@ const ActivityGroup = ({ parts, isActive, model, usage }: {
         </div>
       )}
     </div>
+    {showInline && spawned && (
+      <SubagentInlineTranscript
+        sessionKey={spawned.sessionKey}
+        agentId={spawned.agentId}
+        isRunning={spawned.isRunning || isActive}
+      />
+    )}
+    </div>
   );
 };
 
-/** Wrapper that connects UserPromptCard to the chat sendMessage. */
+/* Wrapper that connects UserPromptCard to the chat sendMessage. */
 const UserPromptCardWrapper = ({ args, result, isRunning, agentId }: {
   args: Record<string, unknown>;
   result: unknown;
@@ -1783,8 +1535,6 @@ const ToolCallPart: ToolCallContentPartComponent = ({ toolName, args, result, st
   );
 };
 
-// ---------------------------------------------------------------------------
-
 /** Reports mount/unmount so the parent can track whether the thread is empty. */
 function EmptyStateTracker({ onChange }: { onChange: (empty: boolean) => void }) {
   useEffect(() => {
@@ -1856,10 +1606,7 @@ interface ThreadProps {
   /** When set, the first user message with [handoff] prefix renders as an arrival card. */
   handoffFromAgentId?: string | null;
 }
-
-// ---------------------------------------------------------------------------
 // Auto-loading sentinel -- triggers loadOlder when visible for 100ms
-// ---------------------------------------------------------------------------
 
 function LoadOlderSentinel({ loadOlder }: { loadOlder: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -1980,11 +1727,12 @@ const Thread = ({
     <MessageCallbacksContext.Provider value={callbacks}>
     <ThreadPrimitive.Root className="flex flex-col h-full">
     <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center border-2 border-transparent data-[dragging]:border-dashed data-[dragging]:border-primary/40 transition-colors">
-      {topRight && (
-        <div className={`w-full ${compact ? "px-3 pt-2" : "max-w-[720px] mx-auto pt-2"}`}>
-          <div className="flex justify-end">{topRight}</div>
+      <div className={`w-full ${compact ? "px-3 pt-2" : "max-w-[720px] mx-auto pt-2"}`}>
+        <div className="flex justify-end items-center gap-2">
+          <SubagentInlineToggle />
+          {topRight}
         </div>
-      )}
+      </div>
       <ThreadPrimitive.Viewport
         ref={viewportRef}
         className={cn("scrollbar-thin flex flex-col min-h-0 transition-all duration-300 ease-out", centered ? "p-0" : "p-4")}
@@ -2011,7 +1759,10 @@ const Thread = ({
 
         {hasOlder && <LoadOlderSentinel loadOlder={loadOlder} />}
         <ThreadPrimitive.Messages
-          components={MESSAGE_COMPONENTS}
+          components={{
+            UserMessage,
+            AssistantMessage,
+          }}
         />
         {!compact && !sidebarHidden && <div className="shrink-0" style={{ height: voiceMode ? 90 : 40, transition: "height 400ms ease-in-out" }} />}
         </div>
@@ -2078,39 +1829,27 @@ function useFileText(file?: File): string | undefined {
 
 /** Thumbnail for a single pending attachment in the composer. */
 const ComposerAttachmentItem = () => {
-  const aui = useAui();
   const file: File | undefined = useAuiState((s: { attachment: { file?: File } }) => s.attachment?.file);
   const attachment = useAuiState((s: { attachment?: { type?: string; name?: string } }) => s.attachment);
   const preview = useFilePreview(file);
   const fileLabel = attachment?.name ?? file?.name ?? "Attachment";
   const isPaste = isClipboardPasteAttachment(fileLabel, file?.type);
   const pastedText = useFileText(isPaste ? file : undefined);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   if (isPaste) {
     const summary = pastedText ? summariseClipboardText(pastedText) : undefined;
-    const handleInlinePaste = async () => {
-      if (!pastedText) return;
-      const current = aui.composer().getState().text ?? "";
-      const separator = current.length > 0 && !current.endsWith("\n") ? "\n" : "";
-      aui.composer().setText(current + separator + pastedText);
-      try {
-        await aui.attachment().remove();
-      } catch {
-        // attachment may already be gone — non-fatal
-      }
-    };
     return (
       <AttachmentPrimitive.Root className="relative group shrink-0">
         <button
           type="button"
-          onClick={handleInlinePaste}
-          disabled={!pastedText}
-          className="h-16 w-56 max-w-full rounded-lg border border-border bg-muted/60 px-3 py-2 flex items-center gap-2 text-left transition-colors hover:bg-muted disabled:opacity-50"
-          title="Click to edit inline in the composer"
+          onClick={() => setPreviewOpen(true)}
+          className="h-16 w-56 max-w-full rounded-lg border border-border bg-muted/60 px-3 py-2 flex items-center gap-2 text-left transition-colors hover:bg-muted"
+          title="Click to view pasted text"
         >
           <ClipboardList className="w-5 h-5 shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1">
-            <span className="block text-xs font-medium text-foreground">Pasted text — click to edit</span>
+            <span className="block text-xs font-medium text-foreground">Pasted text</span>
             <span className="block truncate text-[10px] text-muted-foreground">
               {summary ? `${summary.lines} line${summary.lines === 1 ? "" : "s"} · ${summary.chars.toLocaleString()} chars` : "loading…"}
             </span>
@@ -2122,6 +1861,12 @@ const ComposerAttachmentItem = () => {
         <AttachmentPrimitive.Remove className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-foreground text-background flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer">
           <X className="w-3 h-3" />
         </AttachmentPrimitive.Remove>
+        <ClipboardPreviewDialog
+          open={previewOpen}
+          onOpenChange={setPreviewOpen}
+          text={pastedText}
+          fileName={fileLabel}
+        />
       </AttachmentPrimitive.Root>
     );
   }
@@ -2720,7 +2465,29 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
         }}
       >
       <QueuedMessagesPanel compact={compact} />
-      <ComposerPrimitive.Root ref={composerRef} onSubmit={handleComposerSubmit} className={cn("composer-root flex bg-card transition-colors", sidebarHidden ? "border-t border-border" : cn("border border-border", queuedCount > 0 ? "rounded-b-2xl" : "rounded-2xl"))}>
+      {/*
+       * Chat composer — indigo halo applied DIRECTLY via box-shadow on
+       * the ComposerPrimitive.Root (not via a wrapper). The earlier
+       * wrapper approach with `composer-border-glow` used a `::after`
+       * conic-gradient that, in some browsers, rendered on top of the
+       * input itself and made the typing area invisible (operator
+       * report: "where do i type now"). The safer pattern here is just
+       * a static indigo glow + slightly thicker indigo border, no
+       * pseudo-elements involved.
+       */}
+      <ComposerPrimitive.Root
+        ref={composerRef}
+        onSubmit={handleComposerSubmit}
+        className={cn(
+          "composer-root flex bg-card transition-all",
+          sidebarHidden
+            ? "border-t border-border"
+            : cn(
+                "border border-brand-icon/30 shadow-[0_0_0_4px_hsl(var(--brand-icon)/0.08),0_8px_24px_-8px_hsl(var(--brand-icon)/0.35)] hover:border-brand-icon/50 focus-within:border-brand-icon/60 focus-within:shadow-[0_0_0_4px_hsl(var(--brand-icon)/0.18),0_8px_28px_-6px_hsl(var(--brand-icon)/0.45)]",
+                queuedCount > 0 ? "rounded-b-2xl" : "rounded-2xl",
+              ),
+        )}
+      >
         <div className="flex flex-col flex-1 min-w-0">
           <div className="flex gap-2 px-3 pt-3 empty:hidden flex-wrap">
             <ComposerPrimitive.Attachments
@@ -2741,7 +2508,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
                     <button
                       type="button"
                       onClick={uploadProgress.cancel}
-                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                       title="Cancel upload"
                       aria-label="Cancel upload"
                     >
@@ -2798,7 +2565,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
                 className={cn(
                   "shrink-0 w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer",
                   voiceSettings.streamingEnabled
-                    ? "bg-purple-500/15 text-purple-500 hover:bg-purple-500/25"
+                    ? "bg-brand-icon/12 text-brand-icon hover:bg-brand-icon/12"
                     : "hover:bg-accent text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -2819,7 +2586,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
                   }}
                   title="Streaming chunk duration (seconds)"
                   aria-label="Streaming chunk duration in seconds"
-                  className="shrink-0 h-8 w-12 rounded-md border border-input bg-background !px-0 text-xs text-foreground tabular-nums text-center outline-none focus:ring-1 focus:ring-ring [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  className="shrink-0 h-8 w-12 rounded-xl border border-input bg-background !px-0 text-xs text-foreground tabular-nums text-center outline-none focus:ring-1 focus:ring-ring [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   style={{ paddingLeft: 0, paddingRight: 0 }}
                 />
               )}
@@ -3027,52 +2794,49 @@ const MessageEditButton = ({ text }: { text: string }) => {
   );
 };
 
-/** ... overflow menu for message actions (fork, rewind, delete). */
 const MessageOverflowMenu = () => {
   const { onForkAtMessage, onDeleteMessage, onRewindToMessage } = useContext(MessageCallbacksContext);
   const message = useMessage();
   const seqs = getTranscriptSeqs(message);
   if (!seqs.length) return null;
   if (!onForkAtMessage && !onDeleteMessage && !onRewindToMessage) return null;
+
+  const chipBase =
+    "inline-flex items-center justify-center gap-2 px-4 py-1.5 rounded-full text-[13px] font-semibold whitespace-nowrap transition-colors cursor-pointer leading-none";
+
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+    <span className="inline-flex items-start gap-4 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+      {onForkAtMessage && (
         <button
           type="button"
-          className="inline-flex items-center rounded-full p-0.5 text-muted-foreground/50 hover:text-foreground data-[state=open]:text-foreground transition-colors focus:outline-none"
+          className={`${chipBase} bg-brand-icon text-white border border-[#2563EB] hover:bg-brand-icon/90`}
+          onClick={() => onForkAtMessage(seqs)}
         >
-          <span className="rounded-full p-0.5 hover:bg-muted data-[state=open]:bg-muted">
-            <MoreHorizontal className="w-3.5 h-3.5" />
-          </span>
+          <GitFork className="w-3.5 h-3.5" strokeWidth={2.25} />
+          Fork from here
         </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-[170px]" arrow>
-        {onForkAtMessage && (
-          <DropdownMenuItem onClick={() => onForkAtMessage(seqs)}>
-            <GitFork className="w-3.5 h-3.5 mr-2" />
-            Fork from here
-          </DropdownMenuItem>
-        )}
-        {onRewindToMessage && (
-          <DropdownMenuItem onClick={() => onRewindToMessage(seqs)}>
-            <RotateCcw className="w-3.5 h-3.5 mr-2" />
-            Rewind to here
-          </DropdownMenuItem>
-        )}
-        {onDeleteMessage && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={() => onDeleteMessage(seqs)}
-              className="text-destructive focus:text-destructive"
-            >
-              <Trash2 className="w-3.5 h-3.5 mr-2" />
-              Delete message
-            </DropdownMenuItem>
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      )}
+      {onRewindToMessage && (
+        <button
+          type="button"
+          className={`${chipBase} bg-brand-icon text-white border border-[#2563EB] hover:bg-brand-icon/90`}
+          onClick={() => onRewindToMessage(seqs)}
+        >
+          <RotateCcw className="w-3.5 h-3.5" strokeWidth={2.25} />
+          Rewind to here
+        </button>
+      )}
+      {onDeleteMessage && (
+        <button
+          type="button"
+          className={`${chipBase} bg-destructive text-destructive-foreground border border-destructive/50 hover:bg-destructive/90`}
+          onClick={() => onDeleteMessage(seqs)}
+        >
+          <Trash2 className="w-3.5 h-3.5" strokeWidth={2.25} />
+          Delete message
+        </button>
+      )}
+    </span>
   );
 };
 
@@ -3139,7 +2903,7 @@ const UserImagePart = ({
         >
           {imageNode}
           {(filename || mimeType) && (
-            <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-background/80 px-2 py-1 text-[10px] text-muted-foreground backdrop-blur-sm">
+            <span className="pointer-events-none absolute bottom-2 left-2 rounded-xl bg-background/80 px-2 py-1 text-[10px] text-muted-foreground backdrop-blur-sm">
               {filename || mimeType}
             </span>
           )}
@@ -3148,7 +2912,7 @@ const UserImagePart = ({
         <div className="relative block max-w-full">
           {imageNode}
           {(filename || mimeType) && (
-            <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-background/80 px-2 py-1 text-[10px] text-muted-foreground backdrop-blur-sm">
+            <span className="pointer-events-none absolute bottom-2 left-2 rounded-xl bg-background/80 px-2 py-1 text-[10px] text-muted-foreground backdrop-blur-sm">
               {filename || mimeType}
             </span>
           )}
@@ -3324,11 +3088,12 @@ const UserClipboardPart = ({
 const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => {
   const storeKey = `internal-${data.events.map((e) => e.task).join(",")}`;
   const [expandedIdx, setExpandedIdx] = useCardExpanded(storeKey);
+  const agents = useAgentList();
 
   return (
     <div className="my-2 rounded-lg border border-border overflow-hidden">
       <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
-        <div className="w-1.5 h-1.5 rounded-full bg-violet-500 shrink-0" />
+        <div className="w-1.5 h-1.5 rounded-full bg-brand-icon shrink-0" />
         <span className="text-xs font-medium text-foreground">
           Task {data.events.length === 1 ? "completion" : "completions"}
         </span>
@@ -3341,36 +3106,67 @@ const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => {
           const style = statusStyle(normaliseEventStatus(ev.status));
           const isExpanded = expandedIdx === i;
           const hasResult = ev.result && ev.result !== "(no output)";
+          // Resolve the agent that produced the event so we can render the
+          // same Slack-style bubble shape the inline transcript uses: 32px
+          // round avatar on the left, bold agent name on top, prose body
+          // below. Operators see who's speaking at a glance.
+          const agent = ev.agentId ? agents.find((a) => a.id === ev.agentId) : undefined;
+          const agentDisplayName = agent?.identity?.name || agent?.name || ev.agentId;
+          const agentAvatar = ev.agentId ? getAgentAvatarUrl(agent ?? { id: ev.agentId }) : null;
+          // Trim very long results to a 4-line preview by default; clicking
+          // the bubble expands to the full CopyablePre.
+          const previewText = hasResult ? ev.result.split("\n").slice(0, 8).join("\n") : "";
+          const isTruncated = hasResult && ev.result.length > previewText.length;
           return (
-            <div key={i}>
-              <button
-                type="button"
+            <div key={i} className="px-3 py-3">
+              <div
+                className={`flex items-start gap-3 ${hasResult ? "cursor-pointer" : "cursor-default"}`}
                 onClick={() => hasResult && setExpandedIdx(isExpanded ? null : i)}
-                className={`w-full text-left px-3 py-2 transition-colors ${hasResult ? "cursor-pointer hover:bg-muted/30" : "cursor-default"}`}
+                role={hasResult ? "button" : undefined}
+                tabIndex={hasResult ? 0 : undefined}
+                onKeyDown={(e) => {
+                  if (!hasResult) return;
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setExpandedIdx(isExpanded ? null : i);
+                  }
+                }}
               >
-                <div className="flex items-center gap-2">
-                  {isExpanded ? (
-                    <ChevronDown className="w-3 h-3 shrink-0 text-muted-foreground" />
-                  ) : (
-                    <ChevronRight className="w-3 h-3 shrink-0 text-muted-foreground" />
-                  )}
-                  <span className="flex-1 text-xs text-foreground">{ev.task}</span>
-                  <span className={`shrink-0 px-1.5 py-0.5 rounded text-[11px] font-medium ${style.bg} ${style.text}`}>
-                    {style.label}
-                  </span>
-                </div>
-                {ev.statsLine && (
-                  <div className="ml-5 mt-0.5 text-[11px] text-muted-foreground">
-                    {ev.statsLine.replace(/^Stats:\s*/, "")}
-                  </div>
+                {agentAvatar ? (
+                  <img
+                    src={agentAvatar}
+                    alt={agentDisplayName ?? ""}
+                    className="w-8 h-8 rounded-full object-cover shrink-0 ring-2 ring-card shadow-sm"
+                    draggable={false}
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-full bg-muted shrink-0" />
                 )}
-              </button>
-              <AnimatedCollapse open={isExpanded && !!hasResult}>
-                <CopyablePre
-                  text={ev.result}
-                  className="pl-8 pr-3 py-2 border-t border-border bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto whitespace-pre-wrap"
-                />
-              </AnimatedCollapse>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {agentDisplayName && (
+                      <span className="text-[11px] font-bold text-foreground leading-tight">{agentDisplayName}</span>
+                    )}
+                    <span className="text-[11px] text-muted-foreground truncate max-w-[260px]">{ev.task}</span>
+                    <span className={`ml-auto shrink-0 px-1.5 py-0.5 rounded text-[11px] font-medium ${style.bg} ${style.text}`}>
+                      {style.label}
+                    </span>
+                  </div>
+                  {hasResult && (
+                    <p className="text-[13.5px] text-foreground whitespace-pre-wrap leading-relaxed mt-1 break-words">
+                      {isExpanded ? ev.result : previewText}
+                      {!isExpanded && isTruncated && (
+                        <span className="text-muted-foreground italic"> … show full</span>
+                      )}
+                    </p>
+                  )}
+                  {ev.statsLine && (
+                    <div className="text-[11px] text-muted-foreground mt-1.5">
+                      {ev.statsLine.replace(/^Stats:\s*/, "")}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           );
         })}
@@ -3379,22 +3175,17 @@ const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => {
   );
 };
 
-/**
- * Text part renderer that detects subagent-context and internal-event messages.
- * Reads callbacks from MessageCallbacksContext so it can be used as a stable
- * component reference in MessagePrimitive.Content (no wrapper arrow needed).
- */
 // ── System event badges / cards ──────────────────────────────────────
 
 const HeartbeatOkBadge = () => (
-  <div className="my-2 inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-3 py-1.5">
-    <Activity className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+  <div className="my-2 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 py-1.5">
+    <Activity className="w-3.5 h-3.5 text-[hsl(var(--status-done))] shrink-0" />
     <span className="text-xs font-medium text-muted-foreground">Heartbeat OK</span>
   </div>
 );
 
 const HeartbeatPollBadge = () => (
-  <div className="my-2 inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-3 py-1.5">
+  <div className="my-2 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 py-1.5">
     <Activity className="w-3.5 h-3.5 text-blue-500 shrink-0" />
     <span className="text-xs font-medium text-muted-foreground">Heartbeat poll</span>
   </div>
@@ -3403,7 +3194,7 @@ const HeartbeatPollBadge = () => (
 const ScheduledReminderCard = ({ content }: { content: string }) => (
   <div className="my-2 rounded-lg border border-border overflow-hidden">
     <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
-      <Bell className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+      <Bell className="w-3.5 h-3.5 text-[hsl(var(--status-warn))] shrink-0" />
       <span className="text-xs font-medium text-foreground">Scheduled reminder</span>
     </div>
     <div className="px-3 py-2 text-xs text-muted-foreground whitespace-pre-wrap">{content}</div>
@@ -3411,15 +3202,15 @@ const ScheduledReminderCard = ({ content }: { content: string }) => (
 );
 
 const AsyncCommandCard = () => (
-  <div className="my-2 inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-3 py-1.5">
-    <Terminal className="w-3.5 h-3.5 text-violet-500 shrink-0" />
+  <div className="my-2 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 py-1.5">
+    <Terminal className="w-3.5 h-3.5 text-brand-icon shrink-0" />
     <span className="text-xs font-medium text-muted-foreground">Async command completed</span>
   </div>
 );
 
 const AbortNoticeBadge = () => (
-  <div className="my-2 inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-3 py-1.5">
-    <Square className="w-3 h-3 text-orange-500 shrink-0 fill-orange-500" />
+  <div className="my-2 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 py-1.5">
+    <Square className="w-3 h-3 text-[hsl(var(--status-warn))] shrink-0 fill-orange-500" />
     <span className="text-xs font-medium text-muted-foreground">Response interrupted</span>
   </div>
 );
@@ -3437,7 +3228,7 @@ const SystemEventCard = ({ content }: { content: string }) => (
 const JobCompletionCard = ({ title, summary }: { title: string; summary: string }) => (
   <div className="my-2 rounded-lg border border-border overflow-hidden">
     <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
-      <CheckCircle className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+      <CheckCircle className="w-3.5 h-3.5 text-[hsl(var(--status-done))] shrink-0" />
       <span className="text-xs font-medium text-foreground">Job complete</span>
       <span className="ml-auto text-[11px] text-muted-foreground truncate max-w-[60%]">{title}</span>
     </div>
@@ -3450,7 +3241,7 @@ const JobCompletionCard = ({ title, summary }: { title: string; summary: string 
 const CronTriggerCard = ({ name, prompt }: { name: string; prompt: string }) => (
   <div className="my-2 rounded-lg border border-border overflow-hidden">
     <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
-      <Clock className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+      <Clock className="w-3.5 h-3.5 text-[hsl(var(--status-running))] shrink-0" />
       <span className="text-xs font-medium text-foreground">Cron job</span>
       <span className="ml-auto text-[11px] text-muted-foreground truncate max-w-[60%]">{name}</span>
     </div>
@@ -3525,7 +3316,6 @@ function parseSystemEventCard(text: string): React.ReactNode | null {
 }
 
 const SmartTextInner = ({ text }: { text: string }) => {
-  bumpRender("SmartText");
   const { onArtifactOpen, onWorkspaceOpen } = useContext(MessageCallbacksContext);
   const masked = maskSecrets(text);
   const eventCard = parseSystemEventCard(masked);
@@ -3541,6 +3331,8 @@ const SmartTextInner = ({ text }: { text: string }) => {
   return <MarkdownText text={masked} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />;
 };
 
+// Frank's ce47a703 perf fix: memo on text-only equality skips ReactMarkdown's
+// expensive re-parse when settled messages re-render during streaming.
 const SmartText = memo(SmartTextInner, (prev, next) => prev.text === next.text);
 
 function getUserContentParts(content: ReturnType<typeof useMessage>["content"]): ReadonlyArray<UserContentPart> {
@@ -3590,9 +3382,12 @@ function parseInterruptPrefix(text: string): { interruptedAt: string | null; cle
 }
 
 const UserMessage = memo(function UserMessage() {
-  bumpRender("UserMessage");
   const message = useMessage();
   const handoff = useContext(HandoffContext);
+  const { settings: siteSettings, initials: operatorInitials } = useSiteSettings();
+  const operatorName = siteSettings.userName || "You";
+  const operatorAvatarUrl = siteSettings.userAvatarDataUrl
+    ?? getAgentAvatarUrl({ name: operatorName });
   const rawText = typeof message.content === "string"
     ? message.content
     : extractMessageText(getUserContentParts(message.content));
@@ -3654,7 +3449,9 @@ const UserMessage = memo(function UserMessage() {
 
   if (fileParts.length > 0) {
     return (
-      <MessagePrimitive.Root className="group flex flex-col items-end">
+      <div className="flex items-start gap-3 flex-row-reverse">
+        <img src={operatorAvatarUrl} alt={operatorName} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm" draggable={false} />
+        <MessagePrimitive.Root className="group flex flex-col items-end max-w-full">
         <div className="text-foreground text-base max-w-[80%]">
           {hasText && (
             <div className="bg-muted rounded-t-xl px-4 py-2.5">
@@ -3714,12 +3511,15 @@ const UserMessage = memo(function UserMessage() {
           <MessageOverflowMenu />
         </span>
       </MessagePrimitive.Root>
+      </div>
     );
   }
 
   if (imageParts.length > 0) {
     return (
-      <MessagePrimitive.Root className="group flex flex-col items-end">
+      <div className="flex items-start gap-3 flex-row-reverse">
+        <img src={operatorAvatarUrl} alt={operatorName} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm" draggable={false} />
+        <MessagePrimitive.Root className="group flex flex-col items-end max-w-full">
         <div className="text-foreground text-base max-w-[80%]">
           {hasText && (
             <div className="bg-muted rounded-t-xl px-4 py-2.5">
@@ -3755,43 +3555,29 @@ const UserMessage = memo(function UserMessage() {
           <MessageOverflowMenu />
         </span>
       </MessagePrimitive.Root>
+      </div>
     );
   }
 
-  // When the message is a voice attachment with a transcript, render the
-  // transcript as a caption on the first audio player instead of as a
-  // separate text block above it. The captioned figure provides its own
-  // visual frame (rounded card + dark transcript tab), so skip the outer
-  // muted bubble in that case -- otherwise we double-frame and the bubble
-  // shrinks to fit short captions.
-  const audioWithCaption = audioUrls.length > 0 && hasText;
   return (
-    <MessagePrimitive.Root className="flex flex-col items-end">
+    <div className="flex items-start gap-3 flex-row-reverse">
+        <img src={operatorAvatarUrl} alt={operatorName} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm" draggable={false} />
+        <MessagePrimitive.Root className="group flex flex-col items-end max-w-full">
       {interruptedAt && (
         <span className="text-[11px] text-muted-foreground/70 italic mr-2 mb-0.5 max-w-[80%] truncate">
           Interrupted at &ldquo;{interruptedAt}&rdquo;
         </span>
       )}
-      {audioWithCaption ? (
-        <div className="max-w-[80%]">
-          {audioUrls.map((url, i) => (
-            <div key={i} className={i === 0 ? "" : "mt-2"}>
-              <AudioMessagePart url={url} caption={i === 0 ? textContent : undefined} />
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="bg-muted text-foreground rounded-xl px-4 py-1 text-base max-w-[80%]">
-          {interruptedAt ? (
-            <SmartText text={textContent} />
-          ) : (
-            <MessagePrimitive.Content components={smartTextComponents} />
-          )}
-          {audioUrls.map((url, i) => (
-            <AudioMessagePart key={i} url={url} />
-          ))}
-        </div>
-      )}
+      <div className="bg-muted text-foreground rounded-xl px-4 py-1 text-base max-w-[80%]">
+        {interruptedAt ? (
+          <SmartText text={textContent} />
+        ) : (
+          <MessagePrimitive.Content components={smartTextComponents} />
+        )}
+        {audioUrls.map((url, i) => (
+          <AudioMessagePart key={i} url={url} />
+        ))}
+      </div>
       <span className="flex items-center gap-2 mt-1 mr-1">
         <span className="text-xs text-muted-foreground">
           {formatMessageTime(message.createdAt)}
@@ -3800,18 +3586,13 @@ const UserMessage = memo(function UserMessage() {
         <MessageOverflowMenu />
       </span>
     </MessagePrimitive.Root>
+      </div>
   );
 });
 
 /** Minimum time (ms) to show the thinking indicator so it doesn't flash. */
 const THINKING_MIN_MS = 400;
 
-/**
- * Split message content into segments: consecutive text parts are grouped
- * together, and consecutive activity parts (tool-call, reasoning) are grouped
- * into ActivityGroup components. This keeps tools and reasoning collapsed into
- * a compact section that doesn't push the chat down.
- */
 function useMessageSegments(message: ReturnType<typeof useMessage>) {
   const isRunning = message.status?.type === "running";
   const content = Array.isArray(message.content) ? message.content : [];
@@ -3894,11 +3675,21 @@ function useMessageSegments(message: ReturnType<typeof useMessage>) {
 }
 
 const AssistantMessage = memo(function AssistantMessage() {
-  bumpRender("AssistantMessage");
   const message = useMessage();
   const artifactStreaming = useContext(ArtifactStreamingContext);
   const { segments, isRunning } = useMessageSegments(message);
   const { agentName } = useChatComposer();
+  const agents = useAgentList();
+  const senderAgent = useMemo(() => {
+    const aid = (message.metadata?.custom as Record<string, unknown> | undefined)?.agentId as string | undefined
+      ?? agentName;
+    return agents.find((a) => a.id === aid) ?? { id: aid ?? "main" };
+  }, [agents, agentName, message.metadata]);
+  const senderAvatarUrl = getAgentAvatarUrl(senderAgent);
+  const senderDisplayName = (senderAgent as { name?: string; identity?: { name?: string } }).identity?.name
+    ?? (senderAgent as { name?: string }).name
+    ?? (senderAgent as { id?: string }).id
+    ?? "Assistant";
   const hasAnyContent = segments.length > 0;
 
   const rawThinking = isRunning && !hasAnyContent;
@@ -3936,9 +3727,18 @@ const AssistantMessage = memo(function AssistantMessage() {
   const msgUsage = customMeta?.usage as { input?: number; output?: number; cacheRead?: number; cacheWrite?: number } | undefined;
 
   return (
-    <div className={`flex flex-col justify-end transition-[height] duration-300 ease-in-out ${thinking && !showArtifactIndicator ? "h-[40px]" : ""}`}>
-      <MessagePrimitive.Root className="group">
-        <div className="text-foreground py-3 text-base">
+    <div className={`flex items-start gap-3 transition-[height] duration-300 ease-in-out ${thinking && !showArtifactIndicator ? "h-[40px]" : ""}`}>
+      <img
+        src={senderAvatarUrl}
+        alt={senderDisplayName}
+        className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm"
+        draggable={false}
+      />
+      <MessagePrimitive.Root className="group flex-1 min-w-0">
+        <div className="text-[11px] font-bold text-foreground leading-tight pt-3">
+          {senderDisplayName}
+        </div>
+        <div className="text-foreground pb-3 text-base">
           {thinking && !showArtifactIndicator ? (
             <ThinkingIndicator />
           ) : (
@@ -3987,6 +3787,11 @@ const AssistantMessage = memo(function AssistantMessage() {
                       : seg.result;
                   } catch { /* ignore */ }
                   if (parsed?.ok) {
+                    // Convert `/chat/agent/<id>/aa/<uuid>` → `agent:<id>:aa:<uuid>`
+                    // so the inline expander can request the subagent's transcript.
+                    const subagentSessionKey = typeof parsed.url === "string"
+                      ? parsed.url.replace(/^\/chat\//, "").replaceAll("/", ":")
+                      : undefined;
                     return (
                       <HandoffCard
                         key={`ho-${i}`}
@@ -3995,6 +3800,7 @@ const AssistantMessage = memo(function AssistantMessage() {
                         briefSummary={parsed.briefSummary}
                         reason={parsed.reason}
                         isRunning={seg.isRunning}
+                        subagentSessionKey={subagentSessionKey}
                       />
                     );
                   }
@@ -4060,12 +3866,5 @@ const AssistantMessage = memo(function AssistantMessage() {
     </div>
   );
 });
-
-/** Stable reference for ThreadPrimitive.Messages' `components` prop. An
- *  inline object literal would create a new reference on every Thread
- *  render and might be used by assistant-ui as a re-init signal for the
- *  message list. Pinning it at module scope eliminates that source of
- *  remount churn. */
-const MESSAGE_COMPONENTS = { UserMessage, AssistantMessage };
 
 export default Thread;

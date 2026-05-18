@@ -18,31 +18,31 @@ import { sessionTitle, formatAge } from "@/components/SessionRow";
 import { sanitizeAssistantText } from "@/lib/sanitize-text";
 
 const AGENT_COLOURS = [
-  { bg: "bg-sky-100 dark:bg-sky-900/40", text: "text-sky-700 dark:text-sky-300", border: "border-t-sky-400" },
+  { bg: "bg-sky-100 dark:bg-sky-900/40", text: "text-[hsl(var(--status-running))] dark:text-[hsl(var(--status-running))]", border: "border-t-sky-400" },
   { bg: "bg-teal-100 dark:bg-teal-900/40", text: "text-teal-700 dark:text-teal-300", border: "border-t-teal-400" },
-  { bg: "bg-purple-100 dark:bg-purple-900/40", text: "text-purple-700 dark:text-purple-300", border: "border-t-purple-400" },
-  { bg: "bg-amber-100 dark:bg-amber-900/40", text: "text-amber-700 dark:text-amber-300", border: "border-t-amber-400" },
+  { bg: "bg-purple-100 dark:bg-purple-900/40", text: "text-brand-icon dark:text-brand-icon", border: "border-t-purple-400" },
+  { bg: "bg-amber-100 dark:bg-amber-900/40", text: "text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]", border: "border-t-amber-400" },
   { bg: "bg-rose-100 dark:bg-rose-900/40", text: "text-rose-700 dark:text-rose-300", border: "border-t-rose-400" },
-  { bg: "bg-emerald-100 dark:bg-emerald-900/40", text: "text-emerald-700 dark:text-emerald-300", border: "border-t-emerald-400" },
+  { bg: "bg-emerald-100 dark:bg-emerald-900/40", text: "text-[hsl(var(--status-done))] dark:text-[hsl(var(--status-done))]", border: "border-t-emerald-400" },
   { bg: "bg-indigo-100 dark:bg-indigo-900/40", text: "text-indigo-700 dark:text-indigo-300", border: "border-t-indigo-400" },
-  { bg: "bg-orange-100 dark:bg-orange-900/40", text: "text-orange-700 dark:text-orange-300", border: "border-t-orange-400" },
+  { bg: "bg-orange-100 dark:bg-orange-900/40", text: "text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]", border: "border-t-orange-400" },
 ];
 
 const MSG_COLOURS = [
-  "bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300",
-  "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
-  "bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300",
+  "bg-sky-100 text-[hsl(var(--status-running))] dark:bg-sky-900/40 dark:text-[hsl(var(--status-running))]",
+  "bg-amber-100 text-[hsl(var(--status-warn))] dark:bg-amber-900/40 dark:text-[hsl(var(--status-warn))]",
+  "bg-purple-100 text-brand-icon dark:bg-purple-900/40 dark:text-brand-icon",
   "bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300",
   "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300",
 ];
 
 const HIT_TYPE_META: Record<string, { icon: typeof Bot; color: string; badgeBg: string; label: string }> = {
   job: { icon: Briefcase, color: "text-info", badgeBg: "bg-info/15", label: "Job" },
-  task: { icon: Zap, color: "text-amber-500", badgeBg: "bg-amber-100 dark:bg-amber-900/30", label: "Task" },
+  task: { icon: Zap, color: "text-[hsl(var(--status-warn))]", badgeBg: "bg-amber-100 dark:bg-amber-900/30", label: "Task" },
   workspace_file: { icon: FileText, color: "text-rose-500", badgeBg: "bg-rose-100 dark:bg-rose-900/30", label: "File" },
-  agent: { icon: Bot, color: "text-purple-500", badgeBg: "bg-purple-100 dark:bg-purple-900/30", label: "Agent" },
-  skill: { icon: Sparkles, color: "text-emerald-500", badgeBg: "bg-emerald-100 dark:bg-emerald-900/30", label: "Skill" },
-  session: { icon: MessageSquare, color: "text-sky-500", badgeBg: "bg-sky-100 dark:bg-sky-900/30", label: "Chat" },
+  agent: { icon: Bot, color: "text-brand-icon", badgeBg: "bg-purple-100 dark:bg-purple-900/30", label: "Agent" },
+  skill: { icon: Sparkles, color: "text-[hsl(var(--status-done))]", badgeBg: "bg-emerald-100 dark:bg-emerald-900/30", label: "Skill" },
+  session: { icon: MessageSquare, color: "text-[hsl(var(--status-running))]", badgeBg: "bg-sky-100 dark:bg-sky-900/30", label: "Chat" },
   session_message: { icon: MessageSquare, color: "text-warning", badgeBg: "bg-warning/15", label: "Message" },
 };
 
@@ -307,9 +307,9 @@ type Scope = "all" | "jobs" | "agents" | "sessions" | "files";
 
 const scopeMeta: Record<Scope, { label: string; color: string; meiliType?: string }> = {
   all: { label: "All", color: "bg-foreground text-background" },
-  agents: { label: "Agents", color: "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400", meiliType: "agent" },
+  agents: { label: "Agents", color: "bg-purple-100 text-brand-icon dark:bg-purple-900/30 dark:text-brand-icon", meiliType: "agent" },
   jobs: { label: "Jobs", color: "bg-info/15 text-info", meiliType: "job" },
-  sessions: { label: "Chats", color: "bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-400", meiliType: "session" },
+  sessions: { label: "Chats", color: "bg-sky-100 text-[hsl(var(--status-running))] dark:bg-sky-900/30 dark:text-[hsl(var(--status-running))]", meiliType: "session" },
   files: { label: "Files", color: "bg-rose-100 text-rose-600 dark:bg-rose-900/30 dark:text-rose-400", meiliType: "workspace_file" },
 };
 
@@ -448,7 +448,7 @@ export default function SearchPage() {
 
   if (isSearching && chatSerpMode) {
     return (
-      <PageShell>
+      <PageShell maxWidth="full">
         <div className="space-y-4">
           {/* Date range picker */}
           <div className="flex items-center gap-3">
@@ -524,20 +524,20 @@ export default function SearchPage() {
                     >
                       {/* URL breadcrumb line */}
                       <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-0.5">
-                        <MessageSquare className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                        <MessageSquare className="w-3.5 h-3.5 text-[hsl(var(--status-running))] shrink-0" />
                         {agentName && <span>{agentName}</span>}
                         {agentName && ts && <span>&middot;</span>}
                         {ts && <span>{timeAgo(ts)}</span>}
                       </div>
                       {/* Title */}
                       <div
-                        className="text-base font-medium text-sky-600 dark:text-sky-400 hover:underline line-clamp-1 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-sm [&_mark]:px-0.5"
+                        className="text-base font-medium text-[hsl(var(--status-running))] dark:text-[hsl(var(--status-running))] hover:underline line-clamp-1 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
                         dangerouslySetInnerHTML={{ __html: title }}
                       />
                       {/* Body snippet */}
                       {sessionBody && (
                         <div
-                          className="text-sm text-muted-foreground line-clamp-2 mt-0.5 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-sm [&_mark]:px-0.5"
+                          className="text-sm text-muted-foreground line-clamp-2 mt-0.5 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
                           dangerouslySetInnerHTML={{ __html: sessionBody }}
                         />
                       )}
@@ -573,7 +573,7 @@ export default function SearchPage() {
                                 </div>
                                 {msgBody && (
                                   <div
-                                    className="text-[13px] text-muted-foreground line-clamp-2 mt-0.5 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-sm [&_mark]:px-0.5"
+                                    className="text-[13px] text-muted-foreground line-clamp-2 mt-0.5 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
                                     dangerouslySetInnerHTML={{ __html: msgBody }}
                                   />
                                 )}
@@ -584,7 +584,7 @@ export default function SearchPage() {
                         {result.messages.length > 3 && (
                           <button
                             onClick={() => handleHitClick(firstHit)}
-                            className="text-xs text-sky-600 dark:text-sky-400 hover:underline py-1 pl-5"
+                            className="text-xs text-[hsl(var(--status-running))] dark:text-[hsl(var(--status-running))] hover:underline py-1 pl-5"
                           >
                             +{result.messages.length - 3} more messages
                           </button>
@@ -607,7 +607,7 @@ export default function SearchPage() {
 
   if (isSearching) {
     return (
-      <PageShell>
+      <PageShell maxWidth="full">
         <div className="space-y-6">
           {/* Date filter for non-chat scopes */}
           <div className="flex items-center gap-3">
@@ -625,7 +625,7 @@ export default function SearchPage() {
             <section>
               <div className="flex items-center gap-2 mb-3">
                 <div className="w-5 h-5 rounded bg-purple-100 dark:bg-purple-900/30 flex items-center justify-center">
-                  <Bot className="w-3 h-3 text-purple-600 dark:text-purple-400" />
+                  <Bot className="w-3 h-3 text-brand-icon dark:text-brand-icon" />
                 </div>
                 <h2 className="text-sm font-semibold text-foreground">Agents</h2>
                 <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground font-medium">{agentHits.length}</span>
@@ -729,7 +729,7 @@ export default function SearchPage() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
                           <div
-                            className="text-sm font-medium text-card-foreground truncate flex-1 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-sm [&_mark]:px-0.5"
+                            className="text-sm font-medium text-card-foreground truncate flex-1 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
                             dangerouslySetInnerHTML={{ __html: title }}
                           />
                           <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${meta.badgeBg} ${meta.color} shrink-0`}>
@@ -738,7 +738,7 @@ export default function SearchPage() {
                         </div>
                         {body && (
                           <div
-                            className="text-xs text-muted-foreground line-clamp-2 mt-0.5 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-sm [&_mark]:px-0.5"
+                            className="text-xs text-muted-foreground line-clamp-2 mt-0.5 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
                             dangerouslySetInnerHTML={{ __html: body }}
                           />
                         )}
@@ -800,12 +800,12 @@ export default function SearchPage() {
   // -------------------------------------------------------------------------
 
   return (
-    <PageShell>
+    <PageShell maxWidth="full">
       <div className="space-y-6">
         {/* Summary stat cards */}
         <div className="grid grid-cols-3 gap-3">
           <div className="bg-card rounded-xl border border-border p-4 flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center">
               <Users className="w-4 h-4 text-primary" />
             </div>
             <div>
@@ -838,7 +838,7 @@ export default function SearchPage() {
           <section>
             <div className="flex items-center gap-2 mb-3">
               <div className="w-5 h-5 rounded bg-purple-100 dark:bg-purple-900/30 flex items-center justify-center">
-                <Bot className="w-3 h-3 text-purple-600 dark:text-purple-400" />
+                <Bot className="w-3 h-3 text-brand-icon dark:text-brand-icon" />
               </div>
               <h2 className="text-sm font-semibold text-foreground">Agents</h2>
               <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground font-medium">{agents.length}</span>
@@ -959,7 +959,7 @@ export default function SearchPage() {
           <section>
             <div className="flex items-center gap-2 mb-3">
               <div className="w-5 h-5 rounded bg-sky-100 dark:bg-sky-900/30 flex items-center justify-center">
-                <MessageSquare className="w-3 h-3 text-sky-500" />
+                <MessageSquare className="w-3 h-3 text-[hsl(var(--status-running))]" />
               </div>
               <h2 className="text-sm font-semibold text-foreground">Recent Chats</h2>
             </div>
@@ -989,7 +989,7 @@ export default function SearchPage() {
                       className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-accent transition-colors"
                     >
                       <div className="w-7 h-7 rounded-lg bg-sky-100 dark:bg-sky-900/30 flex items-center justify-center shrink-0">
-                        <MessageSquare className="w-3.5 h-3.5 text-sky-500" />
+                        <MessageSquare className="w-3.5 h-3.5 text-[hsl(var(--status-running))]" />
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="text-sm font-medium text-card-foreground truncate">{title}</div>
@@ -1093,7 +1093,7 @@ function ChatHistoryList({
 
   if (loading) {
     return (
-      <PageShell padding="p-0">
+      <PageShell maxWidth="full" padding="p-0">
         <div className="max-w-3xl mx-auto px-6 pt-4 pb-2">
           <div className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Chats</div>
         </div>
@@ -1114,7 +1114,7 @@ function ChatHistoryList({
 
   if (sessions.length === 0 && !pinnedOnly) {
     return (
-      <PageShell>
+      <PageShell maxWidth="full">
         <div className="text-center py-16">
           <MessageSquare className="w-10 h-10 text-muted-foreground/20 mx-auto mb-3" />
           <p className="text-sm text-muted-foreground">No chats yet</p>

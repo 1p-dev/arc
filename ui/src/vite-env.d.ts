@@ -6,6 +6,11 @@ interface ImportMetaEnv {
   readonly VITE_SIDECAR_URL?: string;
   readonly VITE_SITE_URL?: string;
   readonly VITE_APP_VERSION?: string;
+  // Phase 48: optional dev-mode auto-login. When set, the UI pre-fills the
+  // gateway URL/token so LAN visitors don't have to paste anything — open
+  // the URL and you're in (subject to first-time device pairing approval).
+  readonly VITE_GATEWAY_TOKEN?: string;
+  readonly VITE_GATEWAY_URL_HINT?: string;
 }
 
 interface ImportMeta {

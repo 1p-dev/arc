@@ -818,7 +818,7 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
           {forgeMode !== "gallery" && (
             <button
               onClick={backToGallery}
-              className="p-1 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+              className="p-1 rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
               title="Back to gallery"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -844,7 +844,7 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
         </div>
         <button
           onClick={onClose}
-          className="p-1 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+          className="p-1 rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
           title="Close Forge"
         >
           <X className="w-4 h-4" />
@@ -1024,12 +1024,12 @@ function DraftSkillBucket({
             }
           }}
           placeholder={placeholder}
-          className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="w-full rounded-xl border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
         <button
           type="button"
           onClick={submit}
-          className="rounded-md border border-border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-accent"
+          className="rounded-xl border border-border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-accent"
         >
           Add
         </button>
@@ -1131,7 +1131,7 @@ function ForgeDraftCard({
                     value={draft.name}
                     onChange={(e) => patchIdentity({ name: e.target.value })}
                     placeholder="Anonymous"
-                    className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="w-full rounded-xl border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
                 </div>
                 <div>
@@ -1140,7 +1140,7 @@ function ForgeDraftCard({
                     value={draft.title}
                     onChange={(e) => patchIdentity({ title: e.target.value })}
                     placeholder="What role should this agent play?"
-                    className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="w-full rounded-xl border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
                 </div>
                 <div className="rounded-lg border border-dashed border-border bg-background/60 px-3 py-2 text-xs text-muted-foreground">
@@ -1159,7 +1159,7 @@ function ForgeDraftCard({
                 onChange={(e) => updateDraft({ description: e.target.value })}
                 rows={5}
                 placeholder="What would you like this agent to do?"
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm leading-6 resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm leading-6 resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </PreviewCard>
 
@@ -1175,7 +1175,7 @@ function ForgeDraftCard({
                     value={draft.domain}
                     onChange={(e) => updateDraft({ domain: e.target.value })}
                     placeholder="general"
-                    className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="w-full rounded-xl border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
                 </div>
                 <button
@@ -1198,7 +1198,7 @@ function ForgeDraftCard({
                         value={draft.channel ?? ""}
                         onChange={(e) => updateDraft({ channel: e.target.value })}
                         placeholder="telegram, whatsapp, email, web..."
-                        className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="w-full rounded-xl border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       />
                     </div>
                     <div>
@@ -1207,7 +1207,7 @@ function ForgeDraftCard({
                         value={draft.owner ?? ""}
                         onChange={(e) => updateDraft({ owner: e.target.value })}
                         placeholder="main"
-                        className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="w-full rounded-xl border border-input bg-background px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       />
                     </div>
                   </>
@@ -1225,7 +1225,7 @@ function ForgeDraftCard({
                 onChange={(e) => updateSection("personality", e.target.value)}
                 rows={7}
                 placeholder="How should this agent sound?"
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm leading-6 resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm leading-6 resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </PreviewCard>
 
@@ -1239,7 +1239,7 @@ function ForgeDraftCard({
                 onChange={(e) => updateSection("approach", e.target.value)}
                 rows={7}
                 placeholder="How should this agent work through the job?"
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm leading-6 resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm leading-6 resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </PreviewCard>
 
@@ -1253,7 +1253,7 @@ function ForgeDraftCard({
                 onChange={(e) => updateSection("role", e.target.value)}
                 rows={7}
                 placeholder="What work does this agent own?"
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm leading-6 resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm leading-6 resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </PreviewCard>
 
@@ -1320,7 +1320,7 @@ function ForgeDraftCard({
         <button
           onClick={onCommit}
           disabled={forging}
-          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-all shadow-md shadow-primary/20 ring-1 ring-primary/30 disabled:opacity-60 disabled:cursor-not-allowed"
+          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-all shadow-md shadow-primary/20 ring-1 ring-primary/30 disabled:opacity-60 disabled:cursor-not-allowed"
         >
           {forging ? (
             <>
@@ -1590,7 +1590,7 @@ function GalleryRow({
   return (
     <div className="py-5">
       <div className="px-5 pb-2 flex items-baseline gap-2">
-        <h3 className={`text-sm font-semibold tracking-tight flex items-center gap-1.5 ${category === "Public-facing" ? "text-amber-600 dark:text-amber-400" : ""}`}>
+        <h3 className={`text-sm font-semibold tracking-tight flex items-center gap-1.5 ${category === "Public-facing" ? "text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]" : ""}`}>
           {category === "Public-facing" && <Shield className="w-3.5 h-3.5 self-center" />}
           {category}
         </h3>
@@ -1666,13 +1666,13 @@ function GalleryTile({ template, onSelect }: { template: TemplateSummary; onSele
           </div>
         )}
         {template.sandbox && (
-          <span className="absolute bottom-0.5 left-0.5 p-1 rounded-md bg-amber-100/90 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 shadow-sm" title="Customer-facing">
+          <span className="absolute bottom-0.5 left-0.5 p-1 rounded-xl bg-amber-100/90 dark:bg-amber-900/60 text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))] shadow-sm" title="Customer-facing">
             <Shield className="w-4 h-4" />
           </span>
         )}
       </div>
       <div className="flex-1 min-w-0 px-3 py-2.5 flex flex-col justify-center">
-        <div className={`text-base font-semibold truncate ${template.sandbox ? "text-amber-600 dark:text-amber-400" : ""}`}>{template.name || template.title}</div>
+        <div className={`text-base font-semibold truncate ${template.sandbox ? "text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]" : ""}`}>{template.name || template.title}</div>
         <div className="text-sm text-muted-foreground truncate">{template.title}</div>
         {template.description && (
           <div className="text-xs text-muted-foreground mt-1 line-clamp-3 leading-snug">
@@ -1847,7 +1847,7 @@ function ForgePreview({
         title="Won't do"
         theme={PREVIEW_CARD_THEMES.antiPatterns}
       >
-        <ul className="space-y-1.5 pl-5 text-sm leading-6 text-foreground/85 marker:text-orange-600 dark:marker:text-orange-300">
+        <ul className="space-y-1.5 pl-5 text-sm leading-6 text-foreground/85 marker:text-[hsl(var(--status-warn))] dark:marker:text-[hsl(var(--status-warn))]">
           {displayTemplate.antiPatterns.map((pattern, index) => (
             <li key={index}>{pattern}</li>
           ))}
@@ -1969,7 +1969,7 @@ function ForgePreview({
         <button
           onClick={onForgeThis}
           disabled={forging}
-          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-all shadow-md shadow-primary/20 ring-1 ring-primary/30 disabled:opacity-60 disabled:cursor-not-allowed"
+          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-all shadow-md shadow-primary/20 ring-1 ring-primary/30 disabled:opacity-60 disabled:cursor-not-allowed"
         >
           {forging ? (
             <>

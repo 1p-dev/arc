@@ -82,6 +82,14 @@ export default {
           border: "hsl(var(--sidebar-border))",
           ring: "hsl(var(--sidebar-ring))",
         },
+        /*
+         * Brand indigo (#5354D8) — the vibrant blue-purple the design
+         * team uses for sidebar/topbar nav glyphs. Distinct from the
+         * darker brand-navy (`--brand-950` / sidebar-primary) used for
+         * filled pills and the topbar background. Use `text-brand-icon`
+         * on any Lucide/SVG icon to match the Figma color exactly.
+         */
+        "brand-icon": "hsl(var(--brand-icon))",
       },
       borderRadius: {
         "2xl": "calc(var(--radius) + 6px)",

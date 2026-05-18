@@ -1,12 +1,29 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { updateAppIcons } from "../lib/generate-icon";
+import { setGatewayBaseUrl } from "../lib/agentAvatar";
 
 export interface SiteSettings {
   siteName: string;
   siteDescription: string;
   userName: string;
+  /** Brand logo for light surfaces (sidebar preview, favicon, share image). */
   siteLogoDataUrl?: string;
+  /** Brand logo for the dark navy topbar. Falls back to siteLogoDataUrl
+   *  when not set, but uploading a dedicated light-on-dark variant
+   *  guarantees the topbar reads cleanly. */
+  topbarLogoDataUrl?: string;
+  /** Operator-chosen topbar background color (any CSS color string —
+   *  hex `#232351`, hsl, etc.). When undefined the topbar falls back
+   *  to the default `hsl(var(--brand-950))` so the design stays the
+   *  same out-of-the-box. Set via Settings → Branding → Topbar color. */
+  topbarColor?: string;
+  /** The signed-in user's personal avatar. Distinct from the brand logo
+   *  so the sidebar user-card doesn't conflate brand and user identity. */
+  userAvatarDataUrl?: string;
+  /** The signed-in user's role / title shown under their name in the
+   *  sidebar user-card (Figma: "Head of AI"). */
+  userRole?: string;
   brandingCompletedAt?: string;
   updatedAt?: number;
 }
@@ -15,6 +32,7 @@ const defaults: SiteSettings = {
   siteName: "Easy",
   siteDescription: "AI agent orchestration platform",
   userName: "User",
+  userRole: "Head of AI",
 };
 
 function normaliseSettings(raw: unknown): SiteSettings {
@@ -23,8 +41,12 @@ function normaliseSettings(raw: unknown): SiteSettings {
     siteName: typeof value.siteName === "string" && value.siteName.trim() ? value.siteName.trim() : defaults.siteName,
     siteDescription: typeof value.siteDescription === "string" && value.siteDescription.trim() ? value.siteDescription.trim() : defaults.siteDescription,
     userName: typeof value.userName === "string" && value.userName.trim() ? value.userName.trim() : defaults.userName,
+    userRole: typeof value.userRole === "string" && value.userRole.trim() ? value.userRole.trim() : defaults.userRole,
   };
   if (typeof value.siteLogoDataUrl === "string" && value.siteLogoDataUrl) settings.siteLogoDataUrl = value.siteLogoDataUrl;
+  if (typeof value.topbarLogoDataUrl === "string" && value.topbarLogoDataUrl) settings.topbarLogoDataUrl = value.topbarLogoDataUrl;
+  if (typeof value.topbarColor === "string" && value.topbarColor.trim()) settings.topbarColor = value.topbarColor.trim();
+  if (typeof value.userAvatarDataUrl === "string" && value.userAvatarDataUrl) settings.userAvatarDataUrl = value.userAvatarDataUrl;
   if (typeof value.brandingCompletedAt === "string" && value.brandingCompletedAt) settings.brandingCompletedAt = value.brandingCompletedAt;
   if (typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt)) settings.updatedAt = value.updatedAt;
   return settings;
@@ -54,7 +76,12 @@ interface SiteSettingsContextValue {
   settings: SiteSettings;
   initials: string;
   ready: boolean;
-  update: (patch: Partial<SiteSettings> & { siteLogoDataUrl?: string | null }) => Promise<void>;
+  update: (patch: Partial<SiteSettings> & {
+    siteLogoDataUrl?: string | null;
+    topbarLogoDataUrl?: string | null;
+    topbarColor?: string | null;
+    userAvatarDataUrl?: string | null;
+  }) => Promise<void>;
 }
 
 const SiteSettingsContext = createContext<SiteSettingsContextValue | null>(null);
@@ -93,7 +120,12 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     return () => { cancelled = true; };
   }, [gateway, status]);
 
-  const update = useCallback(async (patch: Partial<SiteSettings> & { siteLogoDataUrl?: string | null }) => {
+  const update = useCallback(async (patch: Partial<SiteSettings> & {
+    siteLogoDataUrl?: string | null;
+    topbarLogoDataUrl?: string | null;
+    topbarColor?: string | null;
+    userAvatarDataUrl?: string | null;
+  }) => {
     let optimistic = normaliseSettings({ ...settings, ...patch });
     setSettings((prev) => {
       optimistic = normaliseSettings({ ...prev, ...patch });
@@ -115,6 +147,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   }, [gateway, settings, status]);
 
   useEffect(() => {
+    setGatewayBaseUrl(gateway.httpBaseUrl);
     const fullTitle = settings.siteName;
     const assetBaseUrl = gateway.httpBaseUrl
       ? `${gateway.httpBaseUrl.replace(/\/$/, "")}/__branding__`

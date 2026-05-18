@@ -174,7 +174,7 @@ function UpdateBanner({
         <button
           type="button"
           onClick={onSkip}
-          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md border border-border bg-background hover:bg-accent transition-colors"
+          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-xl border border-border bg-background hover:bg-accent transition-colors"
         >
           Skip update
         </button>
@@ -249,7 +249,7 @@ function SkipConfirmModal({
             You can always ask your main agent to catch you up later.
           </p>
           {error && (
-            <div className="text-sm text-destructive bg-destructive/5 border border-destructive/30 rounded-md px-3 py-2">
+            <div className="text-sm text-destructive bg-destructive/5 border border-destructive/30 rounded-xl px-3 py-2">
               {error}
             </div>
           )}
@@ -259,7 +259,7 @@ function SkipConfirmModal({
             type="button"
             onClick={onClose}
             disabled={submitting}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md border border-border bg-background hover:bg-accent transition-colors disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-xl border border-border bg-background hover:bg-accent transition-colors disabled:opacity-50"
           >
             Cancel
           </button>
@@ -267,7 +267,7 @@ function SkipConfirmModal({
             type="button"
             onClick={handleConfirm}
             disabled={submitting}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-full bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors disabled:opacity-50"
           >
             {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             Skip anyway

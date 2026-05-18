@@ -16,17 +16,17 @@ type HealthCheck = {
 const STATUS_ICON: Record<CheckStatus, React.ReactNode> = {
   idle: <Activity className="h-4 w-4 text-muted-foreground" />,
   running: <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />,
-  pass: <CheckCircle2 className="h-4 w-4 text-emerald-500" />,
+  pass: <CheckCircle2 className="h-4 w-4 text-[hsl(var(--status-done))]" />,
   fail: <XCircle className="h-4 w-4 text-destructive" />,
-  warn: <Activity className="h-4 w-4 text-amber-500" />,
+  warn: <Activity className="h-4 w-4 text-[hsl(var(--status-warn))]" />,
 };
 
 const STATUS_CLASS: Record<CheckStatus, string> = {
   idle: "border-border",
   running: "border-border",
-  pass: "border-emerald-500/30",
+  pass: "border-[hsl(var(--status-done)/0.3)]",
   fail: "border-destructive/30",
-  warn: "border-amber-500/30",
+  warn: "border-[hsl(var(--status-warn)/0.3)]",
 };
 
 function makeChecks(): HealthCheck[] {
@@ -200,7 +200,7 @@ export function VoiceHealthSection() {
           <h2 className="text-base font-semibold text-foreground mb-0.5 flex items-center gap-2">
             Voice Health
             {overallStatus === "pass" ? (
-              <span className="inline-flex items-center rounded-full border border-emerald-500/30 px-2 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">All OK</span>
+              <span className="inline-flex items-center rounded-full border border-[hsl(var(--status-done)/0.3)] px-2 py-0.5 text-xs font-medium text-[hsl(var(--status-done))] dark:text-[hsl(var(--status-done))]">All OK</span>
             ) : overallStatus === "fail" ? (
               <span className="inline-flex items-center rounded-full border border-destructive/30 px-2 py-0.5 text-xs font-medium text-destructive">Issues</span>
             ) : null}

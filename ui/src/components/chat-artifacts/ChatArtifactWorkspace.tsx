@@ -1433,7 +1433,7 @@ function ChatArtifactWorkspaceView({
                     type="button"
                     onClick={() => rightPanelVisible ? close() : hasWorkspace ? openTool("workspace") : openLauncher()}
                     className={cn(
-                      "absolute top-[20%] z-10 flex h-16 w-5 items-center justify-center rounded-sm border bg-muted hover:bg-accent text-muted-foreground hover:text-foreground transition-colors cursor-pointer",
+                      "absolute top-[20%] z-10 flex h-16 w-5 items-center justify-center rounded-lg border bg-muted hover:bg-accent text-muted-foreground hover:text-foreground transition-colors cursor-pointer",
                       rightPanelVisible ? "left-1/2 -translate-x-1/2" : "right-0",
                     )}
                     title={rightPanelVisible ? "Close panel" : "Open panel"}

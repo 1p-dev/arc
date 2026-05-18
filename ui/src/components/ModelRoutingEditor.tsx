@@ -200,7 +200,7 @@ export function ModelRoutingEditor({
                       : isOver
                         ? "border-primary/40 bg-primary/5"
                         : isPrimary
-                          ? "border-red-500/30 bg-red-500/5"
+                          ? "border-destructive/30 bg-destructive/12"
                           : "border-border bg-muted/30"
                   } ${!isDraggingThis ? "cursor-grab active:cursor-grabbing" : ""}`}
                 >
@@ -210,7 +210,7 @@ export function ModelRoutingEditor({
 
                   <span className={`shrink-0 w-5 h-5 rounded text-[11px] font-bold flex items-center justify-center ${
                     isPrimary
-                      ? "bg-red-500/15 text-red-600"
+                      ? "bg-destructive/12 text-destructive"
                       : "bg-muted text-muted-foreground/50"
                   }`}>
                     {i + 1}
@@ -222,7 +222,7 @@ export function ModelRoutingEditor({
                         {resolveLabel(modelId)}
                       </span>
                       {isPrimary && (
-                        <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-red-500">
+                        <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-destructive">
                           Primary
                         </span>
                       )}
@@ -290,7 +290,7 @@ export function ModelRoutingEditor({
           <button
             onClick={() => setShowPicker(true)}
             disabled={saving}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 whitespace-nowrap"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5 shrink-0" />
             Add model
@@ -301,7 +301,7 @@ export function ModelRoutingEditor({
               <button
                 onClick={() => onApply?.()}
                 disabled={saving}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 whitespace-nowrap"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 whitespace-nowrap"
               >
                 {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
                 Apply

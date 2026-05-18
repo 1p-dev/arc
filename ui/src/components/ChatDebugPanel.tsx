@@ -16,9 +16,9 @@ const COLLAPSED_HEIGHT = 28;
 
 const CATEGORY_COLORS: Record<string, string> = {
   ws: "text-blue-400",
-  ui: "text-purple-400",
-  fetch: "text-emerald-400",
-  state: "text-amber-400",
+  ui: "text-brand-icon",
+  fetch: "text-[hsl(var(--status-done))]",
+  state: "text-[hsl(var(--status-warn))]",
 };
 
 function EventRow({ event }: { event: DebugEvent }) {
@@ -168,7 +168,7 @@ export function ChatDebugPanel() {
             <button
               type="button"
               onClick={() => setPaused(!paused)}
-              className={`text-[10px] px-2 py-0.5 rounded ${paused ? "bg-amber-600" : "bg-gray-700"} hover:bg-gray-600`}
+              className={`text-[10px] px-2 py-0.5 rounded ${paused ? "bg-[hsl(var(--status-warn))]" : "bg-gray-700"} hover:bg-gray-600`}
             >
               {paused ? "Paused" : "Pause"}
             </button>
@@ -206,7 +206,7 @@ export function ChatDebugPanel() {
         <button
           type="button"
           onClick={() => { chatDebug.disable(); setVisible(false); }}
-          className="text-[10px] px-2 py-0.5 rounded bg-gray-700 hover:bg-red-600"
+          className="text-[10px] px-2 py-0.5 rounded bg-gray-700 hover:bg-destructive"
         >
           ✕
         </button>

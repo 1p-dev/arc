@@ -44,9 +44,9 @@ type FlowBuildSummary = {
 };
 
 const STATE_CLASS: Record<FlowTriggerSummary["state"], string> = {
-  active:   "bg-emerald-500/12 text-emerald-700 border-emerald-500/30",
-  draft:    "bg-amber-500/12 text-amber-700 border-amber-500/30",
-  disabled: "bg-slate-500/12 text-slate-500 border-slate-500/30",
+  active:   "bg-brand-icon/10 text-brand-icon border-brand-icon/30",
+  draft:    "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))] border-[hsl(var(--status-warn)/0.3)]",
+  disabled: "bg-muted text-muted-foreground border-border",
 };
 
 function formatRelative(ms: number | undefined | null): string {
@@ -354,7 +354,16 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
   }, [gw, markBusy, navigate, refresh]);
 
   const openFlowEditor = useCallback((f: FlowSummary) => {
-    const sessionKey = `agent:main:aa:${crypto.randomUUID()}`;
+    // Deterministic session key per (workspace, flow path) so clicking
+    // Edit on the same flow resumes the same conversation instead of
+    // burning a fresh session every click. Operators expect to see
+    // their previous edit history when reopening a flow.
+    const slug = `${f.workspaceId}::${toWorkspaceRelative(f.path)}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 120);
+    const sessionKey = `agent:main:aa:flow-edit-${slug}`;
     resetChat();
     const params = new URLSearchParams({
       flowEdit: toWorkspaceRelative(f.path),
@@ -379,46 +388,45 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
   return (
     <>
       <div className="py-3 flex items-center gap-3 flex-wrap">
-        <div className="relative flex-1 min-w-[220px] max-w-md">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            className="pl-8 h-9"
-            placeholder="Search flow, workspace, trigger type"
+        <div className="relative flex-1 min-w-[280px] max-w-xl">
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-brand-icon" />
+          <input
+            type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search flow, workspace, trigger type"
+            className="w-full h-11 rounded-full border border-border bg-card pl-11 pr-4 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
           />
         </div>
         <div className="text-xs text-muted-foreground whitespace-nowrap tabular-nums">
-          <span className="text-foreground font-medium">{activeTriggers}</span> active
+          <span className="text-foreground font-semibold">{activeTriggers}</span> active
           <span className="mx-1.5 text-border">·</span>
           {totalTriggers} total
         </div>
         <div className="flex-1" />
-        <Button
-          variant="ghost"
-          size="sm"
-          className="text-muted-foreground hover:text-rose-700"
+        <button
+          type="button"
           onClick={() => setKillConfirm(true)}
           disabled={totalTriggers === 0}
           title="Disable every trigger system-wide"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-destructive text-destructive-foreground text-sm font-semibold hover:bg-destructive/90 transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          <ShieldAlert className="h-4 w-4 mr-1.5" />
+          <ShieldAlert className="h-4 w-4" strokeWidth={2.25} />
           Kill all
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-9 w-9"
+        </button>
+        <button
+          type="button"
           onClick={() => void refresh()}
           aria-label="Refresh"
           disabled={loading}
+          className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-brand-icon/10 text-brand-icon hover:bg-brand-icon/20 transition-colors disabled:opacity-50"
         >
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-        </Button>
+        </button>
       </div>
 
       {error && (
-        <div className="mb-4 rounded-md border border-rose-500/40 bg-rose-500/8 px-3 py-2 text-sm text-rose-700">
+        <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/8 px-3 py-2 text-sm text-rose-700">
           {error}
         </div>
       )}
@@ -430,17 +438,17 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
       )}
 
       {filtered.length > 0 && (
-        <div className="overflow-hidden rounded-md border bg-card">
+        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
           <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-[11px] uppercase tracking-wide text-muted-foreground">
+            <thead className="bg-muted/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
               <tr>
-                <th className="text-left font-medium px-2 py-1.5 w-6"></th>
-                <th className="text-left font-medium px-2 py-1.5">Flow</th>
-                <th className="text-left font-medium px-2 py-1.5">Workspace</th>
-                <th className="text-left font-medium px-2 py-1.5">Triggers</th>
-                <th className="text-left font-medium px-2 py-1.5">Build</th>
-                <th className="text-left font-medium px-2 py-1.5">Steps</th>
-                <th className="w-10 px-2 py-1.5"></th>
+                <th className="text-left px-4 py-3 w-8"></th>
+                <th className="text-left px-4 py-3">Flow</th>
+                <th className="text-left px-4 py-3">Workspace</th>
+                <th className="text-left px-4 py-3">Triggers</th>
+                <th className="text-left px-4 py-3">Build</th>
+                <th className="text-left px-4 py-3">Steps</th>
+                <th className="w-10 px-2 py-3"></th>
               </tr>
             </thead>
             <tbody>
@@ -485,7 +493,7 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
           </button>
 
           {showDisabled && (
-            <div className="mt-3 overflow-hidden rounded-md border bg-card opacity-80">
+            <div className="mt-3 overflow-hidden rounded-xl border bg-card opacity-80">
               <table className="w-full text-sm">
                 <tbody>
                   {disabledFlows.map((f) => {
@@ -578,49 +586,49 @@ function FlowRow({
     <>
       <tr
         data-flow-row={rowKey}
-        className={`border-t ${open ? "bg-muted/20" : ""} hover:bg-muted/30 transition-colors cursor-pointer`}
+        className={`border-t border-border ${open ? "bg-muted/30" : ""} hover:bg-muted/40 transition-colors cursor-pointer`}
         onClick={onToggle}
       >
-        <td className="px-2 py-1.5 text-muted-foreground">
+        <td className="px-4 py-4 text-brand-icon">
           {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
         </td>
-        <td className="px-2 py-1.5 font-medium">
-          <div className="leading-tight truncate max-w-[260px]">{flow.name}</div>
+        <td className="px-4 py-4">
+          <div className="text-[15px] font-bold text-foreground truncate leading-tight max-w-[280px]">{flow.name}</div>
           {flow.description ? (
-            <div className="text-[11px] leading-tight text-muted-foreground truncate max-w-[260px]">
+            <div className="text-[12px] leading-snug text-muted-foreground truncate max-w-[280px] mt-0.5">
               {flow.description}
             </div>
           ) : (
             <Link
               to={workspaceFolderHref(flow.workspaceId, flow.path)}
               onClick={(e) => e.stopPropagation()}
-              className="text-[11px] leading-tight text-primary underline-offset-2 hover:underline truncate max-w-[260px] block font-mono"
+              className="text-[12px] leading-snug text-brand-icon hover:underline truncate max-w-[280px] block font-mono mt-0.5"
               title={toWorkspaceRelative(flow.path)}
             >
               {flow.path.split(/[\\/]/).slice(-3).join("/")}
             </Link>
           )}
         </td>
-        <td className="px-2 py-1.5 text-[12px] truncate max-w-[160px]">
+        <td className="px-4 py-4">
           <Link
             to={`/workspaces/${encodeURIComponent(flow.workspaceId)}`}
             onClick={(e) => e.stopPropagation()}
-            className="font-medium text-primary underline-offset-2 hover:underline"
+            className="inline-flex items-center px-3 py-0.5 rounded-full border border-border text-[12px] font-semibold text-foreground bg-transparent hover:border-brand-icon/40 transition-colors max-w-[180px] truncate"
             title={`Open ${flow.workspaceName}`}
           >
             {flow.workspaceName}
           </Link>
         </td>
-        <td className="px-2 py-1.5">
+        <td className="px-4 py-4">
           {flow.triggers.length === 0 ? (
             <span className="text-[12px] text-muted-foreground">none</span>
           ) : (
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1.5">
               {flow.triggers.map((t) => (
                 <Badge
                   key={t.subscriptionId}
                   variant="outline"
-                  className={`${STATE_CLASS[t.state]} text-[11px] px-1.5 py-0 font-mono`}
+                  className={`${STATE_CLASS[t.state]} text-[12px] px-2.5 py-0.5`}
                 >
                   {t.type}
                   {t.state !== "active" ? ` · ${t.state}` : ""}
@@ -629,7 +637,7 @@ function FlowRow({
               {flow.unregisteredTriggerCount > 0 && (
                 <Badge
                   variant="outline"
-                  className="bg-rose-500/12 text-rose-700 border-rose-500/30 text-[11px] px-1.5 py-0"
+                  className="bg-destructive/12 text-destructive border-destructive/30 text-[12px] px-2.5 py-0.5"
                 >
                   +{flow.unregisteredTriggerCount} unregistered
                 </Badge>
@@ -637,84 +645,85 @@ function FlowRow({
             </div>
           )}
         </td>
-        <td className="px-2 py-1.5">
+        <td className="px-4 py-4">
           <BuildCell build={latestBuild} hasTriggers={flow.triggers.length > 0} />
         </td>
-        <td className="px-2 py-1.5">
-          <span className="inline-flex items-center gap-1">
-            <Badge variant="secondary" className="font-mono tabular-nums text-[11px] px-1.5 py-0">
+        <td className="px-4 py-4">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-flex items-center justify-center min-w-[28px] h-6 px-2 rounded-full bg-muted text-foreground text-[12px] font-bold tabular-nums">
               {flow.stepCount}
-            </Badge>
+            </span>
             {hasDownstream && (
-              <span className="text-[10px] text-muted-foreground/70">+refs</span>
+              <span className="text-[11px] text-muted-foreground/70">+refs</span>
             )}
           </span>
         </td>
-        <td className="px-2 py-1.5 text-right whitespace-nowrap">
-          <div className="inline-flex items-center gap-0.5">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7"
+        <td className="px-4 py-4 text-right whitespace-nowrap">
+          <div className="inline-flex items-center gap-1.5">
+            <button
+              type="button"
               disabled={running}
               onClick={(e) => { e.stopPropagation(); onRunLatestBuild(); }}
               title="Run latest accepted build"
               aria-label="Run latest accepted build"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-brand-icon/10 text-brand-icon hover:bg-brand-icon/20 transition-colors disabled:opacity-50"
             >
-              <Play className={`h-3.5 w-3.5 ${running ? "animate-pulse" : ""}`} />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7"
+              <Play className={`h-4 w-4 ${running ? "animate-pulse" : ""}`} strokeWidth={2.25} />
+            </button>
+            <button
+              type="button"
               onClick={(e) => { e.stopPropagation(); onEdit(); }}
               title="Edit flow"
               aria-label="Edit flow"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-brand-icon/10 text-brand-icon hover:bg-brand-icon/20 transition-colors"
             >
-              <Pencil className="h-3.5 w-3.5" />
-            </Button>
+              <Pencil className="h-4 w-4" strokeWidth={2.25} />
+            </button>
           </div>
         </td>
       </tr>
       {open && (
-        <tr className="border-t bg-muted/10">
+        <tr className="border-t border-border bg-muted/20">
           <td></td>
-          <td colSpan={6} className="px-4 py-3">
-            <MetaStrip
-              workspaceId={flow.workspaceId}
-              flowPath={flow.path}
-              build={latestBuild}
-            />
-            {flow.parseError && (
-              <div className="mt-2 rounded border border-rose-500/40 bg-rose-500/8 px-2 py-1.5 text-[12px] text-rose-700">
-                Parse error: {flow.parseError}
-              </div>
-            )}
-            {!latestBuild && flow.triggers.length > 0 && (
-              <div className="mt-2 flex items-start gap-2 rounded border border-amber-500/30 bg-amber-500/8 px-2.5 py-1.5 text-[12px] text-amber-800">
-                <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-                <span>No accepted build yet. Compile and accept the flow before triggers will execute.</span>
-              </div>
-            )}
-            <div className="mt-3 grid gap-x-6 gap-y-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-              <div className="space-y-3 min-w-0">
-                {flow.triggers.length > 0 && (
-                  <TriggersBlock
-                    workspaceId={flow.workspaceId}
-                    triggers={flow.triggers}
-                    busyIds={busyIds}
-                    onToggleTrigger={onToggleTrigger}
-                    onTestFire={onTestFire}
-                  />
-                )}
-                {latestBuild && (
-                  <BuildBlock build={latestBuild} />
-                )}
-              </div>
-              <div className="min-w-0">
-                {flow.steps.length > 0 && (
-                  <StepsBlock steps={flow.steps} workspaceId={flow.workspaceId} />
-                )}
+          <td colSpan={6} className="px-4 py-5">
+            <div className="rounded-2xl border border-border bg-card p-5 shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.10)] space-y-4">
+              <MetaStrip
+                workspaceId={flow.workspaceId}
+                flowPath={flow.path}
+                build={latestBuild}
+              />
+              {flow.parseError && (
+                <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/12 px-3 py-2.5 text-[12px] text-destructive">
+                  <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" strokeWidth={2.25} />
+                  <span><span className="font-semibold">Parse error:</span> {flow.parseError}</span>
+                </div>
+              )}
+              {!latestBuild && flow.triggers.length > 0 && (
+                <div className="flex items-start gap-2 rounded-xl border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] px-3 py-2.5 text-[12px] text-[hsl(var(--status-warn))]">
+                  <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" strokeWidth={2.25} />
+                  <span>No accepted build yet. Compile and accept the flow before triggers will execute.</span>
+                </div>
+              )}
+              <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+                <div className="space-y-4 min-w-0">
+                  {flow.triggers.length > 0 && (
+                    <TriggersBlock
+                      workspaceId={flow.workspaceId}
+                      triggers={flow.triggers}
+                      busyIds={busyIds}
+                      onToggleTrigger={onToggleTrigger}
+                      onTestFire={onTestFire}
+                    />
+                  )}
+                  {latestBuild && (
+                    <BuildBlock build={latestBuild} />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  {flow.steps.length > 0 && (
+                    <StepsBlock steps={flow.steps} workspaceId={flow.workspaceId} />
+                  )}
+                </div>
               </div>
             </div>
           </td>
@@ -734,7 +743,7 @@ function BuildCell({ build, hasTriggers }: { build?: FlowBuildSummary; hasTrigge
       return (
         <Badge
           variant="outline"
-          className="bg-amber-500/10 text-amber-700 border-amber-500/30 text-[11px] px-1.5 py-0 gap-1"
+          className="bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))] border-[hsl(var(--status-warn)/0.3)] text-[11px] px-1.5 py-0 gap-1"
           title="Triggers will not fire until a build is accepted"
         >
           <AlertTriangle className="h-3 w-3" />
@@ -746,7 +755,7 @@ function BuildCell({ build, hasTriggers }: { build?: FlowBuildSummary; hasTrigge
   }
   return (
     <div className="leading-tight">
-      <Badge variant="outline" className="bg-emerald-500/12 text-emerald-700 border-emerald-500/30 text-[11px] px-1.5 py-0">
+      <Badge variant="outline" className="bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] border-[hsl(var(--status-done)/0.3)] text-[11px] px-1.5 py-0">
         accepted
       </Badge>
       <div className="text-[11px] text-muted-foreground mt-0.5">
@@ -993,10 +1002,10 @@ function StepsBlock({ steps, workspaceId }: { steps: FlowSummary["steps"]; works
                 <span className="flex gap-1 flex-wrap">
                   {refs.map((r, ri) => {
                     const cls = r.kind === "job"
-                      ? "bg-violet-500/10 text-violet-700 border-violet-500/30 text-[10px] px-1 py-0"
+                      ? "bg-brand-icon/12 text-brand-icon border-brand-icon/30 text-[10px] px-1 py-0"
                       : r.kind === "flow"
-                        ? "bg-sky-500/10 text-sky-700 border-sky-500/30 text-[10px] px-1 py-0"
-                        : "bg-amber-500/10 text-amber-700 border-amber-500/30 text-[10px] px-1 py-0";
+                        ? "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))] border-[hsl(var(--status-running)/0.3)] text-[10px] px-1 py-0"
+                        : "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))] border-[hsl(var(--status-warn)/0.3)] text-[10px] px-1 py-0";
                     // Cross-flow refs assume the same workspace; library deep-link auto-expands the row.
                     const href = r.kind === "flow"
                       ? `/manage/flows/library?flow=${encodeURIComponent(r.name)}&ws=${encodeURIComponent(workspaceId)}`

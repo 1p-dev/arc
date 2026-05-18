@@ -73,7 +73,7 @@ const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
     id: "codex",
     name: "ChatGPT Subscription",
     description: "ChatGPT Plus/Pro via OpenAI",
-    color: "bg-emerald-500/10 text-emerald-600",
+    color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]",
     auth: "browser-oauth",
     oauthProvider: "openai-codex",
     oauthInstructions: [
@@ -86,7 +86,7 @@ const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
     id: "claude-code",
     name: "Claude Code",
     description: "Anthropic subscription (Claude Pro/Max)",
-    color: "bg-amber-500/10 text-amber-600",
+    color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]",
     auth: "browser-oauth",
     oauthProvider: "anthropic",
     oauthInstructions: [
@@ -102,7 +102,7 @@ const PROVIDERS_OTHER: ProviderDef[] = [
     id: "cloud-ollama",
     name: "Ollama Cloud",
     description: "Cloud-hosted open models (DeepSeek, Qwen, Gemma, Mistral)",
-    color: "bg-sky-500/10 text-sky-600",
+    color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]",
     auth: "api-key",
     placeholder: "Ollama API key",
     defaultModel: "cloud-ollama/deepseek-v3.2",
@@ -115,7 +115,7 @@ const PROVIDERS_OTHER: ProviderDef[] = [
     id: "openrouter",
     name: "OpenRouter",
     description: "Access many models with one API key",
-    color: "bg-violet-500/10 text-violet-600",
+    color: "bg-brand-icon/12 text-brand-icon",
     auth: "api-key",
     envVar: "OPENROUTER_API_KEY",
     placeholder: "sk-or-...",
@@ -130,7 +130,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     id: "anthropic-api",
     name: "Anthropic API key",
     description: "Direct API access (usage-based billing)",
-    color: "bg-amber-500/10 text-amber-600",
+    color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]",
     auth: "api-key",
     envVar: "ANTHROPIC_API_KEY",
     placeholder: "sk-ant-...",
@@ -140,7 +140,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     id: "openai-api",
     name: "OpenAI API key",
     description: "Direct API access (usage-based billing)",
-    color: "bg-emerald-500/10 text-emerald-600",
+    color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]",
     auth: "api-key",
     envVar: "OPENAI_API_KEY",
     placeholder: "sk-...",
@@ -896,7 +896,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
               )}
 
               <div className="space-y-2">
-                <label className={`text-sm font-medium ${oauthFlowType === "code" ? "text-foreground" : "text-red-500"}`}>
+                <label className={`text-sm font-medium ${oauthFlowType === "code" ? "text-foreground" : "text-destructive"}`}>
                   {oauthFlowType === "code" ? "Paste the authorization code" : "Copy the broken url here"}
                 </label>
                 <input
@@ -1054,7 +1054,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
                   <button
                     type="button"
                     onClick={() => { setCpApiType("openai"); setCpTestStatus("idle"); setCpTestMessage(""); }}
-                    className={`flex-1 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                    className={`flex-1 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
                       cpApiType === "openai" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
@@ -1063,7 +1063,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
                   <button
                     type="button"
                     onClick={() => { setCpApiType("ollama"); setCpTestStatus("idle"); setCpTestMessage(""); }}
-                    className={`flex-1 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                    className={`flex-1 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
                       cpApiType === "ollama" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
@@ -1237,8 +1237,8 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
         <div className="bg-card border border-border rounded-xl p-8 space-y-6">
           {/* Icon */}
           <div className="flex justify-center">
-            <div className="w-16 h-16 rounded-2xl bg-violet-500/10 flex items-center justify-center">
-              <Sparkles className="w-8 h-8 text-violet-500" />
+            <div className="w-16 h-16 rounded-2xl bg-brand-icon/12 flex items-center justify-center">
+              <Sparkles className="w-8 h-8 text-brand-icon" />
             </div>
           </div>
 
@@ -1272,10 +1272,10 @@ const inputCls =
 
 function CostWarning() {
   return (
-    <div className="flex gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3.5 py-3">
-      <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+    <div className="flex gap-2.5 rounded-lg border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] px-3.5 py-3">
+      <AlertTriangle className="w-4 h-4 text-[hsl(var(--status-warn))] shrink-0 mt-0.5" />
       <p className="text-xs text-amber-900 dark:text-amber-200/80 leading-relaxed">
-        <span className="font-semibold text-amber-950 dark:text-amber-300">Agents burn through tokens fast.</span>{" "}
+        <span className="font-semibold text-amber-950 dark:text-[hsl(var(--status-warn))]">Agents burn through tokens fast.</span>{" "}
         Subscription services like Claude Code and ChatGPT are subsidised by their
         providers and typically cost 5–10x less than direct API keys for the same
         models.
