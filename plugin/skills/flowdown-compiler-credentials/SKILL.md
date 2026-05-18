@@ -1,6 +1,6 @@
 ---
 name: flowdown-compiler-credentials
-description: How a Flowdown Node artifact loads credentials (workspace config/credentials/<service>.json + <NAME>_CREDENTIALS_PATH env var) and how RUN SKILL references in the source flow flow through to the bound LLM (config.skills + skillPreamble in the prompt - no inlining of skill body). Load when the source flow needs external-service credentials or references skills via RUN SKILL.
+description: How a Flowdown Node artifact loads credentials (workspace config/credentials/<service>.json + <NAME>_CREDENTIALS_PATH env var) and how RUN SKILL references in the source flow flow through to the bound LLM (artifact passes config.skills as the `skills:` option to rt.callAgentText / rt.ask_agent / rt.ask_human; the gateway resolves bodies and auto-prepends them - no hand-rolled skillPreamble, no inlining at compile time). Load when the source flow needs external-service credentials or references skills via RUN SKILL.
 color: indigo
 emoji: "🔑"
 disable-model-invocation: true

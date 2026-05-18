@@ -259,8 +259,10 @@ API call? If yes → answer the next set:
     catalog (the linter's R2 check fires at lint time; this is the
     runtime catalog verify).
   - List the names; they ALL go into `config.skills` of the artifact
-    and into the skillPreamble of the LLM-bound `ask_*` calls (per
-    `flowdown-compiler-credentials`).
+    and the artifact passes that array as `skills:` on every LLM-
+    bound `ask_*` / `callAgentText` / `callAgentJson` call. The
+    gateway resolves each name to its SKILL.md body and auto-prepends.
+    No `skillPreamble`. Per `flowdown-compiler-credentials` § 2.
 
 **People (ASK OPERATOR / named contacts / `channel:operator`)?** Grep
 the FLOW.md for `**ASK OPERATOR**`, named-person mentions, and
@@ -536,9 +538,13 @@ build merely exists.
       workspaceId})` and verify only current-source rows remain.
 - [ ] **Skills wired through**: if Section 0 listed `RUN SKILL`
       references, verify `bindings.json` contains them in
-      `config.skills` AND the artifact's `ask_*` call site builds a
-      `skillPreamble` from `config.skills` (grep the artifact for
-      `skillPreamble`).
+      `config.skills` AND every LLM-bound ask in the artifact
+      (`rt.callAgentText`, `rt.callAgentJson`, `rt.ask_agent`,
+      `rt.ask_human`) passes `skills: config.skills` as an option.
+      Reject any artifact that hand-rolls a `skillPreamble` string
+      or inlines the skill body into the prompt — both are deprecated
+      shapes that ship the leak vector (see
+      `flowdown-compiler-credentials` § 2).
 - [ ] **Credentials wired**: if Section 0 listed credentials,
       `manifest.bindings.credentials` includes them and the artifact's
       child-process `spawn` calls inject the env vars.

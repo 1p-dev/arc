@@ -289,8 +289,11 @@ Coordinator instructions:
     * The existing-trigger-rows check is yours to run via
       `flow_triggers_list` + `flow_triggers_unregister_flow` for any
       stale rows.
-    * The RUN SKILL refs → `config.skills` + `skillPreamble` wiring
-      decision is yours to specify in the plan.
+    * The RUN SKILL refs → `config.skills` wiring decision is yours
+      to specify in the plan. The artifact passes `config.skills` to
+      `rt.callAgentText` / `rt.ask_agent` / `rt.ask_human` via the
+      `skills:` option; the gateway auto-prepends the SKILL.md bodies.
+      No hand-rolled `skillPreamble` (deprecated 2026-05-18).
 - Plan has exactly one downstream task: compile and accept the build,
   delegated to agentId "flowdown-compiler".
 - If a remaining operator-choice gap surfaces, stop and report it
