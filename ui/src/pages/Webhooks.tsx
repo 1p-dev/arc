@@ -152,7 +152,7 @@ export default function Webhooks() {
           const isMissingMethod = /unknown method:/i.test(error);
           const title = isMissingMethod ? "Gateway plugin not loaded" : "Couldn't reach the gateway";
           const detail = isMissingMethod
-            ? "The agency-agent plugin (where Webhooks lives) isn't loaded on your gateway. Restart the gateway from agency-agent-main to enable this page."
+            ? "The Easy plugin (where Webhooks lives) isn't loaded on your gateway. Restart the gateway from the Easy repo to enable this page."
             : error;
           return (
             <div className="rounded-2xl border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.08)] px-4 py-3 flex items-start gap-3">

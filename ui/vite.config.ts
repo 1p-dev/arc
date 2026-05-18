@@ -51,6 +51,14 @@ export default defineConfig(({ mode }) => ({
         target: "http://127.0.0.1:19001",
         changeOrigin: true,
       },
+      "/__files__": {
+        target: "http://127.0.0.1:19001",
+        changeOrigin: true,
+      },
+      "/__avatars__": {
+        target: "http://127.0.0.1:19001",
+        changeOrigin: true,
+      },
       "/api": {
         target: "http://127.0.0.1:18080",
         changeOrigin: true,
