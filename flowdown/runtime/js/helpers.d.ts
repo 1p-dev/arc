@@ -42,3 +42,18 @@ export function runArtifact(main: () => Promise<unknown> | unknown): void;
  * record. Missing keys leave the placeholder in place.
  */
 export function interpolate(template: string, values?: Record<string, unknown>): string;
+
+/**
+ * Defence-in-depth scrub for LLM responses that reach a human-visible
+ * surface. Strips `<skills_load>` / `<skill_load>` markup, the gateway's
+ * `<<< SKILL: ... >>>` auto-prepend framing if echoed back, JSON envelopes
+ * (with configurable field list), and surrounding markdown fences.
+ *
+ * Use on every `rt.callAgentText` result destined for a Zendesk note, email
+ * body, Slack message, draft reply, or `rt.notify_human` body. See
+ * `plugin/skills/flowdown-compiler-credentials/SKILL.md` § 6.
+ */
+export function sanitiseAgentText(
+  text: string | null | undefined,
+  opts?: { jsonFields?: string[] },
+): string;

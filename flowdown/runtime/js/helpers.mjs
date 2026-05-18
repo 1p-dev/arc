@@ -145,3 +145,78 @@ export function interpolate(template, values = {}) {
     return match;
   });
 }
+
+// ---------------------------------------------------------------------------
+// sanitiseAgentText — defence-in-depth scrub for LLM responses that reach
+// a human-visible surface (Zendesk note, email body, Slack message, draft
+// reply). Strips tool-call markup the model occasionally echoes back, JSON
+// envelopes, markdown fences, and the auto-prepend framing the gateway
+// adds when `skills: [...]` is passed.
+//
+// Usage:
+//   const response = await rt.callAgentText(prompt, { agentId, timeoutMs,
+//     skills: config.skills });
+//   const clean = sanitiseAgentText(response.text ?? "");
+//
+// The primary leak vector (a <skills_load> directive in the prompt that the
+// model echoes back as literal text) was closed by passing `skills:` into
+// callAgentText so the gateway auto-prepends bodies instead — see
+// flowdown-compiler-credentials § 6 and
+// engram/inbox/2026-05-18-skills-as-runtime-injection.md. This helper stays
+// as defence-in-depth for the cases the new shape doesn't cover: JSON
+// envelopes when prompts say "plain text only", markdown fences, and other-
+// agent-profile quirks where the model still emits skills_load-shaped text.
+//
+// History anchor (the bug this prevents): 2026-05-17 session 47318df3
+// posted a Zendesk draft as the literal text
+//   <skills_load names="easyone-zendesk-draft-reply" />
+//   {"body":"Hi,\n\nThanks for checking..."}
+// ---------------------------------------------------------------------------
+
+export function sanitiseAgentText(text, opts = {}) {
+  const jsonFields = opts.jsonFields ?? ["replyBody", "body", "text", "message", "content"];
+  let out = String(text ?? "").trim();
+
+  // 1. Strip tool-directive tags the model echoes back.
+  out = out.replace(/<skills_load\b[^>]*\/?>/gi, "").trim();
+  out = out.replace(/<skill_load\b[^>]*\/?>/gi, "").trim();
+
+  // 2. Strip the gateway's skill-body auto-prepend framing if the model
+  // echoed it (rare but possible). The framing is:
+  //   <<< SKILL: <name> (<source>) >>>
+  //   <body>
+  //   <<< END SKILL: <name> >>>
+  // Drop SKILL ... END SKILL markers, keep the body the markers wrap
+  // around. Multi-line, DOT-ALL semantics emulated.
+  out = out.replace(/<<<\s*END SKILL:[^>]*>>>/gi, "").trim();
+  out = out.replace(/<<<\s*SKILL:[^>]*>>>/gi, "").trim();
+  // Drop the preamble marker too if echoed.
+  out = out.replace(/^---\s*TASK\s*---\s*/i, "").trim();
+
+  // 3. If the body is wrapped in a JSON envelope, lift the field out.
+  const first = out.indexOf("{");
+  const last  = out.lastIndexOf("}");
+  if (first !== -1 && last > first) {
+    const candidate = out.slice(first, last + 1);
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === "object") {
+        for (const f of jsonFields) {
+          if (typeof parsed[f] === "string") { out = parsed[f].trim(); break; }
+        }
+      }
+    } catch { /* not JSON, leave as-is */ }
+  }
+
+  // 4. Strip surrounding markdown fences.
+  out = out.replace(/^```(?:json|text|markdown|md)?\s*/i, "").replace(/```$/i, "").trim();
+
+  // 5. If a half-extracted JSON prefix slipped through, peel it.
+  out = out.replace(/^\s*\{\s*"(?:replyBody|body|text|message|content)"\s*:\s*"?/i, "").trim();
+  out = out.replace(/"\s*}\s*$/g, "").trim();
+
+  // 6. Unescape literal escape sequences from a JSON-string pass-through.
+  out = out.replace(/\\n/g, "\n").replace(/\\"/g, '"').trim();
+
+  return out;
+}
