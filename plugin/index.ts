@@ -116,6 +116,7 @@ import {
   migrateJobsToDefaultWorkspace,
 } from "./src/tools/workspace-manager.js";
 import { jobsHttpHandler } from "./src/http-handler.js";
+import { nodeRedHttpHandler } from "./src/node-red-proxy.js";
 import { handleWorkspaceOAuthCallback } from "./src/tools/workspace-sync.js";
 import { ensureToolsDenied, registerToolDenyHook } from "./src/tool-deny.js";
 import { registerCoordinatorSpawnGuard } from "./src/coordinator-spawn-guard.js";
@@ -548,6 +549,25 @@ const teamOrchestration = {
     api.registerHttpRoute({
       path: "/__jobs__",
       handler: jobsHttpHandler,
+      auth: "plugin",
+      match: "prefix",
+    });
+    // Same-origin reverse proxy to the embedded Node-RED admin UI
+    // (default port 18811). Lets the iframe at /manage/automations load
+    // through the gateway origin in production. Auth: "plugin" — the
+    // gateway's bearer-token check gates access so only authenticated
+    // operators reach Node-RED. WS upgrades for /red/comms are handled
+    // by the gateway's underlying WS upgrade handler binding to the
+    // same target.
+    api.registerHttpRoute({
+      path: "/red",
+      handler: nodeRedHttpHandler,
+      auth: "plugin",
+      match: "prefix",
+    });
+    api.registerHttpRoute({
+      path: "/comms",
+      handler: nodeRedHttpHandler,
       auth: "plugin",
       match: "prefix",
     });
