@@ -13,6 +13,10 @@ import {
 import { useStickerCapable } from "./useStickerCapable";
 import { cn } from "@/lib/utils";
 
+// Frank's 66e26002 — disable the corner sticker by default so it doesn't
+// appear on every page. Re-enable per build by flipping this to true.
+export const STICKER_CORNER_ENABLED = false;
+
 type CornerSide = "left" | "right";
 const SIDE_LS_KEY = "agency-agent:notes:corner-side";
 
