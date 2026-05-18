@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import {
   Sheet,
@@ -62,10 +62,16 @@ export function ToolPickerDrawer(props: Props) {
 
   const [selection, setSelection] = useState<Set<string>>(initial);
 
-  // Reset selection when drawer opens (initial depends on operator state at open time).
+  // Snapshot `initial` at open-time. The parent recreates `addedTools`
+  // on every render, which makes `initial` a fresh Set each pass — if
+  // we used it directly as an effect dep, every checkbox click would
+  // reset the selection (clicked tool untick'd) because the click
+  // bubbles a parent re-render before our state commit.
+  const initialRef = useRef(initial);
+  initialRef.current = initial;
   useEffect(() => {
-    if (props.open) setSelection(new Set(initial));
-  }, [props.open, initial]);
+    if (props.open) setSelection(new Set(initialRef.current));
+  }, [props.open]);
 
   const toggle = (name: string, checked: boolean) => {
     setSelection((prev) => {
@@ -149,7 +155,7 @@ export function ToolPickerDrawer(props: Props) {
                   <li key={tool.name}>
                     <label
                       className={cn(
-                        "flex cursor-pointer items-start gap-3 rounded-md px-4 py-3 hover:bg-muted/60",
+                        "flex cursor-pointer items-start gap-3 rounded-xl px-4 py-3 hover:bg-muted/60",
                         !relevant && "opacity-50",
                       )}
                     >
@@ -169,7 +175,7 @@ export function ToolPickerDrawer(props: Props) {
                             variant="outline"
                             className={cn(
                               "ml-auto text-[10px] uppercase tracking-wide",
-                              tool.source === "plugin" ? "border-sky-300 text-sky-700 dark:text-sky-300" : "border-amber-300 text-amber-700 dark:text-amber-300",
+                              tool.source === "plugin" ? "border-sky-300 text-[hsl(var(--status-running))] dark:text-[hsl(var(--status-running))]" : "border-amber-300 text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]",
                             )}
                           >
                             {tool.source}

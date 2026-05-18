@@ -80,7 +80,7 @@ export default function JobWorkspacePanel({ jobId, workspaces, onWorkspacesChang
             <button
               type="button"
               onClick={() => { setMenuOpen(false); explorerRef.current?.triggerUpload(); }}
-              className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-muted transition-colors text-left cursor-pointer md:hidden"
+              className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-xl hover:bg-muted transition-colors text-left cursor-pointer md:hidden"
             >
               <Upload className="h-3.5 w-3.5" />
               Upload
@@ -88,7 +88,7 @@ export default function JobWorkspacePanel({ jobId, workspaces, onWorkspacesChang
             <button
               type="button"
               onClick={() => { setMenuOpen(false); explorerRef.current?.triggerCreateFolder(); }}
-              className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-muted transition-colors text-left cursor-pointer md:hidden"
+              className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-xl hover:bg-muted transition-colors text-left cursor-pointer md:hidden"
             >
               <FolderPlus className="h-3.5 w-3.5" />
               New Folder
@@ -96,7 +96,7 @@ export default function JobWorkspacePanel({ jobId, workspaces, onWorkspacesChang
             <button
               type="button"
               onClick={() => { setMenuOpen(false); explorerRef.current?.downloadCurrentDirAsZip(); }}
-              className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-muted transition-colors text-left cursor-pointer"
+              className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-xl hover:bg-muted transition-colors text-left cursor-pointer"
             >
               <FileArchive className="h-3.5 w-3.5" />
               Download as zip
@@ -105,7 +105,7 @@ export default function JobWorkspacePanel({ jobId, workspaces, onWorkspacesChang
             <button
               type="button"
               onClick={() => { setMenuOpen(false); setManageOpen(true); }}
-              className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-muted transition-colors text-left cursor-pointer"
+              className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-xl hover:bg-muted transition-colors text-left cursor-pointer"
             >
               <Settings className="h-3.5 w-3.5" />
               Manage workspaces
@@ -124,7 +124,7 @@ export default function JobWorkspacePanel({ jobId, workspaces, onWorkspacesChang
             <button
               key={i}
               onClick={() => setActiveIndex(i)}
-              className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
+              className={`px-2.5 py-1 text-xs font-medium rounded-xl transition-colors ${
                 activeIndex === i
                   ? "bg-primary/10 text-primary"
                   : "text-muted-foreground hover:text-foreground hover:bg-accent"

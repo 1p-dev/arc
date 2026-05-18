@@ -241,15 +241,18 @@ export default function Alerts() {
   );
 
   return (
-    <PageShell padding="px-6 py-8">
-      <div className="space-y-10">
-      {/* Intro blurb */}
-      <p className="text-sm text-muted-foreground max-w-2xl">
-        When an agent or flow needs to ask you something, we send it everywhere you&rsquo;ve turned on below. Your reply on any channel comes straight back.
-      </p>
+    <PageShell maxWidth="full" padding="px-6 py-8">
+      <div className="space-y-8 max-w-5xl">
+      {/* Page heading */}
+      <header className="space-y-2">
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">Alerts</h1>
+        <p className="text-sm text-muted-foreground max-w-2xl">
+          When an agent or flow needs to ask you something, we send it everywhere you&rsquo;ve turned on below. Your reply on any channel comes straight back.
+        </p>
+      </header>
 
       {saveError && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           <div className="font-medium mb-0.5">Couldn&rsquo;t save</div>
           <div className="text-xs opacity-90">{saveError}</div>
         </div>
@@ -257,13 +260,13 @@ export default function Alerts() {
 
       {/* Waiting for you -- only renders when non-empty */}
       {pendingRequests.length > 0 && (
-        <section className="rounded-xl border border-amber-300/40 bg-amber-50/60 dark:bg-amber-950/20 p-4">
-          <div className="flex items-center gap-2 mb-3">
-            <Inbox className="w-4 h-4 text-amber-700 dark:text-amber-400" />
-            <h2 className="text-sm font-semibold text-foreground">Waiting for you</h2>
+        <section className="rounded-2xl border border-[hsl(var(--status-warn))/0.3] bg-[hsl(var(--status-warn))/0.06] p-5">
+          <div className="flex items-center gap-2 mb-4">
+            <Inbox className="w-4 h-4 text-[hsl(var(--status-warn))]" />
+            <h2 className="text-sm font-bold text-foreground">Waiting for you</h2>
             <span className="text-xs text-muted-foreground">{pendingRequests.length} pending</span>
           </div>
-          <div className="space-y-3">
+          <div className="space-y-4">
             {pendingRequests.map((req) => (
               <PendingRow
                 key={req.id}
@@ -281,7 +284,7 @@ export default function Alerts() {
       ) : (
         <>
           {/* Tab bar */}
-          <div className="flex items-center gap-6 border-b border-border">
+          <div className="flex items-center gap-8 border-b border-border">
             {[
               { key: "routing" as const,  label: "What to send where" },
               { key: "channels" as const, label: "Where to reach you" },
@@ -290,9 +293,9 @@ export default function Alerts() {
               <button
                 key={tab.key}
                 onClick={() => { setActiveTab(tab.key); if (tab.key === "history") void refreshHistory(); }}
-                className={`py-2 text-sm border-b-2 -mb-px transition-colors ${
+                className={`py-3 text-sm border-b-2 -mb-px transition-colors cursor-pointer ${
                   activeTab === tab.key
-                    ? "border-primary text-foreground font-medium"
+                    ? "border-brand-icon text-foreground font-bold"
                     : "border-transparent text-muted-foreground hover:text-foreground"
                 }`}
               >
@@ -303,7 +306,7 @@ export default function Alerts() {
 
           {/* Tab 1: routing */}
           {activeTab === "routing" && (
-            <section className="!mt-3">
+            <section className="!mt-6">
               <p className="text-sm text-muted-foreground mb-6 max-w-2xl">
                 Pick which channels get which kinds of notification. The in-app bell is always included as a backup.
               </p>
@@ -311,12 +314,12 @@ export default function Alerts() {
                 {TIERS.map((tier) => {
                   const selected = new Set(routing[tier.key] ?? []);
                   return (
-                    <div key={tier.key} className="rounded-lg border border-border bg-card p-4">
-                      <div className="mb-2">
-                        <div className="text-sm font-medium text-foreground">{tier.label}</div>
-                        <div className="text-xs text-muted-foreground">{tier.blurb}</div>
+                    <div key={tier.key} className="rounded-2xl border border-border bg-card p-5">
+                      <div className="mb-4">
+                        <div className="text-sm font-bold text-foreground">{tier.label}</div>
+                        <div className="text-xs text-muted-foreground mt-0.5">{tier.blurb}</div>
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="flex flex-wrap gap-2">
                         {enabledChannelIds.map((id) => {
                           const spec = CATALOGUE_BY_ID[id];
                           const active = id === "in-app" || selected.has(id);
@@ -326,9 +329,9 @@ export default function Alerts() {
                               key={id}
                               onClick={() => { if (!forced) void toggleTier(tier.key, id); }}
                               disabled={forced}
-                              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
                                 active
-                                  ? "border-primary/60 bg-primary/10 text-primary"
+                                  ? "border-brand-icon/40 bg-brand-icon/10 text-brand-icon"
                                   : "border-border bg-card text-muted-foreground hover:bg-accent"
                               } ${forced ? "cursor-default" : "cursor-pointer"}`}
                               title={forced ? "In-app is always included" : active ? "Click to remove" : "Click to add"}
@@ -340,7 +343,7 @@ export default function Alerts() {
                         })}
                         <button
                           onClick={() => setActiveTab("channels")}
-                          className="inline-flex items-center gap-1 rounded-full border border-dashed border-border bg-card px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-accent"
+                          className="inline-flex items-center gap-1 rounded-full border border-dashed border-border bg-card px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer transition-colors"
                           title="Add another channel"
                         >
                           +
@@ -355,11 +358,11 @@ export default function Alerts() {
 
           {/* Tab 2: channels */}
           {activeTab === "channels" && (
-            <section className="!mt-3">
+            <section className="!mt-6">
               <p className="text-sm text-muted-foreground mb-6 max-w-2xl">
                 Toggle on every place you want to receive messages. Each channel can have several contacts (e.g. two Telegram chats, or work &amp; personal email). The in-app bell is always on.
               </p>
-              <div className="grid gap-2">
+              <div className="grid gap-4">
               {CHANNEL_CATALOGUE.map((spec) => {
                 const enabled = isEnabled(spec.id);
                 const state = testState[spec.id];
@@ -370,19 +373,19 @@ export default function Alerts() {
                 return (
                   <div
                     key={spec.id}
-                    className={`rounded-lg border transition-colors ${
+                    className={`rounded-2xl border transition-colors ${
                       enabled ? "border-border bg-card" : "border-border/60 bg-muted/20"
                     }`}
                   >
-                    <div className="flex items-center gap-3 px-4 py-3">
-                      <div className={`flex items-center justify-center w-9 h-9 rounded-lg ${enabled ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>
+                    <div className="flex items-center gap-3 px-5 py-4">
+                      <div className={`flex items-center justify-center w-10 h-10 rounded-xl ${enabled ? "bg-brand-icon/10 text-brand-icon" : "bg-muted text-muted-foreground"}`}>
                         {spec.id === "in-app" ? <Bell className="w-4 h-4" /> : <MessageCircle className="w-4 h-4" />}
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium text-foreground">{spec.label}</span>
+                          <span className="text-sm font-bold text-foreground">{spec.label}</span>
                           {enabled && spec.id !== "in-app" && (
-                            <span className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full bg-green-100 text-green-800 dark:bg-green-950/50 dark:text-green-400">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[hsl(var(--status-done))/0.12] text-[hsl(var(--status-done))]">
                               <Check className="w-2.5 h-2.5" /> on
                               {targets.length > 1 && <span className="ml-0.5">· {targets.length}</span>}
                             </span>
@@ -391,7 +394,7 @@ export default function Alerts() {
                             <span className="text-[11px] text-muted-foreground">always on</span>
                           )}
                         </div>
-                        <p className="text-xs text-muted-foreground truncate">
+                        <p className="text-xs text-muted-foreground truncate mt-0.5">
                           {enabled && targets.length === 0 ? "" : spec.blurb}
                         </p>
                       </div>
@@ -400,10 +403,10 @@ export default function Alerts() {
                           <button
                             onClick={() => void testChannel(spec.id)}
                             disabled={state === "testing"}
-                            className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-accent disabled:opacity-50"
+                            className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-accent disabled:opacity-50 cursor-pointer transition-colors"
                             title="Send a test notification to all configured targets"
                           >
-                            {state === "ok" ? <Check className="w-3 h-3 text-green-600" /> :
+                            {state === "ok" ? <Check className="w-3 h-3 text-[hsl(var(--status-done))]" /> :
                              state === "fail" ? <AlertTriangle className="w-3 h-3 text-destructive" /> :
                              <Send className="w-3 h-3" />}
                             <span>{state === "testing" ? "Testing…" : state === "ok" ? "Test sent" : state === "fail" ? "Failed" : "Test"}</span>
@@ -413,7 +416,7 @@ export default function Alerts() {
                           enabled ? (
                             <button
                               onClick={() => void disableChannel(spec.id)}
-                              className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground hover:text-destructive hover:border-destructive/40"
+                              className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-destructive hover:border-destructive/40 cursor-pointer transition-colors"
                               title="Turn off -- removes all targets for this channel"
                             >
                               <Power className="w-3 h-3" />
@@ -422,7 +425,7 @@ export default function Alerts() {
                           ) : (
                             <button
                               onClick={() => setExpandedId(isExpanded ? null : spec.id)}
-                              className="inline-flex items-center gap-1 rounded-md bg-primary text-primary-foreground px-2.5 py-1 text-xs hover:bg-primary/90"
+                              className="inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-3 py-1.5 text-xs font-semibold hover:bg-primary/90 cursor-pointer transition-colors"
                             >
                               Turn on
                               <ChevronDown className={`w-3 h-3 transition-transform ${isExpanded ? "rotate-180" : ""}`} />
@@ -434,12 +437,12 @@ export default function Alerts() {
 
                     {/* Channel-level test error (no target tag) */}
                     {enabled && state === "fail" && testError[spec.id] && !Object.keys(perTarget).length && (
-                      <p className="px-4 pb-3 text-[11px] text-destructive">{testError[spec.id]}</p>
+                      <p className="px-5 pb-4 text-[11px] text-destructive">{testError[spec.id]}</p>
                     )}
 
                     {/* Target rows -- listed when the channel is enabled */}
                     {enabled && spec.id !== "in-app" && targets.length > 0 && (
-                      <div className="px-4 pb-3 space-y-1">
+                      <div className="px-5 pb-4 space-y-1.5">
                         {targets.map((t, i) => {
                           const { label, key } = targetLabel(spec, t, i);
                           const err = perTarget[key];
@@ -447,11 +450,11 @@ export default function Alerts() {
                           return (
                             <div
                               key={`${spec.id}-${i}-${label}`}
-                              className={`flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs ${
-                                err ? "border-destructive/40 bg-destructive/5" : "border-border bg-muted/20"
+                              className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${
+                                err ? "border-destructive/30 bg-destructive/10" : "border-border bg-muted/30"
                               }`}
                             >
-                              <span className="font-medium text-foreground">{label}</span>
+                              <span className="font-semibold text-foreground">{label}</span>
                               {primary && primary !== label && (
                                 <span className="font-mono text-[11px] text-muted-foreground truncate">{primary}</span>
                               )}
@@ -464,7 +467,7 @@ export default function Alerts() {
                               <span className="flex-1" />
                               <button
                                 onClick={() => void removeTarget(spec.id, i)}
-                                className="text-[11px] text-muted-foreground hover:text-destructive"
+                                className="text-[11px] text-muted-foreground hover:text-destructive cursor-pointer"
                                 title="Remove this target"
                               >
                                 Remove
@@ -474,7 +477,7 @@ export default function Alerts() {
                         })}
                         <button
                           onClick={() => setExpandedId(isExpanded ? null : spec.id)}
-                          className="inline-flex items-center gap-1 rounded-md border border-dashed border-border px-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-accent"
+                          className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-accent cursor-pointer transition-colors"
                         >
                           + Add another {spec.label.toLowerCase()}
                         </button>
@@ -483,52 +486,52 @@ export default function Alerts() {
 
                     {/* Add-target form -- shown when "Turn on" (disabled channel) OR "Add another" (enabled) */}
                     {isExpanded && spec.id !== "in-app" && (
-                      <div className="px-4 pb-3 pt-1 border-t border-border/50 space-y-2">
+                      <div className="px-5 pb-4 pt-3 border-t border-border space-y-3">
                         {spec.id === "whatsapp" && (
-                          <p className="text-xs text-amber-700 dark:text-amber-400">
+                          <p className="text-xs text-[hsl(var(--status-warn))]">
                             WhatsApp needs the channel connected first. Ask an agent to run the <span className="font-mono">whatsapp-connect</span> skill, then come back here to set your JID.
                           </p>
                         )}
                         {spec.fields.map((f) => (
                           <div key={f.key}>
-                            <label className="text-[11px] text-muted-foreground">
+                            <label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                               {f.label}
-                              {f.optional && <span className="ml-1 opacity-60">(optional)</span>}
+                              {f.optional && <span className="ml-1 opacity-60 normal-case">(optional)</span>}
                             </label>
                             <input
                               type="text"
                               placeholder={f.placeholder}
                               value={draftFor(spec.id)[f.key] ?? ""}
                               onChange={(e) => updateDraft(spec.id, f.key, e.target.value)}
-                              className="w-full mt-1 rounded-md border border-border bg-background px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/40"
+                              className="w-full mt-1.5 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20 transition-colors"
                             />
                           </div>
                         ))}
                         {/* Optional label so the operator can tell multiple targets apart */}
                         {enabled && (
                           <div>
-                            <label className="text-[11px] text-muted-foreground">
-                              Label <span className="ml-1 opacity-60">(optional — e.g. &ldquo;personal&rdquo;, &ldquo;work&rdquo;)</span>
+                            <label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                              Label <span className="ml-1 opacity-60 normal-case">(optional — e.g. &ldquo;personal&rdquo;, &ldquo;work&rdquo;)</span>
                             </label>
                             <input
                               type="text"
                               placeholder="e.g. personal"
                               value={draftFor(spec.id).label ?? ""}
                               onChange={(e) => updateDraft(spec.id, "label", e.target.value)}
-                              className="w-full mt-1 rounded-md border border-border bg-background px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/40"
+                              className="w-full mt-1.5 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20 transition-colors"
                             />
                           </div>
                         )}
                         <div className="flex items-center justify-end gap-2 pt-1">
                           <button
                             onClick={() => { setExpandedId(null); setDrafts((p) => { const n = { ...p }; delete n[spec.id]; return n; }); }}
-                            className="text-xs text-muted-foreground hover:text-foreground"
+                            className="text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer px-3 py-1.5"
                           >
                             Cancel
                           </button>
                           <button
                             onClick={() => void addTarget(spec)}
-                            className="inline-flex items-center gap-1 rounded-md bg-primary text-primary-foreground px-3 py-1.5 text-xs hover:bg-primary/90"
+                            className="inline-flex items-center gap-1 rounded-full bg-primary text-primary-foreground px-4 py-2 text-xs font-semibold hover:bg-primary/90 cursor-pointer transition-colors"
                           >
                             {enabled ? "Add" : "Save and turn on"}
                           </button>
@@ -544,39 +547,42 @@ export default function Alerts() {
 
           {/* Tab 3: history */}
           {activeTab === "history" && (
-            <section className="!mt-3">
+            <section className="!mt-6">
               <div className="flex items-center justify-between mb-6">
                 <p className="text-sm text-muted-foreground max-w-2xl">Last 50 asks the operator has received.</p>
-                <button onClick={() => void refreshHistory()} className="text-xs text-muted-foreground hover:text-foreground">Refresh</button>
+                <button onClick={() => void refreshHistory()} className="text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer">Refresh</button>
               </div>
               {history.length === 0 ? (
-                <p className="text-xs text-muted-foreground">Nothing yet.</p>
+                <div className="rounded-2xl border border-dashed border-border bg-card p-10 text-center">
+                  <History className="w-8 h-8 mx-auto text-muted-foreground/40 mb-2" />
+                  <p className="text-sm text-muted-foreground">Nothing yet — operator asks will show up here.</p>
+                </div>
               ) : (
-                <div className="rounded-lg border border-border overflow-hidden">
+                <div className="rounded-2xl border border-border bg-card overflow-hidden">
                   <table className="w-full text-xs">
-                    <thead className="bg-muted/30">
+                    <thead className="bg-muted/50">
                       <tr>
-                        <th className="text-left px-3 py-2 font-medium text-muted-foreground">When</th>
-                        <th className="text-left px-3 py-2 font-medium text-muted-foreground">Question</th>
-                        <th className="text-left px-3 py-2 font-medium text-muted-foreground">Result</th>
-                        <th className="text-left px-3 py-2 font-medium text-muted-foreground">Via</th>
+                        <th className="text-left px-4 py-3 font-semibold uppercase tracking-wide text-[11px] text-muted-foreground">When</th>
+                        <th className="text-left px-4 py-3 font-semibold uppercase tracking-wide text-[11px] text-muted-foreground">Question</th>
+                        <th className="text-left px-4 py-3 font-semibold uppercase tracking-wide text-[11px] text-muted-foreground">Result</th>
+                        <th className="text-left px-4 py-3 font-semibold uppercase tracking-wide text-[11px] text-muted-foreground">Via</th>
                       </tr>
                     </thead>
                     <tbody>
                       {history.slice(0, 50).map((r) => (
-                        <tr key={r.id} className="border-t border-border">
-                          <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">{new Date(r.createdAt).toLocaleString()}</td>
-                          <td className="px-3 py-2 text-foreground truncate max-w-[24rem]" title={r.question}>{r.question}</td>
-                          <td className="px-3 py-2">
-                            <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] ${
-                              r.status === "answered" ? "bg-green-100 text-green-800 dark:bg-green-950/50 dark:text-green-400" :
-                              r.status === "timed_out" ? "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-400" :
+                        <tr key={r.id} className="border-t border-border hover:bg-muted/30 transition-colors">
+                          <td className="px-4 py-3 text-muted-foreground whitespace-nowrap text-xs">{new Date(r.createdAt).toLocaleString()}</td>
+                          <td className="px-4 py-3 text-foreground truncate max-w-[24rem] text-xs" title={r.question}>{r.question}</td>
+                          <td className="px-4 py-3">
+                            <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                              r.status === "answered" ? "bg-[hsl(var(--status-done))/0.12] text-[hsl(var(--status-done))]" :
+                              r.status === "timed_out" ? "bg-[hsl(var(--status-warn))/0.12] text-[hsl(var(--status-warn))]" :
                               "bg-muted text-muted-foreground"
                             }`}>
                               {r.status === "answered" ? "replied" : r.status === "timed_out" ? "timed out" : r.status}
                             </span>
                           </td>
-                          <td className="px-3 py-2 text-muted-foreground">{r.answeredVia ?? "—"}</td>
+                          <td className="px-4 py-3 text-muted-foreground text-xs">{r.answeredVia ?? "—"}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -617,17 +623,17 @@ function PendingRow({
   };
 
   return (
-    <div className="rounded-lg border border-amber-200/60 dark:border-amber-900/40 bg-background p-3">
-      <div className="flex items-start justify-between gap-3 mb-2">
+    <div className="rounded-xl border border-[hsl(var(--status-warn))/0.25] bg-card p-5">
+      <div className="flex items-start justify-between gap-3 mb-3">
         <div className="min-w-0">
-          <p className="text-sm text-foreground whitespace-pre-wrap break-words">{request.question}</p>
-          <p className="text-[11px] text-muted-foreground mt-1">
+          <p className="text-sm text-foreground whitespace-pre-wrap break-words leading-relaxed">{request.question}</p>
+          <p className="text-[11px] text-muted-foreground mt-1.5">
             from {request.source.kind} · {new Date(request.createdAt).toLocaleString()}
           </p>
         </div>
         <button
           onClick={() => void onCancel()}
-          className="shrink-0 text-xs text-muted-foreground hover:text-destructive"
+          className="shrink-0 text-xs font-semibold text-muted-foreground hover:text-destructive cursor-pointer"
         >
           Dismiss
         </button>
@@ -639,13 +645,13 @@ function PendingRow({
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(); } }}
           placeholder="Type your reply…"
-          className="flex-1 rounded-md border border-border bg-card px-2.5 py-1.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/40"
+          className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20 transition-colors"
           disabled={sending}
         />
         <button
           onClick={() => void submit()}
           disabled={sending || !draft.trim()}
-          className="shrink-0 inline-flex items-center gap-1 rounded-md bg-primary text-primary-foreground px-3 py-1.5 text-sm disabled:opacity-50 hover:bg-primary/90"
+          className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-4 py-2 text-sm font-semibold disabled:opacity-50 hover:bg-primary/90 cursor-pointer transition-colors"
         >
           <Send className="w-3.5 h-3.5" />
           Reply

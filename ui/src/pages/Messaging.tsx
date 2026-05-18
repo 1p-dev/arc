@@ -237,7 +237,7 @@ export default function Messaging() {
   }, [status, visibleChannels]);
 
   return (
-    <PageShell padding="px-6 py-8">
+    <PageShell maxWidth="full" padding="px-6 py-8">
       <div className="space-y-8">
         {/* Intro + refresh */}
         <div className="flex items-start justify-between gap-4">
@@ -247,7 +247,7 @@ export default function Messaging() {
           <button
             onClick={() => void fetchStatus({ probe: true })}
             disabled={refreshing || loading}
-            className="shrink-0 inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-accent disabled:opacity-50"
+            className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-accent disabled:opacity-50"
             title="Re-check every connection"
           >
             {refreshing
@@ -408,7 +408,7 @@ export default function Messaging() {
                                 <button
                                   onClick={() => setConfirm({ channel: id, accountId: acc.accountId })}
                                   disabled={isBusy}
-                                  className="shrink-0 inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground hover:text-destructive hover:border-destructive/40 disabled:opacity-50"
+                                  className="shrink-0 inline-flex items-center gap-1 rounded-xl border border-border px-2 py-1 text-xs text-muted-foreground hover:text-destructive hover:border-destructive/40 disabled:opacity-50"
                                   title="Disconnect this account"
                                   aria-label={`Disconnect ${acc.name || acc.accountId}`}
                                 >
@@ -502,7 +502,7 @@ function DisconnectDialog({
           <button
             ref={confirmBtnRef}
             onClick={onConfirm}
-            className="inline-flex items-center gap-1 rounded-md bg-destructive text-destructive-foreground px-3 py-1.5 text-xs hover:bg-destructive/90"
+            className="inline-flex items-center gap-1 rounded-full bg-destructive text-destructive-foreground px-3 py-1.5 text-xs hover:bg-destructive/90"
           >
             <Power className="w-3 h-3" aria-hidden="true" />
             Disconnect

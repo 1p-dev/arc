@@ -85,8 +85,16 @@ export function useFlowdownFile(
     if (!hasLoadedOnce.current) setLoading(true);
     setError(null);
 
+    // `flow.path` is stored absolute on disk; older gateways join it
+    // against the workspace root, producing a doubled prefix. Strip
+    // any absolute prefix down to the workspace-relative tail (the
+    // first `flows/...` segment for FLOW.md files) before sending.
+    const normalizedPath = path.startsWith("/")
+      ? (path.match(/\/(flows\/.*)$/)?.[1] ?? path.replace(/^.*?\//, ""))
+      : path;
+
     api
-      .downloadNamedWorkspaceFile(workspaceId, path)
+      .downloadNamedWorkspaceFile(workspaceId, normalizedPath)
       .then((result) => {
         if (loadIdRef.current !== id) return;
         const text = decodeText(result.contentBase64);

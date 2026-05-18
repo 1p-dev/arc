@@ -209,7 +209,7 @@ export function NoteSticker({ sticker, note }: NoteStickerProps) {
         height: size.h,
         zIndex: Z_BASE + sticker.z,
       }}
-      className="bg-yellow-50 text-gray-900 rounded-md shadow-xl border border-yellow-200/70 flex flex-col overflow-hidden"
+      className="bg-yellow-50 text-gray-900 rounded-xl shadow-xl border border-yellow-200/70 flex flex-col overflow-hidden"
     >
       <MarkdownEditorRoot
         value={note.content}

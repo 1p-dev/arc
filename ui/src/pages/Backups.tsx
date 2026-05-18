@@ -9,7 +9,7 @@ export default function Backups() {
   const [tab, setTab] = useState("exports");
 
   return (
-    <PageShell>
+    <PageShell maxWidth="full">
       <div className="max-w-5xl mx-auto">
         <p className="text-sm text-muted-foreground mb-6">
           Export and restore agents, skills, workspaces, sessions, and jobs as zip archives.

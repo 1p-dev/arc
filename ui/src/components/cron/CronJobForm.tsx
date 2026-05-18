@@ -107,7 +107,7 @@ function AutoTextarea({ value, onChange, placeholder, id, className }: {
       onInput={resize}
       placeholder={placeholder}
       rows={2}
-      className={`flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 resize-none overflow-hidden ${className ?? ""}`}
+      className={`flex w-full rounded-xl border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 resize-none overflow-hidden ${className ?? ""}`}
     />
   );
 }
@@ -415,7 +415,7 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
                             <button
                               type="button"
                               onClick={() => setShowModelPicker(true)}
-                              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-sm hover:bg-muted/50 transition-colors truncate max-w-full"
+                              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-sm hover:bg-muted/50 transition-colors truncate max-w-full"
                             >
                               <span className="truncate">{form.payloadModel.split("/").pop()}</span>
                               <ChevronDown className="w-3 h-3 shrink-0 text-muted-foreground" />
@@ -433,7 +433,7 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
                           <button
                             type="button"
                             onClick={() => setShowModelPicker(true)}
-                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-sm text-muted-foreground hover:bg-muted/50 transition-colors"
+                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-sm text-muted-foreground hover:bg-muted/50 transition-colors"
                           >
                             Select model
                             <ChevronDown className="w-3 h-3" />

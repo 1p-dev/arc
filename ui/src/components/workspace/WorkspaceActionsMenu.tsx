@@ -58,7 +58,7 @@ export default function WorkspaceActionsMenu({
           <button
             type="button"
             onClick={() => { setOpen(false); onUpload(); }}
-            className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-muted transition-colors text-left cursor-pointer md:hidden"
+            className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-xl hover:bg-muted transition-colors text-left cursor-pointer md:hidden"
           >
             <Upload className="h-3.5 w-3.5" />
             Upload
@@ -68,7 +68,7 @@ export default function WorkspaceActionsMenu({
           <button
             type="button"
             onClick={() => { setOpen(false); onCreateFolder(); }}
-            className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-muted transition-colors text-left cursor-pointer md:hidden"
+            className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-xl hover:bg-muted transition-colors text-left cursor-pointer md:hidden"
           >
             <FolderPlus className="h-3.5 w-3.5" />
             New Folder
@@ -78,7 +78,7 @@ export default function WorkspaceActionsMenu({
           <button
             type="button"
             onClick={() => { setOpen(false); onDownloadZip(); }}
-            className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-muted transition-colors text-left cursor-pointer"
+            className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-xl hover:bg-muted transition-colors text-left cursor-pointer"
           >
             <FileArchive className="h-3.5 w-3.5" />
             Download as zip
@@ -91,7 +91,7 @@ export default function WorkspaceActionsMenu({
               type="button"
               onClick={handleDelete}
               disabled={deleting}
-              className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-muted transition-colors text-left cursor-pointer text-destructive disabled:opacity-50"
+              className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-xl hover:bg-muted transition-colors text-left cursor-pointer text-destructive disabled:opacity-50"
             >
               {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
               Delete workspace
@@ -112,7 +112,7 @@ export default function WorkspaceActionsMenu({
               type="button"
               onClick={handleSyncAll}
               disabled={syncing}
-              className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-md hover:bg-muted transition-colors text-left cursor-pointer disabled:opacity-50"
+              className="w-full flex items-center gap-2 px-2 py-1.5 text-sm rounded-xl hover:bg-muted transition-colors text-left cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
               Sync all

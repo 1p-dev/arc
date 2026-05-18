@@ -191,38 +191,60 @@ export default function CronJobs() {
   const formEditingJob = editingJob; // only non-null for true edits (not clones)
 
   return (
-    <PageShell
+    <PageShell maxWidth="full"
       stickyHeader={
         <div className="flex items-center gap-3 py-3">
           {view === "list" ? (
             <>
-              <div className="relative flex-1 max-w-sm">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input
+              <div className="relative flex-1 min-w-[280px] max-w-xl">
+                <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-brand-icon" />
+                <input
+                  type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Search jobs..."
-                  className="pl-9 h-9"
+                  className="w-full h-11 rounded-full border border-border bg-card pl-11 pr-4 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
                 />
               </div>
 
-              <Button
-                variant={showFilters ? "secondary" : "ghost"}
-                size="icon"
-                className="h-9 w-9"
+              {status && (
+                <span className="text-xs text-muted-foreground whitespace-nowrap tabular-nums">
+                  <span className="text-foreground font-semibold">{status.enabledCount}</span> enabled
+                  <span className="mx-1.5 text-border">·</span>
+                  {status.jobCount} total
+                </span>
+              )}
+
+              <div className="flex-1" />
+
+              <button
+                type="button"
                 onClick={() => setShowFilters(!showFilters)}
+                className={`inline-flex items-center justify-center w-10 h-10 rounded-full transition-colors ${
+                  showFilters ? "bg-brand-icon/20 text-brand-icon" : "bg-brand-icon/10 text-brand-icon hover:bg-brand-icon/20"
+                }`}
+                title="Filters"
               >
-                <SlidersHorizontal className="w-4 h-4" />
-              </Button>
+                <SlidersHorizontal className="h-4 w-4" />
+              </button>
 
-              <Button variant="ghost" size="icon" className="h-9 w-9" onClick={refresh} title="Refresh">
-                <RefreshCw className="w-4 h-4" />
-              </Button>
+              <button
+                type="button"
+                onClick={refresh}
+                className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-brand-icon/10 text-brand-icon hover:bg-brand-icon/20 transition-colors"
+                title="Refresh"
+              >
+                <RefreshCw className="h-4 w-4" />
+              </button>
 
-              <Button size="sm" className="gap-1.5" onClick={handleCreate}>
-                <Plus className="w-4 h-4" />
+              <button
+                type="button"
+                onClick={handleCreate}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
+              >
+                <Plus className="h-4 w-4" strokeWidth={2.5} />
                 New job
-              </Button>
+              </button>
             </>
           ) : (
             <span />
@@ -268,47 +290,56 @@ export default function CronJobs() {
         </div>
       )}
 
-      {/* Status summary */}
-      {view === "list" && status && (
+      {view === "list" && status && (status.nextRunAtMs || status.running) && (
         <div className="flex items-center gap-3 pb-4 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5" />
-            {status.enabledCount} enabled / {status.jobCount} total
-          </span>
           {status.nextRunAtMs && (
-            <span>
-              Next run: {new Date(status.nextRunAtMs).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
+            <span className="inline-flex items-center gap-1.5">
+              <Clock className="h-3.5 w-3.5 text-brand-icon" />
+              Next run {new Date(status.nextRunAtMs).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
             </span>
           )}
           {status.running && (
-            <Badge variant="outline" className="text-blue-600 text-[10px]">Scheduler running</Badge>
+            <Badge variant="running" className="text-[10px]">Scheduler running</Badge>
           )}
         </div>
       )}
 
-      {/* Error */}
       {error && (
-        <div className="rounded-lg border border-destructive/50 bg-destructive/5 p-3 mb-4 text-sm text-destructive">
+        <div className="rounded-2xl border border-destructive/30 bg-destructive/10 p-4 mb-4 text-sm text-destructive">
           {error}
         </div>
       )}
 
-      {/* Main content */}
       {view === "list" ? (
         <>
           {loading && filteredJobs.length === 0 ? (
-            <div className="py-12 text-center text-sm text-muted-foreground">Loading scheduled jobs...</div>
+            <div className="rounded-2xl border border-border bg-card py-12 text-center text-sm text-muted-foreground shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
+              Loading scheduled jobs...
+            </div>
           ) : filteredJobs.length === 0 ? (
-            <div className="py-12 text-center space-y-3">
-              <Clock className="w-10 h-10 mx-auto text-muted-foreground/50" />
-              <p className="text-sm text-muted-foreground">
-                {query ? "No jobs match your search" : "No scheduled jobs yet"}
-              </p>
+            <div className="rounded-2xl border border-border bg-card py-16 px-6 text-center space-y-4 shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
+              <div className="mx-auto w-14 h-14 rounded-full bg-brand-icon/10 text-brand-icon flex items-center justify-center">
+                <Clock className="h-7 w-7" strokeWidth={2} />
+              </div>
+              <div>
+                <p className="text-[15px] font-bold text-foreground">
+                  {query ? "No jobs match your search" : "No scheduled jobs yet"}
+                </p>
+                {!query && (
+                  <p className="text-[13px] text-muted-foreground mt-1">
+                    Schedule any agent to run on a recurring cron or interval.
+                  </p>
+                )}
+              </div>
               {!query && (
-                <Button size="sm" variant="outline" className="gap-1.5" onClick={handleCreate}>
-                  <Plus className="w-4 h-4" />
+                <button
+                  type="button"
+                  onClick={handleCreate}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
+                >
+                  <Plus className="h-4 w-4" strokeWidth={2.5} />
                   Create your first scheduled job
-                </Button>
+                </button>
               )}
             </div>
           ) : (

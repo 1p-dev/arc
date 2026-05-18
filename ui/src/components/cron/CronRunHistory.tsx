@@ -28,7 +28,7 @@ function RunStatusIcon({ status }: { status?: string }) {
     case "ok":
       return <CheckCircle2 className="w-4 h-4 text-green-500" />;
     case "error":
-      return <XCircle className="w-4 h-4 text-red-500" />;
+      return <XCircle className="w-4 h-4 text-destructive" />;
     case "skipped":
       return <AlertTriangle className="w-4 h-4 text-yellow-500" />;
     default:
@@ -40,7 +40,7 @@ function DeliveryBadge({ status }: { status?: string }) {
   if (!status || status === "not-requested") return null;
   const variants: Record<string, string> = {
     delivered: "text-green-600 border-green-300 bg-green-50 dark:bg-green-950",
-    "not-delivered": "text-red-600 border-red-300 bg-red-50 dark:bg-red-950",
+    "not-delivered": "text-destructive border-red-300 bg-red-50 dark:bg-red-950",
     unknown: "text-muted-foreground",
   };
   return (
@@ -189,7 +189,7 @@ export default function CronRunHistory({ jobId, jobName, loadRuns, onBack }: Pro
                     </div>
                     <TokenSummary usage={entry.usage} />
                     {entry.error && (
-                      <div className="text-xs text-red-500 bg-red-50 dark:bg-red-950 rounded p-2 font-mono whitespace-pre-wrap">
+                      <div className="text-xs text-destructive bg-red-50 dark:bg-red-950 rounded p-2 font-mono whitespace-pre-wrap">
                         {entry.error}
                       </div>
                     )}
@@ -199,7 +199,7 @@ export default function CronRunHistory({ jobId, jobName, loadRuns, onBack }: Pro
                       </div>
                     )}
                     {entry.deliveryError && (
-                      <div className="text-xs text-red-500 bg-red-50 dark:bg-red-950 rounded p-2">
+                      <div className="text-xs text-destructive bg-red-50 dark:bg-red-950 rounded p-2">
                         Delivery: {entry.deliveryError}
                       </div>
                     )}

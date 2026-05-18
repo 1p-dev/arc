@@ -248,19 +248,19 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
       </div>
 
       {error && (
-        <div className="mb-4 rounded-md border border-rose-500/40 bg-rose-500/8 px-3 py-2 text-sm text-rose-700">
+        <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/8 px-3 py-2 text-sm text-rose-700">
           {error}
         </div>
       )}
 
       {!loading && filtered.length === 0 && (
-        <div className="rounded-md border bg-card py-16 text-center text-sm text-muted-foreground">
+        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)] py-16 text-center text-sm text-muted-foreground">
           {query ? "No configs match your search." : "No flow configs found."}
         </div>
       )}
 
       {filtered.length > 0 && (
-        <div className="overflow-hidden rounded-md border bg-card">
+        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
           <table className="w-full table-fixed text-sm">
             <thead className="border-b bg-muted/35 text-xs text-muted-foreground">
               <tr>
@@ -366,7 +366,7 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
               </div>
 
               {editor.error && (
-                <div className="rounded-md border border-amber-500/40 bg-amber-500/8 px-3 py-2 text-sm text-amber-800">
+                <div className="rounded-xl border border-[hsl(var(--status-warn))]/40 bg-[hsl(var(--status-warn)/0.12)] px-3 py-2 text-sm text-[hsl(var(--status-warn))]">
                   {editor.exists ? editor.error : "Config file does not exist yet."}
                 </div>
               )}

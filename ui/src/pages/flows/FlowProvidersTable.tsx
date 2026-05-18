@@ -29,8 +29,8 @@ import {
 } from "@/hooks/useFlowProviders";
 
 const STATE_CLASS: Record<FlowProviderState, string> = {
-  active: "bg-emerald-500/12 text-emerald-700 border-emerald-500/30",
-  draft: "bg-amber-500/12 text-amber-700 border-amber-500/30",
+  active: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] border-[hsl(var(--status-done)/0.3)]",
+  draft: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))] border-[hsl(var(--status-warn)/0.3)]",
   disabled: "bg-slate-500/12 text-slate-500 border-slate-500/30",
 };
 
@@ -250,29 +250,29 @@ export default function FlowProvidersTable({ onCountChange }: FlowProvidersTable
       </div>
 
       {error && (
-        <div className="mb-4 rounded-md border border-rose-500/40 bg-rose-500/8 px-3 py-2 text-sm text-rose-700">
+        <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/8 px-4 py-3 text-sm text-rose-700">
           {error}
         </div>
       )}
 
       {!loading && filtered.length === 0 && (
-        <div className="rounded-md border bg-card py-16 text-center text-sm text-muted-foreground">
+        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)] py-16 text-center text-sm text-muted-foreground">
           {query ? "No providers match your search." : "No providers found."}
         </div>
       )}
 
       {filtered.length > 0 && (
-        <div className="overflow-hidden rounded-md border bg-card">
+        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
           <table className="w-full table-fixed text-sm">
-            <thead className="border-b bg-muted/35 text-xs text-muted-foreground">
+            <thead className="bg-muted/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
               <tr>
-                <th className="w-10 px-3 py-2"></th>
-                <th className="w-[34%] px-3 py-2 text-left font-medium">Provider</th>
-                <th className="w-[12%] px-3 py-2 text-left font-medium">State</th>
-                <th className="w-[24%] px-3 py-2 text-left font-medium">Events</th>
-                <th className="w-[16%] px-3 py-2 text-left font-medium">Limits</th>
-                <th className="w-[10%] px-3 py-2 text-left font-medium">Updated</th>
-                <th className="w-[80px] px-3 py-2 text-right font-medium">Active</th>
+                <th className="w-10 px-4 py-3"></th>
+                <th className="w-[34%] px-4 py-3 text-left font-medium">Provider</th>
+                <th className="w-[12%] px-4 py-3 text-left font-medium">State</th>
+                <th className="w-[24%] px-4 py-3 text-left font-medium">Events</th>
+                <th className="w-[16%] px-4 py-3 text-left font-medium">Limits</th>
+                <th className="w-[10%] px-4 py-3 text-left font-medium">Updated</th>
+                <th className="w-[80px] px-4 py-3 text-right font-medium">Active</th>
               </tr>
             </thead>
             <tbody>
@@ -591,7 +591,7 @@ function ProviderEventsList({ events }: { events: FlowProviderEvent[] }) {
                 ) : "No matched flow"}
               </div>
               {event.droppedReason && (
-                <div className="mt-1.5 rounded border border-amber-500/30 bg-amber-500/8 px-2 py-1 text-[11px] text-amber-800">
+                <div className="mt-1.5 rounded border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] px-2 py-1 text-[11px] text-[hsl(var(--status-warn))]">
                   <span className="font-medium">Blocked: </span>
                   {formatDroppedReason(event.droppedReason)}
                 </div>
@@ -608,7 +608,7 @@ function StartedRunLinks({ runIds }: { runIds: string[] }) {
   if (runIds.length === 1) {
     return (
       <Link to={`/manage/flows/${encodeURIComponent(runIds[0])}`}>
-        <Badge variant="outline" className="bg-emerald-500/10 text-emerald-700 border-emerald-500/30 text-[10px] px-1.5 py-0 hover:bg-emerald-500/15">
+        <Badge variant="outline" className="bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] border-[hsl(var(--status-done)/0.3)] text-[10px] px-1.5 py-0 hover:bg-[hsl(var(--status-done)/0.12)]">
           1 run started
         </Badge>
       </Link>
@@ -620,7 +620,7 @@ function StartedRunLinks({ runIds }: { runIds: string[] }) {
       {runIds.map((runId, index) => (
         <Link
           key={runId}
-          className="text-emerald-700 underline-offset-2 hover:underline"
+          className="text-[hsl(var(--status-done))] underline-offset-2 hover:underline"
           to={`/manage/flows/${encodeURIComponent(runId)}`}
         >
           #{index + 1}

@@ -124,7 +124,7 @@ export default function WorkspaceRemoteBar({ jobId, onSyncComplete }: WorkspaceR
   );
 
   return (
-    <div className="rounded-md border border-border bg-card p-3 space-y-2">
+    <div className="rounded-xl border border-border bg-card p-3 space-y-2">
       <div className="flex items-center gap-2">
         <Cloud className="h-4 w-4 text-muted-foreground" />
         <span className="text-xs font-medium text-foreground">Connected storage</span>

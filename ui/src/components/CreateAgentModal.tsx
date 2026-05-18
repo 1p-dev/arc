@@ -56,9 +56,9 @@ const FALLBACK_TEMPLATES: TemplateSummary[] = [
 
 const CATEGORY_COLOURS: Record<string, string> = {
   engineering: "bg-blue-100 text-blue-700",
-  design: "bg-purple-100 text-purple-700",
-  marketing: "bg-amber-100 text-amber-700",
-  research: "bg-emerald-100 text-emerald-700",
+  design: "bg-purple-100 text-brand-icon",
+  marketing: "bg-amber-100 text-[hsl(var(--status-warn))]",
+  research: "bg-emerald-100 text-[hsl(var(--status-done))]",
   writing: "bg-rose-100 text-rose-700",
   product: "bg-teal-100 text-teal-700",
   "project-management": "bg-indigo-100 text-indigo-700",
@@ -279,7 +279,7 @@ export function CreateAgentModal({
               placeholder="Search templates..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               autoFocus
             />
 
@@ -380,7 +380,7 @@ export function CreateAgentModal({
                   );
                 }}
                 placeholder="e.g. Senior Developer"
-                className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="mt-1 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 autoFocus
               />
             </div>
@@ -395,7 +395,7 @@ export function CreateAgentModal({
                 value={agentId}
                 onChange={(e) => setAgentId(e.target.value)}
                 placeholder="e.g. senior-developer"
-                className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm font-mono ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="mt-1 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm font-mono ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
               <p className="text-xs text-muted-foreground mt-1">
                 Unique identifier in kebab-case. Used internally for routing and sessions.
@@ -412,12 +412,12 @@ export function CreateAgentModal({
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="What this agent is good at..."
                 rows={3}
-                className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring resize-none"
+                className="mt-1 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring resize-none"
               />
             </div>
 
             {selectedTemplate && (
-              <div className="rounded-md bg-muted/50 border border-border p-3 space-y-2">
+              <div className="rounded-xl bg-muted/50 border border-border p-3 space-y-2">
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Sparkles className="w-3.5 h-3.5" />
                   Template: <span className="font-medium text-foreground">{selectedTemplate.name}</span>
@@ -451,14 +451,14 @@ export function CreateAgentModal({
             <div className="flex justify-end gap-2 pt-2">
               <button
                 onClick={() => setStep("pick")}
-                className="px-4 py-2 text-sm rounded-md border border-border hover:bg-accent transition-colors"
+                className="px-4 py-2 text-sm rounded-xl border border-border hover:bg-accent transition-colors"
               >
                 Back
               </button>
               <button
                 onClick={handleCreate}
                 disabled={creating || !agentId.trim() || !agentName.trim()}
-                className="px-4 py-2 text-sm rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
+                className="px-4 py-2 text-sm rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
               >
                 {creating && <Loader2 className="w-4 h-4 animate-spin" />}
                 Create Agent

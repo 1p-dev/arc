@@ -26,10 +26,10 @@ import { useSession } from "@/contexts/SessionContext";
 import type { FlowEvent, FlowStepState } from "@flowdown/types.js";
 
 const STATUS_CLASS: Record<FlowRunStatus, string> = {
-  running:        "bg-sky-500/15 text-sky-600 border-sky-500/30",
-  suspended:      "bg-amber-500/15 text-amber-700 border-amber-500/30",
-  awaiting_child: "bg-violet-500/15 text-violet-600 border-violet-500/30",
-  completed:      "bg-emerald-500/12 text-emerald-700 border-emerald-500/30",
+  running:        "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))] border-[hsl(var(--status-running)/0.3)]",
+  suspended:      "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))] border-[hsl(var(--status-warn)/0.3)]",
+  awaiting_child: "bg-brand-icon/12 text-brand-icon border-brand-icon/30",
+  completed:      "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] border-[hsl(var(--status-done)/0.3)]",
   failed:         "bg-rose-500/12 text-rose-600 border-rose-500/30",
   stopped:        "bg-slate-500/15 text-slate-700 border-slate-500/30",
   cancelled:      "bg-slate-500/12 text-slate-500 border-slate-500/30",
@@ -82,51 +82,41 @@ function formatDuration(startIso: string, endIso: string | null): string {
 
 const STEP_STATUS_DOT: Record<string, string> = {
   pending:   "bg-slate-300",
-  running:   "bg-sky-500 animate-pulse",
-  completed: "bg-emerald-500",
+  running:   "bg-[hsl(var(--status-running))] animate-pulse",
+  completed: "bg-[hsl(var(--status-done))]",
   failed:    "bg-rose-500",
   skipped:   "bg-slate-400",
-  waiting:   "bg-amber-500 animate-pulse",
-};
-
-// Per-log-level colour for runtime_log events. The kind-level colour
-// (EVENT_KIND_COLOUR.runtime_log = muted-foreground) is too quiet for
-// warns / errors; this overrides per-level when summarising.
-const LEVEL_COLOUR: Record<"debug" | "info" | "warn" | "error", string> = {
-  debug: "text-muted-foreground",
-  info:  "text-sky-700",
-  warn:  "text-amber-700",
-  error: "text-rose-600",
+  waiting:   "bg-[hsl(var(--status-warn))] animate-pulse",
 };
 
 const EVENT_KIND_COLOUR: Record<string, string> = {
-  step_dispatched:   "text-sky-600",
-  step_completed:    "text-emerald-600",
+  step_dispatched:   "text-[hsl(var(--status-running))]",
+  step_completed:    "text-[hsl(var(--status-done))]",
   step_failed:       "text-rose-600",
-  step_retried:      "text-amber-700",
-  run_started:       "text-sky-600",
-  run_completed:     "text-emerald-600",
+  step_retried:      "text-[hsl(var(--status-warn))]",
+  run_started:       "text-[hsl(var(--status-running))]",
+  run_completed:     "text-[hsl(var(--status-done))]",
   run_failed:        "text-rose-600",
   run_cancelled:     "text-slate-500",
   run_stopped:       "text-slate-600",
-  wait_started:      "text-amber-700",
-  wait_woken:        "text-emerald-600",
+  wait_started:      "text-[hsl(var(--status-warn))]",
+  wait_woken:        "text-[hsl(var(--status-done))]",
   wait_timed_out:    "text-rose-600",
-  operator_prompted: "text-violet-600",
-  operator_answered: "text-violet-600",
+  operator_prompted: "text-brand-icon",
+  operator_answered: "text-brand-icon",
   goto_followed:     "text-indigo-600",
-  branch_taken:      "text-amber-700",
+  branch_taken:      "text-[hsl(var(--status-warn))]",
   runtime_log:        "text-muted-foreground",
-  runtime_status_updated: "text-sky-600",
-  runtime_progress_updated: "text-sky-600",
-  result_saved:       "text-emerald-600",
-  agent_call_started: "text-violet-600",
-  agent_call_completed: "text-emerald-600",
+  runtime_status_updated: "text-[hsl(var(--status-running))]",
+  runtime_progress_updated: "text-[hsl(var(--status-running))]",
+  result_saved:       "text-[hsl(var(--status-done))]",
+  agent_call_started: "text-brand-icon",
+  agent_call_completed: "text-[hsl(var(--status-done))]",
   agent_call_failed:  "text-rose-600",
-  artifact_started:   "text-sky-600",
-  artifact_completed: "text-emerald-600",
+  artifact_started:   "text-[hsl(var(--status-running))]",
+  artifact_completed: "text-[hsl(var(--status-done))]",
   artifact_failed:    "text-rose-600",
-  healing_requested:  "text-amber-700",
+  healing_requested:  "text-[hsl(var(--status-warn))]",
   healing_request_failed: "text-rose-600",
 };
 
@@ -146,15 +136,6 @@ export default function FlowRunDetail() {
   const [scratchOpen, setScratchOpen] = useState(false);
   const [resultOpen, setResultOpen] = useState(false);
   const [selectedStepName, setSelectedStepName] = useState<string | null>(null);
-  // Event-list filter + paging. Per-level toggles for runtime_log events
-  // (lifecycle events like artifact_started / *_failed always show);
-  // page size knob to keep dense runs scrollable.
-  const [logLevels, setLogLevels] = useState<Set<"debug" | "info" | "warn" | "error">>(
-    () => new Set(["debug", "info", "warn", "error"]),
-  );
-  const [pageSize, setPageSize] = useState<number>(100);
-  const [eventCursor, setEventCursor] = useState<number>(0);
-  const [expandedEventId, setExpandedEventId] = useState<string | null>(null);
   const canvasRef = useRef<FlowCanvasHandle | null>(null);
 
   const fetchId = useRef(0);
@@ -257,45 +238,6 @@ export default function FlowRunDetail() {
     return { added, changed, removed };
   }, [run, flowFile.flowGraph]);
 
-  // Apply the level filter to runtime_log events; lifecycle events
-  // (artifact_*, run_*, step_*, healing_*, etc.) always pass through —
-  // they're control plane, not log content, so filtering them out
-  // would hide why a run failed.
-  const filteredEvents = useMemo(() => {
-    return events.filter((ev) => {
-      if (ev.kind !== "runtime_log") return true;
-      const level = isRecord(ev.payload) && typeof ev.payload.level === "string"
-        ? ev.payload.level as "debug" | "info" | "warn" | "error"
-        : "info";
-      return logLevels.has(level);
-    });
-  }, [events, logLevels]);
-
-  // Per-level counts (for the filter pills) computed over the full set
-  // so the counts don't shrink when the filter narrows.
-  const levelCounts = useMemo(() => {
-    const counts = { debug: 0, info: 0, warn: 0, error: 0, other: 0 };
-    for (const ev of events) {
-      if (ev.kind !== "runtime_log") { counts.other++; continue; }
-      const level = isRecord(ev.payload) && typeof ev.payload.level === "string"
-        ? ev.payload.level
-        : "info";
-      if (level in counts) counts[level as keyof typeof counts]++;
-    }
-    return counts;
-  }, [events]);
-
-  // Reset the cursor when filters or page size change so we don't end
-  // up scrolled past the end of the now-shorter list.
-  useEffect(() => { setEventCursor(0); }, [logLevels, pageSize]);
-
-  const pagedEvents = useMemo(
-    () => pageSize >= filteredEvents.length
-      ? filteredEvents
-      : filteredEvents.slice(eventCursor, eventCursor + pageSize),
-    [filteredEvents, eventCursor, pageSize],
-  );
-
   // Auto-fit the chart to the canvas the first time the graph loads.
   // The visualiser's natural layout places cards assuming the floating
   // overlay panel from the preview pane; here the right rail is a
@@ -332,12 +274,12 @@ export default function FlowRunDetail() {
 
   if (!runId) {
     return (
-      <PageShell><div className="py-16 text-center text-muted-foreground">Missing run id.</div></PageShell>
+      <PageShell maxWidth="full"><div className="py-16 text-center text-muted-foreground">Missing run id.</div></PageShell>
     );
   }
 
   return (
-    <PageShell
+    <PageShell maxWidth="full"
       padding="p-0"
       stickyHeader={
         <div className="py-3 pr-4 pl-2 flex items-center gap-2 flex-wrap">
@@ -397,7 +339,7 @@ export default function FlowRunDetail() {
       }
     >
       {error && (
-        <div className="m-4 rounded-md border border-rose-500/40 bg-rose-500/8 px-3 py-2 text-sm text-rose-700">
+        <div className="m-4 rounded-xl border border-rose-500/40 bg-rose-500/8 px-3 py-2 text-sm text-rose-700">
           {error}
         </div>
       )}
@@ -523,149 +465,45 @@ export default function FlowRunDetail() {
               </Section>
             )}
 
-            <Section title={`Events (${filteredEvents.length}${filteredEvents.length !== events.length ? ` of ${events.length}` : ""})`}>
-              {/* Level filter pills + paging controls */}
-              <div className="flex flex-wrap items-center gap-1 mb-2">
-                {(["debug", "info", "warn", "error"] as const).map((level) => {
-                  const on = logLevels.has(level);
-                  const count = levelCounts[level];
-                  return (
-                    <button
-                      key={level}
-                      type="button"
-                      onClick={() => setLogLevels((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(level)) next.delete(level); else next.add(level);
-                        return next;
-                      })}
-                      className={`text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border ${
-                        on
-                          ? `${LEVEL_COLOUR[level]} border-current/30 bg-current/5`
-                          : "text-muted-foreground border-muted-foreground/20"
-                      }`}
-                      title={`${on ? "Hide" : "Show"} ${level} log events (${count})`}
-                    >
-                      {level} {count > 0 && <span className="opacity-60">({count})</span>}
-                    </button>
-                  );
-                })}
-                <span className="text-[10px] text-muted-foreground/60">|</span>
-                <button
-                  type="button"
-                  onClick={() => setLogLevels(new Set(["debug", "info", "warn", "error"]))}
-                  className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border border-muted-foreground/20 text-muted-foreground hover:bg-muted/60"
-                  title="Show all log levels"
-                >
-                  all
-                </button>
-                <span className="ml-auto flex items-center gap-1 text-[10px] text-muted-foreground">
-                  <span>page size</span>
-                  <select
-                    value={pageSize}
-                    onChange={(e) => setPageSize(Number(e.target.value))}
-                    className="text-[10px] bg-transparent border border-muted-foreground/20 rounded px-1 py-0.5"
-                  >
-                    <option value={50}>50</option>
-                    <option value={100}>100</option>
-                    <option value={250}>250</option>
-                    <option value={9999}>all</option>
-                  </select>
-                </span>
-              </div>
-
-              {/* Cursor controls when paging is active */}
-              {pageSize < filteredEvents.length && (
-                <div className="flex items-center justify-between text-[10px] text-muted-foreground mb-2">
-                  <button
-                    type="button"
-                    disabled={eventCursor === 0}
-                    onClick={() => setEventCursor((c) => Math.max(0, c - pageSize))}
-                    className="px-2 py-0.5 rounded border border-muted-foreground/20 hover:bg-muted/60 disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    ← older page
-                  </button>
-                  <span className="tabular-nums">
-                    {eventCursor + 1}–{Math.min(eventCursor + pageSize, filteredEvents.length)} of {filteredEvents.length}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={eventCursor + pageSize >= filteredEvents.length}
-                    onClick={() => setEventCursor((c) => Math.min(filteredEvents.length - pageSize, c + pageSize))}
-                    className="px-2 py-0.5 rounded border border-muted-foreground/20 hover:bg-muted/60 disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    newer page →
-                  </button>
-                </div>
-              )}
-
+            <Section title={`Events (${events.length})`}>
               <div className="space-y-0.5">
-                {filteredEvents.length === 0 && (
-                  <div className="text-xs text-muted-foreground">
-                    {events.length === 0 ? "No events yet." : "No events match the current filter."}
-                  </div>
+                {events.length === 0 && (
+                  <div className="text-xs text-muted-foreground">No events yet.</div>
                 )}
-                {pagedEvents.map((ev) => {
+                {events.slice().map((ev) => {
                   const clickable = !!ev.step && stepToCardId.has(ev.step.toLowerCase());
                   const isSelected = !!ev.step && selectedStepName?.toLowerCase() === ev.step.toLowerCase();
-                  const isExpanded = expandedEventId === ev.id;
                   const summary = summariseEventPayload(ev);
-                  // For runtime_log events, prefer the per-level colour over
-                  // the generic muted-foreground used for the kind.
-                  const logLevel = ev.kind === "runtime_log" && isRecord(ev.payload) && typeof ev.payload.level === "string"
-                    ? ev.payload.level as keyof typeof LEVEL_COLOUR
-                    : null;
-                  const kindColour = logLevel
-                    ? LEVEL_COLOUR[logLevel] ?? EVENT_KIND_COLOUR[ev.kind]
-                    : EVENT_KIND_COLOUR[ev.kind] ?? "text-foreground";
-                  const hasPayload = isRecord(ev.payload) && Object.keys(ev.payload).length > 0;
                   return (
-                    <div key={ev.id}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (clickable) focusStep(ev.step);
-                          if (hasPayload) setExpandedEventId(isExpanded ? null : ev.id);
-                        }}
-                        className={`w-full text-left text-xs flex items-baseline gap-2 px-1 py-0.5 rounded ${
-                          (clickable || hasPayload) ? "hover:bg-muted/60 cursor-pointer" : "cursor-default"
-                        } ${isSelected ? "bg-muted/70" : ""}`}
-                        title={
-                          [
-                            clickable ? `Focus step "${ev.step}"` : null,
-                            hasPayload ? `${isExpanded ? "Collapse" : "Expand"} payload` : null,
-                          ].filter(Boolean).join(" · ") || undefined
-                        }
-                      >
-                        <span className="text-muted-foreground tabular-nums w-[56px] shrink-0">
-                          {new Date(ev.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+                    <button
+                      key={ev.id}
+                      type="button"
+                      disabled={!clickable}
+                      onClick={() => focusStep(ev.step)}
+                      className={`w-full text-left text-xs flex items-baseline gap-2 px-1 py-0.5 rounded ${
+                        clickable ? "hover:bg-muted/60 cursor-pointer" : "cursor-default"
+                      } ${isSelected ? "bg-muted/70" : ""}`}
+                      title={clickable ? `Focus step "${ev.step}"` : undefined}
+                    >
+                      <span className="text-muted-foreground tabular-nums w-[56px] shrink-0">
+                        {new Date(ev.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className={`font-medium ${EVENT_KIND_COLOUR[ev.kind] ?? "text-foreground"}`}>
+                          {ev.kind.replace(/_/g, " ")}
                         </span>
-                        {hasPayload && (
-                          <span className="text-muted-foreground/60 w-2 shrink-0">
-                            {isExpanded ? "▾" : "▸"}
+                        {ev.step && (
+                          <span className={`ml-2 ${clickable ? "text-foreground underline decoration-dotted underline-offset-2" : "text-muted-foreground"}`}>
+                            {ev.step}
                           </span>
                         )}
-                        <span className="min-w-0 flex-1">
-                          <span className={`font-medium ${kindColour}`}>
-                            {logLevel ? logLevel.toUpperCase() : ev.kind.replace(/_/g, " ")}
+                        {summary && (
+                          <span className="ml-2 text-muted-foreground">
+                            {summary}
                           </span>
-                          {ev.step && (
-                            <span className={`ml-2 ${clickable ? "text-foreground underline decoration-dotted underline-offset-2" : "text-muted-foreground"}`}>
-                              {ev.step}
-                            </span>
-                          )}
-                          {summary && (
-                            <span className="ml-2 text-muted-foreground">
-                              {summary}
-                            </span>
-                          )}
-                        </span>
-                      </button>
-                      {isExpanded && hasPayload && (
-                        <pre className="text-[10px] font-mono whitespace-pre-wrap break-words bg-muted/40 rounded px-2 py-1 mt-0.5 ml-[64px]">
-                          {JSON.stringify(ev.payload, null, 2)}
-                        </pre>
-                      )}
-                    </div>
+                        )}
+                      </span>
+                    </button>
                   );
                 })}
               </div>
@@ -804,7 +642,7 @@ function StepRow({
       <span className="truncate flex-1">{name}</span>
       <span className="text-muted-foreground">{step.status}</span>
       {step.attempts > 1 && (
-        <span className="text-amber-700">×{step.attempts}</span>
+        <span className="text-[hsl(var(--status-warn))]">×{step.attempts}</span>
       )}
     </button>
   );

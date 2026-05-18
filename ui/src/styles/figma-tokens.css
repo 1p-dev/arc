@@ -1,0 +1,131 @@
+/*
+ * Figma Example Brain — Design Tokens
+ * --------------------------------------------------------------
+ * Source: Figma file `Example-Design > UI IMPROVEMENTS`
+ * Modes used: Tokens=Blue Theme, Radius=Radius, Foundations=Light Mode
+ *
+ * Confirmed in-Figma (Properties panel, click-inspect):
+ *   brand/950   #232351   topbar bg, active nav pill
+ *   base/white  #FFFFFF   sidebar, cards
+ *   gray/100    #F3F4F6   page bg
+ *   gray/200    #E5E7EB   borders / dividers
+ *
+ * Remaining values are derived to form a coherent ramp around the
+ * confirmed anchors. They will be refined in later phases as we sample
+ * individual elements (text, chips, accents, type scale).
+ *
+ * Values are stored as HSL triplets (no `hsl()` wrapper) so they can be
+ * consumed via `hsl(var(--token))` and composited with alpha:
+ *   color: hsl(var(--brand-950));
+ *   background: hsl(var(--brand-950) / 0.08);
+ */
+
+:root {
+  /* -----------------------------------------------------------
+   * Brand (navy / blue theme)
+   * 950 confirmed = #232351
+   * --------------------------------------------------------- */
+  --brand-50:  240 67% 97%;
+  --brand-100: 240 60% 94%;
+  --brand-200: 240 55% 87%;
+  --brand-300: 240 50% 78%;
+  --brand-400: 240 47% 65%;
+  --brand-500: 240 45% 52%;
+  --brand-600: 240 44% 42%;
+  --brand-700: 240 43% 34%;
+  --brand-800: 240 42% 28%;
+  --brand-900: 240 41% 25%;
+  --brand-950: 240 41% 23%; /* #232351 confirmed */
+
+  /* -----------------------------------------------------------
+   * Brand icon color — the brighter indigo used by the design
+   * team in the sidebar/topbar glyphs (sampled directly from a
+   * Figma export). NOT the same as brand-500 because Figma's icon
+   * hue is more saturated than the surrounding navy palette. Use
+   * this for sidebar nav icons, brand call-to-action glyphs, and
+   * anywhere the design specifies that exact indigo.
+   *   hex   #5354D8
+   *   hsl   239 63% 58%
+   * --------------------------------------------------------- */
+  --brand-icon: 239 63% 58%; /* #5354D8 confirmed */
+
+  /* -----------------------------------------------------------
+   * Gray (Tailwind gray ramp; 100 and 200 confirmed against Figma)
+   * --------------------------------------------------------- */
+  --gray-50:  210 20% 98%;  /* #F9FAFB */
+  --gray-100: 220 14% 96%;  /* #F3F4F6 confirmed */
+  --gray-200: 220 13% 91%;  /* #E5E7EB confirmed */
+  --gray-300: 216 12% 84%;  /* #D1D5DB */
+  --gray-400: 218 11% 65%;  /* #9CA3AF */
+  --gray-500: 220  9% 46%;  /* #6B7280 */
+  --gray-600: 215 14% 34%;  /* #4B5563 */
+  --gray-700: 217 19% 27%;  /* #374151 */
+  --gray-800: 215 28% 17%;  /* #1F2937 */
+  --gray-900: 221 39% 11%;  /* #111827 */
+  --gray-950: 226 71%  4%;  /* #030712 */
+
+  /* -----------------------------------------------------------
+   * Slate (cooler blue-tinted gray; Figma uses slate/200 #E2E8F0
+   * for sidebar borders — slightly bluer than gray/200 which has
+   * a warmer neutral cast)
+   * --------------------------------------------------------- */
+  --slate-50:  210 40% 98%;  /* #F8FAFC */
+  --slate-100: 210 40% 96%;  /* #F1F5F9 */
+  --slate-200: 214 32% 91%;  /* #E2E8F0 confirmed in Frame 59 right-border */
+  --slate-300: 213 27% 84%;  /* #CBD5E1 */
+  --slate-400: 215 20% 65%;  /* #94A3B8 */
+  --slate-500: 215 16% 47%;  /* #64748B */
+  --slate-600: 215 19% 35%;  /* #475569 */
+  --slate-700: 215 25% 27%;  /* #334155 */
+  --slate-800: 217 33% 17%;  /* #1E293B */
+  --slate-900: 222 47% 11%;  /* #0F172A */
+  --slate-950: 229 84%  5%;  /* #020617 */
+
+  /* -----------------------------------------------------------
+   * Base
+   * --------------------------------------------------------- */
+  --base-white: 0 0% 100%;
+  --base-black: 0 0% 0%;
+
+  /* -----------------------------------------------------------
+   * Status chips (sampled by eye from the JOBS Figma cards;
+   * confirm exact values in a later sampling pass)
+   * --------------------------------------------------------- */
+  --status-running: 217 91% 60%;  /* blue-500   "6 tasks"  */
+  --status-done:    160 84% 39%;  /* emerald-500 "6 done"  */
+  --status-active:  189 94% 43%;  /* cyan-500   "1 active" */
+  --status-idle:    220  9% 46%;  /* gray-500   "1 run"    */
+  --status-warn:     38 92% 50%;  /* amber-500             */
+  --status-info:    258 90% 66%;  /* violet-500            */
+
+  /* Topbar accent chips (61-9 orange, 3-41 purple) */
+  --accent-orange: 24 95% 53%;    /* orange-500 #F97316 */
+  --accent-purple: 258 90% 66%;   /* violet-500 #8B5CF6 */
+
+  /* -----------------------------------------------------------
+   * Radius scale
+   * 8px (rounded-md) is the dominant card radius in Figma;
+   * the pill search bar is rounded-full.
+   * --------------------------------------------------------- */
+  --radius-sm:   0.25rem; /*  4px */
+  --radius-md:   0.5rem;  /*  8px */
+  --radius-lg:   1rem;    /* 16px */
+  --radius-xl:   1.5rem;  /* 24px */
+  --radius-pill: 9999px;
+
+  /* -----------------------------------------------------------
+   * Shadow scale (light theme)
+   * Cards in Figma use a very subtle shadow — most rely on the
+   * 1px gray/200 border for separation.
+   * --------------------------------------------------------- */
+  --shadow-sm: 0 1px 2px 0 hsl(var(--gray-900) / 0.04);
+  --shadow-md: 0 2px 6px -1px hsl(var(--gray-900) / 0.06), 0 1px 2px hsl(var(--gray-900) / 0.04);
+  --shadow-lg: 0 8px 24px -4px hsl(var(--gray-900) / 0.08), 0 2px 6px hsl(var(--gray-900) / 0.04);
+
+  /* -----------------------------------------------------------
+   * Topbar / Sidebar geometry (referenced by Layout & PageShell)
+   * --------------------------------------------------------- */
+  --topbar-height: 92px;
+  --sidebar-width: 393px;
+  --sidebar-width-collapsed: 72px;
+}

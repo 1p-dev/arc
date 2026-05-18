@@ -173,7 +173,7 @@ export default function FoldPanel({
         ) : (
           <ChevronRight className="h-3 w-3 text-muted-foreground" />
         )}
-        <Brain className="h-3.5 w-3.5 text-violet-500" />
+        <Brain className="h-3.5 w-3.5 text-brand-icon" />
         <span className="font-medium">Fold</span>
         {isAttached ? (
           <span className="text-muted-foreground">
@@ -197,7 +197,7 @@ export default function FoldPanel({
                 type="button"
                 onClick={() => void handleAttach()}
                 disabled={attaching}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md bg-violet-600 text-white hover:bg-violet-700 transition-colors disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-xl bg-brand-icon text-white hover:bg-violet-700 transition-colors disabled:opacity-50 cursor-pointer"
               >
                 {attaching ? <Loader2 className="h-3 w-3 animate-spin" /> : <Link2 className="h-3 w-3" />}
                 Attach
@@ -253,7 +253,7 @@ export default function FoldPanel({
                     type="button"
                     onClick={() => void handleReindex()}
                     disabled={reindexing}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer disabled:opacity-50"
                     title="Trigger reindex"
                   >
                     <RefreshCw className={`h-3 w-3 ${reindexing ? "animate-spin" : ""}`} />
@@ -263,7 +263,7 @@ export default function FoldPanel({
                     type="button"
                     onClick={() => void handleDetach()}
                     disabled={detaching}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-destructive hover:bg-destructive/10 transition-colors cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-xl text-destructive hover:bg-destructive/10 transition-colors cursor-pointer disabled:opacity-50"
                     title="Detach Fold"
                   >
                     {detaching ? <Loader2 className="h-3 w-3 animate-spin" /> : <Unlink className="h-3 w-3" />}
@@ -281,7 +281,7 @@ export default function FoldPanel({
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Semantic search..."
-                    className="w-full h-8 pl-7 pr-8 text-xs rounded-md border border-border bg-background focus:outline-none focus:ring-1 focus:ring-violet-500"
+                    className="w-full h-8 pl-7 pr-8 text-xs rounded-xl border border-border bg-background focus:outline-none focus:ring-1 focus:ring-violet-500"
                   />
                   {(searchQuery || searchResults !== null) && (
                     <button
@@ -322,7 +322,7 @@ export default function FoldPanel({
                 <button
                   type="button"
                   onClick={() => void handleLoadMemories()}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border border-border text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-xl border border-border text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
                 >
                   <Database className="h-3 w-3" />
                   Browse memories
@@ -374,9 +374,9 @@ export default function FoldPanel({
 function SearchResultCard({ result }: { result: FoldSearchResult }) {
   const filePath = (result.metadata?.file_path as string) || undefined;
   return (
-    <div className="border border-border rounded-md px-2.5 py-2 hover:bg-muted/30 transition-colors">
+    <div className="border border-border rounded-xl px-2.5 py-2 hover:bg-muted/30 transition-colors">
       <div className="flex items-start gap-2">
-        <FileText className="h-3 w-3 mt-0.5 text-violet-500 shrink-0" />
+        <FileText className="h-3 w-3 mt-0.5 text-brand-icon shrink-0" />
         <div className="min-w-0 flex-1">
           {result.title && (
             <div className="text-xs font-medium truncate">{result.title}</div>
@@ -397,7 +397,7 @@ function SearchResultCard({ result }: { result: FoldSearchResult }) {
 
 function MemoryCard({ memory }: { memory: FoldMemory }) {
   return (
-    <div className="border border-border rounded-md px-2.5 py-1.5 hover:bg-muted/30 transition-colors">
+    <div className="border border-border rounded-xl px-2.5 py-1.5 hover:bg-muted/30 transition-colors">
       <div className="flex items-center gap-1.5 text-xs">
         <span className="font-mono text-[10px] px-1 py-0.5 rounded bg-muted text-muted-foreground">
           {memory.source}

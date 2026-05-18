@@ -270,7 +270,7 @@ export function PromptConfigEditor({
       {/* Status bar */}
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         {isDefault && (
-          <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400">
+          <span className="px-2 py-0.5 rounded bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]">
             using defaults
           </span>
         )}

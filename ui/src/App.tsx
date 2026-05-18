@@ -20,12 +20,14 @@ import { ClipboardProvider } from "./contexts/ClipboardContext";
 import { DevModeProvider } from "./contexts/DevModeContext";
 import { HeaderSearchProvider } from "./contexts/HeaderSearchContext";
 import { SiteSettingsProvider } from "./contexts/SiteSettingsContext";
+import { SubagentInlineProvider } from "./contexts/SubagentInlineContext";
 import { VoiceSessionProvider } from "./contexts/VoiceSessionContext";
 import { VoiceSettingsProvider } from "./contexts/VoiceSettingsContext";
 import { GatewayProvider } from "./gateway/store";
 import Activity from "./pages/Activity";
 import AgentDetail from "./pages/AgentDetail";
 import Agents from "./pages/Agents";
+import DashboardPage from "./pages/Dashboard";
 import Index from "./pages/Index";
 import JobSelector from "./pages/JobSelector";
 import Jobs from "./pages/Jobs";
@@ -49,8 +51,22 @@ import Webhooks from "./pages/Webhooks";
 import Messaging from "./pages/Messaging";
 import LogViewer from "./pages/LogViewer";
 import Backups from "./pages/Backups";
+import TierRouter from "./pages/TierRouter";
+import Integrations from "./pages/Integrations";
+import Automations from "./pages/Automations";
+import { useAutomationsBrandSync } from "./hooks/useAutomationsBrandSync";
 
 const queryClient = new QueryClient();
+
+/**
+ * Headless component — runs the brand-sync effect (Phase 46). Lives inside
+ * both GatewayProvider + SiteSettingsProvider so the hook can pull from
+ * both contexts. Renders nothing.
+ */
+function AutomationsBrandSync(): null {
+  useAutomationsBrandSync();
+  return null;
+}
 
 const App = () => (
   <ThemeProvider attribute="class" defaultTheme="light" storageKey="aa-theme">
@@ -60,6 +76,8 @@ const App = () => (
     <TooltipProvider>
       <GatewayProvider>
         <SiteSettingsProvider>
+        {/* Phase 46: keep Node-RED's editor brand in sync with siteSettings */}
+        <AutomationsBrandSync />
         <PageSubtitleProvider>
         <SetupGate>
         <OnboardingGate>
@@ -74,9 +92,11 @@ const App = () => (
               <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
                 <ClipboardProvider>
                 <HeaderSearchProvider>
+                <SubagentInlineProvider>
                 <Routes>
                   <Route element={<Layout />}>
                     <Route path="/" element={<Index />} />
+                    <Route path="/dashboard" element={<DashboardPage />} />
                     <Route path="/chat/*" element={<Index />} />
                     <Route path="/agents" element={<Agents />} />
                     <Route path="/agents/new" element={<AgentForge />} />
@@ -98,18 +118,22 @@ const App = () => (
                     <Route path="/manage/flows/providers" element={<FlowRuns />} />
                     <Route path="/manage/flows/configs" element={<FlowRuns />} />
                     <Route path="/manage/flows/:runId" element={<FlowRunDetail />} />
+                    <Route path="/manage/alerts" element={<Alerts />} />
                     <Route path="/manage/contacts" element={<Contacts />} />
                     <Route path="/manage/webhooks" element={<Webhooks />} />
-                    <Route path="/manage/alerts" element={<Alerts />} />
                     <Route path="/manage/messaging" element={<Messaging />} />
                     <Route path="/debug/sessions" element={<DebugSessions />} />
                     <Route path="/debug/logs" element={<LogViewer />} />
                     <Route path="/backups" element={<Backups />} />
+                    <Route path="/manage/tier-router" element={<TierRouter />} />
+                    <Route path="/manage/integrations" element={<Integrations />} />
+                    <Route path="/manage/automations" element={<Automations />} />
                     <Route path="/settings/*" element={<Settings />} />
                   </Route>
                   <Route path="/test-bootstrap" element={<TestBootstrapChat />} />
                   <Route path="*" element={<NotFound />} />
                 </Routes>
+                </SubagentInlineProvider>
                 </HeaderSearchProvider>
                 </ClipboardProvider>
                 <ChatWidget />

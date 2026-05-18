@@ -143,7 +143,7 @@ function CloudPicker({ remoteId, selected, onNavigate }: CloudPickerProps) {
       </div>
 
       {/* Listing */}
-      <div className="rounded-md border border-border bg-background overflow-hidden max-h-52 overflow-y-auto">
+      <div className="rounded-xl border border-border bg-background overflow-hidden max-h-52 overflow-y-auto">
         {loading && (
           <div className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -310,7 +310,7 @@ export default function CloudFolderModal({
               <select
                 value={remoteId}
                 onChange={(e) => { setRemoteId(e.target.value); setRemotePath(""); }}
-                className="mt-1 w-full h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                className="mt-1 w-full h-8 rounded-xl border border-border bg-background px-2 text-sm text-foreground"
                 disabled={busy}
               >
                 {remotes.map((r) => (
@@ -339,7 +339,7 @@ export default function CloudFolderModal({
               <select
                 value={direction}
                 onChange={(e) => setDirection(e.target.value as WorkspaceSyncDirection)}
-                className="mt-1 w-full h-8 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                className="mt-1 w-full h-8 rounded-xl border border-border bg-background px-2 text-sm text-foreground"
                 disabled={busy}
               >
                 <option value="bisync">Two-way (bisync)</option>

@@ -19,7 +19,7 @@ export function AgentAvatarLock({
   return (
     <span
       className={cn(
-        "pointer-events-none absolute -bottom-0.5 -right-0.5 flex items-center justify-center rounded-full border border-background bg-amber-500 text-white shadow-sm",
+        "pointer-events-none absolute -bottom-0.5 -right-0.5 flex items-center justify-center rounded-full border border-background bg-[hsl(var(--status-warn))] text-white shadow-sm",
         dim,
         className,
       )}

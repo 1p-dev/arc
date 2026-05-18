@@ -155,13 +155,13 @@ export default function CodeViewer({ content, mimeType, fileName, className }: C
   return (
     <div className={cn("relative h-full w-full overflow-hidden flex flex-col bg-transparent", className)}>
       <div className="absolute top-2 right-2 z-10 flex items-center gap-1.5">
-        <span className="rounded-md border border-border bg-background/80 backdrop-blur px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground shadow-sm">
+        <span className="rounded-xl border border-border bg-background/80 backdrop-blur px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground shadow-sm">
           {language}
         </span>
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background/80 backdrop-blur text-muted-foreground hover:text-foreground hover:bg-background transition-colors cursor-pointer shadow-sm"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-xl border border-border bg-background/80 backdrop-blur text-muted-foreground hover:text-foreground hover:bg-background transition-colors cursor-pointer shadow-sm"
           title="Copy"
         >
           {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}

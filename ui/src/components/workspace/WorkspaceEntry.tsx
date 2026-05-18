@@ -143,22 +143,22 @@ export default function WorkspaceEntry({
         {onToggleSelect && <span className="w-4 shrink-0" />}
         {entry.kind === "directory" ? (
           hasCloudMount
-            ? <Cloud className="h-4 w-4 shrink-0 text-primary" />
+            ? <Cloud className="h-4 w-4 shrink-0 text-brand-icon" fill="currentColor" />
             : entry.name === "fold"
-              ? <Brain className="h-4 w-4 shrink-0 text-violet-500" aria-label="Indexed by Fold -- searchable across sessions" />
-              : <Folder className="h-4 w-4 shrink-0 text-warning" />
+              ? <Brain className="h-4 w-4 shrink-0 text-brand-icon" aria-label="Indexed by Fold -- searchable across sessions" />
+              : <Folder className="h-4 w-4 shrink-0 text-brand-icon" fill="currentColor" />
         ) : isVideoFile(entry.name) ? (
-          <FileVideo className="h-4 w-4 shrink-0 text-primary/70" />
+          <FileVideo className="h-4 w-4 shrink-0 text-brand-icon" />
         ) : isAudioFile(entry.name) ? (
-          <FileAudio className="h-4 w-4 shrink-0 text-primary/70" />
+          <FileAudio className="h-4 w-4 shrink-0 text-brand-icon" />
         ) : isImageFile(entry.name) ? (
-          <FileImage className="h-4 w-4 shrink-0 text-primary/70" />
+          <FileImage className="h-4 w-4 shrink-0 text-brand-icon" />
         ) : isSpreadsheetFile(entry.name) ? (
-          <FileSpreadsheet className="h-4 w-4 shrink-0 text-emerald-600/80" />
+          <FileSpreadsheet className="h-4 w-4 shrink-0 text-brand-icon" />
         ) : isDocumentFile(entry.name) ? (
-          <FileText className="h-4 w-4 shrink-0 text-red-500/70" />
+          <FileText className="h-4 w-4 shrink-0 text-brand-icon" />
         ) : (
-          <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <FileText className="h-4 w-4 shrink-0 text-brand-icon" />
         )}
         <input
           ref={renameInputRef}
@@ -207,41 +207,47 @@ export default function WorkspaceEntry({
         </button>
       )}
 
-      {/* Name column */}
+      {/*
+       * Figma row spec — every icon renders in the brand-indigo
+       * `text-brand-icon` family so the file list reads as one
+       * cohesive surface instead of a multi-coloured legend. We keep
+       * the per-file-type glyph (FileImage/FileVideo/…) so the kind
+       * is still scannable, but the colour is uniform. Folder icons
+       * get `fill="currentColor"` to match the filled folder look
+       * in the design.
+       */}
       <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
         {isCut ? (
-          <Scissors className="h-4 w-4 shrink-0 text-primary" />
+          <Scissors className="h-4 w-4 shrink-0 text-brand-icon" />
         ) : entry.kind === "directory" ? (
           hasCloudMount
-            ? <Cloud className="h-4 w-4 shrink-0 text-primary" />
+            ? <Cloud className="h-4 w-4 shrink-0 text-brand-icon" fill="currentColor" />
             : entry.name === "fold"
-              ? <Brain className="h-4 w-4 shrink-0 text-violet-500" aria-label="Indexed by Fold -- searchable across sessions" />
-              : <Folder className="h-4 w-4 shrink-0 text-warning" />
+              ? <Brain className="h-4 w-4 shrink-0 text-brand-icon" aria-label="Indexed by Fold -- searchable across sessions" />
+              : <Folder className="h-4 w-4 shrink-0 text-brand-icon" fill="currentColor" />
         ) : isVideoFile(entry.name) ? (
-          <FileVideo className="h-4 w-4 shrink-0 text-primary/70" />
+          <FileVideo className="h-4 w-4 shrink-0 text-brand-icon" />
         ) : isAudioFile(entry.name) ? (
-          <FileAudio className="h-4 w-4 shrink-0 text-primary/70" />
+          <FileAudio className="h-4 w-4 shrink-0 text-brand-icon" />
         ) : isImageFile(entry.name) ? (
-          <FileImage className="h-4 w-4 shrink-0 text-primary/70" />
+          <FileImage className="h-4 w-4 shrink-0 text-brand-icon" />
         ) : isSpreadsheetFile(entry.name) ? (
-          <FileSpreadsheet className="h-4 w-4 shrink-0 text-emerald-600/80" />
+          <FileSpreadsheet className="h-4 w-4 shrink-0 text-brand-icon" />
         ) : isDocumentFile(entry.name) ? (
-          <FileText className="h-4 w-4 shrink-0 text-red-500/70" />
+          <FileText className="h-4 w-4 shrink-0 text-brand-icon" />
         ) : (
-          <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <FileText className="h-4 w-4 shrink-0 text-brand-icon" />
         )}
-        <span className={`truncate text-sm ${entry.kind === "directory" ? "text-muted-foreground" : "text-foreground"}`}>{entry.name}</span>
+        <span className="truncate text-sm font-semibold text-foreground">{entry.name}</span>
         {isProtected && <ShieldCheck className="h-3 w-3 shrink-0 text-muted-foreground/50" />}
       </div>
 
-      {/* Size / item count */}
       {!compact && (
         <span className="hidden w-20 text-right text-xs text-muted-foreground md:inline flex-shrink-0">
           {formatSize(entry)}
         </span>
       )}
 
-      {/* Date modified */}
       <span
         className={cn(
           "hidden text-right text-xs text-muted-foreground md:inline flex-shrink-0",
@@ -252,14 +258,37 @@ export default function WorkspaceEntry({
         {formatDate(entry.modifiedAt)}
       </span>
 
-      {/* 3-dot menu */}
+      {/*
+       * Per-row Download — visible on every row (Figma spec). Files
+       * use `onDownload`; directories use `onDownloadDir` when
+       * available (named workspaces only — job/transient workspaces
+       * don't support directory zip). Disabled while a download for
+       * THIS entry is in flight so double-clicks don't fire twice.
+       */}
+      {(entry.kind === "file" || (entry.kind === "directory" && onDownloadDir && (entry.childCount === undefined || entry.childCount > 0))) && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (entry.kind === "file") onDownload(entry);
+            else onDownloadDir?.(entry);
+          }}
+          disabled={entry.kind === "file" ? downloading : downloadingDir}
+          className="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-full text-brand-icon hover:bg-brand-icon/10 transition-colors disabled:opacity-50 cursor-pointer"
+          title={entry.kind === "file" ? "Download" : "Download as zip"}
+          aria-label={entry.kind === "file" ? `Download ${entry.name}` : `Download ${entry.name} as zip`}
+        >
+          <Download className="h-4 w-4" strokeWidth={2.25} />
+        </button>
+      )}
+
       <div className="w-8 flex items-center justify-center flex-shrink-0">
         {hasMenu && (
           <DropdownMenu open={menuOpen} onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); setMenuOpen(open); }}>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className={`p-1 rounded cursor-pointer transition-colors text-muted-foreground hover:text-foreground hover:bg-accent-foreground/10 ${
+                className={`p-1 rounded-full cursor-pointer transition-colors text-muted-foreground hover:text-foreground hover:bg-accent-foreground/10 ${
                   menuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100"
                 }`}
                 onClick={(e) => e.stopPropagation()}

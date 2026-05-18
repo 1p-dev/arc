@@ -20,6 +20,128 @@ interface BrandingSettingsFormProps {
   showDescriptionField?: boolean;
 }
 
+function getPreviewTextColor(hex: string | undefined): string {
+  if (!hex) return "#ffffff";
+  const raw = hex.startsWith("#") ? hex.slice(1) : hex;
+  if (raw.length !== 3 && raw.length !== 6) return "#ffffff";
+  const norm = raw.length === 3 ? raw.split("").map((c) => c + c).join("") : raw;
+  const r = parseInt(norm.slice(0, 2), 16) / 255;
+  const g = parseInt(norm.slice(2, 4), 16) / 255;
+  const b = parseInt(norm.slice(4, 6), 16) / 255;
+  if ([r, g, b].some((v) => Number.isNaN(v))) return "#ffffff";
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luminance < 0.55 ? "#ffffff" : "#232351";
+}
+
+function ImageUploadSlot({
+  value,
+  onFileChosen,
+  onRemove,
+  label,
+  sizeClassName = "h-40 w-40 sm:h-44 sm:w-44",
+  background,
+  hint,
+}: {
+  value?: string;
+  onFileChosen: (file: File) => void;
+  onRemove: () => void;
+  label: string;
+  sizeClassName?: string;
+  /** Inline style for the slot when EMPTY (no image) — useful to preview
+   *  how the asset will look on its target surface (dark navy topbar). */
+  background?: React.CSSProperties;
+  hint?: string;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const dragDepthRef = useRef(0);
+  const [isDragActive, setIsDragActive] = useState(false);
+
+  const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) onFileChosen(file);
+    e.target.value = "";
+  }, [onFileChosen]);
+
+  const enter = useCallback((e: React.DragEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDragActive(true);
+  }, []);
+  const leave = useCallback((e: React.DragEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) setIsDragActive(false);
+  }, []);
+  const over = useCallback((e: React.DragEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  }, []);
+  const drop = useCallback((e: React.DragEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDragActive(false);
+    const file = e.dataTransfer.files[0];
+    if (file) onFileChosen(file);
+  }, [onFileChosen]);
+
+  return (
+    <div className="space-y-1.5">
+      <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={handleChange} />
+      <div className={cn("relative shrink-0", sizeClassName)}>
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          onDrop={drop}
+          onDragEnter={enter}
+          onDragLeave={leave}
+          onDragOver={over}
+          className={cn(
+            "group relative flex h-full w-full items-center justify-center overflow-hidden rounded-lg border-2 border-dashed transition-[border-color,box-shadow,background-color] hover:border-primary focus:outline-none focus:ring-1 focus:ring-ring",
+            value ? "" : "bg-background",
+            isDragActive
+              ? "border-primary bg-primary/10 ring-4 ring-primary/20 shadow-[0_0_0_1px_hsl(var(--primary)/0.45),0_0_32px_hsl(var(--primary)/0.35)]"
+              : "border-border shadow-none",
+          )}
+          style={value ? undefined : background}
+        >
+          {value ? (
+            <>
+              <img src={value} alt="" className="h-full w-full object-contain" draggable={false} />
+              <span
+                className={cn(
+                  "absolute inset-0 flex items-center justify-center bg-black/40 transition-opacity group-hover:opacity-100",
+                  isDragActive ? "opacity-100" : "opacity-0",
+                )}
+              >
+                <Camera className="h-6 w-6 text-white" />
+              </span>
+            </>
+          ) : (
+            <span className={cn(
+              "flex flex-col items-center gap-1",
+              background ? "text-white/80" : "text-muted-foreground",
+            )}>
+              <Upload className="h-6 w-6" />
+              <span className="text-xs font-medium">{label}</span>
+            </span>
+          )}
+        </button>
+        {value ? (
+          <button
+            type="button"
+            onClick={onRemove}
+            className="absolute -right-2 -top-2 flex h-7 w-7 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm transition-colors hover:bg-destructive hover:text-destructive-foreground"
+            title={`Remove ${label.toLowerCase()}`}
+          >
+            <X className="h-4 w-4" />
+          </button>
+        ) : null}
+      </div>
+      {hint ? <p className="text-[11px] text-muted-foreground max-w-[200px]">{hint}</p> : null}
+    </div>
+  );
+}
+
 export function BrandingSettingsForm({
   className,
   onComplete,
@@ -27,23 +149,34 @@ export function BrandingSettingsForm({
   showDescriptionField = true,
 }: BrandingSettingsFormProps) {
   const { settings, update } = useSiteSettings();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const dragDepthRef = useRef(0);
   const [companyName, setCompanyName] = useState(settings.siteName || "Easy");
   const [description, setDescription] = useState(settings.siteDescription || "AI agent orchestration platform");
   const [logoDataUrl, setLogoDataUrl] = useState<string | undefined>(settings.siteLogoDataUrl);
-  const [cropFile, setCropFile] = useState<File | null>(null);
+  const [topbarLogoDataUrl, setTopbarLogoDataUrl] = useState<string | undefined>(settings.topbarLogoDataUrl);
+  const [topbarColor, setTopbarColor] = useState<string | undefined>(settings.topbarColor);
+  const [userName, setUserName] = useState(settings.userName || "");
+  const [userRole, setUserRole] = useState(settings.userRole || "Head of AI");
+  const [userAvatarDataUrl, setUserAvatarDataUrl] = useState<string | undefined>(settings.userAvatarDataUrl);
+  const [cropFile, setCropFile] = useState<{ file: File; target: "site" | "topbar" | "user" } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isDragActive, setIsDragActive] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     setCompanyName(settings.siteName || "Easy");
     setDescription(settings.siteDescription || "AI agent orchestration platform");
     setLogoDataUrl(settings.siteLogoDataUrl);
-  }, [settings.siteName, settings.siteDescription, settings.siteLogoDataUrl]);
+    setTopbarLogoDataUrl(settings.topbarLogoDataUrl);
+    setTopbarColor(settings.topbarColor);
+    setUserName(settings.userName || "");
+    setUserRole(settings.userRole || "Head of AI");
+    setUserAvatarDataUrl(settings.userAvatarDataUrl);
+  }, [
+    settings.siteName, settings.siteDescription, settings.siteLogoDataUrl,
+    settings.topbarLogoDataUrl, settings.topbarColor,
+    settings.userName, settings.userRole, settings.userAvatarDataUrl,
+  ]);
 
-  const handleFile = useCallback((file: File) => {
+  const validateAndStart = useCallback((file: File, target: "site" | "topbar" | "user") => {
     if (!file.type.startsWith("image/")) {
       setError("Choose an image file.");
       return;
@@ -53,43 +186,23 @@ export function BrandingSettingsForm({
       return;
     }
     setError(null);
-    setCropFile(file);
+    if (target === "topbar") {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = reader.result;
+        if (typeof result === "string") setTopbarLogoDataUrl(result);
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+    setCropFile({ file, target });
   }, []);
-
-  const handleInputChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (file) handleFile(file);
-    event.target.value = "";
-  }, [handleFile]);
-
-  const handleDragEnter = useCallback((event: React.DragEvent<HTMLButtonElement>) => {
-    event.preventDefault();
-    dragDepthRef.current += 1;
-    setIsDragActive(true);
-  }, []);
-
-  const handleDragLeave = useCallback((event: React.DragEvent<HTMLButtonElement>) => {
-    event.preventDefault();
-    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
-    if (dragDepthRef.current === 0) setIsDragActive(false);
-  }, []);
-
-  const handleDragOver = useCallback((event: React.DragEvent<HTMLButtonElement>) => {
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-  }, []);
-
-  const handleDrop = useCallback((event: React.DragEvent<HTMLButtonElement>) => {
-    event.preventDefault();
-    dragDepthRef.current = 0;
-    setIsDragActive(false);
-    const file = event.dataTransfer.files[0];
-    if (file) handleFile(file);
-  }, [handleFile]);
 
   const handleSave = useCallback(async () => {
     const nextName = companyName.trim() || "Easy";
     const nextDescription = description.trim() || "AI agent orchestration platform";
+    const nextUserName = userName.trim() || "User";
+    const nextUserRole = userRole.trim() || "Head of AI";
     setSaving(true);
     setError(null);
     try {
@@ -97,6 +210,11 @@ export function BrandingSettingsForm({
         siteName: nextName,
         siteDescription: nextDescription,
         siteLogoDataUrl: logoDataUrl ?? null,
+        topbarLogoDataUrl: topbarLogoDataUrl ?? null,
+        topbarColor: topbarColor ?? null,
+        userName: nextUserName,
+        userRole: nextUserRole,
+        userAvatarDataUrl: userAvatarDataUrl ?? null,
         brandingCompletedAt: settings.brandingCompletedAt || new Date().toISOString(),
       });
       onComplete?.();
@@ -105,25 +223,30 @@ export function BrandingSettingsForm({
     } finally {
       setSaving(false);
     }
-  }, [companyName, description, logoDataUrl, onComplete, settings.brandingCompletedAt, update]);
+  }, [
+    companyName, description, logoDataUrl, topbarLogoDataUrl, topbarColor,
+    userName, userRole, userAvatarDataUrl,
+    onComplete, settings.brandingCompletedAt, update,
+  ]);
 
-  const handleRemoveLogo = useCallback(() => {
+  const askRemoveLogo = useCallback(() => {
     if (!window.confirm("Remove the current logo?")) return;
     setLogoDataUrl(undefined);
+  }, []);
+  const askRemoveTopbarLogo = useCallback(() => {
+    if (!window.confirm("Remove the topbar logo?")) return;
+    setTopbarLogoDataUrl(undefined);
+  }, []);
+  const askRemoveUserAvatar = useCallback(() => {
+    if (!window.confirm("Remove your avatar?")) return;
+    setUserAvatarDataUrl(undefined);
   }, []);
 
   const canSave = companyName.trim().length > 0;
 
   return (
-    <div className={cn("space-y-5", className)}>
-      <input
-        ref={inputRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={handleInputChange}
-      />
-
+    <div className={cn("space-y-6", className)}>
+      {/* ----- Brand: company info + light-bg logo ----- */}
       <div className="max-w-[500px] space-y-2">
         <div className="text-xs font-medium text-muted-foreground">Preview</div>
         <div className="rounded-lg border border-border bg-background p-4">
@@ -146,51 +269,13 @@ export function BrandingSettingsForm({
       </div>
 
       <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
-        <div className="relative h-40 w-40 shrink-0 sm:h-44 sm:w-44 lg:mt-[31px]">
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            onDrop={handleDrop}
-            onDragEnter={handleDragEnter}
-            onDragLeave={handleDragLeave}
-            onDragOver={handleDragOver}
-            className={cn(
-              "group relative flex h-full w-full items-center justify-center overflow-hidden rounded-lg border-2 border-dashed bg-background transition-[border-color,box-shadow,background-color] hover:border-primary focus:outline-none focus:ring-1 focus:ring-ring",
-              isDragActive
-                ? "border-primary bg-primary/10 ring-4 ring-primary/20 shadow-[0_0_0_1px_hsl(var(--primary)/0.45),0_0_32px_hsl(var(--primary)/0.35)]"
-                : "border-border shadow-none",
-            )}
-          >
-            {logoDataUrl ? (
-              <>
-                <img src={logoDataUrl} alt="" className="h-full w-full object-cover" draggable={false} />
-                <span
-                  className={cn(
-                    "absolute inset-0 flex items-center justify-center bg-black/40 transition-opacity group-hover:opacity-100",
-                    isDragActive ? "opacity-100" : "opacity-0",
-                  )}
-                >
-                  <Camera className="h-6 w-6 text-white" />
-                </span>
-              </>
-            ) : (
-              <span className="flex flex-col items-center gap-1 text-muted-foreground">
-                <Upload className="h-6 w-6" />
-                <span className="text-xs font-medium">Logo</span>
-              </span>
-            )}
-          </button>
-          {logoDataUrl ? (
-            <button
-              type="button"
-              onClick={handleRemoveLogo}
-              className="absolute -right-2 -top-2 flex h-7 w-7 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm transition-colors hover:bg-destructive hover:text-destructive-foreground"
-              title="Remove logo"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          ) : null}
-        </div>
+        <ImageUploadSlot
+          value={logoDataUrl}
+          onFileChosen={(f) => validateAndStart(f, "site")}
+          onRemove={askRemoveLogo}
+          label="Logo"
+          hint="Used in the browser tab, install icons, and share preview (light surfaces)."
+        />
 
         <div className="min-w-0 flex-1 max-w-[500px] space-y-4">
           <div className="space-y-1.5">
@@ -218,14 +303,134 @@ export function BrandingSettingsForm({
               </p>
             </div>
           ) : null}
+        </div>
+      </div>
 
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <Button type="button" onClick={handleSave} disabled={!canSave || saving}>
-              <Check className="mr-2 h-4 w-4" />
-              {saveLabel}
-            </Button>
+      {/* ----- Topbar logo (dark-bg variant) ----- */}
+      <div className="border-t border-border pt-5">
+        <div className="mb-3">
+          <h3 className="text-sm font-semibold text-foreground">Topbar logo</h3>
+          <p className="text-xs text-muted-foreground">
+            Shown on the navy topbar at the top of the app. Upload a light/white version of your brand mark
+            so it reads cleanly on the dark surface. Falls back to the brand logo above if empty.
+          </p>
+        </div>
+        <ImageUploadSlot
+          value={topbarLogoDataUrl}
+          onFileChosen={(f) => validateAndStart(f, "topbar")}
+          onRemove={askRemoveTopbarLogo}
+          label="Topbar logo"
+          sizeClassName="h-24 w-56"
+          background={{ backgroundColor: topbarColor || "hsl(var(--brand-950))" }}
+          hint="Recommended: transparent PNG/SVG, ~200×60, white or light-coloured artwork."
+        />
+      </div>
+
+      {/* ----- Topbar color picker ----- */}
+      <div className="border-t border-border pt-5">
+        <div className="mb-3">
+          <h3 className="text-sm font-semibold text-foreground">Topbar color</h3>
+          <p className="text-xs text-muted-foreground">
+            Pick a custom background color for the app's topbar. Leave empty to use the default brand navy.
+            Light colors automatically flip the topbar icons + text to dark for contrast.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          {/*
+           * Native color input — provides the system color picker UX
+           * (eyedropper on macOS, full palette wheel). We display the
+           * value in a sibling text input so the operator can paste hex
+           * codes from a brand guide too. Both inputs stay in sync via
+           * the same `topbarColor` state.
+           */}
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="color"
+              value={topbarColor && /^#[0-9a-fA-F]{6}$/.test(topbarColor) ? topbarColor : "#232351"}
+              onChange={(e) => setTopbarColor(e.target.value)}
+              className="w-12 h-12 rounded-full border border-border cursor-pointer overflow-hidden p-0 bg-transparent"
+              aria-label="Topbar color"
+            />
+            <span className="text-xs text-muted-foreground">Pick</span>
+          </label>
+          <input
+            type="text"
+            value={topbarColor ?? ""}
+            onChange={(e) => setTopbarColor(e.target.value.trim() || undefined)}
+            placeholder="#232351"
+            className="h-9 w-32 rounded-full border border-border bg-background px-4 text-xs font-mono text-foreground placeholder:text-muted-foreground outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
+            aria-label="Topbar color hex"
+          />
+          {topbarColor && (
+            <button
+              type="button"
+              onClick={() => setTopbarColor(undefined)}
+              className="text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+            >
+              Reset to default
+            </button>
+          )}
+          {/* Live preview swatch — same shape as the topbar so the operator can preview before saving. */}
+          <div
+            className="ml-auto inline-flex items-center gap-2 px-4 py-2 rounded-full border border-border min-w-[160px]"
+            style={{ backgroundColor: topbarColor || "hsl(var(--brand-950))" }}
+            aria-label="Topbar preview"
+          >
+            <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: getPreviewTextColor(topbarColor) }}>
+              Preview
+            </span>
           </div>
         </div>
+      </div>
+
+      {/* ----- User profile (avatar + name + role for sidebar user card) ----- */}
+      <div className="border-t border-border pt-5">
+        <div className="mb-3">
+          <h3 className="text-sm font-semibold text-foreground">Your profile</h3>
+          <p className="text-xs text-muted-foreground">
+            Shown in the sidebar user card. Distinct from the brand assets above.
+          </p>
+        </div>
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+          <ImageUploadSlot
+            value={userAvatarDataUrl}
+            onFileChosen={(f) => validateAndStart(f, "user")}
+            onRemove={askRemoveUserAvatar}
+            label="Avatar"
+            sizeClassName="h-32 w-32"
+            hint="Square image (e.g. headshot). Falls back to your initials if empty."
+          />
+          <div className="min-w-0 flex-1 max-w-[500px] space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">Name</label>
+              <input
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
+                value={userName}
+                onChange={(event) => setUserName(event.target.value)}
+                placeholder="contributor"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">Role / Title</label>
+              <input
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
+                value={userRole}
+                onChange={(event) => setUserRole(event.target.value)}
+                placeholder="Head of AI"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Shown as a small navy badge under your name in the sidebar user card.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border pt-5">
+        <Button type="button" onClick={handleSave} disabled={!canSave || saving}>
+          <Check className="mr-2 h-4 w-4" />
+          {saveLabel}
+        </Button>
       </div>
 
       {error ? (
@@ -233,14 +438,20 @@ export function BrandingSettingsForm({
       ) : null}
 
       <AvatarCropDialog
-        file={cropFile}
-        title="Adjust logo"
-        description="Drag the logo to position it inside the square crop."
+        file={cropFile?.file ?? null}
+        title={
+          cropFile?.target === "topbar" ? "Adjust topbar logo"
+          : cropFile?.target === "user" ? "Adjust avatar"
+          : "Adjust logo"
+        }
+        description="Drag the image to position it inside the crop."
         outputType="image/png"
         outputQuality={0.92}
         viewportSize={360}
         onConfirm={(dataUrl) => {
-          setLogoDataUrl(dataUrl);
+          if (cropFile?.target === "topbar") setTopbarLogoDataUrl(dataUrl);
+          else if (cropFile?.target === "user") setUserAvatarDataUrl(dataUrl);
+          else setLogoDataUrl(dataUrl);
           setCropFile(null);
         }}
         onCancel={() => setCropFile(null)}

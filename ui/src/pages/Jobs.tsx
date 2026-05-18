@@ -6,6 +6,7 @@ import PageShell from "@/components/PageShell";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useJobActivities, useJobDetail, useJobsApi, type RichChatMessage, type Run, type Task } from "@/gateway/jobsApi";
+import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import JobTaskBoard from "@/components/JobTaskBoard";
 import JobDotsMenu from "@/components/JobDotsMenu";
 import JobWorkspacePanel from "@/components/JobWorkspacePanel";
@@ -370,7 +371,7 @@ export default function Jobs() {
 
   if (!job) {
     return (
-      <PageShell>
+      <PageShell maxWidth="full">
         <div className="space-y-5">
           {/* Tab bar skeleton */}
           <div className="flex items-center gap-1 border-b border-border pb-px">
@@ -400,7 +401,15 @@ export default function Jobs() {
   }
 
   const stickyHeader = (
-      <div className="flex items-center border-b border-border bg-card px-4 overflow-x-auto scrollbar-none">
+      /*
+       * Figma Job Detail tab strip — pill style inside a rounded card.
+       * Active tab = navy filled pill (rounded-2xl) with white text.
+       * Inactive tabs = transparent with muted-foreground text, hover
+       * shows soft gray bg. The whole strip sits inside a `bg-card`
+       * rounded container with breathing room around the pills (per
+       * the Figma's grouped-controls look).
+       */
+      <div className="bg-card rounded-2xl border border-border px-2 py-2 flex items-center gap-1 overflow-x-auto scrollbar-none">
         {visibleTabs.map((tab) => {
           const isActive = activeTab === tab;
           const count = tab === "Tasks" ? tasks.length : tab === "Messages" ? messages.length : tab === "Activity" ? activities.length : null;
@@ -408,16 +417,16 @@ export default function Jobs() {
             <button
               key={tab}
               onClick={() => selectTab(tab)}
-              className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+              className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-2xl transition-colors whitespace-nowrap ${
                 isActive
-                  ? "border-primary text-primary"
-                  : "border-transparent text-muted-foreground hover:text-foreground"
+                  ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 shadow-sm"
+                  : "text-muted-foreground hover:text-foreground hover:bg-accent"
               }`}
             >
               {tab}
               {count != null && (
                 <span className={`text-[11px] px-1.5 py-px rounded-full font-medium ${
-                  isActive ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
+                  isActive ? "bg-white/15 text-white" : "bg-muted text-muted-foreground"
                 }`}>
                   {count}
                 </span>
@@ -436,9 +445,7 @@ export default function Jobs() {
             <div className="flex items-center -space-x-2">
               {job.agents.slice(0, 5).map((id) => {
                 const agent = agentMap.get(id);
-                const avatarUrl = agent?.identity?.avatarUrl;
-                const emoji = agent?.identity?.emoji;
-                const initial = (agent?.name ?? id)[0]?.toUpperCase() ?? "?";
+                const avatarUrl = getAgentAvatarUrl(agent ?? { id });
                 return (
                   <button
                     key={id}
@@ -446,13 +453,7 @@ export default function Jobs() {
                     title={agent?.name ?? id}
                     onClick={() => navigate(`/agents/${id}`)}
                   >
-                    {avatarUrl ? (
-                      <img src={avatarUrl} alt={id} className="w-full h-full object-cover" />
-                    ) : emoji ? (
-                      <span className="text-sm leading-none">{emoji}</span>
-                    ) : (
-                      <span className="text-[10px] font-semibold text-muted-foreground leading-none">{initial}</span>
-                    )}
+                    <img src={avatarUrl} alt={agent?.name ?? id} className="w-full h-full object-cover" />
                   </button>
                 );
               })}
@@ -532,7 +533,7 @@ export default function Jobs() {
             <select
               value={selectedCoordinatorSourceKey ?? ""}
               onChange={(event) => setSelectedCoordinatorSourceKey(event.target.value)}
-              className="h-7 rounded-md border border-border bg-card px-1.5 text-[11px] text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+              className="h-7 rounded-xl border border-border bg-card px-1.5 text-[11px] text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
             >
               {coordinatorSessions.map((entry) => (
                 <option key={entry.key} value={entry.key}>
@@ -580,7 +581,7 @@ export default function Jobs() {
   }
 
   return (
-    <PageShell stickyHeader={stickyHeader} fullBleedHeader scrollRef={pageScrollRef}>
+    <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader scrollRef={pageScrollRef}>
       <div className="space-y-5">
       {activeTab === "Tasks" && (
         <JobTaskBoard
@@ -623,23 +624,23 @@ export default function Jobs() {
           )}
 
           <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
-            <div className="rounded-md border border-border px-2 py-1.5">
+            <div className="rounded-xl border border-border px-2 py-1.5">
               <div className="text-[11px] text-muted-foreground">Planned</div>
               <div className="text-sm font-semibold text-foreground">{runCounts.planned}</div>
             </div>
-            <div className="rounded-md border border-border px-2 py-1.5">
+            <div className="rounded-xl border border-border px-2 py-1.5">
               <div className="text-[11px] text-muted-foreground">Pending</div>
               <div className="text-sm font-semibold text-warning">{runCounts.pending}</div>
             </div>
-            <div className="rounded-md border border-border px-2 py-1.5">
+            <div className="rounded-xl border border-border px-2 py-1.5">
               <div className="text-[11px] text-muted-foreground">Active</div>
               <div className="text-sm font-semibold text-info">{runCounts.active}</div>
             </div>
-            <div className="rounded-md border border-border px-2 py-1.5">
+            <div className="rounded-xl border border-border px-2 py-1.5">
               <div className="text-[11px] text-muted-foreground">Done</div>
               <div className="text-sm font-semibold text-success">{runCounts.done}</div>
             </div>
-            <div className="rounded-md border border-border px-2 py-1.5">
+            <div className="rounded-xl border border-border px-2 py-1.5">
               <div className="text-[11px] text-muted-foreground">Failed</div>
               <div className="text-sm font-semibold text-destructive">{runCounts.failed}</div>
             </div>

@@ -17,7 +17,7 @@ interface WorkspaceSwitcherProps {
 export default function WorkspaceSwitcher({ workspaces, selectedIndex, compact = false, onChange }: WorkspaceSwitcherProps) {
   if (workspaces.length === 0) {
     return (
-      <div className="h-8 rounded-md border border-border bg-background px-3 text-xs text-muted-foreground flex items-center">
+      <div className="h-8 rounded-xl border border-border bg-background px-3 text-xs text-muted-foreground flex items-center">
         No workspace configured
       </div>
     );
@@ -28,7 +28,7 @@ export default function WorkspaceSwitcher({ workspaces, selectedIndex, compact =
 
   if (compact) {
     return (
-      <div className="h-8 rounded-md border border-border bg-background px-3 text-xs text-muted-foreground flex items-center">
+      <div className="h-8 rounded-xl border border-border bg-background px-3 text-xs text-muted-foreground flex items-center">
         {currentLabel}
       </div>
     );

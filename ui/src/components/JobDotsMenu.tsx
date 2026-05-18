@@ -83,7 +83,7 @@ export default function JobDotsMenu({ job, onClose, onArchive, onDelete }: Props
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-border text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+          className="inline-flex items-center justify-center w-7 h-7 rounded-xl border border-border text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
           title="Job details"
         >
           <MoreVertical className="w-3.5 h-3.5" />
@@ -132,7 +132,7 @@ export default function JobDotsMenu({ job, onClose, onArchive, onDelete }: Props
                 type="button"
                 onClick={() => void handleClose()}
                 disabled={closing}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-success/30 text-xs font-medium text-success hover:bg-success/10 transition-colors disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-success/30 text-xs font-medium text-success hover:bg-success/10 transition-colors disabled:opacity-50"
               >
                 {closing ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
                 Close Job
@@ -143,7 +143,7 @@ export default function JobDotsMenu({ job, onClose, onArchive, onDelete }: Props
                 type="button"
                 onClick={() => void handleArchive()}
                 disabled={archiving}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-border text-xs font-medium text-muted-foreground hover:bg-accent transition-colors disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-border text-xs font-medium text-muted-foreground hover:bg-accent transition-colors disabled:opacity-50"
               >
                 {archiving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Archive className="w-3 h-3" />}
                 Archive
@@ -154,7 +154,7 @@ export default function JobDotsMenu({ job, onClose, onArchive, onDelete }: Props
                 type="button"
                 onClick={() => void handleDelete()}
                 disabled={deleting}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-destructive/30 text-xs font-medium text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-destructive/30 text-xs font-medium text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-50"
               >
                 {deleting ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
                 Delete

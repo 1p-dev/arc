@@ -227,7 +227,7 @@ export default function Skills() {
     .sort((a, b) => sortOrder(a) - sortOrder(b) || a.name.localeCompare(b.name));
 
   return (
-    <PageShell>
+    <PageShell maxWidth="full">
       <div className="space-y-6">
       <div className="flex items-center gap-4">
         <div className="flex items-center gap-2">

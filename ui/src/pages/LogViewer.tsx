@@ -31,10 +31,10 @@ const ALL_LEVELS: LogLevel[] = ["trace", "debug", "info", "warn", "error", "fata
 
 const LEVEL_COLOURS: Record<LogLevel, string> = {
   trace: "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400",
-  debug: "bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300",
-  info: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300",
-  warn: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
-  error: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300",
+  debug: "bg-sky-100 text-[hsl(var(--status-running))] dark:bg-sky-900/40 dark:text-[hsl(var(--status-running))]",
+  info: "bg-emerald-100 text-[hsl(var(--status-done))] dark:bg-emerald-900/40 dark:text-[hsl(var(--status-done))]",
+  warn: "bg-amber-100 text-[hsl(var(--status-warn))] dark:bg-amber-900/40 dark:text-[hsl(var(--status-warn))]",
+  error: "bg-red-100 text-destructive dark:bg-red-900/40 dark:text-destructive",
   fatal: "bg-red-200 text-red-900 dark:bg-red-900/60 dark:text-red-200",
 };
 
@@ -409,7 +409,7 @@ export default function LogViewer() {
                         </span>
                       ) : null}
                     </td>
-                    <td className="text-sky-400/80 w-[150px] max-w-[150px] truncate px-1.5 py-0.5 align-top">
+                    <td className="text-[hsl(var(--status-running))]/80 w-[150px] max-w-[150px] truncate px-1.5 py-0.5 align-top">
                       {entry.subsystem ?? ""}
                     </td>
                     <td className="text-zinc-300 px-2.5 py-0.5 whitespace-pre-wrap break-all align-top">

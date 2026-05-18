@@ -317,7 +317,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
       ) : null}
 
       {/* Overrides: tight two-row block ------------------------------- */}
-      <section className="space-y-2 rounded-md border bg-muted/20 p-3">
+      <section className="space-y-2 rounded-xl border bg-muted/20 p-3">
         <div className="flex items-center gap-2">
           <span className="w-20 shrink-0 text-xs font-semibold text-muted-foreground">Also allow</span>
           <div className="flex flex-1 flex-wrap items-center gap-1.5">
@@ -375,7 +375,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
             {counts.deny > 0 ? <LegendItem colour="bg-rose-100 dark:bg-rose-950/40 border-rose-300" label={`deny (${counts.deny})`} /> : null}
           </div>
         </div>
-        <div className="flex flex-wrap gap-1 rounded-md border bg-muted/20 p-3">
+        <div className="flex flex-wrap gap-1 rounded-xl border bg-muted/20 p-3">
           {effectiveChips.length === 0 ? (
             <span className="text-xs text-muted-foreground">No tools resolved for this agent.</span>
           ) : (

@@ -15,8 +15,11 @@ export function SetupForm({ initialError }: SetupFormProps) {
   const gateway = useGateway();
   const { status, error } = useGatewayStatus();
   const [form, setForm] = useState<GatewayConfig>(() => {
+    // loadConfig() auto-derives the URL from window.location.hostname when
+    // no saved config exists, so a LAN device hitting :3248 gets
+    // ws://<lan-ip>:19001 prefilled. Token still has to be entered.
     const saved = loadConfig();
-    return { ...defaultConfig, sidecarUrl: getApiUrl() };
+    return { ...defaultConfig, ...saved, sidecarUrl: getApiUrl() };
   });
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");

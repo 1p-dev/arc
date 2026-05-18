@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { FolderPlus, GitBranch, Loader2, Upload } from "lucide-react";
+import { Download, FolderPlus, GitBranch, LayoutGrid, Loader2, Search as SearchIcon, Upload } from "lucide-react";
 import { toast } from "sonner";
 import {
   useJobsApi,
@@ -16,6 +16,7 @@ import PageShell from "@/components/PageShell";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
 import WorkspaceActionsMenu from "@/components/workspace/WorkspaceActionsMenu";
 import FoldPanel from "@/components/workspace/FoldPanel";
+import ConnectStorageButton from "@/components/ConnectStorageButton";
 
 export default function WorkspaceFiles() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
@@ -161,84 +162,121 @@ export default function WorkspaceFiles() {
     );
   }
 
-  const headerActions = (
-    <>
-      {/* Aligned with the size column (w-20) */}
-      <button
-        type="button"
-        onClick={() => explorerRef.current?.triggerUpload()}
-        className="hidden md:inline-flex items-center justify-end gap-1 w-20 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer flex-shrink-0"
-      >
-        <Upload className="h-3.5 w-3.5" />
-        Upload
-      </button>
-      {/* Aligned with the date column (w-28) */}
-      <button
-        type="button"
-        onClick={() => explorerRef.current?.triggerCreateFolder()}
-        className="hidden md:inline-flex items-center justify-end gap-1 w-28 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer flex-shrink-0"
-      >
-        <FolderPlus className="h-3.5 w-3.5" />
-        New Folder
-      </button>
-      {/* Aligned with the 3-dot menu column (w-8) */}
-      <div className="w-8 flex items-center justify-center flex-shrink-0">
-        <WorkspaceActionsMenu
-          workspace={detail.workspace}
-          mounts={detail.mounts}
-          syncing={syncingFromMenu}
-          deleting={deletingFromMenu}
-          onSyncAll={() => void handleMenuSyncAll()}
-          onDelete={() => void handleMenuDelete()}
-          onDownloadZip={() => explorerRef.current?.downloadCurrentDirAsZip()}
-          onUpload={() => explorerRef.current?.triggerUpload()}
-          onCreateFolder={() => explorerRef.current?.triggerCreateFolder()}
-        />
-      </div>
-    </>
-  );
+  const handleUploadClick = () => explorerRef.current?.triggerUpload();
+  const handleNewFolderClick = () => explorerRef.current?.triggerCreateFolder();
+  const handleDownloadClick = () => explorerRef.current?.downloadCurrentDirAsZip();
 
   const git = detail.git;
+  const workspaceName = detail.workspace.name;
 
   return (
-    <PageShell>
-      {git && (
-        <div className="flex items-center gap-2 px-1 py-1.5 text-xs text-muted-foreground">
-          <GitBranch className="h-3.5 w-3.5 text-emerald-500" />
-          <span className="font-medium text-foreground">{git.branch ?? "detached HEAD"}</span>
-          {git.dirty > 0 && (
-            <span className="text-orange-500">{git.dirty} uncommitted change{git.dirty !== 1 ? "s" : ""}</span>
-          )}
-          {git.ahead > 0 && <span>{git.ahead} ahead</span>}
-          {git.behind > 0 && <span>{git.behind} behind</span>}
+    <PageShell maxWidth="full">
+      <div className="space-y-5">
+        {/* Row 1 — Search + storage + new folder + grid toggle */}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[280px]">
+            <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-brand-icon" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search file..."
+              className="w-full h-11 rounded-full border border-border bg-card pl-11 pr-4 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
+            />
+          </div>
+          <ConnectStorageButton workspaceId={workspaceId} onConnected={() => void loadDetail()} />
+          <button
+            type="button"
+            onClick={handleNewFolderClick}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
+          >
+            <FolderPlus className="h-4 w-4" strokeWidth={2.5} />
+            New folder
+          </button>
+          <button
+            type="button"
+            className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-brand-icon/10 text-brand-icon hover:bg-brand-icon/20 transition-colors"
+            title="Grid view"
+          >
+            <LayoutGrid className="h-4 w-4" />
+          </button>
+          {/* Existing workspace-level actions (sync, delete, etc.) — kept as a 3-dot menu so power-user functions don't get lost. */}
+          <WorkspaceActionsMenu
+            workspace={detail.workspace}
+            mounts={detail.mounts}
+            syncing={syncingFromMenu}
+            deleting={deletingFromMenu}
+            onSyncAll={() => void handleMenuSyncAll()}
+            onDelete={() => void handleMenuDelete()}
+            onDownloadZip={handleDownloadClick}
+            onUpload={handleUploadClick}
+            onCreateFolder={handleNewFolderClick}
+          />
         </div>
-      )}
-      {workspaceId && (
-        <FoldPanel
-          workspaceId={workspaceId}
+
+        {/* Row 2 — Workspace title (left) + Upload / Download (right) */}
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="text-[15px] font-bold text-foreground truncate min-w-0">
+            Workspace <span className="text-brand-icon">{workspaceName}</span>
+          </h2>
+          {git && (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <GitBranch className="h-3.5 w-3.5 text-[hsl(var(--status-done))]" />
+              <span className="font-medium text-foreground">{git.branch ?? "detached HEAD"}</span>
+              {git.dirty > 0 && (
+                <span className="text-[hsl(var(--status-warn))]">{git.dirty} uncommitted change{git.dirty !== 1 ? "s" : ""}</span>
+              )}
+              {git.ahead > 0 && <span>{git.ahead} ahead</span>}
+              {git.behind > 0 && <span>{git.behind} behind</span>}
+            </div>
+          )}
+          <div className="ml-auto flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleUploadClick}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
+            >
+              <Upload className="h-4 w-4" strokeWidth={2.25} />
+              Upload
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadClick}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
+            >
+              <Download className="h-4 w-4" strokeWidth={2.25} />
+              Download
+            </button>
+          </div>
+        </div>
+
+        {workspaceId && (
+          <FoldPanel
+            workspaceId={workspaceId}
+            workspaceName={detail.workspace.name}
+            workspaceSlug={detail.workspace.slug}
+            foldProjectId={detail.workspace.foldProjectId}
+            onAttached={() => void loadDetail()}
+          />
+        )}
+
+        <WorkspaceExplorer
+          ref={explorerRef}
+          namedWorkspaceId={workspaceId}
+          mounts={detail.mounts}
+          remotes={remotes}
+          onMountsChanged={() => void loadDetail()}
+          syncRevision={syncRevision}
+          searchQuery={searchQuery}
+          onSearchClear={() => setSearchQuery("")}
+          mode="full"
+          hideToolbar
           workspaceName={detail.workspace.name}
-          workspaceSlug={detail.workspace.slug}
-          foldProjectId={detail.workspace.foldProjectId}
-          onAttached={() => void loadDetail()}
+          initialPath={initialPath}
+          protectedPaths={detail.protectedPaths}
+          protectedExact={detail.protectedExact}
         />
-      )}
-      <WorkspaceExplorer
-        ref={explorerRef}
-        namedWorkspaceId={workspaceId}
-        mounts={detail.mounts}
-        remotes={remotes}
-        onMountsChanged={() => void loadDetail()}
-        syncRevision={syncRevision}
-        searchQuery={searchQuery}
-        onSearchClear={() => setSearchQuery("")}
-        mode="full"
-        hideToolbar
-        headerActions={headerActions}
-        workspaceName={detail.workspace.name}
-        initialPath={initialPath}
-        protectedPaths={detail.protectedPaths}
-        protectedExact={detail.protectedExact}
-      />
+      </div>
     </PageShell>
   );
 }

@@ -6,10 +6,14 @@ import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { useAgentsMonitor } from "@/monitors/hooks";
+import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
 import { useJobsApi } from "@/gateway/jobsApi";
 import { useGatewayStatus } from "@/gateway/hooks";
 import type { AgentEntry } from "@/monitors/agents";
+import { ChatHomeTabs } from "@/components/chat-home/ChatHomeTabs";
+import { ChatSuggestionsRow } from "@/components/chat-home/ChatSuggestionsRow";
+import { RecentChatsGrid } from "@/components/chat-home/RecentChatsGrid";
 
 
 const PHRASES = [
@@ -159,10 +163,10 @@ function RotatingPhrase() {
 
 
 const AGENT_COLOURS = [
-  "bg-sky-100 text-sky-700", "bg-teal-100 text-teal-700",
-  "bg-purple-100 text-purple-700", "bg-amber-100 text-amber-700",
-  "bg-rose-100 text-rose-700", "bg-emerald-100 text-emerald-700",
-  "bg-indigo-100 text-indigo-700", "bg-orange-100 text-orange-700",
+  "bg-sky-100 text-[hsl(var(--status-running))]", "bg-teal-100 text-teal-700",
+  "bg-purple-100 text-brand-icon", "bg-amber-100 text-[hsl(var(--status-warn))]",
+  "bg-rose-100 text-rose-700", "bg-emerald-100 text-[hsl(var(--status-done))]",
+  "bg-indigo-100 text-indigo-700", "bg-orange-100 text-[hsl(var(--status-warn))]",
 ];
 
 function agentColor(index: number): string {
@@ -231,13 +235,8 @@ function AgentSelector({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button className="flex items-center gap-1.5 shrink-0 group" title={`Talking to ${name}`}>
-          {selected?.identity?.avatarUrl ? (
-            <img src={selected.identity.avatarUrl} alt={name} className="w-8 h-8 rounded-full object-cover" />
-          ) : (
-            <div className={`w-8 h-8 rounded-full ${color} flex items-center justify-center text-[11px] font-bold`}>
-              {selected?.identity?.emoji || name[0]}
-            </div>
-          )}
+          {/* Always renders a face via the helper — uploaded avatar or DiceBear seeded fallback. */}
+          <img src={getAgentAvatarUrl(selected ?? { name })} alt={name} className="w-8 h-8 rounded-full object-cover" />
           <ChevronDown className="w-3 h-3 text-muted-foreground group-hover:text-foreground transition-colors" />
         </button>
       </PopoverTrigger>
@@ -250,7 +249,7 @@ function AgentSelector({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search agents..."
-              className="w-full bg-muted rounded-md pl-7 pr-3 py-1.5 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring"
+              className="w-full bg-muted rounded-xl pl-7 pr-3 py-1.5 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring"
             />
           </div>
         </div>
@@ -267,13 +266,7 @@ function AgentSelector({
                   isSelected ? "bg-accent" : ""
                 }`}
               >
-                {agent.identity?.avatarUrl ? (
-                  <img src={agent.identity.avatarUrl} alt={aName} className="w-7 h-7 rounded-full object-cover shrink-0 mt-0.5" />
-                ) : (
-                  <div className={`w-7 h-7 rounded-full ${agentColor(index)} flex items-center justify-center text-[11px] font-bold shrink-0 mt-0.5`}>
-                    {agent.identity?.emoji || aName[0]}
-                  </div>
-                )}
+                <img src={getAgentAvatarUrl(agent)} alt={aName} className="w-7 h-7 rounded-full object-cover shrink-0 mt-0.5" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="text-sm font-medium text-foreground">{aName}</span>
@@ -457,10 +450,28 @@ export default function Dashboard() {
   // When a session is active, derive the agent from the session key (not the dropdown)
   const effectiveAgentId = parseAgentIdFromKey(renderSessionKey ?? "") ?? selected?.id ?? "none";
 
-  // When user switches agents manually, start a fresh chat
   const handleAgentSelect = (index: number) => {
     setSelectedIndex(index);
     resetChat();
+    // Preserve flow-edit context: switching agent rewires the session
+    // key to the new agent but keeps the flow params + deterministic
+    // slug so each (agent, flow) pair gets its own resumable session.
+    if (flowEditTarget) {
+      const nextAgent = agents[index]?.id ?? "main";
+      const slug = `${flowEditTarget.workspaceId}::${flowEditTarget.path}`
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 120);
+      const sessionKey = `agent:${nextAgent}:aa:flow-edit-${slug}`;
+      const params = new URLSearchParams({
+        flowEdit: flowEditTarget.path,
+        wsId: flowEditTarget.workspaceId,
+        ...(flowEditTarget.flowName ? { flowName: flowEditTarget.flowName } : {}),
+      });
+      navigate(`/chat/${sessionKey.replaceAll(":", "/")}?${params}`, { replace: true });
+      return;
+    }
     navigate("/", { replace: true });
   };
 
@@ -503,16 +514,52 @@ export default function Dashboard() {
           }}
           centerOnEmpty={!chatPath}
           welcomeMessage={
-            isForgeSession || flowEditTarget ? null : (
-              <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
-                <h2 className="text-sm font-medium text-muted-foreground">
-                  <RotatingPhrase />
-                </h2>
+            isForgeSession ? null : flowEditTarget ? (
+              <div className="w-full max-w-[795px] mx-auto px-3 pb-6">
+                <div className="rounded-2xl border border-brand-icon/30 bg-brand-icon/5 px-5 py-4 shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.2)]">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-brand-icon">
+                    Flow editor
+                  </div>
+                  <div className="text-[15px] font-bold text-foreground mt-1">
+                    Editing {flowEditTarget.flowName ?? flowEditTarget.path.split(/[\\/]/).pop()}
+                  </div>
+                  <div className="text-[13px] text-muted-foreground mt-1 leading-snug">
+                    Ask the editor to add, rename, or reorder steps; tweak triggers; or describe new behaviour. Each accepted change writes back to <span className="font-mono text-[12px] text-foreground">{flowEditTarget.path}</span>.
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="w-full space-y-6 pb-6">
+                <ChatHomeTabs activeKey="all" />
+                <div className="w-full max-w-[795px] mx-auto px-3 text-center">
+                  <h2 className="text-sm font-medium text-muted-foreground">
+                    <RotatingPhrase />
+                  </h2>
+                </div>
               </div>
             )
           }
           centerFooter={
-            selected ? (
+            selected && !isForgeSession && !flowEditTarget ? (
+              /*
+               * Figma `Homepage - chat` empty state below composer:
+               *   3. ChatSuggestionsRow — 3 starter prompt cards
+               *   4. RecentChatsGrid    — "Chat history" with 3 cards
+               *
+               * Previously this slot also rendered `<DashboardHome />`
+               * (Agents row + Recent Messages + Recent Jobs), but the
+               * combined centerFooter became tall enough that the
+               * "center on empty" math pushed the COMPOSER above the
+               * viewport on tall screens — operator literally couldn't
+               * see where to type. Dashboard content already lives at
+               * `/dashboard`; the new-chat surface stays focused on
+               * suggestions + recent chats per the Figma.
+               */
+              <div className="w-full space-y-8 mt-6 mb-4 relative z-30">
+                <ChatSuggestionsRow />
+                <RecentChatsGrid agents={agents} />
+              </div>
+            ) : selected ? (
               <div className="w-full max-w-[795px] mx-auto px-3 mt-1 md:-mt-6 flex justify-end relative z-30">
                 <button
                   onClick={() => navigate(`/search?scope=sessions&agent=${encodeURIComponent(selected.id)}`)}

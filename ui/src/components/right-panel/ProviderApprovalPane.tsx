@@ -19,8 +19,8 @@ interface ProviderApprovalPaneProps {
 }
 
 const CHECK_STYLE: Record<ProviderApprovalCheck["severity"], string> = {
-  pass: "text-emerald-700",
-  warn: "text-amber-700",
+  pass: "text-[hsl(var(--status-done))]",
+  warn: "text-[hsl(var(--status-warn))]",
   block: "text-rose-700",
 };
 
@@ -112,7 +112,7 @@ export default function ProviderApprovalPane({ providerId, onClose }: ProviderAp
             Loading provider approval...
           </div>
         ) : error ? (
-          <div className="rounded-md border border-rose-500/30 bg-rose-500/8 px-3 py-2 text-sm text-rose-700">
+          <div className="rounded-xl border border-rose-500/30 bg-rose-500/8 px-3 py-2 text-sm text-rose-700">
             {error}
           </div>
         ) : approval && provider ? (
@@ -140,7 +140,7 @@ export default function ProviderApprovalPane({ providerId, onClose }: ProviderAp
                   {approval.ready ? "Ready" : "Blocked"}
                 </Badge>
               </div>
-              <div className="divide-y rounded-md border">
+              <div className="divide-y rounded-xl border">
                 {approval.checks.map((check) => (
                   <div key={check.id} className="flex gap-3 px-3 py-2.5">
                     <CheckIcon severity={check.severity} />
@@ -173,7 +173,7 @@ export default function ProviderApprovalPane({ providerId, onClose }: ProviderAp
               {approval.matchingFlows.length === 0 ? (
                 <div className="text-sm text-muted-foreground">No active flow trigger currently matches this provider.</div>
               ) : (
-                <div className="divide-y rounded-md border">
+                <div className="divide-y rounded-xl border">
                   {approval.matchingFlows.map((flow) => (
                     <div key={flow.id} className="px-3 py-2.5">
                       <Link
@@ -223,8 +223,8 @@ export default function ProviderApprovalPane({ providerId, onClose }: ProviderAp
 }
 
 function CheckIcon({ severity }: { severity: ProviderApprovalCheck["severity"] }) {
-  if (severity === "pass") return <CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-600" />;
-  if (severity === "warn") return <AlertTriangle className="mt-0.5 h-4 w-4 text-amber-600" />;
+  if (severity === "pass") return <CheckCircle2 className="mt-0.5 h-4 w-4 text-[hsl(var(--status-done))]" />;
+  if (severity === "warn") return <AlertTriangle className="mt-0.5 h-4 w-4 text-[hsl(var(--status-warn))]" />;
   return <XCircle className="mt-0.5 h-4 w-4 text-rose-600" />;
 }
 

@@ -103,7 +103,7 @@ export function VoiceConfigurationForm({
         <button
           type="button"
           onClick={() => setShowModelPicker(true)}
-          className="flex items-center gap-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm hover:bg-accent transition-colors"
+          className="flex items-center gap-2 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm hover:bg-accent transition-colors"
         >
           <span className="flex-1 text-left truncate">
             {modelLabel}

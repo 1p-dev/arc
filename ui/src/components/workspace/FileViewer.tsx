@@ -394,7 +394,7 @@ function AudioPlayer({
     <div ref={playerDivRef} className="relative flex flex-col gap-6 w-full max-w-4xl px-12 py-10">
       {/* Waveform + ripple canvas + flash overlay */}
       <div ref={waveWrapRef} className="relative w-full" style={{ height: 288 }}>
-          <div ref={containerRef} className="w-full rounded-md overflow-hidden" style={{ height: 288 }} />
+          <div ref={containerRef} className="w-full rounded-xl overflow-hidden" style={{ height: 288 }} />
         {/* Flash overlay centred on the waveform */}
         <div className="plyr-flash-overlay pointer-events-none absolute inset-0 flex items-center justify-center">
           <div ref={flashCircleRef} className="plyr-flash-circle flex items-center justify-center rounded-full bg-black/60 text-white">
@@ -998,7 +998,7 @@ export default function FileViewer({
 
     const src = directUrl || imageSrc(content, mime);
     const zoomBtnCls =
-      "inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer";
+      "inline-flex h-7 w-7 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer";
     return (
       <div
         className={cn(
@@ -1034,7 +1034,7 @@ export default function FileViewer({
                   draggable={false}
                 />
               </TransformComponent>
-              <div className="absolute bottom-4 right-4 z-10 flex gap-0.5 rounded-md border border-border bg-card/80 p-1 shadow-lg backdrop-blur-sm">
+              <div className="absolute bottom-4 right-4 z-10 flex gap-0.5 rounded-xl border border-border bg-card/80 p-1 shadow-lg backdrop-blur-sm">
                 <button
                   type="button"
                   onClick={() => zoomOut()}

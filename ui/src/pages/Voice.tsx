@@ -215,7 +215,7 @@ function VoiceCredentialSetup({
   }
 
   return (
-    <div className="space-y-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
+    <div className="space-y-4 rounded-xl border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] p-4">
       <div>
         <h3 className="text-sm font-semibold text-foreground">Voice setup required</h3>
         <p className="mt-1 text-sm text-muted-foreground">

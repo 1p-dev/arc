@@ -218,12 +218,12 @@ function NotesListView({
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search notes..."
-            className="w-full h-8 rounded-md pl-8 pr-3 text-xs text-foreground placeholder:text-muted-foreground bg-muted outline-none focus:ring-1 focus:ring-ring"
+            className="w-full h-8 rounded-xl pl-8 pr-3 text-xs text-foreground placeholder:text-muted-foreground bg-muted outline-none focus:ring-1 focus:ring-ring"
           />
         </div>
         <button
           onClick={onNew}
-          className="w-full inline-flex items-center justify-center gap-1.5 h-8 rounded-md border border-border bg-card text-xs text-foreground hover:bg-accent transition-colors"
+          className="w-full inline-flex items-center justify-center gap-1.5 h-8 rounded-xl border border-border bg-card text-xs text-foreground hover:bg-accent transition-colors"
         >
           <Plus className="w-3.5 h-3.5" />
           New note
@@ -410,7 +410,7 @@ function NoteEditorView({ note, onBack, onDelete, onTogglePin, pinned }: NoteEdi
       <div className="flex items-center gap-2 px-3 py-3 border-b border-border shrink-0">
         <button
           onClick={onBack}
-          className="flex items-center justify-center w-7 h-7 rounded-md hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
+          className="flex items-center justify-center w-7 h-7 rounded-xl hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
           title="Back"
         >
           <ArrowLeft className="w-4 h-4" />

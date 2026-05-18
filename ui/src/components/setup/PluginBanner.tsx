@@ -33,9 +33,9 @@ export function PluginBanner() {
 
   return (
     <div className="mx-auto max-w-5xl px-6 pt-4">
-      <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-4 py-3">
+      <div className="rounded-lg border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] px-4 py-3">
         <div className="flex items-start gap-3">
-          <AlertTriangle className="w-4 h-4 text-amber-500 mt-0.5 shrink-0" />
+          <AlertTriangle className="w-4 h-4 text-[hsl(var(--status-warn))] mt-0.5 shrink-0" />
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium text-foreground">
               Team orchestration plugin not installed

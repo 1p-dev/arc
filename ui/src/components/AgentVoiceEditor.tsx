@@ -347,7 +347,7 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
             {hasActiveFilters && (
               <button
                 onClick={() => setFilters({})}
-                className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted/50 transition-colors"
+                className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground p-1 rounded-xl hover:bg-muted/50 transition-colors"
                 title="Clear filters"
               >
                 <X className="w-3.5 h-3.5" />
@@ -413,7 +413,7 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
                         {voice.previewUrl && (
                           <button
                             onClick={(e) => { e.stopPropagation(); handlePreview(voice); }}
-                            className={`shrink-0 p-1.5 rounded-md transition-colors ${
+                            className={`shrink-0 p-1.5 rounded-xl transition-colors ${
                               isPlaying
                                 ? "text-destructive hover:bg-destructive/10"
                                 : "text-muted-foreground hover:text-foreground hover:bg-muted"

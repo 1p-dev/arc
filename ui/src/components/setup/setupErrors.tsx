@@ -71,6 +71,19 @@ function getMessageInfo(message: string): ErrorInfo {
 
   const lower = message.toLowerCase();
 
+  // Token-specific errors before the generic "unauthorized" bucket — the
+  // gateway reports close-code 1008 with reason "unauthorized: gateway
+  // token mismatch …", which the previous logic mis-attributed to a
+  // generic "session expired" or worse, fell through to "temporarily
+  // unavailable". Give the operator a clear, fixable message.
+  if (lower.includes("token mismatch") || lower.includes("token_mismatch")) {
+    return {
+      title: "Wrong gateway token",
+      description:
+        "The token doesn't match what the gateway expects. Open Settings → Gateway and paste the correct token (the operator who set up this dashboard can share it). Or click 'Reconfigure gateway' to start over.",
+    };
+  }
+
   if (
     lower.includes("unauthorized") ||
     message.includes("401") ||
@@ -110,7 +123,7 @@ function getMessageInfo(message: string): ErrorInfo {
 export function ErrorDetail({ error }: { error: unknown }) {
   const info = getErrorInfo(error);
   return (
-    <div className="rounded-lg bg-destructive/10 border border-destructive/20 px-4 py-3 text-left space-y-2">
+    <div className="rounded-full bg-destructive/10 border border-destructive/20 px-4 py-3 text-left space-y-2">
       <p className="text-[15px] font-medium text-destructive">{info.title}</p>
       <p className="text-[15px] leading-relaxed text-muted-foreground">{info.description}</p>
     </div>

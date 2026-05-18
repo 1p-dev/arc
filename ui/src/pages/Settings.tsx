@@ -214,7 +214,7 @@ export default function Settings() {
   );
 
   return (
-    <PageShell stickyHeader={stickyHeader} fullBleedHeader>
+    <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader>
       <div className="space-y-6">
         {activeTab === "Site" ? (
           <SiteSection
@@ -282,7 +282,7 @@ export default function Settings() {
                     gateway?.request("gateway.restart", {}).catch(() => {});
                     window.location.reload();
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-border hover:bg-accent hover:text-accent-foreground transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-border hover:bg-accent hover:text-accent-foreground transition-colors"
                   title="Restart gateway"
                 >
                   <RotateCw className="w-3.5 h-3.5" />
@@ -373,7 +373,7 @@ export default function Settings() {
                 <button
                   onClick={() => void handleSessionReindex()}
                   disabled={sessionReindexing}
-                  className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center gap-2"
+                  className="px-4 py-2 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center gap-2"
                 >
                   {sessionReindexing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   Re-index All Sessions
@@ -511,7 +511,7 @@ export default function Settings() {
                 <button
                   onClick={() => void handleFullReindex()}
                   disabled={reindexing || !searchStatus?.configured}
-                  className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center gap-2"
+                  className="px-4 py-2 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center gap-2"
                 >
                   {reindexing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   Full Resync

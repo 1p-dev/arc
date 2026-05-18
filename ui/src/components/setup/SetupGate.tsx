@@ -160,6 +160,27 @@ export function SetupGate({ children }: { children: ReactNode }) {
     }
   }, [hadCredentials, appMounted, status]);
 
+  /**
+   * Fall-back: if the optimistic-path handshake stays in connecting/
+   * reconnecting/challenge/authenticating for more than 10s without ever
+   * flipping to "error" or "connected", treat it as failed so the user
+   * gets the full ConnectingScreen (with Cancel + reconfigure path)
+   * instead of being stuck behind the silent ReconnectingBanner.
+   * Repros when a saved gateway URL points at a host that drops packets
+   * (e.g. the old placeholder `wss://openclaw.gateway`).
+   */
+  useEffect(() => {
+    if (!hadCredentials || appMounted || optimisticFailed) return;
+    const stuck =
+      status === "reconnecting" ||
+      status === "connecting" ||
+      status === "challenge" ||
+      status === "authenticating";
+    if (!stuck) return;
+    const id = setTimeout(() => setOptimisticFailed(true), 10_000);
+    return () => clearTimeout(id);
+  }, [hadCredentials, appMounted, status, optimisticFailed]);
+
   const isHandshaking =
     status === "reconnecting" ||
     status === "connecting" ||
@@ -210,6 +231,15 @@ export function SetupGate({ children }: { children: ReactNode }) {
 
 /** Lightweight overlay shown over the (still-mounted) app during reconnect. */
 function ReconnectingBanner({ isInitial }: { isInitial?: boolean }) {
+  // Show a "Reconfigure" escape after 4s so the operator isn't trapped
+  // when the saved gateway URL is stale (e.g. wss://openclaw.gateway
+  // from a previous install). One click wipes localStorage and reloads
+  // \u2014 they'll get the connect form.
+  const [showEscape, setShowEscape] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setShowEscape(true), 4_000);
+    return () => clearTimeout(id);
+  }, []);
   return (
     <div className="w-full max-w-xs text-center">
       <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-lg">
@@ -226,6 +256,18 @@ function ReconnectingBanner({ isInitial }: { isInitial?: boolean }) {
               : "Reconnecting automatically\u2026"}
           </p>
         </div>
+        {showEscape && (
+          <button
+            type="button"
+            onClick={() => {
+              try { localStorage.removeItem("oc:gateway"); } catch { /* ignore */ }
+              window.location.reload();
+            }}
+            className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2"
+          >
+            Reconfigure gateway
+          </button>
+        )}
       </div>
     </div>
   );

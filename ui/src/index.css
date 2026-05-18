@@ -1,3 +1,5 @@
+@import "./styles/figma-tokens.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -42,59 +44,91 @@
   }
 
   :root {
-    --background: 40 20% 97%;
-    --foreground: 220 20% 10%;
+    /*
+     * Light theme (Figma "Blue Theme + Light Mode")
+     * Tokens map to the Figma ramp defined in styles/figma-tokens.css.
+     * Keep this block in sync with the Figma Properties panel — when a
+     * new element gets sampled in Figma, update the ramp first, then
+     * point the shadcn token here at the right ramp step.
+     */
+    --background: var(--gray-100);             /* #F3F4F6 page bg          */
+    --foreground: var(--gray-900);             /* primary text             */
 
-    --card: 0 0% 100%;
-    --card-foreground: 220 20% 10%;
+    --card: var(--base-white);                 /* #FFFFFF                  */
+    --card-foreground: var(--gray-900);
 
-    --popover: 0 0% 100%;
-    --popover-foreground: 220 20% 10%;
+    --popover: var(--base-white);
+    --popover-foreground: var(--gray-900);
 
-    --primary: 197 100% 50%;
-    --primary-foreground: 220 20% 10%;
+    /*
+     * Primary CTA color — `--brand-950` (#232351 dark navy) per the
+     * design team's Figma spec ("+ New Agent", "Save", "Send" etc.
+     * all render as dark navy pills). The vibrant `--brand-icon`
+     * (#5354D8) is reserved for the SIDEBAR ICONS — pills/buttons stay
+     * dark navy so the navigation chrome reads as one cohesive surface.
+     */
+    --primary: var(--brand-950);               /* #232351 dark navy        */
+    --primary-foreground: var(--base-white);   /* white on navy            */
 
-    --secondary: 40 15% 93%;
-    --secondary-foreground: 220 20% 10%;
+    --secondary: var(--gray-100);
+    --secondary-foreground: var(--gray-900);
 
-    --muted: 40 10% 94%;
-    --muted-foreground: 220 12% 36%;
+    --muted: var(--gray-100);
+    --muted-foreground: var(--gray-500);
 
-    --accent: 40 20% 95%;
-    --accent-foreground: 220 20% 10%;
+    --accent: var(--gray-100);
+    --accent-foreground: var(--gray-900);
 
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 40 10% 90%;
-    --input: 40 10% 90%;
-    --ring: 197 100% 50%;
+    --border: var(--gray-200);                 /* #E5E7EB                  */
+    --input: var(--gray-200);
+    --ring: var(--brand-950);
 
-    --radius: 0.875rem;
+    /*
+     * Global radius drives every shadcn primitive that reads
+     * `var(--radius)` — cards, popovers, dialogs, dropdowns, inputs,
+     * tabs, alerts. Bumped from `--radius-md` (8px) to `--radius-lg`
+     * (16px) so every surface in the app has the same soft, vibrant
+     * pill-adjacent feel as the Figma. Buttons stay fully circled via
+     * their own `rounded-full` default.
+     */
+    --radius: var(--radius-lg);                /* 1rem / 16px              */
 
-    --sidebar-background: 0 0% 100%;
-    --sidebar-foreground: 220 12% 24%;
-    --sidebar-primary: 197 100% 50%;
-    --sidebar-primary-foreground: 220 20% 10%;
-    --sidebar-accent: 40 20% 96%;
-    --sidebar-accent-foreground: 220 20% 10%;
-    --sidebar-border: 40 10% 92%;
-    --sidebar-ring: 197 100% 50%;
+    --sidebar-background: var(--base-white);   /* sidebar card             */
+    --sidebar-foreground: var(--gray-700);
+    /*
+     * Active sidebar pill, user-card avatar, "Head of AI" role badge:
+     * all DARK NAVY `--brand-950` (#232351) per the Figma spec
+     *   border-radius: 100px;
+     *   background: var(--brand-950, #232351);
+     *   padding: 8px 16px;
+     *   gap: 8px;
+     * Inactive icons stay in the VIBRANT `--brand-icon` (#5354D8) so
+     * the pill + icon contrast reads correctly on selection.
+     */
+    --sidebar-primary: var(--brand-950);       /* #232351 dark navy        */
+    --sidebar-primary-foreground: var(--base-white);
+    --sidebar-accent: var(--gray-100);         /* hover surface            */
+    --sidebar-accent-foreground: var(--gray-900);
+    --sidebar-border: var(--slate-200);        /* #E2E8F0 from Figma Frame 59 */
+    --sidebar-ring: var(--brand-950);
 
-    --warning: 38 92% 50%;
+    --warning: var(--status-warn);
     --warning-foreground: 0 0% 100%;
-    --success: 160 84% 39%;
+    --success: var(--status-done);
     --success-foreground: 0 0% 100%;
-    --info: 197 100% 50%;
-    --info-foreground: 220 20% 10%;
+    --info: var(--status-running);
+    --info-foreground: var(--base-white);
 
-    --chart-1: 197 100% 50%;
-    --chart-2: 197 100% 65%;
-    --chart-3: 197 80% 75%;
-    --chart-4: 38 92% 50%;
-    --chart-5: 160 84% 39%;
+    --chart-1: var(--brand-500);
+    --chart-2: var(--brand-400);
+    --chart-3: var(--brand-300);
+    --chart-4: var(--accent-orange);
+    --chart-5: var(--status-done);
     --highlight: oklch(0.852 0.199 91.936);
-    --brand: oklch(0.623 0.214 259.815);
+    --brand: oklch(0.275 0.077 273.66);        /* navy #232351 as oklch    */
 
     /* Typography */
     --font-size-sidebar: 0.9375rem; /* 15px */
@@ -135,6 +169,52 @@
 }
 
 @layer base {
+  /*
+   * Topbar dark-scope -- the Figma topbar is dark navy with white-on-navy
+   * controls. Rather than rewrite every child class (text-foreground,
+   * bg-muted, hover:bg-accent, border-border, etc.) we remap the shadcn
+   * tokens INSIDE the topbar so every descendant inherits a coherent
+   * dark theme without losing the rest of the light-mode layout.
+   */
+  .topbar-dark {
+    --foreground: var(--base-white);
+    --card: var(--brand-950);
+    --card-foreground: var(--base-white);
+    --muted: var(--brand-800);              /* search input bg, hover surface */
+    --muted-foreground: 220 14% 78%;        /* light gray on navy             */
+    --accent: var(--brand-800);             /* button hover surface           */
+    --accent-foreground: var(--base-white);
+    --border: var(--brand-800);             /* internal borders on navy       */
+    --input: var(--brand-800);
+    --primary: var(--base-white);           /* "primary" tone inverts on navy */
+    --primary-foreground: var(--brand-950);
+    --ring: var(--base-white);
+    color: hsl(var(--base-white));
+  }
+
+  /*
+   * Light topbar variant — applied when the operator picks a pale
+   * background color in Settings → Branding → Topbar color. The
+   * relative-luminance check in Layout.tsx decides which class to
+   * apply. We invert the contrast tokens so search inputs, hover
+   * states, borders, and icons stay legible on a light bar.
+   */
+  .topbar-light {
+    --foreground: var(--gray-900);
+    --card: var(--base-white);
+    --card-foreground: var(--gray-900);
+    --muted: var(--gray-100);
+    --muted-foreground: var(--gray-500);
+    --accent: var(--gray-100);
+    --accent-foreground: var(--gray-900);
+    --border: var(--gray-200);
+    --input: var(--gray-200);
+    --primary: var(--brand-950);
+    --primary-foreground: var(--base-white);
+    --ring: var(--brand-950);
+    color: hsl(var(--gray-900));
+  }
+
   * {
     @apply border-border;
   }
@@ -203,7 +283,18 @@
   z-index: 1;
 }
 
-/* Overlay-only rotating border -- no size change to the host element */
+/*
+ * Overlay-only rotating border — no size change to the host element.
+ * Uses the vibrant brand indigo (`--brand-icon`, #5354D8) so the glow
+ * matches the rest of the app's accent hue. The conic gradient sweeps
+ * a soft tail of indigo around the element with a long transparent
+ * arc, giving the "lighting running around" feel.
+ *
+ * Apply this class to any rounded container (works with any
+ * `rounded-*` radius because we inherit border-radius) and the glow
+ * will follow the corner. The host must have `position: relative`
+ * indirectly via the class itself.
+ */
 .search-border-glow {
   position: relative;
 }
@@ -214,9 +305,11 @@
   border-radius: inherit;
   background: conic-gradient(
     from var(--border-angle),
-    transparent 30%,
-    hsl(var(--info)) 50%,
-    transparent 70%
+    transparent 25%,
+    hsl(var(--brand-icon) / 0.25) 40%,
+    hsl(var(--brand-icon)) 50%,
+    hsl(var(--brand-icon) / 0.25) 60%,
+    transparent 75%
   );
   animation: border-rotate 2.5s linear infinite;
   z-index: 0;
@@ -225,6 +318,48 @@
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   padding: 2px;
+  pointer-events: none;
+}
+
+/*
+ * Composer-specific variant — same animation but a tighter inset so it
+ * hugs the chat input edge cleanly, and a permanent halo behind the
+ * gradient so the input always feels lit. Used by the chat composer
+ * (`thread.tsx`) so the chat input matches the topbar search energy.
+ */
+.composer-border-glow {
+  position: relative;
+}
+.composer-border-glow::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 0 0 0 hsl(var(--brand-icon) / 0.18), 0 6px 24px -8px hsl(var(--brand-icon) / 0.35);
+  pointer-events: none;
+  z-index: -1;
+}
+.composer-border-glow::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--border-angle),
+    transparent 28%,
+    hsl(var(--brand-icon) / 0.3) 42%,
+    hsl(var(--brand-icon)) 50%,
+    hsl(var(--brand-icon) / 0.3) 58%,
+    transparent 72%
+  );
+  animation: border-rotate 3s linear infinite;
+  z-index: 0;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  padding: 2px;
+  pointer-events: none;
 }
 
 @keyframes alert-bell-flash {

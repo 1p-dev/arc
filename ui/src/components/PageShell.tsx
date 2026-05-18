@@ -1,28 +1,21 @@
-import { useRef, useState, useEffect, useCallback, type ReactNode, type MutableRefObject } from "react";
+import { useRef, useState, useEffect, useCallback, type CSSProperties, type ReactNode, type MutableRefObject } from "react";
 
 interface PageShellProps {
-  /** Optional sticky sub-header (tab bar, filters, etc.) pinned below the Layout header. */
   stickyHeader?: ReactNode;
-  /** Render stickyHeader edge-to-edge instead of inside the max-w container. */
   fullBleedHeader?: boolean;
-  /** Page body content. */
   children: ReactNode;
-  /** Extra classes on the outer scroll container. */
   className?: string;
-  /** Padding override -- defaults to "p-6". */
   padding?: string;
-  /** Expose the scroll container element to parent. */
   scrollRef?: MutableRefObject<HTMLDivElement | null>;
+  maxWidth?: "default" | "wide" | "full";
 }
 
-/**
- * Standard page wrapper that provides its own scroll container.
- *
- * The Layout header is fixed; `<main>` fills the remaining viewport height
- * with `overflow-hidden`. PageShell sits inside `<main>` and handles its
- * own scrolling. Because the sticky sub-header is a direct child of this
- * scroll container, `position: sticky` works reliably.
- */
+const BACKDROP_STYLE: CSSProperties = {
+  scrollbarGutter: "stable",
+  backgroundImage:
+    "radial-gradient(1200px 600px at 100% 0%, hsl(var(--brand-icon) / 0.08), transparent 60%), radial-gradient(900px 700px at 0% 100%, hsl(var(--brand-icon) / 0.05), transparent 55%)",
+};
+
 export default function PageShell({
   stickyHeader,
   fullBleedHeader = false,
@@ -30,7 +23,9 @@ export default function PageShell({
   className = "",
   padding = "p-6",
   scrollRef: externalScrollRef,
+  maxWidth = "default",
 }: PageShellProps) {
+  const widthClass = maxWidth === "full" ? "w-full" : maxWidth === "wide" ? "max-w-7xl mx-auto" : "max-w-5xl mx-auto";
   const internalRef = useRef<HTMLDivElement>(null);
 
   const setRef = useCallback((el: HTMLDivElement | null) => {
@@ -38,13 +33,11 @@ export default function PageShell({
     if (externalScrollRef) externalScrollRef.current = el;
   }, [externalScrollRef]);
 
-  const scrollRef = internalRef;
   const [isStuck, setIsStuck] = useState(false);
 
   useEffect(() => {
-    const el = scrollRef.current;
+    const el = internalRef.current;
     if (!el || !stickyHeader) return;
-
     const onScroll = () => setIsStuck(el.scrollTop > 0);
     el.addEventListener("scroll", onScroll, { passive: true });
     onScroll();
@@ -54,23 +47,23 @@ export default function PageShell({
   return (
     <div
       ref={setRef}
-      style={{ scrollbarGutter: "stable" }}
-      className={`h-full overflow-auto ${className}`}
+      style={BACKDROP_STYLE}
+      className={`h-full overflow-auto bg-background ${className}`}
     >
       {stickyHeader && (
         <div
-          className={`sticky top-0 z-10 bg-background transition-shadow ${
+          className={`sticky top-0 z-10 bg-background/85 backdrop-blur-md transition-shadow ${
             isStuck ? "shadow-sm" : ""
           }`}
         >
           {fullBleedHeader ? stickyHeader : (
-            <div className="max-w-5xl mx-auto px-6">
+            <div className={`${widthClass} px-6`}>
               {stickyHeader}
             </div>
           )}
         </div>
       )}
-      <div className={`max-w-5xl mx-auto ${padding}`}>
+      <div className={`${widthClass} ${padding}`}>
         {children}
       </div>
     </div>
