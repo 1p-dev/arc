@@ -3381,7 +3381,7 @@ function parseInterruptPrefix(text: string): { interruptedAt: string | null; cle
   return { interruptedAt: m[1], cleanText: text.slice(m[0].length) };
 }
 
-const UserMessage = () => {
+const UserMessage = memo(function UserMessage() {
   const message = useMessage();
   const handoff = useContext(HandoffContext);
   const { settings: siteSettings, initials: operatorInitials } = useSiteSettings();
@@ -3588,7 +3588,7 @@ const UserMessage = () => {
     </MessagePrimitive.Root>
       </div>
   );
-};
+});
 
 /** Minimum time (ms) to show the thinking indicator so it doesn't flash. */
 const THINKING_MIN_MS = 400;
@@ -3674,7 +3674,7 @@ function useMessageSegments(message: ReturnType<typeof useMessage>) {
   return { segments, isRunning: !!isRunning };
 }
 
-const AssistantMessage = () => {
+const AssistantMessage = memo(function AssistantMessage() {
   const message = useMessage();
   const artifactStreaming = useContext(ArtifactStreamingContext);
   const { segments, isRunning } = useMessageSegments(message);
@@ -3865,6 +3865,6 @@ const AssistantMessage = () => {
       </MessagePrimitive.Root>
     </div>
   );
-};
+});
 
 export default Thread;
