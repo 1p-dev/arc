@@ -29,6 +29,28 @@ export default defineConfig(({ mode }) => ({
     port: 3248,
     https: process.env.VITE_NO_HTTPS ? undefined : loadDevCerts(mode),
     proxy: {
+      // Phase 49 (same-origin gateway proxy): the UI connects to
+      // ws://<page-host>:3248/gateway and vite forwards the WS upgrade
+      // to the openclaw gateway on loopback. Lets the dashboard work
+      // from anywhere that can reach this dev server (Cloudflare Tunnel,
+      // Tailscale, ngrok, LAN host).
+      "/gateway": {
+        target: "ws://127.0.0.1:19001",
+        ws: true,
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/gateway/, ""),
+      },
+      // Gateway HTTP endpoints (chat attachments, branding favicons, etc.)
+      // also flow through the same origin so the Bearer-token + CORS-free
+      // fetch path is identical regardless of where the dashboard is opened.
+      "/__jobs__": {
+        target: "http://127.0.0.1:19001",
+        changeOrigin: true,
+      },
+      "/__branding__": {
+        target: "http://127.0.0.1:19001",
+        changeOrigin: true,
+      },
       "/api": {
         target: "http://127.0.0.1:18080",
         changeOrigin: true,
