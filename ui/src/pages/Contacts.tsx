@@ -213,7 +213,7 @@ export default function Contacts() {
                       setError((e as Error).message);
                     }
                   }}
-                  className="px-3 py-1.5 rounded-md text-sm border border-red-200 text-red-700 hover:bg-red-50"
+                  className="px-3 py-1.5 rounded-md text-sm border border-destructive/30 text-destructive hover:bg-destructive/10"
                 >
                   <Trash2 className="inline w-4 h-4 mr-1" />
                   Delete list
@@ -414,7 +414,7 @@ function ContactRow({ contact, isEditingChannels, onToggleChannelEdit, onChanged
                 alert((e as Error).message);
               }
             }}
-            className="px-2 py-1 rounded border border-red-200 text-red-700 hover:bg-red-50"
+            className="px-2 py-1 rounded border border-destructive/30 text-destructive hover:bg-destructive/10"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -521,7 +521,7 @@ function ChannelRow({ channel, onChanged, gw }: { channel: ContactChannel; onCha
                 alert((e as Error).message);
               }
             }}
-            className="px-2 py-0.5 text-xs rounded border border-red-200 text-red-700 hover:bg-red-50"
+            className="px-2 py-0.5 text-xs rounded border border-destructive/30 text-destructive hover:bg-destructive/10"
           ><Trash2 className="w-3 h-3" /></button>
         </div>
       </div>
@@ -613,14 +613,14 @@ function NewChannelForm({ contactId, onSaved, gw }: { contactId: string; onSaved
         {busy ? "Adding…" : "Add channel"}
       </button>
       {suggestion && suggestion.accountId && account.trim() !== suggestion.accountId && (
-        <div className="text-xs text-blue-700 bg-blue-50 border border-blue-200 rounded px-2 py-1 md:col-span-6 flex items-center justify-between gap-2">
+        <div className="text-xs text-brand-icon bg-brand-icon/10 border border-brand-icon/30 rounded px-2 py-1 md:col-span-6 flex items-center justify-between gap-2">
           <span>
             Provider <strong>{suggestion.providerName}</strong> already serves this address. Set <code>account</code> to <code>{suggestion.accountId}</code>?
           </span>
           <button
             type="button"
             onClick={() => suggestion.accountId && setAccount(suggestion.accountId)}
-            className="px-2 py-0.5 rounded bg-blue-600 text-white text-xs"
+            className="px-2 py-0.5 rounded bg-primary text-primary-foreground text-xs"
           >Use it</button>
         </div>
       )}
