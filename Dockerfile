@@ -119,13 +119,18 @@ COPY --chown=node:node flowdown/runtime /app/team-orchestration/flowdown/runtime
 # Distinct from plugin/updates/ (the silent before_prompt_build channel).
 COPY --chown=node:node updates /app/team-orchestration/version-updates
 
-# Build minified plugin bundle and remove source files
+# Build minified plugin bundle and remove source files. Keep prod-only
+# node_modules: externalised deps (node-red, bcryptjs, ...) are NOT in the
+# bundle and must be resolvable at runtime — the lifecycle manager uses
+# `require.resolve("node-red/red.js")`. Mirrors the email-plugin pattern
+# below.
 RUN cd /app/team-orchestration \
     && NODE_ENV=development npm ci \
     && node scripts/build.mjs \
-    && rm -rf src/ index.ts prompts/ node_modules/ tsconfig.json \
+    && rm -rf src/ index.ts prompts/ tsconfig.json \
     && echo 'const plugin = require("./dist/index.js"); module.exports = plugin;' > index.js \
-    && sed -i 's/"entry": "index.ts"/"entry": "index.js"/' openclaw.plugin.json
+    && sed -i 's/"entry": "index.ts"/"entry": "index.js"/' openclaw.plugin.json \
+    && npm prune --omit=dev
 
 # Copy email channel plugin (directory name must match manifest id "email")
 COPY --chown=node:node plugin-email-channel /app/email
