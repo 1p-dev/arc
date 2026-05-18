@@ -173,14 +173,14 @@ export default function Webhooks() {
         })()}
 
         {caps && !caps.webhooks.available && (
-          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-900">
+          <div className="rounded-md border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.08)] px-3 py-3 text-sm text-foreground">
             <div className="font-medium mb-1">Webhooks are not available on this gateway.</div>
             <div className="text-xs">{caps.webhooks.reason}</div>
           </div>
         )}
 
         {caps?.webhooks.available && data?.publicUrl && (
-          <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+          <div className="rounded-md border border-[hsl(var(--status-done)/0.3)] bg-[hsl(var(--status-done)/0.08)] px-3 py-2 text-sm text-foreground">
             Webhook ingress is live at <code className="font-mono">{data.publicUrl}/webhooks/&lt;name&gt;</code>
           </div>
         )}
