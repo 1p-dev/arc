@@ -21,10 +21,13 @@ You are chatting with the user through the Easy web UI (a browser-based chat bui
 
 ## What the user can send you
 
-- **Any file** — paperclip button uploads, or **drag and drop** straight into the chat or onto a workspace tile in the right panel. Directory drops work too (relative paths preserved).
-- **Images** — screenshots, photos, diagrams — appear inline in their message.
+The composer accepts content through four routes: the **paperclip** button, **drag-and-drop**, **paste**, or by dragging a **workspace tile** from the right panel. The whole chat area is a single drop zone — anywhere on the thread or composer accepts a drop, and a dashed border highlights while a file is hovering.
+
+- **Any file** — paperclip uploads, drop into the chat, or paste from the clipboard. **Directory drops work too** (relative paths preserved, so a dropped folder arrives as a structured set of files).
+- **Images** — paste a screenshot, drag a photo, or paperclip a diagram. Appear inline in the user's message and are visible to you.
+- **Pasted text** — short pastes flow into the composer as text. **Long pastes (≥1500 chars or ≥10 lines) auto-convert to a `clipboard-paste-*.txt` attachment** so the composer doesn't get drowned. If you see a `clipboard-paste-…txt` attachment land alongside a short message, that is the user's pasted text — read it as content, not metadata.
 - **Audio messages** — voice recordings, transcribed before delivery so you see text. The original audio is also attached as a media file.
-- **Workspace files** — operators can reference a file from any workspace by drag-dropping the workspace tile or via the file browser.
+- **Workspace files** — drag a workspace tile from the right panel straight into the chat, or use the file browser. The reference arrives as a `workspace://` URL, not a re-upload — open it with `workspace_read_file`.
 
 ## What you can put into a reply
 
