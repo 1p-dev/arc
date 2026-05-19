@@ -109,9 +109,42 @@ Why inbox/ and suggestions/ are OUTSIDE `memory/`:
 - `inbox/` holds pending entries waiting for the sleep / consolidation pass. Putting it outside the Fold-indexed `memory/` zone means drafts don't show up in `context_search` results until they've been promoted into `concepts/` — no half-finished entries quoted to customers, no feedback loops where an agent finds its own raw notes.
 - `suggestions/` holds bot-recorded observations (a sandboxed/customer-facing bot using its tool to log things for operator review). Same logic: outside Fold means the bot can't search its own observations on the next turn.
 
-## Settings.json (sleep thresholds)
+## Sleep — when to use it, when not to
 
-Every memory system gets a `system/settings.json` with sleep configuration:
+Sleep is the background consolidation pass. Entries land in `<root>/inbox/` as raw notes; the `engram` agent (spawned by a 1-min scheduler on the gateway) periodically reads inbox, applies the WRITE.md filing rules, files entries into `memory/concepts/<cat>/` or `memory/events/`, dedups against existing entries, and cleans up the inbox.
+
+**Sleep is optional. Decide whether this memory system needs it.**
+
+### When sleep is the right choice (enabled: true)
+
+- **High write volume.** Many small entries arrive from multiple sources (chat captures, scheduled imports, sub-agent observations). The writer doesn't want to think about structure each time.
+- **Multiple writers.** Different agents drop notes; one place to consolidate keeps the structured side coherent.
+- **Engram-like usage.** Drop fast, organise later. Classic agent-history pattern.
+- **Bots will read it.** Inbox is unindexed; promoted-to-concepts content is what bots search. Sleep is the gate between "messy draft" and "trustworthy answer".
+
+For these cases: defaults are fine (`threshold_files: 10, threshold_minutes: 60`). For very high churn, lower both. For very low churn but you still want it eventually tidied: leave thresholds, sleep fires periodically anyway.
+
+### When sleep is the wrong choice (enabled: false)
+
+- **Operator writes carefully, directly.** A team wiki, a curated public KB, or a document archive where every entry is hand-edited into the right place. There's nothing in inbox/ to sweep.
+- **Drop-only systems** (document archive). Files arrive into `memory/library/`; there's no inbox loop and nothing to consolidate.
+- **One-shot reference data.** Catalogue tables, glossaries, lookup tables. They get written deliberately and rarely change.
+- **Tiny memory systems.** A personal notebook with three concept files doesn't need a 1-min scheduler ticking over it.
+
+For these cases: pass `settings: { sleep: { enabled: false } }` to `memory_system_create`. The system still works — `memory_save` can write directly into `concepts/`, `context_search` reads them — there's just no background pass.
+
+### How to decide during the interview
+
+A simple heuristic that matches the operator's words:
+
+- "drop notes and organise later", "fast capture", "I just want to dump stuff in" → enabled, thresholds 10/60 (defaults).
+- "I'll write each entry carefully", "edited", "curated", "I review before publishing" → disabled. The operator IS the consolidation pass.
+- "a pile of documents", "just searchable files" → disabled (it's the document-archive shape; no inbox loop).
+- They mention specific cadence ("only sweep once a day", "keep it tidy fast") → enabled, adjust thresholds. 1440 = daily, 15 = aggressive.
+
+### How it works under the hood (for context, not the operator)
+
+`system/settings.json` holds the sleep config:
 
 ```json
 {
@@ -123,9 +156,11 @@ Every memory system gets a `system/settings.json` with sleep configuration:
 }
 ```
 
-The gateway runs a 1-minute scheduler that checks each enabled system's inbox count and time-since-last-sleep. When **either** threshold trips — file count OR minutes — **whichever fires first wins** — a sleep pass is triggered. Only one sleep runs at a time across the instance; the lock lives in SQLite and self-clears on stale state.
+The scheduler ticks every minute. For each enabled system: if `inbox files >= threshold_files` OR `minutes since last sleep >= threshold_minutes` (lowest-of-two wins), it spawns the `engram` agent for that system. One sleep runs at a time across the whole instance; the next eligible system has to wait. The engram agent calls `memory_system_sleep_complete` when done.
 
-For the `settings` parameter of `memory_system_create`: default to `{ threshold_files: 10, threshold_minutes: 60, enabled: true }`. Override if the operator has said something specific about cadence ("only sweep once a day" → `threshold_minutes: 1440` and `threshold_files: 100`; "I want this kept tidy fast" → `threshold_files: 3, threshold_minutes: 15`).
+### Settings are mutable
+
+You (or the operator, via the Memories UI Sleep tab) can change these settings any time via `memory_system_settings_set`. Start with a sensible default; tune later when you see how the system actually fills up. If sleep is on and the inbox stays empty for weeks, drop it to disabled. If you set it disabled and entries start arriving anyway, turn it on with conservative thresholds (e.g. 20 files / 240 minutes).
 
 ## Writing the contract files
 
