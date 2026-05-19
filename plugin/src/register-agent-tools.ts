@@ -275,7 +275,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     const deliverToSession = async (params: { sessionKey: string; message: string; deliver: boolean; idempotencyKey?: string }) => {
       return await api.runtime.subagent.run(params);
     };
-    return createToolsLoadTool(ctx.sessionKey, deliverToSession);
+    return createToolsLoadTool(ctx.sessionKey, deliverToSession, ctx.agentId);
   });
   api.registerTool((ctx: any) => createToolsListTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createToolsManageTool(ctx.workspaceDir, ctx.agentId));
