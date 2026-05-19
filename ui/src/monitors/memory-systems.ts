@@ -34,6 +34,9 @@ export interface MemorySystemRow {
   categories: string[];
   access_json: AccessJson;
   fold_project: string | null;
+  fold_project_id: string | null;
+  fold_endpoint_url: string | null;
+  fold_token_var: string | null;
   is_legacy_engram: boolean;
   created_at: string;
   updated_at: string;
@@ -65,14 +68,8 @@ export interface MemorySystemDetailResponse {
   sleep_running: boolean;
 }
 
-export interface V1EngramCandidate {
-  workspace_path: string;
-  engram_root: string;
-}
-
 export interface MemorySystemsState {
   systems: MemorySystemRow[];
-  v1EngramCandidate: V1EngramCandidate | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -80,17 +77,6 @@ export interface MemorySystemsState {
 // ---------------------------------------------------------------------------
 
 export class MemorySystemsMonitor extends ResourceMonitor<MemorySystemsState> {
-  // The list RPC takes an optional workspace_path for v1-engram detection.
-  // For the main UI we default to the gateway's "main" workspace, but the
-  // operator can override via a setter (e.g. when viewing a specific
-  // workspace's memories).
-  private workspacePath: string | null = null;
-
-  setWorkspacePath(path: string | null): void {
-    this.workspacePath = path;
-    void this.refresh();
-  }
-
   private orchestrationUnsub: (() => void) | null = null;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -123,20 +109,12 @@ export class MemorySystemsMonitor extends ResourceMonitor<MemorySystemsState> {
   }
 
   protected async fetchData(gw: GatewayClient): Promise<MemorySystemsState> {
-    const params: Record<string, unknown> = {};
-    if (this.workspacePath) {
-      params.workspace_path = this.workspacePath;
-      params.include_v1_engrams = true;
-    }
-    const res = await gw.request("memory_systems.list", params);
+    const res = await gw.request("memory_systems.list", {});
     if (!res.ok || !res.payload) {
       throw new Error(res.error?.message ?? "memory_systems.list failed");
     }
-    const payload = res.payload as { systems?: MemorySystemRow[]; v1_engram_candidate?: V1EngramCandidate };
-    return {
-      systems: payload.systems ?? [],
-      v1EngramCandidate: payload.v1_engram_candidate ?? null,
-    };
+    const payload = res.payload as { systems?: MemorySystemRow[] };
+    return { systems: payload.systems ?? [] };
   }
 
   protected eventNames(): string[] {
@@ -193,25 +171,92 @@ export async function updateMemorySystemAccess(
   return (res.payload as { system: MemorySystemRow }).system;
 }
 
-export async function upgradeEngram(
+export async function deleteMemorySystem(
   gw: GatewayClient,
-  workspacePath: string,
-  foldProject?: string | null,
-): Promise<{ generated: string[]; skipped: string[]; row: MemorySystemRow }> {
-  const res = await gw.request("memory_systems.upgrade_engram", {
-    workspace_path: workspacePath,
-    fold_project: foldProject ?? null,
-  });
-  if (!res.ok || !res.payload) {
-    throw new Error(res.error?.message ?? "memory_systems.upgrade_engram failed");
-  }
-  return res.payload as { generated: string[]; skipped: string[]; row: MemorySystemRow };
-}
-
-export async function deleteMemorySystem(gw: GatewayClient, slug: string): Promise<boolean> {
-  const res = await gw.request("memory_systems.delete", { slug });
+  slug: string,
+  opts: { trash?: boolean } = {},
+): Promise<{ ok: boolean; trashed_to: string | null }> {
+  const res = await gw.request("memory_systems.delete", { slug, trash: opts.trash === true });
   if (!res.ok || !res.payload) {
     throw new Error(res.error?.message ?? "memory_systems.delete failed");
   }
-  return (res.payload as { ok: boolean }).ok;
+  const payload = res.payload as { ok: boolean; trashed_to?: string | null };
+  return { ok: payload.ok, trashed_to: payload.trashed_to ?? null };
+}
+
+export interface TrashedMemorySystem {
+  workspace_path: string;
+  dir_name: string;
+  path: string;
+  slug: string;
+  trashed_at: string | null;
+  file_count: number;
+  size_bytes: number;
+}
+
+export async function listTrashedMemorySystems(
+  gw: GatewayClient,
+  workspacePaths: string[],
+): Promise<TrashedMemorySystem[]> {
+  const res = await gw.request("memory_systems.trash_list", { workspace_paths: workspacePaths });
+  if (!res.ok || !res.payload) {
+    throw new Error(res.error?.message ?? "memory_systems.trash_list failed");
+  }
+  return (res.payload as { entries: TrashedMemorySystem[] }).entries;
+}
+
+export async function purgeTrashedMemorySystem(
+  gw: GatewayClient,
+  workspacePath: string,
+  dirName: string,
+): Promise<string> {
+  const res = await gw.request("memory_systems.trash_purge", {
+    workspace_path: workspacePath,
+    dir_name: dirName,
+  });
+  if (!res.ok || !res.payload) {
+    throw new Error(res.error?.message ?? "memory_systems.trash_purge failed");
+  }
+  return (res.payload as { path: string }).path;
+}
+
+export interface FoldAttachmentInput {
+  fold_project: string | null;
+  fold_project_id?: string | null;
+  fold_endpoint_url?: string | null;
+  fold_token_var?: string | null;
+}
+
+export async function setMemorySystemFoldProject(
+  gw: GatewayClient,
+  slug: string,
+  attachment: FoldAttachmentInput,
+): Promise<MemorySystemRow | null> {
+  const res = await gw.request("memory_systems.set_fold_project", {
+    slug,
+    fold_project: attachment.fold_project,
+    fold_project_id: attachment.fold_project_id ?? null,
+    fold_endpoint_url: attachment.fold_endpoint_url ?? null,
+    fold_token_var: attachment.fold_token_var ?? null,
+  });
+  if (!res.ok || !res.payload) {
+    throw new Error(res.error?.message ?? "memory_systems.set_fold_project failed");
+  }
+  return (res.payload as { system: MemorySystemRow | null }).system;
+}
+
+export async function memorySystemsContextSearch(
+  gw: GatewayClient,
+  args: { query: string; slug?: string; agentId?: string; limit?: number },
+): Promise<string> {
+  const res = await gw.request("memory_systems.context_search", {
+    query: args.query,
+    slug: args.slug,
+    agent_id: args.agentId ?? "main",
+    limit: args.limit,
+  });
+  if (!res.ok || !res.payload) {
+    throw new Error(res.error?.message ?? "memory_systems.context_search failed");
+  }
+  return (res.payload as { text: string }).text;
 }

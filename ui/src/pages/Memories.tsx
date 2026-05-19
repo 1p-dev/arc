@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Brain, ChevronLeft, Eye, FileText, Loader2, Lock, Plus, RefreshCw, Trash2, Globe } from "lucide-react";
+import { Brain, ChevronLeft, Eye, FileText, FolderOpen, Loader2, Lock, Plus, RefreshCw, Trash2, Globe, Archive, Search as SearchIcon } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import PageShell from "@/components/PageShell";
 import { useSession } from "@/contexts/SessionContext";
@@ -10,24 +10,51 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { GatewayContext } from "@/gateway/store";
-import { useMemorySystemList, useMemorySystemsMonitor, useV1EngramCandidate } from "@/monitors/hooks";
-import { memorySystemsMonitor } from "@/monitors/instances";
+import {
+  useJobsApi,
+  type FoldProject,
+  type NamedWorkspaceDetail,
+  type WorkspaceRemote,
+} from "@/gateway/jobsApi";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import WorkspaceExplorer from "@/components/workspace/WorkspaceExplorer";
+import { cn } from "@/lib/utils";
+import { useMemorySystemList, useMemorySystemsMonitor } from "@/monitors/hooks";
 import {
   deleteMemorySystem,
   getMemorySystem,
+  listTrashedMemorySystems,
+  memorySystemsContextSearch,
+  purgeTrashedMemorySystem,
+  setMemorySystemFoldProject,
   setMemorySystemSettings,
   triggerSleep,
   updateMemorySystemAccess,
-  upgradeEngram,
   type AccessAgentEntry,
   type AccessJson,
   type MemorySystemDetail,
   type MemorySystemRow,
   type MemorySystemSettings,
+  type TrashedMemorySystem,
 } from "@/monitors/memory-systems";
 
 const CREATE_PROMPT = "I'd like to create a new memory system";
@@ -37,9 +64,9 @@ export default function Memories() {
   const navigate = useNavigate();
   const { resetChat } = useSession();
   const systems = useMemorySystemList();
-  const v1Candidate = useV1EngramCandidate();
   const { loading } = useMemorySystemsMonitor();
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
+  const [trashOpen, setTrashOpen] = useState(false);
 
   async function openCreateChat() {
     // Reset to a fresh main chat. Until the create-skill ships with a proper
@@ -58,27 +85,12 @@ export default function Memories() {
     navigate("/");
   }
 
-  // Resolve a workspace path so the monitor can detect v1 engram candidates.
-  // Fetched once on mount; if there are multiple workspaces we pick the
-  // default (`main` if present, otherwise the first).
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await gw.request("workspace.list", {});
-        if (!res.ok || cancelled) return;
-        const list = res.payload as Array<{ id: string; localPath: string }>;
-        const main = list.find((w) => w.id === "main") ?? list[0];
-        if (main?.localPath) memorySystemsMonitor.setWorkspacePath(main.localPath);
-      } catch {
-        // workspace.list optional; UI still works without v1-engram detection
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [gw]);
-
   if (selectedSlug) {
     return <MemoryDetail slug={selectedSlug} onBack={() => setSelectedSlug(null)} />;
+  }
+
+  if (trashOpen) {
+    return <TrashView onBack={() => setTrashOpen(false)} />;
   }
 
   return (
@@ -89,9 +101,14 @@ export default function Memories() {
             <Brain className="w-7 h-7 text-brand-icon" strokeWidth={2} />
             <h1 className="text-2xl font-semibold">Memories</h1>
           </div>
-          <Button onClick={openCreateChat}>
-            <Plus className="w-4 h-4 mr-2" /> New
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" onClick={() => setTrashOpen(true)}>
+              <Archive className="w-4 h-4 mr-2" /> Trash
+            </Button>
+            <Button onClick={openCreateChat}>
+              <Plus className="w-4 h-4 mr-2" /> New
+            </Button>
+          </div>
         </div>
         <p className="text-sm text-muted-foreground mb-6">
           Storage spaces this instance can read from and write to. Each memory system has its own contract:
@@ -100,14 +117,7 @@ export default function Memories() {
           customers, and the world.
         </p>
 
-        {v1Candidate && !systems.some((s) => s.slug === "engram") && (
-          <UpgradeEngramCard
-            engramRoot={v1Candidate.engram_root}
-            workspacePath={v1Candidate.workspace_path}
-          />
-        )}
-
-        {systems.length === 0 && !loading && !v1Candidate && <EmptyState />}
+        {systems.length === 0 && !loading && <EmptyState />}
 
         {systems.length > 0 && (
           <Card className="overflow-hidden">
@@ -127,10 +137,12 @@ export default function Memories() {
                     className="cursor-pointer hover:bg-accent/40"
                     onClick={() => setSelectedSlug(s.slug)}
                   >
-                    <TableCell className="font-medium">{s.slug}</TableCell>
-                    <TableCell><AudienceBadge audience={s.audience} /></TableCell>
-                    <TableCell className="text-sm text-muted-foreground line-clamp-1">{s.purpose ?? "—"}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{formatDate(s.updated_at)}</TableCell>
+                    <TableCell className="font-medium align-middle">{s.slug}</TableCell>
+                    <TableCell className="align-middle"><AudienceBadge audience={s.audience} /></TableCell>
+                    <TableCell className="text-sm text-muted-foreground align-middle">
+                      <span className="block line-clamp-2 leading-snug">{s.purpose ?? "—"}</span>
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground align-middle">{formatDate(s.updated_at)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -182,44 +194,421 @@ function EmptyState() {
   );
 }
 
-function UpgradeEngramCard({ engramRoot, workspacePath }: { engramRoot: string; workspacePath: string }) {
-  const gw = useContext(GatewayContext);
-  const [busy, setBusy] = useState(false);
+// ---------------------------------------------------------------------------
+// Trash view — lists every `<workspace>/.trash/memory-systems/<slug>-<ts>/`
+// across the gateway's workspaces. Per-row "Permanently delete" with a
+// confirm modal. Doesn't auto-reload after purge — refetches on the same
+// memory-systems updated event the rest of the page listens to.
+// ---------------------------------------------------------------------------
 
-  async function run() {
-    setBusy(true);
+function TrashView({ onBack }: { onBack: () => void }) {
+  const gw = useContext(GatewayContext);
+  const [entries, setEntries] = useState<TrashedMemorySystem[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [purgeTarget, setPurgeTarget] = useState<TrashedMemorySystem | null>(null);
+  const [purging, setPurging] = useState(false);
+
+  const refresh = async () => {
+    setLoading(true);
+    setError(null);
     try {
-      const result = await upgradeEngram(gw, workspacePath, null);
-      toast.success(
-        `Engram upgraded. Generated ${result.generated.length} file${result.generated.length === 1 ? "" : "s"}` +
-          (result.skipped.length > 0 ? `; ${result.skipped.length} already existed.` : "."),
-      );
+      const wsList = await gw.request("workspace.list", {});
+      if (!wsList.ok) throw new Error(wsList.error?.message ?? "workspace.list failed");
+      const list = wsList.payload as Array<{ localPath: string }>;
+      const paths = list.map((w) => w.localPath).filter(Boolean);
+      const res = await listTrashedMemorySystems(gw, paths);
+      setEntries(res);
     } catch (e: any) {
-      toast.error(e?.message ?? "Engram upgrade failed");
+      setError(e?.message ?? "Failed to load trash");
     } finally {
-      setBusy(false);
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { void refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function confirmPurge() {
+    if (!purgeTarget) return;
+    setPurging(true);
+    try {
+      await purgeTrashedMemorySystem(gw, purgeTarget.workspace_path, purgeTarget.dir_name);
+      toast.success(`Deleted "${purgeTarget.slug}" permanently`, {
+        description: purgeTarget.path,
+      });
+      setPurgeTarget(null);
+      await refresh();
+    } catch (e: any) {
+      toast.error(e?.message ?? "Purge failed");
+    } finally {
+      setPurging(false);
     }
   }
 
   return (
-    <Card className="p-5 mb-6 border-2 border-dashed border-primary/30 bg-primary/5">
-      <div className="flex items-start gap-4">
-        <div className="rounded-full bg-primary/10 p-2.5 shrink-0">
-          <RefreshCw className="w-5 h-5 text-primary" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <p className="font-medium mb-1">Engram needs upgrading</p>
-          <p className="text-sm text-muted-foreground mb-3">
-            Found an engram folder at <code className="text-foreground/80">{engramRoot}</code> without the four
-            contract files (README, READ, WRITE, access.json). Generating them lets the new memory tools operate
-            on it. Your engram content won&apos;t be moved or changed.
-          </p>
-          <Button onClick={run} disabled={busy}>
-            {busy ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <RefreshCw className="w-4 h-4 mr-2" />}
-            Generate contract files
+    <PageShell maxWidth="full">
+      <div className="max-w-5xl mx-auto">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-3">
+            <Button variant="ghost" size="sm" onClick={onBack}>
+              <ChevronLeft className="w-4 h-4 mr-1" /> Memories
+            </Button>
+            <h1 className="text-2xl font-semibold flex items-center gap-2">
+              <Archive className="w-6 h-6 text-brand-icon" /> Trash
+            </h1>
+          </div>
+          <Button variant="outline" size="sm" onClick={refresh} disabled={loading}>
+            <RefreshCw className={cn("w-4 h-4 mr-2", loading && "animate-spin")} /> Refresh
           </Button>
         </div>
+        <p className="text-sm text-muted-foreground mb-6">
+          Memory systems whose files were moved to <code>.trash/</code> instead of being kept on disk. They&apos;re
+          unregistered already — these are the leftover files, kept here in case you want to restore something
+          before deleting for real. <span className="font-medium text-foreground">Permanent delete removes them
+          for good — there&apos;s no undo.</span>
+        </p>
+
+        {loading && entries === null && (
+          <Card className="p-8 flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="w-4 h-4 animate-spin" /> Loading trash…
+          </Card>
+        )}
+
+        {error && (
+          <Card className="p-6 border-destructive/40">
+            <p className="text-sm text-destructive">{error}</p>
+          </Card>
+        )}
+
+        {entries !== null && entries.length === 0 && !loading && (
+          <Card className="p-8 border-dashed text-center">
+            <p className="text-sm font-medium mb-1">Trash is empty</p>
+            <p className="text-sm text-muted-foreground">
+              When you remove a memory system with the &quot;Also delete the files&quot; option, the folder lands
+              here before being purged.
+            </p>
+          </Card>
+        )}
+
+        {entries !== null && entries.length > 0 && (
+          <Card className="overflow-hidden">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-[180px]">Slug</TableHead>
+                  <TableHead className="w-[180px]">Trashed</TableHead>
+                  <TableHead className="w-[90px] text-right">Files</TableHead>
+                  <TableHead className="w-[100px] text-right">Size</TableHead>
+                  <TableHead>Location</TableHead>
+                  <TableHead className="w-[140px]" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {entries.map((e) => (
+                  <TableRow key={e.path}>
+                    <TableCell className="font-medium align-middle">{e.slug}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground align-middle">
+                      {e.trashed_at ? formatTrashedAt(e.trashed_at) : "unknown"}
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground align-middle text-right">
+                      {e.file_count.toLocaleString()}
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground align-middle text-right">
+                      {formatBytes(e.size_bytes)}
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground align-middle">
+                      <code className="break-all">{e.path}</code>
+                    </TableCell>
+                    <TableCell className="align-middle text-right">
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        onClick={() => setPurgeTarget(e)}
+                      >
+                        <Trash2 className="w-3.5 h-3.5 mr-1.5" /> Delete
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Card>
+        )}
+
+        <Dialog open={!!purgeTarget} onOpenChange={(o) => { if (!purging && !o) setPurgeTarget(null); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Permanently delete &quot;{purgeTarget?.slug}&quot;?</DialogTitle>
+              <DialogDescription>
+                This removes the folder from disk for good. There is no recycle bin step after this — the files
+                are gone.
+              </DialogDescription>
+            </DialogHeader>
+            {purgeTarget && (
+              <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
+                <div className="font-medium">About to delete</div>
+                <div className="text-xs mt-1 text-destructive/90 break-all">
+                  <code>{purgeTarget.path}</code>
+                </div>
+                <div className="text-xs mt-1 text-destructive/80">
+                  {purgeTarget.file_count.toLocaleString()} file(s), {formatBytes(purgeTarget.size_bytes)}.
+                  {purgeTarget.trashed_at && (
+                    <> Originally trashed {formatTrashedAt(purgeTarget.trashed_at)}.</>
+                  )}
+                </div>
+              </div>
+            )}
+            <DialogFooter>
+              <Button variant="ghost" disabled={purging} onClick={() => setPurgeTarget(null)}>
+                Cancel
+              </Button>
+              <Button variant="destructive" disabled={purging} onClick={confirmPurge}>
+                {purging ? (
+                  <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Deleting…</>
+                ) : (
+                  <><Trash2 className="w-4 h-4 mr-2" /> Delete permanently</>
+                )}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
+    </PageShell>
+  );
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function formatTrashedAt(iso: string): string {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Per-memory Search tab — runs the same `context_search` the agents use,
+// scoped to this memory system's Fold project (when attached). Useful for
+// testing the bank: "what would an agent see if it searched for X here?".
+//
+// If the memory has no Fold project attached, the search is best-effort:
+// it still runs the global FTS5 + skills pipeline but the operator is told
+// the results aren't scoped to this memory's contents on disk yet.
+// ---------------------------------------------------------------------------
+
+function AttachFoldProjectPanel({ slug }: { slug: string }) {
+  const gw = useContext(GatewayContext);
+  const api = useJobsApi();
+  const [projects, setProjects] = useState<FoldProject[] | null>(null);
+  const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await api.getFoldProjects();
+        if (cancelled) return;
+        setProjects(res.projects);
+      } catch (e: any) {
+        if (cancelled) return;
+        setError(e?.message ?? "Failed to list Fold projects");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [api]);
+
+  async function attach() {
+    if (!selectedSlug) return;
+    const project = projects?.find((p) => p.slug === selectedSlug);
+    if (!project) return;
+    setSaving(true);
+    try {
+      await setMemorySystemFoldProject(gw, slug, {
+        fold_project: project.slug,
+        fold_project_id: project.id,
+        // endpoint URL + token var get enriched server-side from context_sources
+        fold_endpoint_url: null,
+        fold_token_var: null,
+      });
+      toast.success(`Attached Fold project to "${slug}"`, {
+        description: `Search will now run against ${project.name}.`,
+      });
+      // The memory_systems.updated event will refresh the detail row.
+    } catch (e: any) {
+      toast.error(e?.message ?? "Attach failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card className="p-6 mt-3 border-dashed space-y-4">
+      <div>
+        <p className="text-sm font-medium mb-1">No Fold project attached</p>
+        <p className="text-sm text-muted-foreground">
+          Search in this tab uses Fold semantic search, scoped to this memory&apos;s own project. Pick a Fold
+          project to attach to <code className="text-foreground/70">{slug}</code>. Agents will then use that
+          project when they query this memory.
+        </p>
+      </div>
+
+      {loading && (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="w-4 h-4 animate-spin" /> Loading Fold projects…
+        </div>
+      )}
+
+      {error && (
+        <div className="text-sm text-destructive">{error}</div>
+      )}
+
+      {!loading && projects !== null && projects.length === 0 && (
+        <div className="rounded-md border bg-muted/40 px-3 py-2.5 text-sm text-muted-foreground">
+          No Fold projects are available yet. Connect a Fold account or attach Fold to a workspace first, then
+          come back here.
+        </div>
+      )}
+
+      {!loading && projects !== null && projects.length > 0 && (
+        <div className="flex items-center gap-2">
+          <Select value={selectedSlug ?? undefined} onValueChange={(v) => setSelectedSlug(v)}>
+            <SelectTrigger className="flex-1">
+              <SelectValue placeholder="Pick a Fold project…" />
+            </SelectTrigger>
+            <SelectContent>
+              {projects.map((p) => (
+                <SelectItem key={p.id} value={p.slug}>
+                  <div className="flex flex-col items-start">
+                    <span className="font-medium">{p.name}</span>
+                    <span className="text-xs text-muted-foreground">
+                      <code>{p.slug}</code>
+                      {p.memory_count > 0 && <> · {p.memory_count.toLocaleString()} memories</>}
+                    </span>
+                  </div>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button onClick={attach} disabled={saving || !selectedSlug}>
+            {saving ? (
+              <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Attaching…</>
+            ) : (
+              <>Attach</>
+            )}
+          </Button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function SearchTab({ detail }: { detail: MemorySystemDetail }) {
+  const gw = useContext(GatewayContext);
+  const [query, setQuery] = useState("");
+  const [submitted, setSubmitted] = useState<string | null>(null);
+  const [result, setResult] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const foldAttached = !!detail.fold_project;
+
+  async function runSearch(q: string) {
+    const trimmed = q.trim();
+    if (!trimmed) return;
+    setSubmitted(trimmed);
+    setLoading(true);
+    setError(null);
+    setResult(null);
+    try {
+      const text = await memorySystemsContextSearch(gw, {
+        query: trimmed,
+        slug: detail.slug,
+      });
+      setResult(text);
+    } catch (e: any) {
+      setError(e?.message ?? "Search failed");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (!foldAttached) {
+    return <AttachFoldProjectPanel slug={detail.slug} />;
+  }
+
+  return (
+    <Card className="p-4 mt-3 space-y-4">
+      <p className="text-sm text-muted-foreground">
+        Semantic search against the Fold project attached to this memory
+        (<code className="text-foreground/70">{detail.fold_project}</code>). FTS5 / skills / flows are off here
+        on purpose — this is a test of <em>recall from this bank only</em>, the way an agent would experience it.
+      </p>
+
+      <div className="flex items-center gap-2 border rounded-md p-2">
+        <SearchIcon className="w-4 h-4 text-muted-foreground ml-1 shrink-0" />
+        <Input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void runSearch(query);
+          }}
+          placeholder={`Test query against ${detail.slug}…`}
+          className="border-0 focus-visible:ring-0 focus-visible:ring-offset-0 shadow-none"
+          disabled={loading}
+        />
+        <Button onClick={() => void runSearch(query)} disabled={loading || query.trim().length === 0}>
+          {loading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <SearchIcon className="w-4 h-4 mr-2" />}
+          Search
+        </Button>
+      </div>
+
+      {submitted && !loading && !error && result && (
+        <div className="border-t pt-4">
+          <div className="text-xs text-muted-foreground mb-3">
+            Query: <code className="text-foreground/70">{submitted}</code>
+          </div>
+          <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-pre:bg-muted prose-code:before:content-none prose-code:after:content-none">
+            <ReactMarkdown>{result}</ReactMarkdown>
+          </div>
+        </div>
+      )}
+
+      {loading && (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground pt-2">
+          <Loader2 className="w-4 h-4 animate-spin" /> Searching…
+        </div>
+      )}
+
+      {error && (
+        <div className="text-sm text-destructive pt-2">{error}</div>
+      )}
+
+      {!submitted && !loading && (
+        <p className="text-xs text-muted-foreground italic">
+          Try something concrete (a topic, a concept, an entry you remember saving). Results render in the same
+          markdown format an agent would receive.
+        </p>
+      )}
     </Card>
   );
 }
@@ -309,15 +698,34 @@ function MemoryDetailContent({
   onDeleted: () => void;
 }) {
   const gw = useContext(GatewayContext);
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const [removeFiles, setRemoveFiles] = useState(false);
+  const [removing, setRemoving] = useState(false);
 
-  async function onDelete() {
-    if (!confirm(`Remove "${detail.slug}" from the registry?\n\nThis does not delete files on disk; it just unregisters the memory system from the registry. You can re-register it later.`)) return;
+  function openRemoveDialog() {
+    setRemoveFiles(false);
+    setRemoveOpen(true);
+  }
+
+  async function confirmRemove() {
+    setRemoving(true);
     try {
-      await deleteMemorySystem(gw, detail.slug);
-      toast.success(`"${detail.slug}" unregistered.`);
+      const result = await deleteMemorySystem(gw, detail.slug, { trash: removeFiles });
+      if (result.trashed_to) {
+        toast.success(`"${detail.slug}" unregistered.`, {
+          description: `Files moved to ${result.trashed_to}. Recoverable until .trash/ is purged.`,
+        });
+      } else {
+        toast.success(`"${detail.slug}" unregistered.`, {
+          description: `Files left in place at ${detail.system_root}. You can re-register later.`,
+        });
+      }
+      setRemoveOpen(false);
       onDeleted();
     } catch (e: any) {
       toast.error(e?.message ?? "Delete failed");
+    } finally {
+      setRemoving(false);
     }
   }
 
@@ -330,10 +738,72 @@ function MemoryDetailContent({
           <AudienceBadge audience={detail.audience} />
           {detail.is_legacy_engram && <Badge variant="outline" className="text-xs">legacy engram layout</Badge>}
         </div>
-        <Button variant="ghost" size="sm" onClick={onDelete}>
-          <Trash2 className="w-4 h-4 mr-2" /> Unregister
+        <Button variant="destructive" size="sm" onClick={openRemoveDialog}>
+          <Trash2 className="w-4 h-4 mr-2" /> Remove…
         </Button>
       </div>
+
+      <Dialog open={removeOpen} onOpenChange={(o) => { if (!removing) setRemoveOpen(o); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Remove "{detail.slug}"?</DialogTitle>
+            <DialogDescription>
+              Unregistering drops this memory system from the registry. Agents will stop seeing it in
+              <code className="mx-1 text-foreground/70">context_search</code>and
+              <code className="mx-1 text-foreground/70">save_memory</code>routing. You can re-register it later
+              if the files are still on disk.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="rounded-md border bg-muted/40 px-3 py-2.5 mt-1">
+            <label className="flex items-start gap-3 cursor-pointer">
+              <Checkbox
+                checked={removeFiles}
+                onCheckedChange={(v) => setRemoveFiles(v === true)}
+                className="mt-0.5"
+              />
+              <div className="text-sm">
+                <div className="font-medium">Also delete the files</div>
+                <div className="text-muted-foreground text-xs mt-0.5">
+                  Move <code className="text-foreground/70">{detail.system_root}</code> into
+                  <code className="mx-1 text-foreground/70">.trash/memory-systems/</code>under the workspace.
+                  Recoverable until the trash is purged manually — not a permanent delete.
+                </div>
+              </div>
+            </label>
+          </div>
+
+          {removeFiles && (
+            <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
+              <div className="font-medium">Heads up</div>
+              <div className="text-xs mt-0.5 text-destructive/90">
+                All inbox entries, concept files, events, and contract files (README, READ, WRITE, access.json)
+                under this memory system will move to the workspace's <code>.trash/</code> folder. Anything an
+                agent saved here that hasn't been consolidated yet goes with it.
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button variant="ghost" disabled={removing} onClick={() => setRemoveOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant={removeFiles ? "destructive" : "default"}
+              disabled={removing}
+              onClick={confirmRemove}
+            >
+              {removing ? (
+                <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Removing…</>
+              ) : removeFiles ? (
+                <><Trash2 className="w-4 h-4 mr-2" /> Unregister and trash files</>
+              ) : (
+                <><Trash2 className="w-4 h-4 mr-2" /> Unregister</>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {detail.purpose && (
         <p className="text-sm text-muted-foreground mb-5">{detail.purpose}</p>
@@ -352,6 +822,8 @@ function MemoryDetailContent({
           <TabsTrigger value="readme"><FileText className="w-3.5 h-3.5 mr-1.5" />README</TabsTrigger>
           <TabsTrigger value="read"><Eye className="w-3.5 h-3.5 mr-1.5" />READ</TabsTrigger>
           <TabsTrigger value="write"><FileText className="w-3.5 h-3.5 mr-1.5" />WRITE</TabsTrigger>
+          <TabsTrigger value="files"><FolderOpen className="w-3.5 h-3.5 mr-1.5" />Files</TabsTrigger>
+          <TabsTrigger value="search"><SearchIcon className="w-3.5 h-3.5 mr-1.5" />Search</TabsTrigger>
           <TabsTrigger value="access"><Lock className="w-3.5 h-3.5 mr-1.5" />Access</TabsTrigger>
           <TabsTrigger value="sleep"><RefreshCw className="w-3.5 h-3.5 mr-1.5" />Sleep</TabsTrigger>
         </TabsList>
@@ -363,6 +835,12 @@ function MemoryDetailContent({
         </TabsContent>
         <TabsContent value="write">
           <MarkdownCard text={detail.write_md} placeholder="WRITE.md missing" />
+        </TabsContent>
+        <TabsContent value="files">
+          <FilesTab detail={detail} />
+        </TabsContent>
+        <TabsContent value="search">
+          <SearchTab detail={detail} />
         </TabsContent>
         <TabsContent value="access">
           <AccessEditor slug={detail.slug} initial={detail.access_json} audience={detail.audience} />
@@ -558,6 +1036,109 @@ function MarkdownCard({ text, placeholder }: { text: string | null; placeholder:
 }
 
 // ---------------------------------------------------------------------------
+// Files tab — read-only-ish workspace explorer scoped to the memory system root.
+//
+// Resolves the host workspace from the memory system's workspace_path and
+// derives the initial path (system_root relative to workspace localPath) so
+// the explorer opens directly inside the memory system's folder, not at the
+// workspace root.
+// ---------------------------------------------------------------------------
+
+function FilesTab({ detail }: { detail: MemorySystemDetail }) {
+  const api = useJobsApi();
+  const [resolved, setResolved] = useState<{
+    workspaceId: string;
+    initialPath: string;
+    mounts: NamedWorkspaceDetail["mounts"];
+    remotes: WorkspaceRemote[];
+  } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    (async () => {
+      try {
+        const [workspaces, remotes] = await Promise.all([
+          api.listNamedWorkspaces(),
+          api.listRemotes(),
+        ]);
+        const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
+        const wsPath = norm(detail.workspace_path);
+        const sysRoot = norm(detail.system_root);
+        const ws = workspaces.find((w) => norm(w.localPath) === wsPath);
+        if (!ws) {
+          if (!cancelled) {
+            setError(
+              `No registered workspace matches ${detail.workspace_path}. The memory system points to a workspace that isn't in this gateway's workspace list.`,
+            );
+            setLoading(false);
+          }
+          return;
+        }
+        // Initial path = system_root minus workspace localPath.
+        let initialPath = "";
+        if (sysRoot.toLowerCase().startsWith(wsPath.toLowerCase())) {
+          initialPath = sysRoot.slice(wsPath.length).replace(/^\/+/, "");
+        }
+        const detailFull = await api.getNamedWorkspace(ws.id);
+        if (cancelled) return;
+        setResolved({
+          workspaceId: ws.id,
+          initialPath,
+          mounts: detailFull.mounts,
+          remotes,
+        });
+        setLoading(false);
+      } catch (e: any) {
+        if (cancelled) return;
+        setError(e?.message ?? "Failed to load workspace.");
+        setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [api, detail.workspace_path, detail.system_root]);
+
+  if (loading) {
+    return (
+      <Card className="p-6 mt-3 flex items-center gap-2 text-sm text-muted-foreground">
+        <Loader2 className="w-4 h-4 animate-spin" /> Loading files…
+      </Card>
+    );
+  }
+  if (error) {
+    return (
+      <Card className="p-6 mt-3 border-destructive/40">
+        <p className="text-sm text-destructive">{error}</p>
+        <p className="text-xs text-muted-foreground mt-2">
+          The memory system root is <code>{detail.system_root}</code>. You can still browse it from your file
+          manager directly.
+        </p>
+      </Card>
+    );
+  }
+  if (!resolved) return null;
+  return (
+    <Card className="p-3 mt-3">
+      <p className="text-xs text-muted-foreground px-1 pb-2">
+        Browsing <code>{detail.system_root}</code>. Changes here affect the memory system directly — useful for
+        spot-checking inbox entries, reviewing what the engram sleep pass produced, or fixing a misfiled entry by
+        hand.
+      </p>
+      <WorkspaceExplorer
+        namedWorkspaceId={resolved.workspaceId}
+        mounts={resolved.mounts}
+        remotes={resolved.remotes}
+        mode="full"
+        initialPath={resolved.initialPath}
+      />
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Access editor — r/w/p toggles per agent, add/remove agent, save back
 // ---------------------------------------------------------------------------
 
@@ -640,22 +1221,21 @@ function AccessEditor({
 
       <blockquote className="border-l-4 border-primary bg-primary/5 px-4 py-3 mb-4 text-sm text-foreground/80 space-y-1">
         <p>
-          <span className="font-medium">Read</span> — can this agent read entries from this memory at all (via{" "}
-          <code className="text-foreground/70">context_search</code> or by targeting the slug explicitly).
+          <span className="font-medium">Read</span> — can this agent see what&apos;s in here. With Read off, this
+          memory is invisible to them.
         </p>
         <p>
-          <span className="font-medium">Write</span> — can this agent save into this memory via{" "}
-          <code className="text-foreground/70">save_memory</code>.
+          <span className="font-medium">Write</span> — can this agent add new entries here. With Write off, they
+          can read but can&apos;t contribute.
         </p>
         <p>
-          <span className="font-medium">Search</span> — include this memory in the agent&apos;s{" "}
-          <em>default</em> <code className="text-foreground/70">context_search</code> fan-out. Off means they can
-          still query the slug directly if needed, but it won&apos;t auto-surface in their everyday searches — useful
-          when you want an agent to be able to look something up here on request without polluting every search
-          with another agent&apos;s memories.
+          <span className="font-medium">Search</span> — should this memory show up automatically in this agent&apos;s
+          everyday searches. Turn it off and the agent can still look here on purpose, but it won&apos;t mix in with
+          their normal results — handy when one agent&apos;s notes would just clutter another agent&apos;s lookups.
         </p>
         <p className="text-foreground/60">
-          The <code className="text-foreground/70">*</code> row is the fallback used for any agent not listed.
+          The <code className="text-foreground/70">*</code> row covers any agent not listed below — think of it as
+          the default rule.
         </p>
       </blockquote>
 
@@ -663,9 +1243,9 @@ function AccessEditor({
         <TableHeader>
           <TableRow>
             <TableHead>Agent</TableHead>
-            <TableHead className="w-[80px] text-center" title="Can read this memory at all">Read</TableHead>
-            <TableHead className="w-[80px] text-center" title="Can save into this memory">Write</TableHead>
-            <TableHead className="w-[90px] text-center" title="Include in this agent's default context_search fan-out (off: they can still query the slug explicitly)">Search</TableHead>
+            <TableHead className="w-[80px] text-center" title="Can this agent see what's stored here">Read</TableHead>
+            <TableHead className="w-[80px] text-center" title="Can this agent add new entries here">Write</TableHead>
+            <TableHead className="w-[90px] text-center" title="Show this memory in this agent's everyday searches by default (off: they can still look here on purpose)">Search</TableHead>
             <TableHead className="w-[60px]" />
           </TableRow>
         </TableHeader>

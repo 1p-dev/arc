@@ -14,7 +14,8 @@ export type OrchestrationEventType =
   | "skills.updated"
   | "agents.updated"
   | "flow.run.updated"
-  | "flow.run.cancelled";
+  | "flow.run.cancelled"
+  | "memory_systems.updated";
 
 export type OrchestrationEvent = {
   seq: number;

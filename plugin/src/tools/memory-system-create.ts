@@ -45,7 +45,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
     name: "memory_system_create",
     label: "Create Memory System",
     description:
-      "Commit a new memory system the operator has just agreed to. Writes the four contract files (README.md, READ.md, WRITE.md, access.json) plus empty inbox/concepts/library folders under memories/<slug>/, then registers the system so the Memories page and save_memory router pick it up. Call this AFTER you've agreed the shape with the operator in plain English; do not call it speculatively. Pass the FULL bodies of README/READ/WRITE as you've drafted them — this tool does not template-substitute. Audience is binary: 'internal' (operator-only) or 'public' (customers/bots can read; the public-write warning will fire on every save). Idempotent on (slug, workspace_path): re-calling updates the registry row but does not overwrite existing files.",
+      "Commit a new memory system the operator has just agreed to. Writes README.md / READ.md / WRITE.md at the system root and system/access.json under the operator-config zone, then scaffolds memory/inbox/, memory/concepts/<cats>/, memory/library/ under the Fold-indexed zone. Registers the system so the Memories page and save_memory router pick it up. Call this AFTER you've agreed the shape with the operator in plain English; do not call it speculatively. Pass the FULL bodies of README/READ/WRITE as you've drafted them — this tool does not template-substitute. Audience is binary: 'internal' (operator-only) or 'public' (customers/bots can read; the public-write warning will fire on every save). Idempotent on (slug, workspace_path): re-calling updates the registry row but does not overwrite existing files.",
     parameters: {
       type: "object",
       required: ["slug", "audience", "readme", "read", "write", "categories"],
@@ -101,7 +101,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
           type: "array",
           items: { type: "string" },
           description:
-            "Optional. Extra top-level folders to create under memory/ in addition to the standard concepts/, library/. Use for shapes like events/, sessions/, decisions/ etc. that the agreed contract calls for. NOTE: inbox/ lives at the system ROOT (outside memory/), not inside memory/ — it's created automatically and does not need to appear here.",
+            "Optional. Extra top-level folders to create under memory/ in addition to the standard inbox/, concepts/, library/. Use for shapes like events/, sessions/, decisions/ etc. that the agreed contract calls for. inbox/ is created automatically and does not need to appear here.",
         },
         settings: {
           type: "object",
@@ -206,17 +206,21 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         const systemRoot = path.join(wsPath, "memories", slug);
         await fs.mkdir(systemRoot, { recursive: true });
 
-        // Three-zone shape:
-        //   <root>/system/                — operator internals (settings, changelog, ...)
-        //   <root>/memory/                — Fold-indexed, consumer-visible
+        // Layout:
+        //   <root>/system/                — operator internals: access.json,
+        //                                   settings.json, changelog.md,
+        //                                   sleep-log.md. Never searched.
+        //   <root>/memory/                — Fold-indexed, consumer-visible.
+        //     memory/inbox/               — pending entries (Fold-indexed so
+        //                                   they're recallable from save time).
         //     memory/concepts/<cats>/
         //     memory/library/
         //     memory/<extra-folders>/
-        //   <root>/inbox/                 — pending entries, NOT Fold-indexed
-        //   <root>/suggestions/ (opt)     — bot-write channel, NOT Fold-indexed
+        //   <root>/suggestions/ (opt)     — bot-write channel, NOT Fold-indexed.
         await fs.mkdir(path.join(systemRoot, "system"), { recursive: true });
         const memoryDir = path.join(systemRoot, "memory");
         await fs.mkdir(memoryDir, { recursive: true });
+        await fs.mkdir(path.join(memoryDir, "inbox"), { recursive: true });
         await fs.mkdir(path.join(memoryDir, "library"), { recursive: true });
         if (categories.length > 0) {
           await fs.mkdir(path.join(memoryDir, "concepts"), { recursive: true });
@@ -227,8 +231,6 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         for (const extra of extraFolders) {
           await fs.mkdir(path.join(memoryDir, extra), { recursive: true });
         }
-        // Root-level (outside Fold) zones
-        await fs.mkdir(path.join(systemRoot, "inbox"), { recursive: true });
         if (includeSuggestions) {
           await fs.mkdir(path.join(systemRoot, "suggestions"), { recursive: true });
         }
@@ -266,7 +268,8 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         await writeIfMissing("README.md", readme.endsWith("\n") ? readme : readme + "\n");
         await writeIfMissing("READ.md", readMd.endsWith("\n") ? readMd : readMd + "\n");
         await writeIfMissing("WRITE.md", writeMd.endsWith("\n") ? writeMd : writeMd + "\n");
-        await writeIfMissing("access.json", JSON.stringify(access, null, 2) + "\n");
+        // access.json lives under system/ — operator config, never searched.
+        await writeIfMissing(path.join("system", "access.json"), JSON.stringify(access, null, 2) + "\n");
 
         // Register in SQLite
         const row = registerMemorySystem({

@@ -63,6 +63,12 @@ export interface MemorySystemRow {
   categories: string[];
   access_json: AccessJson;
   fold_project: string | null;
+  /** Immutable Fold project UUID. Survives slug renames. Null if no Fold attached. */
+  fold_project_id: string | null;
+  /** Fold endpoint URL the project lives on. Disambiguates multi-endpoint setups. */
+  fold_endpoint_url: string | null;
+  /** Env var name that holds the Fold API token for this endpoint. */
+  fold_token_var: string | null;
   is_legacy_engram: boolean;
   created_at: string;
   updated_at: string;
@@ -96,17 +102,64 @@ export interface RegisterInput {
   workspace_path: string;
   system_root: string;
   fold_project?: string | null;
+  /** Pass alongside fold_project to make the binding robust to slug renames. */
+  fold_project_id?: string | null;
+  fold_endpoint_url?: string | null;
+  fold_token_var?: string | null;
   is_legacy_engram?: boolean;
 }
 
 // ---------------------------------------------------------------------------
 // Contract file helpers (filesystem)
+//
+// Layout (current, post-2026-05-19 restructure):
+//   <root>/
+//     README.md            ← contract: who this is for
+//     READ.md              ← contract: how to query
+//     WRITE.md             ← contract: how to file
+//     system/
+//       access.json        ← ACLs (moved out of root)
+//       changelog.md
+//       sleep-log.md
+//     memory/
+//       inbox/             ← pending entries (Fold-indexed now that it's under memory/)
+//       concepts/<cat>/
+//       library/
+//       events/ ...
+//
+// Legacy layout (pre-restructure, still tolerated on read):
+//   <root>/access.json
+//   <root>/inbox/
+//
+// Resolvers below prefer the new location, fall back to the legacy one.
+// Writes always target the new location.
 // ---------------------------------------------------------------------------
 
-const CONTRACT_FILES = ["README.md", "READ.md", "WRITE.md", "access.json"] as const;
+const ROOT_CONTRACT_FILES = ["README.md", "READ.md", "WRITE.md"] as const;
+
+/** Resolve the access.json path for an existing system: new location wins,
+ *  legacy root-level location falls back. Use this for READS. */
+export function accessJsonPath(systemRoot: string): string {
+  const next = join(systemRoot, "system", "access.json");
+  if (existsSync(next)) return next;
+  const legacy = join(systemRoot, "access.json");
+  if (existsSync(legacy)) return legacy;
+  return next; // default to new location for writes when neither exists
+}
+
+/** Always returns the canonical (new) access.json path. Use this for WRITES
+ *  that should land in the system/ subdir even when a legacy file is still
+ *  present. */
+export function accessJsonWritePath(systemRoot: string): string {
+  return join(systemRoot, "system", "access.json");
+}
 
 export function contractFilesPresent(systemRoot: string): boolean {
-  return CONTRACT_FILES.every((f) => existsSync(join(systemRoot, f)));
+  if (!ROOT_CONTRACT_FILES.every((f) => existsSync(join(systemRoot, f)))) return false;
+  // access.json may live at <root>/system/access.json (new) or <root>/access.json (legacy)
+  if (existsSync(join(systemRoot, "system", "access.json"))) return true;
+  if (existsSync(join(systemRoot, "access.json"))) return true;
+  return false;
 }
 
 /** Returns true if the path looks like an engram v1 layout that needs upgrading. */
@@ -203,7 +256,7 @@ export function readContractFiles(systemRoot: string): {
   const readme_md = readFileOrNull(join(systemRoot, "README.md"));
   const read_md = readFileOrNull(join(systemRoot, "READ.md"));
   const write_md = readFileOrNull(join(systemRoot, "WRITE.md"));
-  const accessRaw = readFileOrNull(join(systemRoot, "access.json"));
+  const accessRaw = readFileOrNull(accessJsonPath(systemRoot));
   if (!accessRaw) return { readme_md, read_md, write_md, access: null };
   const parsed = parseAccessJson(accessRaw);
   if (!parsed.ok) return { readme_md, read_md, write_md, access: null, accessError: parsed.error };
@@ -238,6 +291,9 @@ function rowFromDb(row: any): MemorySystemRow {
     categories: safeJson(row.categories, []) as string[],
     access_json: safeJson(row.access_json, { audience: "internal", owners: [], agents: { "*": { r: false, w: false, s: false } } }) as AccessJson,
     fold_project: row.fold_project ?? null,
+    fold_project_id: row.fold_project_id ?? null,
+    fold_endpoint_url: row.fold_endpoint_url ?? null,
+    fold_token_var: row.fold_token_var ?? null,
     is_legacy_engram: !!row.is_legacy_engram,
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
@@ -278,7 +334,16 @@ export function getMemorySystemDetail(slug: string): MemorySystemDetail | null {
  * missing or invalid — caller is expected to verify presence first.
  */
 export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
-  const { slug, workspace_path, system_root, fold_project = null, is_legacy_engram = false } = input;
+  const {
+    slug,
+    workspace_path,
+    system_root,
+    fold_project = null,
+    fold_project_id = null,
+    fold_endpoint_url = null,
+    fold_token_var = null,
+    is_legacy_engram = false,
+  } = input;
   if (!slug) throw new Error("slug is required");
   if (!system_root) throw new Error("system_root is required");
   if (!contractFilesPresent(system_root)) {
@@ -297,8 +362,9 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
   db.prepare(`
     INSERT INTO memory_systems
       (slug, workspace_path, system_root, audience, purpose, categories,
-       access_json, fold_project, is_legacy_engram, created_at, updated_at, last_indexed)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       access_json, fold_project, fold_project_id, fold_endpoint_url, fold_token_var,
+       is_legacy_engram, created_at, updated_at, last_indexed)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(slug) DO UPDATE SET
       workspace_path = excluded.workspace_path,
       system_root = excluded.system_root,
@@ -307,6 +373,9 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
       categories = excluded.categories,
       access_json = excluded.access_json,
       fold_project = excluded.fold_project,
+      fold_project_id = excluded.fold_project_id,
+      fold_endpoint_url = excluded.fold_endpoint_url,
+      fold_token_var = excluded.fold_token_var,
       is_legacy_engram = excluded.is_legacy_engram,
       updated_at = excluded.updated_at,
       last_indexed = excluded.last_indexed
@@ -319,6 +388,9 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
     JSON.stringify(categories),
     JSON.stringify(files.access),
     fold_project,
+    fold_project_id,
+    fold_endpoint_url,
+    fold_token_var,
     is_legacy_engram ? 1 : 0,
     created_at,
     now,
@@ -347,15 +419,16 @@ export function updateAccessJson(slug: string, nextAccess: AccessJson, actor: st
   const validated = parseAccessJson(JSON.stringify(nextAccess));
   if (!validated.ok) throw new Error(`invalid access.json: ${validated.error}`);
 
-  const accessPath = join(row.system_root, "access.json");
+  // Write access.json to its canonical location under <root>/system/.
+  // Ensure the parent dir exists (older legacy systems may not have system/
+  // yet). After this write, any legacy `<root>/access.json` is shadowed by
+  // the new file because accessJsonPath() prefers the new location.
+  const accessPath = accessJsonWritePath(row.system_root);
+  mkdirSync(dirname(accessPath), { recursive: true });
   writeFileSync(accessPath, JSON.stringify(validated.value, null, 2) + "\n", "utf8");
 
-  // Append changelog entry. For two-zone systems the changelog lives under system/;
-  // for legacy engram we just drop it next to the contract files.
-  const systemDir = isDir(join(row.system_root, "system"))
-    ? join(row.system_root, "system")
-    : row.system_root;
-  if (!existsSync(systemDir)) mkdirSync(systemDir, { recursive: true });
+  // Changelog lives under system/ (created above if it didn't exist).
+  const systemDir = join(row.system_root, "system");
   const changelogPath = join(systemDir, "changelog.md");
   const entry = `- ${new Date().toISOString()} [${actor}] access.json edited\n`;
   if (existsSync(changelogPath)) appendFileSync(changelogPath, entry);
@@ -367,170 +440,12 @@ export function updateAccessJson(slug: string, nextAccess: AccessJson, actor: st
     workspace_path: row.workspace_path,
     system_root: row.system_root,
     fold_project: row.fold_project,
+    fold_project_id: row.fold_project_id,
+    fold_endpoint_url: row.fold_endpoint_url,
+    fold_token_var: row.fold_token_var,
     is_legacy_engram: row.is_legacy_engram,
   });
 }
-
-// ---------------------------------------------------------------------------
-// Engram upgrade — runs the v0.2.2 contract-file generation inline.
-// Called by the UI button and (eventually) the main-update v0.2.2 path.
-// ---------------------------------------------------------------------------
-
-const DEFAULT_INTERNAL_ACCESS: AccessJson = {
-  audience: "internal",
-  owners: ["main"],
-  agents: {
-    "*":    { r: true, w: true, s: true },
-    "main": { r: true, w: true, s: true },
-  },
-};
-
-function categoriesBulletList(cats: string[]): string {
-  if (cats.length === 0) return "  - (none — concepts/ is empty or absent)";
-  return cats.map((c) => `  - \`${c}/\` — facts about ${c.replace(/-/g, " ")}`).join("\n");
-}
-
-export interface UpgradeEngramInput {
-  workspace_path: string;
-  engram_root: string;
-  fold_project?: string | null;
-}
-
-export interface UpgradeEngramResult {
-  slug: string;
-  generated: string[];  // contract files actually written this pass
-  skipped: string[];    // contract files already present
-  row: MemorySystemRow;
-}
-
-export function upgradeEngramInline(input: UpgradeEngramInput): UpgradeEngramResult {
-  const { workspace_path, engram_root, fold_project = null } = input;
-  if (!existsSync(engram_root)) throw new Error(`engram root does not exist: ${engram_root}`);
-
-  const generated: string[] = [];
-  const skipped: string[] = [];
-  const categories = listCategoryDirs(engram_root);
-  const cats = categoriesBulletList(categories);
-  const foldSlug = fold_project ?? "(workspace Fold project)";
-
-  // README.md
-  const readmePath = join(engram_root, "README.md");
-  if (existsSync(readmePath)) skipped.push("README.md");
-  else {
-    writeFileSync(readmePath, ENGRAM_README, "utf8");
-    generated.push("README.md");
-  }
-
-  // READ.md
-  const readPath = join(engram_root, "READ.md");
-  if (existsSync(readPath)) skipped.push("READ.md");
-  else {
-    writeFileSync(readPath, renderTemplate(ENGRAM_READ, { "fold-project-slug": foldSlug, categories: cats }), "utf8");
-    generated.push("READ.md");
-  }
-
-  // WRITE.md
-  const writePath = join(engram_root, "WRITE.md");
-  if (existsSync(writePath)) skipped.push("WRITE.md");
-  else {
-    writeFileSync(writePath, renderTemplate(ENGRAM_WRITE, { "fold-project-slug": foldSlug, categories: cats }), "utf8");
-    generated.push("WRITE.md");
-  }
-
-  // access.json
-  const accessPath = join(engram_root, "access.json");
-  if (existsSync(accessPath)) skipped.push("access.json");
-  else {
-    writeFileSync(accessPath, JSON.stringify(DEFAULT_INTERNAL_ACCESS, null, 2) + "\n", "utf8");
-    generated.push("access.json");
-  }
-
-  const row = registerMemorySystem({
-    slug: "engram",
-    workspace_path,
-    system_root: engram_root,
-    fold_project,
-    is_legacy_engram: true,
-  });
-
-  return { slug: "engram", generated, skipped, row };
-}
-
-function renderTemplate(tmpl: string, vars: Record<string, string>): string {
-  return tmpl.replace(/<([a-zA-Z0-9_-]+)>/g, (m, key) => (vars[key] !== undefined ? vars[key] : m));
-}
-
-const ENGRAM_README = `# Engram (Operator Memory)
-
-The operator's private memory for this workspace. Inbox-driven; promoted into concepts and events.
-
-- Audience: internal
-- Owners: main
-- Lifecycle: persistent
-
-See \`READ.md\` to query, \`WRITE.md\` to add, \`access.json\` for ACLs.
-`;
-
-const ENGRAM_READ = `# Read engram
-
-Engram is the workspace's internal memory. Search it via \`context_search\` (or directly via \`memory_search\` on Fold project \`<fold-project-slug>\` if you have read access).
-
-## Structure
-
-- \`memory.md\` — tiered priming file (Core, Conscious, Subconscious, Short-term, Archive). Read on demand.
-- \`concepts/\` — structured notes, one entity per file. Categories:
-<categories>
-- \`inbox/\` — new entries pending promotion.
-- \`events/YYYY/MM/\` — dated session digests and decisions.
-
-## Cross-links
-
-Concepts reference each other with \`[[name]]\` linking by file slug. Broken links are tolerated; the promote pass cleans them.
-
-## Style
-
-Operator-facing where possible — prose over jargon. Concept files keep frontmatter (\`created:\` / \`updated:\` dates) and stay under ~100 lines; split when they grow.
-`;
-
-const ENGRAM_WRITE = `# Write to engram
-
-Engram is internal (operator-only). No public-write warning applies. Direct writes are allowed; the typical path is \`save_memory({ content: "..." })\` which the router lands in the right place.
-
-## Write protocol
-
-**Inbox-first.** Drop dated entries into \`inbox/<YYYY-MM-DD>-<slug>.md\`. \`save_memory\` does this when content does not clearly belong to an existing concept. A periodic promote pass sorts inbox into \`concepts/\` and \`events/\`.
-
-Direct concept edits are allowed when the content clearly belongs.
-
-## Categories
-
-<categories>
-
-## Naming
-
-- Kebab-case slugs, lowercase, \`.md\` extension
-- One entity per file (people, projects, tools) — not grouped lists
-- Concepts under ~100 lines; split when they grow
-
-## Filing decision rules
-
-1. Existing concept file matches? Append or rewrite there.
-2. New entity in a known category? New file in that category folder.
-3. Cross-cutting or unclear? Drop into \`inbox/\` and let promotion decide.
-4. Time-stamped event? \`events/YYYY/MM/<date>-<topic>.md\`.
-
-## Folder hygiene
-
-No folder should grow past ~100 entries. Shard by date for time-stamped material, by first letter for name-keyed entries, by topic for libraries. The promote pass enforces this.
-
-## Cross-links
-
-Use \`[[name]]\` linking by file slug. Broken links tolerated.
-
-## Deduplication
-
-Before creating a new concept, search Fold project \`<fold-project-slug>\` for near-duplicates. Merge if found; cite source in the merged file's history.
-`;
 
 // ---------------------------------------------------------------------------
 // Scanner — walk known paths and reconcile the registry. Called from boot
@@ -608,12 +523,22 @@ export function applySettingsToRow(slug: string): void {
 // Inbox + sleep helpers
 // ---------------------------------------------------------------------------
 
-/** Return the inbox path for a memory system. Legacy engram keeps its
- *  inbox at `<root>/inbox/`; new two-zone systems keep theirs at
- *  `<root>/inbox/` too — root-level, OUTSIDE the Fold-indexed `memory/`
- *  zone so pending entries don't pollute consumer searches. */
+/** Return the inbox path for a memory system. New layout puts inbox INSIDE
+ *  the Fold-indexed `memory/` zone so pending entries are searchable; the
+ *  legacy root-level `<root>/inbox/` location is still tolerated when the
+ *  new path doesn't exist yet (pre-restructure systems). Writes always
+ *  target the new location via inboxWritePath(). */
 export function inboxPath(systemRoot: string): string {
-  return join(systemRoot, "inbox");
+  const next = join(systemRoot, "memory", "inbox");
+  if (existsSync(next)) return next;
+  const legacy = join(systemRoot, "inbox");
+  if (existsSync(legacy)) return legacy;
+  return next;
+}
+
+/** Canonical (new) inbox path. Use for WRITES. */
+export function inboxWritePath(systemRoot: string): string {
+  return join(systemRoot, "memory", "inbox");
 }
 
 export function countInboxFiles(systemRoot: string): number {
@@ -739,4 +664,175 @@ export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
   }
 
   return report;
+}
+
+// ---------------------------------------------------------------------------
+// Trash listing
+//
+// Memory systems removed via `memory_systems.delete` with `trash: true` land
+// in `<workspace>/.trash/memory-systems/<slug>-<timestamp>/`. These helpers
+// enumerate those entries across the workspaces the caller knows about, and
+// permanently purge a single entry. Purge takes (workspacePath, dirName)
+// rather than a raw path so the gateway can validate both halves before
+// touching the filesystem.
+// ---------------------------------------------------------------------------
+
+export interface TrashedMemorySystem {
+  workspace_path: string;
+  /** The folder name inside <workspace>/.trash/memory-systems/, e.g. "lena-2026-05-19T20-49-12-001Z". */
+  dir_name: string;
+  /** Absolute path on disk. UI displays it as a breadcrumb; do not pass it back to purge. */
+  path: string;
+  /** Best-effort slug extracted from dir_name (everything before the trailing ISO timestamp). */
+  slug: string;
+  /** Best-effort ISO timestamp parsed from dir_name. Null if the name doesn't end in a recognisable ts. */
+  trashed_at: string | null;
+  /** Files (recursive) inside the trashed directory. Helps the operator gauge what they're about to lose. */
+  file_count: number;
+  /** Bytes (recursive). Same idea as file_count. */
+  size_bytes: number;
+}
+
+const TRASH_DIR_NAME_RE = /^(?<slug>.+)-(?<ts>\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)$/;
+
+function dirStatsRecursive(root: string): { files: number; bytes: number } {
+  let files = 0;
+  let bytes = 0;
+  const stack: string[] = [root];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    let entries: Array<{ name: string; isDirectory: () => boolean; isFile: () => boolean }>;
+    try {
+      entries = readdirSync(cur, { withFileTypes: true }) as unknown as typeof entries;
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const child = join(cur, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(child);
+      } else if (entry.isFile()) {
+        files += 1;
+        try { bytes += statSync(child).size; } catch { /* skip */ }
+      }
+    }
+  }
+  return { files, bytes };
+}
+
+export function listTrashedMemorySystems(workspacePaths: string[]): TrashedMemorySystem[] {
+  const out: TrashedMemorySystem[] = [];
+  for (const wsPath of workspacePaths) {
+    if (!isDir(wsPath)) continue;
+    const trashRoot = join(wsPath, ".trash", "memory-systems");
+    if (!isDir(trashRoot)) continue;
+    let entries: Array<{ name: string; isDirectory: () => boolean }>;
+    try {
+      entries = readdirSync(trashRoot, { withFileTypes: true }) as unknown as typeof entries;
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const dirPath = join(trashRoot, entry.name);
+      const m = TRASH_DIR_NAME_RE.exec(entry.name);
+      const slug = m?.groups?.slug ?? entry.name;
+      const tsRaw = m?.groups?.ts ?? null;
+      // Restore ISO by flipping last 4 dashes back into colons + dot:
+      // "2026-05-19T20-49-12-001Z" -> "2026-05-19T20:49:12.001Z"
+      let trashed_at: string | null = null;
+      if (tsRaw) {
+        const datePart = tsRaw.slice(0, 10); // YYYY-MM-DD
+        const timePart = tsRaw.slice(11);     // HH-MM-SS-mmmZ
+        const fixed = timePart.replace(/-/g, ":").replace(/:(\d{3}Z)$/, ".$1");
+        trashed_at = `${datePart}T${fixed}`;
+      }
+      const stats = dirStatsRecursive(dirPath);
+      out.push({
+        workspace_path: wsPath,
+        dir_name: entry.name,
+        path: dirPath,
+        slug,
+        trashed_at,
+        file_count: stats.files,
+        size_bytes: stats.bytes,
+      });
+    }
+  }
+  // Newest first
+  out.sort((a, b) => {
+    if (a.trashed_at && b.trashed_at) return b.trashed_at.localeCompare(a.trashed_at);
+    if (a.trashed_at) return -1;
+    if (b.trashed_at) return 1;
+    return b.dir_name.localeCompare(a.dir_name);
+  });
+  return out;
+}
+
+/**
+ * Backfill the robust Fold binding (project_id / endpoint_url / token_var)
+ * on memory_systems rows that have only the old slug-based fold_project set.
+ *
+ * Reads context_sources for each unbound row's fold_project slug; if a
+ * matching `fold:<slug>` source exists with config.projectId, copies the
+ * UUID + url + tokenVar over. Runs once at boot (idempotent — a second
+ * pass with the same DB state is a no-op).
+ *
+ * Returns the slugs that were updated. Silent on rows where context_sources
+ * doesn't have a match yet (the next attach from the UI will fill them).
+ */
+export function backfillFoldBinding(): string[] {
+  const db = getDb();
+  // Only act on rows that need it: have a slug, missing UUID.
+  const rows = db
+    .prepare(
+      "SELECT slug, fold_project FROM memory_systems WHERE fold_project IS NOT NULL AND (fold_project_id IS NULL OR fold_project_id = '')",
+    )
+    .all() as Array<{ slug: string; fold_project: string }>;
+  if (rows.length === 0) return [];
+
+  const updated: string[] = [];
+  for (const r of rows) {
+    const source = db
+      .prepare("SELECT config FROM context_sources WHERE id = ?")
+      .get(...sqlParams(`fold:${r.fold_project}`)) as { config: string } | undefined;
+    if (!source) continue;
+    let cfg: { projectId?: string; url?: string; tokenVar?: string } = {};
+    try { cfg = JSON.parse(source.config); } catch { continue; }
+    if (!cfg.projectId) continue;
+    db.prepare(
+      "UPDATE memory_systems SET fold_project_id = ?, fold_endpoint_url = ?, fold_token_var = ?, updated_at = ? WHERE slug = ?",
+    ).run(
+      ...sqlParams(
+        cfg.projectId,
+        cfg.url ?? null,
+        cfg.tokenVar ?? null,
+        new Date().toISOString(),
+        r.slug,
+      ),
+    );
+    updated.push(r.slug);
+  }
+  return updated;
+}
+
+/**
+ * Resolve and validate a trashed-entry path. Used by the purge RPC.
+ *
+ * Validation:
+ *   - `dirName` must be a single path segment (no `/`, no `\`, no `..`).
+ *   - The resolved path must live inside `<workspacePath>/.trash/memory-systems/`.
+ *   - The resolved path must exist and be a directory.
+ *
+ * Returns the absolute path. Throws on any validation failure.
+ */
+export function resolveTrashedMemorySystemPath(workspacePath: string, dirName: string): string {
+  if (!workspacePath || !dirName) throw new Error("workspace_path and dir_name are required");
+  if (dirName.includes("/") || dirName.includes("\\") || dirName === ".." || dirName === ".") {
+    throw new Error(`invalid dir_name: ${dirName}`);
+  }
+  if (!isDir(workspacePath)) throw new Error(`workspace not found: ${workspacePath}`);
+  const target = join(workspacePath, ".trash", "memory-systems", dirName);
+  if (!isDir(target)) throw new Error(`trashed entry not found: ${target}`);
+  return target;
 }
