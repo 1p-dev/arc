@@ -416,15 +416,14 @@ const WORKER_TOOL_KERNEL: string[] = [
  * agent's prompt-config.json. Per-agent overrides win.
  */
 export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
+  // main = discovery kernel + exec. Everything else (read/write/edit,
+  // workspace_*, oc_sessions_spawn, job/session/web/etc.) loads on demand
+  // via tools_load. Frank's intent: keep the base prompt minimal; the
+  // agent has the search + load + run primitives and pulls in whatever
+  // it needs for the current task.
   main: [
     ...TOOLS_DISCOVERY_KERNEL,
-    "read",
-    "write",
-    "edit",
     "exec",
-    "workspace_read_file",
-    "workspace_write_file",
-    "oc_sessions_spawn",
   ],
   coordinator: [
     ...TOOLS_DISCOVERY_KERNEL,
