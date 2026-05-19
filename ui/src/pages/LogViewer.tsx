@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowDownToLine,
   Download,
+  FileText,
   Pause,
   Play,
   RefreshCw,
@@ -10,6 +11,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import PageHeader from "@/components/PageHeader";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 
@@ -282,9 +284,16 @@ export default function LogViewer() {
   // ------ Render ------
 
   return (
-    <div className="flex flex-col h-full overflow-hidden px-6">
+    <div className="flex flex-col h-full overflow-hidden px-6 pt-6">
+      {/* Page header — matches Sigma standard (icon chip + title + sub-text) */}
+      <PageHeader
+        icon={FileText}
+        title="System Logs"
+        description="Tail the gateway log stream. Filter by level or text, pause to inspect a moment, or export the current view."
+        className="mb-6"
+      />
       {/* Toolbar */}
-      <div className="shrink-0 border-b border-border bg-card px-6 py-3">
+      <div className="shrink-0 border border-border bg-card rounded-lg px-4 py-3">
         <div className="flex items-center gap-3">
           {/* Filter input */}
           <div className="relative flex-1 max-w-sm">

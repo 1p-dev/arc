@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowLeft,
+  Boxes,
   Braces,
   ChevronDown,
   ChevronRight,
@@ -15,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import PageShell from "@/components/PageShell";
+import PageHeader from "@/components/PageHeader";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 
 // ---------------------------------------------------------------------------
@@ -864,16 +866,25 @@ export default function DebugSessions() {
   const [selected, setSelected] = useState<SessionSummary | null>(null);
 
   return (
-    <PageShell maxWidth="full" padding="px-6 py-0" className="flex flex-col">
-      <div className="flex-1 min-h-0">
-        {selected ? (
-          <SessionDetailView
-            session={selected}
-            onBack={() => setSelected(null)}
+    <PageShell maxWidth="full" padding="p-6" className="flex flex-col">
+      <div className="space-y-6 flex-1 min-h-0 flex flex-col">
+        {!selected && (
+          <PageHeader
+            icon={Boxes}
+            title="Sessions"
+            description="Every agent session the gateway has loaded. Click a row to inspect its transcript, model, and tool calls."
           />
-        ) : (
-          <SessionList onSelect={setSelected} />
         )}
+        <div className="flex-1 min-h-0">
+          {selected ? (
+            <SessionDetailView
+              session={selected}
+              onBack={() => setSelected(null)}
+            />
+          ) : (
+            <SessionList onSelect={setSelected} />
+          )}
+        </div>
       </div>
     </PageShell>
   );
