@@ -487,7 +487,7 @@ export default function AgentDetail() {
   return (
     <div className={`flex min-w-0 flex-col ${chatBody ? "h-full overflow-hidden" : "h-full overflow-auto"}`} style={{ scrollbarGutter: "stable" }}>
       {/* Header + tabs -- always mounted, transitions between compact/full */}
-      <div className={`shrink-0 px-6 max-w-5xl mx-auto w-full transition-all duration-150 ease-in-out ${compactHeader ? "pt-3 space-y-2" : "pt-6 space-y-6"}`}>
+      <div className={`shrink-0 px-6 w-full transition-all duration-150 ease-in-out ${compactHeader ? "pt-3 space-y-2" : "pt-6 space-y-6"}`}>
         {agentHeaderJSX}
         {tabBarJSX(false)}
       </div>
@@ -501,9 +501,9 @@ export default function AgentDetail() {
         </div>
       )}
 
-      {/* Non-chat tab body -- max-width constrained, scrolls with page */}
+      {/* Non-chat tab body -- full-width to match the rest of the app */}
       {!chatBody && (
-          <div className="max-w-5xl mx-auto px-6 pt-6 pb-6 space-y-6 w-full">
+          <div className="px-6 pt-6 pb-6 space-y-6 w-full">
 
       {/* Tab content */}
       {topTab === "Task" && (
