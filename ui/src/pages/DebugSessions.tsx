@@ -223,9 +223,20 @@ function SessionList({
   const virtualizer = useVirtualizer({
     count: filtered.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 88,
+    estimateSize: () => 92,
     overscan: 20,
   });
+
+  // Colour-code by agent type (parsed from the sessionKey prefix or agentId).
+  const agentTypeStyle = (agentId: string | undefined): { dot: string; chip: string } => {
+    const a = (agentId || "").toLowerCase();
+    if (a.startsWith("coord")) return { dot: "bg-blue-500", chip: "bg-blue-500/10 text-blue-600 border-blue-200" };
+    if (a === "dev" || a.startsWith("dev")) return { dot: "bg-emerald-500", chip: "bg-emerald-500/10 text-emerald-600 border-emerald-200" };
+    if (a.startsWith("general")) return { dot: "bg-slate-400", chip: "bg-slate-500/10 text-slate-600 border-slate-200" };
+    if (a.startsWith("pass")) return { dot: "bg-amber-500", chip: "bg-amber-500/10 text-amber-600 border-amber-200" };
+    if (a.startsWith("qa")) return { dot: "bg-purple-500", chip: "bg-purple-500/10 text-purple-600 border-purple-200" };
+    return { dot: "bg-muted-foreground", chip: "bg-muted text-muted-foreground border-border" };
+  };
 
   if (loading) {
     return (
@@ -316,12 +327,13 @@ function SessionList({
           </pre>
         </div>
       ) : (
-      <div ref={scrollRef} className="flex-1 overflow-auto">
+      <div ref={scrollRef} className="flex-1 overflow-auto px-4 py-3">
         <div
           style={{ height: virtualizer.getTotalSize(), position: "relative" }}
         >
           {virtualizer.getVirtualItems().map((vi) => {
             const s = filtered[vi.index];
+            const style = agentTypeStyle(s.agentId);
             return (
               <div
                 key={vi.key}
@@ -333,77 +345,55 @@ function SessionList({
                   width: "100%",
                   height: vi.size,
                   transform: `translateY(${vi.start}px)`,
+                  paddingBottom: "8px",
                 }}
               >
                 <button
                   onClick={() => onSelect(s)}
-                  className="w-full text-left px-4 py-2.5 hover:bg-muted/50 transition-colors border-b border-border/50"
+                  className="w-full h-full text-left rounded-2xl border border-border bg-card hover:border-primary/40 hover:shadow-sm transition-all px-4 py-3 flex items-start gap-3"
                 >
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="font-mono text-sm truncate flex-1">
-                      {s.sessionKey}
-                    </span>
-                    <span className="text-xs text-muted-foreground shrink-0">
-                      {relativeTime(s.updatedAt)}
-                    </span>
-                  </div>
-                  {s.label && s.label !== s.sessionKey && (
-                    <div className="text-[11px] text-muted-foreground truncate mb-1">
-                      {s.label}
+                  <span className={`mt-1.5 w-2 h-2 rounded-full ${style.dot} shrink-0`} />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 mb-1.5">
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-semibold uppercase tracking-wide ${style.chip}`}>
+                        {s.agentId || "unknown"}
+                      </span>
+                      {s.spawnDepth != null && s.spawnDepth > 0 && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-muted text-muted-foreground text-[10px] font-semibold">
+                          depth {s.spawnDepth}
+                        </span>
+                      )}
+                      {s.label && s.label !== s.sessionKey && (
+                        <span className="text-xs text-muted-foreground truncate">{s.label}</span>
+                      )}
+                      <span className="ml-auto text-xs text-muted-foreground shrink-0">
+                        {relativeTime(s.updatedAt)}
+                      </span>
                     </div>
-                  )}
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground flex-wrap">
-                    <span className="font-mono">{s.agentId}</span>
-                    {s.sessionId && (
-                      <span className="font-mono text-[10px] opacity-60">
-                        id:{s.sessionId.slice(0, 8)}
-                      </span>
-                    )}
-                    {s.model && (
-                      <Badge
-                        variant="outline"
-                        className="text-[10px] px-1.5 py-0"
-                      >
-                        {s.model}
-                      </Badge>
-                    )}
-                    {s.provider && (
-                      <span className="text-[10px] opacity-60">{s.provider}</span>
-                    )}
-                    {s.totalTokens != null && (
-                      <span>{formatNumber(s.totalTokens)} tok</span>
-                    )}
-                    {s.spawnedBy && (
-                      <span className="text-[10px] opacity-60">
-                        spawn:{s.spawnedBy}
-                      </span>
-                    )}
-                    {s.spawnDepth != null && s.spawnDepth > 0 && (
-                      <Badge
-                        variant="secondary"
-                        className="text-[10px] px-1.5 py-0"
-                      >
-                        depth {s.spawnDepth}
-                      </Badge>
-                    )}
-                    {s.loadedTools && s.loadedTools.length > 0 && (
-                      <Badge
-                        variant="outline"
-                        className="text-[10px] px-1.5 py-0"
-                        title={s.loadedTools.join(", ")}
-                      >
-                        +{s.loadedTools.length} tools
-                      </Badge>
-                    )}
-                    {s.loadedSkills && s.loadedSkills.length > 0 && (
-                      <Badge
-                        variant="outline"
-                        className="text-[10px] px-1.5 py-0"
-                        title={s.loadedSkills.join(", ")}
-                      >
-                        +{s.loadedSkills.length} skills
-                      </Badge>
-                    )}
+                    <div className="font-mono text-[13px] truncate text-foreground">{s.sessionKey}</div>
+                    <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-1 flex-wrap">
+                      {s.sessionId && (
+                        <span className="font-mono opacity-70">id:{s.sessionId.slice(0, 8)}</span>
+                      )}
+                      {s.model && (
+                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 rounded-full">
+                          {s.model}
+                        </Badge>
+                      )}
+                      {s.provider && <span className="opacity-70">{s.provider}</span>}
+                      {s.totalTokens != null && <span className="tabular-nums">{formatNumber(s.totalTokens)} tok</span>}
+                      {s.spawnedBy && <span className="opacity-70">spawn:{s.spawnedBy}</span>}
+                      {s.loadedTools && s.loadedTools.length > 0 && (
+                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 rounded-full" title={s.loadedTools.join(", ")}>
+                          +{s.loadedTools.length} tools
+                        </Badge>
+                      )}
+                      {s.loadedSkills && s.loadedSkills.length > 0 && (
+                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 rounded-full" title={s.loadedSkills.join(", ")}>
+                          +{s.loadedSkills.length} skills
+                        </Badge>
+                      )}
+                    </div>
                   </div>
                 </button>
               </div>
@@ -874,7 +864,7 @@ export default function DebugSessions() {
   const [selected, setSelected] = useState<SessionSummary | null>(null);
 
   return (
-    <PageShell maxWidth="full" padding="p-0" className="flex flex-col">
+    <PageShell maxWidth="full" padding="px-6 py-0" className="flex flex-col">
       <div className="flex-1 min-h-0">
         {selected ? (
           <SessionDetailView

@@ -2801,42 +2801,42 @@ const MessageOverflowMenu = () => {
   if (!seqs.length) return null;
   if (!onForkAtMessage && !onDeleteMessage && !onRewindToMessage) return null;
 
-  const chipBase =
-    "inline-flex items-center justify-center gap-2 px-4 py-1.5 rounded-full text-[13px] font-semibold whitespace-nowrap transition-colors cursor-pointer leading-none";
-
   return (
-    <span className="inline-flex items-start gap-4 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-      {onForkAtMessage && (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className={`${chipBase} bg-brand-icon text-white border border-[#2563EB] hover:bg-brand-icon/90`}
-          onClick={() => onForkAtMessage(seqs)}
+          title="Message actions"
+          className="inline-flex items-center justify-center w-7 h-7 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 data-[state=open]:text-foreground transition-opacity"
         >
-          <GitFork className="w-3.5 h-3.5" strokeWidth={2.25} />
-          Fork from here
+          <MoreHorizontal className="w-4 h-4" />
         </button>
-      )}
-      {onRewindToMessage && (
-        <button
-          type="button"
-          className={`${chipBase} bg-brand-icon text-white border border-[#2563EB] hover:bg-brand-icon/90`}
-          onClick={() => onRewindToMessage(seqs)}
-        >
-          <RotateCcw className="w-3.5 h-3.5" strokeWidth={2.25} />
-          Rewind to here
-        </button>
-      )}
-      {onDeleteMessage && (
-        <button
-          type="button"
-          className={`${chipBase} bg-destructive text-destructive-foreground border border-destructive/50 hover:bg-destructive/90`}
-          onClick={() => onDeleteMessage(seqs)}
-        >
-          <Trash2 className="w-3.5 h-3.5" strokeWidth={2.25} />
-          Delete message
-        </button>
-      )}
-    </span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-[180px]">
+        {onForkAtMessage && (
+          <DropdownMenuItem onClick={() => onForkAtMessage(seqs)}>
+            <GitFork className="w-4 h-4 mr-2" />
+            Fork from here
+          </DropdownMenuItem>
+        )}
+        {onRewindToMessage && (
+          <DropdownMenuItem onClick={() => onRewindToMessage(seqs)}>
+            <RotateCcw className="w-4 h-4 mr-2" />
+            Rewind to here
+          </DropdownMenuItem>
+        )}
+        {onDeleteMessage && (onForkAtMessage || onRewindToMessage) && <DropdownMenuSeparator />}
+        {onDeleteMessage && (
+          <DropdownMenuItem
+            onClick={() => onDeleteMessage(seqs)}
+            className="text-destructive focus:text-destructive focus:bg-destructive/10"
+          >
+            <Trash2 className="w-4 h-4 mr-2" />
+            Delete message
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 };
 

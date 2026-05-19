@@ -549,7 +549,7 @@ export default function VoicePage() {
 
   return (
     <div className="h-full min-h-0 overflow-y-auto">
-      <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col gap-6 p-6 pb-10">
+      <div className="flex min-h-full w-full flex-col gap-6 p-6 pb-10">
         <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
           <div>
             <p className="text-sm text-muted-foreground">
