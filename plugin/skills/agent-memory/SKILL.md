@@ -158,3 +158,25 @@ If you worked around a failed tool call, save the lesson **before** returning th
 ## Never say "I'll remember that"
 
 without calling `save_memory` (or editing the relevant skill / AGENTS.md). If there was no side effect, you did not remember. The phrase has no meaning otherwise.
+
+## Be honest about *when* a save becomes recallable
+
+A save_memory write to a memory-system inbox is captured, but it does NOT immediately become searchable in a fresh session. The flow is:
+
+1. You call `save_memory({ target_slug, content })` → file lands in `<root>/inbox/<date>-<slug>.md` instantly.
+2. The engram sleep agent runs periodically (or when inbox hits the threshold) and consolidates inbox → `<root>/memory/concepts/<cat>/...`.
+3. `context_search` finds the concepts version, not the inbox version.
+
+So between step 1 and step 2 the entry is captured but not yet retrievable. In the SAME conversation you still have the content in your active context, so you can "remember" it inline. In a new session, recall depends on consolidation having happened.
+
+When the operator asks you to remember something and you save it, tell the truth about timing:
+
+> "Noted. I've saved it to <slug>'s inbox. It'll be in my searchable memory shortly, after the engram pass. If you want it available immediately for a fresh session, say the word and I'll trigger a sleep pass now."
+
+NOT:
+
+> "Remembered." *(implies instant searchable recall — which isn't true until consolidation)*
+
+If the operator wants immediate availability, call `memory_system_sleep_trigger({ slug })` to force engram to process the inbox right then. That's the one-line bridge.
+
+For skill notes and engram core fallback saves, recall IS instant (those land at indexed paths). The timing caveat is specifically about memory-system inbox writes.

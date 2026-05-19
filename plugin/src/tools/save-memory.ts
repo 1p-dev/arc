@@ -244,7 +244,7 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
             access: access,
             write_md: readWriteMd(row.system_root),
             read_md: readReadMd(row.system_root),
-            message: `Saved to ${row.slug}/inbox/${path.basename(inboxFile)}. The engram agent will consolidate this on the next sleep pass (per WRITE.md). If this entry surfaced a gap in the filing rules — a category missing, an ambiguous classification, a voice mismatch — edit the WRITE.md at ${path.join(row.system_root, "WRITE.md")} to capture the clarification so future saves route better.`,
+            message: `Saved to ${row.slug}/inbox/${path.basename(inboxFile)}. **Note**: this is in the inbox — it won't surface in context_search recall until the engram sleep pass consolidates it into memory/concepts/. So if you tell the operator "remembered" right now, be precise: it's captured, but a fresh-session recall won't find it until engram has run (usually within an hour or once the inbox hits the threshold, whichever first). For a confident "I'll know this next time" claim, ask the operator if they want a sleep pass triggered now via memory_system_sleep_trigger. If this entry surfaced a gap in WRITE.md's filing rules (a missing category, ambiguous classification, voice mismatch), edit ${path.join(row.system_root, "WRITE.md")} to capture the clarification.`,
           });
         }
 
