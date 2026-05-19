@@ -28,13 +28,31 @@ const TTS_PROVIDERS = [
   { value: "elevenlabs", label: "ElevenLabs" },
   { value: "openai", label: "OpenAI" },
 ] as const;
-const STT_MODEL_HINTS: Record<string, string> = {
-  elevenlabs: "scribe_v2_realtime",
-  openai: "gpt-4o-mini-transcribe",
+type ModelOption = { value: string; label: string };
+
+const STT_MODELS: Record<string, ModelOption[]> = {
+  elevenlabs: [
+    { value: "scribe_v2_realtime", label: "scribe_v2_realtime · realtime" },
+    { value: "scribe_v1", label: "scribe_v1 · standard" },
+  ],
+  openai: [
+    { value: "gpt-4o-mini-transcribe", label: "gpt-4o-mini-transcribe · fast" },
+    { value: "gpt-4o-transcribe", label: "gpt-4o-transcribe · quality" },
+    { value: "whisper-1", label: "whisper-1 · classic" },
+  ],
 };
-const TTS_MODEL_HINTS: Record<string, string> = {
-  elevenlabs: "eleven_flash_v2_5",
-  openai: "gpt-4o-mini-tts",
+
+const TTS_MODELS: Record<string, ModelOption[]> = {
+  elevenlabs: [
+    { value: "eleven_flash_v2_5", label: "eleven_flash_v2_5 · fastest" },
+    { value: "eleven_turbo_v2_5", label: "eleven_turbo_v2_5 · balanced" },
+    { value: "eleven_multilingual_v2", label: "eleven_multilingual_v2 · multilingual" },
+  ],
+  openai: [
+    { value: "gpt-4o-mini-tts", label: "gpt-4o-mini-tts · fast" },
+    { value: "tts-1", label: "tts-1 · classic" },
+    { value: "tts-1-hd", label: "tts-1-hd · HD" },
+  ],
 };
 
 function SectionHeader({
@@ -195,13 +213,23 @@ export function VoiceConfigurationForm({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="stt-model" className="text-xs">Model</Label>
-          <Input
-            id="stt-model"
-            value={value.sttModel}
-            onChange={(event) => onChange({ sttModel: event.target.value })}
-            placeholder={STT_MODEL_HINTS[value.sttProvider] ?? "Provider model"}
-            className="rounded-xl h-9 font-mono text-xs"
-          />
+          <Select value={value.sttModel || ""} onValueChange={(sttModel) => onChange({ sttModel })}>
+            <SelectTrigger id="stt-model" className="rounded-xl h-9">
+              <SelectValue placeholder="Select model" />
+            </SelectTrigger>
+            <SelectContent>
+              {(STT_MODELS[value.sttProvider] ?? []).map((m) => (
+                <SelectItem key={m.value} value={m.value} className="font-mono text-xs">
+                  {m.label}
+                </SelectItem>
+              ))}
+              {value.sttModel && !(STT_MODELS[value.sttProvider] ?? []).some((m) => m.value === value.sttModel) ? (
+                <SelectItem value={value.sttModel} className="font-mono text-xs">
+                  {value.sttModel} · custom
+                </SelectItem>
+              ) : null}
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
@@ -230,13 +258,23 @@ export function VoiceConfigurationForm({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="tts-model" className="text-xs">Model</Label>
-            <Input
-              id="tts-model"
-              value={value.ttsModel}
-              onChange={(event) => onChange({ ttsModel: event.target.value })}
-              placeholder={TTS_MODEL_HINTS[value.ttsProvider] ?? "Provider model"}
-              className="rounded-xl h-9 font-mono text-xs"
-            />
+            <Select value={value.ttsModel || ""} onValueChange={(ttsModel) => onChange({ ttsModel })}>
+              <SelectTrigger id="tts-model" className="rounded-xl h-9">
+                <SelectValue placeholder="Select model" />
+              </SelectTrigger>
+              <SelectContent>
+                {(TTS_MODELS[value.ttsProvider] ?? []).map((m) => (
+                  <SelectItem key={m.value} value={m.value} className="font-mono text-xs">
+                    {m.label}
+                  </SelectItem>
+                ))}
+                {value.ttsModel && !(TTS_MODELS[value.ttsProvider] ?? []).some((m) => m.value === value.ttsModel) ? (
+                  <SelectItem value={value.ttsModel} className="font-mono text-xs">
+                    {value.ttsModel} · custom
+                  </SelectItem>
+                ) : null}
+              </SelectContent>
+            </Select>
           </div>
         </div>
         <div className="space-y-1.5">
