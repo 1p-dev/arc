@@ -25,7 +25,6 @@ import { buildForgeSessionDirective, isForgeSession } from "../forge-directive.j
 import { buildFlowEditorDirective, isFlowEditorSession } from "../flow-editor-directive.js";
 import { consumeNotFoundWarning } from "../tool-not-found-tracker.js";
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../runtime-v4/promptHook.js";
-import { shouldAutoLoadMediatorSkill, FLOW_ASK_MEDIATOR_SKILL } from "../runtime-v4/mediatorAgent.js";
 import { getPreloadSkills } from "../agent-registry.js";
 import {
   getLatestUserText,
@@ -280,35 +279,12 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         console.warn(`[channel-skill] auto-load failed: ${(err as Error).message}`);
       }
 
-      // Flow Runtime v4 — auto-load the `flow-ask-mediator` skill for any
-      // non-sandboxed, non-passthrough agent. The skill is purely additive
-      // and tells the agent how to handle PENDING_FLOW_ASKS injected at
-      // the top of the system prompt. Sandboxed agents are excluded by
-      // design (customer-facing surface), as is passthrough (bare LLM).
-      // SURFACE.md § 7. We resolve role from the agent's tools profile
-      // (matches the heuristic in agent-provision.ts).
-      try {
-        const { isAgentSandboxed } = await import("../agent-sandbox.js");
-        const inferredRole = agentEntry?.tools?.profile === "passthrough" ? "passthrough"
-          : agentEntry?.tools?.profile === "messaging" ? "coordinator"
-          : "worker";
-        if (shouldAutoLoadMediatorSkill({
-          agentId,
-          role: inferredRole,
-          isSandboxed: isAgentSandboxed(agentId),
-        })) {
-          const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
-          if (!alreadyLoaded.has(FLOW_ASK_MEDIATOR_SKILL)) {
-            const content = await readSkillContent(FLOW_ASK_MEDIATOR_SKILL);
-            if (content) {
-              const skillPath = nodePath.join(os.homedir(), ".openclaw", "skills", FLOW_ASK_MEDIATOR_SKILL, "SKILL.md");
-              skillsVisibility.forceLoaded.push({ name: FLOW_ASK_MEDIATOR_SKILL, content, path: skillPath });
-            }
-          }
-        }
-      } catch (err) {
-        console.warn(`[runtime-v4] flow-ask-mediator skill auto-load failed: ${(err as Error).message}`);
-      }
+      // Flow Runtime v4 — the `flow-ask-mediator` skill used to be force-
+      // loaded for every active agent (12K chars / ~3K tokens injected
+      // into every system prompt). 99% of turns have no PENDING_FLOW_ASKS,
+      // so the instructions were dead weight. Replaced with a one-line
+      // pointer in `nano-misc` that tells the agent to `skills_load` the
+      // full mediator skill when PENDING_FLOW_ASKS actually appears.
 
       console.log(`[skills-visibility] agent=${agentId} force=${skillsVisibility.forceLoaded.map(s => s.name).join(",")} hinted=${skillsVisibility.hinted.map(s => s.name).join(",")} discoverable=${skillsVisibility.discoverable.length}`);
       skillsPrompt = [
