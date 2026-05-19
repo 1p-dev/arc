@@ -402,10 +402,7 @@ const WORKER_TOOL_KERNEL: string[] = [
   "task_fail",
   "task_submit_plan",
   "task_log",
-  "task_attach",
-  "session_digest",
-  "workspace_read_file",
-  "workspace_write_file",
+  "task_attach"
 ];
 
 /**
