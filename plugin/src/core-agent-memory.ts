@@ -25,7 +25,12 @@ import {
   type MemorySystemSettings,
 } from "./memory-systems.js";
 import { emitMemorySystemsUpdated } from "./events/publishers.js";
-import { ensureNamedWorkspaceForLocalPath } from "./tools/workspace-manager.js";
+import { ensureNamedWorkspaceForLocalPath, workspaceFindByLocalPath, workspaceUpdate } from "./tools/workspace-manager.js";
+
+function titleCase(s: string): string {
+  if (!s) return s;
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
 
 type Logger = { info: (msg: string) => void; warn: (msg: string) => void };
 
@@ -155,7 +160,28 @@ async function writeIfMissing(p: string, body: string): Promise<boolean> {
   return true;
 }
 
+async function fixupNamedWorkspace(spec: CoreMemorySpec, log: Logger): Promise<void> {
+  const workspace = memWorkspacePath(spec.slug);
+  const wsName = `${titleCase(spec.ownerAgent)} Memory`;
+  const wsDescription = `Memory system workspace for the ${titleCase(spec.ownerAgent)} agent (style: ${spec.styleSkill}).`;
+  try {
+    const existing = await workspaceFindByLocalPath(workspace);
+    if (!existing) return;
+    if (existing.name !== wsName || existing.description !== wsDescription) {
+      await workspaceUpdate(existing.id, { name: wsName, description: wsDescription });
+      log.info(`[memory-systems] core-memory: renamed named workspace ${existing.id} → "${wsName}"`);
+    }
+  } catch (err) {
+    log.warn(`[memory-systems] core-memory: workspace name fixup failed for '${spec.slug}': ${String(err)}`);
+  }
+}
+
 async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
+  // Always reconcile the named-workspace name/description in case a prior
+  // boot landed lowercase strings. Runs before any early-return so existing
+  // installs get fixed on the next boot.
+  await fixupNamedWorkspace(spec, log);
+
   // Skip when already registered under the canonical slug.
   if (getMemorySystem(spec.slug)) {
     return;
@@ -226,12 +252,13 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   // the Memories UI's Files tab (and any other workspace-scoped tooling) can
   // resolve workspace_path → workspaceId. Without this row the Files tab
   // shows "No registered workspace matches <path>" even though the files
-  // are on disk.
+  // are on disk. The name/description are kept in sync on every boot by
+  // fixupNamedWorkspace() at the top of ensureSpec.
   try {
     await ensureNamedWorkspaceForLocalPath({
       localPath: workspace,
-      name: `${spec.ownerAgent} memory`,
-      description: `Memory system workspace for the ${spec.ownerAgent} agent (style: ${spec.styleSkill}).`,
+      name: `${titleCase(spec.ownerAgent)} Memory`,
+      description: `Memory system workspace for the ${titleCase(spec.ownerAgent)} agent (style: ${spec.styleSkill}).`,
     });
   } catch (err) {
     log.warn(`[memory-systems] core-memory: failed to register named workspace for '${spec.slug}': ${String(err)}`);
