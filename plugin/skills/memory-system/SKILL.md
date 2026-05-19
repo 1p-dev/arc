@@ -177,6 +177,28 @@ Universal sections every WRITE.md should have:
 
 For public systems, WRITE.md MUST also include a leading warning block listing what must never be saved (credentials, PII, internal hostnames, unreleased details, security info, internal pricing, anything embarrassing if leaked).
 
+## Tool reference
+
+Everything you need is already wrapped — never `exec` your way around the registry. The complete `memory_system_*` toolset:
+
+| Tool | When to use |
+|---|---|
+| `memory_system_create` | New memory system. Pass slug + audience + full README/READ/WRITE bodies + categories + optional settings. Writes the four contract files, scaffolds folders, registers. |
+| `memory_system_list` | "What memory systems do I have?" Returns every registered system with slug, audience, purpose, inbox count, sleep state, categories. |
+| `memory_system_get` | Detail on one system — full README/READ/WRITE bodies + access.json + settings + inbox count + current sleep state. Read this before changes. |
+| `memory_system_delete` | Operator explicitly asked to remove a system. Default mode unregisters only; `trash: true` also moves files to `.trash/`. Never hard-deletes. Always confirm first. |
+| `memory_system_settings_get` | Read sleep settings (`threshold_files`, `threshold_minutes`, `enabled`). |
+| `memory_system_settings_set` | Change sleep settings. Partial updates supported — omitted fields keep their current value. |
+| `memory_system_update_access` | Change access.json — grant or revoke r/w/p flags per agent, change audience, change owners. Operator says "give voice-bot read on X" → this tool. |
+| `memory_system_upgrade_engram` | Operator wants to bring a legacy engram folder under the new contract. Generates the four contract files, registers it. Idempotent. |
+| `memory_system_sleep_trigger` | Force a sleep / consolidation pass right now. Useful for diagnostics or when the operator says "sweep this". |
+| `memory_system_sleep_candidates` | Diagnostic: which systems are due for sleep. "What's about to be swept?" "Why hasn't engram slept lately?". |
+| `memory_system_sleep_complete` | **Engram's tool**, not yours. Engram calls this when finished a sleep run. Listed for completeness; you should not call it directly. |
+
+For reading/writing content (not administering systems), use `save_memory` and `context_search`. Those are universal save/search tools, not in the memory-systems management surface.
+
+If the operator asks you to do something to a memory system and you can't find the matching tool above: ask the operator to rephrase. Do NOT improvise with `exec`/`find`/`grep`/raw SQL — there is no operation on a memory system that requires reaching outside the tools above.
+
 ## Deleting a memory system
 
 When the operator says "delete the X memory", "remove the easy-customer-support memory system", or anything similarly explicit, use the `memory_system_delete` tool. **Do NOT** improvise with `exec rm`, `find`, SQL queries, or grep-the-bundle reverse-engineering. The tool is the only correct path.

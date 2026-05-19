@@ -705,7 +705,12 @@ export default function Layout() {
          * looked like a chiclet stamped onto the topbar, not part of
          * the brand.
          */}
-        <div className="shrink-0 mr-4 hidden md:flex items-center">
+        <button
+          type="button"
+          onClick={() => { resetChat(); if (location.pathname !== "/") navigate("/"); }}
+          className="shrink-0 mr-4 hidden md:flex items-center cursor-pointer rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          title="Home"
+        >
           {(siteSettings.topbarLogoDataUrl || siteSettings.siteLogoDataUrl) ? (
             <img
               src={siteSettings.topbarLogoDataUrl ?? siteSettings.siteLogoDataUrl}
@@ -727,7 +732,7 @@ export default function Layout() {
             /* Text fallback at the same visual scale as a real wordmark. */
             <EasyWordmark className="text-[44px]" />
           )}
-        </div>
+        </button>
           <div className="shrink-0 flex items-center gap-2">
             <SidebarRestoreButton />
             {showBackButton && (
