@@ -488,6 +488,13 @@ export async function ensureCoreAgents(
         } catch (err) {
           log.warn(`agent-provision: failed to enforce Flowdown compiler prompt config: ${err}`);
         }
+      } else if (def.id === "engram") {
+        // engram landed as a core agent after the avatar was missing on
+        // the first deploy. Force-refresh on every boot so the asset
+        // catches up on existing installs. Cheap (single file copy when
+        // the source mtime is newer; no-op otherwise).
+        const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log);
+        if (refreshed) log.info(`agent-provision: refreshed '${def.id}' avatar`);
       } else {
         await copyAvatarToWorkspace(existingWorkspace, def.avatarAsset, log);
       }
