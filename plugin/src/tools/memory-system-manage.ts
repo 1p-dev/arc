@@ -188,6 +188,7 @@ export function createMemorySystemSettingsSetTool() {
         };
         writeSettings(row.system_root, next);
         applySettingsToRow(slug);
+        log("settings_set", { slug, threshold_files: next.sleep.threshold_files, threshold_minutes: next.sleep.threshold_minutes, enabled: next.sleep.enabled });
         emitMemorySystemsUpdated(slug, { action: "settings_set" });
         return ok({ settings: next, message: `Updated sleep settings for "${slug}".` });
       } catch (e: any) {
@@ -397,6 +398,7 @@ export function createMemorySystemSleepCompleteTool() {
         const summary = (params.summary && typeof params.summary === "object" ? params.summary : undefined) as Record<string, unknown> | undefined;
         releaseSleep(slug, summary);
         clearCurrentSleep(slug);
+        log("sleep_complete", { slug, summary: summary ?? null });
         emitMemorySystemsUpdated(slug, { action: "sleep_finished", summary });
         return ok({ message: `Sleep marked complete for "${slug}"; last_sleep_at bumped, concurrency gate released.` });
       } catch (e: any) {
@@ -426,12 +428,16 @@ export function createMemorySystemSleepTriggerTool() {
         const row = getMemorySystem(slug);
         if (!row) return err("not_found", `memory system not found: ${slug}`);
         const inbox_files = countInboxFiles(row.system_root);
+        log("sleep_trigger", { slug, inbox_files });
         const logger = { info: (m: string) => console.log(m), warn: (m: string) => console.warn(m) };
         const result = await runSleepFor(
           slug,
           { slug, reason: "files", inbox_files, minutes_since_last_sleep: null },
           logger,
         );
+        if (result.status === "failed") {
+          logWarn("sleep_trigger.failed", { slug, message: result.message });
+        }
         return ok({ result });
       } catch (e: any) {
         return err("sleep_failed", e?.message ?? String(e));

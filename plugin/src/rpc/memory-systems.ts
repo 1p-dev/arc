@@ -119,9 +119,11 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     try {
       releaseSleep(p.slug, p.summary);     // bump last_sleep_at + write sleep-log.md
       clearCurrentSleep(p.slug);           // release the in-memory concurrency gate
+      api.logger.info(`[memory-systems] sleep_complete slug=${p.slug} summary=${p.summary ? JSON.stringify(p.summary) : "(none)"}`);
       emitMemorySystemsUpdated(p.slug, { action: "sleep_finished", summary: p.summary });
       respond(true, { ok: true });
     } catch (err: any) {
+      api.logger.warn(`[memory-systems] sleep_complete.failed slug=${p.slug}: ${err?.message ?? err}`);
       respond(false, { message: err?.message ?? "Failed to mark sleep complete" });
     }
   });
@@ -168,9 +170,11 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
         fold_project: p.fold_project ?? null,
         is_legacy_engram: !!p.is_legacy_engram,
       });
+      api.logger.info(`[memory-systems] register slug=${p.slug} system_root=${p.system_root} legacy_engram=${!!p.is_legacy_engram}`);
       emitMemorySystemsUpdated(p.slug, { action: "register" });
       respond(true, { ok: true, system: row });
     } catch (err: any) {
+      api.logger.warn(`[memory-systems] register.failed slug=${p.slug}: ${err?.message ?? err}`);
       respond(false, { message: err?.message ?? "Failed to register memory system" });
     }
   });

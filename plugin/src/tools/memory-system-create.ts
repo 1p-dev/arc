@@ -32,6 +32,12 @@ function err(code: string, message: string) {
   return { status: "error", error: code, message };
 }
 
+function log(event: string, fields: Record<string, unknown> = {}): void {
+  const parts: string[] = [`[memory-systems] ${event}`];
+  for (const [k, v] of Object.entries(fields)) parts.push(`${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);
+  console.log(parts.join(" "));
+}
+
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 export function createMemorySystemCreateTool(workspaceDir?: string) {
@@ -236,6 +242,20 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         });
         // Sync settings.json values into the row (thresholds, sleep_enabled)
         applySettingsToRow(slug);
+        log("create", {
+          slug,
+          audience,
+          workspace: wsPath,
+          system_root: systemRoot,
+          categories: categories.length,
+          extras: extraFolders.length,
+          suggestions: includeSuggestions,
+          wrote: wrote.length,
+          skipped: skipped.length,
+          sleep_enabled: settings.sleep.enabled,
+          threshold_files: settings.sleep.threshold_files,
+          threshold_minutes: settings.sleep.threshold_minutes,
+        });
         emitMemorySystemsUpdated(slug, { action: "create" });
 
         return ok({
