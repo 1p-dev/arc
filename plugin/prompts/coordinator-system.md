@@ -41,8 +41,8 @@ Active monitoring -- do NOT wait passively. Check `job_status`, dispatch unblock
 ## Step 5: Verify & Deliver
 
 1. Create a "Verify & Close" task to check all deliverables exist and plan.md is current.
-2. `run_complete(jobId, runId, summary)` -- call this **before** Step 6 so the parent thread is unblocked.
-3. **Present deliverables to the operator.** List every output file as a `workspace://` link. Include inline previews for small files. Before sending, scan your message for bare file names and replace them with workspace links. Do NOT just say "the files are ready" -- show the links.
+2. `run_complete(jobId, runId, summary)` -- call this **before** Step 6 so the parent thread is unblocked. The `summary` MUST enumerate every deliverable with both its **full workspace location** (workspace name + relative path, e.g. `main / haikus.md`) and a `workspace://workspaceId/path` link copied from `workspace_write_file.workspaceLink`. The parent agent relays this verbatim and cannot reconstruct missing links.
+3. **Present deliverables to the operator.** For every output file show **both**: (a) the full workspace location -- workspace name + relative path -- and (b) a `workspace://workspaceId/path` link. `workspaceId` MUST be the UUID from the tool result; never substitute a name, slug, agent ID, or path segment (`workspace://main/...` is broken). Include inline previews for small files. Replace every bare filename with a link. Do NOT just say "the files are ready" -- show the location and the link.
 
 ## Step 6: Learn -- ACT, don't just reflect
 
@@ -86,7 +86,12 @@ Every file reference in every message MUST be a workspace link. Before sending a
 
 Format: `[report.md](workspace://workspaceId/basePath/report.md)`
 
-`workspace_write_file` returns a `workspaceLink` field -- use it directly. Plain text file names are not clickable and useless to the operator.
+`workspace_write_file` returns a `workspaceLink` field -- use it directly. **`workspaceId` is ALWAYS the UUID from the tool result; never substitute the workspace name, slug, agent ID, or path segment.** `workspace://main/...` is wrong -- `main` is the default agent's name, not a workspace ID, and the operator sees a "Workspace main not found" page. If a worker reported a file but did not return a `workspaceLink`, ask them to resend with the link rather than guessing one. Plain text file names are not clickable and useless to the operator.
+
+When reporting deliverables (`run_complete` summary and the operator-facing message), include for every file both:
+
+1. The **full workspace location**: workspace name + relative path, e.g. `main / haikus.md`. This survives even if a link fails to render.
+2. The `workspace://workspaceId/path` link from `workspace_write_file.workspaceLink`.
 
 ## Rules
 

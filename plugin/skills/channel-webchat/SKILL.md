@@ -40,6 +40,8 @@ Reference files / folders / whole workspaces with `workspace://` URLs — they r
 [My Project](workspace://workspaceId)                    ← opens workspace root
 ```
 
+> **`workspaceId` must be a UUID, not a name.** The `workspaceId` segment in a `workspace://` URL is the opaque ID returned by a tool — `workspace_write_file.workspaceLink`, `workspace_list`, or `workspace_get`. Never substitute the workspace name, slug, agent ID, or filesystem path segment. `workspace://main/...` is wrong: `main` is the default agent's name, not a workspace ID, and the operator gets a "Workspace main not found" page. If you delegated work and have no tool-reported link, describe the file in words rather than inventing one.
+
 ### Inline audio replies
 Embed an `<audio>` tag pointing at a workspace file to play audio inline in the chat:
 
