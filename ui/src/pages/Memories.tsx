@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Brain, ChevronLeft, Eye, FileText, FolderOpen, Loader2, Lock, Plus, RefreshCw, Trash2, Globe, Archive, Search as SearchIcon } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import PageShell from "@/components/PageShell";
+import PageHeader from "@/components/PageHeader";
 import { useSession } from "@/contexts/SessionContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -95,27 +96,22 @@ export default function Memories() {
 
   return (
     <PageShell maxWidth="full">
-      <div className="max-w-5xl mx-auto">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-3">
-            <Brain className="w-7 h-7 text-brand-icon" strokeWidth={2} />
-            <h1 className="text-2xl font-semibold">Memories</h1>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => setTrashOpen(true)}>
-              <Archive className="w-4 h-4 mr-2" /> Trash
-            </Button>
-            <Button onClick={openCreateChat}>
-              <Plus className="w-4 h-4 mr-2" /> New
-            </Button>
-          </div>
-        </div>
-        <p className="text-sm text-muted-foreground mb-6">
-          Storage spaces this instance can read from and write to. Each memory system has its own contract:
-          who reads it, who writes, how content is filed. <span className="text-foreground font-medium">Internal</span> memories
-          stay private to your instance; <span className="text-foreground font-medium">public</span> ones are surfaced to bots,
-          customers, and the world.
-        </p>
+      <div className="space-y-6">
+        <PageHeader
+          icon={Brain}
+          title="Memories"
+          description={<>Storage spaces this instance can read from and write to. Each memory system has its own contract: who reads it, who writes, how content is filed. <span className="text-foreground font-medium">Internal</span> memories stay private to your instance; <span className="text-foreground font-medium">public</span> ones are surfaced to bots, customers, and the world.</>}
+          actions={(
+            <>
+              <Button variant="outline" onClick={() => setTrashOpen(true)}>
+                <Archive className="w-4 h-4 mr-2" /> Trash
+              </Button>
+              <Button onClick={openCreateChat}>
+                <Plus className="w-4 h-4 mr-2" /> New
+              </Button>
+            </>
+          )}
+        />
 
         {systems.length === 0 && !loading && <EmptyState />}
 
