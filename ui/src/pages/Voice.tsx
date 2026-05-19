@@ -232,27 +232,35 @@ function VoiceCredentialSetup({
         </p>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-[140px_1fr_auto]">
-        <Select value={provider} onValueChange={(v: "elevenlabs" | "openai") => setProvider(v)}>
-          <SelectTrigger>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="elevenlabs">ElevenLabs</SelectItem>
-            <SelectItem value="openai">OpenAI</SelectItem>
-          </SelectContent>
-        </Select>
+      <div className="space-y-2.5">
+        <div className="flex items-center gap-2">
+          <Select value={provider} onValueChange={(v: "elevenlabs" | "openai") => setProvider(v)}>
+            <SelectTrigger className="w-[130px] rounded-xl shrink-0">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="elevenlabs">ElevenLabs</SelectItem>
+              <SelectItem value="openai">OpenAI</SelectItem>
+            </SelectContent>
+          </Select>
 
-        <Input
-          type="password"
-          value={apiKey}
-          onChange={(e) => setApiKey(e.target.value)}
-          placeholder={provider === "elevenlabs" ? "sk_..." : "sk-..."}
-          onKeyDown={(e) => { if (e.key === "Enter") void handleSave(); }}
-        />
+          <Input
+            type="password"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder={provider === "elevenlabs" ? "sk_..." : "sk-..."}
+            onKeyDown={(e) => { if (e.key === "Enter") void handleSave(); }}
+            className="flex-1 min-w-0 rounded-xl"
+          />
+        </div>
 
-        <Button onClick={() => void handleSave()} disabled={saving}>
-          {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <KeyRound className="mr-2 h-4 w-4" />}
+        <Button
+          onClick={() => void handleSave()}
+          disabled={saving}
+          size="sm"
+          className="rounded-full"
+        >
+          {saving ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <KeyRound className="mr-1.5 h-3.5 w-3.5" />}
           Save
         </Button>
       </div>
