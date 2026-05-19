@@ -596,7 +596,7 @@ function AccessEditor({
     }
     setDraft((d) => ({
       ...d,
-      agents: { ...d.agents, [name]: { r: true, w: false, p: false } },
+      agents: { ...d.agents, [name]: { r: true, w: false, p: false, s: true } },
     }));
     setNewAgent("");
   }
@@ -642,9 +642,10 @@ function AccessEditor({
         <TableHeader>
           <TableRow>
             <TableHead>Agent</TableHead>
-            <TableHead className="w-[80px] text-center">Read</TableHead>
-            <TableHead className="w-[80px] text-center">Write</TableHead>
-            <TableHead className="w-[100px] text-center">Promote</TableHead>
+            <TableHead className="w-[80px] text-center" title="Can read this memory at all">Read</TableHead>
+            <TableHead className="w-[80px] text-center" title="Can save into this memory">Write</TableHead>
+            <TableHead className="w-[100px] text-center" title="Can promote inbox entries into structured concepts">Promote</TableHead>
+            <TableHead className="w-[90px] text-center" title="Include in this agent's default context_search fan-out (off: they can still query the slug explicitly)">Search</TableHead>
             <TableHead className="w-[60px]" />
           </TableRow>
         </TableHeader>
@@ -655,6 +656,7 @@ function AccessEditor({
               <TableCell className="text-center"><Switch checked={entry.r} onCheckedChange={(v) => setFlag(agent, "r", v)} /></TableCell>
               <TableCell className="text-center"><Switch checked={entry.w} onCheckedChange={(v) => setFlag(agent, "w", v)} /></TableCell>
               <TableCell className="text-center"><Switch checked={entry.p} onCheckedChange={(v) => setFlag(agent, "p", v)} /></TableCell>
+              <TableCell className="text-center"><Switch checked={entry.s ?? entry.r} onCheckedChange={(v) => setFlag(agent, "s", v)} disabled={!entry.r} /></TableCell>
               <TableCell>
                 {agent !== "*" && (
                   <Button variant="ghost" size="icon" onClick={() => removeAgent(agent)} title="Remove agent">

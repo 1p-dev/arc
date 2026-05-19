@@ -32,6 +32,21 @@ export interface AccessJsonAgentEntry {
   r: boolean;
   w: boolean;
   p: boolean;
+  /**
+   * `s` = "search-default". When true, this memory system is included in
+   * the agent's `context_search` auto fan-out. When false (and `r: true`),
+   * the agent can still query this system explicitly by targeting its
+   * slug, but it does not show up in their default search results — so
+   * other agents' memories don't bleed into every fan-out just because
+   * the access flag was granted.
+   *
+   * Older access.json files without the `s` field default `s = r` on
+   * load (preserves prior behaviour: anyone with read auto-included).
+   * New memories generated via `memory_system_create` with an
+   * `owner_agent` set: owner gets `s: true`, everyone else gets
+   * `s: false` regardless of `r`.
+   */
+  s: boolean;
 }
 
 export interface AccessJson {
@@ -167,7 +182,11 @@ export function parseAccessJson(raw: string): { ok: true; value: AccessJson } | 
     if (typeof e?.r !== "boolean" || typeof e?.w !== "boolean" || typeof e?.p !== "boolean") {
       return { ok: false, error: `agent "${name}" must have boolean r/w/p flags` };
     }
-    agents[name] = { r: e.r, w: e.w, p: e.p };
+    // Back-compat: older access.json files predate the `s` flag.
+    // Default to `s = r` so prior behaviour (anyone with read was auto-
+    // included in context_search) is preserved on existing systems.
+    const s = typeof e.s === "boolean" ? e.s : !!e.r;
+    agents[name] = { r: e.r, w: e.w, p: e.p, s };
   }
   return { ok: true, value: { audience, owners, agents } };
 }
@@ -216,7 +235,7 @@ function rowFromDb(row: any): MemorySystemRow {
     audience: row.audience === "public" ? "public" : "internal",
     purpose: row.purpose ?? null,
     categories: safeJson(row.categories, []) as string[],
-    access_json: safeJson(row.access_json, { audience: "internal", owners: [], agents: { "*": { r: false, w: false, p: false } } }) as AccessJson,
+    access_json: safeJson(row.access_json, { audience: "internal", owners: [], agents: { "*": { r: false, w: false, p: false, s: false } } }) as AccessJson,
     fold_project: row.fold_project ?? null,
     is_legacy_engram: !!row.is_legacy_engram,
     created_at: String(row.created_at),
@@ -360,8 +379,8 @@ const DEFAULT_INTERNAL_ACCESS: AccessJson = {
   audience: "internal",
   owners: ["main"],
   agents: {
-    "*":    { r: true, w: true, p: false },
-    "main": { r: true, w: true, p: true  },
+    "*":    { r: true, w: true, p: false, s: true },
+    "main": { r: true, w: true, p: true,  s: true },
   },
 };
 

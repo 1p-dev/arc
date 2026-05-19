@@ -113,6 +113,11 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
           description:
             "Optional. If true, create a top-level suggestions/ folder (outside Fold-indexed memory/) where sandboxed/customer-facing bots can log observations without their writes appearing in their own context_search. Default: true for audience='public', false for audience='internal'.",
         },
+        owner_agent: {
+          type: "string",
+          description:
+            "Optional. The single agent that owns this memory system — gets r/w/p, becomes the only entry in `owners`. ALL OTHERS (including `*` and `main`) get no access by default. **Pass this when creating a memory FOR a specific agent (the common case during agent creation).** Omit this when creating a memory the operator/main owns (e.g. a personal notebook, the operator-side knowledge base) — then the default falls back to main-owns-all + `*` fallback per audience.",
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
@@ -140,19 +145,50 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         }
 
         const foldProject = typeof params.fold_project === "string" && params.fold_project ? params.fold_project : null;
+        const ownerAgent = typeof params.owner_agent === "string" && params.owner_agent.trim()
+          ? params.owner_agent.trim()
+          : null;
 
-        // Default access — internal vs public
-        const defaultAccess: AccessJson = audience === "public"
-          ? {
-              audience: "public",
-              owners: ["main"],
-              agents: { "*": { r: true, w: false, p: false }, main: { r: true, w: true, p: true } },
-            }
-          : {
-              audience: "internal",
-              owners: ["main"],
-              agents: { "*": { r: true, w: true, p: false }, main: { r: true, w: true, p: true } },
-            };
+        // Default access. Three shapes:
+        //   1. owner_agent set — that agent owns and gets r/w/p (and is
+        //      auto-included in their context_search, s:true). Everyone
+        //      else, including `*` and `main`, gets r:false / s:false by
+        //      default. Operator can grant other agents read access
+        //      later via update_access; setting `s:false` lets them
+        //      query explicitly without polluting their default fan-out.
+        //   2. No owner_agent, audience=public — `*` gets read-only,
+        //      `main` gets all. Both auto-search.
+        //   3. No owner_agent, audience=internal — `*` and `main` both
+        //      get read+write, only main promotes. Both auto-search.
+        let defaultAccess: AccessJson;
+        if (ownerAgent) {
+          defaultAccess = {
+            audience,
+            owners: [ownerAgent],
+            agents: {
+              "*": { r: false, w: false, p: false, s: false },
+              [ownerAgent]: { r: true, w: true, p: true, s: true },
+            },
+          };
+        } else if (audience === "public") {
+          defaultAccess = {
+            audience: "public",
+            owners: ["main"],
+            agents: {
+              "*":    { r: true, w: false, p: false, s: false },
+              "main": { r: true, w: true,  p: true,  s: true  },
+            },
+          };
+        } else {
+          defaultAccess = {
+            audience: "internal",
+            owners: ["main"],
+            agents: {
+              "*":    { r: true, w: true, p: false, s: true },
+              "main": { r: true, w: true, p: true,  s: true },
+            },
+          };
+        }
         let access: AccessJson = defaultAccess;
         if (params.access && typeof params.access === "object") {
           const validated = parseAccessJson(JSON.stringify(params.access));
