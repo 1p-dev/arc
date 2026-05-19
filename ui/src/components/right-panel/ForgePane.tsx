@@ -664,26 +664,66 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
       toast.error("Not connected to the gateway.");
       return;
     }
+
+    // Resolve the current chat session + its agent from the URL. The
+    // operator is already chatting with main (or whichever agent is in
+    // their right-panel context), main has the forge directive injected
+    // into its prompt and already knows the draft. Rather than fire
+    // `agent.forge.commit` server-side (which detaches from the chat
+    // entirely and used to navigate to /agents/<id>), post a user-style
+    // message to the CURRENT session asking main to do the work. Main
+    // then calls agent_create per its create-agent skill, and continues
+    // with the memory-system setup (Step 5.5) in the same conversation.
+    let sessionKey = "";
+    let agentId = "main";
+    try {
+      const url = new URL(window.location.href);
+      const chatPath = url.pathname.match(/\/chat\/(.+)/)?.[1] ?? "";
+      if (chatPath) {
+        sessionKey = chatPath.replaceAll("/", ":");
+        // session key: agent:<agentId>:...
+        const parts = sessionKey.split(":");
+        if (parts[0] === "agent" && parts[1]) agentId = parts[1];
+      }
+    } catch { /* fall through to fallback below */ }
+
     setForging(true);
     try {
-      const res = await gw.request("agent.forge.commit", { draft });
-      if (res.ok && res.payload) {
-        const payload = res.payload as { agentId?: string; created?: boolean; message?: string };
-        if (payload.created && payload.agentId) {
-          toast.success(payload.message ?? `Agent '${payload.agentId}' created.`);
-          // Stay in the chat. Main has the create-agent skill loaded
-          // (Step 5.5) and will follow up with the plain-English
-          // memory-system setup right after this. Pulling the operator
-          // to /agents/<id> here cuts that conversation off mid-flow.
-          // Close the pane so the chat fills the panel; the operator
-          // can navigate to the new agent later from the Agents page.
+      if (sessionKey) {
+        const message = `I've confirmed the agent draft in the Forge pane. Please build it now:
+
+1. Call \`agent_create\` with the draft details you can already see (id, title, description, sandbox flag, ROLE.md body, skills picks, avatar).
+2. Right after \`agent_create\` succeeds, follow Step 5.5 of the create-agent skill: load \`memory-system\` and walk me through setting up a memory system for the new agent (default to engram-style for workers, support-kb for sandboxed/customer-facing agents).
+
+Go ahead.`;
+        const res = await gw.request("agent", {
+          message,
+          agentId,
+          sessionKey,
+          idempotencyKey: crypto.randomUUID(),
+        });
+        if (res.ok) {
+          toast.success("Confirmed — main is on it.");
           onClose();
         } else {
-          toast.error(payload.message ?? "Create failed.");
+          toast.error((res.error as any)?.message ?? "Failed to confirm with main.");
         }
       } else {
-        const errPayload = res.error as { message?: string } | undefined;
-        toast.error(errPayload?.message ?? "Create failed.");
+        // No active chat session — fall back to the legacy direct
+        // commit. This path is exercised by tests/dev tooling, not the
+        // normal in-chat flow.
+        const res = await gw.request("agent.forge.commit", { draft });
+        if (res.ok && res.payload) {
+          const payload = res.payload as { agentId?: string; created?: boolean; message?: string };
+          if (payload.created && payload.agentId) {
+            toast.success(payload.message ?? `Agent '${payload.agentId}' created.`);
+            onClose();
+          } else {
+            toast.error(payload.message ?? "Create failed.");
+          }
+        } else {
+          toast.error((res.error as { message?: string } | undefined)?.message ?? "Create failed.");
+        }
       }
     } catch (err: any) {
       toast.error(err?.message ?? "Create failed.");
