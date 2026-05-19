@@ -18,6 +18,8 @@ You are stateless across sessions. `save_memory` is how knowledge persists. This
 
 If `save_memory` returns an `access_denied` error, **tell the operator** so they can grant access via the Memories UI. Do not try to route around it.
 
+For **bulk capture sessions** — the operator wants to sit down and fill a memory system across many turns (paste, file drops, quizzed answers) — load `memory-building` instead. This skill (`agent-memory`) is the per-save rule on interrupt-driven triggers; `memory-building` runs a guided multi-turn loop.
+
 ## The primary rule
 
 **Save where the next turn's search will look.**
