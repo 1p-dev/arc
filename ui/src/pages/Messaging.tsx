@@ -239,11 +239,21 @@ export default function Messaging() {
   return (
     <PageShell maxWidth="full" padding="px-6 py-8">
       <div className="space-y-8">
-        {/* Intro + refresh */}
-        <div className="flex items-start justify-between gap-4">
-          <p className="text-sm text-muted-foreground max-w-2xl">
-            Connections to messaging platforms your agents can talk through. Set up new connections with the matching <span className="font-mono text-[12px]">connect</span> skill (e.g. <span className="font-mono text-[12px]">whatsapp-connect</span>) -- they show up here once configured.
-          </p>
+        {/* Page header */}
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-sidebar-accent flex items-center justify-center shrink-0">
+            <MessageCircle className="w-5 h-5 text-brand-icon" strokeWidth={2} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-2xl font-semibold leading-tight">Messaging</h1>
+            <p className="text-sm text-muted-foreground mt-1">
+              Connections to messaging platforms your agents can talk through. Set up new connections with the matching <span className="font-mono text-[12px]">connect</span> skill (e.g. <span className="font-mono text-[12px]">whatsapp-connect</span>) — they show up here once configured.
+            </p>
+          </div>
+        </div>
+
+        {/* Refresh */}
+        <div className="flex items-start justify-end gap-4">
           <button
             onClick={() => void fetchStatus({ probe: true })}
             disabled={refreshing || loading}
@@ -272,9 +282,14 @@ export default function Messaging() {
         {loading && !status ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : visibleChannels.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border bg-card px-6 py-10 text-center">
-            <Plug className="w-5 h-5 mx-auto text-muted-foreground mb-2" aria-hidden="true" />
-            <p className="text-sm text-muted-foreground">No messaging plugins are installed on this gateway yet.</p>
+          <div className="rounded-2xl border border-dashed border-border bg-card flex flex-col items-center justify-center text-center py-14 px-6">
+            <div className="w-12 h-12 rounded-2xl bg-sidebar-accent flex items-center justify-center mb-3">
+              <Plug className="w-6 h-6 text-brand-icon" strokeWidth={1.75} />
+            </div>
+            <p className="text-sm font-medium text-foreground">No messaging plugins yet</p>
+            <p className="text-xs text-muted-foreground mt-1 max-w-sm">
+              Run a <span className="font-mono">*-connect</span> skill (e.g. <span className="font-mono">whatsapp-connect</span>) to wire up the first channel.
+            </p>
           </div>
         ) : (
           <>

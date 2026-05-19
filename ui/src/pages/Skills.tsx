@@ -1,5 +1,5 @@
 import { useContext, useState } from "react";
-import { Loader2, ChevronDown, Download } from "lucide-react";
+import { Loader2, ChevronDown, Download, Sparkles } from "lucide-react";
 import PageShell from "@/components/PageShell";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -229,6 +229,19 @@ export default function Skills() {
   return (
     <PageShell maxWidth="full">
       <div className="space-y-6">
+      {/* Page header */}
+      <div className="flex items-start gap-3">
+        <div className="w-10 h-10 rounded-2xl bg-sidebar-accent flex items-center justify-center shrink-0">
+          <Sparkles className="w-5 h-5 text-brand-icon" strokeWidth={2} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl font-semibold leading-tight">Skills</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Reusable agent behaviours and prompt fragments — install, update, and manage them here.
+          </p>
+        </div>
+      </div>
+
       <div className="flex items-center gap-4">
         <div className="flex items-center gap-2">
           <Switch
@@ -266,13 +279,21 @@ export default function Skills() {
       )}
 
       {!loading && !error && filtered.length === 0 && skills.length > 0 && (
-        <div className="text-sm text-muted-foreground py-8 text-center">
-          {query ? `No skills match "${query}"` : "No skills to show"}
+        <div className="flex flex-col items-center justify-center text-center py-12">
+          <div className="w-12 h-12 rounded-2xl bg-sidebar-accent flex items-center justify-center mb-3">
+            <Sparkles className="w-6 h-6 text-brand-icon" strokeWidth={1.75} />
+          </div>
+          <p className="text-sm font-medium text-foreground">
+            {query ? "No skills match" : "No skills to show"}
+          </p>
+          <p className="text-xs text-muted-foreground mt-1 max-w-sm">
+            {query ? `Nothing matched "${query}". Try a different search term.` : "Toggle 'Show built-in' to see all skills, or install a new skill to get started."}
+          </p>
         </div>
       )}
 
       {filtered.length > 0 && (
-        <div className="bg-card rounded-xl border border-border divide-y divide-border">
+        <div className="bg-card rounded-2xl border border-border divide-y divide-border shadow-sm overflow-hidden">
           {filtered.map((skill) => (
             <SkillRow key={skill.skillKey} skill={skill} />
           ))}

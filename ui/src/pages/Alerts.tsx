@@ -244,12 +244,17 @@ export default function Alerts() {
     <PageShell maxWidth="full" padding="px-6 py-8">
       <div className="space-y-8 max-w-5xl">
       {/* Page heading */}
-      <header className="space-y-2">
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">Alerts</h1>
-        <p className="text-sm text-muted-foreground max-w-2xl">
-          When an agent or flow needs to ask you something, we send it everywhere you&rsquo;ve turned on below. Your reply on any channel comes straight back.
-        </p>
-      </header>
+      <div className="flex items-start gap-3">
+        <div className="w-10 h-10 rounded-2xl bg-sidebar-accent flex items-center justify-center shrink-0">
+          <Bell className="w-5 h-5 text-brand-icon" strokeWidth={2} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl font-semibold leading-tight">Alerts</h1>
+          <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
+            When an agent or flow needs to ask you something, we send it everywhere you&rsquo;ve turned on below. Your reply on any channel comes straight back.
+          </p>
+        </div>
+      </div>
 
       {saveError && (
         <div className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
@@ -553,9 +558,14 @@ export default function Alerts() {
                 <button onClick={() => void refreshHistory()} className="text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer">Refresh</button>
               </div>
               {history.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-border bg-card p-10 text-center">
-                  <History className="w-8 h-8 mx-auto text-muted-foreground/40 mb-2" />
-                  <p className="text-sm text-muted-foreground">Nothing yet — operator asks will show up here.</p>
+                <div className="flex flex-col items-center justify-center text-center py-12 px-6 rounded-2xl border border-dashed border-border bg-card">
+                  <div className="w-12 h-12 rounded-2xl bg-sidebar-accent flex items-center justify-center mb-3">
+                    <History className="w-6 h-6 text-brand-icon" strokeWidth={1.75} />
+                  </div>
+                  <p className="text-sm font-medium text-foreground">No alerts yet</p>
+                  <p className="text-xs text-muted-foreground mt-1 max-w-sm">
+                    Operator asks will show up here once your agents or flows need something from you.
+                  </p>
                 </div>
               ) : (
                 <div className="rounded-2xl border border-border bg-card overflow-hidden">
