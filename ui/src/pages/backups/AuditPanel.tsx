@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { ClipboardList, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useBackupApi, type AuditEntry } from "@/gateway/backupApi";
@@ -28,39 +28,53 @@ export default function AuditPanel() {
   }, [refresh]);
 
   return (
-    <Card className="p-4">
-      <div className="flex items-center justify-between mb-3">
-        <h2 className="text-lg font-medium">Audit Log</h2>
-        <Button variant="ghost" size="sm" onClick={refresh} disabled={loading}>
+    <Card className="rounded-2xl border-border shadow-sm p-6">
+      <div className="flex items-center justify-between mb-1">
+        <h2 className="text-lg font-semibold">Audit Log</h2>
+        <Button variant="ghost" size="sm" onClick={refresh} disabled={loading} className="rounded-full">
           <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
         </Button>
       </div>
+      <p className="text-xs text-muted-foreground mb-4">
+        Every backup export, import, and delete action is recorded here.
+      </p>
       {entries.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No audit entries.</p>
+        <div className="rounded-2xl border border-dashed border-border bg-card/40 px-6 py-12 flex flex-col items-center justify-center text-center">
+          <div className="w-12 h-12 rounded-2xl bg-sidebar-accent flex items-center justify-center mb-3">
+            <ClipboardList className="w-6 h-6 text-brand-icon" strokeWidth={1.75} />
+          </div>
+          <p className="text-sm font-medium text-foreground">No audit entries</p>
+          <p className="text-xs text-muted-foreground mt-1 max-w-sm">
+            Once you create or restore a backup the action will show up here.
+          </p>
+        </div>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto rounded-xl border border-border">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-xs text-muted-foreground border-b border-border">
-                <th className="font-medium py-2 pr-3">When</th>
-                <th className="font-medium py-2 pr-3">Actor</th>
-                <th className="font-medium py-2 pr-3">Action</th>
-                <th className="font-medium py-2 pr-3">Target</th>
-                <th className="font-medium py-2">Details</th>
+              <tr className="text-left text-xs text-muted-foreground bg-muted/40">
+                <th className="font-medium px-3 py-2.5">When</th>
+                <th className="font-medium px-3 py-2.5">Actor</th>
+                <th className="font-medium px-3 py-2.5">Action</th>
+                <th className="font-medium px-3 py-2.5">Target</th>
+                <th className="font-medium px-3 py-2.5">Details</th>
               </tr>
             </thead>
             <tbody>
-              {entries.map((e) => (
-                <tr key={e.id} className="border-b border-border/50">
-                  <td className="py-2 pr-3 text-xs text-muted-foreground whitespace-nowrap">
+              {entries.map((e, i) => (
+                <tr
+                  key={e.id}
+                  className={`border-t border-border/50 ${i % 2 === 1 ? "bg-muted/20" : ""}`}
+                >
+                  <td className="px-3 py-2 text-xs text-muted-foreground whitespace-nowrap">
                     {formatDate(e.at)}
                   </td>
-                  <td className="py-2 pr-3 text-xs">{e.actor}</td>
-                  <td className="py-2 pr-3 text-xs font-mono">{e.action}</td>
-                  <td className="py-2 pr-3 text-xs font-mono truncate max-w-[10rem]">
+                  <td className="px-3 py-2 text-xs">{e.actor}</td>
+                  <td className="px-3 py-2 text-xs font-mono">{e.action}</td>
+                  <td className="px-3 py-2 text-xs font-mono truncate max-w-[10rem]">
                     {e.targetId}
                   </td>
-                  <td className="py-2 text-xs text-muted-foreground">
+                  <td className="px-3 py-2 text-xs text-muted-foreground">
                     {e.details ? JSON.stringify(e.details) : "—"}
                   </td>
                 </tr>

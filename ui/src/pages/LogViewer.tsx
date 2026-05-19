@@ -282,7 +282,7 @@ export default function LogViewer() {
   // ------ Render ------
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
+    <div className="flex flex-col h-full overflow-hidden px-6">
       {/* Toolbar */}
       <div className="shrink-0 border-b border-border bg-card px-6 py-3">
         <div className="flex items-center gap-3">
@@ -381,26 +381,26 @@ export default function LogViewer() {
       </div>
 
       {/* Log stream — fills all remaining viewport height */}
-      <div className="flex-1 min-h-0 relative">
+      <div className="flex-1 min-h-0 relative p-4">
         <div
           ref={streamRef}
           onScroll={handleStreamScroll}
-          className="absolute inset-0 overflow-auto bg-zinc-950 dark:bg-zinc-950 font-mono text-xs leading-[1.65]"
+          className="absolute inset-4 overflow-auto bg-card font-mono text-xs leading-[1.65] rounded-2xl border border-border shadow-sm"
           style={{ scrollbarGutter: "stable" }}
         >
           {filtered.length === 0 ? (
-            <div className="flex items-center justify-center h-full text-zinc-500 text-sm">
+            <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
               {loading ? "Loading logs..." : "No log entries"}
             </div>
           ) : (
             <table className="w-full border-collapse">
               <tbody>
                 {filtered.map((entry, i) => (
-                  <tr key={i} className="hover:bg-white/[0.03] border-b border-white/[0.04]">
-                    <td className="text-zinc-500 w-[76px] text-right tabular-nums px-2.5 py-0.5 whitespace-nowrap align-top select-none">
+                  <tr key={i} className="hover:bg-muted/40 border-b border-border/40">
+                    <td className="text-muted-foreground w-[76px] text-right tabular-nums px-2.5 py-1 whitespace-nowrap align-top select-none">
                       {formatTime(entry.time)}
                     </td>
-                    <td className="w-[54px] px-1 py-0.5 align-top">
+                    <td className="w-[54px] px-1 py-1 align-top">
                       {entry.level ? (
                         <span
                           className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase leading-none ${LEVEL_COLOURS[entry.level]}`}
@@ -409,10 +409,10 @@ export default function LogViewer() {
                         </span>
                       ) : null}
                     </td>
-                    <td className="text-[hsl(var(--status-running))]/80 w-[150px] max-w-[150px] truncate px-1.5 py-0.5 align-top">
+                    <td className="text-[hsl(var(--status-running))] w-[150px] max-w-[150px] truncate px-1.5 py-1 align-top">
                       {entry.subsystem ?? ""}
                     </td>
-                    <td className="text-zinc-300 px-2.5 py-0.5 whitespace-pre-wrap break-all align-top">
+                    <td className="text-foreground px-2.5 py-1 whitespace-pre-wrap break-all align-top">
                       {entry.message ?? entry.raw}
                     </td>
                   </tr>
@@ -422,7 +422,7 @@ export default function LogViewer() {
           )}
         </div>
 
-        {/* Scroll-to-bottom FAB when not following */}
+        {/* Scroll-to-bottom FAB when not following — bottom-left to clear chat widget */}
         {!autoFollow && filtered.length > 0 && (
           <Button
             size="sm"
@@ -432,7 +432,7 @@ export default function LogViewer() {
               }
               setAutoFollow(true);
             }}
-            className="absolute bottom-4 right-6 gap-1.5 shadow-lg z-10"
+            className="absolute bottom-8 left-8 gap-1.5 shadow-lg z-10"
           >
             <ArrowDownToLine className="w-3.5 h-3.5" />
             Follow

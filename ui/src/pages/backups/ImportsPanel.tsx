@@ -146,13 +146,13 @@ export default function ImportsPanel() {
 
   return (
     <div className="space-y-4">
-      <Card className="p-4">
-        <h2 className="text-lg font-medium mb-2">Upload Backup</h2>
-        <p className="text-sm text-muted-foreground mb-3">
-          Select all zip parts from a previous export. They can be dragged in or picked together.
+      <Card className="rounded-2xl border-border shadow-sm p-6">
+        <h2 className="text-lg font-semibold mb-1">Upload Backup</h2>
+        <p className="text-xs text-muted-foreground mb-4">
+          Select all zip parts from a previous export. Drag them in or pick them together.
         </p>
         <div
-          className="border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-primary transition-colors cursor-pointer"
+          className="rounded-2xl border-2 border-dashed border-border bg-card/40 p-10 text-center hover:border-primary hover:bg-sidebar-accent/40 transition-colors cursor-pointer"
           onClick={() => fileInputRef.current?.click()}
           onDragOver={(e) => {
             e.preventDefault();
@@ -162,10 +162,14 @@ export default function ImportsPanel() {
             onFiles(e.dataTransfer.files);
           }}
         >
-          <Upload className="w-8 h-8 mx-auto text-muted-foreground mb-2" />
-          <div className="text-sm">
-            <span className="text-primary font-medium">Choose files</span> or drag and drop
+          <div className="w-12 h-12 rounded-2xl bg-sidebar-accent flex items-center justify-center mx-auto mb-3">
+            <Upload className="w-6 h-6 text-brand-icon" strokeWidth={1.75} />
           </div>
+          <div className="text-sm">
+            <span className="text-primary font-semibold">Choose files</span>
+            <span className="text-muted-foreground"> or drag and drop</span>
+          </div>
+          <div className="text-xs text-muted-foreground mt-1">.zip parts only</div>
           <input
             ref={fileInputRef}
             type="file"
@@ -217,8 +221,8 @@ export default function ImportsPanel() {
       </Card>
 
       {diff && (
-        <Card className="p-4">
-          <h2 className="text-lg font-medium mb-1">Preview</h2>
+        <Card className="rounded-2xl border-border shadow-sm p-6">
+          <h2 className="text-lg font-semibold mb-1">Preview</h2>
           <p className="text-sm text-muted-foreground mb-3">
             Export {diff.exportId} · {diff.partCount} parts · {diff.entities.length} entities ·{" "}
             {diff.schemaVersionOk ? (
