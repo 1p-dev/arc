@@ -57,11 +57,17 @@ function storePathForAgent(agentId: string): string {
  * Read the agent's loadedTools for a session. Sync, since `loadSessionStore`
  * reads + caches the JSON file synchronously. Returns an empty array when
  * the session has no entry yet or has not loaded any extras.
+ *
+ * Uses `skipCache: true` because OpenClaw's session-store cache is
+ * mtime-based with second-level resolution on some filesystems. A
+ * `tools_load` write followed by a prompt-builder read within the same
+ * mtime tick would otherwise return a stale store missing the newly
+ * loaded tool names. The fresh read is cheap (small JSON file, parse).
  */
 export function getLoadedTools(agentId: string, sessionKey: string): string[] {
   if (!agentId || !sessionKey) return [];
   try {
-    const store = loadSessionStore(storePathForAgent(agentId));
+    const store = loadSessionStore(storePathForAgent(agentId), { skipCache: true });
     const resolved = resolveSessionStoreEntry({ store, sessionKey });
     return resolved.existing?.loadedTools ?? [];
   } catch {

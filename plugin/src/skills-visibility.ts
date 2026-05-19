@@ -47,11 +47,14 @@ function storePathForAgent(agentId: string): string {
  * Read loaded skill names for a session from SessionEntry. Sync, since
  * loadSessionStore is sync. Returns an empty array when the session has
  * no entry yet or has not loaded any skills via skills_load(persistent: true).
+ *
+ * `skipCache: true` for the same reason as getLoadedTools: avoid a stale
+ * read in the mtime-tick window after a fresh skills_load write.
  */
 export function getLoadedSkills(agentId: string, sessionKey: string): string[] {
   if (!agentId || !sessionKey) return [];
   try {
-    const store = loadSessionStore(storePathForAgent(agentId));
+    const store = loadSessionStore(storePathForAgent(agentId), { skipCache: true });
     const resolved = resolveSessionStoreEntry({ store, sessionKey });
     return resolved.existing?.loadedSkills ?? [];
   } catch {
