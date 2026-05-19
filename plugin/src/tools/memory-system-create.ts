@@ -1,0 +1,259 @@
+/**
+ * memory_system_create — create a new memory system end-to-end.
+ *
+ * Writes the two-zone folder shape + the four contract files at
+ * <workspace_path>/memories/<slug>/, then registers the system in the
+ * SQLite memory_systems table. Used by the `memory-system` create skill
+ * once the agent has the operator's plain-English description.
+ *
+ * The agent decides shape (folders, categories, write protocol) from the
+ * operator's words. This tool is the commit step — file IO + registration
+ * in one call, with idempotency.
+ */
+
+import * as fs from "fs/promises";
+import * as path from "path";
+import {
+  registerMemorySystem,
+  parseAccessJson,
+  writeSettings,
+  applySettingsToRow,
+  DEFAULT_SETTINGS,
+  type AccessJson,
+  type MemorySystemSettings,
+} from "../memory-systems.js";
+import { emitMemorySystemsUpdated } from "../events/publishers.js";
+
+function ok(data: Record<string, unknown>) {
+  return { status: "ok", ...data };
+}
+
+function err(code: string, message: string) {
+  return { status: "error", error: code, message };
+}
+
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
+export function createMemorySystemCreateTool(workspaceDir?: string) {
+  return {
+    name: "memory_system_create",
+    label: "Create Memory System",
+    description:
+      "Commit a new memory system the operator has just agreed to. Writes the four contract files (README.md, READ.md, WRITE.md, access.json) plus empty inbox/concepts/library folders under memories/<slug>/, then registers the system so the Memories page and save_memory router pick it up. Call this AFTER you've agreed the shape with the operator in plain English; do not call it speculatively. Pass the FULL bodies of README/READ/WRITE as you've drafted them — this tool does not template-substitute. Audience is binary: 'internal' (operator-only) or 'public' (customers/bots can read; the public-write warning will fire on every save). Idempotent on (slug, workspace_path): re-calling updates the registry row but does not overwrite existing files.",
+    parameters: {
+      type: "object",
+      required: ["slug", "audience", "readme", "read", "write", "categories"],
+      properties: {
+        slug: {
+          type: "string",
+          description:
+            "Kebab-case identifier, lowercase, 1-63 chars. Example: 'easy-support-kb', 'mai-personal'. Becomes the folder name and the registry primary key.",
+        },
+        audience: {
+          type: "string",
+          enum: ["internal", "public"],
+          description:
+            "'internal' for operator-only memory. 'public' if customers, bots, or search engines may read it. Public systems trigger a write-warning on every save.",
+        },
+        readme: {
+          type: "string",
+          description:
+            "Full body of README.md. Lead with a short paragraph that explains what this memory remembers and for whom — this becomes the routing 'purpose' that memory_save uses to pick a destination.",
+        },
+        read: {
+          type: "string",
+          description:
+            "Full body of READ.md — the consumer contract. Cover: structure map (what's in each folder), Fold project slug if attached, category index, cross-link convention, voice expectations.",
+        },
+        write: {
+          type: "string",
+          description:
+            "Full body of WRITE.md — the writer contract. Cover: write protocol (inbox-first / direct / hybrid), category catalogue with one-line descriptions, naming, filing decision rules, folder hygiene/sharding, dedup. For public systems INCLUDE a leading warning block listing what must never be saved (credentials, PII, internal hostnames, unreleased details, security info, internal pricing, anything embarrassing if leaked).",
+        },
+        categories: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Subfolders to scaffold under memory/concepts/. One name per category (e.g. ['features', 'how-to', 'troubleshooting']). Use [] if the system has no concepts folder (e.g. a flat document archive).",
+        },
+        access: {
+          type: "object",
+          description:
+            "Optional. Full access.json shape. If omitted, sensible defaults are written: internal → '*' has rwR/W (no promote), 'main' has all; public → '*' has read only, 'main' has all. You can pass a custom shape to grant specific agents extra access.",
+        },
+        workspace_path: {
+          type: "string",
+          description:
+            "Optional. Absolute path to the Easy workspace this memory system lives in. Defaults to the calling agent's workspaceDir.",
+        },
+        fold_project: {
+          type: "string",
+          description:
+            "Optional. Fold project slug used by this memory system. Defaults to null (Fold attachment is a separate later step).",
+        },
+        extra_folders: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Optional. Extra top-level folders to create under memory/ in addition to the standard concepts/, library/. Use for shapes like events/, sessions/, decisions/ etc. that the agreed contract calls for. NOTE: inbox/ lives at the system ROOT (outside memory/), not inside memory/ — it's created automatically and does not need to appear here.",
+        },
+        settings: {
+          type: "object",
+          description:
+            "Optional. Per-system settings.json. Currently used for sleep thresholds: `{ sleep: { threshold_files: 10, threshold_minutes: 60, enabled: true } }`. When inbox file count >= threshold_files OR minutes since last sleep >= threshold_minutes, the gateway scheduler triggers a sleep pass on this system. Defaults to threshold_files=10, threshold_minutes=60, enabled=true.",
+        },
+        include_suggestions: {
+          type: "boolean",
+          description:
+            "Optional. If true, create a top-level suggestions/ folder (outside Fold-indexed memory/) where sandboxed/customer-facing bots can log observations without their writes appearing in their own context_search. Default: true for audience='public', false for audience='internal'.",
+        },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      try {
+        const slug = typeof params.slug === "string" ? params.slug.trim() : "";
+        if (!SLUG_RE.test(slug)) {
+          return err("invalid_slug", `slug must match ${SLUG_RE} (got "${slug}")`);
+        }
+
+        const audience = params.audience === "public" ? "public" : "internal";
+        const readme = typeof params.readme === "string" ? params.readme : "";
+        const readMd = typeof params.read === "string" ? params.read : "";
+        const writeMd = typeof params.write === "string" ? params.write : "";
+        if (!readme || !readMd || !writeMd) {
+          return err("missing_files", "readme, read, and write are all required and must be non-empty");
+        }
+        const categories = Array.isArray(params.categories) ? (params.categories as unknown[]).filter((c) => typeof c === "string") as string[] : [];
+        const extraFolders = Array.isArray(params.extra_folders) ? (params.extra_folders as unknown[]).filter((c) => typeof c === "string") as string[] : [];
+
+        const wsPath = typeof params.workspace_path === "string" && params.workspace_path
+          ? params.workspace_path
+          : workspaceDir;
+        if (!wsPath) {
+          return err("missing_workspace", "workspace_path is required (no default available in this context)");
+        }
+
+        const foldProject = typeof params.fold_project === "string" && params.fold_project ? params.fold_project : null;
+
+        // Default access — internal vs public
+        const defaultAccess: AccessJson = audience === "public"
+          ? {
+              audience: "public",
+              owners: ["main"],
+              agents: { "*": { r: true, w: false, p: false }, main: { r: true, w: true, p: true } },
+            }
+          : {
+              audience: "internal",
+              owners: ["main"],
+              agents: { "*": { r: true, w: true, p: false }, main: { r: true, w: true, p: true } },
+            };
+        let access: AccessJson = defaultAccess;
+        if (params.access && typeof params.access === "object") {
+          const validated = parseAccessJson(JSON.stringify(params.access));
+          if (!validated.ok) return err("invalid_access", validated.error);
+          access = validated.value;
+          if (access.audience !== audience) {
+            return err("audience_mismatch", `access.audience (${access.audience}) does not match audience parameter (${audience})`);
+          }
+        }
+
+        const includeSuggestions = typeof params.include_suggestions === "boolean"
+          ? params.include_suggestions
+          : audience === "public";
+
+        const systemRoot = path.join(wsPath, "memories", slug);
+        await fs.mkdir(systemRoot, { recursive: true });
+
+        // Three-zone shape:
+        //   <root>/system/                — operator internals (settings, changelog, ...)
+        //   <root>/memory/                — Fold-indexed, consumer-visible
+        //     memory/concepts/<cats>/
+        //     memory/library/
+        //     memory/<extra-folders>/
+        //   <root>/inbox/                 — pending entries, NOT Fold-indexed
+        //   <root>/suggestions/ (opt)     — bot-write channel, NOT Fold-indexed
+        await fs.mkdir(path.join(systemRoot, "system"), { recursive: true });
+        const memoryDir = path.join(systemRoot, "memory");
+        await fs.mkdir(memoryDir, { recursive: true });
+        await fs.mkdir(path.join(memoryDir, "library"), { recursive: true });
+        if (categories.length > 0) {
+          await fs.mkdir(path.join(memoryDir, "concepts"), { recursive: true });
+          for (const c of categories) {
+            await fs.mkdir(path.join(memoryDir, "concepts", c), { recursive: true });
+          }
+        }
+        for (const extra of extraFolders) {
+          await fs.mkdir(path.join(memoryDir, extra), { recursive: true });
+        }
+        // Root-level (outside Fold) zones
+        await fs.mkdir(path.join(systemRoot, "inbox"), { recursive: true });
+        if (includeSuggestions) {
+          await fs.mkdir(path.join(systemRoot, "suggestions"), { recursive: true });
+        }
+
+        // settings.json — sleep thresholds + enabled flag
+        const settings: MemorySystemSettings = {
+          sleep: {
+            threshold_files: typeof (params.settings as any)?.sleep?.threshold_files === "number" ? (params.settings as any).sleep.threshold_files : DEFAULT_SETTINGS.sleep.threshold_files,
+            threshold_minutes: typeof (params.settings as any)?.sleep?.threshold_minutes === "number" ? (params.settings as any).sleep.threshold_minutes : DEFAULT_SETTINGS.sleep.threshold_minutes,
+            enabled: typeof (params.settings as any)?.sleep?.enabled === "boolean" ? (params.settings as any).sleep.enabled : DEFAULT_SETTINGS.sleep.enabled,
+          },
+        };
+        // Don't overwrite an existing settings.json (idempotency)
+        try {
+          await fs.access(path.join(systemRoot, "system", "settings.json"));
+        } catch {
+          writeSettings(systemRoot, settings);
+        }
+
+        // Contract files — never overwrite existing
+        const wrote: string[] = [];
+        const skipped: string[] = [];
+
+        async function writeIfMissing(rel: string, body: string) {
+          const full = path.join(systemRoot, rel);
+          try {
+            await fs.access(full);
+            skipped.push(rel);
+          } catch {
+            await fs.writeFile(full, body, "utf-8");
+            wrote.push(rel);
+          }
+        }
+
+        await writeIfMissing("README.md", readme.endsWith("\n") ? readme : readme + "\n");
+        await writeIfMissing("READ.md", readMd.endsWith("\n") ? readMd : readMd + "\n");
+        await writeIfMissing("WRITE.md", writeMd.endsWith("\n") ? writeMd : writeMd + "\n");
+        await writeIfMissing("access.json", JSON.stringify(access, null, 2) + "\n");
+
+        // Register in SQLite
+        const row = registerMemorySystem({
+          slug,
+          workspace_path: wsPath,
+          system_root: systemRoot,
+          fold_project: foldProject,
+          is_legacy_engram: false,
+        });
+        // Sync settings.json values into the row (thresholds, sleep_enabled)
+        applySettingsToRow(slug);
+        emitMemorySystemsUpdated(slug, { action: "create" });
+
+        return ok({
+          created: true,
+          slug,
+          system_root: systemRoot,
+          wrote,
+          skipped,
+          audience,
+          purpose: row.purpose,
+          message:
+            wrote.length > 0
+              ? `Created memory system "${slug}" at ${systemRoot}. ${wrote.length} files written, ${skipped.length} already existed. Registered in the Memories page.`
+              : `Memory system "${slug}" already exists at ${systemRoot}. Registry row refreshed; no files changed.`,
+        });
+      } catch (e: any) {
+        return err("create_failed", e?.message ?? String(e));
+      }
+    },
+  };
+}

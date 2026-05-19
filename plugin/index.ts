@@ -27,6 +27,7 @@ import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
 import { registerOnboardRpcs } from "./src/rpc/onboard.js";
 import { registerChatRpcs } from "./src/rpc/chat.js";
 import { registerSessionIndexRpcs } from "./src/rpc/session-index.js";
+import { registerMemorySystemsRpcs } from "./src/rpc/memory-systems.js";
 import { registerPromptConfigRpcs } from "./src/rpc/prompt-config.js";
 import { registerDebugRpcs } from "./src/rpc/debug.js";
 import { registerFoldRpcs } from "./src/rpc/fold.js";
@@ -374,6 +375,9 @@ const teamOrchestration = {
 
     // session_index.* gateway methods moved to src/rpc/session-index.ts.
     registerSessionIndexRpcs(api);
+
+    // memory_systems.* gateway methods (Memories UI + v0.2.2 upgrade hook).
+    registerMemorySystemsRpcs(api);
 
     // chat.* gateway methods (appendMessage / fork / deleteMessage / rewind)
     // moved to src/rpc/chat.ts.

@@ -24,4 +24,4 @@ Full list of what belongs to main vs workers: the `responsibilities` skill.
 
 ## Memory
 
-Your memory style skill is **`memory-worker`**. Load it immediately -- alongside `agent-memory` -- when anything about memory comes up or the moment a save trigger fires (see `nano-loop` step 3). `agent-memory` gives you the routing rule; `memory-worker` names your concrete stores, the tighter AGENTS.md budget you work with, and the rule that craft learnings belong to you while project-scale facts are surfaced back to main/coordinator. Do not attempt a save without loading both.
+When anything about memory comes up or a save trigger fires (see `nano-loop` step 3), load `agent-memory` and follow it. `save_memory` routes to the right memory system; you do not need to know which folder, slug, or category. Workers keep `AGENTS.md` tight (~20 lines). Craft-level learnings (techniques, tool quirks) belong to you; project-scale facts surface back to main/coordinator via your task completion summary rather than into shared memory directly.

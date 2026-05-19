@@ -52,6 +52,14 @@ import { createToolsLoadTool } from "./tools/tools-load.js";
 import { createToolsListTool } from "./tools/tools-list.js";
 import { createToolsManageTool } from "./tools/tools-manage.js";
 import { createSaveMemoryTool } from "./tools/save-memory.js";
+import { createMemorySystemCreateTool } from "./tools/memory-system-create.js";
+import {
+  createMemorySystemListTool,
+  createMemorySystemGetTool,
+  createMemorySystemSettingsGetTool,
+  createMemorySystemSettingsSetTool,
+  createMemorySystemSleepTriggerTool,
+} from "./tools/memory-system-manage.js";
 import { createSkillsRefreshTool } from "./tools/skills-refresh.js";
 import { createSkillsLoadTool } from "./tools/skills-load.js";
 import { createFlowdownLintTool } from "./tools/flowdown-lint.js";
@@ -282,6 +290,12 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
 
   // --- Save memory (step 3 low-friction save) ---
   api.registerTool((ctx: any) => createSaveMemoryTool(ctx.workspaceDir, ctx.sessionKey, ctx.agentId));
+  api.registerTool((ctx: any) => createMemorySystemCreateTool(ctx.workspaceDir));
+  api.registerTool(() => createMemorySystemListTool());
+  api.registerTool(() => createMemorySystemGetTool());
+  api.registerTool(() => createMemorySystemSettingsGetTool());
+  api.registerTool(() => createMemorySystemSettingsSetTool());
+  api.registerTool(() => createMemorySystemSleepTriggerTool());
 
   // --- Flowdown linting ---
   api.registerTool((ctx: any) => createFlowdownLintTool(ctx.workspaceDir));

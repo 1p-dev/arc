@@ -1,0 +1,116 @@
+---
+name: web-ui-pages
+description: Hardcoded directory of every page in the Easy web UI with its relative route, what the user does there, and the deep-link patterns (job IDs, workspace IDs, settings tabs, search scopes, etc.). Load this when the webchat agent wants to send the user to a specific page — e.g. "open the Memories page", "see this job", "jump to provider settings".
+metadata:
+  openclaw:
+    emoji: "\U0001F9ED"
+---
+
+# UI page directory
+
+This is the hand-maintained map of every page in the Easy web UI. When you (the agent) want to point the user at a page, **link to a route from this file**. Do not invent paths or guess sub-routes — if the page you want is not below, say so in words and ask the operator to update this skill.
+
+Routes are **relative**. The webchat already lives on the same origin as the rest of the UI, so a plain markdown link to a relative path opens the page in-place:
+
+```markdown
+Have a look at the [Memories page](/manage/memories) — that's where saved memories live.
+Your job is at [job <jobId>](/jobs/<jobId>).
+```
+
+Always use real markdown links. Never paste a bare path like `/jobs` as plain text — operators see relative paths every day and won't realise it's clickable.
+
+### Webchat vs other channels
+
+- **Webchat** (this channel): use the **relative** path verbatim — `/jobs/<id>`. The chat is on the same origin as the UI, the router resolves it.
+- **Telegram / email / voice / external channels**: the message lands outside the UI, so the user needs an absolute URL. Prepend the **Public UI base URL** from the `## System paths` block in your system prompt (sourced from `OPENCLAW_PUBLIC_URL`) — e.g. `https://easy.example.com/jobs/<id>`. If `Public UI base URL` is not present in System paths, the deployment hasn't configured it; describe the page in words rather than guess a hostname.
+
+## Top-level pages
+
+| Route | Page | What the user does here |
+|-------|------|------------------------|
+| `/` | New chat | Start a fresh chat with the main agent. |
+| `/dashboard` | Dashboard | Landing dashboard — active jobs, recent agents, quick actions. |
+| `/chat/<sessionPath>` | Open chat | Re-open a specific chat session. `sessionPath` is the sessionKey with `:` replaced by `/` (e.g. sessionKey `agent:main:abcd1234` → `/chat/agent/main/abcd1234`). |
+| `/agents` | Agents | Grid of every agent (default team + forged). Click into one to open its detail. |
+| `/agents/new` | Agent Forge | Create a new agent (name, avatar, role, tool profile, initial skills). |
+| `/agents/<name>` | Agent detail (default tab: Info) | Profile, settings, history for one agent. |
+| `/agents/<name>/<tab>` | Agent detail tab | Tabs are: `info`, `skills`, `workspace`, `task`, `chat`, `advance`. |
+| `/jobs` | Jobs list | Browse all jobs. Filters (All / Active / Completed / Archived) and search. |
+| `/jobs/<jobId>` | Job detail | Plan, team, runs, tasks, messages, activity for one job. Default tab: Tasks. |
+| `/jobs/<jobId>?tab=<tab>` | Job detail tab | Tabs are: `tasks`, `plan`, `coordinator`, `files`, `messages`, `activity`. |
+| `/activity` | Messages | Cross-job activity feed — operator inbox and agent-to-agent traffic. |
+| `/skills` | Skills | Skill catalogue. Browse, search, enable / configure. |
+| `/search` | Search | Cross-index search (jobs, agents, sessions, files). |
+| `/search?scope=<scope>` | Search scoped | Scopes: `all`, `jobs`, `agents`, `sessions`, `files`. Add `&pinned=1` on `sessions` to see only pinned chats. |
+| `/usage` | Usage | Token / cost usage by provider, agent, session. Time-range filter. |
+| `/voice` | Voice | Standalone voice-chat page (dev-mode). |
+
+## Workspaces
+
+| Route | Page | What the user does here |
+|-------|------|------------------------|
+| `/workspaces` | Workspaces list | All workspaces. Create, delete, pin, attach cloud, attach Fold. |
+| `/workspaces/<workspaceId>` | Workspace files | Drag-and-drop file manager + viewer + Fold panel for one workspace. |
+
+> For linking to a file **inside** a workspace, do not build a `/workspaces/<id>/<path>` URL — use a `workspace://` link instead (see `channel-webchat`). The `/workspaces/<id>` route opens the browser at the workspace root.
+
+## Manage
+
+| Route | Page | What the user does here |
+|-------|------|------------------------|
+| `/manage/flows` | Flows | Live + historical Flowdown runs. Search, filter, paginate. |
+| `/manage/flows/library` | Flow library | Saved Flowdown artifacts. |
+| `/manage/flows/runs` | Flow runs | Run history view. |
+| `/manage/flows/providers` | Flow providers | Provider configuration for flows. |
+| `/manage/flows/configs` | Flow configs | Per-flow config. |
+| `/manage/flows/<runId>` | Flow run detail | Live visualiser + run metadata, inputs, result, event log. |
+| `/manage/memories` | Memories | Saved long-term memories — browse, edit, delete. |
+| `/manage/alerts` | Alerts | Alert rules. |
+| `/manage/contacts` | Contacts | Contacts directory. |
+| `/manage/webhooks` | Webhooks | Inbound webhook endpoints. |
+| `/manage/messaging` | Messaging | Messaging channels (Telegram, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect / disconnect / test. |
+| `/manage/automations` | Automations | Node-RED automations editor (dev-mode build only). |
+| `/cron` | Scheduled Jobs | Cron jobs. Create, edit, run-now, delete. |
+
+## Advanced / debug
+
+| Route | Page | What the user does here |
+|-------|------|------------------------|
+| `/backups` | Backups | Snapshot / restore platform state. |
+| `/debug/sessions` | Sessions | Raw session browser — transcripts, metadata, token counts (dev-mode). |
+| `/debug/logs` | System Logs | Live-tailing log viewer (dev-mode). |
+| `/test-voice` | Test Voice | Voice diagnostics. |
+
+## Settings
+
+`/settings` opens the Site tab. To deep-link a specific tab, append the tab name as a path segment:
+
+| Route | Tab |
+|-------|-----|
+| `/settings` | Site (default — name, branding, profile) |
+| `/settings/providers` | Providers — connect LLM providers (OAuth / API keys). |
+| `/settings/models` | Models — default model, per-provider freshness. |
+| `/settings/voice` | Voice — ElevenLabs health, per-agent voice config. |
+| `/settings/appearance` | Appearance — theme, dev-mode toggle. |
+| `/settings/search` | Search — Session Index config, reindex. |
+| `/settings/gateway` | Gateway — restart gateway. |
+
+## Deep-link patterns — quick reference
+
+Common ID-bearing routes the agent will want to build on the fly. Substitute the placeholder with a real ID returned from a tool call (don't invent IDs):
+
+- **Job** — `/jobs/<jobId>` · with tab `/jobs/<jobId>?tab=plan`
+- **Agent** — `/agents/<name>` · with tab `/agents/<name>/skills`
+- **Workspace** — `/workspaces/<workspaceId>` (browser); files inside use `workspace://<workspaceId>/<path>` instead
+- **Flow run** — `/manage/flows/<runId>`
+- **Chat session** — `/chat/<sessionPath>` where `sessionPath = sessionKey.replace(/:/g, "/")`
+- **Search scoped** — `/search?scope=sessions&pinned=1`
+- **Settings tab** — `/settings/<tab>`
+
+## Rules
+
+- **Always link, never bare paths.** `[Memories](/manage/memories)` not `/manage/memories`.
+- **Relative paths only.** No absolute URLs, no host names — the UI handles routing.
+- **Use real IDs.** If you don't have the jobId / workspaceId / runId from a tool call, describe the page in words (e.g. "open the Jobs page and pick the one called 'X'") instead of inventing an ID.
+- **Tabs and query params are case-sensitive** in practice — use the lowercase values shown in the tables above.
+- **If a page isn't listed**, it isn't part of the maintained directory. Tell the operator and offer to add it rather than guessing.
