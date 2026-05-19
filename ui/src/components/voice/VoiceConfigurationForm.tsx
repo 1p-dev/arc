@@ -114,6 +114,16 @@ export function VoiceConfigurationForm({
   const modelLabel = selectedModel?.name
     ?? (value.voiceModel ? value.voiceModel.split("/").pop() : "Select model");
 
+  const sttModelLabel = useMemo(() => {
+    const list = STT_MODELS[value.sttProvider] ?? [];
+    return list.find((m) => m.value === value.sttModel)?.label ?? value.sttModel;
+  }, [value.sttProvider, value.sttModel]);
+
+  const ttsModelLabel = useMemo(() => {
+    const list = TTS_MODELS[value.ttsProvider] ?? [];
+    return list.find((m) => m.value === value.ttsModel)?.label ?? value.ttsModel;
+  }, [value.ttsProvider, value.ttsModel]);
+
   return (
     <div className="space-y-3">
       {/* Agent */}
@@ -224,7 +234,9 @@ export function VoiceConfigurationForm({
           <Label htmlFor="stt-model" className="text-xs">Model</Label>
           <Select value={value.sttModel || ""} onValueChange={(sttModel) => onChange({ sttModel })}>
             <SelectTrigger id="stt-model" className="rounded-xl h-9">
-              <SelectValue placeholder="Select model" />
+              <span className="truncate text-sm text-foreground">
+                {sttModelLabel || <span className="text-muted-foreground">Select model</span>}
+              </span>
             </SelectTrigger>
             <SelectContent>
               {(STT_MODELS[value.sttProvider] ?? []).map((m) => (
@@ -269,7 +281,9 @@ export function VoiceConfigurationForm({
             <Label htmlFor="tts-model" className="text-xs">Model</Label>
             <Select value={value.ttsModel || ""} onValueChange={(ttsModel) => onChange({ ttsModel })}>
               <SelectTrigger id="tts-model" className="rounded-xl h-9">
-                <SelectValue placeholder="Select model" />
+                <span className="truncate text-sm text-foreground">
+                  {ttsModelLabel || <span className="text-muted-foreground">Select model</span>}
+                </span>
               </SelectTrigger>
               <SelectContent>
                 {(TTS_MODELS[value.ttsProvider] ?? []).map((m) => (
