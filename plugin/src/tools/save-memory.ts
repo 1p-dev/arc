@@ -38,37 +38,6 @@ function err(code: string, message: string) {
   return { status: "error", error: code, message };
 }
 
-const CORE_MARKER = "## Core";
-
-/**
- * Append the lesson to the `## Core` section of engram/memory.md. Creates
- * the file with a minimal header if it doesn't exist. Inserts new entries
- * at the top of the Core section so recent lessons are most visible.
- */
-async function appendToCore(memoryPath: string, entry: string): Promise<void> {
-  await fs.mkdir(path.dirname(memoryPath), { recursive: true });
-
-  let existing = "";
-  try {
-    existing = await fs.readFile(memoryPath, "utf-8");
-  } catch { /* missing -- seed it */ }
-
-  if (!existing.includes(CORE_MARKER)) {
-    existing = (existing.trim() + `\n\n${CORE_MARKER}\n\n`).trimStart();
-  }
-
-  const markerIdx = existing.indexOf(CORE_MARKER);
-  const afterMarker = markerIdx + CORE_MARKER.length;
-  const insertAt = existing.indexOf("\n", afterMarker) + 1;
-
-  const updated =
-    existing.slice(0, insertAt) +
-    `\n${entry}\n` +
-    existing.slice(insertAt);
-
-  await fs.writeFile(memoryPath, updated, "utf-8");
-}
-
 const MONTHS_SHORT = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -113,12 +82,12 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
     name: "save_memory",
     label: "Save Memory",
     description:
-      "Routing guide for memory writes. For memory systems, this tool DOES NOT write — it returns the target system's layout (READ.md) and filing rules (WRITE.md) along with the root path, and the LLM then writes the file itself via `write` or `workspace_write_file`. You need BOTH READ.md (so you know which folders + categories exist) and WRITE.md (so you know how to file). Always read both before saving; ignoring them destabilises the memory system.\n\n" +
+      "Routing guide for memory writes. Two valid destinations: a registered memory system (via target_slug), or a skill's NOTES.md (via skill). For memory systems this tool DOES NOT write — it returns the target's READ.md (layout) and WRITE.md (filing rules) so you can write the file yourself with `write` / `workspace_write_file`. For skill notes the tool DOES write directly. Read both READ.md and WRITE.md before saving to a memory system; ignoring them destabilises the system.\n\n" +
       "Call patterns:\n" +
       "- `save_memory({ target_slug: '<slug>' })` — get the full READ.md + WRITE.md + root path for that system.\n" +
-      "- `save_memory({})` — list all memory systems you can write to. If only one exists, it acts the same as passing `target_slug`. If many, returns a short list (no contract files per entry) so you can pick.\n" +
-      "- `save_memory({ skill: '<name>', lesson: '<one sentence>' })` — appends to that skill's NOTES.md immediately. This route DOES write.\n" +
-      "- `save_memory({ lesson: '<one sentence>' })` — REFUSED if any writable memory system exists for you; the tool returns the writable-systems list so you can pick one. Only falls through to the legacy v1 engram/memory.md when no memory system is writable for you at all.",
+      "- `save_memory({})` — list all memory systems you can write to. If only one exists, returns its full guide. If many, returns a short list so you can pick.\n" +
+      "- `save_memory({ skill: '<name>', lesson: '<one sentence>' })` — appends to that skill's NOTES.md immediately.\n" +
+      "- `save_memory({ lesson: '<one sentence>' })` alone — refused. The legacy v1 engram-core fallback was removed; there is no third destination. Pick target_slug or skill.",
     parameters: {
       type: "object",
       properties: {
@@ -250,62 +219,39 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
           return renderSystemList(accessible);
         }
 
-        // ---- Route D: bare-lesson handling.
+        // ---- Route D: bare-lesson — refused.
         //
-        // Pre-2026-05-20 this used to write straight into the workspace's
-        // <root>/engram/memory.md Core — the v1 engram shape. With the new
-        // memory-systems registry, every agent that owns a workspace has
-        // a registered memory system (e.g. general → general-engram), so a
-        // bare lesson should route THERE, not into the v1 file.
-        //
-        // Behaviour now:
-        //   1. If the agent has writable memory systems, refuse the bare
-        //      lesson and return the discovery list so the LLM can route
-        //      the lesson into the right system.
-        //   2. If the agent has no writable memory systems at all, fall
-        //      through to the legacy engram-core write so we don't strand
-        //      the lesson. Surface a hint about registering a memory.
+        // The v1 engram-core fallback that used to write into the workspace's
+        // <root>/engram/memory.md is gone. Every workspace that needs memory
+        // now has a registered memory system (via the v0.2.2 upgrade); skills
+        // have NOTES.md. There is no third destination, so a bare lesson
+        // without `target_slug` or `skill` is always a routing mistake.
         if (lessonRaw.length > 1200) {
           return err("invalid_lesson", "lesson too long -- keep it to one or two sentences (max 1200 chars)");
         }
-
+        console.log(`[memory-systems] save_memory agent=${agentId} bare_lesson_refused`);
         const accessibleForLesson = accessibleSystems(agentId);
+        const refusalLines = [
+          "# Bare-lesson save not supported",
+          "",
+          "`save_memory({ lesson: \"...\" })` with no `target_slug` and no `skill` has no valid destination. The legacy v1 engram-core fallback (`<workspace>/engram/memory.md`) has been removed — every memory write now lands in either a registered memory system (Fold-indexed, surfaced in `context_search`) or a skill's NOTES.md (rides with the skill).",
+          "",
+          "Pick one and re-call:",
+          "",
+          "- `save_memory({ target_slug: \"<slug>\" })` — fetches the system's READ.md + WRITE.md so you can file the lesson there.",
+          "- `save_memory({ skill: \"<name>\", lesson: \"...\" })` — only if this is a lesson about how to use a specific skill.",
+          "",
+        ];
         if (accessibleForLesson.length > 0) {
-          console.log(`[memory-systems] save_memory agent=${agentId} bare_lesson_refused writable=${accessibleForLesson.length}`);
-          const list = renderSystemList(accessibleForLesson);
-          const refusal = [
-            "# Bare-lesson save refused",
-            "",
-            `You called \`save_memory({ lesson: "..." })\` without a \`target_slug\` or \`skill\`. Under the new memory-systems contract, that's the v1 engram-core fallback — it would land in this workspace's local \`engram/memory.md\`, bypassing the registered memory systems below that the engram sleep agent and \`context_search\` actually look at.`,
-            "",
-            `Pick one of the writable memory systems and re-call:`,
-            "",
-            "- `save_memory({ target_slug: \"<slug>\" })` — fetches READ.md + WRITE.md so you can file the lesson into the right place.",
-            "- `save_memory({ skill: \"<name>\", lesson: \"...\" })` — if this is really a lesson about how to use a specific skill, not project memory.",
-            "",
-            "---",
-            "",
-            list,
-          ].join("\n");
-          return refusal;
+          refusalLines.push("---");
+          refusalLines.push("");
+          refusalLines.push(renderSystemList(accessibleForLesson));
+        } else {
+          refusalLines.push("---");
+          refusalLines.push("");
+          refusalLines.push("No writable memory systems are registered for you. Ask the operator to register one (the v0.2.2 upgrade does this per workspace), or use the skill-notes route if this lesson is really about a skill.");
         }
-
-        if (!workspaceDir) {
-          return err("no_workspace", "workspace not resolved; cannot determine engram/memory.md path");
-        }
-        const isoDate = now.toISOString().slice(0, 10);
-        const coreEntry = `- ${isoDate} [${kind}] ${lessonRaw}`;
-        const memoryPath = path.join(workspaceDir, "engram", "memory.md");
-        await appendToCore(memoryPath, coreEntry);
-        if (sessionKey) clearFailures(sessionKey);
-        console.log(`[memory-systems] save_memory agent=${agentId} target=engram_core_legacy bytes=${coreEntry.length}`);
-        return {
-          saved: true,
-          target: "engram_core_legacy",
-          path: memoryPath,
-          entry: coreEntry,
-          message: `Saved to ${memoryPath} (legacy v1 engram fallback — no writable memory system is registered for you yet). Ask the operator to register one so future saves land in a Fold-indexed memory rather than this workspace-local file.`,
-        };
+        return refusalLines.join("\n");
       } catch (error) {
         return err("save_failed", (error as Error).message);
       }

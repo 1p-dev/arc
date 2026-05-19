@@ -18,7 +18,7 @@ When the operator says "remember this", "keep this please", "save this", "put th
 
 For memory-system saves, `save_memory` is a **guide tool**, not a write tool: it checks your read access and returns the target system's READ.md (the layout — which folders and categories exist) plus WRITE.md (the filing rules) plus the system root path. *You* then read both, decide the destination path, and write the file yourself with `write` or `workspace_write_file`. Writing without reading WRITE.md can destabilise the system's structure — every system has its own filing rules.
 
-For **skill-notes** and the **legacy engram core** route, `save_memory` writes immediately and returns a confirmation. Those are the only routes with side effects.
+For the **skill-notes** route, `save_memory` writes immediately and returns a confirmation. That's the only route with side effects.
 
 If `save_memory` returns an `access_denied` error, **tell the operator** so they can grant access via the Memories UI. Do not try to route around it.
 
@@ -55,7 +55,7 @@ The list is canonical. Don't invent new triggers; don't argue with the ones that
 `save_memory` has **two response modes**:
 
 - **Guide mode** (memory systems): returns markdown with the system's READ.md + WRITE.md inline. No file is written. You then write the file yourself with `write` or `workspace_write_file`.
-- **Direct-write mode** (skill notes / engram core): writes the file immediately and returns a confirmation.
+- **Direct-write mode** (skill notes only): writes the NOTES.md file immediately and returns a confirmation.
 
 ### Memory-system route — saving to a shared knowledge base
 
@@ -85,13 +85,13 @@ save_memory({ skill: "<skill-name>", lesson: "<one sentence>" })
 
 Appends to that skill's `NOTES.md` **immediately** (no separate write step). Future `skills_load` calls for that skill surface the lesson under "Skill Notes". Use this when the lesson is about a tool/skill mechanic and should ride with the skill, not a memory system.
 
-### Engram core fallback (last resort)
+### Bare lesson — removed
 
 ```
-save_memory({ lesson: "<one sentence>" })
+save_memory({ lesson: "<one sentence>" })   ← refused, no destination
 ```
 
-Appends to this workspace's `engram/memory.md` Core **immediately**. Only when nothing else fits and the lesson is workspace-specific and not tied to a skill or memory system. Reach for this **after** ruling out skill notes and memory-system route.
+This used to be the "engram-core" fallback that wrote to a workspace-local `engram/memory.md` (the v1 engram shape). It's gone. Every workspace that should have memory has a registered memory system now (via the v0.2.2 upgrade), so a bare lesson with no `target_slug` or `skill` is always a routing mistake. The tool refuses the call and returns the writable-systems list so you can pick one.
 
 ## When to edit a skill or AGENTS.md instead
 
@@ -150,4 +150,4 @@ NOT:
 
 If the operator wants immediate availability, call `memory_system_sleep_trigger({ slug })` to force engram to process the inbox right then. That's the one-line bridge.
 
-For skill notes and engram core fallback saves, recall IS instant (those land at indexed paths). The timing caveat is specifically about memory-system writes that land in inbox.
+For skill-notes saves, recall IS instant — the lesson lands in `<skill>/NOTES.md` which `skills_load` surfaces every time. The timing caveat is specifically about memory-system writes that land in inbox.
