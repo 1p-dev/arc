@@ -28,32 +28,41 @@ const TTS_PROVIDERS = [
   { value: "elevenlabs", label: "ElevenLabs" },
   { value: "openai", label: "OpenAI" },
 ] as const;
-type ModelOption = { value: string; label: string };
+type ModelOption = { value: string; label: string; description: string };
 
 const STT_MODELS: Record<string, ModelOption[]> = {
   elevenlabs: [
-    { value: "scribe_v2_realtime", label: "scribe_v2_realtime · realtime" },
-    { value: "scribe_v1", label: "scribe_v1 · standard" },
+    { value: "scribe_v2_realtime", label: "Scribe v2 Realtime", description: "Streaming transcription · lowest latency" },
+    { value: "scribe_v1", label: "Scribe v1", description: "Standard accuracy · batch" },
   ],
   openai: [
-    { value: "gpt-4o-mini-transcribe", label: "gpt-4o-mini-transcribe · fast" },
-    { value: "gpt-4o-transcribe", label: "gpt-4o-transcribe · quality" },
-    { value: "whisper-1", label: "whisper-1 · classic" },
+    { value: "gpt-4o-mini-transcribe", label: "GPT-4o mini Transcribe", description: "Fast · good quality" },
+    { value: "gpt-4o-transcribe", label: "GPT-4o Transcribe", description: "Best accuracy · slower" },
+    { value: "whisper-1", label: "Whisper v1", description: "Classic · widely tested" },
   ],
 };
 
 const TTS_MODELS: Record<string, ModelOption[]> = {
   elevenlabs: [
-    { value: "eleven_flash_v2_5", label: "eleven_flash_v2_5 · fastest" },
-    { value: "eleven_turbo_v2_5", label: "eleven_turbo_v2_5 · balanced" },
-    { value: "eleven_multilingual_v2", label: "eleven_multilingual_v2 · multilingual" },
+    { value: "eleven_flash_v2_5", label: "Flash v2.5", description: "Lowest latency · sub-100ms first audio" },
+    { value: "eleven_turbo_v2_5", label: "Turbo v2.5", description: "Balanced · ~250ms latency" },
+    { value: "eleven_multilingual_v2", label: "Multilingual v2", description: "Best quality · non-English voices" },
   ],
   openai: [
-    { value: "gpt-4o-mini-tts", label: "gpt-4o-mini-tts · fast" },
-    { value: "tts-1", label: "tts-1 · classic" },
-    { value: "tts-1-hd", label: "tts-1-hd · HD" },
+    { value: "gpt-4o-mini-tts", label: "GPT-4o mini TTS", description: "Fast · natural voices" },
+    { value: "tts-1", label: "TTS v1", description: "Classic · fast" },
+    { value: "tts-1-hd", label: "TTS v1 HD", description: "Higher fidelity · slower" },
   ],
 };
+
+function ModelSelectItem({ option }: { option: ModelOption }) {
+  return (
+    <div className="flex flex-col py-0.5 pr-2">
+      <span className="text-sm font-semibold text-foreground leading-tight">{option.label}</span>
+      <span className="text-[11px] text-muted-foreground leading-tight mt-0.5">{option.description}</span>
+    </div>
+  );
+}
 
 function SectionHeader({
   icon: Icon,
@@ -214,18 +223,18 @@ export function VoiceConfigurationForm({
         <div className="space-y-1.5">
           <Label htmlFor="stt-model" className="text-xs">Model</Label>
           <Select value={value.sttModel || ""} onValueChange={(sttModel) => onChange({ sttModel })}>
-            <SelectTrigger id="stt-model" className="rounded-xl h-9">
+            <SelectTrigger id="stt-model" className="rounded-xl h-auto py-2 min-h-[2.75rem]">
               <SelectValue placeholder="Select model" />
             </SelectTrigger>
             <SelectContent>
               {(STT_MODELS[value.sttProvider] ?? []).map((m) => (
-                <SelectItem key={m.value} value={m.value} className="font-mono text-xs">
-                  {m.label}
+                <SelectItem key={m.value} value={m.value} className="py-2">
+                  <ModelSelectItem option={m} />
                 </SelectItem>
               ))}
               {value.sttModel && !(STT_MODELS[value.sttProvider] ?? []).some((m) => m.value === value.sttModel) ? (
-                <SelectItem value={value.sttModel} className="font-mono text-xs">
-                  {value.sttModel} · custom
+                <SelectItem value={value.sttModel} className="py-2">
+                  <ModelSelectItem option={{ value: value.sttModel, label: value.sttModel, description: "Custom · not in catalogue" }} />
                 </SelectItem>
               ) : null}
             </SelectContent>
@@ -259,18 +268,18 @@ export function VoiceConfigurationForm({
           <div className="space-y-1.5">
             <Label htmlFor="tts-model" className="text-xs">Model</Label>
             <Select value={value.ttsModel || ""} onValueChange={(ttsModel) => onChange({ ttsModel })}>
-              <SelectTrigger id="tts-model" className="rounded-xl h-9">
+              <SelectTrigger id="tts-model" className="rounded-xl h-auto py-2 min-h-[2.75rem]">
                 <SelectValue placeholder="Select model" />
               </SelectTrigger>
               <SelectContent>
                 {(TTS_MODELS[value.ttsProvider] ?? []).map((m) => (
-                  <SelectItem key={m.value} value={m.value} className="font-mono text-xs">
-                    {m.label}
+                  <SelectItem key={m.value} value={m.value} className="py-2">
+                    <ModelSelectItem option={m} />
                   </SelectItem>
                 ))}
                 {value.ttsModel && !(TTS_MODELS[value.ttsProvider] ?? []).some((m) => m.value === value.ttsModel) ? (
-                  <SelectItem value={value.ttsModel} className="font-mono text-xs">
-                    {value.ttsModel} · custom
+                  <SelectItem value={value.ttsModel} className="py-2">
+                    <ModelSelectItem option={{ value: value.ttsModel, label: value.ttsModel, description: "Custom · not in catalogue" }} />
                   </SelectItem>
                 ) : null}
               </SelectContent>
