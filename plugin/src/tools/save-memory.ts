@@ -226,14 +226,25 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
           console.log(`[memory-systems] save_memory agent=${agentId} slug=${row.slug} target=inbox file=${path.basename(inboxFile)} bytes=${body.length}`);
           emitMemorySystemsUpdated(row.slug, { action: "inbox_write", file: path.basename(inboxFile) });
           if (sessionKey) clearFailures(sessionKey);
+          // Guide response: surface the full filing rules + paths so the
+          // LLM can decide whether to edit WRITE.md (e.g. when this content
+          // didn't fit any category cleanly, or surfaced a rule gap). The
+          // write already happened — these fields are for follow-up
+          // reasoning, not gatekeeping.
           return ok({
             saved: true,
             target: "memory_system_inbox",
             slug: row.slug,
-            path: inboxFile,
+            system_root: row.system_root,
+            workspace_path: row.workspace_path,
+            inbox_path: inboxDir,
+            file_path: inboxFile,
             audience: row.audience,
-            write_md_brief: briefOfWriteMd(row.system_root),
-            message: `Saved to ${row.slug}/inbox/${path.basename(inboxFile)}. The engram agent will consolidate this on the next sleep pass (per WRITE.md filing rules).`,
+            categories: row.categories,
+            access: access,
+            write_md: readWriteMd(row.system_root),
+            read_md: readReadMd(row.system_root),
+            message: `Saved to ${row.slug}/inbox/${path.basename(inboxFile)}. The engram agent will consolidate this on the next sleep pass (per WRITE.md). If this entry surfaced a gap in the filing rules — a category missing, an ambiguous classification, a voice mismatch — edit the WRITE.md at ${path.join(row.system_root, "WRITE.md")} to capture the clarification so future saves route better.`,
           });
         }
 
@@ -352,6 +363,30 @@ function systemBrief(row: MemorySystemRow): SystemBriefShape {
 /** Memory systems this agent has write access to. */
 function accessibleSystems(agentId?: string): MemorySystemRow[] {
   return listMemorySystems().filter((row) => accessCheck(row, agentId).w);
+}
+
+/** Return the full body of WRITE.md so the LLM can read every filing rule
+ *  before deciding whether to amend it. Use this when the LLM might need
+ *  to evolve the rules (after a save that surfaced a gap). */
+function readWriteMd(systemRoot: string): string {
+  const writePath = path.join(systemRoot, "WRITE.md");
+  try {
+    return require("fs").readFileSync(writePath, "utf8") as string;
+  } catch {
+    return "(WRITE.md missing — apply minimal sensible filing: drop into inbox/ with a dated filename)";
+  }
+}
+
+/** Same as readWriteMd but for READ.md (consumer contract; voice, structure
+ *  map, category descriptions). Useful when the LLM is rephrasing content to
+ *  match the target's voice. */
+function readReadMd(systemRoot: string): string {
+  const readPath = path.join(systemRoot, "READ.md");
+  try {
+    return require("fs").readFileSync(readPath, "utf8") as string;
+  } catch {
+    return "(READ.md missing)";
+  }
 }
 
 /** Return the first ~600 chars of WRITE.md (skip leading frontmatter heading if any).

@@ -67,7 +67,21 @@ The tool:
 2. Checks your write access (`access.json` `w` flag for your agent id, falls back to `*`).
 3. If denied: returns a structured `access_denied` error with the relevant `access.json` row. Tell the operator; don't try to bypass.
 4. If the system is `public`: returns a `public_warning` on first call. Re-read your content for credentials, PII, internal hostnames, unreleased details, security info. If safe, call again with `acknowledge_public: true`.
-5. Writes to `<root>/inbox/<YYYY-MM-DD>-<title-slug>.md`, returns the path + a brief of the system's WRITE.md so you know the filing rules engram will use to consolidate.
+5. Writes to `<root>/inbox/<YYYY-MM-DD>-<title-slug>.md`. The response is a **guide payload** — full `write_md`, `read_md`, `categories`, `audience`, `access`, plus `system_root`, `workspace_path`, `inbox_path`, `file_path`. You don't need to consult anything else after a successful save.
+
+### When a save surfaces an issue, edit WRITE.md
+
+The response includes the full body of `WRITE.md`. Read it. If the content you just saved doesn't fit any existing category cleanly, falls between two rules, or surfaces a case the rules don't cover — **edit `WRITE.md` to capture the clarification** so future saves route better. The path is in the response (`system_root/WRITE.md`).
+
+This is normal mutation, not a violation: memory systems are designed to evolve. The save still happened (engram will consolidate it on the next sleep pass per whatever rules are current); your edit improves future routing.
+
+Examples of what to add to WRITE.md when needed:
+
+- A new category folder under `concepts/` if the entry didn't fit any existing one.
+- A sharpened tiebreaker rule for ambiguous content ("when an entry is both a workflow AND a tool quirk, prefer `tools/` — the workflow tag is implicit").
+- A voice or formatting note if the response's `read_md` suggested a tone the saved content didn't match.
+
+Do NOT edit WRITE.md to suit one weird save if it would worsen the routing of common saves — the rule lives across many writes.
 
 ### Route 2 — don't know which memory system
 

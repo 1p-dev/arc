@@ -54,6 +54,16 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
   // Pending drafts: we edit local state, then save.
   const [pendingGroup, setPendingGroup] = useState<string | null>(null);
   const [pendingAllow, setPendingAllow] = useState<string[] | null>(null);
+  /** Legend-driven chip filter. Empty set = show all sources. Click a
+   *  legend item to include only that source; click again to remove. */
+  const [chipFilter, setChipFilter] = useState<Set<string>>(new Set());
+  const toggleChipFilter = (source: string) => {
+    setChipFilter((prev) => {
+      const next = new Set(prev);
+      if (next.has(source)) next.delete(source); else next.add(source);
+      return next;
+    });
+  };
   const [pendingDeny, setPendingDeny] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [drawerMode, setDrawerMode] = useState<"allow" | "deny" | null>(null);
@@ -140,7 +150,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
   // Unified-chip classification. Must stay above early returns so the hook
   // count is stable across renders (else React throws "more hooks than
   // previous render" when the loading-branch first resolves to data).
-  type ToolSource = "override" | "group" | "profile" | "deny" | "missing";
+  type ToolSource = "override" | "group" | "profile" | "deny" | "discoverable";
   type EffectiveChip = { name: string; source: ToolSource; description?: string };
 
   const effectiveChips = useMemo<EffectiveChip[]>(() => {
@@ -151,7 +161,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
     const chips = new Map<string, EffectiveChip>();
     const addChip = (name: string, source: ToolSource) => {
       const prev = chips.get(name);
-      const order: ToolSource[] = ["missing", "profile", "group", "override", "deny"];
+      const order: ToolSource[] = ["discoverable", "profile", "group", "override", "deny"];
       if (!prev || order.indexOf(source) > order.indexOf(prev.source)) {
         const info = toolsByName.get(name);
         chips.set(name, { name, source, ...(info?.description !== undefined && { description: info.description }) });
@@ -166,7 +176,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
       }
       for (const [name, chip] of chips) {
         if (chip.source === "group" || chip.source === "override") {
-          if (!liveSet.has(name)) chips.set(name, { ...chip, source: "missing" });
+          if (!liveSet.has(name)) chips.set(name, { ...chip, source: "discoverable" });
         }
       }
     }
@@ -174,7 +184,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
   }, [effectiveAllow, effectiveDeny, groupBaselineAllow, liveCapture, toolsByName]);
 
   const counts = useMemo(() => {
-    const byKind: Record<ToolSource, number> = { override: 0, group: 0, profile: 0, deny: 0, missing: 0 };
+    const byKind: Record<ToolSource, number> = { override: 0, group: 0, profile: 0, deny: 0, discoverable: 0 };
     for (const c of effectiveChips) byKind[c.source]++;
     return byKind;
   }, [effectiveChips]);
@@ -365,21 +375,32 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
       {/* Effective unified list --------------------------------------- */}
       <section className="space-y-2">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h3 className="text-sm font-semibold">Effective tools</h3>
-          <span className="text-xs text-muted-foreground">({effectiveChips.filter((c) => c.source !== "deny").length})</span>
-          <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
-            <LegendItem colour="bg-background border" label={`group (${counts.group})`} />
-            {counts.override > 0 ? <LegendItem colour="bg-emerald-100 dark:bg-emerald-950/40 border-emerald-300" label={`override (${counts.override})`} /> : null}
-            {counts.profile > 0 ? <LegendItem colour="bg-sky-100 dark:bg-sky-950/40 border-sky-300" label={`profile (${counts.profile})`} /> : null}
-            {counts.missing > 0 ? <LegendItem colour="bg-amber-100 dark:bg-amber-950/40 border-amber-300" label={`missing (${counts.missing})`} /> : null}
-            {counts.deny > 0 ? <LegendItem colour="bg-rose-100 dark:bg-rose-950/40 border-rose-300" label={`deny (${counts.deny})`} /> : null}
+          <h3 className="text-sm font-semibold">Available Tools</h3>
+          <span className="text-xs text-muted-foreground">
+            ({counts.group + counts.profile + counts.override}/{counts.group + counts.profile + counts.override + counts.discoverable})
+          </span>
+          <div className="ml-auto flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+            <LegendItem source="group" colour="bg-background border" label={`group (${counts.group})`} active={chipFilter.has("group")} onClick={() => toggleChipFilter("group")} />
+            {counts.override > 0 ? <LegendItem source="override" colour="bg-emerald-100 dark:bg-emerald-950/40 border-emerald-300" label={`override (${counts.override})`} active={chipFilter.has("override")} onClick={() => toggleChipFilter("override")} /> : null}
+            {counts.profile > 0 ? <LegendItem source="profile" colour="bg-sky-100 dark:bg-sky-950/40 border-sky-300" label={`profile (${counts.profile})`} active={chipFilter.has("profile")} onClick={() => toggleChipFilter("profile")} /> : null}
+            {counts.discoverable > 0 ? <LegendItem source="discoverable" colour="bg-muted dark:bg-muted/40 border-border" label={`discoverable (${counts.discoverable})`} active={chipFilter.has("discoverable")} onClick={() => toggleChipFilter("discoverable")} /> : null}
+            {counts.deny > 0 ? <LegendItem source="deny" colour="bg-rose-100 dark:bg-rose-950/40 border-rose-300" label={`deny (${counts.deny})`} active={chipFilter.has("deny")} onClick={() => toggleChipFilter("deny")} /> : null}
+            {chipFilter.size > 0 ? (
+              <button type="button" onClick={() => setChipFilter(new Set())} className="text-[10px] underline-offset-2 hover:underline">clear</button>
+            ) : null}
           </div>
         </div>
         <div className="flex flex-wrap gap-1 rounded-xl border bg-muted/20 p-3">
           {effectiveChips.length === 0 ? (
             <span className="text-xs text-muted-foreground">No tools resolved for this agent.</span>
-          ) : (
-            effectiveChips.map((c) => (
+          ) : (() => {
+            const visible = chipFilter.size === 0
+              ? effectiveChips
+              : effectiveChips.filter((c) => chipFilter.has(c.source));
+            if (visible.length === 0) {
+              return <span className="text-xs text-muted-foreground">No tools match the active filter.</span>;
+            }
+            return visible.map((c) => (
               <code
                 key={c.name}
                 title={[sourceTitle(c.source, profileLabel), c.description].filter(Boolean).join(" — ") || undefined}
@@ -390,8 +411,8 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
               >
                 {c.name}
               </code>
-            ))
-          )}
+            ));
+          })()}
         </div>
       </section>
 
@@ -437,32 +458,54 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
   );
 }
 
-function chipClass(source: "override" | "group" | "profile" | "deny" | "missing"): string {
+function chipClass(source: "override" | "group" | "profile" | "deny" | "discoverable"): string {
   switch (source) {
-    case "override": return "bg-emerald-50 text-emerald-900 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-200";
-    case "profile":  return "bg-sky-50 text-sky-900 border-sky-300 dark:bg-sky-950/40 dark:text-sky-200";
-    case "missing":  return "bg-amber-50 text-amber-900 border-amber-300 dark:bg-amber-950/40 dark:text-amber-200";
-    case "deny":     return "bg-rose-50 text-rose-900 border-rose-300 line-through decoration-rose-700/60 dark:bg-rose-950/40 dark:text-rose-200";
-    default:         return "bg-background text-foreground border-border";
+    case "override":     return "bg-emerald-50 text-emerald-900 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-200";
+    case "profile":      return "bg-sky-50 text-sky-900 border-sky-300 dark:bg-sky-950/40 dark:text-sky-200";
+    case "discoverable": return "bg-transparent text-muted-foreground/60 border-border/40 opacity-70 dark:text-muted-foreground/50";
+    case "deny":         return "bg-rose-50 text-rose-900 border-rose-300 line-through decoration-rose-700/60 dark:bg-rose-950/40 dark:text-rose-200";
+    default:             return "bg-background text-foreground border-border";
   }
 }
 
-function sourceTitle(source: "override" | "group" | "profile" | "deny" | "missing", profileLabel: string | null): string {
+function sourceTitle(source: "override" | "group" | "profile" | "deny" | "discoverable", profileLabel: string | null): string {
   switch (source) {
-    case "override": return "operator added via 'Also allow'";
-    case "profile":  return `provided by profile '${profileLabel ?? "?"}'`;
-    case "missing":  return "declared but not present in last live capture";
-    case "deny":     return "removed via 'Deny'";
-    default:         return "from the group baseline";
+    case "override":     return "operator added via 'Also allow'";
+    case "profile":      return `provided by profile '${profileLabel ?? "?"}'`;
+    case "discoverable": return "available to load on demand via tools_load";
+    case "deny":         return "removed via 'Deny'";
+    default:             return "from the group baseline";
   }
 }
 
-function LegendItem({ colour, label }: { colour: string; label: string }) {
+function LegendItem({
+  source,
+  colour,
+  label,
+  active,
+  onClick,
+}: {
+  source: string;
+  colour: string;
+  label: string;
+  active?: boolean;
+  onClick?: () => void;
+}) {
+  void source;
+  const Wrap: any = onClick ? "button" : "span";
   return (
-    <span className="inline-flex items-center gap-1">
+    <Wrap
+      type={onClick ? "button" : undefined}
+      onClick={onClick}
+      className={cn(
+        "inline-flex items-center gap-1 rounded px-1 py-0.5",
+        onClick && "cursor-pointer hover:bg-muted/40 transition-colors",
+        active && "bg-muted/60 text-foreground font-medium",
+      )}
+    >
       <span className={cn("inline-block h-2 w-3 rounded-[2px] border", colour)} />
       <span>{label}</span>
-    </span>
+    </Wrap>
   );
 }
 
