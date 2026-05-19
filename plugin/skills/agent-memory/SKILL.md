@@ -65,7 +65,7 @@ When you have content that belongs in a memory system (an operator-provided docu
 
 **Default: `save_memory({})` with no arguments.** The tool returns the list of memory systems you have write access to (slug, root, audience, purpose, categories). If only one is writable for you it skips the list and returns that system's full guide directly.
 
-You can save any list of memory space results to AGENTS.md, to save time later. Though make a note that new memory storage areas may appear, and others be removed - so check back .
+You can save any list of memory space results to AGENTS.md, to save time later. Though make a note that new memory storage areas may appear, and others be removed - so check back if things don't add up.
 
 Do **not** assume the slug. Different workspaces have different slugs — main's primary memory is `engram`, but the general agent's is `general-mem` or `general-engram`, lena's is `lena-engram`, etc. Guessing `engram` from a different workspace wastes turns; the tool returns `system_not_found` and you have to retry. The empty-args call is one round-trip and tells you exactly what's available.
 
