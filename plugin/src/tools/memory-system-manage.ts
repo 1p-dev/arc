@@ -151,7 +151,7 @@ export function createMemorySystemSettingsSetTool() {
     name: "memory_system_settings_set",
     label: "Set Memory System Settings",
     description:
-      "Update the sleep settings for a memory system. Writes settings.json on disk AND syncs the values into the registry row so the scheduler picks them up immediately. Accepts partial updates — fields you omit stay at their current values. Threshold meaning: sleep triggers when inbox file count >= threshold_files OR minutes since last sleep >= threshold_minutes, whichever fires first.",
+      "Update settings for a memory system. Writes settings.json on disk AND syncs sleep values into the registry row so the scheduler picks them up immediately. Accepts partial updates — fields you omit stay at their current values. Threshold meaning: sleep triggers when inbox file count >= threshold_files OR minutes since last sleep >= threshold_minutes, whichever fires first. The `memory_write_skill` field names a `memory-style-*` skill (e.g. 'memory-style-agent-history', 'memory-style-personal-notebook') that carries the canonical writer protocol — save_memory loads it when surfacing the filing guide. Pass an empty string or null to clear it (fall back to WRITE.md only).",
     parameters: {
       type: "object",
       required: ["slug"],
@@ -169,6 +169,11 @@ export function createMemorySystemSettingsSetTool() {
           type: "boolean",
           description: "If false, sleep is disabled for this system. The scheduler skips it entirely.",
         },
+        memory_write_skill: {
+          type: ["string", "null"],
+          description:
+            "Name of a `memory-style-*` skill (e.g. 'memory-style-agent-history'). When set, save_memory pulls the writer protocol from the skill alongside the system's local WRITE.md. Pass an empty string or null to clear (WRITE.md becomes the only source). Omit to leave unchanged.",
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
@@ -178,16 +183,23 @@ export function createMemorySystemSettingsSetTool() {
         const row = getMemorySystem(slug);
         if (!row) return err("not_found", `memory system not found: ${slug}`);
         const current = readSettings(row.system_root);
+        let nextSkill = current.memory_write_skill;
+        if (Object.prototype.hasOwnProperty.call(params, "memory_write_skill")) {
+          const raw = params.memory_write_skill;
+          if (raw === null || (typeof raw === "string" && raw.trim() === "")) nextSkill = null;
+          else if (typeof raw === "string") nextSkill = raw.trim();
+        }
         const next: MemorySystemSettings = {
           sleep: {
             threshold_files: typeof params.threshold_files === "number" ? Math.max(1, Math.floor(params.threshold_files)) : current.sleep.threshold_files,
             threshold_minutes: typeof params.threshold_minutes === "number" ? Math.max(1, Math.floor(params.threshold_minutes)) : current.sleep.threshold_minutes,
             enabled: typeof params.enabled === "boolean" ? params.enabled : current.sleep.enabled,
           },
+          memory_write_skill: nextSkill,
         };
         writeSettings(row.system_root, next);
         applySettingsToRow(slug);
-        log("settings_set", { slug, threshold_files: next.sleep.threshold_files, threshold_minutes: next.sleep.threshold_minutes, enabled: next.sleep.enabled });
+        log("settings_set", { slug, threshold_files: next.sleep.threshold_files, threshold_minutes: next.sleep.threshold_minutes, enabled: next.sleep.enabled, memory_write_skill: next.memory_write_skill });
         emitMemorySystemsUpdated(slug, { action: "settings_set" });
         return ok({ settings: next, message: `Updated sleep settings for "${slug}".` });
       } catch (e: any) {

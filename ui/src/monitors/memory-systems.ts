@@ -53,6 +53,10 @@ export interface MemorySystemSettings {
     threshold_minutes: number;
     enabled: boolean;
   };
+  /** Name of a `memory-style-*` skill that describes the writer protocol.
+   *  When set, save_memory points the LLM at this skill alongside WRITE.md.
+   *  null = no skill, WRITE.md is the sole source. */
+  memory_write_skill: string | null;
 }
 
 export interface MemorySystemDetail extends MemorySystemRow {

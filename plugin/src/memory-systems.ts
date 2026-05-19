@@ -85,10 +85,19 @@ export interface MemorySystemSettings {
     threshold_minutes: number;
     enabled: boolean;
   };
+  /** Name of a `memory-style-*` skill that describes the writer protocol
+   *  for this system. When set, save_memory surfaces the skill alongside
+   *  the system's WRITE.md so the LLM can load the canonical filing rules
+   *  instead of re-deriving them from a long WRITE.md. WRITE.md still
+   *  exists and may carry per-system tweaks; the skill is the default
+   *  shape, WRITE.md is the local override. null = no skill, WRITE.md is
+   *  the sole source (legacy engrams, bespoke systems). */
+  memory_write_skill: string | null;
 }
 
 export const DEFAULT_SETTINGS: MemorySystemSettings = {
   sleep: { threshold_files: 10, threshold_minutes: 60, enabled: true },
+  memory_write_skill: null,
 };
 
 export interface MemorySystemDetail extends MemorySystemRow {
@@ -494,6 +503,10 @@ export function readSettings(systemRoot: string): MemorySystemSettings {
         threshold_minutes: typeof parsed?.sleep?.threshold_minutes === "number" ? parsed.sleep.threshold_minutes : DEFAULT_SETTINGS.sleep.threshold_minutes,
         enabled: typeof parsed?.sleep?.enabled === "boolean" ? parsed.sleep.enabled : DEFAULT_SETTINGS.sleep.enabled,
       },
+      memory_write_skill:
+        typeof parsed?.memory_write_skill === "string" && parsed.memory_write_skill.trim()
+          ? parsed.memory_write_skill.trim()
+          : null,
     };
   } catch {
     return DEFAULT_SETTINGS;

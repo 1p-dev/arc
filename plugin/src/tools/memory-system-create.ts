@@ -74,7 +74,9 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         write: {
           type: "string",
           description:
-            "Full body of WRITE.md — the writer contract. Cover: write protocol (inbox-first / direct / hybrid), category catalogue with one-line descriptions, naming, filing decision rules, folder hygiene/sharding, dedup. For public systems INCLUDE a leading warning block listing what must never be saved (credentials, PII, internal hostnames, unreleased details, security info, internal pricing, anything embarrassing if leaked).",
+            "Body of WRITE.md. **Behaviour depends on `style_skill`:**\n" +
+            "- If `style_skill` IS set: keep this SHORT. WRITE.md should point at the skill as the canonical source and only carry system-specific overrides or notes (e.g. 'in this system we sub-shard `people/` by team' or 'don't save quarterly revenue figures'). The skill is the writer protocol; WRITE.md is local deltas.\n" +
+            "- If `style_skill` is NOT set: pass the full bespoke writer contract — write protocol (inbox-first / direct / hybrid), category catalogue with one-liners, naming, filing decision rules, folder hygiene, dedup. For public systems include a leading warning block listing what must never be saved (credentials, PII, internal hostnames, unreleased details, security info, internal pricing, anything embarrassing if leaked).",
         },
         categories: {
           type: "array",
@@ -106,7 +108,12 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         settings: {
           type: "object",
           description:
-            "Optional. Per-system settings.json. Currently used for sleep thresholds: `{ sleep: { threshold_files: 10, threshold_minutes: 60, enabled: true } }`. When inbox file count >= threshold_files OR minutes since last sleep >= threshold_minutes, the gateway scheduler triggers a sleep pass on this system. Defaults to threshold_files=10, threshold_minutes=60, enabled=true.",
+            "Optional. Per-system settings.json. Shape: `{ sleep: { threshold_files: 10, threshold_minutes: 60, enabled: true }, memory_write_skill: 'memory-style-agent-history' }`. Sleep thresholds default to 10/60/enabled. `memory_write_skill` (optional) names a `memory-style-*` skill that becomes the canonical writer protocol — see the `style_skill` param.",
+        },
+        style_skill: {
+          type: "string",
+          description:
+            "Optional. Name of a `memory-style-*` skill that describes the writer protocol for this system (e.g. 'memory-style-agent-history', 'memory-style-personal-notebook', 'memory-style-support-kb'). When set, the skill is the canonical source of filing rules — save_memory pulls it alongside the system's WRITE.md. Pass this when the system fits one of the standard style shapes; pass a custom WRITE.md without style_skill when the system is bespoke.",
         },
         include_suggestions: {
           type: "boolean",
@@ -235,13 +242,22 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
           await fs.mkdir(path.join(systemRoot, "suggestions"), { recursive: true });
         }
 
-        // settings.json — sleep thresholds + enabled flag
+        // settings.json — sleep thresholds + enabled flag + memory_write_skill
+        const styleSkillParam = typeof params.style_skill === "string" && params.style_skill.trim()
+          ? params.style_skill.trim()
+          : null;
+        const settingsStyleSkill = typeof (params.settings as any)?.memory_write_skill === "string" && (params.settings as any).memory_write_skill.trim()
+          ? (params.settings as any).memory_write_skill.trim()
+          : null;
         const settings: MemorySystemSettings = {
           sleep: {
             threshold_files: typeof (params.settings as any)?.sleep?.threshold_files === "number" ? (params.settings as any).sleep.threshold_files : DEFAULT_SETTINGS.sleep.threshold_files,
             threshold_minutes: typeof (params.settings as any)?.sleep?.threshold_minutes === "number" ? (params.settings as any).sleep.threshold_minutes : DEFAULT_SETTINGS.sleep.threshold_minutes,
             enabled: typeof (params.settings as any)?.sleep?.enabled === "boolean" ? (params.settings as any).sleep.enabled : DEFAULT_SETTINGS.sleep.enabled,
           },
+          // style_skill param wins over settings.memory_write_skill (the param
+          // is the dedicated knob; settings is the override slot)
+          memory_write_skill: styleSkillParam ?? settingsStyleSkill,
         };
         // Don't overwrite an existing settings.json (idempotency)
         try {
@@ -294,6 +310,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
           sleep_enabled: settings.sleep.enabled,
           threshold_files: settings.sleep.threshold_files,
           threshold_minutes: settings.sleep.threshold_minutes,
+          memory_write_skill: settings.memory_write_skill,
         });
         emitMemorySystemsUpdated(slug, { action: "create" });
 

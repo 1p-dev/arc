@@ -876,6 +876,7 @@ function SleepEditor({
   const [thresholdFiles, setThresholdFiles] = useState(settings?.sleep.threshold_files ?? 10);
   const [thresholdMinutes, setThresholdMinutes] = useState(settings?.sleep.threshold_minutes ?? 60);
   const [enabled, setEnabled] = useState(settings?.sleep.enabled ?? true);
+  const [styleSkill, setStyleSkill] = useState(settings?.memory_write_skill ?? "");
   const [saving, setSaving] = useState(false);
   const [triggering, setTriggering] = useState(false);
 
@@ -885,21 +886,24 @@ function SleepEditor({
     setThresholdFiles(settings.sleep.threshold_files);
     setThresholdMinutes(settings.sleep.threshold_minutes);
     setEnabled(settings.sleep.enabled);
+    setStyleSkill(settings.memory_write_skill ?? "");
   }, [settings]);
 
   const isDirty =
     settings != null &&
     (thresholdFiles !== settings.sleep.threshold_files ||
       thresholdMinutes !== settings.sleep.threshold_minutes ||
-      enabled !== settings.sleep.enabled);
+      enabled !== settings.sleep.enabled ||
+      (styleSkill.trim() || null) !== settings.memory_write_skill);
 
   async function save() {
     setSaving(true);
     try {
       await setMemorySystemSettings(gw, slug, {
         sleep: { threshold_files: thresholdFiles, threshold_minutes: thresholdMinutes, enabled },
+        memory_write_skill: styleSkill.trim() ? styleSkill.trim() : null,
       });
-      toast.success("Sleep settings saved");
+      toast.success("Settings saved");
     } catch (e: any) {
       toast.error(e?.message ?? "Save failed");
     } finally {
@@ -955,6 +959,23 @@ function SleepEditor({
           <div className="text-xs text-muted-foreground mb-1">Status</div>
           <div className="text-lg font-semibold">{sleepRunning ? "running" : enabled ? "scheduled" : "disabled"}</div>
         </div>
+      </div>
+
+      <div className="border-t pt-5 mb-5">
+        <Label htmlFor={`style-skill-${slug}`} className="text-sm font-medium">Write protocol skill</Label>
+        <p className="text-xs text-muted-foreground mt-0.5 mb-2">
+          A <code className="text-xs">memory-style-*</code> skill that carries the canonical writer rules for this system.
+          When set, <code className="text-xs">save_memory</code> points the agent at this skill alongside the system's WRITE.md.
+          Leave empty to make WRITE.md the only source.
+        </p>
+        <Input
+          id={`style-skill-${slug}`}
+          type="text"
+          value={styleSkill}
+          onChange={(e) => setStyleSkill(e.target.value)}
+          placeholder="e.g. memory-style-agent-history"
+          className="font-mono text-sm"
+        />
       </div>
 
       <div className="border-t pt-5">

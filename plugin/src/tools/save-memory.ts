@@ -29,6 +29,7 @@ import { resolveSkill } from "../skill-resolution.js";
 import {
   getMemorySystem,
   listMemorySystems,
+  readSettings,
   type MemorySystemRow,
 } from "../memory-systems.js";
 import { isAgentSandboxed } from "../agent-sandbox.js";
@@ -334,6 +335,8 @@ const PUBLIC_NOTE =
 function renderSingleSystemGuide(row: MemorySystemRow): string {
   const lines: string[] = [];
   const title = row.purpose ? `\`${row.slug}\` — ${row.purpose.split("\n")[0].trim()}` : `\`${row.slug}\``;
+  const settings = readSettings(row.system_root);
+  const styleSkill = settings.memory_write_skill;
   lines.push(`# Memory System: ${title}`);
   lines.push("");
   lines.push(WARNING_LINE);
@@ -343,6 +346,10 @@ function renderSingleSystemGuide(row: MemorySystemRow): string {
   if (row.categories.length > 0) {
     lines.push(`- **Categories**: ${row.categories.join(", ")}`);
   }
+  if (styleSkill) {
+    lines.push(`- **Write protocol skill**: \`${styleSkill}\` — load with \`skills_load\` for the canonical writer rules. WRITE.md below carries this system's local tweaks (if any).`);
+  }
+  lines.push(`- **Fold-indexed zone**: everything under \`${row.system_root}/memory/\` is indexed for semantic search. Anything outside \`memory/\` (\`system/\`, root-level files, \`suggestions/\`) is NOT indexed.`);
   if (row.audience === "public") {
     lines.push("");
     lines.push(PUBLIC_NOTE);
@@ -356,7 +363,11 @@ function renderSingleSystemGuide(row: MemorySystemRow): string {
   lines.push("");
   lines.push("---");
   lines.push("");
-  lines.push("## WRITE.md (filing rules — read in full before saving)");
+  lines.push(
+    styleSkill
+      ? `## WRITE.md (system-specific overrides — the canonical rules live in the \`${styleSkill}\` skill)`
+      : "## WRITE.md (filing rules — read in full before saving)",
+  );
   lines.push("");
   lines.push(readWriteMd(row.system_root));
   lines.push("");
@@ -364,15 +375,30 @@ function renderSingleSystemGuide(row: MemorySystemRow): string {
   lines.push("");
   lines.push("## How to save");
   lines.push("");
-  lines.push(
-    "1. Decide the destination path inside the system root per WRITE.md. Most entries land in `memory/inbox/` (Fold-indexed, picked up by the engram sleep agent for consolidation); some systems route straight into `memory/concepts/<cat>/` or `memory/events/`.",
-  );
-  lines.push(
-    "2. Use `write` or `workspace_write_file` to create the file. Pick a dated, kebab-case filename like `YYYY-MM-DD-short-slug.md` unless WRITE.md says otherwise.",
-  );
-  lines.push(
-    "3. If your content doesn't fit any rule cleanly, surfaces a gap, or sits between two categories: **note the issue in the file body** AND edit `WRITE.md` to capture the clarification for future saves. Append a one-line entry to `system/changelog.md` if you change a contract file.",
-  );
+  if (styleSkill) {
+    lines.push(
+      `1. If you haven't already, \`skills_load({ name: "${styleSkill}" })\` to get the canonical writer protocol. Then apply any local overrides in WRITE.md above.`,
+    );
+    lines.push(
+      "2. Decide the destination path inside the system root. Most entries land in `memory/inbox/` (Fold-indexed, picked up by the engram sleep agent for consolidation); some systems route straight into `memory/concepts/<cat>/` or `memory/events/`. Everything under `memory/` is indexed; nothing else is.",
+    );
+    lines.push(
+      "3. Use `write` or `workspace_write_file` to create the file. Pick a dated, kebab-case filename like `YYYY-MM-DD-short-slug.md` unless the skill or WRITE.md says otherwise.",
+    );
+    lines.push(
+      "4. If your content doesn't fit any rule cleanly, surfaces a gap, or sits between two categories: **note the issue in the file body** AND edit WRITE.md to capture the clarification for future saves. Append a one-line entry to `system/changelog.md` if you change a contract file.",
+    );
+  } else {
+    lines.push(
+      "1. Decide the destination path inside the system root per WRITE.md. Most entries land in `memory/inbox/` (Fold-indexed, picked up by the engram sleep agent for consolidation); some systems route straight into `memory/concepts/<cat>/` or `memory/events/`. Everything under `memory/` is indexed; nothing else is.",
+    );
+    lines.push(
+      "2. Use `write` or `workspace_write_file` to create the file. Pick a dated, kebab-case filename like `YYYY-MM-DD-short-slug.md` unless WRITE.md says otherwise.",
+    );
+    lines.push(
+      "3. If your content doesn't fit any rule cleanly, surfaces a gap, or sits between two categories: **note the issue in the file body** AND edit `WRITE.md` to capture the clarification for future saves. Append a one-line entry to `system/changelog.md` if you change a contract file.",
+    );
+  }
   lines.push("");
   lines.push(
     "If this isn't the right system after all, call `save_memory({})` (no args) to see every system you can write to.",
