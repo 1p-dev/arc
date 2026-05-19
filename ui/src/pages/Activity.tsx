@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Activity as ActivityIcon, Inbox } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import PageShell from "@/components/PageShell";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
@@ -115,7 +115,20 @@ export default function ActivityPage() {
 
   return (
     <PageShell maxWidth="full">
-      <div className="space-y-4">
+      <div className="space-y-6">
+      {/* Page header */}
+      <div className="flex items-start gap-3">
+        <div className="w-10 h-10 rounded-2xl bg-sidebar-accent flex items-center justify-center shrink-0">
+          <ActivityIcon className="w-5 h-5 text-brand-icon" strokeWidth={2} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl font-semibold leading-tight">Activity</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Inbound messages, job updates, and channel events across all your agents.
+          </p>
+        </div>
+      </div>
+
       {/* Mark All Read button */}
       {unreadIdsOnPage.length > 0 && (
         <div className="flex justify-center">
@@ -129,7 +142,7 @@ export default function ActivityPage() {
       )}
 
       {!hasMessages && loading && (
-        <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
+        <div className="bg-card rounded-2xl border border-border divide-y divide-border overflow-hidden shadow-sm">
           {Array.from({ length: 5 }).map((_, i) => (
             <div key={i} className="flex items-start gap-3 px-4 py-3.5">
               <Skeleton className="w-8 h-8 rounded-full shrink-0" />
@@ -147,8 +160,14 @@ export default function ActivityPage() {
       )}
 
       {!hasMessages && !loading && (
-        <div className="bg-card rounded-xl border border-border px-5 py-10 text-sm text-muted-foreground text-center">
-          No messages
+        <div className="flex flex-col items-center justify-center text-center py-14">
+          <div className="w-12 h-12 rounded-2xl bg-sidebar-accent flex items-center justify-center mb-3">
+            <Inbox className="w-6 h-6 text-brand-icon" strokeWidth={1.75} />
+          </div>
+          <p className="text-sm font-medium text-foreground">No activity yet</p>
+          <p className="text-xs text-muted-foreground mt-1 max-w-sm">
+            Inbound messages and job events will appear here as your agents work.
+          </p>
         </div>
       )}
 
@@ -161,7 +180,7 @@ export default function ActivityPage() {
             <div className="h-px flex-1 bg-border" />
           </div>
 
-          <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
+          <div className="bg-card rounded-2xl border border-border divide-y divide-border overflow-hidden shadow-sm">
             {group.items.map((msg) => {
               const isRead = msg.toAgentId !== "operator" || msg.readBy.includes("operator");
               const name = agentName(msg.fromAgentId);

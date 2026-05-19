@@ -1,4 +1,4 @@
-import { MessageCircle, Loader2, Plus, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
+import { MessageCircle, Loader2, Plus, ChevronLeft, ChevronRight, ChevronDown, Users } from "lucide-react";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { DragDropContext, Droppable, Draggable, type DropResult } from "@hello-pangea/dnd";
@@ -187,6 +187,19 @@ export default function Agents() {
     <PageShell maxWidth="full">
       <div className="space-y-6">
 
+      {/* Page header */}
+      <div className="flex items-start gap-3">
+        <div className="w-10 h-10 rounded-2xl bg-sidebar-accent flex items-center justify-center shrink-0">
+          <Users className="w-5 h-5 text-brand-icon" strokeWidth={2} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl font-semibold leading-tight">Agents</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Manage your AI agents — open chats, edit configuration, or spin up new agents.
+          </p>
+        </div>
+      </div>
+
       {/* Tab bar */}
       <div className="flex items-center gap-3">
         <DragDropContext onDragEnd={handleTabDragEnd}>
@@ -296,11 +309,27 @@ export default function Agents() {
       )}
 
       {!loading && !error && agents.length === 0 && query && (
-        <p className="text-sm text-muted-foreground py-8 text-center">No agents match &ldquo;{query}&rdquo;</p>
+        <div className="flex flex-col items-center justify-center text-center py-12">
+          <div className="w-12 h-12 rounded-2xl bg-sidebar-accent flex items-center justify-center mb-3">
+            <Users className="w-6 h-6 text-brand-icon" strokeWidth={1.75} />
+          </div>
+          <p className="text-sm font-medium text-foreground">No agents match</p>
+          <p className="text-xs text-muted-foreground mt-1 max-w-sm">
+            Nothing matched &ldquo;{query}&rdquo;. Try a different search term.
+          </p>
+        </div>
       )}
 
       {!loading && !error && agents.length === 0 && !query && activeTab !== "All" && (
-        <p className="text-sm text-muted-foreground py-8 text-center">No agents in &ldquo;{activeTab}&rdquo;</p>
+        <div className="flex flex-col items-center justify-center text-center py-12">
+          <div className="w-12 h-12 rounded-2xl bg-sidebar-accent flex items-center justify-center mb-3">
+            <Users className="w-6 h-6 text-brand-icon" strokeWidth={1.75} />
+          </div>
+          <p className="text-sm font-medium text-foreground">No agents in &ldquo;{activeTab}&rdquo;</p>
+          <p className="text-xs text-muted-foreground mt-1 max-w-sm">
+            Tag an agent with &ldquo;{activeTab}&rdquo; or pick a different tab.
+          </p>
+        </div>
       )}
 
       {/*
