@@ -17,6 +17,7 @@ import { useSession, type SessionMessage } from "@/contexts/SessionContext";
 import { GatewayContext } from "@/gateway/store";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { buildForgeBootstrapMessage } from "@/lib/forgeBootstrap";
+import { isSilentReplyStreamingPrefix } from "@/lib/sanitize-text";
 import { cn } from "@/lib/utils";
 import {
   ResizablePanel,
@@ -881,7 +882,9 @@ function ChatArtifactWorkspaceView({
   const transformAssistantText = useMemo<TransformAssistantText>(() => {
     return ({ text, runId, done }) => {
       const sanitized = stripPromptLeak(text);
-      if (sanitized.trim() === "NO_REPLY") return "";
+      // Suppress NO_REPLY -- and any uppercase prefix of it ("NO", "NO_",
+      // "NO_R", ...) so partial fragments never paint mid-stream as "NO!".
+      if (isSilentReplyStreamingPrefix(sanitized)) return "";
       const parsed = parseArtifacts(sanitized);
 
       if (parsed.artifacts.length > 0) {
@@ -928,7 +931,7 @@ function ChatArtifactWorkspaceView({
   const stripAssistantText = useCallback(
     (text: string): string => {
       const sanitized = stripPromptLeak(text);
-      if (sanitized.trim() === "NO_REPLY") return "";
+      if (isSilentReplyStreamingPrefix(sanitized)) return "";
       return parseArtifacts(sanitized).chatText;
     },
     [],

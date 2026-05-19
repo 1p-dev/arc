@@ -34,6 +34,10 @@ interface SessionSummary {
   contextTokens?: number;
   spawnedBy?: string;
   spawnDepth?: number;
+  /** Tools the agent has loaded via tools_load this session. */
+  loadedTools?: string[];
+  /** Skills pinned via skills_load(persistent: true) this session. */
+  loadedSkills?: string[];
   updatedAt: string;
 }
 
@@ -378,6 +382,17 @@ function SessionList({
                       )}
                       {s.provider && <span className="opacity-70">{s.provider}</span>}
                       {s.totalTokens != null && <span className="tabular-nums">{formatNumber(s.totalTokens)} tok</span>}
+                      {s.spawnedBy && <span className="opacity-70">spawn:{s.spawnedBy}</span>}
+                      {s.loadedTools && s.loadedTools.length > 0 && (
+                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 rounded-full" title={s.loadedTools.join(", ")}>
+                          +{s.loadedTools.length} tools
+                        </Badge>
+                      )}
+                      {s.loadedSkills && s.loadedSkills.length > 0 && (
+                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 rounded-full" title={s.loadedSkills.join(", ")}>
+                          +{s.loadedSkills.length} skills
+                        </Badge>
+                      )}
                     </div>
                   </div>
                 </button>
@@ -723,6 +738,18 @@ function SessionDetailView({
           {session.spawnDepth != null && session.spawnDepth > 0 && (
             <span>
               <strong>Spawn depth:</strong> {session.spawnDepth}
+            </span>
+          )}
+          {session.loadedTools && session.loadedTools.length > 0 && (
+            <span title={session.loadedTools.join(", ")}>
+              <strong>Loaded tools ({session.loadedTools.length}):</strong>{" "}
+              <span className="font-mono">{session.loadedTools.join(", ")}</span>
+            </span>
+          )}
+          {session.loadedSkills && session.loadedSkills.length > 0 && (
+            <span title={session.loadedSkills.join(", ")}>
+              <strong>Loaded skills ({session.loadedSkills.length}):</strong>{" "}
+              <span className="font-mono">{session.loadedSkills.join(", ")}</span>
             </span>
           )}
           {session.updatedAt && (

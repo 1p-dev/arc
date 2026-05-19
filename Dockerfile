@@ -8,7 +8,7 @@
 # Global ARG -- must be before the first FROM to be usable in FROM instructions.
 # Pin to a specific commit tag (g1-<short-sha>) for reproducible builds.
 # Update OPENCLAW_COMMIT when upgrading the fork -- see SETUP.md.
-ARG OPENCLAW_COMMIT=fa8aca5
+ARG OPENCLAW_COMMIT=b9d720f
 
 # ============================================
 # Stage 0: Resolve git commit hash + version

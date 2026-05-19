@@ -29,6 +29,7 @@ import { createOperatorAskTool } from "./tools/operator-ask.js";
 import { createOperatorNotifyTool } from "./tools/operator-notify.js";
 import { createOperatorChannelConfigTool } from "./tools/operator-channel-config.js";
 import { createAgentCreateTool } from "./tools/agent-create.js";
+import { createAgentInspectTool } from "./tools/agent-inspect.js";
 import {
   createSandboxWorkspaceShareTool,
   createSandboxWorkspaceUnshareTool,
@@ -52,6 +53,19 @@ import { createToolsLoadTool } from "./tools/tools-load.js";
 import { createToolsListTool } from "./tools/tools-list.js";
 import { createToolsManageTool } from "./tools/tools-manage.js";
 import { createSaveMemoryTool } from "./tools/save-memory.js";
+import { createMemorySystemCreateTool } from "./tools/memory-system-create.js";
+import {
+  createMemorySystemDeleteTool,
+  createMemorySystemListTool,
+  createMemorySystemGetTool,
+  createMemorySystemSettingsGetTool,
+  createMemorySystemSettingsSetTool,
+  createMemorySystemSleepCandidatesTool,
+  createMemorySystemSleepCompleteTool,
+  createMemorySystemSleepTriggerTool,
+  createMemorySystemUpdateAccessTool,
+  createMemorySystemUpgradeEngramTool,
+} from "./tools/memory-system-manage.js";
 import { createSkillsRefreshTool } from "./tools/skills-refresh.js";
 import { createSkillsLoadTool } from "./tools/skills-load.js";
 import { createFlowdownLintTool } from "./tools/flowdown-lint.js";
@@ -159,6 +173,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
 
   // --- Agent provisioning ---
   api.registerTool((_ctx: any) => createAgentCreateTool());
+  api.registerTool(() => createAgentInspectTool());
   api.registerTool((_ctx: any) => createAvatarSetTool());
   api.registerTool((ctx: any) => createOnboardingCompleteTool(ctx.agentId));
 
@@ -275,13 +290,24 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     const deliverToSession = async (params: { sessionKey: string; message: string; deliver: boolean; idempotencyKey?: string }) => {
       return await api.runtime.subagent.run(params);
     };
-    return createToolsLoadTool(ctx.sessionKey, deliverToSession);
+    return createToolsLoadTool(ctx.sessionKey, deliverToSession, ctx.agentId);
   });
   api.registerTool((ctx: any) => createToolsListTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createToolsManageTool(ctx.workspaceDir, ctx.agentId));
 
   // --- Save memory (step 3 low-friction save) ---
   api.registerTool((ctx: any) => createSaveMemoryTool(ctx.workspaceDir, ctx.sessionKey, ctx.agentId));
+  api.registerTool((ctx: any) => createMemorySystemCreateTool(ctx.workspaceDir));
+  api.registerTool(() => createMemorySystemListTool());
+  api.registerTool(() => createMemorySystemGetTool());
+  api.registerTool(() => createMemorySystemSettingsGetTool());
+  api.registerTool(() => createMemorySystemSettingsSetTool());
+  api.registerTool(() => createMemorySystemSleepTriggerTool());
+  api.registerTool(() => createMemorySystemSleepCompleteTool());
+  api.registerTool(() => createMemorySystemSleepCandidatesTool());
+  api.registerTool(() => createMemorySystemDeleteTool());
+  api.registerTool(() => createMemorySystemUpdateAccessTool());
+  api.registerTool(() => createMemorySystemUpgradeEngramTool());
 
   // --- Flowdown linting ---
   api.registerTool((ctx: any) => createFlowdownLintTool(ctx.workspaceDir));

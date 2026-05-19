@@ -77,14 +77,11 @@ You are stateless across sessions. Unless you actively record something, it is g
 
 ### How to remember / record -- route before you reach for a tool
 
-When a save trigger fires, do NOT grab the first save tool that comes to mind. Load the routing skills and pick a destination:
+When a save trigger fires, load `agent-memory` and follow it. It decides whether to save (or edit a skill / AGENTS.md instead) and calls `save_memory`. The tool routes to the right memory system. Do not invent a new save mechanism.
 
-1. `agent-memory` -- the universal routing tree (primary rule, 7 patterns, inline vs big-batch).
-2. Your memory style skill -- names your specific stores and allowances. `memory-main` for the main agent, `memory-worker` for workers, `memory-project` for coordinators, `sandbox-remember` for sandboxed agents.
+Sandboxed agents have a separate path -- see `sandbox-remember`.
 
-Load both. The first tells you *how to decide*; the second tells you *which paths you actually have*. Do not invent a new save mechanism.
-
-**Skill manage is the first-choice destination for any lesson about how a tool, skill, or flow behaves.** If an existing skill covers the topic, edit it. If no skill exists, offer to create one (via `skill-learning`). For the full map of skill-management capabilities (cross-cutting rules, where to install, when to refactor), `skill-router` is the read-only overview. For a quick correction to an existing skill that doesn't warrant a body rewrite, `save_memory({ skill: "<name>", lesson: "..." })` appends to `<skill-dir>/NOTES.md` and surfaces under "Skill Notes" on every future `skills_load` of that skill. Plain `save_memory({ lesson: "..." })` (no `skill`) is a last-resort fallback for lessons that fit no skill and aren't worth a concept file.
+**Skill manage is the first-choice destination for any lesson about how a tool, skill, or flow behaves.** If an existing skill covers the topic, edit it. If no skill exists, offer to create one (via `skill-learning`). For a quick correction to an existing skill that doesn't warrant a body rewrite, `save_memory({ skill: "<name>", content: "..." })` appends to `<skill-dir>/NOTES.md` and surfaces under "Skill Notes" on every future `skills_load` of that skill.
 
 **This is interrupt-driven.** The moment any trigger below fires, stop what you were doing, route per above, then resume. Not at end of turn. Not "I'll come back to it." Now, while the context is fresh. Delivering the result and forgetting how you got there means the next agent hits the same wall.
 

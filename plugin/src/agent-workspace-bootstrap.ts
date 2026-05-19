@@ -66,7 +66,7 @@ function interpolate(template: string, vars: Record<string, string>): string {
 // ---------------------------------------------------------------------------
 
 const WORKSPACE_FILES = [
-  "AGENTS.md", "USER.md", "HEARTBEAT.md", "ENGRAM.md",
+  "AGENTS.md", "USER.md", "HEARTBEAT.md",
 ] as const;
 
 /** Files shared across all roles, loaded from main/ templates (no interpolation). */

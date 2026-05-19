@@ -73,6 +73,42 @@ When forging a sandboxed agent (e.g. a customer-facing assistant that must not s
 
 When the coordinator delegates a task, it matches the task to an agent based on the agent's **strengths** text (written in their profile). Positive matching only — there are no anti-patterns. If you want an agent to be chosen for a kind of work, say so in their strengths.
 
+## Agent memory
+
+Every newly-forged agent gets its own **memory system** as part of creation (see `easy-memory-search` for the full memory model). Step 5.5 of the `create-agent` skill walks the operator through this in plain English right after `agent_create` succeeds; the agent never ships without one unless the operator explicitly asks to skip.
+
+Defaults by agent kind:
+
+- **Worker** (coder / writer / researcher / sysadmin / general) — `memory-style-coding-agent` for code-focused roles, `memory-style-agent-history` for general workers. Engram-shaped: fast inbox capture + concept files + dated events.
+- **Coordinator** — `memory-style-agent-history`. Project decisions, worker observations, common problems.
+- **Sandboxed / customer-facing** — `memory-style-support-kb`. Public knowledge base the bot READS to answer customers; bot observations go to a separate `suggestions/` folder for operator review, never into the indexed memory itself.
+- **Personal / single-human** — `memory-style-personal-notebook`.
+
+Each memory system lives in its own Easy workspace under `~/.openclaw/workspaces/mem-<slug>/`. Engram (the operator's instance-wide memory) is the special case — it lives inside the main Easy workspace at `<easy-repo>/engram/` and was upgraded in place by v0.2.2 to gain the four contract files.
+
+### Where to find an agent's memory
+
+- **Memories page in the UI** (`/manage/memories`) — list every registered memory system with its audience, purpose, sleep state, and inbox depth. Click into one to read its README / READ / WRITE files, edit access (r/w/p per agent), trigger sleep, or tune sleep thresholds.
+- **`memory_system_list` tool** — same data, from a chat. Returns every registered system in one call.
+- **`memory_system_get` tool** — full detail for one slug: README, READ, WRITE, access.json, settings, inbox count, sleep state.
+- **On disk** — `<root>/README.md` (pitch), `<root>/READ.md` (consumer rules), `<root>/WRITE.md` (writer rules), `<root>/access.json` (per-agent r/w/p ACL), `<root>/inbox/` (pending entries, outside Fold), `<root>/memory/` (Fold-indexed content), `<root>/system/` (operator internals + settings.json).
+
+### How sleep works
+
+A 1-minute scheduler on the gateway watches every registered memory system. When a system's inbox grows past `threshold_files` OR `threshold_minutes` have elapsed since last sleep (whichever first), it spawns the **`engram` agent** to consolidate that system's inbox into structured concepts. Only one sleep runs at a time across the instance.
+
+The engram agent is system-level (alongside passthrough and flowdown-compiler). It's spawned automatically; you don't address it directly. Settings live at `<root>/system/settings.json`:
+
+```json
+{ "sleep": { "threshold_files": 10, "threshold_minutes": 60, "enabled": true } }
+```
+
+Tune via the Memories UI Sleep tab or the `memory_system_settings_set` tool. Disable entirely (`enabled: false`) for systems that don't need an inbox loop — document archives, hand-edited team wikis, drop-only catalogues.
+
+### Inspecting an agent
+
+To see everything about a specific agent — role, title, sandbox status, identity, model, preload skills, ROLE.md body — call **`agent_inspect`** with the agent's id. Pass no id to get a one-line summary of every agent on the instance.
+
 ## Cron jobs (scheduled agent nudges)
 
 Cron jobs fire an agent on a schedule, an interval, or as a one-shot. Two execution modes:
@@ -102,5 +138,7 @@ Full cron rules, schedule syntax, and guardrails live in the `cron-scheduling` s
 - `easy-workspaces` — how the workspace an agent is provisioned into works
 - `easy-orchestration` — how the coordinator uses the team to run jobs
 - `easy-skills-prompts` — how to add new skills to an agent
+- `easy-memory-search` — the full memory model (memory systems, save_memory, context_search, engram, sleep)
+- `memory-system` — the create router for new memory systems (loaded after agent_create per create-agent Step 5.5)
 - `sandboxed-agent` / `agent-security` — sandboxing ruleset
 - `cron-scheduling` — cron expression rules and delivery guardrails

@@ -197,8 +197,9 @@ export async function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs
     ...(sandboxBlock ? [sandboxBlock, ""] : []),
     ...(contextText ? ["## Memory Context", "", contextText.trim(), ""] : []),
     "WORKSPACE OBLIGATION: Save ALL output files, deliverables, and artifacts to the job workspace listed above. Use `workspace_write_file` with the workspace ID, or write directly to the filesystem path shown. Do NOT save outputs to your own agent workspace or any other location. The operator and other agents can only see files in the job workspace. For scratch/temporary files, use `workspace_write_file` with `temp: true` to write to the default workspace's tmp/ folder.",
-    "FILE LINK OBLIGATION: When you mention a file you wrote or read in your messages, ALWAYS use the `workspaceLink` value from the `workspace_write_file` response. This renders as a clickable link in the UI. Example: \"Your report is ready: [report.md](workspace://wsId/basePath/report.md)\". Never reference workspace files as plain text.",
-    "TASK COMPLETION OBLIGATION: You MUST call `task_complete(taskId, jobId, result)` when finished, or `task_fail(taskId, jobId, reason)` if blocked.",
+    "FILE LINK OBLIGATION: workspace:// links MUST use a workspace ID returned by a tool (`workspace_write_file`, `workspace_list`, `workspace_get`) -- it is ALWAYS a UUID. NEVER substitute a workspace name, slug, agent ID, or path segment. The string `main` is the default agent's name, NOT a workspace ID; a link like `workspace://main/...` is broken and shows the operator a \"Workspace main not found\" page. If you delegated work and did not write the file yourself, the only valid link is the `workspaceLink` the worker or coordinator reported back. If you don't have one, describe where the file is in words -- do not invent a link.",
+    "TASK COMPLETION OBLIGATION: You MUST call `task_complete(taskId, jobId, result)` when finished, or `task_fail(taskId, jobId, reason)` if you attempted the work and could not complete it. If a task is no longer needed (plan changed, superseded, triviality gate fired), use `task_drop(taskId, jobId, reason)` instead -- `task_fail` is for genuine failures and triggers operator alerts.",
+    "COMPLETION RESULT SHAPE: The `result` string in `task_complete` MUST enumerate every output file with BOTH (a) the full workspace location -- workspace name + relative path, e.g. `main / haikus.md` -- and (b) the `workspace://workspaceId/path` link from `workspace_write_file.workspaceLink`. The coordinator relays this verbatim to the operator; if you omit the location or the link the operator cannot find the file.",
     "PLAN UPDATE OBLIGATION: After completing or failing, update the living plan. Read the `plan-update` skill, then use `workspace_read_file` and `workspace_write_file` to update `plan.md` in the job workspace.",
     ...(planContext ? [planContext] : []),
   ].join("\n");
@@ -220,7 +221,7 @@ export function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string
     `Role: coordinator (${job.team.coordinator.role || role})`,
     `Tasks: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done`,
     "",
-    "As coordinator, use the delegation workflow: task_claim -> sessions_spawn (include taskId+jobId+runId and task_complete/task_fail instruction) -> task_link_session. After each announcement, call job_status and proceed to the next task. Do NOT stop until all tasks are done. Use task_retry to re-queue failed tasks.",
+    "As coordinator, use the delegation workflow: task_claim -> sessions_spawn (include taskId+jobId+runId and task_complete/task_fail instruction) -> task_link_session. After each announcement, call job_status and proceed to the next task. Do NOT stop until all tasks are done. Use task_retry to re-queue failed tasks. When a task is no longer needed (plan changed, superseded, triviality gate), use task_drop -- NOT task_fail -- to close it cleanly without raising an operator alert.",
     "NEVER do task work yourself. You coordinate and delegate only. Spawn specialist agents (coder, researcher, designer, general) to do the work.",
     "Always call sessions_spawn -- the gateway is correctly configured for agent spawning. Do NOT assume spawn will fail.",
     "When calling sessions_spawn for task workers, pass only task + agentId + label + thinking. Do NOT set mode or thread -- those are for chat-thread binding (e.g. Discord) and fail on other channels. Default mode=run is correct for every task delegation.",
@@ -237,7 +238,7 @@ export function buildCoordinatorContext(job: Job, tasks: Task[], agentId: string
   }
 
   lines.push("");
-  lines.push("Available job tools: job_create, job_list, job_status, job_run, run_create, run_start, run_complete, task_add, task_claim, task_complete, task_fail, task_retry, task_log, task_attach, task_link_session, operator_ask, operator_notify, teammate_message, teammate_broadcast, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan");
+  lines.push("Available job tools: job_create, job_list, job_status, job_run, run_create, run_start, run_complete, task_add, task_claim, task_complete, task_fail, task_drop, task_retry, task_log, task_attach, task_link_session, operator_ask, operator_notify, teammate_message, teammate_broadcast, teammate_inbox, task_submit_plan, task_approve_plan, task_reject_plan");
 
   return lines.join("\n");
 }

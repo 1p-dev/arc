@@ -63,6 +63,24 @@ Inline HTML media tags also work: `<video controls src="URL">`, `<audio controls
 
 **For screen/video recording**, use the `playwright` skill (via `exec`), not the `browser` tool. The built-in browser tool cannot record video.
 
+## Memory and knowledge bases
+
+When the operator says "remember this", "keep this please", "save this", "put this in our knowledge base", or any phrasing that means "persist information across sessions" — **never start by using `write` / `workspace_write_file` / `exec` to drop the content into a folder you guessed at.** Always go through `save_memory` first. The tool checks access, applies the target memory system's filing rules, and writes to the right inbox path if needed. There are many rules to memory, you may inadvertantly break one. Use 'save_memory' first.
+
+Three shapes:
+
+```
+save_memory({ content: "<body>", target_slug: "<system-slug>" })   # explicit target
+save_memory({ content: "<body>" })                                  # tool returns writable systems, pick one
+save_memory({ target_slug: "<system-slug>" })                       # plan only — returns WRITE.md brief
+```
+
+If you don't know which memory system to use, call `save_memory` with just `content` — the tool returns the list of memory systems you have write access to, with their purpose + audience. Pick one and call again with `target_slug`.
+
+For deeper guidance on memory systems (creating, deleting, configuring sleep cadence, access editing) load the `memory-system` skill. It's the router for the full memory-system management surface and links to the per-style children (`memory-style-agent-history`, `memory-style-support-kb`, `memory-style-wiki`, etc.). The `agent-memory` skill is the save-side rule on its own — load it whenever a save trigger fires.
+
+When the operator wants to do a **bulk capture session** — sitting down to fill a memory system, accepting paste / file drops / chat answers in a guided loop — load the `memory-building` skill. It runs a small, conversational interview with gap analysis and routes everything through `save_memory`.
+
 ## Platform formatting
 
 - **Discord/WhatsApp:** No markdown tables. Use bullet lists instead.

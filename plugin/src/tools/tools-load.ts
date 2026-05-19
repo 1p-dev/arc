@@ -192,6 +192,7 @@ function asStringArray(value: unknown): string[] {
 export function createToolsLoadTool(
   registrationSessionKey?: string,
   deliverToSession?: SessionDeliverFn,
+  registrationAgentId?: string,
 ) {
   return {
     name: "tools_load",
@@ -221,7 +222,12 @@ export function createToolsLoadTool(
     async execute(_id: string, params: Record<string, unknown>, ctx?: any) {
       try {
         const sessionKey = ctx?.sessionKey || registrationSessionKey || "";
-        const agentId = typeof ctx?.agentId === "string" ? ctx.agentId : "";
+        // agentId comes from registration context (api.registerTool factory ctx).
+        // Per-call ctx may omit it; the registration ctx always has it for
+        // agent-scoped tools. See engram/concepts/problems/plugin-tool-sessionkey-registration.md.
+        const agentId = (typeof ctx?.agentId === "string" && ctx.agentId)
+          || registrationAgentId
+          || "";
         if (!sessionKey) {
           return err("no_session", "Cannot load tools: no session key available.");
         }

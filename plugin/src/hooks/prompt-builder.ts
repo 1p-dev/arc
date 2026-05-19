@@ -162,13 +162,22 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       const skillsRoot = nodePath.join(os.homedir(), ".openclaw", "skills");
       const workspacesRoot = nodePath.join(os.homedir(), ".openclaw", "workspaces");
       const servicesFile = nodePath.join(os.homedir(), ".openclaw", "services.json");
-      return [
+      // Public UI/gateway base URL (OPENCLAW_PUBLIC_URL). When unset, omit the
+      // line entirely rather than emit a placeholder — agents that build URLs
+      // for external channels (telegram/email/voice) should branch on its
+      // presence, not paper over a missing config.
+      const lines = [
         "## System paths",
         `- OpenClaw docs: \`${openclawDocs}\``,
         `- Skills root: \`${skillsRoot}\``,
         `- Workspaces root: \`${workspacesRoot}\``,
         `- Service registry: \`${servicesFile}\``,
-      ].join("\n");
+      ];
+      const publicUrl = process.env.OPENCLAW_PUBLIC_URL?.trim().replace(/\/+$/, "");
+      if (publicUrl) {
+        lines.push(`- Public UI base URL: \`${publicUrl}\` (prepend this to relative UI routes like \`/jobs/<id>\` when linking from non-webchat channels)`);
+      }
+      return lines.join("\n");
     })();
 
     // Config-driven prompt suppression (replaces hardcoded passthrough check).

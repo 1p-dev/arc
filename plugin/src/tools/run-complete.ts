@@ -132,7 +132,7 @@ export function createRunCompleteTool() {
             runId: run.id,
             summary: run.summary,
             unblockedRuns,
-            hint: "Now present deliverables to the operator. List every output file as a workspace:// link (e.g. [report.md](workspace://wsId/path)). Include inline previews for small files. Check your message for any bare file names and convert them to workspace links before sending.",
+            hint: "Now present deliverables to the operator. For EVERY output file, show both: (a) the full workspace location -- workspace name and relative path, e.g. `main / haikus.md` -- and (b) a `workspace://workspaceId/path` link using the `workspaceLink` returned by `workspace_write_file`. The workspaceId is the UUID from the tool result; never substitute the workspace name, slug, or agent ID. If you delegated and have no tool-returned link, say so in words rather than inventing one. Include inline previews for small files. Replace every bare filename with a link before sending.",
           }, null, 2),
         }],
       };

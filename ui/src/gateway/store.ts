@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { GatewayClient } from "./client";
 import { loadConfig, saveConfig, isConfigured, getApiUrl, resolveGatewayUrl, isDirectMode } from "./settings";
 import { createSidecarApi } from "./sidecarApi";
-import { agentsMonitor, skillsMonitor } from "../monitors/instances";
+import { agentsMonitor, skillsMonitor, memorySystemsMonitor } from "../monitors/instances";
 
 // One client for the entire app lifetime
 export const gatewayClient = new GatewayClient();
@@ -65,6 +65,7 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     agentsMonitor.start(gatewayClient);
     skillsMonitor.start(gatewayClient);
+    memorySystemsMonitor.start(gatewayClient);
 
     // Wait for initial connect (started at module load) to finish.
     initialConnectPromise.finally(() => setReady(true));
@@ -72,6 +73,7 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
     return () => {
       agentsMonitor.stop();
       skillsMonitor.stop();
+      memorySystemsMonitor.stop();
     };
   }, []);
 

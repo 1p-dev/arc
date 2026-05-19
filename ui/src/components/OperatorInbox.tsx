@@ -370,16 +370,16 @@ export default function OperatorInbox() {
           className={cn(
             "relative h-10 w-10 rounded-xl border flex items-center justify-center transition-all",
             effectiveUnread > 0
-              ? "border-destructive/60 bg-destructive/10 text-destructive shadow-sm"
+              ? "border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
               : "border-border bg-card text-muted-foreground hover:bg-accent",
             shouldFlash && "alert-bell-flash",
           )}
           aria-label={`Operator alerts${effectiveUnread > 0 ? ` (${effectiveUnread} unread)` : ""}`}
           title="Operator alerts"
         >
-          <Bell className={cn("w-5 h-5", effectiveUnread > 0 ? "text-destructive" : "text-muted-foreground", shouldFlash && "alert-bell-icon-flash")} />
+          <Bell className={cn("w-5 h-5", effectiveUnread > 0 ? "text-destructive-foreground" : "text-muted-foreground", shouldFlash && "alert-bell-icon-flash")} />
           {effectiveUnread > 0 && (
-            <span className="absolute -top-1 -right-1 min-w-[1.2rem] h-5 px-1 rounded-full bg-destructive text-destructive-foreground text-[11px] font-bold flex items-center justify-center">
+            <span className="absolute -top-1 -right-1 min-w-[1.2rem] h-5 px-1 rounded-full bg-destructive-foreground text-destructive text-[11px] font-bold flex items-center justify-center ring-2 ring-destructive">
               {effectiveUnread > 9 ? "9+" : effectiveUnread}
             </span>
           )}

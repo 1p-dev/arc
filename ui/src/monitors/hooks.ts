@@ -5,7 +5,8 @@ import { useContext } from "react";
 import type { ResourceMonitor } from "./resource-monitor";
 import type { AgentEntry, AgentsState } from "./agents";
 import type { SkillEntry, SkillsState } from "./skills";
-import { agentsMonitor, skillsMonitor } from "./instances";
+import type { MemorySystemRow, MemorySystemsState, V1EngramCandidate } from "./memory-systems";
+import { agentsMonitor, skillsMonitor, memorySystemsMonitor } from "./instances";
 import { useOrchestrationEvents } from "../gateway/useOrchestrationEvents";
 
 // ---------------------------------------------------------------------------
@@ -69,6 +70,24 @@ export function useSkillsMonitor(): MonitorSnapshot<SkillsState> {
 export function useSkillList(): SkillEntry[] {
   const { data } = useSkillsMonitor();
   return data?.skills ?? [];
+}
+
+// ---------------------------------------------------------------------------
+// Memory systems convenience hooks
+// ---------------------------------------------------------------------------
+
+export function useMemorySystemsMonitor(): MonitorSnapshot<MemorySystemsState> {
+  return useMonitor(memorySystemsMonitor);
+}
+
+export function useMemorySystemList(): MemorySystemRow[] {
+  const { data } = useMemorySystemsMonitor();
+  return data?.systems ?? [];
+}
+
+export function useV1EngramCandidate(): V1EngramCandidate | null {
+  const { data } = useMemorySystemsMonitor();
+  return data?.v1EngramCandidate ?? null;
 }
 
 // ---------------------------------------------------------------------------

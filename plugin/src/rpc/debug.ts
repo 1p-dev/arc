@@ -143,6 +143,8 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
           contextTokens: s.contextTokens,
           spawnedBy: s.spawnedBy,
           spawnDepth: s.spawnDepth,
+          loadedTools: s.loadedTools,
+          loadedSkills: s.loadedSkills,
           updatedAt: s.updatedAt ? new Date(s.updatedAt).toISOString() : undefined,
         })),
       });

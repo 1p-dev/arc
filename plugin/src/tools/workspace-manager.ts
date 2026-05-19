@@ -400,9 +400,22 @@ export async function workspaceList(): Promise<Workspace[]> {
   return rows.map(rowToWorkspace);
 }
 
-export async function workspaceGet(id: string): Promise<Workspace | null> {
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Looks up a workspace by id, with a slug fallback when the input is not a UUID.
+// Agents and chat-rendered `workspace://...` links sometimes carry the workspace
+// slug (e.g. "main") instead of the UUID; resolving here keeps a slip from
+// surfacing as a "Workspace X not found" page to the operator. The prompt-side
+// contract still requires UUIDs -- this is a safety net, not the documented shape.
+export async function workspaceGet(idOrSlug: string): Promise<Workspace | null> {
   const db = getDb();
-  const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown> | undefined;
+  if (UUID_RE.test(idOrSlug)) {
+    const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(idOrSlug) as Record<string, unknown> | undefined;
+    return row ? rowToWorkspace(row) : null;
+  }
+  const row = db
+    .prepare("SELECT * FROM workspaces WHERE id = ? OR slug = ? LIMIT 1")
+    .get(idOrSlug, idOrSlug) as Record<string, unknown> | undefined;
   return row ? rowToWorkspace(row) : null;
 }
 

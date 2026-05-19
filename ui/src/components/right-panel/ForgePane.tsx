@@ -664,27 +664,87 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
       toast.error("Not connected to the gateway.");
       return;
     }
+
+    // Two-step flow:
+    //   1. Server-side commit via `agent.forge.commit`. This is the
+    //      authoritative path — it does ROLE.md body + avatar + skills
+    //      force/hinted split in the right order. agent_create alone
+    //      can't substitute for it (main refused to call agent_create
+    //      directly when we tried that, exactly because it misses the
+    //      Forge-side extras).
+    //   2. After commit succeeds, post a chat message to the CURRENT
+    //      session asking main to set up a memory system for the new
+    //      agent (Step 5.5 of create-agent). This keeps the operator
+    //      in their session, no navigation, pane stays open.
+    let sessionKey = "";
+    let agentId = "main";
+    try {
+      const url = new URL(window.location.href);
+      const chatPath = url.pathname.match(/\/chat\/(.+)/)?.[1] ?? "";
+      if (chatPath) {
+        sessionKey = chatPath.replaceAll("/", ":");
+        const parts = sessionKey.split(":");
+        if (parts[0] === "agent" && parts[1]) agentId = parts[1];
+      }
+    } catch { /* sessionKey stays empty; we skip step 2 below */ }
+
     setForging(true);
     try {
-      const res = await gw.request("agent.forge.commit", { draft });
-      if (res.ok && res.payload) {
-        const payload = res.payload as { agentId?: string; created?: boolean; message?: string };
-        if (payload.created && payload.agentId) {
-          toast.success(payload.message ?? `Agent '${payload.agentId}' created.`);
-          navigate(`/agents/${payload.agentId}`);
-        } else {
-          toast.error(payload.message ?? "Create failed.");
-        }
-      } else {
-        const errPayload = res.error as { message?: string } | undefined;
+      const commitRes = await gw.request("agent.forge.commit", { draft });
+      if (!commitRes.ok || !commitRes.payload) {
+        const errPayload = commitRes.error as { message?: string } | undefined;
         toast.error(errPayload?.message ?? "Create failed.");
+        return;
       }
+      const payload = commitRes.payload as { agentId?: string; created?: boolean; message?: string };
+      if (!payload.created || !payload.agentId) {
+        toast.error(payload.message ?? "Create failed.");
+        return;
+      }
+      toast.success(payload.message ?? `Agent '${payload.agentId}' created.`);
+
+      // Step 2: ask main (in this same session) to set up the memory
+      // system. Include the agent's description + key fields inline,
+      // because we're about to close the Forge pane (which means the
+      // Forge directive in main's system prompt won't carry the draft
+      // anymore). Main needs enough context to pick a sensible memory
+      // style without re-reading the draft.
+      if (sessionKey) {
+        const d = draft as Partial<AgentDraft>;
+        const friendly = d.name?.trim() ? `${d.name.trim()} (${payload.agentId})` : payload.agentId;
+        const fields: string[] = [
+          `- **id**: \`${payload.agentId}\``,
+        ];
+        if (d.title?.trim()) fields.push(`- **title**: ${d.title.trim()}`);
+        if (d.domain?.trim()) fields.push(`- **domain**: ${d.domain.trim()}`);
+        if (d.sandbox) fields.push(`- **sandbox**: yes (customer-facing)`);
+        if (d.description?.trim()) fields.push(`- **description**: ${d.description.trim()}`);
+        const memoryPrompt = [
+          `Agent **${friendly}** was just created via the Forge pane (the pane is now closed).`,
+          ``,
+          ...fields,
+          ``,
+          `Now follow Step 5.5 of the \`create-agent\` skill: load the \`memory-system\` skill and walk me through setting up a memory system for this new agent. Default to engram-style for workers (\`memory-style-agent-history\` or \`memory-style-coding-agent\` depending on the domain), and \`memory-style-support-kb\` for sandboxed / customer-facing agents. Use a plain-English conversation — no \`user_prompt\` forms, no jargon.\n\nIMPORTANT: When you call \`memory_system_create\`, pass \`owner_agent: "${payload.agentId}"\` so the new agent gets r/w/s on its own memory and nobody else gets default search access. That's the right shape for a per-agent memory; the operator can grant other agents read/search later via the Memories UI if they want.`,
+        ].join("\n");
+        await gw.request("agent", {
+          message: memoryPrompt,
+          agentId,
+          sessionKey,
+          idempotencyKey: crypto.randomUUID(),
+        }).catch(() => { /* non-fatal — the agent's created either way */ });
+      }
+      // Close the pane — the operator wanted us back in regular chat
+      // mode for the remainder of the conversation. Main has the
+      // agent's id + description + key fields inline in the message
+      // we just posted, so it can run the memory step without the
+      // Forge directive.
+      onClose();
     } catch (err: any) {
       toast.error(err?.message ?? "Create failed.");
     } finally {
       setForging(false);
     }
-  }, [onForge, gw, navigate]);
+  }, [onForge, gw, onClose]);
 
   /** "Forge this" on the preview card seeds the editable draft card from the
    *  template and any preview-time overrides main has already staged. */

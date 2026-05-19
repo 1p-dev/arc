@@ -1,33 +1,37 @@
 /**
- * save_memory -- zero-friction tool for appending one-line lessons either
- * to `engram/memory.md` Core (default) or to a specific skill's NOTES.md.
+ * save_memory -- routing + permission guide for the LLM's memory writes.
  *
- * Purpose: step 3 of the agent loop (save mistakes and learnings) has a
- * compliance problem. Agents read the prose rules and rationalise skipping
- * them because "updating a skill" or "editing engram/memory.md" is too many
- * steps. This tool collapses that to one call: `save_memory({ lesson: "..." })`.
+ * Two response modes:
  *
- * When a tool call fails, the inline hint and the system-prompt warning both
- * explicitly name this tool. Calling it (a) counts as the save the agent was
- * supposed to do, (b) clears the failure tracker for the session, (c) is
- * named so the LLM treats it as an action it can take, not a rule to follow.
+ * 1. Memory-system route (target_slug set, or no target with content/empty):
+ *    The tool does NOT write. It returns a markdown guide:
+ *      - target_slug set OR exactly one writable system: full WRITE.md inline
+ *        + system root path + audience + purpose.
+ *      - Multiple writable systems: a list (slug, root, audience, purpose),
+ *        no WRITE.md contents -- the LLM picks one, then calls again with
+ *        target_slug.
+ *    The LLM then reads WRITE.md, decides the destination path inside the
+ *    system root, and writes the file itself via `write` or
+ *    `workspace_write_file`. A warning surfaces in every response: not
+ *    reading WRITE.md before saving can destabilise the system.
  *
- * If the lesson is about a specific skill (a misleading instruction, a
- * missing edge case, a workflow refinement), pass `skill` to route the
- * entry to `<skill-dir>/NOTES.md`. The notes ride with the skill: every
- * future `skills_load` of that skill returns the SKILL.md plus the
- * accumulated notes. This is the right home for skill-scoped lessons --
- * engram/memory.md is for project-wide context that no single skill owns.
+ * 2. Direct-write routes (skill notes / legacy engram core):
+ *    The tool DOES write immediately and returns a confirmation.
+ *      - `skill` + `lesson` -> append to <skill>/NOTES.md
+ *      - `lesson` alone -> append to this workspace's engram/memory.md Core
+ *    These are the only routes where save_memory has side effects.
  */
 
 import * as fs from "fs/promises";
 import * as path from "path";
 import { clearFailures } from "../turn-failures.js";
 import { resolveSkill } from "../skill-resolution.js";
-
-function ok(data: Record<string, unknown>) {
-  return { status: "ok", ...data };
-}
+import {
+  getMemorySystem,
+  listMemorySystems,
+  type MemorySystemRow,
+} from "../memory-systems.js";
+import { isAgentSandboxed } from "../agent-sandbox.js";
 
 function err(code: string, message: string) {
   return { status: "error", error: code, message };
@@ -108,39 +112,68 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
     name: "save_memory",
     label: "Save Memory",
     description:
-      "Save a one-line lesson. Two routes: (1) pass `skill` to append the lesson to that skill's NOTES.md -- the right home for any correction, edge case, or refinement that future agents loading the skill should see; skills_load surfaces NOTES.md alongside SKILL.md every time. (2) Omit `skill` to append a project-wide note to engram/memory.md Core -- use only when the lesson is workspace/operator-specific and not tied to any one skill. When in doubt and a skill is involved, pass `skill`.",
+      "Routing guide for memory writes. For memory systems, this tool DOES NOT write — it returns the target system's filing rules (WRITE.md) and the root path, and the LLM then writes the file itself via `write` or `workspace_write_file`. Always read WRITE.md before saving; ignoring it destabilises the memory system.\n\n" +
+      "Call patterns:\n" +
+      "- `save_memory({ target_slug: '<slug>' })` — get the full WRITE.md and root path for that system.\n" +
+      "- `save_memory({})` — list all memory systems you can write to. If only one exists, it acts the same as passing `target_slug`. If many, returns a short list (no WRITE.md per entry) so you can pick.\n" +
+      "- `save_memory({ skill: '<name>', lesson: '<one sentence>' })` — appends to that skill's NOTES.md immediately. This route DOES write.\n" +
+      "- `save_memory({ lesson: '<one sentence>' })` — fallback: appends to this workspace's engram/memory.md Core immediately. Use only when no memory system or skill fits.",
     parameters: {
       type: "object",
-      required: ["lesson"],
       properties: {
-        lesson: {
+        target_slug: {
           type: "string",
           description:
-            "One clear sentence describing what to remember. Start with the context (what tool/skill/task), then the correction or insight. Good: 'exec with SSH + nested curl: use heredoc (cat <<EOF ... EOF) not one-liner quoting to avoid unexpected-EOF errors.' Bad: 'nested quotes are tricky'.",
+            "Optional. Memory system slug (e.g. 'engram', 'easy-support-kb'). When set, the tool checks `w` access in the system's access.json against your agent id and returns that system's full WRITE.md inline plus root path. You then read WRITE.md and write the file yourself.",
         },
         skill: {
           type: "string",
           description:
-            "Optional. Exact name of the skill this lesson belongs to (e.g. 'flowdown-compiler-node', 'frontend-design'). When set, the lesson is appended to that skill's NOTES.md and travels with the skill. Resolution matches skills_load (workspace > role > global > child).",
+            "Optional. Exact name of the skill this lesson belongs to (e.g. 'flowdown-compiler-node'). When set with `lesson`, the lesson is appended to that skill's NOTES.md immediately. Mutually exclusive with `target_slug`.",
+        },
+        lesson: {
+          type: "string",
+          description:
+            "One clear sentence describing what to remember. Required for the skill-notes route and the engram-core fallback. Max 1200 chars. Ignored for memory-system routes (those use the LLM-written file body, not this param).",
         },
         kind: {
           type: "string",
           description:
-            "Optional short tag rendered in brackets before the lesson, e.g. [mistake], [preference], [decision], [fact], [workflow], [tool behaviour]. Free-form -- pick whatever short label best categorises the lesson. No enum, so existing tags in skill NOTES.md (which may use any label) can be matched.",
+            "Optional short tag rendered in brackets before the entry, e.g. [mistake], [preference], [decision], [fact], [workflow], [tool behaviour]. Only used for skill-notes and engram-core routes.",
         },
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
       try {
-        const lesson = typeof params.lesson === "string" ? params.lesson.trim() : "";
-        if (!lesson) return err("invalid_lesson", "lesson must be a non-empty string");
-        if (lesson.length > 1200) return err("invalid_lesson", "lesson too long -- keep it to one or two sentences (max 1200 chars)");
-
+        // Sandbox guard: customer-facing sandboxed agents must never write
+        // into operator engram or per-skill notes. Passthrough agents have
+        // no force-loaded tools and can't `tools_load`, so they're already
+        // unable to reach this code path -- but we don't gate them here
+        // because there's no per-agent "isPassthrough" check that's as
+        // cheap as isAgentSandboxed. The natural unreachability is enough.
+        if (agentId && isAgentSandboxed(agentId)) {
+          return err(
+            "sandbox_blocked",
+            "save_memory is not available to sandboxed agents. Memory writes are an operator-only action.",
+          );
+        }
+        const targetSlug = typeof params.target_slug === "string" ? params.target_slug.trim() : "";
+        const lessonRaw = typeof params.lesson === "string" ? params.lesson.trim() : "";
         const skillName = typeof params.skill === "string" ? params.skill.trim() : "";
         const kind = typeof params.kind === "string" ? params.kind : "note";
         const now = new Date();
 
+        // ---- Route A: skill-notes (writes) ---------------------------------
         if (skillName) {
+          if (targetSlug) {
+            return err("conflicting_targets", "Pass `target_slug` OR `skill`, not both. Memory-system writes don't use the skill route.");
+          }
+          if (!lessonRaw) {
+            return err("nothing_to_save", "Pass `lesson` (one sentence) when saving to a skill's NOTES.md.");
+          }
+          if (lessonRaw.length > 1200) {
+            return err("invalid_lesson", "lesson too long -- keep it to one or two sentences (max 1200 chars)");
+          }
           const resolved = await resolveSkill(skillName, workspaceDir, agentId);
           if (!resolved) {
             return err(
@@ -148,14 +181,12 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
               `skill '${skillName}' not resolvable. Use skills_search to find the exact name, or omit \`skill\` to save to engram/memory.md instead.`,
             );
           }
-
-          const skillEntry = `- ${formatFriendlyDate(now)} [${kind}] ${lesson}`;
+          const skillEntry = `- ${formatFriendlyDate(now)} [${kind}] ${lessonRaw}`;
           const notesPath = path.join(resolved.dir, "NOTES.md");
           await appendToSkillNotes(notesPath, skillEntry);
-
           if (sessionKey) clearFailures(sessionKey);
-
-          return ok({
+          console.log(`[memory-systems] save_memory agent=${agentId} skill=${skillName} bytes=${skillEntry.length}`);
+          return {
             saved: true,
             target: "skill_notes",
             skill: skillName,
@@ -163,28 +194,202 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
             path: notesPath,
             entry: skillEntry,
             message: `Saved to ${skillName}/NOTES.md (${resolved.source}). Future skills_load calls for '${skillName}' will surface this lesson under "Skill Notes".`,
-          });
+          };
         }
 
-        if (!workspaceDir) return err("no_workspace", "workspace not resolved; cannot determine engram/memory.md path");
+        // ---- Route B: explicit memory system target (GUIDE, no write) -----
+        if (targetSlug) {
+          const row = getMemorySystem(targetSlug);
+          if (!row) {
+            const accessible = accessibleSystems(agentId);
+            const accessibleList = accessible.length
+              ? accessible.map((s) => `\`${s.slug}\``).join(", ")
+              : "(none — ask the operator to grant access via the Memories UI)";
+            return err(
+              "system_not_found",
+              `No memory system with slug "${targetSlug}". Writable to you: ${accessibleList}.`,
+            );
+          }
+          const access = accessCheck(row, agentId);
+          if (!access.w) {
+            return err(
+              "access_denied",
+              `Agent "${agentId ?? "(unknown)"}" does not have write access to "${targetSlug}". Ask the operator to grant write via the Memories UI.`,
+            );
+          }
+          console.log(`[memory-systems] save_memory agent=${agentId} guide_for=${row.slug} audience=${row.audience}`);
+          return renderSingleSystemGuide(row);
+        }
+
+        // ---- Route C: no target -> list writable systems (GUIDE, no write)
+        // Triggered when neither skill nor target_slug is passed AND no
+        // bare `lesson` is provided. (Bare lesson falls through to the
+        // engram-core fallback below.)
+        if (!lessonRaw) {
+          const accessible = accessibleSystems(agentId);
+          if (accessible.length === 0) {
+            return err(
+              "no_writable_systems",
+              `No memory systems are writable by "${agentId ?? "(unknown)"}". Ask the operator to grant access via the Memories UI, or pass \`skill\` + \`lesson\` to save to a skill's NOTES.md instead.`,
+            );
+          }
+          if (accessible.length === 1) {
+            console.log(`[memory-systems] save_memory agent=${agentId} guide_for=${accessible[0].slug} (sole writable)`);
+            return renderSingleSystemGuide(accessible[0]);
+          }
+          console.log(`[memory-systems] save_memory agent=${agentId} list_writable=${accessible.length}`);
+          return renderSystemList(accessible);
+        }
+
+        // ---- Route D: legacy engram-core fallback (lesson only, writes) ---
+        if (lessonRaw.length > 1200) {
+          return err("invalid_lesson", "lesson too long -- keep it to one or two sentences (max 1200 chars)");
+        }
+        if (!workspaceDir) {
+          return err("no_workspace", "workspace not resolved; cannot determine engram/memory.md path");
+        }
 
         const isoDate = now.toISOString().slice(0, 10);
-        const coreEntry = `- ${isoDate} [${kind}] ${lesson}`;
+        const coreEntry = `- ${isoDate} [${kind}] ${lessonRaw}`;
         const memoryPath = path.join(workspaceDir, "engram", "memory.md");
         await appendToCore(memoryPath, coreEntry);
 
         if (sessionKey) clearFailures(sessionKey);
+        console.log(`[memory-systems] save_memory agent=${agentId} target=engram_core bytes=${coreEntry.length}`);
 
-        return ok({
+        return {
           saved: true,
           target: "engram_core",
           path: memoryPath,
           entry: coreEntry,
-          message: `Saved to engram/memory.md Core. Reminder: this only helps your future sessions in this project. If the lesson is tied to a specific skill, pass \`skill\` next time so it lands in <skill>/NOTES.md and reaches every agent loading that skill.`,
-        });
+          message: `Saved to engram/memory.md Core. This is the workspace-local fallback — for project-wide knowledge that belongs in a shared memory system, call save_memory({ target_slug: "<slug>" }) instead to get that system's filing rules.`,
+        };
       } catch (error) {
         return err("save_failed", (error as Error).message);
       }
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Memory-system helpers
+// ---------------------------------------------------------------------------
+
+interface AccessFlags { r: boolean; w: boolean; s: boolean; }
+
+/** Resolve r/w/s for `agentId` on `row` via access.json: named row, then `*` fallback. */
+function accessCheck(row: MemorySystemRow, agentId?: string): AccessFlags {
+  const fallback = row.access_json.agents["*"] ?? { r: false, w: false, s: false };
+  if (!agentId) return fallback;
+  const named = row.access_json.agents[agentId];
+  return named ?? fallback;
+}
+
+/** Memory systems this agent has write access to. */
+function accessibleSystems(agentId?: string): MemorySystemRow[] {
+  return listMemorySystems().filter((row) => accessCheck(row, agentId).w);
+}
+
+/** Read WRITE.md for a system; fallback message if missing. */
+function readWriteMd(systemRoot: string): string {
+  const writePath = path.join(systemRoot, "WRITE.md");
+  try {
+    return require("fs").readFileSync(writePath, "utf8") as string;
+  } catch {
+    return "_(WRITE.md missing from this system. Apply minimal filing: drop content into `inbox/` with a dated filename like `YYYY-MM-DD-short-slug.md`. Consider creating WRITE.md to capture the filing rules going forward.)_";
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Markdown guide renderers
+// ---------------------------------------------------------------------------
+
+const WARNING_LINE =
+  "> ⚠️ **WARNING**: Saving without following the target system's WRITE.md rules can destabilise its structure, break categorisation, and pollute future recall. **YOU MUST READ WRITE.MD BEFORE SAVING THE MEMORY.**";
+
+const PUBLIC_NOTE =
+  "_**Public audience**: this system is readable by external users (customer-facing bots, support endpoints, etc.). Do not save credentials, internal hostnames, customer PII, unreleased product details, security info, or anything embarrassing if leaked. If unsure, pick an `internal` system instead._";
+
+function renderSingleSystemGuide(row: MemorySystemRow): string {
+  const lines: string[] = [];
+  const title = row.purpose ? `\`${row.slug}\` — ${row.purpose.split("\n")[0].trim()}` : `\`${row.slug}\``;
+  lines.push(`# Memory System: ${title}`);
+  lines.push("");
+  lines.push(WARNING_LINE);
+  lines.push("");
+  lines.push(`- **Root**: \`${row.system_root}\``);
+  lines.push(`- **Audience**: ${row.audience}`);
+  if (row.categories.length > 0) {
+    lines.push(`- **Categories**: ${row.categories.join(", ")}`);
+  }
+  if (row.audience === "public") {
+    lines.push("");
+    lines.push(PUBLIC_NOTE);
+  }
+  lines.push("");
+  lines.push("---");
+  lines.push("");
+  lines.push("## WRITE.md (filing rules — read in full before saving)");
+  lines.push("");
+  lines.push(readWriteMd(row.system_root));
+  lines.push("");
+  lines.push("---");
+  lines.push("");
+  lines.push("## How to save");
+  lines.push("");
+  lines.push(
+    "1. Decide the destination path inside the system root per WRITE.md. Most entries land in `inbox/` (the engram sleep agent will consolidate them); some systems route straight into `memory/concepts/<cat>/` or `memory/events/`.",
+  );
+  lines.push(
+    "2. Use `write` or `workspace_write_file` to create the file. Pick a dated, kebab-case filename like `YYYY-MM-DD-short-slug.md` unless WRITE.md says otherwise.",
+  );
+  lines.push(
+    "3. If your content doesn't fit any rule cleanly, surfaces a gap, or sits between two categories: **note the issue in the file body** AND edit `WRITE.md` to capture the clarification for future saves. Append a one-line entry to `system/changelog.md` if you change a contract file.",
+  );
+  lines.push("");
+  lines.push(
+    "If this isn't the right system after all, call `save_memory({})` (no args) to see every system you can write to.",
+  );
+  return lines.join("\n");
+}
+
+function renderSystemList(rows: MemorySystemRow[]): string {
+  const lines: string[] = [];
+  lines.push(`# Writable Memory Systems (${rows.length})`);
+  lines.push("");
+  lines.push(WARNING_LINE);
+  lines.push("");
+  lines.push(
+    "Each system has its own WRITE.md filing rules. Pick the system that fits your content, then call `save_memory({ target_slug: \"<slug>\" })` to get its full WRITE.md.",
+  );
+  lines.push("");
+  rows.forEach((row, i) => {
+    const audienceTag = row.audience === "public" ? "public ⚠️" : "internal";
+    lines.push(`## ${i + 1}. \`${row.slug}\``);
+    if (row.purpose) {
+      lines.push(`> ${row.purpose.split("\n")[0].trim()}`);
+    }
+    lines.push("");
+    lines.push(`- **Root**: \`${row.system_root}\``);
+    lines.push(`- **Audience**: ${audienceTag}`);
+    if (row.categories.length > 0) {
+      lines.push(`- **Categories**: ${row.categories.join(", ")}`);
+    }
+    lines.push("");
+  });
+  lines.push("---");
+  lines.push("");
+  lines.push("## Next steps");
+  lines.push("");
+  lines.push("1. Pick the system that fits your content.");
+  lines.push(
+    "2. Call `save_memory({ target_slug: \"<slug>\" })` to fetch that system's WRITE.md.",
+  );
+  lines.push("3. Read WRITE.md, decide the destination path, write the file with `write` or `workspace_write_file`.");
+  lines.push("");
+  const hasPublic = rows.some((r) => r.audience === "public");
+  if (hasPublic) {
+    lines.push(PUBLIC_NOTE);
+  }
+  return lines.join("\n");
 }

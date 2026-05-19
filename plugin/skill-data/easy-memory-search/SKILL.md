@@ -1,6 +1,6 @@
 ---
 name: easy-memory-search
-description: "How Easy remembers: the Search / Work / Save loop, the four memory styles per agent role, Engram tiers, Fold semantic search, the unified context_search, and how learning composes across sessions."
+description: "How Easy remembers: the Search / Work / Save loop, memory systems (internal vs public), AGENTS.md priming, Fold semantic search, and the unified context_search."
 metadata:
   openclaw:
     emoji: "🧠"
@@ -19,46 +19,64 @@ Every turn, every agent:
 1. SEARCH  →  2. WORK  →  3. SAVE
 ```
 
-Search is always `context_search` (more on that below). Work is whatever the task requires. Save is routed — the agent decides where a new lesson belongs so the next relevant search will find it.
+Search is `context_search`. Work is whatever the task requires. Save is interrupt-driven — when something goes wrong, when a workaround is needed, when the operator corrects something, the agent stops and records before continuing.
 
-The loop is enforced by three skills agents carry:
+Two skills enforce this:
 
 - **`nano-loop`** — force-loaded. The skeleton + the triggers for when to save.
-- **`agent-memory`** — loaded on demand at save time. Holds the seven routing patterns.
-- **A style skill** — memory-main / memory-worker / memory-project / sandbox-remember, depending on the agent's role.
+- **`agent-memory`** — loaded on demand at save time. Decides whether to save (or edit a skill / AGENTS.md instead), then calls `save_memory`.
+
+Sandboxed agents (support bots, voice bots) have a separate path — see `sandbox-remember`.
 
 ## The save rule
 
 **Save where the next turn's search will look.**
 
-Memory is a routing problem, not a storage problem. At save time, predict the recall cue: what question would a future agent ask that should surface this lesson, and where does that question get answered? If the planned destination isn't in the recall path, fix the path (edit a skill, a flow, a priming slot) or don't save.
+Memory is a routing problem. At save time, predict the recall cue: what question would a future agent ask that should surface this lesson? If no future search would hit the planned destination, fix the path (edit a skill, a flow, an AGENTS.md line) or don't save.
 
-## The seven routing patterns
+## Building a memory system — the guided capture session
 
-Four memory styles choose from the same seven destinations. First match wins.
+Right after you create a memory system, Easy will offer to sit with you and help fill it. This is the `memory-building` skill: a short conversational loop where you paste content, drop files, or answer targeted gap-filling questions, and Easy saves each piece into the right place automatically.
 
-| # | Pattern | Destination | Recall cue |
-|---|---------|-------------|------------|
-| 1 | **Priming slot** | Per-agent workspace `AGENTS.md` | Auto-loaded every turn |
-| 2 | **Procedure edit** | Edit the skill or flow that governs the behaviour | Next `context_search` that returns that skill |
-| 3 | **Skill description** | Tune the skill's description field | `skills_search` / skill catalogue |
-| 4 | **Concept note** | Engram concept in `fold/engram/concepts/` (agent workspaces) or `engram/concepts/` (project repos / legacy) | `context_search` on the topic |
-| 5 | **Knowledge-base bulk** | Corpus indexed by Fold (code, playbooks, support docs) | Semantic search via Fold |
-| 6 | **Index / pointer** | Entry in `memory.md` or a resource index | Session start, or when the agent reaches for a store |
-| 7 | **Suggestion** (sandboxed agents only) | `SUGGESTIONS.md` via `suggestion_record` | Owner reviews, applies one of 1–6 |
+The flow:
 
-Episodic session digests (what happened this session) are auto-populated during big-batch saves, not picked manually.
+1. Easy looks at the memory system's structure (categories, write rules) and what's already there.
+2. It opens with a short orientation: which system you're filling, what's covered, what's thin.
+3. Then small loops — one question or one paste at a time. No 20-item form, no schema lecture.
+4. Every save goes through the `save_memory` tool; you never have to know where files land.
+5. Public-facing systems get a sensitivity check on each save (the tool warns about credentials, PII, internal info before publishing).
+6. When you stop, Easy summarises what landed and (gently) flags any obvious gaps if you want to come back.
 
-## Memory styles (one per role)
+Trigger phrasings: "let's build out X", "help me fill the Y knowledge base", "I have a pile of docs for Z", "quiz me about what should be in W", or just accepting Easy's offer right after a create.
 
-| Style | Used by | Can write | Flavour |
-|-------|---------|-----------|---------|
-| **memory-main** | Main agent (Easy) | All stores | Personal. Rich. Spawns the learning agent at session end. |
-| **memory-worker** | Coder, writer, designer, researcher, sysadmin, debugger | Own AGENTS.md, craft concepts, role skills | Craft-scoped. Techniques and tool quirks. Project facts surface back to main / coordinator. |
-| **memory-project** | Coordinator | Shared project engram, guides, common problems | Project-shared. Guides by work-type. |
-| **sandbox-remember** | Sandboxed (customer-facing) agents | Suggestions only | Write-restricted. One-way channel to the owner. |
+The `memory-building` skill is the orchestrator; it pairs with `memory-system` (create), `agent-memory` (per-turn save rule), and the `engram` agent (background consolidation).
 
-Each role's force-loaded skill names its memory style. Operators can swap an agent's style via per-agent prompt config.
+## Memory systems
+
+A memory system is a folder of structured knowledge with a defined contract: who can read it, who can write, how to file new content. Each memory system is its own Easy workspace. Two flavours:
+
+- **`internal`** — the operator's own memory. Default for engram, project notes, anything not customer-facing.
+- **`public`** — content exits the trust boundary. Customers, bots, search engines, attackers may read it. Every save warns the agent to avoid sensitive content.
+
+Memory systems are created via a plain-English chat (no folder structures or technical pickers shown to the operator). The system asks what you want to remember, what it's for, who reads it; the LLM picks a sensible shape and confirms in plain English before building. See the create-memory-system skill (planned: `memory-system`).
+
+Engram is one memory system. Public knowledge bases for support bots are another. Personal notebooks are another. Same protocol, different shapes.
+
+## save_memory — one tool, smart routing
+
+Agents call `save_memory` and it routes to the right memory system. It's the only way to write into memory — raw `write` / `workspace_write_file` / shell `cp` are forbidden because they skip access checks and get paths wrong.
+
+```
+save_memory({ content: "<body>", target_slug: "<system>" })    # explicit target
+save_memory({ content: "<body>" })                              # discovery: returns writable systems to pick from
+save_memory({ target_slug: "<system>" })                        # plan only: returns WRITE.md brief
+save_memory({ lesson: "<one-liner>", skill: "<name>" })         # appends to skill's NOTES.md
+save_memory({ lesson: "<one-liner>" })                          # engram/memory.md Core fallback
+```
+
+The tool checks `access.json` `w` flag before writing. If denied, returns a structured error with the access summary so the agent knows to ask the operator. For `public` memory systems, the tool returns a warning on first call; the agent re-reads its content for sensitive material before calling again with `acknowledge_public: true`.
+
+Sandboxed agents have their own custom tooling (deferred).
 
 ## AGENTS.md — the priming slot
 
@@ -68,81 +86,55 @@ Every agent has an `AGENTS.md` at the top of its workspace that gets injected in
 - Load-bearing behavioural constraints
 - Escalation contacts
 
-Budget varies by style (~20 lines for workers, ~40 for main). When a line stops earning its place, demote it to `fold/engram/memory.md` (or legacy `engram/memory.md` for pre-migration workspaces).
+Keep it lean — every byte costs every turn. Rough budget: under 30 lines. When a line stops earning its place, demote it via `save_memory`.
 
-## Engram (tiered markdown memory)
+## context_search — the unified read entry point
 
-A longer-term store that lives inside the workspace as markdown — committed to the repo, versioned, readable by humans. Not force-loaded; read on demand when `context_search` points there.
+`context_search` is the **only** read tool an agent should call first. It fans out in parallel to:
 
-For agent workspaces (`kind === 'agent'`), engram lives at `<workspace>/fold/engram/` -- inside the indexed `fold/` subdirectory marked with the brain icon. For project repos (where the repo IS the workspace), engram lives at the repo root: `<repo>/engram/`. Pre-migration agent workspaces still use `<workspace>/engram/` until the v0.1.14 migration moves them.
+- Every memory system the caller has read access to (gated by `access.json` per system)
+- The full-text index (jobs, tasks, sessions, messages, files, agents, skills)
+- The live skill catalogue
+- The live tool catalogue
+- Flow matches
+- Fold (semantic) — across attached projects
 
-| Tier | Cap | Purpose |
-|------|-----|---------|
-| Core | ~20 | Load-bearing decisions the agent must not re-derive |
-| Conscious | 16 | Active priorities and current work |
-| Subconscious | 16 | Background knowledge relevant to the area |
-| Short-term | 16 | FIFO recent session context |
-| Archive | unlimited | Notable history that didn't make Core |
+Natural-language queries, per-source results, deduplicated and interleaved.
 
-Tier promotion and demotion is done periodically by a **Sleep** pass — either nightly or on demand. At the end of every session, the agent runs a **Remember everything** pass that digests the conversation into the inbox for later triage.
+Access is controlled per memory system. An agent reads from all systems where it has `r: true` — which means one agent can have many memory systems in scope, and `context_search` fans out across the lot. Toggling access in the UI takes effect on the next call; no daemon to bounce.
 
 ## Fold — semantic search
 
-Fold is the semantic layer. It indexes workspace content (code, docs, notes) into vector embeddings so an agent can search by meaning rather than keywords. An agent asks "the place where we handle retries" and Fold finds it even when that exact phrase isn't in the file.
-
-Workspaces attach to a Fold project from the workspace panel. The `🧠` (brain icon) on a workspace card means it has Fold attached and what's inside its `fold/` subdirectory is searchable across sessions. Agent workspaces are auto-attached to their `fold/` subdir at startup; named workspaces are operator-attached. Agents usually reach Fold through `context_search` rather than directly — the unified search tool fans out to Fold alongside other sources.
+Fold is the semantic layer. It indexes content into vector embeddings so an agent can search by meaning rather than keywords. Each memory system gets its own Fold project (slug `mem-<system-slug>`) so search results stay scoped per system. Workspaces and project repos also have their own Fold projects. Agents usually reach Fold through `context_search` rather than directly.
 
 ## Full-text search index
 
-A second, simpler index built by the search service over platform data: sessions, jobs, tasks, workspaces, agents, skills, and per-message content. Keyword queries land here. Event-driven updates mean new work is searchable almost immediately.
-
-Reachable via `context_search`. The UI's global search uses the same index.
+A second, simpler index built by the search service over platform data: sessions, jobs, tasks, workspaces, agents, skills, and per-message content. Keyword queries land here. Event-driven updates mean new work is searchable almost immediately. Reachable via `context_search`.
 
 ## Session index
 
 A metadata index of chat sessions — token counts, message counts, pins, last-used times. Drives the session list in the UI and lets agents quickly look up conversations by title or recency without replaying transcripts.
 
-## `context_search` — the unified read entry point
-
-`context_search` is the **only** read tool an agent should call first. It fans out in parallel to:
-
-- Engram memory (concepts, events, memory.md tiers)
-- The full-text index (jobs, tasks, sessions, messages, files, agents, skills)
-- The live skill catalogue
-- The live tool catalogue
-- Flow matches
-- Fold (semantic)
-
-Natural-language queries, per-source results, deduplicated and interleaved. Narrower tools exist (`memory_search`, `skills_search`, `fold_search`) but are follow-ups when the agent already knows the target.
-
-Sandbox variant: clamped to workspace files only — no Fold, no skills, no cross-workspace.
-
-## Learning loop — big-batch Engram
-
-At session end, main agents spawn a learning sub-agent whose only job is to read the session digest and triage what's worth keeping. It applies the seven patterns on each learning candidate and lands each one in the right destination. **Sleep** runs periodically to consolidate: promote what keeps getting hit, demote what went cold, clean dead links.
-
-Single-fact saves don't need the sub-agent — they go inline. The router skill decides.
-
 ## Creative compositions
 
-- **Fold-attached customer workspace.** Attach Fold to a workspace that holds a company's past PRs, support tickets, and playbooks. Agents in that workspace can cite precedents by meaning, not keyword.
-- **Teach once, know forever.** Correct an agent's behaviour with a skill edit (pattern 2). Future searches surface the corrected skill. You never correct the same thing twice.
+- **Public support KB + voice bot.** Build a `public` memory system holding FAQs and policies. Grant a voice bot read access. The bot answers customer questions from indexed content via `context_search`.
+- **Teach once, know forever.** Correct an agent's behaviour with a skill edit. Future loads of that skill surface the correction. You never correct the same thing twice.
 - **Persona priming.** Put a tight set of operator preferences in a custom agent's AGENTS.md. The agent shows up talking in the right voice from turn one.
-- **Suggestion pipeline for sandboxed agents.** Customer-facing agents can't edit their own rules, but they can file suggestions. Owners review periodically and apply the ones that belong.
-- **Cross-agent learning.** A worker surfaces a tool quirk to main / coordinator via `teammate_message`; main decides whether to edit the shared skill so every agent benefits.
+- **Bulk-drop company docs.** A memory system's `library/` zone takes raw files (PDFs, exports, spreadsheets). Call `save_memory({ files })` with a directory of documents; the tool routes each file into shards by date / topic / type per the system's filing rules.
 
 ## Invariants
 
 - `context_search` is the only first-call read tool.
-- `fold/engram/memory.md` (or legacy `engram/memory.md`) is not force-loaded; it's reached on demand.
-- Engram sub-agent spawns are big-batch only. Inline write is the default.
-- Sandboxed agents write only via `suggestion_record`.
+- `save_memory` is the only save tool. It routes; agents don't pick folders or slugs.
+- Memory systems are gated by `access.json`. Edit it via the Memories UI; changes take effect on the next call.
+- Sandboxed agents never write directly — they use their own custom tooling (next round).
 
 ## Related skills
 
 - `nano-loop` — the search / work / save skeleton (force-loaded)
-- `agent-memory` — the seven routing patterns (load on save)
-- `memory-main` / `memory-worker` / `memory-project` / `sandbox-remember` — style skills
+- `agent-memory` — the save-side rule (load on save)
+- `memory-system` — router for creating/managing memory systems
+- `memory-building` — guided multi-turn sessions to fill a memory system
 - `easy-context-search` — deeper detail on the unified search tool
 - `fold-search` — Fold directly
 - `easy-workspaces` — Fold attachment and workspace file tools

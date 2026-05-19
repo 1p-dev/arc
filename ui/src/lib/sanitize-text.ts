@@ -8,6 +8,27 @@ const FINAL_TAG_RE = /<\s*\/?final\s*>/gi;
 const THINK_TAG_OPEN_RE = /<\s*think(?:ing)?\s*>/gi;
 const THINK_TAG_CLOSE_RE = /<\s*\/\s*think(?:ing)?\s*>/gi;
 
+const SILENT_REPLY_TOKEN = "NO_REPLY";
+const SILENT_PREFIX_RE = /^[A-Z_]+$/;
+
+/**
+ * True when `raw` (trimmed) is a prefix of NO_REPLY that hasn't fully streamed
+ * yet -- e.g. "NO", "NO_", "NO_R", "NO_RE", "NO_REPL". Mirrors openclaw's
+ * `isSilentReplyPrefixText` so partial fragments never paint mid-stream and
+ * leak as "NO!". Guards against false positives on natural-language replies
+ * by requiring uppercase A-Z/underscore only AND either containing `_` or
+ * being exactly "NO".
+ */
+export function isSilentReplyStreamingPrefix(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (trimmed !== trimmed.toUpperCase()) return false;
+  if (trimmed.length < 2) return false;
+  if (!SILENT_PREFIX_RE.test(trimmed)) return false;
+  if (!SILENT_REPLY_TOKEN.startsWith(trimmed)) return false;
+  return trimmed.includes("_") || trimmed === "NO";
+}
+
 /** Parsed result from extracting reasoning tags from raw assistant text. */
 export type ParsedAssistantText = {
   text: string;
@@ -94,8 +115,8 @@ export function parseAssistantTaggedText(raw: string): ParsedAssistantText {
 export function sanitizeAssistantText(raw: string): string {
   let text = raw;
 
-  // NO_REPLY
-  if (text.trim() === "NO_REPLY") return "";
+  // NO_REPLY (and streaming prefixes like "NO_", "NO_R", ...)
+  if (isSilentReplyStreamingPrefix(text)) return "";
   text = text.replace(/\bNO_REPLY\b/g, "");
 
   // Complete artifact blocks

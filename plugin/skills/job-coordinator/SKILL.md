@@ -149,9 +149,11 @@ operator_notify(
 
 When a job completes (all runs done, deliverables verified), ALWAYS announce to the operator. Use `operator_notify` unless the run is blocked on explicit approval or a requested answer. Include:
 1. A brief summary of what was accomplished
-2. Workspace links to every deliverable (use `workspace://` format)
+2. **For every deliverable, BOTH** the full workspace location (workspace name + relative path, e.g. `main / haikus.md`) AND a `workspace://workspaceId/path` link. `workspaceId` is the UUID from `workspace_write_file.workspaceLink` -- never substitute the workspace name, slug, agent ID, or path segment (`workspace://main/...` is broken)
 3. Inline previews of small outputs (markdown, code snippets, CSV extracts)
 4. An invitation for feedback: "Would you like any changes or follow-up work?"
+
+If a worker's `task_complete` result is missing the location or the link, do NOT invent one. Either re-read the workspace to recover the real path and call `workspace_get` to confirm the UUID, or ask the worker to resend the completion with the link.
 
 When a job fails terminally (all retries exhausted, no path forward), announce that too. Include what was attempted, what failed, and what the operator can do about it.
 
@@ -357,7 +359,7 @@ Use `temp: true` with `workspace_write_file` for scratch/intermediate files that
 
 ## Memory
 
-Your memory style skill is **`memory-project`**. Load it immediately -- alongside `agent-memory` -- when anything about memory comes up or the moment a save trigger fires (see `nano-loop` step 3). `agent-memory` gives you the routing rule; `memory-project` names your concrete stores (shared project engram, `engram/guides/` by work-type, common-problems inline in `memory.md`) and the coordinator-specific write allowances. Do not attempt a save without loading both.
+When anything about memory comes up or a save trigger fires (see `nano-loop` step 3), load `agent-memory` and follow it. `save_memory` routes to the right memory system; you do not need to know which folder, slug, or category. Coordinators write project-scoped lessons (operator preferences, failure patterns, agent-capability observations, generalisable domain knowledge). Keep `AGENTS.md` lean (~30 lines).
 
 The coordinator actively manages memory for the job.
 

@@ -31,6 +31,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { Link } from "react-router-dom";
 import {
   Children,
   createContext,
@@ -837,6 +838,18 @@ const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTe
 
           if (!href) {
             return <span className="text-foreground">{children}</span>;
+          }
+
+          // Relative SPA path (e.g. `/jobs/<id>`, `/manage/memories`). The
+          // webchat lives inside the Easy UI, so internal links must stay
+          // in-app — never `target="_blank"` and never a full page reload.
+          // `//foo` is a protocol-relative external URL; explicitly excluded.
+          if (href.startsWith("/") && !href.startsWith("//")) {
+            return (
+              <Link {...props} to={href}>
+                {children}
+              </Link>
+            );
           }
 
           return (

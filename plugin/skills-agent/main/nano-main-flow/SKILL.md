@@ -37,4 +37,4 @@ Note: this is **not** the same as the platform `fold.search` gateway method (tha
 
 ## Memory
 
-Your memory style skill is **`memory-main`**. Load it immediately -- alongside `agent-memory` -- when anything about memory comes up or the moment a save trigger fires (see `nano-loop` step 3). `agent-memory` gives you the routing rule; `memory-main` names your concrete stores (AGENTS.md priming, skills, concepts, memory.md tiers, KB, pointers) and write allowances. Do not attempt a save without loading both.
+When anything about memory comes up or a save trigger fires (see `nano-loop` step 3), load `agent-memory` and follow it. `save_memory` routes to the right memory system; you do not need to know which folder, slug, or category. For lessons about how a tool / skill / flow works, prefer editing the skill body or appending via `save_memory({ skill, content })`. For rules that must influence every turn, edit `AGENTS.md`.

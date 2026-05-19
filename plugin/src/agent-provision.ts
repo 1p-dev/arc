@@ -79,9 +79,10 @@ export const WORKER_PLUGIN_TOOLS = (() => {
  * set on every boot, broadening its surface to things like
  * workspace_delete / vault_resolve / oc_sessions_spawn.
  */
-function defaultGroupForRole(role: AgentRole, isDefault: boolean, isSandbox: boolean): ToolGroup {
+function defaultGroupForRole(role: AgentRole, isDefault: boolean, isSandbox: boolean, agentId?: string): ToolGroup {
   if (isSandbox) return "support";
   if (isDefault) return "main";
+  if (agentId === "engram") return "engram";
   if (role === "coordinator") return "coordinator";
   if (role === "passthrough") return "passthrough";
   return "worker";
@@ -108,7 +109,7 @@ function resolveAgentTools(
     return applyDynamicTools(base, dynamicNames);
   }
   const stored = getAgentToolConfig(agentId);
-  const group: ToolGroup = stored?.group ?? defaultGroupForRole(role, isDefault, false);
+  const group: ToolGroup = stored?.group ?? defaultGroupForRole(role, isDefault, false, agentId);
   const overrides = stored
     ? { alsoAllow: stored.alsoAllow, deny: stored.deny }
     : undefined;
@@ -487,6 +488,13 @@ export async function ensureCoreAgents(
         } catch (err) {
           log.warn(`agent-provision: failed to enforce Flowdown compiler prompt config: ${err}`);
         }
+      } else if (def.id === "engram") {
+        // engram landed as a core agent after the avatar was missing on
+        // the first deploy. Force-refresh on every boot so the asset
+        // catches up on existing installs. Cheap (single file copy when
+        // the source mtime is newer; no-op otherwise).
+        const refreshed = await copyAvatarToWorkspaceOverwrite(existingWorkspace, def.avatarAsset, log);
+        if (refreshed) log.info(`agent-provision: refreshed '${def.id}' avatar`);
       } else {
         await copyAvatarToWorkspace(existingWorkspace, def.avatarAsset, log);
       }
