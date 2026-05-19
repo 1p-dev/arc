@@ -3,6 +3,7 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
 import {
   type CapturedLlmInput,
+  captureCacheKey,
   getLlmInputCache,
   saveCapturedToDisk,
   summariseTools,
@@ -116,6 +117,7 @@ export function installLlmCaptureHooks(api: OpenClawPluginApi): void {
       const agentId = ctx?.agentId;
       const systemPrompt = event?.systemPrompt;
       if (!agentId || typeof systemPrompt !== "string") return;
+      const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : null;
       // Reset token counts to null here -- they'll be filled in by the
       // llm_output hook below when the provider response lands. Stale
       // values from a previous turn would mis-represent the new capture.
@@ -128,10 +130,11 @@ export function installLlmCaptureHooks(api: OpenClawPluginApi): void {
         imagesCount: typeof event.imagesCount === "number" ? event.imagesCount : 0,
         tools: summariseTools(event.tools),
         capturedAt: Date.now(),
+        sessionKey,
         inputTokens: null,
         outputTokens: null,
       };
-      llmInputCache.set(agentId, data);
+      llmInputCache.set(captureCacheKey(agentId, sessionKey), data);
       saveCapturedToDisk(agentId, data, api.logger);
     },
   );
@@ -160,14 +163,16 @@ export function installLlmCaptureHooks(api: OpenClawPluginApi): void {
       const totalInput = input + cacheRead + cacheWrite;
       const output = typeof usage.output === "number" ? usage.output : null;
       if (totalInput === 0 && output == null) return;
-      const cached = llmInputCache.get(agentId);
+      const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : null;
+      const cacheKey = captureCacheKey(agentId, sessionKey);
+      const cached = llmInputCache.get(cacheKey);
       if (!cached) return;
       const updated: CapturedLlmInput = {
         ...cached,
         inputTokens: totalInput > 0 ? totalInput : cached.inputTokens ?? null,
         outputTokens: output ?? cached.outputTokens ?? null,
       };
-      llmInputCache.set(agentId, updated);
+      llmInputCache.set(cacheKey, updated);
       saveCapturedToDisk(agentId, updated, api.logger);
     },
   );

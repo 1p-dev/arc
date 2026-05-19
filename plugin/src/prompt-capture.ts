@@ -1,10 +1,26 @@
 import * as fs from "fs/promises";
+import * as crypto from "crypto";
 import * as nodePath from "path";
 
 import { resolveAgentWorkspaceDir } from "./role-resolvers.js";
 
-/** Per-agent on-disk capture of the last LLM-input event. */
+/**
+ * Latest-LLM-input capture for an agent. One file per agent, overwritten on
+ * every LLM call from any session. The `sessionKey` field on the JSON tells
+ * you which session that snapshot belonged to -- so callers don't mistake
+ * a session's specific tool loadout for "the agent's base prompt".
+ */
 export const CAPTURE_FILENAME = ".prompt-capture.json";
+
+/**
+ * Per-session capture directory under the agent's workspace. One file per
+ * session (hashed sessionKey for filesystem safety), so the user can
+ * inspect any specific session's prompt without the per-agent file
+ * getting overwritten by whichever session ran most recently.
+ *
+ *   <agentWorkspaceDir>/captures/<sha256(sessionKey).slice(0,32)>.json
+ */
+export const CAPTURES_DIRNAME = "captures";
 
 export interface CapturedTool {
   name: string;
@@ -21,6 +37,10 @@ export interface CapturedLlmInput {
   imagesCount: number;
   tools: CapturedTool[];
   capturedAt: number;
+  /** Session this capture belongs to. Same value across every turn of the
+   *  same conversation. Null only for very old captures written before the
+   *  field existed. */
+  sessionKey?: string | null;
   /** Actual input token count from the provider's response, filled in by
    *  the `llm_output` hook once usage data is available. Null until the
    *  first response lands; stale captures (still running) will still be
@@ -30,6 +50,14 @@ export interface CapturedLlmInput {
   /** Actual output token count from the provider's response. Same
    *  nullability semantics as inputTokens. */
   outputTokens?: number | null;
+}
+
+function hashSessionKey(sessionKey: string): string {
+  return crypto.createHash("sha256").update(sessionKey).digest("hex").slice(0, 32);
+}
+
+function sessionCapturePath(workspaceDir: string, sessionKey: string): string {
+  return nodePath.join(workspaceDir, CAPTURES_DIRNAME, `${hashSessionKey(sessionKey)}.json`);
 }
 
 /**
@@ -67,6 +95,10 @@ export function summariseTools(raw: unknown): CapturedTool[] {
  * separately for hooks (agent runner) and gateway methods (server context),
  * creating separate closures. Without a shared reference the llm_input hook
  * would write to one Map while the RPC handler reads from another.
+ *
+ * Keyed by `${agentId}::${sessionKey || ""}` so different sessions of the
+ * same agent don't overwrite each other in memory. The "" fallback covers
+ * pre-sessionKey captures and synthetic hook firings without a session.
  */
 export function getLlmInputCache(): Map<string, CapturedLlmInput> {
   const g = globalThis as any;
@@ -74,46 +106,82 @@ export function getLlmInputCache(): Map<string, CapturedLlmInput> {
   return g.__llmInputCache as Map<string, CapturedLlmInput>;
 }
 
-/** Read persisted capture from disk into the in-memory cache. */
-export async function loadCaptureFromDisk(agentId: string): Promise<CapturedLlmInput | null> {
+export function captureCacheKey(agentId: string, sessionKey?: string | null): string {
+  return `${agentId}::${sessionKey || ""}`;
+}
+
+function parseCapture(parsed: any): CapturedLlmInput | null {
+  if (!parsed || typeof parsed.systemPrompt !== "string" || typeof parsed.capturedAt !== "number") return null;
+  return {
+    systemPrompt: parsed.systemPrompt,
+    userPrompt: parsed.userPrompt ?? "",
+    historyCount: parsed.historyCount ?? 0,
+    provider: parsed.provider ?? "",
+    model: parsed.model ?? "",
+    imagesCount: parsed.imagesCount ?? 0,
+    tools: Array.isArray(parsed.tools) ? parsed.tools : [],
+    capturedAt: parsed.capturedAt,
+    sessionKey: typeof parsed.sessionKey === "string" ? parsed.sessionKey : null,
+    inputTokens: typeof parsed.inputTokens === "number" ? parsed.inputTokens : null,
+    outputTokens: typeof parsed.outputTokens === "number" ? parsed.outputTokens : null,
+  };
+}
+
+/**
+ * Read persisted capture from disk. When `sessionKey` is supplied, reads
+ * the per-session capture file under `<workspaceDir>/captures/`. When omitted,
+ * reads the agent-level "latest" file (whichever session most recently fired).
+ */
+export async function loadCaptureFromDisk(
+  agentId: string,
+  sessionKey?: string,
+): Promise<CapturedLlmInput | null> {
   try {
     const workspaceDir = await resolveAgentWorkspaceDir(agentId);
-    const raw = await fs.readFile(nodePath.join(workspaceDir, CAPTURE_FILENAME), "utf-8");
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.systemPrompt === "string" && typeof parsed.capturedAt === "number") {
-      // Normalise legacy captures that only had systemPrompt
-      const full: CapturedLlmInput = {
-        systemPrompt: parsed.systemPrompt,
-        userPrompt: parsed.userPrompt ?? "",
-        historyCount: parsed.historyCount ?? 0,
-        provider: parsed.provider ?? "",
-        model: parsed.model ?? "",
-        imagesCount: parsed.imagesCount ?? 0,
-        tools: Array.isArray(parsed.tools) ? parsed.tools : [],
-        capturedAt: parsed.capturedAt,
-        inputTokens: typeof parsed.inputTokens === "number" ? parsed.inputTokens : null,
-        outputTokens: typeof parsed.outputTokens === "number" ? parsed.outputTokens : null,
-      };
-      getLlmInputCache().set(agentId, full);
+    const path = sessionKey
+      ? sessionCapturePath(workspaceDir, sessionKey)
+      : nodePath.join(workspaceDir, CAPTURE_FILENAME);
+    const raw = await fs.readFile(path, "utf-8");
+    const full = parseCapture(JSON.parse(raw));
+    if (full) {
+      const cacheKey = captureCacheKey(agentId, full.sessionKey ?? sessionKey);
+      getLlmInputCache().set(cacheKey, full);
       return full;
     }
   } catch { /* missing or invalid */ }
   return null;
 }
 
-/** Persist capture to disk (fire-and-forget, errors logged). */
+/**
+ * Persist capture to disk (fire-and-forget, errors logged). Writes to TWO
+ * locations:
+ *   1. `<workspaceDir>/captures/<hashedSessionKey>.json` -- per-session,
+ *      preserved across other sessions overwriting their own captures.
+ *      Use this to inspect a specific session's prompt without the
+ *      agent-level file having been overwritten by a different session.
+ *   2. `<workspaceDir>/<CAPTURE_FILENAME>` -- agent-level "latest" view
+ *      (whichever session fired most recently). Kept for backward compat
+ *      with RPC consumers that don't know about per-session captures yet;
+ *      now carries `sessionKey` in the JSON so callers can tell which
+ *      session it belongs to and know not to read it as "the base".
+ */
 export function saveCapturedToDisk(
   agentId: string,
   data: CapturedLlmInput,
   logger: { warn: (msg: string) => void },
 ): void {
-  resolveAgentWorkspaceDir(agentId).then((workspaceDir) => {
-    fs.writeFile(
-      nodePath.join(workspaceDir, CAPTURE_FILENAME),
-      JSON.stringify(data) + "\n",
-      "utf-8",
-    ).catch((err: unknown) => {
-      logger.warn(`[prompt-capture] failed to persist for ${agentId}: ${err}`);
+  resolveAgentWorkspaceDir(agentId).then(async (workspaceDir) => {
+    const payload = JSON.stringify(data) + "\n";
+    const agentLevelPath = nodePath.join(workspaceDir, CAPTURE_FILENAME);
+    await fs.writeFile(agentLevelPath, payload, "utf-8").catch((err: unknown) => {
+      logger.warn(`[prompt-capture] failed to persist agent-level capture for ${agentId}: ${err}`);
     });
+    if (data.sessionKey) {
+      const sessionPath = sessionCapturePath(workspaceDir, data.sessionKey);
+      await fs.mkdir(nodePath.dirname(sessionPath), { recursive: true }).catch(() => {});
+      await fs.writeFile(sessionPath, payload, "utf-8").catch((err: unknown) => {
+        logger.warn(`[prompt-capture] failed to persist per-session capture for ${data.sessionKey}: ${err}`);
+      });
+    }
   }).catch(() => {});
 }
