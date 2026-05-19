@@ -375,13 +375,15 @@ const TOOLS_DISCOVERY_KERNEL = [
   "skills_load",
   "tools_search",
   "tools_load",
-  // save_memory is in the kernel for every active agent. The save step of
-  // the search/work/save loop is universal -- without the schema attached
-  // every turn, agents fall back to writing memory via raw `edit`/`write`
-  // (which loses the routing logic in save-memory.ts), or worse, just skip
-  // saving the lesson entirely.
-  "save_memory",
 ];
+
+// save_memory is no longer force-loaded -- the schema was bloating every
+// turn's API tools payload. It remains REGISTERED for every non-sandbox /
+// non-passthrough agent (see register-agent-tools.ts), so any agent can
+// load it on demand via `tools_load({ tools: ["save_memory"] })`. Sandbox
+// and passthrough agents do not get it registered at all (security
+// boundary -- sandboxed customer-facing agents must not write to operator
+// engram / per-skill notes).
 
 /**
  * Worker / general kernel, extracted so the two roles can share it.
