@@ -25,13 +25,14 @@ import {
   type MemorySystemSettings,
 } from "./memory-systems.js";
 import { emitMemorySystemsUpdated } from "./events/publishers.js";
+import { ensureNamedWorkspaceForLocalPath } from "./tools/workspace-manager.js";
 
 type Logger = { info: (msg: string) => void; warn: (msg: string) => void };
 
 interface CoreMemorySpec {
   /** Owner agent id. Becomes the only entry in `owners` and `access.agents`. */
   ownerAgent: string;
-  /** Registry slug for this memory system. */
+  /** Registry slug for this memory system. Matches the workspace folder name. */
   slug: string;
   /** memory_write_skill stored in settings.json. */
   styleSkill: string;
@@ -43,16 +44,18 @@ interface CoreMemorySpec {
   read: string;
   /** Body of WRITE.md. Kept short — the style skill is the canonical source. */
   write: string;
-  /** Slug previously used by an upgraded install for this owner, if any.
-   *  Provisioning skips when this alternative slug is already registered. */
-  legacyAltSlug?: string;
+  /** Older slugs previously used by upgraded installs for this owner.
+   *  Provisioning skips when ANY of these alternative slugs is registered,
+   *  preventing duplicate memory systems on installs that already have one
+   *  under the old slug. */
+  legacyAltSlugs?: string[];
 }
 
 const CORE_SPECS: CoreMemorySpec[] = [
   {
     ownerAgent: "main",
-    slug: "main",
-    legacyAltSlug: "engram",
+    slug: "main-mem",
+    legacyAltSlugs: ["engram", "main"],
     styleSkill: "memory-style-personal-notebook",
     categories: ["people", "places", "projects", "preferences", "ideas"],
     readme:
@@ -80,7 +83,8 @@ const CORE_SPECS: CoreMemorySpec[] = [
   },
   {
     ownerAgent: "coordinator",
-    slug: "coordinator",
+    slug: "coordinator-mem",
+    legacyAltSlugs: ["coordinator"],
     styleSkill: "memory-style-agent-history",
     categories: [
       "projects",
@@ -111,7 +115,8 @@ const CORE_SPECS: CoreMemorySpec[] = [
   },
   {
     ownerAgent: "general",
-    slug: "general",
+    slug: "general-mem",
+    legacyAltSlugs: ["general"],
     styleSkill: "memory-style-agent-history",
     categories: ["tasks", "workflows", "lessons", "problems"],
     readme:
@@ -136,7 +141,8 @@ const CORE_SPECS: CoreMemorySpec[] = [
 ];
 
 function memWorkspacePath(slug: string): string {
-  return path.join(os.homedir(), ".openclaw", "workspaces", `mem-${slug}`);
+  // slug already carries the `<agent>-mem` shape (e.g. `coordinator-mem`).
+  return path.join(os.homedir(), ".openclaw", "workspaces", slug);
 }
 
 async function pathExists(p: string): Promise<boolean> {
@@ -155,10 +161,13 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
     return;
   }
   // Skip when an upgrade-path slug for this owner is already registered
-  // (e.g. main has the legacy `engram` slug from a v0.2.2-upgraded install).
-  if (spec.legacyAltSlug && getMemorySystem(spec.legacyAltSlug)) {
-    log.info(`[memory-systems] core-memory: ${spec.ownerAgent} already has '${spec.legacyAltSlug}' — skipping ${spec.slug}`);
-    return;
+  // (e.g. main has the legacy `engram` slug from a v0.2.2-upgraded install,
+  // or `main` from the earlier `<agent>` core-memory naming).
+  for (const altSlug of spec.legacyAltSlugs ?? []) {
+    if (getMemorySystem(altSlug)) {
+      log.info(`[memory-systems] core-memory: ${spec.ownerAgent} already has '${altSlug}' — skipping ${spec.slug}`);
+      return;
+    }
   }
 
   const workspace = memWorkspacePath(spec.slug);
@@ -211,6 +220,21 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   if (!(await pathExists(settingsPath))) {
     writeSettings(systemRoot, settings);
     wrote.push("system/settings.json");
+  }
+
+  // Register the workspace itself in the gateway's named-workspace table so
+  // the Memories UI's Files tab (and any other workspace-scoped tooling) can
+  // resolve workspace_path → workspaceId. Without this row the Files tab
+  // shows "No registered workspace matches <path>" even though the files
+  // are on disk.
+  try {
+    await ensureNamedWorkspaceForLocalPath({
+      localPath: workspace,
+      name: `${spec.ownerAgent} memory`,
+      description: `Memory system workspace for the ${spec.ownerAgent} agent (style: ${spec.styleSkill}).`,
+    });
+  } catch (err) {
+    log.warn(`[memory-systems] core-memory: failed to register named workspace for '${spec.slug}': ${String(err)}`);
   }
 
   // Register in SQLite.
