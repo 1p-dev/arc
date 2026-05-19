@@ -210,14 +210,22 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
               `No memory system with slug "${targetSlug}". Writable to you: ${accessibleList}.`,
             );
           }
+          // Permission model for the guide route: require READ, not write.
+          // The tool no longer performs the save — the LLM does, via
+          // `write` / `workspace_write_file` which has its own filesystem
+          // permission check. Refusing the guide on no-write makes engram
+          // (which doesn't sit in access.json for the memories it
+          // consolidates) unable to re-fetch WRITE.md mid-pass. We still
+          // surface the audience + access summary inside the rendered guide
+          // so the caller knows what their effective rights are.
           const access = accessCheck(row, agentId);
-          if (!access.w) {
+          if (!access.r) {
             return err(
               "access_denied",
-              `Agent "${agentId ?? "(unknown)"}" does not have write access to "${targetSlug}". Ask the operator to grant write via the Memories UI.`,
+              `Agent "${agentId ?? "(unknown)"}" does not have read access to "${targetSlug}". Ask the operator to grant read via the Memories UI.`,
             );
           }
-          console.log(`[memory-systems] save_memory agent=${agentId} guide_for=${row.slug} audience=${row.audience}`);
+          console.log(`[memory-systems] save_memory agent=${agentId} guide_for=${row.slug} audience=${row.audience} write=${access.w}`);
           return renderSingleSystemGuide(row);
         }
 
