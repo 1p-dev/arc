@@ -112,10 +112,10 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
     name: "save_memory",
     label: "Save Memory",
     description:
-      "Routing guide for memory writes. For memory systems, this tool DOES NOT write — it returns the target system's filing rules (WRITE.md) and the root path, and the LLM then writes the file itself via `write` or `workspace_write_file`. Always read WRITE.md before saving; ignoring it destabilises the memory system.\n\n" +
+      "Routing guide for memory writes. For memory systems, this tool DOES NOT write — it returns the target system's layout (READ.md) and filing rules (WRITE.md) along with the root path, and the LLM then writes the file itself via `write` or `workspace_write_file`. You need BOTH READ.md (so you know which folders + categories exist) and WRITE.md (so you know how to file). Always read both before saving; ignoring them destabilises the memory system.\n\n" +
       "Call patterns:\n" +
-      "- `save_memory({ target_slug: '<slug>' })` — get the full WRITE.md and root path for that system.\n" +
-      "- `save_memory({})` — list all memory systems you can write to. If only one exists, it acts the same as passing `target_slug`. If many, returns a short list (no WRITE.md per entry) so you can pick.\n" +
+      "- `save_memory({ target_slug: '<slug>' })` — get the full READ.md + WRITE.md + root path for that system.\n" +
+      "- `save_memory({})` — list all memory systems you can write to. If only one exists, it acts the same as passing `target_slug`. If many, returns a short list (no contract files per entry) so you can pick.\n" +
       "- `save_memory({ skill: '<name>', lesson: '<one sentence>' })` — appends to that skill's NOTES.md immediately. This route DOES write.\n" +
       "- `save_memory({ lesson: '<one sentence>' })` — fallback: appends to this workspace's engram/memory.md Core immediately. Use only when no memory system or skill fits.",
     parameters: {
@@ -124,7 +124,7 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
         target_slug: {
           type: "string",
           description:
-            "Optional. Memory system slug (e.g. 'engram', 'easy-support-kb'). When set, the tool checks `w` access in the system's access.json against your agent id and returns that system's full WRITE.md inline plus root path. You then read WRITE.md and write the file yourself.",
+            "Optional. Memory system slug (e.g. 'engram', 'easy-support-kb'). When set, the tool checks `r` access in the system's access.json against your agent id and returns that system's full READ.md + WRITE.md inline plus root path. You then read both and write the file yourself via `write` / `workspace_write_file`.",
         },
         skill: {
           type: "string",
@@ -308,6 +308,19 @@ function readWriteMd(systemRoot: string): string {
   }
 }
 
+/** Read READ.md for a system; fallback message if missing. The guide includes
+ *  both READ and WRITE because filing correctly needs the layout context
+ *  (which categories exist, where events live) from READ alongside the
+ *  filing rules in WRITE. */
+function readReadMd(systemRoot: string): string {
+  const readPath = path.join(systemRoot, "READ.md");
+  try {
+    return require("fs").readFileSync(readPath, "utf8") as string;
+  } catch {
+    return "_(READ.md missing from this system. Without it you can't see the layout — proceed cautiously and follow WRITE.md alone.)_";
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Markdown guide renderers
 // ---------------------------------------------------------------------------
@@ -334,6 +347,12 @@ function renderSingleSystemGuide(row: MemorySystemRow): string {
     lines.push("");
     lines.push(PUBLIC_NOTE);
   }
+  lines.push("");
+  lines.push("---");
+  lines.push("");
+  lines.push("## READ.md (layout — where things live)");
+  lines.push("");
+  lines.push(readReadMd(row.system_root));
   lines.push("");
   lines.push("---");
   lines.push("");

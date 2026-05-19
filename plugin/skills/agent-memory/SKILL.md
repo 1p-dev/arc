@@ -16,7 +16,7 @@ You are stateless across sessions. `save_memory` is how knowledge persists. This
 
 When the operator says "remember this", "keep this please", "save this", "put this in our knowledge base", or any phrasing that means "persist information across sessions" or whenever you need to remember something — **never start by guessing a path and writing a file**. Always call `save_memory` first.
 
-For memory-system saves, `save_memory` is a **guide tool**, not a write tool: it checks your write access and returns the target system's WRITE.md (filing rules) plus the system root path. *You* then read WRITE.md, decide the destination path inside the root, and write the file yourself with `write` or `workspace_write_file`. Writing without reading WRITE.md can destabilise the system's structure — every system has its own filing rules.
+For memory-system saves, `save_memory` is a **guide tool**, not a write tool: it checks your read access and returns the target system's READ.md (the layout — which folders and categories exist) plus WRITE.md (the filing rules) plus the system root path. *You* then read both, decide the destination path, and write the file yourself with `write` or `workspace_write_file`. Writing without reading WRITE.md can destabilise the system's structure — every system has its own filing rules.
 
 For **skill-notes** and the **legacy engram core** route, `save_memory` writes immediately and returns a confirmation. Those are the only routes with side effects.
 
@@ -54,7 +54,7 @@ The list is canonical. Don't invent new triggers; don't argue with the ones that
 
 `save_memory` has **two response modes**:
 
-- **Guide mode** (memory systems): returns markdown with the system's WRITE.md inline. No file is written. You then write the file yourself with `write` or `workspace_write_file`.
+- **Guide mode** (memory systems): returns markdown with the system's READ.md + WRITE.md inline. No file is written. You then write the file yourself with `write` or `workspace_write_file`.
 - **Direct-write mode** (skill notes / engram core): writes the file immediately and returns a confirmation.
 
 ### Memory-system route — saving to a shared knowledge base
@@ -63,15 +63,15 @@ When you have content that belongs in a memory system (an operator-provided docu
 
 **Step 1 — call save_memory to get the filing rules.**
 
-If you already know which system: `save_memory({ target_slug: "<system-slug>" })`. The tool checks your write access, then returns markdown: system root path, audience (internal/public), purpose, and the **full WRITE.md inline**.
+If you already know which system: `save_memory({ target_slug: "<system-slug>" })`. The tool checks your read access, then returns markdown: system root path, audience (internal/public), purpose, the **full READ.md inline** (layout — which folders + categories exist), and the **full WRITE.md inline** (filing rules).
 
 If you don't know: `save_memory({})` with no arguments. The tool returns the list of memory systems you have write access to (slug, root path, audience, purpose, categories). Pick one and call again with `target_slug` set. *(If only one system is writable, the tool skips the list and returns its full guide directly.)*
 
 If access is denied: the tool returns `access_denied`. Tell the operator; don't try to bypass.
 
-**Step 2 — read WRITE.md.** Every memory system has different filing rules: which folder, what filename convention, whether to write into `memory/inbox/` for the engram sleep agent to consolidate or straight into `memory/concepts/<cat>/`, voice expectations, dedup behaviour. Ignoring WRITE.md destabilises the system.
+**Step 2 — read both READ.md and WRITE.md.** READ.md tells you the layout (which categories exist, where events live, what shape concept files take). WRITE.md tells you the filing rules (where new entries go, naming conventions, voice, dedup behaviour, whether to update an existing file vs. create a new one). You need both: READ.md so you know what's *there*; WRITE.md so you know how to *add to it*.
 
-**Step 3 — write the file yourself** with `write` or `workspace_write_file` at the destination WRITE.md tells you to use. The system root is in the save_memory response; everything else (inbox path, concepts path, events path) is implied by the structure WRITE.md describes.
+**Step 3 — write the file yourself** with `write` or `workspace_write_file` at the destination WRITE.md tells you to use, against the layout READ.md describes. The system root is in the save_memory response; everything else (inbox path, concepts path, events path) comes from READ.md.
 
 **Step 4 — if WRITE.md doesn't cover your case** (no clean category fit, two rules conflict, the voice doesn't match): note the issue in the file body you just wrote, AND edit `WRITE.md` itself to capture the clarification for future saves. Append a one-line entry to `system/changelog.md` when you change a contract file. Memory systems are designed to evolve — see "Memory systems are mutable" below.
 
@@ -133,7 +133,7 @@ without calling `save_memory` (or editing the relevant skill / AGENTS.md). If th
 
 A memory-system save (you wrote a file under `<root>/memory/inbox/` after the save_memory guide) lands inside the Fold-indexed memory zone, so it's recallable on the next `context_search` — but only after Fold's next sync. The flow is:
 
-1. `save_memory({ target_slug })` returns the WRITE.md guide.
+1. `save_memory({ target_slug })` returns the READ.md + WRITE.md guide.
 2. You write the file to `<root>/memory/inbox/<date>-<slug>.md` (or wherever WRITE.md directs).
 3. The engram sleep agent runs periodically (or when inbox hits the threshold) and consolidates inbox → `<root>/memory/concepts/<cat>/...`.
 4. `context_search` finds the concepts version, not the inbox version.
