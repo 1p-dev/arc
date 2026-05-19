@@ -595,9 +595,9 @@ const OPEN_MENU_KEY = "aa:openMenu";
 // match the design. Persisted values from older builds (typically ~256)
 // fall outside the new clamp and gracefully reset to the new default.
 const SIDEBAR_WIDTH_KEY = "aa:sidebarWidth";
-const SIDEBAR_DEFAULT_WIDTH = 393;
-const SIDEBAR_MIN_WIDTH = Math.round(SIDEBAR_DEFAULT_WIDTH * 0.8); // -20% = 314
-const SIDEBAR_MAX_WIDTH = Math.round(SIDEBAR_DEFAULT_WIDTH * 1.2); // +20% = 472
+const SIDEBAR_DEFAULT_WIDTH = 264;
+const SIDEBAR_MIN_WIDTH = 220;
+const SIDEBAR_MAX_WIDTH = 340;
 
 export default function Sidebar() {
   const { overrideHidden, previewActive, requestHide, requestShow } = useSidebarCollapse();
@@ -922,36 +922,40 @@ export default function Sidebar() {
           </>
         )}
 
-        {/*
-         * Figma sidebar mirror: Settings + Log out are inline nav rows
-         * (with chevron-right and the proper icons), not a slim footer
-         * row of icons. Settings routes to /settings; Log out fires the
-         * existing logout flow.
-         */}
+      </nav>
+
+      {/* Recent chats -- virtual scrolled, fills remaining space */}
+      {(!collapsed || mobileOpen) && <SidebarRecentChats />}
+
+      {/*
+       * Slim icon-only footer for Settings + Log out. `mt-auto` pins it
+       * to the bottom of the flex column when the recent-chats list is
+       * absent (collapsed state) so the row is always anchored, never
+       * floating mid-sidebar.
+       */}
+      <div
+        className={`mt-auto shrink-0 ${
+          collapsed && !mobileOpen
+            ? "py-3 flex flex-col items-center gap-1"
+            : "px-3 py-2 flex items-center justify-end gap-1"
+        }`}
+      >
         <NavLink
           to="/settings"
-          title={collapsed && !mobileOpen ? "Settings" : undefined}
+          title="Settings"
           className={({ isActive }) =>
-            `${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center" : "px-4 py-2 gap-2"} flex items-center rounded-full text-[15px] font-semibold transition-colors ${
+            `w-9 h-9 flex items-center justify-center rounded-full transition-colors ${
               isActive
-                ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 shadow-sm"
+                ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90"
                 : "text-sidebar-foreground hover:bg-sidebar-accent"
             }`
           }
         >
           {({ isActive }) => (
-            <>
-              <SlidersHorizontal
-                className={`w-[22px] h-[22px] shrink-0 ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`}
-                strokeWidth={2}
-              />
-              {(!collapsed || mobileOpen) && (
-                <>
-                  <span className="flex-1">Settings</span>
-                  <ChevronRight className="w-4 h-4 opacity-60" />
-                </>
-              )}
-            </>
+            <SlidersHorizontal
+              className={`w-[18px] h-[18px] ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`}
+              strokeWidth={2}
+            />
           )}
         </NavLink>
         <button
@@ -966,43 +970,12 @@ export default function Sidebar() {
             saveConfig({ ...defaultConfig });
             gateway.disconnect();
           }}
-          title={collapsed && !mobileOpen ? "Log out" : undefined}
-          className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center" : "px-4 py-2 gap-2 w-full"} flex items-center rounded-full text-[15px] font-semibold transition-colors text-sidebar-foreground hover:bg-sidebar-accent`}
+          title="Log out"
+          className="w-9 h-9 flex items-center justify-center rounded-full text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
         >
-          <LogOut className="w-[22px] h-[22px] shrink-0 text-brand-icon" strokeWidth={2} />
-          {(!collapsed || mobileOpen) && <span className="flex-1 text-left">Log out</span>}
+          <LogOut className="w-[18px] h-[18px] text-brand-icon" strokeWidth={2} />
         </button>
-      </nav>
-
-      {/*
-       * Sidebar "Search chats" input — Figma sidebar mirror.
-       * Sits between the nav rows above and the recent-chats list
-       * below. Clicking focuses navigates to /search?scope=sessions so
-       * the operator gets the full filterable surface, matching the
-       * topbar search but scoped to chats specifically.
-       */}
-      {(!collapsed || mobileOpen) && (
-        <div className="px-4 pb-3 shrink-0">
-          {/*
-           * Figma: Search chats input is a full pill (`rounded-full`)
-           * with a 1px slate-200 border, brand-navy magnifier icon, and
-           * a "Search chats" placeholder in muted body color. Clicking
-           * routes to /search?scope=sessions so the operator still gets
-           * the full filterable surface — same as topbar search.
-           */}
-          <button
-            type="button"
-            onClick={() => navigate("/search?scope=sessions")}
-            className="w-full flex items-center gap-3 px-5 py-3 rounded-full border border-sidebar-border bg-transparent text-[15px] text-muted-foreground hover:bg-sidebar-accent hover:border-sidebar-border/80 transition-colors"
-          >
-            <Search className="w-[18px] h-[18px] shrink-0 text-brand-icon" strokeWidth={2.25} />
-            <span className="flex-1 text-left">Search chats</span>
-          </button>
-        </div>
-      )}
-
-      {/* Recent chats -- virtual scrolled, fills remaining space */}
-      {(!collapsed || mobileOpen) && <SidebarRecentChats />}
+      </div>
     </>
   );
 
