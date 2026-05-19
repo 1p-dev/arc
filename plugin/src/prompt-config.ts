@@ -237,6 +237,7 @@ const NANO_BASELINE = [
   "nano-boundaries",          // read freely / ask first / never exfiltrate
   "nano-anti-ai-voice",       // voice rules -- don't sound like AI (applies everywhere)
   "nano-platform-reference",  // pointer to `easy-system` when an agent needs platform context
+  "nano-misc",                // tiny pointers for interrupt-driven skills (load-on-trigger, e.g. PENDING_FLOW_ASKS -> flow-ask-mediator)
 ];
 
 /** Nano-skills added for agents that touch platform configuration. */
