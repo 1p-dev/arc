@@ -63,6 +63,12 @@ export interface MemorySystemRow {
   categories: string[];
   access_json: AccessJson;
   fold_project: string | null;
+  /** Immutable Fold project UUID. Survives slug renames. Null if no Fold attached. */
+  fold_project_id: string | null;
+  /** Fold endpoint URL the project lives on. Disambiguates multi-endpoint setups. */
+  fold_endpoint_url: string | null;
+  /** Env var name that holds the Fold API token for this endpoint. */
+  fold_token_var: string | null;
   is_legacy_engram: boolean;
   created_at: string;
   updated_at: string;
@@ -96,6 +102,10 @@ export interface RegisterInput {
   workspace_path: string;
   system_root: string;
   fold_project?: string | null;
+  /** Pass alongside fold_project to make the binding robust to slug renames. */
+  fold_project_id?: string | null;
+  fold_endpoint_url?: string | null;
+  fold_token_var?: string | null;
   is_legacy_engram?: boolean;
 }
 
@@ -238,6 +248,9 @@ function rowFromDb(row: any): MemorySystemRow {
     categories: safeJson(row.categories, []) as string[],
     access_json: safeJson(row.access_json, { audience: "internal", owners: [], agents: { "*": { r: false, w: false, s: false } } }) as AccessJson,
     fold_project: row.fold_project ?? null,
+    fold_project_id: row.fold_project_id ?? null,
+    fold_endpoint_url: row.fold_endpoint_url ?? null,
+    fold_token_var: row.fold_token_var ?? null,
     is_legacy_engram: !!row.is_legacy_engram,
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
@@ -278,7 +291,16 @@ export function getMemorySystemDetail(slug: string): MemorySystemDetail | null {
  * missing or invalid — caller is expected to verify presence first.
  */
 export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
-  const { slug, workspace_path, system_root, fold_project = null, is_legacy_engram = false } = input;
+  const {
+    slug,
+    workspace_path,
+    system_root,
+    fold_project = null,
+    fold_project_id = null,
+    fold_endpoint_url = null,
+    fold_token_var = null,
+    is_legacy_engram = false,
+  } = input;
   if (!slug) throw new Error("slug is required");
   if (!system_root) throw new Error("system_root is required");
   if (!contractFilesPresent(system_root)) {
@@ -297,8 +319,9 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
   db.prepare(`
     INSERT INTO memory_systems
       (slug, workspace_path, system_root, audience, purpose, categories,
-       access_json, fold_project, is_legacy_engram, created_at, updated_at, last_indexed)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       access_json, fold_project, fold_project_id, fold_endpoint_url, fold_token_var,
+       is_legacy_engram, created_at, updated_at, last_indexed)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(slug) DO UPDATE SET
       workspace_path = excluded.workspace_path,
       system_root = excluded.system_root,
@@ -307,6 +330,9 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
       categories = excluded.categories,
       access_json = excluded.access_json,
       fold_project = excluded.fold_project,
+      fold_project_id = excluded.fold_project_id,
+      fold_endpoint_url = excluded.fold_endpoint_url,
+      fold_token_var = excluded.fold_token_var,
       is_legacy_engram = excluded.is_legacy_engram,
       updated_at = excluded.updated_at,
       last_indexed = excluded.last_indexed
@@ -319,6 +345,9 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
     JSON.stringify(categories),
     JSON.stringify(files.access),
     fold_project,
+    fold_project_id,
+    fold_endpoint_url,
+    fold_token_var,
     is_legacy_engram ? 1 : 0,
     created_at,
     now,
@@ -367,6 +396,9 @@ export function updateAccessJson(slug: string, nextAccess: AccessJson, actor: st
     workspace_path: row.workspace_path,
     system_root: row.system_root,
     fold_project: row.fold_project,
+    fold_project_id: row.fold_project_id,
+    fold_endpoint_url: row.fold_endpoint_url,
+    fold_token_var: row.fold_token_var,
     is_legacy_engram: row.is_legacy_engram,
   });
 }
@@ -739,4 +771,175 @@ export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
   }
 
   return report;
+}
+
+// ---------------------------------------------------------------------------
+// Trash listing
+//
+// Memory systems removed via `memory_systems.delete` with `trash: true` land
+// in `<workspace>/.trash/memory-systems/<slug>-<timestamp>/`. These helpers
+// enumerate those entries across the workspaces the caller knows about, and
+// permanently purge a single entry. Purge takes (workspacePath, dirName)
+// rather than a raw path so the gateway can validate both halves before
+// touching the filesystem.
+// ---------------------------------------------------------------------------
+
+export interface TrashedMemorySystem {
+  workspace_path: string;
+  /** The folder name inside <workspace>/.trash/memory-systems/, e.g. "lena-2026-05-19T20-49-12-001Z". */
+  dir_name: string;
+  /** Absolute path on disk. UI displays it as a breadcrumb; do not pass it back to purge. */
+  path: string;
+  /** Best-effort slug extracted from dir_name (everything before the trailing ISO timestamp). */
+  slug: string;
+  /** Best-effort ISO timestamp parsed from dir_name. Null if the name doesn't end in a recognisable ts. */
+  trashed_at: string | null;
+  /** Files (recursive) inside the trashed directory. Helps the operator gauge what they're about to lose. */
+  file_count: number;
+  /** Bytes (recursive). Same idea as file_count. */
+  size_bytes: number;
+}
+
+const TRASH_DIR_NAME_RE = /^(?<slug>.+)-(?<ts>\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)$/;
+
+function dirStatsRecursive(root: string): { files: number; bytes: number } {
+  let files = 0;
+  let bytes = 0;
+  const stack: string[] = [root];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    let entries: Array<{ name: string; isDirectory: () => boolean; isFile: () => boolean }>;
+    try {
+      entries = readdirSync(cur, { withFileTypes: true }) as unknown as typeof entries;
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const child = join(cur, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(child);
+      } else if (entry.isFile()) {
+        files += 1;
+        try { bytes += statSync(child).size; } catch { /* skip */ }
+      }
+    }
+  }
+  return { files, bytes };
+}
+
+export function listTrashedMemorySystems(workspacePaths: string[]): TrashedMemorySystem[] {
+  const out: TrashedMemorySystem[] = [];
+  for (const wsPath of workspacePaths) {
+    if (!isDir(wsPath)) continue;
+    const trashRoot = join(wsPath, ".trash", "memory-systems");
+    if (!isDir(trashRoot)) continue;
+    let entries: Array<{ name: string; isDirectory: () => boolean }>;
+    try {
+      entries = readdirSync(trashRoot, { withFileTypes: true }) as unknown as typeof entries;
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const dirPath = join(trashRoot, entry.name);
+      const m = TRASH_DIR_NAME_RE.exec(entry.name);
+      const slug = m?.groups?.slug ?? entry.name;
+      const tsRaw = m?.groups?.ts ?? null;
+      // Restore ISO by flipping last 4 dashes back into colons + dot:
+      // "2026-05-19T20-49-12-001Z" -> "2026-05-19T20:49:12.001Z"
+      let trashed_at: string | null = null;
+      if (tsRaw) {
+        const datePart = tsRaw.slice(0, 10); // YYYY-MM-DD
+        const timePart = tsRaw.slice(11);     // HH-MM-SS-mmmZ
+        const fixed = timePart.replace(/-/g, ":").replace(/:(\d{3}Z)$/, ".$1");
+        trashed_at = `${datePart}T${fixed}`;
+      }
+      const stats = dirStatsRecursive(dirPath);
+      out.push({
+        workspace_path: wsPath,
+        dir_name: entry.name,
+        path: dirPath,
+        slug,
+        trashed_at,
+        file_count: stats.files,
+        size_bytes: stats.bytes,
+      });
+    }
+  }
+  // Newest first
+  out.sort((a, b) => {
+    if (a.trashed_at && b.trashed_at) return b.trashed_at.localeCompare(a.trashed_at);
+    if (a.trashed_at) return -1;
+    if (b.trashed_at) return 1;
+    return b.dir_name.localeCompare(a.dir_name);
+  });
+  return out;
+}
+
+/**
+ * Backfill the robust Fold binding (project_id / endpoint_url / token_var)
+ * on memory_systems rows that have only the old slug-based fold_project set.
+ *
+ * Reads context_sources for each unbound row's fold_project slug; if a
+ * matching `fold:<slug>` source exists with config.projectId, copies the
+ * UUID + url + tokenVar over. Runs once at boot (idempotent — a second
+ * pass with the same DB state is a no-op).
+ *
+ * Returns the slugs that were updated. Silent on rows where context_sources
+ * doesn't have a match yet (the next attach from the UI will fill them).
+ */
+export function backfillFoldBinding(): string[] {
+  const db = getDb();
+  // Only act on rows that need it: have a slug, missing UUID.
+  const rows = db
+    .prepare(
+      "SELECT slug, fold_project FROM memory_systems WHERE fold_project IS NOT NULL AND (fold_project_id IS NULL OR fold_project_id = '')",
+    )
+    .all() as Array<{ slug: string; fold_project: string }>;
+  if (rows.length === 0) return [];
+
+  const updated: string[] = [];
+  for (const r of rows) {
+    const source = db
+      .prepare("SELECT config FROM context_sources WHERE id = ?")
+      .get(...sqlParams(`fold:${r.fold_project}`)) as { config: string } | undefined;
+    if (!source) continue;
+    let cfg: { projectId?: string; url?: string; tokenVar?: string } = {};
+    try { cfg = JSON.parse(source.config); } catch { continue; }
+    if (!cfg.projectId) continue;
+    db.prepare(
+      "UPDATE memory_systems SET fold_project_id = ?, fold_endpoint_url = ?, fold_token_var = ?, updated_at = ? WHERE slug = ?",
+    ).run(
+      ...sqlParams(
+        cfg.projectId,
+        cfg.url ?? null,
+        cfg.tokenVar ?? null,
+        new Date().toISOString(),
+        r.slug,
+      ),
+    );
+    updated.push(r.slug);
+  }
+  return updated;
+}
+
+/**
+ * Resolve and validate a trashed-entry path. Used by the purge RPC.
+ *
+ * Validation:
+ *   - `dirName` must be a single path segment (no `/`, no `\`, no `..`).
+ *   - The resolved path must live inside `<workspacePath>/.trash/memory-systems/`.
+ *   - The resolved path must exist and be a directory.
+ *
+ * Returns the absolute path. Throws on any validation failure.
+ */
+export function resolveTrashedMemorySystemPath(workspacePath: string, dirName: string): string {
+  if (!workspacePath || !dirName) throw new Error("workspace_path and dir_name are required");
+  if (dirName.includes("/") || dirName.includes("\\") || dirName === ".." || dirName === ".") {
+    throw new Error(`invalid dir_name: ${dirName}`);
+  }
+  if (!isDir(workspacePath)) throw new Error(`workspace not found: ${workspacePath}`);
+  const target = join(workspacePath, ".trash", "memory-systems", dirName);
+  if (!isDir(target)) throw new Error(`trashed entry not found: ${target}`);
+  return target;
 }

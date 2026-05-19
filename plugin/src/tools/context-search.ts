@@ -85,7 +85,7 @@ const ALL_FTS5_TYPES = [
 // Types
 // ---------------------------------------------------------------------------
 
-type ContextSearchParams = {
+export type ContextSearchParams = {
   query?: string;
   query2?: string;
   keywords?: string;
@@ -481,7 +481,7 @@ function formatDefaultsSummary(
 // Search
 // ---------------------------------------------------------------------------
 
-async function handleSearch(
+export async function handleSearch(
   agentId: string,
   params: ContextSearchParams,
   workspaceDir?: string,
