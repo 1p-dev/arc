@@ -39,7 +39,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/jobs/<jobId>` | Job detail | Plan, team, runs, tasks, messages, activity for one job. Default tab: Tasks. |
 | `/jobs/<jobId>?tab=<tab>` | Job detail tab | Tabs are: `tasks`, `plan`, `coordinator`, `files`, `messages`, `activity`. |
 | `/activity` | Messages | Cross-job activity feed — operator inbox and agent-to-agent traffic. |
-| `/skills` | Skills | Skill catalogue. Browse, search, enable / configure. |
+| `/skills` | Skills | Skill catalogue. Browse, search, enable / configure. To reference one skill, name it in `code` and link this catalogue. |
 | `/search` | Search | Cross-index search (jobs, agents, sessions, files). |
 | `/search?scope=<scope>` | Search scoped | Scopes: `all`, `jobs`, `agents`, `sessions`, `files`. Add `&pinned=1` on `sessions` to see only pinned chats. |
 | `/usage` | Usage | Token / cost usage by provider, agent, session. Time-range filter. |

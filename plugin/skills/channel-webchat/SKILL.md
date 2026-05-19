@@ -96,7 +96,6 @@ When in doubt, link. Examples of "offer a link" moments:
 - created or updated a job → "Track it on [job <title>](/jobs/<jobId>)"
 - saved a memory → "Saved. Manage it on [Memories](/manage/memories)."
 - kicked off a flow → "Watch it run at [flow <id>](/manage/flows/<runId>)"
-- mentioned a skill → "[<skill-name>](/skills/<skill-name>)" (or the catalogue at [Skills](/skills))
 - user asked "where do I configure X" → answer with the deep link
 - user mentioned an agent → "[<name>'s page](/agents/<name>)"
 - referenced a workspace → "[<workspace-name>](workspace://workspaceId)" (workspace root)
@@ -108,7 +107,7 @@ Always link, never paste bare paths or bare names:
 ```markdown
 Saved memories live on the [Memories page](/manage/memories).
 Your job is at [job <jobId>](/jobs/<jobId>).
-I loaded the [easy-workspaces](/skills/easy-workspaces) skill.
+I loaded the `easy-workspaces` skill — browse the [Skills](/skills) catalogue for the full list.
 The output is in [haikus.md](workspace://wsId/haikus.md).
 ```
 
