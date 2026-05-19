@@ -14,7 +14,7 @@ You are stateless across sessions. `save_memory` is how knowledge persists. This
 
 ## Hard rule
 
-When the operator says "remember this", "keep this please", "save this", "put this in our knowledge base", or any phrasing that means "persist information across sessions" or whenever you need to remember something — **never start by guessing a path and writing a file**. Always call `save_memory` first.
+When the operator says "remember this", "keep this please", "save this", "put this in our knowledge base", or any phrasing that means "persist information across sessions" or whenever you need to remember something — **never start by guessing a path and writing a file. Never guess a memory-system slug either.** Always call `save_memory({})` first to see what's writable for you, unless the operator named the system explicitly (e.g. "save this to easy-support-kb"). `engram` is main's slug; other agents have their own — assuming `engram` from a different workspace wastes turns.
 
 For memory-system saves, `save_memory` is a **guide tool**, not a write tool: it checks your read access and returns the target system's READ.md (the layout — which folders and categories exist) plus WRITE.md (the filing rules) plus the system root path. *You* then read both, decide the destination path, and write the file yourself with `write` or `workspace_write_file`. Writing without reading WRITE.md can destabilise the system's structure — every system has its own filing rules.
 
@@ -61,11 +61,20 @@ The list is canonical. Don't invent new triggers; don't argue with the ones that
 
 When you have content that belongs in a memory system (an operator-provided document, a learning to remember, an observation to file):
 
-**Step 1 — call save_memory to get the filing rules.**
+**Step 1 — discover before you guess.**
 
-If you already know which system: `save_memory({ target_slug: "<system-slug>" })`. The tool checks your read access, then returns markdown: system root path, audience (internal/public), purpose, the **full READ.md inline** (layout — which folders + categories exist), and the **full WRITE.md inline** (filing rules).
+**Default: `save_memory({})` with no arguments.** The tool returns the list of memory systems you have write access to (slug, root, audience, purpose, categories). If only one is writable for you it skips the list and returns that system's full guide directly.
 
-If you don't know: `save_memory({})` with no arguments. The tool returns the list of memory systems you have write access to (slug, root path, audience, purpose, categories). Pick one and call again with `target_slug` set. *(If only one system is writable, the tool skips the list and returns its full guide directly.)*
+You can save any list of memory space results to AGENTS.md, to save time later. Though make a note that new memory storage areas may appear, and others be removed - so check back .
+
+Do **not** assume the slug. Different workspaces have different slugs — main's primary memory is `engram`, but the general agent's is `general-mem` or `general-engram`, lena's is `lena-engram`, etc. Guessing `engram` from a different workspace wastes turns; the tool returns `system_not_found` and you have to retry. The empty-args call is one round-trip and tells you exactly what's available.
+
+Only pass `target_slug` when:
+
+- The operator named the system explicitly ("save this to easy-support-kb"), OR
+- You're in a multi-step task and you already discovered the slug earlier this session and saw its READ/WRITE.
+
+In both cases `save_memory({ target_slug: "<slug>" })` returns the system root path, audience, purpose, the full READ.md (layout), and the full WRITE.md (filing rules).
 
 If access is denied: the tool returns `access_denied`. Tell the operator; don't try to bypass.
 
