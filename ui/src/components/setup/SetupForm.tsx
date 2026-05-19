@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Loader2, Eye, EyeOff, Radio, ChevronDown, ChevronUp } from "lucide-react";
+import { EasyWordmark } from "@/components/EasyWordmark";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { saveConfig, defaultConfig, normaliseUrl, resolveGatewayUrl, loadConfig, getApiUrl, isDirectMode } from "@/gateway/settings";
 import { createSidecarApi } from "@/gateway/sidecarApi";
@@ -90,12 +91,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
           backgroundSize: '32px 32px',
         }} />
         <div className="relative z-10 flex flex-col justify-between p-12 text-background w-full">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center">
-              <Radio className="w-5 h-5 text-primary-foreground" />
-            </div>
-            <span className="text-lg font-semibold tracking-tight">Easy</span>
-          </div>
+          <EasyWordmark className="text-[28px]" />
 
           <div className="space-y-6 max-w-sm">
             <h2 className="text-3xl font-bold leading-tight tracking-tight">

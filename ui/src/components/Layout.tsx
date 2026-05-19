@@ -725,7 +725,7 @@ export default function Layout() {
             />
           ) : (
             /* Text fallback at the same visual scale as a real wordmark. */
-            <EasyWordmark className="text-[44px] leading-none" />
+            <EasyWordmark className="text-[44px]" />
           )}
         </div>
           <div className="shrink-0 flex items-center gap-2">
