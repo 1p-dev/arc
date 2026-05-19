@@ -75,16 +75,16 @@ When the coordinator delegates a task, it matches the task to an agent based on 
 
 ## Agent memory
 
-**New agents ship without a memory system.** This is the default. The agent has no engram folder, no registered memory in the Memories page, no Fold project attached for personal memory. Many agents (one-shot helpers, simple proxies, ephemeral tools) don't need persistent memory — and even when they do, the right shape varies enough that an auto-created engram would more often be clutter than help.
+**New agents get a memory system as part of the create flow.** Right after `agent_create` succeeds, the Forge directive prompts main to propose a memory system for the new agent (style picked by role), confirm it in plain English, and call `memory_system_create` with `owner_agent: "<agentId>"`. If the operator wants the agent stateless, they can say "skip memory" — but the default is to set one up immediately. Stale advice that says "agents ship without memory" is from an earlier opt-in-only iteration that was reverted; ignore it.
 
-When you want memory for a specific agent, ask main: "set up memory for `<agentId>`", "give it a knowledge base", "let it remember things". Main loads `memory-system` and walks you through a plain-English create flow. Sensible defaults by agent kind:
+Default styles by agent kind (used by the Forge directive's auto-pick):
 
 - **Worker** (coder / writer / researcher / sysadmin / general) — `memory-style-coding-agent` for code-focused roles, `memory-style-agent-history` for general workers. Engram-shaped: fast inbox capture + concept files + dated events.
 - **Coordinator** — `memory-style-agent-history`. Project decisions, worker observations, common problems.
 - **Sandboxed / customer-facing** — `memory-style-support-kb`. Public knowledge base the bot READS to answer customers; bot observations go to a separate `suggestions/` folder for operator review, never into the indexed memory itself.
 - **Personal / single-human** — `memory-style-personal-notebook`.
 
-Each memory system lives in its own Easy workspace under `~/.openclaw/workspaces/mem-<slug>/`. Engram (the operator's instance-wide memory) is the special case — it lives inside the main Easy workspace at `<easy-repo>/engram/` and was upgraded in place by v0.2.2 to gain the four contract files.
+Each memory system lives in its own Easy workspace under `~/.openclaw/workspaces/<slug>/` (slug matches folder name; e.g. `coordinator-mem`, `lena-kb`, `mai-personal`). The three core agents (main, coordinator, general) get their default systems auto-provisioned on first boot at `<agent>-mem`. Engram (legacy v0.2.2 in-place upgrade) is the special case — it lives inside the main workspace at `<main-ws>/engram/` and stays where it is.
 
 ### Where to find an agent's memory
 

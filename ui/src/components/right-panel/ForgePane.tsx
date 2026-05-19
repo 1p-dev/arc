@@ -704,11 +704,10 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
       toast.success(payload.message ?? `Agent '${payload.agentId}' created.`);
 
       // Step 2: brief main in this same session that the agent's been
-      // created. NO automatic memory system. New agents ship with no
-      // memory by default — the operator can opt in later by saying
-      // something like "set up memory for <agentId>". Past behaviour
-      // (auto-create engram-style memory at creation time) baked in
-      // too much assumption about what every agent needs.
+      // created, and prompt main to set up a memory system for the new
+      // agent right away. The memory-system create flow asks the operator
+      // plain-English questions about shape and style before committing,
+      // so we're recommending the proposal — not silent auto-creation.
       if (sessionKey) {
         const d = draft as Partial<AgentDraft>;
         const friendly = d.name?.trim() ? `${d.name.trim()} (${payload.agentId})` : payload.agentId;
@@ -724,7 +723,7 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
           ``,
           ...fields,
           ``,
-          `The agent has no memory system by default — that's intentional. If I want one for this agent later, I'll ask (something like "set up memory for ${payload.agentId}") and you can load the \`memory-system\` skill then. For now just confirm the agent is ready and stand by.`,
+          `Now set up a memory system for ${payload.agentId}. Load the \`memory-system\` skill and walk me through the create flow in plain English — pick a sensible default style based on what this agent does (sandboxed → \`memory-style-support-kb\`; coder → \`memory-style-coding-agent\`; otherwise \`memory-style-agent-history\`), confirm the shape with me, then call \`memory_system_create\` with **\`owner_agent: "${payload.agentId}"\`** so the new agent owns it (r/w/s) and other agents get nothing by default. Don't skip this step.`,
         ].join("\n");
         await gw.request("agent", {
           message,
