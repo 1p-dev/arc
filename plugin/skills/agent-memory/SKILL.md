@@ -14,7 +14,11 @@ You are stateless across sessions. `save_memory` is how knowledge persists. This
 
 ## Hard rule
 
-When the operator says "remember this", "keep this please", "save this", "put this in our knowledge base", or any phrasing that means "persist information across sessions" or whenever you need to remember something — **never start by using `write` / `workspace_write_file` / `exec` to drop the content into a folder you guessed at.** Always go through `save_memory` first. The tool checks access, applies the target memory system's filing rules, and writes to the right inbox path if needed. There are many rules to memory, you may inadvertantly break one. Use 'save_memory' first.
+When the operator says "remember this", "keep this please", "save this", "put this in our knowledge base", or any phrasing that means "persist information across sessions" or whenever you need to remember something — **never start by guessing a path and writing a file**. Always call `save_memory` first.
+
+For memory-system saves, `save_memory` is a **guide tool**, not a write tool: it checks your write access and returns the target system's WRITE.md (filing rules) plus the system root path. *You* then read WRITE.md, decide the destination path inside the root, and write the file yourself with `write` or `workspace_write_file`. Writing without reading WRITE.md can destabilise the system's structure — every system has its own filing rules.
+
+For **skill-notes** and the **legacy engram core** route, `save_memory` writes immediately and returns a confirmation. Those are the only routes with side effects.
 
 If `save_memory` returns an `access_denied` error, **tell the operator** so they can grant access via the Memories UI. Do not try to route around it.
 
@@ -48,72 +52,38 @@ The list is canonical. Don't invent new triggers; don't argue with the ones that
 
 ## How to save
 
-**`save_memory` is the ONLY way to write into memory.** Never use `write`, `workspace_write_file`, `exec` (`cat > file`, `cp`, etc.), or any other file-IO tool to put content into a memory system. They will write to a wrong path under your own workspace; the memory system won't see the entry; the operator will be unhappy. This is a hard rule with no exceptions.
+`save_memory` has **two response modes**:
 
-The tool has **three routes**. Pick based on what you have:
+- **Guide mode** (memory systems): returns markdown with the system's WRITE.md inline. No file is written. You then write the file yourself with `write` or `workspace_write_file`.
+- **Direct-write mode** (skill notes / engram core): writes the file immediately and returns a confirmation.
 
-### Route 1 — memory-system inbox (most cases)
+### Memory-system route — saving to a shared knowledge base
 
-When you have content to capture that belongs in a memory system (an operator-provided document, a learning to remember, an observation to file):
+When you have content that belongs in a memory system (an operator-provided document, a learning to remember, an observation to file):
 
-```
-save_memory({ content: "<full body>", target_slug: "<system-slug>" })
-# or for a one-liner:
-save_memory({ lesson: "<one sentence>", target_slug: "<system-slug>" })
-```
+**Step 1 — call save_memory to get the filing rules.**
 
-The tool:
-1. Looks up the memory system.
-2. Checks your write access (`access.json` `w` flag for your agent id, falls back to `*`).
-3. If denied: returns a structured `access_denied` error with the relevant `access.json` row. Tell the operator; don't try to bypass.
-4. If the system is `public`: returns a `public_warning` on first call. Re-read your content for credentials, PII, internal hostnames, unreleased details, security info. If safe, call again with `acknowledge_public: true`.
-5. Writes to `<root>/inbox/<YYYY-MM-DD>-<title-slug>.md`. The response is a **guide payload** — full `write_md`, `read_md`, `categories`, `audience`, `access`, plus `system_root`, `workspace_path`, `inbox_path`, `file_path`. You don't need to consult anything else after a successful save.
+If you already know which system: `save_memory({ target_slug: "<system-slug>" })`. The tool checks your write access, then returns markdown: system root path, audience (internal/public), purpose, and the **full WRITE.md inline**.
 
-### When a save surfaces an issue, edit WRITE.md
+If you don't know: `save_memory({})` with no arguments. The tool returns the list of memory systems you have write access to (slug, root path, audience, purpose, categories). Pick one and call again with `target_slug` set. *(If only one system is writable, the tool skips the list and returns its full guide directly.)*
 
-The response includes the full body of `WRITE.md`. Read it. If the content you just saved doesn't fit any existing category cleanly, falls between two rules, or surfaces a case the rules don't cover — **edit `WRITE.md` to capture the clarification** so future saves route better. The path is in the response (`system_root/WRITE.md`).
+If access is denied: the tool returns `access_denied`. Tell the operator; don't try to bypass.
 
-This is normal mutation, not a violation: memory systems are designed to evolve. The save still happened (engram will consolidate it on the next sleep pass per whatever rules are current); your edit improves future routing.
+**Step 2 — read WRITE.md.** Every memory system has different filing rules: which folder, what filename convention, whether to write into `inbox/` for the engram sleep agent to consolidate or straight into `memory/concepts/<cat>/`, voice expectations, dedup behaviour. Ignoring WRITE.md destabilises the system.
 
-Examples of what to add to WRITE.md when needed:
+**Step 3 — write the file yourself** with `write` or `workspace_write_file` at the destination WRITE.md tells you to use. The system root is in the save_memory response; everything else (inbox path, concepts path, events path) is implied by the structure WRITE.md describes.
 
-- A new category folder under `concepts/` if the entry didn't fit any existing one.
-- A sharpened tiebreaker rule for ambiguous content ("when an entry is both a workflow AND a tool quirk, prefer `tools/` — the workflow tag is implicit").
-- A voice or formatting note if the response's `read_md` suggested a tone the saved content didn't match.
+**Step 4 — if WRITE.md doesn't cover your case** (no clean category fit, two rules conflict, the voice doesn't match): note the issue in the file body you just wrote, AND edit `WRITE.md` itself to capture the clarification for future saves. Append a one-line entry to `system/changelog.md` when you change a contract file. Memory systems are designed to evolve — see "Memory systems are mutable" below.
 
-Do NOT edit WRITE.md to suit one weird save if it would worsen the routing of common saves — the rule lives across many writes.
+**Public memory systems**: the audience field will say `public ⚠️`. Public means external users (customer-facing bots, support endpoints, indexers) can read the content. Re-read your file body for credentials, internal hostnames, customer PII, unreleased product details, security info, internal pricing — anything embarrassing if leaked. If unsure, pick an `internal` system instead.
 
-### Route 2 — don't know which memory system
-
-Call `save_memory` with just `content` (or `lesson`) and no `target_slug` or `skill`. The tool returns the list of memory systems you have write access to, each with its `slug`, `purpose`, `audience`, and `categories`. Pick the one that fits and call again with `target_slug` set.
+### Skill notes route — saving a lesson tied to a specific skill
 
 ```
-save_memory({ content: "<full body>" })
-# returns: { mode: "pick_target", accessible_systems: [...], message: "..." }
+save_memory({ skill: "<skill-name>", lesson: "<one sentence>" })
 ```
 
-If there's exactly one writable system, the tool tells you that one and recommends auto-routing — still confirm by passing `target_slug` on the second call.
-
-### Route 3 — plan-only (inspect the rules first)
-
-If you want to see a memory system's WRITE.md filing rules before committing:
-
-```
-save_memory({ target_slug: "<system-slug>" })
-# returns: { mode: "plan", write_md_brief: "...", categories: [...], access: {...} }
-```
-
-No content gets written. Use this when the operator says "what would happen if I saved X to engram?" and you want to surface the rules.
-
-### Skill notes (legacy, still valid)
-
-For a one-line lesson about how a specific skill behaves:
-
-```
-save_memory({ lesson: "<one sentence>", skill: "<skill-name>" })
-```
-
-Appends to the skill's `NOTES.md`. Future `skills_load` of that skill surfaces it under "Skill Notes". Use this when the lesson is about a tool/skill mechanic and should ride with the skill, not a memory system.
+Appends to that skill's `NOTES.md` **immediately** (no separate write step). Future `skills_load` calls for that skill surface the lesson under "Skill Notes". Use this when the lesson is about a tool/skill mechanic and should ride with the skill, not a memory system.
 
 ### Engram core fallback (last resort)
 
@@ -121,13 +91,13 @@ Appends to the skill's `NOTES.md`. Future `skills_load` of that skill surfaces i
 save_memory({ lesson: "<one sentence>" })
 ```
 
-Appends to this workspace's `engram/memory.md` Core. Only when nothing else fits and the lesson is workspace-specific and not tied to a skill or memory system. Reach for this **after** ruling out skill notes and memory-system inbox.
+Appends to this workspace's `engram/memory.md` Core **immediately**. Only when nothing else fits and the lesson is workspace-specific and not tied to a skill or memory system. Reach for this **after** ruling out skill notes and memory-system route.
 
 ## When to edit a skill or AGENTS.md instead
 
 If the same mistake has happened twice, the skill is wrong. Fix it -- don't paper over with a memory entry.
 
-- **Lesson is about how to use a tool / skill / flow** → edit the skill body, or append via `save_memory({ skill, content })` (lands in the skill's NOTES.md).
+- **Lesson is about how to use a tool / skill / flow** → edit the skill body, or append via `save_memory({ skill, lesson })` (lands in the skill's NOTES.md).
 - **Lesson must apply on every turn regardless of topic** → edit `AGENTS.md`. Rules only; no mechanics (mechanics live in skills). Keep it under ~30 lines as a rough budget -- every byte costs every turn. When a line stops being every-turn important, demote it via `save_memory`.
 
 ## Be honest about what's worth saving
@@ -161,13 +131,14 @@ without calling `save_memory` (or editing the relevant skill / AGENTS.md). If th
 
 ## Be honest about *when* a save becomes recallable
 
-A save_memory write to a memory-system inbox is captured, but it does NOT immediately become searchable in a fresh session. The flow is:
+A memory-system save (you wrote a file under `<root>/inbox/` after the save_memory guide) is captured on disk, but does NOT immediately become searchable in a fresh session. The flow is:
 
-1. You call `save_memory({ target_slug, content })` → file lands in `<root>/inbox/<date>-<slug>.md` instantly.
-2. The engram sleep agent runs periodically (or when inbox hits the threshold) and consolidates inbox → `<root>/memory/concepts/<cat>/...`.
-3. `context_search` finds the concepts version, not the inbox version.
+1. `save_memory({ target_slug })` returns the WRITE.md guide.
+2. You write the file to `<root>/inbox/<date>-<slug>.md` (or wherever WRITE.md directs).
+3. The engram sleep agent runs periodically (or when inbox hits the threshold) and consolidates inbox → `<root>/memory/concepts/<cat>/...`.
+4. `context_search` finds the concepts version, not the inbox version.
 
-So between step 1 and step 2 the entry is captured but not yet retrievable. In the SAME conversation you still have the content in your active context, so you can "remember" it inline. In a new session, recall depends on consolidation having happened.
+So between step 2 and step 3 the entry is captured but not yet retrievable. In the SAME conversation you still have the content in your active context, so you can "remember" it inline. In a new session, recall depends on consolidation having happened.
 
 When the operator asks you to remember something and you save it, tell the truth about timing:
 
@@ -179,4 +150,4 @@ NOT:
 
 If the operator wants immediate availability, call `memory_system_sleep_trigger({ slug })` to force engram to process the inbox right then. That's the one-line bridge.
 
-For skill notes and engram core fallback saves, recall IS instant (those land at indexed paths). The timing caveat is specifically about memory-system inbox writes.
+For skill notes and engram core fallback saves, recall IS instant (those land at indexed paths). The timing caveat is specifically about memory-system writes that land in inbox.
