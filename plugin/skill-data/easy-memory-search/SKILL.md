@@ -34,6 +34,23 @@ Sandboxed agents (support bots, voice bots) have a separate path — see `sandbo
 
 Memory is a routing problem. At save time, predict the recall cue: what question would a future agent ask that should surface this lesson? If no future search would hit the planned destination, fix the path (edit a skill, a flow, an AGENTS.md line) or don't save.
 
+## Building a memory system — the guided capture session
+
+Right after you create a memory system, Easy will offer to sit with you and help fill it. This is the `memory-building` skill: a short conversational loop where you paste content, drop files, or answer targeted gap-filling questions, and Easy saves each piece into the right place automatically.
+
+The flow:
+
+1. Easy looks at the memory system's structure (categories, write rules) and what's already there.
+2. It opens with a short orientation: which system you're filling, what's covered, what's thin.
+3. Then small loops — one question or one paste at a time. No 20-item form, no schema lecture.
+4. Every save goes through the `save_memory` tool; you never have to know where files land.
+5. Public-facing systems get a sensitivity check on each save (the tool warns about credentials, PII, internal info before publishing).
+6. When you stop, Easy summarises what landed and (gently) flags any obvious gaps if you want to come back.
+
+Trigger phrasings: "let's build out X", "help me fill the Y knowledge base", "I have a pile of docs for Z", "quiz me about what should be in W", or just accepting Easy's offer right after a create.
+
+The `memory-building` skill is the orchestrator; it pairs with `memory-system` (create), `agent-memory` (per-turn save rule), and the `engram` agent (background consolidation).
+
 ## Memory systems
 
 A memory system is a folder of structured knowledge with a defined contract: who can read it, who can write, how to file new content. Each memory system is its own Easy workspace. Two flavours:

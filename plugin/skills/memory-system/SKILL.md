@@ -1,6 +1,6 @@
 ---
 name: memory-system
-description: Router skill for creating a new memory system through a plain-English conversation. Load when the operator says "create a memory system", "make a place to remember X", "build a knowledge base for Y", "I want to store Z", or similar. Holds the interview pattern and the universal hygiene rules; consults memory-style-* child skills for concrete shapes (agent history, coding notes, support KB, wiki, personal notebook, document archive, entity profile, etc.). The LLM picks a style or invents a new one to match the operator's case, then commits via memory_system_create.
+description: Router skill for creating a new memory system through a plain-English conversation, and for offering to fill it together right after. Load when the operator says "create a memory system", "make a place to remember X", "build a knowledge base for Y", "I want to store Z", or similar. Holds the interview pattern and the universal hygiene rules; consults memory-style-* child skills for concrete shapes (agent history, coding notes, support KB, wiki, personal notebook, document archive, entity profile, etc.). The LLM picks a style or invents a new one to match the operator's case, commits via memory_system_create, then offers to load memory-building for a guided capture session.
 metadata:
   openclaw:
     emoji: "🧠"
@@ -32,6 +32,9 @@ The operator says something like:
 - "Create a memory system for tracking customer interactions"
 - "Set up storage for our company policies"
 - "I'd like to create a new memory system" (the bare prompt from the Memories UI's New button)
+- "Let's build a knowledge base for X" (ambiguous — might mean create-then-fill, or fill-an-existing-one)
+
+**Check before assuming create.** If the operator's phrasing could mean "fill an existing memory system" — phrases like "let's add to X", "build out Y", "fill the Z knowledge base" with a name that might already exist — call `memory_system_list` first. If a system with a matching name/slug already exists, **hand off to `memory-building` immediately** (load it, pass the slug, stop running this create flow). Don't duplicate-create.
 
 If their request is bare ("I'd like to create a new memory system" with no context), ask:
 
@@ -67,11 +70,23 @@ Based on what you've heard, identify the closest 1-2 styles from the catalogue b
 
 When they say yes / "looks good" / "go ahead", call `memory_system_create` with the fully-drafted README/READ/WRITE bodies, the chosen categories, the audience, and optional extras. The tool handles file IO + registration.
 
-After it returns, tell the operator in plain English what you did:
+After it returns, tell the operator in plain English what you did, then **explicitly offer to build it with them**:
 
-> Done. Your <friendly name> is set up. <One sentence on next steps — e.g. "Want to start adding content now? I can sit with you and we'll build it out together." or "Want me to bring in those files now? Tell me where they are.">
+> Done. Your <friendly name> is set up.
+>
+> Want to start filling it now? I can sit with you and we'll work through it together — you tell me what should be in there, paste docs, drop files, answer a few questions, and I'll save it all into the right places. Or if you'd rather come back to it later, that's fine too.
 
-If they want to start filling it (the most common follow-up to a create), hand off to the `memory-building` skill — it runs a guided multi-turn capture session with gap analysis, paste/file-drop handling, and progress feedback. Load it and continue from there.
+This offer matters. A fresh memory system is empty — without content it's useless, and operators often delay filling it indefinitely. Catching the momentum right after creation is the easiest moment.
+
+**If they say yes** (or anything affirmative like "let's do it", "sure", "go for it"):
+
+1. `skills_load({ skills: ["memory-building"] })` — load the building skill right now.
+2. Hand off cleanly. Your next message is the orientation line that `memory-building` Phase 2 describes, NOT a continuation of this create skill. The building skill is now in charge of the conversation.
+3. The newly-created system's `slug` is already known; pass it through naturally ("Right, we're filling <friendly name>...").
+
+**If they say no / not now / later**: acknowledge briefly ("All set. Whenever you want to fill it, just ask — happy to sit with you."), and stop. Don't push. Don't dump category lists. Don't ask follow-up build questions yourself; the create skill's job is over.
+
+**If they ask about it / hesitate** ("how does that work?" / "what would we do?"): give a one-line answer ("You paste or describe things, I file them; takes ten minutes for a decent start"), then re-ask. Don't lecture.
 
 ## Style catalogue
 
