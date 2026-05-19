@@ -704,9 +704,28 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
       toast.success(payload.message ?? `Agent '${payload.agentId}' created.`);
 
       // Step 2: ask main (in this same session) to set up the memory
-      // system. Skip if we somehow have no session context.
+      // system. Include the agent's description + key fields inline,
+      // because we're about to close the Forge pane (which means the
+      // Forge directive in main's system prompt won't carry the draft
+      // anymore). Main needs enough context to pick a sensible memory
+      // style without re-reading the draft.
       if (sessionKey) {
-        const memoryPrompt = `Agent \`${payload.agentId}\` was just created via the Forge pane. Now follow Step 5.5 of the create-agent skill: load the \`memory-system\` skill and walk me through setting up a memory system for this new agent. Default to engram-style for workers, support-kb for sandboxed / customer-facing agents. Use a plain-English conversation — no \`user_prompt\` forms, no jargon.`;
+        const d = draft as Partial<AgentDraft>;
+        const friendly = d.name?.trim() ? `${d.name.trim()} (${payload.agentId})` : payload.agentId;
+        const fields: string[] = [
+          `- **id**: \`${payload.agentId}\``,
+        ];
+        if (d.title?.trim()) fields.push(`- **title**: ${d.title.trim()}`);
+        if (d.domain?.trim()) fields.push(`- **domain**: ${d.domain.trim()}`);
+        if (d.sandbox) fields.push(`- **sandbox**: yes (customer-facing)`);
+        if (d.description?.trim()) fields.push(`- **description**: ${d.description.trim()}`);
+        const memoryPrompt = [
+          `Agent **${friendly}** was just created via the Forge pane (the pane is now closed).`,
+          ``,
+          ...fields,
+          ``,
+          `Now follow Step 5.5 of the \`create-agent\` skill: load the \`memory-system\` skill and walk me through setting up a memory system for this new agent. Default to engram-style for workers (\`memory-style-agent-history\` or \`memory-style-coding-agent\` depending on the domain), and \`memory-style-support-kb\` for sandboxed / customer-facing agents. Use a plain-English conversation — no \`user_prompt\` forms, no jargon.`,
+        ].join("\n");
         await gw.request("agent", {
           message: memoryPrompt,
           agentId,
@@ -714,15 +733,18 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
           idempotencyKey: crypto.randomUUID(),
         }).catch(() => { /* non-fatal — the agent's created either way */ });
       }
-      // Leave the pane open. The operator can keep referring to the
-      // draft while main walks through the memory-system conversation
-      // in the chat below.
+      // Close the pane — the operator wanted us back in regular chat
+      // mode for the remainder of the conversation. Main has the
+      // agent's id + description + key fields inline in the message
+      // we just posted, so it can run the memory step without the
+      // Forge directive.
+      onClose();
     } catch (err: any) {
       toast.error(err?.message ?? "Create failed.");
     } finally {
       setForging(false);
     }
-  }, [onForge, gw]);
+  }, [onForge, gw, onClose]);
 
   /** "Forge this" on the preview card seeds the editable draft card from the
    *  template and any preview-time overrides main has already staged. */

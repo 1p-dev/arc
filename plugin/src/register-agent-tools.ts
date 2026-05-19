@@ -29,6 +29,7 @@ import { createOperatorAskTool } from "./tools/operator-ask.js";
 import { createOperatorNotifyTool } from "./tools/operator-notify.js";
 import { createOperatorChannelConfigTool } from "./tools/operator-channel-config.js";
 import { createAgentCreateTool } from "./tools/agent-create.js";
+import { createAgentInspectTool } from "./tools/agent-inspect.js";
 import {
   createSandboxWorkspaceShareTool,
   createSandboxWorkspaceUnshareTool,
@@ -172,6 +173,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
 
   // --- Agent provisioning ---
   api.registerTool((_ctx: any) => createAgentCreateTool());
+  api.registerTool(() => createAgentInspectTool());
   api.registerTool((_ctx: any) => createAvatarSetTool());
   api.registerTool((ctx: any) => createOnboardingCompleteTool(ctx.agentId));
 
