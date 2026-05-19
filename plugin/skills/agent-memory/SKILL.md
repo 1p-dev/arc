@@ -14,7 +14,7 @@ You are stateless across sessions. `save_memory` is how knowledge persists. This
 
 ## Hard rule
 
-**`save_memory` is the ONLY way to write into memory.** Never use `write`, `workspace_write_file`, `exec` shell commands, or any other file-IO tool to drop content into a memory system. The tool checks access, applies the system's WRITE.md filing rules, picks the inbox filename, and writes the file. Bypassing it gets the path wrong and skips access enforcement.
+When the operator says "remember this", "keep this please", "save this", "put this in our knowledge base", or any phrasing that means "persist information across sessions" or whenever you need to remember something — **never start by using `write` / `workspace_write_file` / `exec` to drop the content into a folder you guessed at.** Always go through `save_memory` first. The tool checks access, applies the target memory system's filing rules, and writes to the right inbox path if needed. There are many rules to memory, you may inadvertantly break one. Use 'save_memory' first.
 
 If `save_memory` returns an `access_denied` error, **tell the operator** so they can grant access via the Memories UI. Do not try to route around it.
 

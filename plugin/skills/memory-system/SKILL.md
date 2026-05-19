@@ -69,7 +69,9 @@ When they say yes / "looks good" / "go ahead", call `memory_system_create` with 
 
 After it returns, tell the operator in plain English what you did:
 
-> Done. Your <friendly name> is set up. <One sentence on next steps — e.g. "Go to Memories in the sidebar to see it." or "Want me to bring in those files now? Tell me where they are.">
+> Done. Your <friendly name> is set up. <One sentence on next steps — e.g. "Want to start adding content now? I can sit with you and we'll build it out together." or "Want me to bring in those files now? Tell me where they are.">
+
+If they want to start filling it (the most common follow-up to a create), hand off to the `memory-building` skill — it runs a guided multi-turn capture session with gap analysis, paste/file-drop handling, and progress feedback. Load it and continue from there.
 
 ## Style catalogue
 
