@@ -12,6 +12,7 @@ import {
   listMemorySystems,
   readSettings,
   registerMemorySystem,
+  releaseSleep,
   scanForMemorySystems,
   updateAccessJson,
   upgradeEngramInline,
@@ -19,7 +20,7 @@ import {
   type AccessJson,
   type MemorySystemSettings,
 } from "../memory-systems.js";
-import { runSleepFor, tickOnce } from "../memory-systems-sleep.js";
+import { clearCurrentSleep, isAnyoneSleeping, runSleepFor, tickOnce } from "../memory-systems-sleep.js";
 import { emitMemorySystemsUpdated } from "../events/publishers.js";
 
 /**
@@ -34,7 +35,12 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     const p = (params ?? {}) as { include_v1_engrams?: boolean; workspace_path?: string };
     try {
       const rows = listMemorySystems();
-      const result: Record<string, unknown> = { systems: rows };
+      const sleeping = isAnyoneSleeping();
+      const result: Record<string, unknown> = {
+        systems: rows,
+        running_slug: sleeping?.slug ?? null,
+        running_since: sleeping ? new Date(sleeping.startedAt).toISOString() : null,
+      };
       // Optionally surface v1-engram candidates so the UI can show an
       // "Upgrade engram" card. Caller passes a workspace path to scan.
       if (p.include_v1_engrams && p.workspace_path) {
@@ -56,10 +62,13 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     try {
       const detail = getMemorySystemDetail(slug);
       if (!detail) { respond(false, { error: `memory system not found: ${slug}` }); return; }
-      // Enrich with the on-disk inbox file count + settings (UI uses these)
+      // Enrich with the on-disk inbox file count + settings + current
+      // sleep flag (UI shows the "Sleeping…" indicator from this).
       const inbox_count = countInboxFiles(detail.system_root);
       const settings = readSettings(detail.system_root);
-      respond(true, { system: detail, inbox_count, settings });
+      const sleeping = isAnyoneSleeping();
+      const sleep_running = sleeping?.slug === detail.slug;
+      respond(true, { system: detail, inbox_count, settings, sleep_running });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to get memory system" });
     }
@@ -100,6 +109,20 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
       respond(true, { candidates: findSleepCandidates() });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to list sleep candidates" });
+    }
+  });
+
+  // --- Sleep: completion callback (called by the engram agent when done) ---
+  api.registerGatewayMethod("memory_systems.sleep_complete", async ({ params, respond }: any) => {
+    const p = (params ?? {}) as { slug?: string; summary?: Record<string, unknown> };
+    if (!p.slug) { respond(false, { error: "missing slug" }); return; }
+    try {
+      releaseSleep(p.slug, p.summary);     // bump last_sleep_at + write sleep-log.md
+      clearCurrentSleep(p.slug);           // release the in-memory concurrency gate
+      emitMemorySystemsUpdated(p.slug, { action: "sleep_finished", summary: p.summary });
+      respond(true, { ok: true });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to mark sleep complete" });
     }
   });
 

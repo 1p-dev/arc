@@ -233,6 +233,7 @@ function MemoryDetail({ slug, onBack }: { slug: string; onBack: () => void }) {
   const [detail, setDetail] = useState<MemorySystemDetail | null>(null);
   const [settings, setSettings] = useState<MemorySystemSettings | null>(null);
   const [inboxCount, setInboxCount] = useState<number>(0);
+  const [sleepRunning, setSleepRunning] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -249,6 +250,7 @@ function MemoryDetail({ slug, onBack }: { slug: string; onBack: () => void }) {
         setDetail(resp.system);
         setSettings(resp.settings);
         setInboxCount(resp.inbox_count);
+        setSleepRunning(resp.sleep_running);
         setError(null);
         setLoading(false);
       },
@@ -284,6 +286,7 @@ function MemoryDetail({ slug, onBack }: { slug: string; onBack: () => void }) {
             detail={detail}
             settings={settings}
             inboxCount={inboxCount}
+            sleepRunning={sleepRunning}
             onDeleted={onBack}
           />
         )}
@@ -296,11 +299,13 @@ function MemoryDetailContent({
   detail,
   settings,
   inboxCount,
+  sleepRunning,
   onDeleted,
 }: {
   detail: MemorySystemDetail;
   settings: MemorySystemSettings | null;
   inboxCount: number;
+  sleepRunning: boolean;
   onDeleted: () => void;
 }) {
   const gw = useContext(GatewayContext);
@@ -367,7 +372,7 @@ function MemoryDetailContent({
             slug={detail.slug}
             settings={settings}
             inboxCount={inboxCount}
-            sleepRunning={detail.sleep_running}
+            sleepRunning={sleepRunning}
             lastSleepAt={detail.last_sleep_at}
           />
         </TabsContent>

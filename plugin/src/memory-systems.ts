@@ -56,8 +56,6 @@ export interface MemorySystemRow {
   threshold_files: number;
   threshold_minutes: number;
   sleep_enabled: boolean;
-  sleep_running: boolean;
-  sleep_started_at: string | null;
   last_sleep_at: string | null;
 }
 
@@ -227,8 +225,6 @@ function rowFromDb(row: any): MemorySystemRow {
     threshold_files: typeof row.threshold_files === "number" ? row.threshold_files : 10,
     threshold_minutes: typeof row.threshold_minutes === "number" ? row.threshold_minutes : 60,
     sleep_enabled: row.sleep_enabled === undefined ? true : !!row.sleep_enabled,
-    sleep_running: !!row.sleep_running,
-    sleep_started_at: row.sleep_started_at ?? null,
     last_sleep_at: row.last_sleep_at ?? null,
   };
 }
@@ -610,57 +606,27 @@ export function countInboxFiles(systemRoot: string): number {
   }
 }
 
-/** Stale-lock TTL — sleep runs older than this are presumed abandoned. */
-export const SLEEP_STALE_TTL_MS = 15 * 60 * 1000;
-
-/** Atomically acquire the global sleep lock if available. Returns the row
- *  if we won the lock; null if another system is already sleeping or this
- *  one has no work. */
-export function tryAcquireSleep(slug: string): MemorySystemRow | null {
+/** Bump last_sleep_at + (optionally) append a summary to system/sleep-log.md.
+ *  Called by the engram agent via memory_system_sleep_complete when it's
+ *  finished a sleep run. There's no lock to release — the scheduler tracks
+ *  "one at a time" in memory (see memory-systems-sleep.ts). */
+export function releaseSleep(slug: string, summary?: Record<string, unknown>): void {
   const db = getDb();
   const now = new Date().toISOString();
-  // Single UPDATE that only fires if no global lock is held. Atomic.
-  const res = db.prepare(`
-    UPDATE memory_systems
-       SET sleep_running = 1, sleep_started_at = ?
-     WHERE slug = ?
-       AND sleep_enabled = 1
-       AND sleep_running = 0
-       AND NOT EXISTS (
-         SELECT 1 FROM memory_systems WHERE sleep_running = 1
-       )
-  `).run(...sqlParams(now, slug));
-  if ((res.changes ?? 0) === 0) return null;
-  return getMemorySystem(slug);
-}
-
-export function releaseSleep(slug: string): void {
-  const db = getDb();
-  const now = new Date().toISOString();
-  db.prepare(`
-    UPDATE memory_systems
-       SET sleep_running = 0, sleep_started_at = NULL, last_sleep_at = ?
-     WHERE slug = ?
-  `).run(...sqlParams(now, slug));
-}
-
-/** Clear any sleep_running flag older than SLEEP_STALE_TTL_MS. Called on
- *  gateway boot (process crash recovery) and at the start of every tick. */
-export function clearStaleLocks(): { cleared: string[] } {
-  const db = getDb();
-  const cutoff = new Date(Date.now() - SLEEP_STALE_TTL_MS).toISOString();
-  const stale = db.prepare(`
-    SELECT slug FROM memory_systems
-     WHERE sleep_running = 1
-       AND (sleep_started_at IS NULL OR sleep_started_at < ?)
-  `).all(...sqlParams(cutoff)) as Array<{ slug: string }>;
-  if (stale.length === 0) return { cleared: [] };
-  db.prepare(`
-    UPDATE memory_systems
-       SET sleep_running = 0, sleep_started_at = NULL
-     WHERE slug IN (${stale.map(() => "?").join(",")})
-  `).run(...sqlParams(...stale.map((s) => s.slug)));
-  return { cleared: stale.map((s) => s.slug) };
+  db.prepare(`UPDATE memory_systems SET last_sleep_at = ? WHERE slug = ?`)
+    .run(...sqlParams(now, slug));
+  if (summary) {
+    try {
+      const row = getMemorySystem(slug);
+      if (!row) return;
+      const logPath = join(row.system_root, "system", "sleep-log.md");
+      const dir = join(row.system_root, "system");
+      if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+      const entry = `\n## ${now}\n\n\`\`\`json\n${JSON.stringify(summary, null, 2)}\n\`\`\`\n`;
+      if (existsSync(logPath)) appendFileSync(logPath, entry);
+      else writeFileSync(logPath, `# Sleep log\n${entry}`, "utf8");
+    } catch { /* non-fatal */ }
+  }
 }
 
 export interface SleepCandidate {

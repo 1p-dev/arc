@@ -18,10 +18,11 @@ import {
   getMemorySystemDetail,
   listMemorySystems,
   readSettings,
+  releaseSleep,
   writeSettings,
   type MemorySystemSettings,
 } from "../memory-systems.js";
-import { runSleepFor } from "../memory-systems-sleep.js";
+import { clearCurrentSleep, isAnyoneSleeping, runSleepFor } from "../memory-systems-sleep.js";
 import { emitMemorySystemsUpdated } from "../events/publishers.js";
 
 function ok(data: Record<string, unknown>) {
@@ -40,6 +41,7 @@ export function createMemorySystemListTool() {
     parameters: { type: "object", properties: {} },
     async execute() {
       try {
+        const sleeping = isAnyoneSleeping();
         const rows = listMemorySystems().map((r) => ({
           slug: r.slug,
           audience: r.audience,
@@ -48,14 +50,14 @@ export function createMemorySystemListTool() {
           inbox_files: countInboxFiles(r.system_root),
           categories: r.categories,
           sleep_enabled: r.sleep_enabled,
-          sleep_running: r.sleep_running,
+          sleep_running: sleeping?.slug === r.slug,
           last_sleep_at: r.last_sleep_at,
           threshold_files: r.threshold_files,
           threshold_minutes: r.threshold_minutes,
           fold_project: r.fold_project,
           is_legacy_engram: r.is_legacy_engram,
         }));
-        return ok({ systems: rows, count: rows.length });
+        return ok({ systems: rows, count: rows.length, running_slug: sleeping?.slug ?? null });
       } catch (e: any) {
         return err("list_failed", e?.message ?? String(e));
       }
@@ -165,6 +167,41 @@ export function createMemorySystemSettingsSetTool() {
         return ok({ settings: next, message: `Updated sleep settings for "${slug}".` });
       } catch (e: any) {
         return err("set_failed", e?.message ?? String(e));
+      }
+    },
+  };
+}
+
+export function createMemorySystemSleepCompleteTool() {
+  return {
+    name: "memory_system_sleep_complete",
+    label: "Complete Memory System Sleep",
+    description:
+      "Called by the engram agent when it's finished a sleep run. Releases the global sleep lock, bumps last_sleep_at, appends the summary to <root>/system/sleep-log.md, and emits an updated event so the UI refreshes. Pass the slug and a structured summary (counts of files processed/remaining + a short notes string).",
+    parameters: {
+      type: "object",
+      required: ["slug"],
+      properties: {
+        slug: { type: "string", description: "Memory system slug just consolidated." },
+        summary: {
+          type: "object",
+          description: "Optional structured summary of the sleep run: { processed, remaining, created_files, merged_files, notes }.",
+        },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      try {
+        const slug = typeof params.slug === "string" ? params.slug.trim() : "";
+        if (!slug) return err("invalid_slug", "slug required");
+        const row = getMemorySystem(slug);
+        if (!row) return err("not_found", `memory system not found: ${slug}`);
+        const summary = (params.summary && typeof params.summary === "object" ? params.summary : undefined) as Record<string, unknown> | undefined;
+        releaseSleep(slug, summary);
+        clearCurrentSleep(slug);
+        emitMemorySystemsUpdated(slug, { action: "sleep_finished", summary });
+        return ok({ message: `Sleep marked complete for "${slug}"; last_sleep_at bumped, concurrency gate released.` });
+      } catch (e: any) {
+        return err("complete_failed", e?.message ?? String(e));
       }
     },
   };

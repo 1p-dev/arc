@@ -36,8 +36,6 @@ export interface MemorySystemRow {
   threshold_files: number;
   threshold_minutes: number;
   sleep_enabled: boolean;
-  sleep_running: boolean;
-  sleep_started_at: string | null;
   last_sleep_at: string | null;
 }
 
@@ -59,6 +57,7 @@ export interface MemorySystemDetailResponse {
   system: MemorySystemDetail;
   inbox_count: number;
   settings: MemorySystemSettings;
+  sleep_running: boolean;
 }
 
 export interface V1EngramCandidate {

@@ -58,6 +58,7 @@ import {
   createMemorySystemGetTool,
   createMemorySystemSettingsGetTool,
   createMemorySystemSettingsSetTool,
+  createMemorySystemSleepCompleteTool,
   createMemorySystemSleepTriggerTool,
 } from "./tools/memory-system-manage.js";
 import { createSkillsRefreshTool } from "./tools/skills-refresh.js";
@@ -296,6 +297,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool(() => createMemorySystemSettingsGetTool());
   api.registerTool(() => createMemorySystemSettingsSetTool());
   api.registerTool(() => createMemorySystemSleepTriggerTool());
+  api.registerTool(() => createMemorySystemSleepCompleteTool());
 
   // --- Flowdown linting ---
   api.registerTool((ctx: any) => createFlowdownLintTool(ctx.workspaceDir));
