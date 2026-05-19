@@ -34,6 +34,10 @@ interface SessionSummary {
   contextTokens?: number;
   spawnedBy?: string;
   spawnDepth?: number;
+  /** Tools the agent has loaded via tools_load this session. */
+  loadedTools?: string[];
+  /** Skills pinned via skills_load(persistent: true) this session. */
+  loadedSkills?: string[];
   updatedAt: string;
 }
 
@@ -382,6 +386,24 @@ function SessionList({
                         depth {s.spawnDepth}
                       </Badge>
                     )}
+                    {s.loadedTools && s.loadedTools.length > 0 && (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] px-1.5 py-0"
+                        title={s.loadedTools.join(", ")}
+                      >
+                        +{s.loadedTools.length} tools
+                      </Badge>
+                    )}
+                    {s.loadedSkills && s.loadedSkills.length > 0 && (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] px-1.5 py-0"
+                        title={s.loadedSkills.join(", ")}
+                      >
+                        +{s.loadedSkills.length} skills
+                      </Badge>
+                    )}
                   </div>
                 </button>
               </div>
@@ -726,6 +748,18 @@ function SessionDetailView({
           {session.spawnDepth != null && session.spawnDepth > 0 && (
             <span>
               <strong>Spawn depth:</strong> {session.spawnDepth}
+            </span>
+          )}
+          {session.loadedTools && session.loadedTools.length > 0 && (
+            <span title={session.loadedTools.join(", ")}>
+              <strong>Loaded tools ({session.loadedTools.length}):</strong>{" "}
+              <span className="font-mono">{session.loadedTools.join(", ")}</span>
+            </span>
+          )}
+          {session.loadedSkills && session.loadedSkills.length > 0 && (
+            <span title={session.loadedSkills.join(", ")}>
+              <strong>Loaded skills ({session.loadedSkills.length}):</strong>{" "}
+              <span className="font-mono">{session.loadedSkills.join(", ")}</span>
             </span>
           )}
           {session.updatedAt && (
