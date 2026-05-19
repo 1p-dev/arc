@@ -11,10 +11,16 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
+import {
+  loadSessionStore,
+  resolveSessionStoreEntry,
+  updateSessionStoreEntry,
+} from "openclaw/plugin-sdk/config-runtime";
 import type { PromptConfig } from "./prompt-config.js";
 import { getEffectiveSkillsConfig } from "./prompt-config.js";
 import { getSearchIndex, type SearchableSkill } from "./skills-sync.js";
 import { resolveAgentSkillRole } from "./agent-role.js";
+import { getStateDir } from "./tools/debug-utils.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -30,27 +36,53 @@ export interface ResolvedSkillVisibility {
 }
 
 // ---------------------------------------------------------------------------
-// Runtime promotion map (agent self-promotion mid-session)
+// Per-session loaded skills (SessionEntry.loadedSkills — G1 fork extension)
 // ---------------------------------------------------------------------------
 
-interface PromotionStore {
-  /** Map<sessionKey, Map<skillName, skillContent>> */
-  map: Map<string, Map<string, string>>;
+function storePathForAgent(agentId: string): string {
+  return path.join(getStateDir(), "agents", agentId, "sessions", "sessions.json");
 }
 
-const promotionStore: PromotionStore = ((globalThis as any).__skillPromotions ??= { map: new Map() });
-
-/** Promote a skill to force-loaded for the current session. */
-export function promoteSkill(sessionKey: string, skillName: string, content: string): void {
-  if (!promotionStore.map.has(sessionKey)) {
-    promotionStore.map.set(sessionKey, new Map());
+/**
+ * Read loaded skill names for a session from SessionEntry. Sync, since
+ * loadSessionStore is sync. Returns an empty array when the session has
+ * no entry yet or has not loaded any skills via skills_load(persistent: true).
+ */
+export function getLoadedSkills(agentId: string, sessionKey: string): string[] {
+  if (!agentId || !sessionKey) return [];
+  try {
+    const store = loadSessionStore(storePathForAgent(agentId));
+    const resolved = resolveSessionStoreEntry({ store, sessionKey });
+    return resolved.existing?.loadedSkills ?? [];
+  } catch {
+    return [];
   }
-  promotionStore.map.get(sessionKey)!.set(skillName, content);
 }
 
-/** Get all promoted skills for a session. */
-export function getPromotedSkills(sessionKey: string): Map<string, string> {
-  return promotionStore.map.get(sessionKey) ?? new Map();
+/**
+ * Add a skill name to the session's loadedSkills array. Atomic via
+ * updateSessionStoreEntry's file lock. Idempotent (re-adding is a no-op).
+ * Returns true if newly added, false if already present or no entry.
+ */
+export async function loadSkill(
+  agentId: string,
+  sessionKey: string,
+  skillName: string,
+): Promise<boolean> {
+  if (!agentId || !sessionKey || !skillName) return false;
+  let added = false;
+  await updateSessionStoreEntry({
+    storePath: storePathForAgent(agentId),
+    sessionKey,
+    update: (entry) => {
+      const current = new Set(entry.loadedSkills ?? []);
+      if (current.has(skillName)) return null;
+      const next = [...(entry.loadedSkills ?? []), skillName];
+      added = true;
+      return { loadedSkills: next };
+    },
+  });
+  return added;
 }
 
 // ---------------------------------------------------------------------------
@@ -86,16 +118,18 @@ export async function resolveSkillVisibility(
   const agentRole = resolveAgentSkillRole(agentId);
   const roleSkillsDir = agentRole ? path.join(os.homedir(), ".openclaw", `skills-${agentRole}`) : null;
 
-  // Collect runtime promotions
-  const promoted = getPromotedSkills(sessionKey);
+  // Collect per-session loaded skills from SessionEntry.loadedSkills.
+  // Names only -- content is re-read from disk each turn so SKILL.md
+  // edits take effect immediately.
+  const loadedSessionSkills = getLoadedSkills(agentId, sessionKey);
 
-  // Build force-loaded set (config + promotions). `nano-*` skills ALWAYS
-  // render first -- the operating loop, tool naming, boundaries, etc. set
-  // up the agent's operating model before any domain skill. Within the
-  // nano block the order is whatever the config specified (role defaults
-  // put identity and loop first). Promoted nano-skills join the block in
-  // promotion order. Everything else renders after.
-  const merged = [...effective.forceLoaded, ...promoted.keys()];
+  // Build force-loaded set (config + per-session loaded). `nano-*` skills
+  // ALWAYS render first -- the operating loop, tool naming, boundaries,
+  // etc. set up the agent's operating model before any domain skill.
+  // Within the nano block the order is whatever the config specified (role
+  // defaults put identity and loop first). Per-session-loaded nano-skills
+  // join the block in load order. Everything else renders after.
+  const merged = [...effective.forceLoaded, ...loadedSessionSkills];
   const seen = new Set<string>();
   const deduped = merged.filter((n) => {
     if (seen.has(n)) return false;
@@ -114,12 +148,6 @@ export async function resolveSkillVisibility(
   // and searchSkills.
   const forceLoaded: ResolvedSkillVisibility["forceLoaded"] = [];
   for (const name of forceLoadedNames) {
-    // Check promotion map first (already has content)
-    const promotedContent = promoted.get(name);
-    if (promotedContent) {
-      forceLoaded.push({ name, content: promotedContent, path: path.join(skillsDir, name, "SKILL.md") });
-      continue;
-    }
     // Try role-specific dir first, then universal.
     const candidatePaths: string[] = [];
     if (roleSkillsDir) candidatePaths.push(path.join(roleSkillsDir, name, "SKILL.md"));

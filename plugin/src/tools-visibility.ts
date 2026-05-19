@@ -1,21 +1,32 @@
 /**
  * Tiered tool visibility resolution.
  *
- * Mirrors plugin/src/skills-visibility.ts. Given a PromptConfig and an
- * agent's identity, resolves which tools should be force-loaded (full
- * schema on the API tools field every turn), hinted (one-line row in the
- * `## Available Tools` system-prompt table), or discoverable (only via
- * `tools_search`).
+ * Given a PromptConfig and an agent's identity, resolves which tools should
+ * be force-loaded (full schema on the API tools field every turn), hinted
+ * (one-line row in the `## Available Tools` system-prompt table), or
+ * discoverable (only via `tools_search`).
  *
- * Phase 1 of the tiered-tools-visibility rollout: this file is the resolver
- * and the per-session promotion store. The hook in plugin/index.ts renders
- * the hinted table; the per-turn API-tools filter lands in Phase 2 via a
- * small G1 patch (see planning/tiered-tools-visibility/README.md).
+ * Per-session loaded tools live in `SessionEntry.loadedTools` on
+ * `~/.openclaw/agents/<agentId>/sessions/sessions.json`. The G1 fork
+ * extension that adds that field is in `openclaw/src/config/sessions/types.ts`.
+ *
+ * Reading: `loadSessionStore` is sync, so the prompt builder's tools-phase
+ * hook can read loaded tools without becoming async. Writes (from
+ * `tools_load` / `tools_manage`) go through `updateSessionStoreEntry` which
+ * holds a file lock and merges atomically.
+ *
+ * This replaces the older sidecar `~/.openclaw/promotions/<hash>.json` store
+ * plus its in-memory Map, disk-persistence path, restart-recovery loop,
+ * and transcript self-healing scanner -- the session record is now the
+ * source of truth and survives restarts/forks for free.
  */
 
-import * as fs from "fs";
 import * as path from "path";
-import * as crypto from "crypto";
+import {
+  loadSessionStore,
+  resolveSessionStoreEntry,
+  updateSessionStoreEntry,
+} from "openclaw/plugin-sdk/config-runtime";
 import { getEffectiveToolsConfig } from "./prompt-config.js";
 import type { PromptConfig } from "./prompt-config.js";
 import { getTool, listTools } from "./tool-registry.js";
@@ -35,207 +46,116 @@ export interface ResolvedToolVisibility {
 }
 
 // ---------------------------------------------------------------------------
-// Runtime promotion store (agent self-promotion mid-session)
+// Session store access
 // ---------------------------------------------------------------------------
 
-interface PromotionStore {
-  /** Map<sessionKey, Set<toolName>> */
-  map: Map<string, Set<string>>;
-  /** Sessions whose on-disk file we've already loaded into the in-memory map. */
-  loaded: Set<string>;
-}
-
-const promotionStore: PromotionStore =
-  ((globalThis as any).__toolPromotions ??= { map: new Map(), loaded: new Set() });
-
-// ---------------------------------------------------------------------------
-// Disk persistence
-// ---------------------------------------------------------------------------
-//
-// Why persist: the in-memory `promotionStore.map` lives in `globalThis` and
-// dies on every gateway restart. A long-lived webchat session that spans a
-// restart will see its promoted tools silently disappear -- the agent's
-// transcript still says "I loaded these tools" (the original tools_load
-// tool_result is in history) but the API tools array no longer carries the
-// schemas, so calling them returns "Tool X not found". Confused agents loop.
-// Persisting per-session means a restart doesn't lose state.
-//
-// One small JSON file per session under <stateDir>/promotions/<hash>.json.
-// Hash the sessionKey so we don't put filesystem-unfriendly characters in
-// filenames. Lazy-load on first read per session, fire-and-forget write on
-// every promotion.
-
-interface PersistedPromotions {
-  sessionKey: string;
-  tools: string[];
-  updatedAt: string;
-}
-
-function promotionsDir(): string {
-  return path.join(getStateDir(), "promotions");
-}
-
-function pathFor(sessionKey: string): string {
-  const hash = crypto.createHash("sha256").update(sessionKey).digest("hex").slice(0, 32);
-  return path.join(promotionsDir(), `${hash}.json`);
-}
-
-function ensureLoadedFromDisk(sessionKey: string): void {
-  if (promotionStore.loaded.has(sessionKey)) return;
-  promotionStore.loaded.add(sessionKey);
-  try {
-    const raw = fs.readFileSync(pathFor(sessionKey), "utf-8");
-    const data = JSON.parse(raw) as PersistedPromotions;
-    if (Array.isArray(data?.tools) && data.tools.length > 0) {
-      let set = promotionStore.map.get(sessionKey);
-      if (!set) {
-        set = new Set();
-        promotionStore.map.set(sessionKey, set);
-      }
-      for (const t of data.tools) {
-        if (typeof t === "string") set.add(t);
-      }
-    }
-  } catch {
-    // No file yet, or JSON parse failed -- both fine. The session just
-    // starts with whatever's in memory (usually nothing).
-  }
-}
-
-function persistToDisk(sessionKey: string): void {
-  const set = promotionStore.map.get(sessionKey);
-  if (!set) return;
-  const data: PersistedPromotions = {
-    sessionKey,
-    tools: Array.from(set).sort(),
-    updatedAt: new Date().toISOString(),
-  };
-  // Fire-and-forget. A failed write is annoying but not fatal -- on next
-  // restart the session falls back to its (now-empty) in-memory state and
-  // self-healing in before_prompt_build re-promotes from message history.
-  fs.promises
-    .mkdir(promotionsDir(), { recursive: true })
-    .then(() => fs.promises.writeFile(pathFor(sessionKey), JSON.stringify(data)))
-    .catch((err) => {
-      console.warn(`[tools-visibility] persist failed for ${sessionKey}: ${(err as Error).message}`);
-    });
-}
-
-/** Promote a tool to force-loaded for the current session. */
-export function promoteTool(sessionKey: string, toolName: string): { added: string[]; alreadyPresent: string[] } {
-  return promoteTools(sessionKey, [toolName]);
+function storePathForAgent(agentId: string): string {
+  return path.join(getStateDir(), "agents", agentId, "sessions", "sessions.json");
 }
 
 /**
- * Promote multiple tools at once (e.g. when expanding a toolset). Returns
- * the diff so callers can detect no-op re-promotions and skip the
- * auto-bump (which would otherwise burn a session bump for nothing and
- * render a duplicate "Tools Loaded" card in the UI).
- *
- * Persists to disk so promotions survive gateway restarts.
+ * Read the agent's loadedTools for a session. Sync, since `loadSessionStore`
+ * reads + caches the JSON file synchronously. Returns an empty array when
+ * the session has no entry yet or has not loaded any extras.
  */
-export function promoteTools(sessionKey: string, toolNames: readonly string[]): { added: string[]; alreadyPresent: string[] } {
-  if (toolNames.length === 0) return { added: [], alreadyPresent: [] };
-  ensureLoadedFromDisk(sessionKey);
-  let set = promotionStore.map.get(sessionKey);
-  if (!set) {
-    set = new Set();
-    promotionStore.map.set(sessionKey, set);
+export function getLoadedTools(agentId: string, sessionKey: string): string[] {
+  if (!agentId || !sessionKey) return [];
+  try {
+    const store = loadSessionStore(storePathForAgent(agentId));
+    const resolved = resolveSessionStoreEntry({ store, sessionKey });
+    return resolved.existing?.loadedTools ?? [];
+  } catch {
+    // Missing file, invalid JSON, transient race -- treat as "no extras".
+    return [];
+  }
+}
+
+/**
+ * Add tool names to the session's `loadedTools` array. Atomic via
+ * `updateSessionStoreEntry`'s file lock. Returns the diff so callers can
+ * detect no-op re-loads and skip the auto-bump.
+ *
+ * If no session entry exists yet (rare -- tools_load is normally called
+ * from inside an active turn) the patch is a no-op and the call is
+ * reported as "nothing added" so the auto-bump doesn't fire.
+ */
+export async function loadTools(
+  agentId: string,
+  sessionKey: string,
+  toolNames: readonly string[],
+): Promise<{ added: string[]; alreadyPresent: string[] }> {
+  if (toolNames.length === 0 || !agentId || !sessionKey) {
+    return { added: [], alreadyPresent: [] };
   }
   const added: string[] = [];
   const alreadyPresent: string[] = [];
-  for (const name of toolNames) {
-    if (set.has(name)) {
-      alreadyPresent.push(name);
-    } else {
-      set.add(name);
-      added.push(name);
-    }
-  }
-  if (added.length > 0) persistToDisk(sessionKey);
+  await updateSessionStoreEntry({
+    storePath: storePathForAgent(agentId),
+    sessionKey,
+    update: (entry) => {
+      const current = new Set(entry.loadedTools ?? []);
+      const next = [...(entry.loadedTools ?? [])];
+      for (const name of toolNames) {
+        if (current.has(name)) {
+          alreadyPresent.push(name);
+        } else {
+          current.add(name);
+          next.push(name);
+          added.push(name);
+        }
+      }
+      if (added.length === 0) return null;
+      return { loadedTools: next };
+    },
+  });
   return { added, alreadyPresent };
 }
 
-/** Get all promoted tool names for a session. */
-export function getPromotedTools(sessionKey: string): Set<string> {
-  ensureLoadedFromDisk(sessionKey);
-  return promotionStore.map.get(sessionKey) ?? new Set();
-}
-
-// ---------------------------------------------------------------------------
-// Self-healing: scan recent message history for tools_load results and
-// re-promote any names that aren't currently in the session promotion store.
-// ---------------------------------------------------------------------------
-//
-// This is the safety net for two scenarios disk persistence alone doesn't
-// cover:
-//   1. Sessions that were already in flight before disk persistence shipped.
-//   2. The disk write is missed (best-effort fire-and-forget).
-//
-// We scan the most recent N messages (default 50) for tool_result blocks
-// whose toolName === "tools_load", parse the JSON content for the `loaded`
-// array, and re-promote any names not already in the session promotion
-// store. Idempotent -- promoteTools deduplicates.
-
-const SELF_HEAL_SCAN_MAX_MESSAGES = 80;
-
-export function selfHealFromHistory(sessionKey: string, messages: readonly unknown[]): { restored: string[] } {
-  if (!sessionKey || !Array.isArray(messages) || messages.length === 0) {
-    return { restored: [] };
+/**
+ * Remove tool names from the session's `loadedTools` array (for
+ * `tools_manage action=remove`). Returns the names that were actually
+ * present and got removed.
+ */
+export async function unloadTools(
+  agentId: string,
+  sessionKey: string,
+  toolNames: readonly string[],
+): Promise<{ removed: string[] }> {
+  if (toolNames.length === 0 || !agentId || !sessionKey) {
+    return { removed: [] };
   }
-  ensureLoadedFromDisk(sessionKey);
-  const existing = promotionStore.map.get(sessionKey) ?? new Set<string>();
-
-  const namesFromHistory = new Set<string>();
-  // Walk most recent first; cap scan range so we don't hammer huge histories.
-  const start = Math.max(0, messages.length - SELF_HEAL_SCAN_MAX_MESSAGES);
-  for (let i = start; i < messages.length; i++) {
-    const msg = messages[i] as { content?: unknown; message?: { content?: unknown } } | undefined;
-    const content = msg?.content ?? msg?.message?.content;
-    if (!Array.isArray(content)) continue;
-    for (const block of content as Array<Record<string, unknown>>) {
-      if (!block || typeof block !== "object") continue;
-      const blockType = block.type;
-      if (blockType !== "tool_result" && blockType !== "toolResult") continue;
-      // Match either { toolName: "tools_load" } or look at the content body.
-      const toolName = (block as { toolName?: string }).toolName;
-      if (toolName && toolName !== "tools_load") continue;
-      const inner = block.content ?? block.text;
-      const text = extractToolResultText(inner);
-      if (!text || !text.includes('"loaded"')) continue;
-      try {
-        const parsed = JSON.parse(text);
-        const loaded = parsed?.loaded;
-        if (Array.isArray(loaded)) {
-          for (const n of loaded) {
-            if (typeof n === "string") namesFromHistory.add(n);
-          }
+  const removed: string[] = [];
+  await updateSessionStoreEntry({
+    storePath: storePathForAgent(agentId),
+    sessionKey,
+    update: (entry) => {
+      if (!entry.loadedTools || entry.loadedTools.length === 0) return null;
+      const drop = new Set(toolNames);
+      const next = entry.loadedTools.filter((n) => {
+        if (drop.has(n)) {
+          removed.push(n);
+          return false;
         }
-      } catch {
-        // Not JSON or not the shape we expected -- skip.
-      }
-    }
-  }
-
-  const toRestore = Array.from(namesFromHistory).filter((n) => !existing.has(n));
-  if (toRestore.length === 0) return { restored: [] };
-  promoteTools(sessionKey, toRestore);
-  return { restored: toRestore };
+        return true;
+      });
+      if (removed.length === 0) return null;
+      return { loadedTools: next };
+    },
+  });
+  return { removed };
 }
 
-function extractToolResultText(value: unknown): string | null {
-  if (typeof value === "string") return value;
-  if (Array.isArray(value)) {
-    const texts: string[] = [];
-    for (const part of value) {
-      if (part && typeof part === "object") {
-        const t = (part as { text?: unknown }).text;
-        if (typeof t === "string") texts.push(t);
-      }
-    }
-    return texts.length > 0 ? texts.join("\n") : null;
-  }
-  return null;
+/** Clear all loaded tools for a session (for `tools_manage action=reset`). */
+export async function clearLoadedTools(agentId: string, sessionKey: string): Promise<void> {
+  if (!agentId || !sessionKey) return;
+  await updateSessionStoreEntry({
+    storePath: storePathForAgent(agentId),
+    sessionKey,
+    update: (entry) => {
+      if (!entry.loadedTools || entry.loadedTools.length === 0) return null;
+      return { loadedTools: [] };
+    },
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -246,9 +166,16 @@ function extractToolResultText(value: unknown): string | null {
  * Resolve which tools go into each tier for a given agent and config.
  *
  * Force-loaded comes from explicit config (or role defaults if empty), with
- * any per-session promotions added on top. Hinted comes from explicit config
- * (or, if empty, every plugin/openclaw tool in the registry that isn't
- * already force-loaded). Discoverable is everything else in the registry.
+ * any per-session loads from `SessionEntry.loadedTools` appended. Hinted
+ * comes from explicit config (or empty if unset -- operators curate the
+ * hinted list per agent via `tools_manage action=hint`). Discoverable is
+ * everything else in the registry.
+ *
+ * Tool order matters for prompt-prefix caching across sessions. We emit
+ * base tools (role default) first in their stable per-role order, then
+ * session-loaded tools sorted alphabetically. The OpenClaw allow-list-
+ * order patch (commit aa2199f3a1) preserves this order on the wire, so
+ * positions 0..N-1 stay identical across every session of the agent.
  */
 export function resolveToolVisibility(
   config: PromptConfig,
@@ -257,38 +184,17 @@ export function resolveToolVisibility(
   isSandbox: boolean = false,
 ): ResolvedToolVisibility {
   const effective = getEffectiveToolsConfig(config, agentId, isSandbox);
-  const promoted = getPromotedTools(sessionKey);
+  const loaded = getLoadedTools(agentId, sessionKey);
 
-  // Force-loaded = base (configured/default) followed by promoted, deduped.
-  //
-  // Order matters for prompt-prefix caching. The G1 patch in OpenClaw's
-  // attempt.ts honours allow-list order when filtering the tools array,
-  // so we emit base tools FIRST (stable per role, same across every
-  // session of the agent) and session-promoted tools AFTER (sorted for
-  // determinism within a session). That keeps positions 0..N-1 of the
-  // wire tools array identical across sessions of the same agent, so
-  // OpenAI auto-cache and Anthropic cache_control both stay warm for
-  // the shared base prefix even when individual sessions tools_load
-  // different extras. See planning/tiered-tools-visibility/README.md.
   const baseNames = effective.forceLoaded;
   const baseSet = new Set(baseNames);
-  const promotedSorted = Array.from(promoted).filter((n) => !baseSet.has(n)).sort();
-  const forceLoadedNames = new Set<string>([...baseNames, ...promotedSorted]);
+  const loadedExtra = loaded.filter((n) => !baseSet.has(n)).sort();
+  const forceLoadedNames = new Set<string>([...baseNames, ...loadedExtra]);
 
-  // Hinted = configured/default minus anything force-loaded. Empty means
-  // empty -- the agent uses `tools_search` to find anything not on the
-  // explicit hinted list. We do NOT auto-fill with "every tool not
-  // force-loaded" because that floods the prompt with the entire registry
-  // (~80+ entries) and defeats the point of tiered visibility. Operators
-  // curate the hinted list per agent via `tools_manage action=hint`.
   const hintedNames = new Set(
     effective.hinted.filter((n) => !forceLoadedNames.has(n)),
   );
 
-  // Resolve metadata from the registry. Missing entries fall back to a
-  // bare entry (name only) so configured-but-unregistered tools still
-  // render -- helps when the agent's allow list references a tool that
-  // hasn't loaded yet.
   const lookup = (name: string) => {
     const entry = getTool(name);
     return { name, description: entry?.description ?? "" };

@@ -23,7 +23,7 @@ import {
   readPromptConfig,
   type PromptConfig,
 } from "../prompt-config.js";
-import { getPromotedTools } from "../tools-visibility.js";
+import { getLoadedTools } from "../tools-visibility.js";
 import { listToolsets } from "../toolsets.js";
 
 function ok(data: Record<string, unknown>) {
@@ -57,7 +57,7 @@ export function createToolsListTool(workspaceDir?: string, agentId?: string, reg
 
         const configured = current.tools ?? { forceLoaded: [], hinted: [] };
         const effective = getEffectiveToolsConfig(current, aid, false);
-        const promoted = sessionKey ? Array.from(getPromotedTools(sessionKey)).sort() : [];
+        const promoted = (aid && sessionKey) ? getLoadedTools(aid, sessionKey).slice().sort() : [];
 
         const toolsets = listToolsets().map((t) => ({
           id: t.id,

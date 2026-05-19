@@ -15,7 +15,7 @@ import {
 } from "../prompt-config.js";
 import { resolveRoleHint } from "../role-resolvers.js";
 import { resolveSkillVisibility, readSkillContent } from "../skills-visibility.js";
-import { resolveToolVisibility, selfHealFromHistory } from "../tools-visibility.js";
+import { resolveToolVisibility } from "../tools-visibility.js";
 import { buildHintedToolsSection, buildToolsetsSection } from "../tools-prompt-builder.js";
 import { buildForceLoadedSection, buildHintedSection } from "../skills-prompt-builder.js";
 import { detectPromptSource } from "../prompt-source.js";
@@ -93,17 +93,10 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
           ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
         const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
 
-        // Self-heal: scan recent message history for prior `tools_load`
-        // results and re-promote any names missing from the (in-memory +
-        // on-disk) promotion store. Catches sessions that crossed a
-        // gateway restart before disk persistence shipped, and any case
-        // where the disk write was missed. Idempotent.
-        if (sessionKey && Array.isArray(event.messages)) {
-          const healed = selfHealFromHistory(sessionKey, event.messages);
-          if (healed.restored.length > 0) {
-            console.log(`[tools-visibility] self-healed ${healed.restored.length} promoted tool(s) for ${sessionKey}: ${healed.restored.join(", ")}`);
-          }
-        }
+        // Loaded tools live on SessionEntry.loadedTools (G1 patch
+        // fa8aca5b5a). The session record persists across gateway
+        // restarts and forks, so the old transcript self-heal path
+        // is no longer needed -- the store is the source of truth.
 
         const visibility = resolveToolVisibility(promptConfig, agentId, sessionKey);
         const allow = visibility.forceLoaded.map((t) => t.name);

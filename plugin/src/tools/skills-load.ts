@@ -30,7 +30,7 @@ import { searchSkills, type SearchableSkill } from "../skills-sync.js";
 import { resolveAgentSkillRole } from "../agent-role.js";
 import { resolveEffectiveHintedSkills } from "../prompt-config.js";
 import { resolveSkill, readSkillNotes } from "../skill-resolution.js";
-import { promoteSkill } from "../skills-visibility.js";
+import { loadSkill } from "../skills-visibility.js";
 
 function formatHit(name: string, source: string, filePath: string, content: string, notes: string | null): string {
   const head = `# Skill: ${name}\nSource: ${source} (\`${filePath}\`)\n\n${content}`;
@@ -140,14 +140,14 @@ export function createSkillsLoadTool(workspaceDir?: string, agentId?: string, re
       const hits = resolved.filter((r): r is { name: string; hit: NonNullable<typeof r.hit>; notes: string | null } => r.hit !== null);
       const misses = resolved.filter((r) => r.hit === null).map((r) => r.name);
 
-      // Persistent mode: pin every successful hit into the session's
-      // force-loaded set so the SKILL.md content is rebuilt into the system
-      // prompt on every future turn (subsumes the old skills_promote tool).
-      // Skipped silently if there is no sessionKey -- one-shot still works.
+      // Persistent mode: pin every successful hit into SessionEntry.loadedSkills
+      // so SKILL.md content is rebuilt into the system prompt on every future
+      // turn (subsumes the old skills_promote tool). Skipped silently if no
+      // sessionKey / agentId -- one-shot still works.
       const persistedNames: string[] = [];
-      if (persistent && sessionKey) {
+      if (persistent && sessionKey && agentId) {
         for (const h of hits) {
-          promoteSkill(sessionKey, h.name, h.hit.content);
+          await loadSkill(agentId, sessionKey, h.name);
           persistedNames.push(h.name);
         }
       }

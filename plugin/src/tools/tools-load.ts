@@ -21,7 +21,7 @@
  * tool is a no-op -- detected and skipped without consuming a bump.
  */
 
-import { promoteTools } from "../tools-visibility.js";
+import { loadTools } from "../tools-visibility.js";
 import { getTool } from "../tool-registry.js";
 import { getToolset, listToolsets } from "../toolsets.js";
 import { extractGatewayChannelFromSessionKey } from "../session-key-channel.js";
@@ -221,8 +221,12 @@ export function createToolsLoadTool(
     async execute(_id: string, params: Record<string, unknown>, ctx?: any) {
       try {
         const sessionKey = ctx?.sessionKey || registrationSessionKey || "";
+        const agentId = typeof ctx?.agentId === "string" ? ctx.agentId : "";
         if (!sessionKey) {
           return err("no_session", "Cannot load tools: no session key available.");
+        }
+        if (!agentId) {
+          return err("no_agent", "Cannot load tools: no agent id available.");
         }
 
         const requestedTools = asStringArray(params.tools);
@@ -269,7 +273,7 @@ export function createToolsLoadTool(
 
         // ── Apply ────────────────────────────────────────────────────────
         const toLoad = Array.from(new Set([...acceptedTools, ...expandedFromToolsets]));
-        const diff = promoteTools(sessionKey, toLoad);
+        const diff = await loadTools(agentId, sessionKey, toLoad);
 
         // No-op: nothing new. Skip the auto-bump so we don't burn a bump
         // and don't render a duplicate "Tools Loaded" card.
