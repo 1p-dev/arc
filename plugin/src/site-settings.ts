@@ -15,6 +15,16 @@ export interface SiteSettings {
   siteDescription: string;
   userName: string;
   siteLogoDataUrl?: string;
+  /** Light-on-dark wordmark for the navy topbar. Falls back to
+   *  siteLogoDataUrl on the topbar when unset. */
+  topbarLogoDataUrl?: string;
+  /** Operator-chosen topbar background colour (hex, hsl, etc).
+   *  Falls back to the brand navy when unset. */
+  topbarColor?: string;
+  /** Signed-in user's avatar — distinct from the brand logo. */
+  userAvatarDataUrl?: string;
+  /** Role/title shown under the user's name in the sidebar card. */
+  userRole?: string;
   brandingCompletedAt?: string;
   updatedAt?: number;
 }
@@ -76,6 +86,13 @@ function cleanLogoDataUrl(value: unknown): string | undefined {
   return logo;
 }
 
+function cleanTopbarColor(value: unknown): string | undefined {
+  // Accept any short-ish CSS colour string. The UI sends a 7-char hex
+  // from the native <input type="color"> by default, but a tenant might
+  // paste in an hsl()/rgb() literal from a brand guide.
+  return cleanOptionalString(value, 64);
+}
+
 function normaliseSiteSettings(raw: unknown): SiteSettings {
   const value = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
   const settings: SiteSettings = {
@@ -85,6 +102,14 @@ function normaliseSiteSettings(raw: unknown): SiteSettings {
   };
   const logo = cleanLogoDataUrl(value.siteLogoDataUrl);
   if (logo) settings.siteLogoDataUrl = logo;
+  const topbarLogo = cleanLogoDataUrl(value.topbarLogoDataUrl);
+  if (topbarLogo) settings.topbarLogoDataUrl = topbarLogo;
+  const topbarColor = cleanTopbarColor(value.topbarColor);
+  if (topbarColor) settings.topbarColor = topbarColor;
+  const avatar = cleanLogoDataUrl(value.userAvatarDataUrl);
+  if (avatar) settings.userAvatarDataUrl = avatar;
+  const role = cleanOptionalString(value.userRole, 80);
+  if (role) settings.userRole = role;
   const completedAt = cleanOptionalString(value.brandingCompletedAt, 64);
   if (completedAt) settings.brandingCompletedAt = completedAt;
   if (typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt)) {
@@ -105,7 +130,14 @@ export async function readSiteSettings(stateDir: string): Promise<SiteSettings> 
 
 export async function writeSiteSettings(
   stateDir: string,
-  patch: Partial<SiteSettings> & { siteLogoDataUrl?: string | null; brandingCompletedAt?: string | null },
+  patch: Partial<SiteSettings> & {
+    siteLogoDataUrl?: string | null;
+    topbarLogoDataUrl?: string | null;
+    topbarColor?: string | null;
+    userAvatarDataUrl?: string | null;
+    userRole?: string | null;
+    brandingCompletedAt?: string | null;
+  },
 ): Promise<SiteSettings> {
   const current = await readSiteSettings(stateDir);
   const raw = patch && typeof patch === "object" ? patch as Record<string, unknown> : {};
@@ -119,6 +151,33 @@ export async function writeSiteSettings(
     const logo = cleanLogoDataUrl(raw.siteLogoDataUrl);
     if (logo) merged.siteLogoDataUrl = logo;
     else delete merged.siteLogoDataUrl;
+  }
+
+  // Topbar logo (light-on-dark variant for the navy topbar). Optional —
+  // when null/invalid we delete so the topbar falls back to siteLogoDataUrl.
+  if ("topbarLogoDataUrl" in raw) {
+    const topbarLogo = cleanLogoDataUrl(raw.topbarLogoDataUrl);
+    if (topbarLogo) merged.topbarLogoDataUrl = topbarLogo;
+    else delete merged.topbarLogoDataUrl;
+  }
+
+  // Operator-chosen topbar colour. Empty/null reverts to default brand navy.
+  if ("topbarColor" in raw) {
+    const colour = cleanTopbarColor(raw.topbarColor);
+    if (colour) merged.topbarColor = colour;
+    else delete merged.topbarColor;
+  }
+
+  if ("userAvatarDataUrl" in raw) {
+    const avatar = cleanLogoDataUrl(raw.userAvatarDataUrl);
+    if (avatar) merged.userAvatarDataUrl = avatar;
+    else delete merged.userAvatarDataUrl;
+  }
+
+  if ("userRole" in raw) {
+    const role = cleanOptionalString(raw.userRole, 80);
+    if (role) merged.userRole = role;
+    else delete merged.userRole;
   }
 
   if ("brandingCompletedAt" in raw) {
