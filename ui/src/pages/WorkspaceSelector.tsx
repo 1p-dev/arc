@@ -43,7 +43,7 @@ import ConnectStorageButton from "@/components/ConnectStorageButton";
 import { providerLabel } from "@/components/workspace/WorkspaceActionsMenu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAgentsMonitor } from "@/monitors/hooks";
-import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
 // Constants
 
@@ -558,7 +558,7 @@ export default function WorkspaceSelector() {
           title={ws.name}
         >
           {linkedAgent ? (
-            <img src={getAgentAvatarUrl(linkedAgent)} alt={linkedAgent.name ?? ws.name} className="w-full h-full object-cover" />
+            <img src={getAgentAvatarUrl(linkedAgent)} onError={handleAvatarError(linkedAgent)} alt={linkedAgent.name ?? ws.name} className="w-full h-full object-cover" />
           ) : (
             <div className="w-full h-full flex items-center justify-center bg-brand-icon/10 text-brand-icon font-bold text-sm">
               {ws.name[0]?.toUpperCase() ?? "W"}

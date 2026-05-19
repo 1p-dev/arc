@@ -14,7 +14,7 @@ import { fuzzyMatch } from "@/lib/fuzzy-match";
 import { AgentAvatarLock } from "@/components/AgentAvatarLock";
 import { GatewayContext } from "@/gateway/store";
 import PageShell from "@/components/PageShell";
-import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 
 const CARD_COLORS = [
   "bg-sky-100",
@@ -361,6 +361,7 @@ export default function Agents() {
                 <div className="shrink-0 w-16 h-16 rounded-full overflow-hidden bg-white/10 ring-2 ring-white/15 shadow-lg">
                   <img
                     src={getAgentAvatarUrl(agent)}
+                    onError={handleAvatarError(agent)}
                     alt={name}
                     className="w-full h-full object-cover"
                     draggable={false}
