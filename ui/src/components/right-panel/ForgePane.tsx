@@ -703,12 +703,11 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
       }
       toast.success(payload.message ?? `Agent '${payload.agentId}' created.`);
 
-      // Step 2: ask main (in this same session) to set up the memory
-      // system. Include the agent's description + key fields inline,
-      // because we're about to close the Forge pane (which means the
-      // Forge directive in main's system prompt won't carry the draft
-      // anymore). Main needs enough context to pick a sensible memory
-      // style without re-reading the draft.
+      // Step 2: brief main in this same session that the agent's been
+      // created, and prompt main to set up a memory system for the new
+      // agent right away. The memory-system create flow asks the operator
+      // plain-English questions about shape and style before committing,
+      // so we're recommending the proposal — not silent auto-creation.
       if (sessionKey) {
         const d = draft as Partial<AgentDraft>;
         const friendly = d.name?.trim() ? `${d.name.trim()} (${payload.agentId})` : payload.agentId;
@@ -719,15 +718,15 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
         if (d.domain?.trim()) fields.push(`- **domain**: ${d.domain.trim()}`);
         if (d.sandbox) fields.push(`- **sandbox**: yes (customer-facing)`);
         if (d.description?.trim()) fields.push(`- **description**: ${d.description.trim()}`);
-        const memoryPrompt = [
+        const message = [
           `Agent **${friendly}** was just created via the Forge pane (the pane is now closed).`,
           ``,
           ...fields,
           ``,
-          `Now follow Step 5.5 of the \`create-agent\` skill: load the \`memory-system\` skill and walk me through setting up a memory system for this new agent. Default to engram-style for workers (\`memory-style-agent-history\` or \`memory-style-coding-agent\` depending on the domain), and \`memory-style-support-kb\` for sandboxed / customer-facing agents. Use a plain-English conversation — no \`user_prompt\` forms, no jargon.\n\nIMPORTANT: When you call \`memory_system_create\`, pass \`owner_agent: "${payload.agentId}"\` so the new agent gets r/w/s on its own memory and nobody else gets default search access. That's the right shape for a per-agent memory; the operator can grant other agents read/search later via the Memories UI if they want.`,
+          `Now set up a memory system for ${payload.agentId}. Load the \`memory-system\` skill and walk me through the create flow in plain English — pick a sensible default style based on what this agent does (sandboxed → \`memory-style-support-kb\`; coder → \`memory-style-coding-agent\`; otherwise \`memory-style-agent-history\`), confirm the shape with me, then call \`memory_system_create\` with **\`owner_agent: "${payload.agentId}"\`** so the new agent owns it (r/w/s) and other agents get nothing by default. Don't skip this step.`,
         ].join("\n");
         await gw.request("agent", {
-          message: memoryPrompt,
+          message,
           agentId,
           sessionKey,
           idempotencyKey: crypto.randomUUID(),

@@ -536,20 +536,15 @@ function ChatArtifactWorkspaceView({
     });
   }, [sessionKey, gw, continueSession]);
 
-  // Rewind handler -- truncate transcript so it ends before/after the clicked
-  // message depending on role. For user messages we drop the message itself
-  // (cutoff = minSeq - 1): leaving a transcript that ends on a user-role leaf
-  // causes pi-coding-agent's runner to either wipe the file
-  // (session-manager-init.ts, when no assistant remains) or strand the message
-  // on a dead branch (attempt.ts orphaned-user repair) when the next reply is
-  // sent. For assistant/system messages we keep the bundle (cutoff = maxSeq)
-  // so tool_results stay attached to their assistant turn.
-  const handleRewindToMessage = useCallback((transcriptSeqs: number[], role: string) => {
+  // Rewind handler -- truncate transcript keeping entries up to the highest seq.
+  // The "Rewind to here" menu is hidden on user messages (see
+  // MessageOverflowMenu) because leaving a user-role leaf trips pi-coding-agent
+  // heuristics that wipe the file or strand the message on a dead branch on
+  // the next reply. Edit/Try-Again cover the user-message redo case.
+  const handleRewindToMessage = useCallback((transcriptSeqs: number[]) => {
     if (!sessionKey || !transcriptSeqs.length) return;
-    const cutoffSeq = role === "user"
-      ? Math.min(...transcriptSeqs) - 1
-      : Math.max(...transcriptSeqs);
-    void gw.request("chat.rewind", { sessionKey, transcriptSeq: cutoffSeq }).then((res) => {
+    const maxSeq = Math.max(...transcriptSeqs);
+    void gw.request("chat.rewind", { sessionKey, transcriptSeq: maxSeq }).then((res) => {
       if (res.ok) {
         const p = res.payload as { messagesRemoved?: number } | undefined;
         toast.success(`Rewound chat (${p?.messagesRemoved ?? 0} messages removed)`);

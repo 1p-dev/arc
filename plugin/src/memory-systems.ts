@@ -85,10 +85,19 @@ export interface MemorySystemSettings {
     threshold_minutes: number;
     enabled: boolean;
   };
+  /** Name of a `memory-style-*` skill that describes the writer protocol
+   *  for this system. When set, save_memory surfaces the skill alongside
+   *  the system's WRITE.md so the LLM can load the canonical filing rules
+   *  instead of re-deriving them from a long WRITE.md. WRITE.md still
+   *  exists and may carry per-system tweaks; the skill is the default
+   *  shape, WRITE.md is the local override. null = no skill, WRITE.md is
+   *  the sole source (legacy engrams, bespoke systems). */
+  memory_write_skill: string | null;
 }
 
 export const DEFAULT_SETTINGS: MemorySystemSettings = {
   sleep: { threshold_files: 10, threshold_minutes: 60, enabled: true },
+  memory_write_skill: null,
 };
 
 export interface MemorySystemDetail extends MemorySystemRow {
@@ -197,13 +206,19 @@ export function findEngramRoot(workspacePath: string): string | null {
   return null;
 }
 
-/** List concept-category subdirectories at <system_root>/concepts/ (engram v1)
- *  or <system_root>/memory/concepts/ (two-zone). Hidden / dot folders skipped. */
+/** List concept-category subdirectories. Checks three shapes in order:
+ *  1. `<root>/memory/concepts/` — new canonical (memory_system_create).
+ *  2. `<root>/engram/concepts/` — legacy engram with the 0.2.2 fold/ wrapper.
+ *  3. `<root>/concepts/` — older legacy (engram folder IS system_root).
+ *  Hidden / dot folders skipped. */
 export function listCategoryDirs(systemRoot: string): string[] {
-  const conceptsPath = isDir(join(systemRoot, "memory", "concepts"))
-    ? join(systemRoot, "memory", "concepts")
-    : join(systemRoot, "concepts");
-  if (!isDir(conceptsPath)) return [];
+  const candidates = [
+    join(systemRoot, "memory", "concepts"),
+    join(systemRoot, "engram", "concepts"),
+    join(systemRoot, "concepts"),
+  ];
+  const conceptsPath = candidates.find((c) => isDir(c));
+  if (!conceptsPath) return [];
   try {
     return readdirSync(conceptsPath, { withFileTypes: true })
       .filter((e) => e.isDirectory() && !e.name.startsWith("."))
@@ -488,6 +503,10 @@ export function readSettings(systemRoot: string): MemorySystemSettings {
         threshold_minutes: typeof parsed?.sleep?.threshold_minutes === "number" ? parsed.sleep.threshold_minutes : DEFAULT_SETTINGS.sleep.threshold_minutes,
         enabled: typeof parsed?.sleep?.enabled === "boolean" ? parsed.sleep.enabled : DEFAULT_SETTINGS.sleep.enabled,
       },
+      memory_write_skill:
+        typeof parsed?.memory_write_skill === "string" && parsed.memory_write_skill.trim()
+          ? parsed.memory_write_skill.trim()
+          : null,
     };
   } catch {
     return DEFAULT_SETTINGS;
@@ -523,17 +542,24 @@ export function applySettingsToRow(slug: string): void {
 // Inbox + sleep helpers
 // ---------------------------------------------------------------------------
 
-/** Return the inbox path for a memory system. New layout puts inbox INSIDE
- *  the Fold-indexed `memory/` zone so pending entries are searchable; the
- *  legacy root-level `<root>/inbox/` location is still tolerated when the
- *  new path doesn't exist yet (pre-restructure systems). Writes always
- *  target the new location via inboxWritePath(). */
+/** Return the inbox path for a memory system. Three shapes are tolerated:
+ *  1. New canonical: `<root>/memory/inbox/` — Fold-indexed under memory/.
+ *  2. Legacy engram (system_root is the Fold root, content under engram/):
+ *     `<root>/engram/inbox/`. Common case for 0.2.2-upgraded engrams.
+ *  3. Older engram (system_root IS the engram-content folder): `<root>/inbox/`.
+ *
+ *  Writes target the new canonical via `inboxWritePath()`; for legacy
+ *  engrams the LLM writes directly via WRITE.md-described paths. */
 export function inboxPath(systemRoot: string): string {
-  const next = join(systemRoot, "memory", "inbox");
-  if (existsSync(next)) return next;
-  const legacy = join(systemRoot, "inbox");
-  if (existsSync(legacy)) return legacy;
-  return next;
+  const candidates = [
+    join(systemRoot, "memory", "inbox"),  // new canonical
+    join(systemRoot, "engram", "inbox"),  // 0.2.2-style legacy (engram/ subfolder)
+    join(systemRoot, "inbox"),            // older legacy (engram root IS system root)
+  ];
+  for (const c of candidates) {
+    if (existsSync(c)) return c;
+  }
+  return candidates[0];
 }
 
 /** Canonical (new) inbox path. Use for WRITES. */
@@ -619,17 +645,27 @@ export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
     // Engram
     const engramRoot = findEngramRoot(wsPath);
     if (engramRoot) {
-      if (contractFilesPresent(engramRoot)) {
+      // Two valid system-root shapes for engram:
+      //   1. New (0.2.2): contract files at <workspace>/fold/, engram content at <workspace>/fold/engram/.
+      //      Detect: engramRoot's parent (basename === "fold") has contract files.
+      //   2. Old: contract files at the engram folder itself.
+      // Pick whichever has contract files; prefer the new shape when both exist.
+      const parentDir = require("path").dirname(engramRoot);
+      const parentIsFoldWrapper = require("path").basename(parentDir) === "fold";
+      const newShapeRoot = parentIsFoldWrapper && contractFilesPresent(parentDir) ? parentDir : null;
+      const oldShapeRoot = contractFilesPresent(engramRoot) ? engramRoot : null;
+      const systemRoot = newShapeRoot ?? oldShapeRoot;
+      if (systemRoot) {
         try {
           registerMemorySystem({
             slug: "engram",
             workspace_path: wsPath,
-            system_root: engramRoot,
+            system_root: systemRoot,
             is_legacy_engram: true,
           });
           report.registered.push("engram");
         } catch (e: any) {
-          report.errors.push({ path: engramRoot, reason: e?.message ?? String(e) });
+          report.errors.push({ path: systemRoot, reason: e?.message ?? String(e) });
         }
       } else if (isLegacyEngramCandidate(engramRoot)) {
         report.skipped_v1_engrams.push(engramRoot);

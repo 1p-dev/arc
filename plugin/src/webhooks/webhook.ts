@@ -18,7 +18,7 @@
 // `webhook-then-approve` template.
 
 import { randomBytes } from "node:crypto";
-import { getDb } from "../db.js";
+import { getDb, sqlParams } from "../db.js";
 import { getPublicBaseUrl } from "../runtime-v4/capabilities.js";
 
 const WEBHOOK_PATH_PREFIX = "/webhooks/";
@@ -225,7 +225,7 @@ export function listActiveWebhooks(opts: { includeExpired?: boolean; limit?: num
        ORDER BY createdAt DESC
        LIMIT ?`,
     )
-    .all(...params, limit) as RawWebhookRow[];
+    .all(...sqlParams(...params, limit)) as RawWebhookRow[];
   return rows.map(hydrate);
 }
 
@@ -254,7 +254,7 @@ export function revokeWebhooksForRun(runId: string, nowMs: number = Date.now()):
        WHERE runId = ? AND revokedAt IS NULL`,
     )
     .run(nowMs, runId);
-  return result.changes;
+  return Number(result.changes ?? 0);
 }
 
 // ---------------------------------------------------------------------------

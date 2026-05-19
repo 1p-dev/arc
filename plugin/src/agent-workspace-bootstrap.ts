@@ -301,30 +301,18 @@ export async function bootstrapAgentWorkspace(params: {
     if (wrote) filesWritten.push(filename);
   }
 
-  // Passthrough agents get no workspace files at all -- skip Engram too.
+  // Passthrough agents get no workspace files at all.
   if (role === "passthrough") {
     return { workspace, filesWritten };
   }
 
-  // Engram directory structure -- lives inside `fold/` so it is the indexed corpus.
-  // The Fold attach (see ensureFoldAttachedForAgentWorkspaces in workspace-manager)
-  // points at `<workspace>/fold/`, so anything inside this tree becomes searchable
-  // across sessions; anything outside `fold/` is working state.
-  const foldDir = path.join(workspace, "fold");
-  const engramDir = path.join(foldDir, "engram");
-  await ensureDir(path.join(engramDir, "inbox"));
-  if (role === "coordinator") {
-    await ensureDir(path.join(engramDir, "guides"));
-  } else {
-    await ensureDir(path.join(engramDir, "events"));
-    await ensureDir(path.join(engramDir, "concepts"));
-  }
-
-  const wroteMemory = await writeIfMissing(
-    path.join(engramDir, "memory.md"),
-    buildMemoryMd(domain, role),
-  );
-  if (wroteMemory) filesWritten.push("fold/engram/memory.md");
+  // New agents ship without a memory system / engram folder / Fold attachment.
+  // The legacy behaviour (auto-create fold/engram/{inbox,events,concepts,memory.md})
+  // is gone. If the operator wants memory for this agent they ask main to set
+  // one up — that triggers the `memory-system` create flow, which produces a
+  // proper registered memory system (Memories page + access.json + sleep
+  // scheduler) rather than a half-bootstrapped engram folder. See
+  // create-agent skill Step 5.5 and plugin/skills/memory-system/SKILL.md.
 
   // Seed prompt-config.json with role defaults, checking which files exist (seed-once)
   const roleHint: AgentRoleHint = role === "coordinator" ? "coordinator" : "worker";
@@ -351,19 +339,12 @@ export async function seedMainAgentWorkspace(workspace: string): Promise<string[
     if (wrote) written.push(filename);
   }
 
-  // Engram directory structure for the main agent -- lives inside `fold/`
-  // so it is the indexed corpus (see seedAgentWorkspace for the same pattern).
-  const foldDir = path.join(workspace, "fold");
-  const engramDir = path.join(foldDir, "engram");
-  await ensureDir(path.join(engramDir, "inbox"));
-  await ensureDir(path.join(engramDir, "events"));
-  await ensureDir(path.join(engramDir, "concepts"));
-
-  const wroteMemory = await writeIfMissing(
-    path.join(engramDir, "memory.md"),
-    buildMemoryMd("main"),
-  );
-  if (wroteMemory) written.push("fold/engram/memory.md");
+  // Memory provisioning is no longer wired into the workspace bootstrap.
+  // On fresh installs the core-agent provisioner (`ensureCoreAgents` in
+  // agent-provision.ts) creates a dedicated `~/.openclaw/workspaces/mem-main/`
+  // V2 memory system with the personal-notebook style and registers it.
+  // On upgraded installs an existing `<main-ws>/engram/` (legacy or 0.2.2-
+  // upgraded) is picked up by `scanForMemorySystems` and registered.
 
   // Seed prompt-config.json with main agent defaults, checking which files exist (seed-once)
   const smartMainConfig = await buildSmartDefault(workspace, "main");
