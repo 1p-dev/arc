@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import PageShell from "@/components/PageShell";
 import { useGateway } from "@/gateway/hooks";
 import { Plus, Trash2, Pencil, Check, X, Star, Contact2 } from "lucide-react";
+import PageHeader from "@/components/PageHeader";
+import EmptyState from "@/components/EmptyState";
 
 // ---------------------------------------------------------------------------
 // Types matching plugin/src/runtime-v4/types.ts
@@ -135,18 +137,11 @@ export default function Contacts() {
   return (
     <PageShell maxWidth="full" padding="p-0">
       <div className="flex flex-col gap-6 p-4 md:p-6">
-        {/* Page header */}
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-sidebar-accent flex items-center justify-center shrink-0">
-            <Contact2 className="w-5 h-5 text-brand-icon" strokeWidth={2} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <h1 className="text-2xl font-semibold leading-tight">Contacts</h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              People your agents can reach over channels. Organise them into lists and link them to identities.
-            </p>
-          </div>
-        </div>
+        <PageHeader
+          icon={Contact2}
+          title="Contacts"
+          description="People your agents can reach over channels. Organise them into lists and link them to identities."
+        />
 
         {error && (() => {
           const isMissingMethod = /unknown method:/i.test(error);
@@ -266,15 +261,11 @@ export default function Contacts() {
         <div className="border border-border rounded-2xl overflow-hidden shadow-sm bg-card">
           {loading && <div className="p-4 text-sm text-muted-foreground">Loading…</div>}
           {!loading && contacts.length === 0 && (
-            <div className="flex flex-col items-center justify-center text-center py-12 px-6">
-              <div className="w-12 h-12 rounded-2xl bg-sidebar-accent flex items-center justify-center mb-3">
-                <Contact2 className="w-6 h-6 text-brand-icon" strokeWidth={1.75} />
-              </div>
-              <p className="text-sm font-medium text-foreground">No contacts in &ldquo;{activeList?.name ?? "this list"}&rdquo;</p>
-              <p className="text-xs text-muted-foreground mt-1 max-w-sm">
-                Click <strong className="font-semibold text-foreground">Add contact</strong> to get started.
-              </p>
-            </div>
+            <EmptyState
+              icon={Contact2}
+              title={<>No contacts in &ldquo;{activeList?.name ?? "this list"}&rdquo;</>}
+              description={<>Click <strong className="font-semibold text-foreground">Add contact</strong> to get started.</>}
+            />
           )}
           {!loading && contacts.map((c) => (
             <ContactRow

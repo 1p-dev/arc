@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { Info, X, BarChart3 } from "lucide-react";
+import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useUsageData } from "../gateway/jobsApi";
@@ -183,18 +184,11 @@ export default function Usage() {
     return (
       <PageShell maxWidth="full">
         <div className="space-y-6">
-          {/* Page header */}
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-sidebar-accent flex items-center justify-center shrink-0">
-              <BarChart3 className="w-5 h-5 text-brand-icon" strokeWidth={2} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h1 className="text-2xl font-semibold leading-tight">Usage</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                Token consumption and cost across providers, agents, and models.
-              </p>
-            </div>
-          </div>
+          <PageHeader
+            icon={BarChart3}
+            title="Usage"
+            description="Token consumption and cost across providers, agents, and models."
+          />
 
           <EstimateNotice />
           <div className="flex items-center justify-between gap-4">
@@ -239,18 +233,11 @@ export default function Usage() {
   return (
     <PageShell maxWidth="full">
       <div className="space-y-6">
-      {/* Page header */}
-      <div className="flex items-start gap-3">
-        <div className="w-10 h-10 rounded-2xl bg-sidebar-accent flex items-center justify-center shrink-0">
-          <BarChart3 className="w-5 h-5 text-brand-icon" strokeWidth={2} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-semibold leading-tight">Usage</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Token consumption and cost across providers, agents, and models.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        icon={BarChart3}
+        title="Usage"
+        description="Token consumption and cost across providers, agents, and models."
+      />
 
       <EstimateNotice />
       {/* Period picker + totals bar */}

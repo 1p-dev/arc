@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Activity as ActivityIcon, Inbox } from "lucide-react";
+import PageHeader from "@/components/PageHeader";
+import EmptyState from "@/components/EmptyState";
 import { Skeleton } from "@/components/ui/skeleton";
 import PageShell from "@/components/PageShell";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
@@ -116,18 +118,11 @@ export default function ActivityPage() {
   return (
     <PageShell maxWidth="full">
       <div className="space-y-6">
-      {/* Page header */}
-      <div className="flex items-start gap-3">
-        <div className="w-10 h-10 rounded-2xl bg-sidebar-accent flex items-center justify-center shrink-0">
-          <ActivityIcon className="w-5 h-5 text-brand-icon" strokeWidth={2} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-semibold leading-tight">Activity</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Inbound messages, job updates, and channel events across all your agents.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        icon={ActivityIcon}
+        title="Activity"
+        description="Inbound messages, job updates, and channel events across all your agents."
+      />
 
       {/* Mark All Read button */}
       {unreadIdsOnPage.length > 0 && (
@@ -160,15 +155,11 @@ export default function ActivityPage() {
       )}
 
       {!hasMessages && !loading && (
-        <div className="flex flex-col items-center justify-center text-center py-14">
-          <div className="w-12 h-12 rounded-2xl bg-sidebar-accent flex items-center justify-center mb-3">
-            <Inbox className="w-6 h-6 text-brand-icon" strokeWidth={1.75} />
-          </div>
-          <p className="text-sm font-medium text-foreground">No activity yet</p>
-          <p className="text-xs text-muted-foreground mt-1 max-w-sm">
-            Inbound messages and job events will appear here as your agents work.
-          </p>
-        </div>
+        <EmptyState
+          icon={Inbox}
+          title="No activity yet"
+          description="Inbound messages and job events will appear here as your agents work."
+        />
       )}
 
       {grouped.map((group) => (

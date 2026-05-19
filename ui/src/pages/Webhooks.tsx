@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import PageShell from "@/components/PageShell";
 import { useGateway } from "@/gateway/hooks";
 import { Copy, Trash2, RefreshCw, ExternalLink, ShieldCheck, ShieldOff, Webhook } from "lucide-react";
+import PageHeader from "@/components/PageHeader";
+import EmptyState from "@/components/EmptyState";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -148,18 +150,11 @@ export default function Webhooks() {
   return (
     <PageShell maxWidth="full" padding="p-0">
       <div className="flex flex-col gap-6 p-4 md:p-6">
-        {/* Page header */}
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-sidebar-accent flex items-center justify-center shrink-0">
-            <Webhook className="w-5 h-5 text-brand-icon" strokeWidth={2} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <h1 className="text-2xl font-semibold leading-tight">Webhooks</h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              Public endpoints other services can call to trigger your agents. Manage active webhooks and their bindings.
-            </p>
-          </div>
-        </div>
+        <PageHeader
+          icon={Webhook}
+          title="Webhooks"
+          description="Public endpoints other services can call to trigger your agents. Manage active webhooks and their bindings."
+        />
 
         {error && (() => {
           const isMissingMethod = /unknown method:/i.test(error);
@@ -232,14 +227,12 @@ export default function Webhooks() {
         </div>
 
         {rows.length === 0 && !loading && (
-          <div className="rounded-2xl border border-border bg-card flex flex-col items-center justify-center text-center py-12 px-6 shadow-sm">
-            <div className="w-12 h-12 rounded-2xl bg-sidebar-accent flex items-center justify-center mb-3">
-              <Webhook className="w-6 h-6 text-brand-icon" strokeWidth={1.75} />
-            </div>
-            <p className="text-sm font-medium text-foreground">No active webhooks</p>
-            <p className="text-xs text-muted-foreground mt-1 max-w-sm">
-              Flows with webhook triggers and per-run one-shot registrations will appear here once they exist.
-            </p>
+          <div className="rounded-2xl border border-border bg-card shadow-sm">
+            <EmptyState
+              icon={Webhook}
+              title="No active webhooks"
+              description="Flows with webhook triggers and per-run one-shot registrations will appear here once they exist."
+            />
           </div>
         )}
 
