@@ -3468,12 +3468,12 @@ const UserMessage = memo(function UserMessage() {
       <div className="flex items-start gap-3 flex-row-reverse">
         <img src={operatorAvatarUrl} alt={operatorName} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm" draggable={false} />
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
-        <div className="text-[11px] font-bold text-foreground leading-tight pt-3 mr-1">
+        <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
           {operatorName}
         </div>
         <div className="text-foreground text-base max-w-[80%]">
           {hasText && (
-            <div className="bg-muted rounded-t-xl px-4 py-2.5">
+            <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl px-4 py-2.5 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
               <SmartText text={textContent} />
             </div>
           )}
@@ -3539,12 +3539,12 @@ const UserMessage = memo(function UserMessage() {
       <div className="flex items-start gap-3 flex-row-reverse">
         <img src={operatorAvatarUrl} alt={operatorName} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm" draggable={false} />
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
-        <div className="text-[11px] font-bold text-foreground leading-tight pt-3 mr-1">
+        <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
           {operatorName}
         </div>
         <div className="text-foreground text-base max-w-[80%]">
           {hasText && (
-            <div className="bg-muted rounded-t-xl px-4 py-2.5">
+            <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl px-4 py-2.5 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
               <SmartText text={textContent} />
             </div>
           )}
@@ -3585,7 +3585,7 @@ const UserMessage = memo(function UserMessage() {
     <div className="flex items-start gap-3 flex-row-reverse">
         <img src={operatorAvatarUrl} alt={operatorName} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm" draggable={false} />
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
-        <div className="text-[11px] font-bold text-foreground leading-tight pt-3 mr-1">
+        <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
           {operatorName}
         </div>
       {interruptedAt && (
@@ -3593,7 +3593,7 @@ const UserMessage = memo(function UserMessage() {
           Interrupted at &ldquo;{interruptedAt}&rdquo;
         </span>
       )}
-      <div className="bg-muted text-foreground rounded-xl px-4 py-1 text-base max-w-[80%]">
+      <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-2xl px-4 py-2.5 text-base leading-relaxed max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-[hsl(var(--brand-icon)/0.12)]">
         {interruptedAt ? (
           <SmartText text={textContent} />
         ) : (
@@ -3760,7 +3760,7 @@ const AssistantMessage = memo(function AssistantMessage() {
         draggable={false}
       />
       <MessagePrimitive.Root className="group flex-1 min-w-0">
-        <div className="text-[11px] font-bold text-foreground leading-tight pt-3">
+        <div className="text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight">
           {senderDisplayName}
         </div>
         <div className="text-foreground pb-3 text-base">
