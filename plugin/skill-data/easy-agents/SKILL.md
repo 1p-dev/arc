@@ -75,9 +75,9 @@ When the coordinator delegates a task, it matches the task to an agent based on 
 
 ## Agent memory
 
-Every newly-forged agent gets its own **memory system** as part of creation (see `easy-memory-search` for the full memory model). Step 5.5 of the `create-agent` skill walks the operator through this in plain English right after `agent_create` succeeds; the agent never ships without one unless the operator explicitly asks to skip.
+**New agents ship without a memory system.** This is the default. The agent has no engram folder, no registered memory in the Memories page, no Fold project attached for personal memory. Many agents (one-shot helpers, simple proxies, ephemeral tools) don't need persistent memory — and even when they do, the right shape varies enough that an auto-created engram would more often be clutter than help.
 
-Defaults by agent kind:
+When you want memory for a specific agent, ask main: "set up memory for `<agentId>`", "give it a knowledge base", "let it remember things". Main loads `memory-system` and walks you through a plain-English create flow. Sensible defaults by agent kind:
 
 - **Worker** (coder / writer / researcher / sysadmin / general) — `memory-style-coding-agent` for code-focused roles, `memory-style-agent-history` for general workers. Engram-shaped: fast inbox capture + concept files + dated events.
 - **Coordinator** — `memory-style-agent-history`. Project decisions, worker observations, common problems.

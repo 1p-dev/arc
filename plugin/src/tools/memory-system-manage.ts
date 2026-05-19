@@ -252,14 +252,14 @@ export function createMemorySystemRegisterTool() {
     name: "memory_system_register",
     label: "Register Memory System",
     description:
-      "Register an existing on-disk memory system folder so context_search / save_memory / the Memories UI / the sleep scheduler all see it. Requires the four contract files to already exist on disk (README.md, READ.md, WRITE.md at the root + system/access.json — root-level access.json is also tolerated for legacy engrams). Idempotent: re-registering refreshes derived fields without breaking anything. Use this when an LLM has just hand-written contract files onto a legacy engram (per the 0.2.2 upgrade prompt). For NEW memory systems use memory_system_create instead.",
+      "Register an existing on-disk memory system folder so context_search / save_memory / the Memories UI / the sleep scheduler all see it. Requires the four contract files to already exist on disk (README.md, READ.md, WRITE.md at the root + system/access.json — root-level access.json is also tolerated for legacy engrams). Idempotent: re-registering refreshes derived fields without breaking anything. Use this when an LLM has just hand-written contract files onto a legacy engram (per the 0.2.2 upgrade prompt). For NEW memory systems use memory_system_create instead.\n\n**Fold binding**: pass both the slug AND the UUID when you have them — the slug stays human-readable and feeds `fold:<slug>` source IDs; the UUID is the durable identity that survives Fold-side renames. If you only have one, the tool enriches the other from `context_sources`.",
     parameters: {
       type: "object",
       required: ["slug", "workspace_path", "system_root"],
       properties: {
         slug: {
           type: "string",
-          description: "Registry slug. Use 'engram' for the workspace's primary internal engram; otherwise a kebab-case identifier matching the folder name.",
+          description: "Registry slug for the memory system itself (NOT the Fold project slug). Use 'engram' for the workspace's primary internal engram; for other workspaces' engrams use '<agent>-engram' (e.g. 'lena-engram', 'coordinator-engram') because the registry slug is global. For non-engram memory systems use a kebab-case identifier matching the folder name.",
         },
         workspace_path: {
           type: "string",
@@ -271,7 +271,19 @@ export function createMemorySystemRegisterTool() {
         },
         fold_project: {
           type: "string",
-          description: "Optional. Fold project slug for semantic recall (e.g. 'agency-agent'). Pass null/omit if Fold isn't attached yet — operator can attach later from the Memories UI.",
+          description: "Fold project SLUG (e.g. 'agency-agent', 'lena'). This is the human-readable identity that feeds `fold:<slug>` source IDs everywhere else in the system, so prefer storing this. Read from `context_sources.config.slug` matching the workspace's foldProjectId. Null/omit if Fold isn't attached yet.",
+        },
+        fold_project_id: {
+          type: "string",
+          description: "Optional companion to `fold_project`: the Fold UUID (e.g. '4c4e01fd-3f1b-40e3-8d99-44d4e1c00e35'). Read from `workspaces.foldProjectId` or `context_sources.config.projectId`. Stored alongside the slug as a fallback identity in case the slug ever gets renamed Fold-side. Either value alone is enough to resolve the source at search time; passing both makes the binding more durable.",
+        },
+        fold_endpoint_url: {
+          type: "string",
+          description: "Optional. Fold endpoint URL (e.g. 'https://host.example.com'). Read from `context_sources.config.url`. Disambiguates multi-endpoint setups. The tool will enrich this from context_sources if you pass slug or UUID without it.",
+        },
+        fold_token_var: {
+          type: "string",
+          description: "Optional. Env var name holding the Fold API token (e.g. 'FOLD_TOKEN'). Read from `context_sources.config.tokenVar`. Same enrichment behaviour as fold_endpoint_url.",
         },
         is_legacy_engram: {
           type: "boolean",
@@ -290,16 +302,70 @@ export function createMemorySystemRegisterTool() {
         if (!contractFilesPresent(systemRoot)) {
           return err("contract_files_missing", `Contract files missing at ${systemRoot}. Need README.md, READ.md, WRITE.md, and access.json (at <root>/system/access.json or <root>/access.json). Write those first, then register.`);
         }
-        const foldProject = typeof params.fold_project === "string" && params.fold_project ? params.fold_project : null;
+        let foldProject = typeof params.fold_project === "string" && params.fold_project ? params.fold_project.trim() : null;
+        let foldProjectId = typeof params.fold_project_id === "string" && params.fold_project_id ? params.fold_project_id.trim() : null;
+        let foldEndpointUrl = typeof params.fold_endpoint_url === "string" && params.fold_endpoint_url ? params.fold_endpoint_url.trim() : null;
+        let foldTokenVar = typeof params.fold_token_var === "string" && params.fold_token_var ? params.fold_token_var.trim() : null;
         const isLegacy = params.is_legacy_engram === true;
+
+        // Enrich the Fold binding from context_sources so the row carries the
+        // full identity (slug + UUID + endpoint url + token var) even if the
+        // caller only passed one or two of them.
+        //
+        // Resolution order:
+        //   1. If UUID given → find source where config.projectId === UUID
+        //      → fill in slug + url + tokenVar from it.
+        //   2. Else if slug given → look up `fold:<slug>` directly → fill in
+        //      UUID + url + tokenVar from its config.
+        // Either path produces a row that survives slug renames AND keeps a
+        // readable slug for the `fold:<slug>` source ID derivation.
+        if (foldProject || foldProjectId) {
+          try {
+            const { listSources, getSource } = await import("../context-sources.js");
+            type FoldSourceCfg = { slug?: string; projectId?: string; url?: string; tokenVar?: string };
+            if (foldProjectId) {
+              for (const s of listSources()) {
+                if (s.type !== "fold") continue;
+                const cfg = s.config as FoldSourceCfg;
+                if (cfg.projectId === foldProjectId) {
+                  if (!foldProject && cfg.slug) foldProject = cfg.slug;
+                  if (!foldEndpointUrl && cfg.url) foldEndpointUrl = cfg.url;
+                  if (!foldTokenVar && cfg.tokenVar) foldTokenVar = cfg.tokenVar;
+                  break;
+                }
+              }
+            } else if (foldProject) {
+              const src = getSource(`fold:${foldProject}`);
+              if (src) {
+                const cfg = src.config as FoldSourceCfg;
+                if (!foldProjectId && cfg.projectId) foldProjectId = cfg.projectId;
+                if (!foldEndpointUrl && cfg.url) foldEndpointUrl = cfg.url;
+                if (!foldTokenVar && cfg.tokenVar) foldTokenVar = cfg.tokenVar;
+              }
+            }
+          } catch {
+            // Best-effort enrichment; context_sources may not be synced yet.
+          }
+        }
+
         const row = registerMemorySystem({
           slug,
           workspace_path: wsPath,
           system_root: systemRoot,
           fold_project: foldProject,
+          fold_project_id: foldProjectId,
+          fold_endpoint_url: foldEndpointUrl,
+          fold_token_var: foldTokenVar,
           is_legacy_engram: isLegacy,
         });
-        log("register", { slug, system_root: systemRoot, workspace: wsPath, legacy: isLegacy });
+        log("register", {
+          slug,
+          system_root: systemRoot,
+          workspace: wsPath,
+          legacy: isLegacy,
+          fold_slug: foldProject,
+          fold_uuid: foldProjectId,
+        });
         emitMemorySystemsUpdated(slug, { action: "register" });
         return ok({ slug, system_root: systemRoot, is_legacy_engram: isLegacy, row, message: `Registered "${slug}" from ${systemRoot}.` });
       } catch (e: any) {
