@@ -47,16 +47,19 @@ Engram is one memory system. Public knowledge bases for support bots are another
 
 ## save_memory — one tool, smart routing
 
-Agents call `save_memory` and it routes to the right memory system based on what they're saving and which systems they have access to.
+Agents call `save_memory` and it routes to the right memory system. It's the only way to write into memory — raw `write` / `workspace_write_file` / shell `cp` are forbidden because they skip access checks and get paths wrong.
 
 ```
-save_memory({ content: "<the lesson>" })                       # single learning
-save_memory({ content, hint: { slug: "<name>" } })             # if you know which
-save_memory({ content, hint: { skill: "<name>" } })            # appends to <skill>/NOTES.md
-save_memory({ files: [...] })                                  # bulk import files
+save_memory({ content: "<body>", target_slug: "<system>" })    # explicit target
+save_memory({ content: "<body>" })                              # discovery: returns writable systems to pick from
+save_memory({ target_slug: "<system>" })                        # plan only: returns WRITE.md brief
+save_memory({ lesson: "<one-liner>", skill: "<name>" })         # appends to skill's NOTES.md
+save_memory({ lesson: "<one-liner>" })                          # engram/memory.md Core fallback
 ```
 
-If the target is public, the tool warns the agent before writing. Sandboxed agents have their own custom tooling (deferred).
+The tool checks `access.json` `w` flag before writing. If denied, returns a structured error with the access summary so the agent knows to ask the operator. For `public` memory systems, the tool returns a warning on first call; the agent re-reads its content for sensitive material before calling again with `acknowledge_public: true`.
+
+Sandboxed agents have their own custom tooling (deferred).
 
 ## AGENTS.md — the priming slot
 

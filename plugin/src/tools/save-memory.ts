@@ -24,6 +24,12 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { clearFailures } from "../turn-failures.js";
 import { resolveSkill } from "../skill-resolution.js";
+import {
+  getMemorySystem,
+  listMemorySystems,
+  type MemorySystemRow,
+} from "../memory-systems.js";
+import { emitMemorySystemsUpdated } from "../events/publishers.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -108,37 +114,146 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
     name: "save_memory",
     label: "Save Memory",
     description:
-      "Save a one-line lesson. Two routes: (1) pass `skill` to append the lesson to that skill's NOTES.md -- the right home for any correction, edge case, or refinement that future agents loading the skill should see; skills_load surfaces NOTES.md alongside SKILL.md every time. (2) Omit `skill` to append a project-wide note to engram/memory.md Core -- use only when the lesson is workspace/operator-specific and not tied to any one skill. When in doubt and a skill is involved, pass `skill`.",
+      "The ONE way to write into memory. Never use `write` / `workspace_write_file` / `exec` to put files into a memory system — always go through this tool. Three routes:\n\n" +
+      "(1) Memory-system inbox: pass `target_slug` (e.g. 'engram', 'easy-support-kb') with `content` (full body) or `lesson` (one-liner). The tool checks your write access, applies the target's WRITE.md filing rules, picks the inbox filename, writes it, and returns where it landed. If you don't pass a target, it surfaces the accessible memory systems so you can pick.\n\n" +
+      "(2) Skill notes: pass `skill: '<name>'` with `lesson` (one-liner). Appends to the skill's NOTES.md; future skills_load returns the lesson under 'Skill Notes'.\n\n" +
+      "(3) Local engram core (fallback): pass `lesson` alone. Appends to this workspace's engram/memory.md Core. Use only when nothing else fits.\n\n" +
+      "If you pass `target_slug` with NO content/lesson, the tool returns the target's WRITE.md brief + access summary so you can plan without committing.",
     parameters: {
       type: "object",
-      required: ["lesson"],
       properties: {
+        content: {
+          type: "string",
+          description:
+            "Full body to save. Use this when writing to a memory system inbox (`target_slug` set) — longer notes, multi-paragraph captures, formatted content. Mutually exclusive with `lesson` in practice; if both are passed, content wins.",
+        },
         lesson: {
           type: "string",
           description:
-            "One clear sentence describing what to remember. Start with the context (what tool/skill/task), then the correction or insight. Good: 'exec with SSH + nested curl: use heredoc (cat <<EOF ... EOF) not one-liner quoting to avoid unexpected-EOF errors.' Bad: 'nested quotes are tricky'.",
+            "One clear sentence describing what to remember. Start with the context (what tool/skill/task), then the correction or insight. Used for the skill-notes route and the engram-core fallback. Max 1200 chars. For longer captures, use `content` with `target_slug` instead.",
+        },
+        target_slug: {
+          type: "string",
+          description:
+            "Optional. Memory system slug (e.g. 'engram', 'easy-support-kb'). When set, the save lands in that system's <root>/inbox/ following its WRITE.md filing rules. The tool checks `w` access in the system's access.json against your agent id before writing. If you don't pass this and don't pass `skill`, the tool returns the accessible memory systems for you to pick from.",
         },
         skill: {
           type: "string",
           description:
-            "Optional. Exact name of the skill this lesson belongs to (e.g. 'flowdown-compiler-node', 'frontend-design'). When set, the lesson is appended to that skill's NOTES.md and travels with the skill. Resolution matches skills_load (workspace > role > global > child).",
+            "Optional. Exact name of the skill this lesson belongs to (e.g. 'flowdown-compiler-node'). When set, the lesson is appended to that skill's NOTES.md. Mutually exclusive with `target_slug`.",
         },
         kind: {
           type: "string",
           description:
-            "Optional short tag rendered in brackets before the lesson, e.g. [mistake], [preference], [decision], [fact], [workflow], [tool behaviour]. Free-form -- pick whatever short label best categorises the lesson. No enum, so existing tags in skill NOTES.md (which may use any label) can be matched.",
+            "Optional short tag rendered in brackets before the entry, e.g. [mistake], [preference], [decision], [fact], [workflow], [tool behaviour].",
+        },
+        acknowledge_public: {
+          type: "boolean",
+          description:
+            "Required if `target_slug` resolves to a PUBLIC memory system. Confirms you've read the public-write warning and the content is safe to publish externally. Without this flag, the tool refuses public writes.",
         },
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
       try {
-        const lesson = typeof params.lesson === "string" ? params.lesson.trim() : "";
-        if (!lesson) return err("invalid_lesson", "lesson must be a non-empty string");
-        if (lesson.length > 1200) return err("invalid_lesson", "lesson too long -- keep it to one or two sentences (max 1200 chars)");
-
+        const targetSlug = typeof params.target_slug === "string" ? params.target_slug.trim() : "";
+        const content = typeof params.content === "string" ? params.content : "";
+        const lessonRaw = typeof params.lesson === "string" ? params.lesson.trim() : "";
         const skillName = typeof params.skill === "string" ? params.skill.trim() : "";
         const kind = typeof params.kind === "string" ? params.kind : "note";
+        const ackPublic = params.acknowledge_public === true;
         const now = new Date();
+
+        // ---- Route 1: explicit memory system target -------------------------
+        if (targetSlug) {
+          if (skillName) {
+            return err("conflicting_targets", "Pass `target_slug` OR `skill`, not both. Memory-system writes don't use the skill route.");
+          }
+          const row = getMemorySystem(targetSlug);
+          if (!row) {
+            const accessible = accessibleSystems(agentId);
+            return err("system_not_found", `No memory system with slug "${targetSlug}". Accessible to you: ${accessible.map((s) => s.slug).join(", ") || "(none)"}.`);
+          }
+          const access = accessCheck(row, agentId);
+          if (!access.w) {
+            return err("access_denied", `Agent "${agentId ?? "(unknown)"}" does not have write access to "${targetSlug}". access.json: ${JSON.stringify({ audience: row.audience, agents: row.access_json.agents[agentId ?? "*"] ?? row.access_json.agents["*"] })}. Ask the operator to add you via the Memories UI.`);
+          }
+          // Plan-only mode: target set but no content. Surface WRITE.md so the
+          // agent knows the rules before committing.
+          if (!content && !lessonRaw) {
+            return ok({
+              mode: "plan",
+              slug: row.slug,
+              system_root: row.system_root,
+              audience: row.audience,
+              write_md_brief: briefOfWriteMd(row.system_root),
+              categories: row.categories,
+              access: access,
+              message: `Plan for "${row.slug}". Call save_memory again with \`content\` (or \`lesson\` for a one-liner) to commit. The content will land in <root>/inbox/ per WRITE.md.`,
+            });
+          }
+          // Public guard
+          if (row.audience === "public" && !ackPublic) {
+            return err(
+              "public_warning",
+              `"${row.slug}" is a PUBLIC memory system — anything you save here can be read by customers, bots, search engines, and attackers. Do NOT save credentials, internal hostnames, customer PII, unreleased product details, security info, internal pricing, or anything embarrassing if leaked. If safe, call save_memory again with \`acknowledge_public: true\`. If unsure, file in an internal system instead.`,
+            );
+          }
+          // Commit: write to <root>/inbox/<YYYY-MM-DD>-<slug>.md
+          const body = content || (lessonRaw ? `- ${formatFriendlyDate(now)} [${kind}] ${lessonRaw}\n` : "");
+          if (!body) return err("empty_body", "Nothing to save: pass `content` (full body) or `lesson` (one-liner).");
+
+          const inboxDir = path.join(row.system_root, "inbox");
+          await fs.mkdir(inboxDir, { recursive: true });
+          const dateSlug = now.toISOString().slice(0, 10);
+          const titleSlug = inferTitleSlug(content || lessonRaw, 40);
+          const inboxFile = path.join(inboxDir, `${dateSlug}-${titleSlug}.md`);
+          await writeUniqueInboxFile(inboxFile, body);
+
+          console.log(`[memory-systems] save_memory agent=${agentId} slug=${row.slug} target=inbox file=${path.basename(inboxFile)} bytes=${body.length}`);
+          emitMemorySystemsUpdated(row.slug, { action: "inbox_write", file: path.basename(inboxFile) });
+          if (sessionKey) clearFailures(sessionKey);
+          return ok({
+            saved: true,
+            target: "memory_system_inbox",
+            slug: row.slug,
+            path: inboxFile,
+            audience: row.audience,
+            write_md_brief: briefOfWriteMd(row.system_root),
+            message: `Saved to ${row.slug}/inbox/${path.basename(inboxFile)}. The engram agent will consolidate this on the next sleep pass (per WRITE.md filing rules).`,
+          });
+        }
+
+        // ---- Discovery mode: content or lesson without target/skill ---------
+        // If the caller has content/lesson but no destination chosen, surface
+        // the candidate list so they can pick.
+        if ((content || lessonRaw) && !skillName) {
+          const accessible = accessibleSystems(agentId);
+          if (accessible.length === 1) {
+            // Only one writable system — auto-route, but tell them about it
+            const only = accessible[0];
+            return ok({
+              mode: "auto_route_suggested",
+              suggested_slug: only.slug,
+              accessible_systems: accessible.map(systemBrief),
+              message: `Only one writable memory system: "${only.slug}". Call save_memory again with target_slug="${only.slug}" to commit (and \`acknowledge_public: true\` if it's public).`,
+            });
+          }
+          if (accessible.length > 1) {
+            return ok({
+              mode: "pick_target",
+              accessible_systems: accessible.map(systemBrief),
+              message: `Multiple writable memory systems available. Pick one and call save_memory again with target_slug. Public ones need \`acknowledge_public: true\`.`,
+            });
+          }
+          // None — fall through to engram-core fallback below
+        }
+
+        // ---- Route 2: legacy skill-notes route (one-liner) ------------------
+        if (!lessonRaw && !content) return err("nothing_to_save", "Pass `content` (with target_slug) or `lesson` (with skill, or alone for engram core).");
+        const lesson = lessonRaw || (content.length <= 1200 ? content : "");
+        if (!lesson) return err("invalid_lesson", "Content too long for legacy lesson route — pass target_slug for memory-system writes.");
+        if (lesson.length > 1200) return err("invalid_lesson", "lesson too long -- keep it to one or two sentences (max 1200 chars)");
 
         if (skillName) {
           const resolved = await resolveSkill(skillName, workspaceDir, agentId);
@@ -187,4 +302,90 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
       }
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Memory-system helpers
+// ---------------------------------------------------------------------------
+
+interface AccessFlags { r: boolean; w: boolean; p: boolean; }
+
+/** Resolve r/w/p for `agentId` on `row` via access.json: named row, then `*` fallback. */
+function accessCheck(row: MemorySystemRow, agentId?: string): AccessFlags {
+  const fallback = row.access_json.agents["*"] ?? { r: false, w: false, p: false };
+  if (!agentId) return fallback;
+  const named = row.access_json.agents[agentId];
+  return named ?? fallback;
+}
+
+interface SystemBriefShape {
+  slug: string;
+  purpose: string | null;
+  audience: "internal" | "public";
+  categories: string[];
+  inbox_path: string;
+}
+
+function systemBrief(row: MemorySystemRow): SystemBriefShape {
+  return {
+    slug: row.slug,
+    purpose: row.purpose,
+    audience: row.audience,
+    categories: row.categories,
+    inbox_path: path.join(row.system_root, "inbox"),
+  };
+}
+
+/** Memory systems this agent has write access to. */
+function accessibleSystems(agentId?: string): MemorySystemRow[] {
+  return listMemorySystems().filter((row) => accessCheck(row, agentId).w);
+}
+
+/** Return the first ~600 chars of WRITE.md (skip leading frontmatter heading if any).
+ *  Used to surface filing rules to the agent without dumping the whole document. */
+function briefOfWriteMd(systemRoot: string): string {
+  const writePath = path.join(systemRoot, "WRITE.md");
+  try {
+    // synchronous because we're inside the execute() async chain and want it inline
+    const raw = require("fs").readFileSync(writePath, "utf8") as string;
+    return raw.length > 600 ? raw.slice(0, 600) + "\n... [truncated; read WRITE.md for full rules]" : raw;
+  } catch {
+    return "(WRITE.md missing — apply minimal sensible filing: drop into inbox/ with a dated filename)";
+  }
+}
+
+/** Slugify a title for the inbox filename. Strips markdown, keeps kebab-case, max maxLen chars. */
+function inferTitleSlug(text: string, maxLen: number): string {
+  const stripped = text
+    .replace(/^#+\s*/gm, "")  // strip markdown headings
+    .replace(/[*_`>\-\[\]()]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  const slug = stripped
+    .slice(0, 120)
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, maxLen);
+  return slug || "note";
+}
+
+/** Write to inbox; if filename already exists, append a numeric suffix. */
+async function writeUniqueInboxFile(target: string, body: string): Promise<void> {
+  let final = target;
+  let i = 1;
+  while (true) {
+    try {
+      await fs.access(final);
+      // exists — try next suffix
+      const ext = path.extname(target);
+      const base = target.slice(0, target.length - ext.length);
+      final = `${base}-${i++}${ext || ".md"}`;
+    } catch {
+      // doesn't exist — use this
+      break;
+    }
+  }
+  const finalBody = body.endsWith("\n") ? body : body + "\n";
+  await fs.writeFile(final, finalBody, "utf-8");
 }

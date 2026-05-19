@@ -12,6 +12,12 @@ disable-model-invocation: true
 
 You are stateless across sessions. `save_memory` is how knowledge persists. This skill is **step 3 of the `nano-loop`**: when any save trigger fires, decide whether and what to save, then call the tool.
 
+## Hard rule
+
+**`save_memory` is the ONLY way to write into memory.** Never use `write`, `workspace_write_file`, `exec` shell commands, or any other file-IO tool to drop content into a memory system. The tool checks access, applies the system's WRITE.md filing rules, picks the inbox filename, and writes the file. Bypassing it gets the path wrong and skips access enforcement.
+
+If `save_memory` returns an `access_denied` error, **tell the operator** so they can grant access via the Memories UI. Do not try to route around it.
+
 ## The primary rule
 
 **Save where the next turn's search will look.**
@@ -40,21 +46,66 @@ The list is canonical. Don't invent new triggers; don't argue with the ones that
 
 ## How to save
 
-You have one tool: `save_memory`. Call it and it routes to the right memory system.
+**`save_memory` is the ONLY way to write into memory.** Never use `write`, `workspace_write_file`, `exec` (`cat > file`, `cp`, etc.), or any other file-IO tool to put content into a memory system. They will write to a wrong path under your own workspace; the memory system won't see the entry; the operator will be unhappy. This is a hard rule with no exceptions.
+
+The tool has **three routes**. Pick based on what you have:
+
+### Route 1 — memory-system inbox (most cases)
+
+When you have content to capture that belongs in a memory system (an operator-provided document, a learning to remember, an observation to file):
 
 ```
-save_memory({ content: "<the lesson>" })
+save_memory({ content: "<full body>", target_slug: "<system-slug>" })
+# or for a one-liner:
+save_memory({ lesson: "<one sentence>", target_slug: "<system-slug>" })
 ```
 
-The tool reads your accessible memory systems, ranks them by topic match against the content, picks one, and writes per that system's filing rules. You do not need to know which folder, slug, or category.
+The tool:
+1. Looks up the memory system.
+2. Checks your write access (`access.json` `w` flag for your agent id, falls back to `*`).
+3. If denied: returns a structured `access_denied` error with the relevant `access.json` row. Tell the operator; don't try to bypass.
+4. If the system is `public`: returns a `public_warning` on first call. Re-read your content for credentials, PII, internal hostnames, unreleased details, security info. If safe, call again with `acknowledge_public: true`.
+5. Writes to `<root>/inbox/<YYYY-MM-DD>-<title-slug>.md`, returns the path + a brief of the system's WRITE.md so you know the filing rules engram will use to consolidate.
 
-Hints, when you have them:
+### Route 2 — don't know which memory system
 
-- `save_memory({ content, hint: { slug: "<name>" } })` -- if you know exactly which memory system.
-- `save_memory({ content, hint: { skill: "<name>" } })` -- for skill-specific notes. Bypasses to that skill's NOTES.md (skills_load resurfaces them every load).
-- `save_memory({ files: [...] })` -- bulk import files into a memory system's library zone.
+Call `save_memory` with just `content` (or `lesson`) and no `target_slug` or `skill`. The tool returns the list of memory systems you have write access to, each with its `slug`, `purpose`, `audience`, and `categories`. Pick the one that fits and call again with `target_slug` set.
 
-If the tool warns you the target is **public** (customers, bots, search engines may read it), re-read what you're about to write. Do not save credentials, internal hostnames, customer PII, unreleased details, security info, or anything embarrassing if leaked. Cancel and route to an internal system instead.
+```
+save_memory({ content: "<full body>" })
+# returns: { mode: "pick_target", accessible_systems: [...], message: "..." }
+```
+
+If there's exactly one writable system, the tool tells you that one and recommends auto-routing — still confirm by passing `target_slug` on the second call.
+
+### Route 3 — plan-only (inspect the rules first)
+
+If you want to see a memory system's WRITE.md filing rules before committing:
+
+```
+save_memory({ target_slug: "<system-slug>" })
+# returns: { mode: "plan", write_md_brief: "...", categories: [...], access: {...} }
+```
+
+No content gets written. Use this when the operator says "what would happen if I saved X to engram?" and you want to surface the rules.
+
+### Skill notes (legacy, still valid)
+
+For a one-line lesson about how a specific skill behaves:
+
+```
+save_memory({ lesson: "<one sentence>", skill: "<skill-name>" })
+```
+
+Appends to the skill's `NOTES.md`. Future `skills_load` of that skill surfaces it under "Skill Notes". Use this when the lesson is about a tool/skill mechanic and should ride with the skill, not a memory system.
+
+### Engram core fallback (last resort)
+
+```
+save_memory({ lesson: "<one sentence>" })
+```
+
+Appends to this workspace's `engram/memory.md` Core. Only when nothing else fits and the lesson is workspace-specific and not tied to a skill or memory system. Reach for this **after** ruling out skill notes and memory-system inbox.
 
 ## When to edit a skill or AGENTS.md instead
 
