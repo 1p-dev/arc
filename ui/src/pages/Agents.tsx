@@ -350,7 +350,7 @@ export default function Agents() {
           return (
             <div
               key={agent.id}
-              className="bg-card rounded-2xl border border-border overflow-hidden hover:border-brand-icon/40 hover:shadow-[0_8px_24px_-6px_hsl(var(--brand-icon)/0.25)] transition-all cursor-pointer group relative flex flex-col"
+              className="bg-card rounded-lg border border-border overflow-hidden hover:border-brand-icon/40 hover:shadow-[0_8px_24px_-6px_hsl(var(--brand-icon)/0.25)] transition-all cursor-pointer group relative flex flex-col"
               onClick={() => navigate(`/agents/${agent.id}`)}
             >
               {/* Navy banner — avatar left, identity stacked right. */}

@@ -96,10 +96,10 @@ export default function Tasks() {
       <div className="space-y-5">
       <div className="flex items-center justify-end">
         <div className="flex items-center gap-2">
-          <button className="p-2 rounded-2xl border border-border bg-card hover:bg-accent text-muted-foreground transition-colors">
+          <button className="p-2 rounded-lg border border-border bg-card hover:bg-accent text-muted-foreground transition-colors">
             <LayoutGrid className="w-4 h-4" />
           </button>
-          <button className="p-2 rounded-2xl border border-border bg-card hover:bg-accent text-muted-foreground transition-colors">
+          <button className="p-2 rounded-lg border border-border bg-card hover:bg-accent text-muted-foreground transition-colors">
             <List className="w-4 h-4" />
           </button>
           <button className="flex items-center gap-2 px-4 py-2 text-sm font-medium bg-primary text-primary-foreground rounded-lg hover:opacity-90 transition-opacity">
@@ -115,10 +115,10 @@ export default function Tasks() {
           <input
             type="text"
             placeholder="Search tasks..."
-            className="w-full bg-card border border-border rounded-2xl pl-9 pr-4 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-ring"
+            className="w-full bg-card border border-border rounded-lg pl-9 pr-4 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-ring"
           />
         </div>
-        <select className="bg-card border border-border rounded-2xl px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring">
+        <select className="bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring">
           <option>All agents</option>
           <option>Claw</option>
           <option>Gumbo</option>
@@ -155,7 +155,7 @@ export default function Tasks() {
                             ref={provided.innerRef}
                             {...provided.draggableProps}
                             {...provided.dragHandleProps}
-                            className={`bg-card rounded-2xl border border-border p-3 transition-shadow cursor-grab active:cursor-grabbing ${
+                            className={`bg-card rounded-lg border border-border p-3 transition-shadow cursor-grab active:cursor-grabbing ${
                               snapshot.isDragging ? "shadow-lg ring-2 ring-primary/20" : "hover:shadow-sm"
                             }`}
                           >

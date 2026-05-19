@@ -586,7 +586,7 @@ export default function VoicePage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
-              <div className="rounded-2xl border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
+              <div className="rounded-lg border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
                 <div className="font-semibold text-foreground">Saved voice defaults</div>
                 <p className="mt-1">
                   Edit the call profile below or manage credentials in{" "}
@@ -611,7 +611,7 @@ export default function VoicePage() {
 
               <Separator />
 
-              <div className="rounded-2xl border border-border bg-muted/30 p-3 text-xs text-muted-foreground space-y-0.5">
+              <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs text-muted-foreground space-y-0.5">
                 <div>Gateway status: {gatewayStatus}</div>
                 <div>Voice transport: {voiceBotUrlRef.current ?? "not set"}</div>
                 <div>Stored credentials: {credentialsLoading ? "loading..." : credentials.length}</div>
@@ -658,7 +658,7 @@ export default function VoicePage() {
               <CardDescription>Current browser transport and backend call metadata.</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4 lg:grid-cols-2">
-              <div className="rounded-2xl border border-border bg-muted/30 p-4">
+              <div className="rounded-lg border border-border bg-muted/30 p-4">
                 <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
                   <Activity className="h-4 w-4 text-brand-icon" />
                   Browser transport
@@ -683,7 +683,7 @@ export default function VoicePage() {
                 </dl>
               </div>
 
-              <div className="rounded-2xl border border-border bg-muted/30 p-4">
+              <div className="rounded-lg border border-border bg-muted/30 p-4">
                 <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
                   <Headphones className="h-4 w-4 text-brand-icon" />
                   Voice session
@@ -716,7 +716,7 @@ export default function VoicePage() {
               <CardDescription>Remote audio activity from the voice server.</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="space-y-3 rounded-2xl border border-border bg-muted/30 p-4">
+              <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-4">
                 <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
                   <Volume2 className="h-4 w-4 text-brand-icon" />
                   Remote audio activity
@@ -751,7 +751,7 @@ export default function VoicePage() {
               ) : null}
             </CardHeader>
             <CardContent>
-              <div className="max-h-[420px] space-y-3 overflow-y-auto rounded-2xl border border-border bg-muted/30 p-4">
+              <div className="max-h-[420px] space-y-3 overflow-y-auto rounded-lg border border-border bg-muted/30 p-4">
                 {transcript.length === 0 ? (
                   <div className="flex flex-col items-center justify-center text-center py-10">
                     <div className="w-12 h-12 rounded-lg bg-sidebar-accent flex items-center justify-center mb-3">
@@ -788,7 +788,7 @@ export default function VoicePage() {
               <CardDescription>Server-side phases and raw payloads for this call.</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4">
-              <div className="rounded-2xl border border-border bg-muted/30 p-4">
+              <div className="rounded-lg border border-border bg-muted/30 p-4">
                 <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
                   <Bug className="h-4 w-4 text-brand-icon" />
                   Call phases
@@ -813,10 +813,10 @@ export default function VoicePage() {
                 </div>
               </div>
               <div className="grid gap-4 lg:grid-cols-2">
-              <pre className="overflow-x-auto rounded-2xl border border-border bg-muted/30 p-4 text-xs text-foreground">
+              <pre className="overflow-x-auto rounded-lg border border-border bg-muted/30 p-4 text-xs text-foreground">
                 {JSON.stringify(call, null, 2)}
               </pre>
-              <pre className="overflow-x-auto rounded-2xl border border-border bg-muted/30 p-4 text-xs text-foreground">
+              <pre className="overflow-x-auto rounded-lg border border-border bg-muted/30 p-4 text-xs text-foreground">
                 {JSON.stringify(callStatus, null, 2)}
               </pre>
               </div>

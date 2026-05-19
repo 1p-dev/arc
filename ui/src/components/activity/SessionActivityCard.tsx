@@ -27,7 +27,7 @@ export default function SessionActivityCard({ session, agentMap, isActive }: Pro
   return (
     <button
       onClick={() => navigate(`/chat/agent/${encodeURIComponent(session.agentId)}/aa/${encodeURIComponent(session.sessionId)}`)}
-      className="w-full text-left rounded-2xl border border-border bg-card p-4 hover:bg-accent transition-colors group"
+      className="w-full text-left rounded-lg border border-border bg-card p-4 hover:bg-accent transition-colors group"
     >
       <div className="flex items-center gap-2.5 min-w-0">
         <MessageCircle className="shrink-0 w-4 h-4 text-muted-foreground" />

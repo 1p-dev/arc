@@ -172,7 +172,7 @@ function CreateWorkspaceDialog({ open, onOpenChange, onCreated, existingNames }:
 
 function FoldOverviewSkeleton() {
   return (
-    <div className="rounded-2xl border border-border bg-card p-4 flex items-center gap-3">
+    <div className="rounded-lg border border-border bg-card p-4 flex items-center gap-3">
       <Skeleton className="w-10 h-10 rounded-lg shrink-0" />
       <div className="flex-1 min-w-0 space-y-2">
         <div className="flex items-center gap-2">
@@ -549,7 +549,7 @@ export default function WorkspaceSelector() {
     return (
       <div
         key={ws.id}
-        className="flex items-center gap-3 rounded-2xl border border-border bg-card pl-3 pr-3 py-3 transition-all hover:border-brand-icon/40 hover:shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.18)]"
+        className="flex items-center gap-3 rounded-lg border border-border bg-card pl-3 pr-3 py-3 transition-all hover:border-brand-icon/40 hover:shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.18)]"
       >
         <button
           type="button"
@@ -622,7 +622,7 @@ export default function WorkspaceSelector() {
         {loading && workspaces.length === 0 && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="rounded-2xl border border-border bg-card px-4 py-3 flex items-center gap-3">
+              <div key={i} className="rounded-lg border border-border bg-card px-4 py-3 flex items-center gap-3">
                 <Skeleton className="h-10 w-10 rounded-full" />
                 <div className="flex-1 space-y-1.5">
                   <Skeleton className="h-3.5 w-24" />

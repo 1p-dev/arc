@@ -350,7 +350,7 @@ function SessionList({
               >
                 <button
                   onClick={() => onSelect(s)}
-                  className="w-full h-full text-left rounded-2xl border border-border bg-card hover:border-primary/40 hover:shadow-sm transition-all px-4 py-3 flex items-start gap-3"
+                  className="w-full h-full text-left rounded-lg border border-border bg-card hover:border-primary/40 hover:shadow-sm transition-all px-4 py-3 flex items-start gap-3"
                 >
                   <span className={`mt-1.5 w-2 h-2 rounded-full ${style.dot} shrink-0`} />
                   <div className="flex-1 min-w-0">

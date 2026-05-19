@@ -687,7 +687,7 @@ export default function Workspaces() {
 
       {/* Empty state */}
       {loading && workspaces.length === 0 ? (
-        <div className="rounded-2xl border border-border bg-card overflow-hidden">
+        <div className="rounded-lg border border-border bg-card overflow-hidden">
           {/* Tab bar skeleton */}
           <div className="flex items-stretch border-b border-border px-1">
             {Array.from({ length: 3 }).map((_, i) => (
@@ -722,7 +722,7 @@ export default function Workspaces() {
       ) : (
         <>
           {/* Tab bar */}
-          <div className="rounded-2xl border border-border bg-card overflow-hidden">
+          <div className="rounded-lg border border-border bg-card overflow-hidden">
             <div className="flex items-stretch border-b border-border overflow-x-auto scrollbar-none">
               {visibleTabs.map((ws) => (
                 <button
@@ -782,7 +782,7 @@ export default function Workspaces() {
       />
 
       {remotes.length === 0 && workspaces.length > 0 && (
-        <div className="rounded-2xl border border-border bg-card px-4 py-3 space-y-2">
+        <div className="rounded-lg border border-border bg-card px-4 py-3 space-y-2">
           <div className="text-xs font-medium text-muted-foreground">No cloud remotes connected</div>
           <div className="text-xs text-muted-foreground">
             Connect Google Drive or Dropbox to start mapping cloud folders to your workspaces.

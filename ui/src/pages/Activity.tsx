@@ -137,7 +137,7 @@ export default function ActivityPage() {
       )}
 
       {!hasMessages && loading && (
-        <div className="bg-card rounded-2xl border border-border divide-y divide-border overflow-hidden shadow-sm">
+        <div className="bg-card rounded-lg border border-border divide-y divide-border overflow-hidden shadow-sm">
           {Array.from({ length: 5 }).map((_, i) => (
             <div key={i} className="flex items-start gap-3 px-4 py-3.5">
               <Skeleton className="w-8 h-8 rounded-full shrink-0" />
@@ -171,7 +171,7 @@ export default function ActivityPage() {
             <div className="h-px flex-1 bg-border" />
           </div>
 
-          <div className="bg-card rounded-2xl border border-border divide-y divide-border overflow-hidden shadow-sm">
+          <div className="bg-card rounded-lg border border-border divide-y divide-border overflow-hidden shadow-sm">
             {group.items.map((msg) => {
               const isRead = msg.toAgentId !== "operator" || msg.readBy.includes("operator");
               const name = agentName(msg.fromAgentId);

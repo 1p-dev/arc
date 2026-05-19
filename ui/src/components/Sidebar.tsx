@@ -724,9 +724,11 @@ export default function Sidebar() {
           {!collapsed && (
             <>
               <div className="min-w-0 flex-1">
-                <div className="font-semibold text-[15px] text-sidebar-foreground truncate leading-tight">{siteSettings.userName}</div>
+                {/* Inter Semi Bold 14px / leading-20 / tracking -0.28px per Figma node 134:39754 */}
+                <div className="font-semibold text-sm text-sidebar-foreground truncate leading-5 tracking-tight">{siteSettings.userName}</div>
                 {siteSettings.userRole && (
-                  <span className="inline-flex items-center px-2 py-0.5 mt-1 rounded-xl bg-sidebar-primary text-sidebar-primary-foreground text-[10px] font-semibold tracking-tight">{siteSettings.userRole}</span>
+                  /* Tag: bg brand-900 (#35377A), white text, Inter Medium 12px, leading-16, tracking -0.24px, rounded-[4px], px-1 py-0.5 (Figma node 134:39755) */
+                  <span className="inline-flex items-center px-1 py-0.5 mt-1 rounded-[4px] bg-[hsl(var(--brand-900))] text-white text-xs font-medium leading-4 tracking-tight">{siteSettings.userRole}</span>
                 )}
               </div>
               {/*

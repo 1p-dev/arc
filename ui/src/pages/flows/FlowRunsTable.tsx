@@ -218,7 +218,7 @@ export default function FlowRunsTable({ onTotalChange }: FlowRunsTableProps) {
       )}
 
       {filtered.length > 0 && (
-        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
+        <div className="overflow-hidden rounded-lg border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
               <tr>

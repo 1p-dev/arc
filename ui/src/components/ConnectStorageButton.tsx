@@ -97,7 +97,7 @@ function MountSetupForm({ provider, remoteId, workspaceId, onDone, onSkip }: Mou
   const providerName = provider === "gdrive" ? "Google Drive" : "Dropbox";
 
   return (
-    <div className="rounded-2xl border border-border bg-card p-4 space-y-3 mt-2">
+    <div className="rounded-lg border border-border bg-card p-4 space-y-3 mt-2">
       <div className="text-sm font-semibold text-foreground">
         {providerName} connected — add a folder to this workspace
       </div>
@@ -191,7 +191,7 @@ function ServicePickerModal({
   return createPortal(
     <div className="fixed inset-0 z-[200] flex items-center justify-center bg-foreground/40 backdrop-blur-sm animate-in fade-in duration-150" onClick={onClose}>
       <div
-        className="bg-card rounded-2xl border border-border shadow-2xl p-6 w-[640px] max-w-[92vw] relative"
+        className="bg-card rounded-lg border border-border shadow-2xl p-6 w-[640px] max-w-[92vw] relative"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -215,7 +215,7 @@ function ServicePickerModal({
                 type="button"
                 onClick={() => service.available && !connecting && onSelect(service.id)}
                 disabled={!service.available || Boolean(connecting)}
-                className={`group flex flex-col items-center justify-center gap-3 p-6 rounded-2xl border-2 border-border bg-card transition-all
+                className={`group flex flex-col items-center justify-center gap-3 p-6 rounded-lg border-2 border-border bg-card transition-all
                   ${service.available
                     ? "hover:border-brand-icon hover:bg-brand-icon/5 hover:-translate-y-0.5 hover:shadow-[0_8px_24px_-6px_hsl(var(--brand-icon)/0.3)] cursor-pointer"
                     : "opacity-60 cursor-not-allowed"}

@@ -1351,7 +1351,7 @@ function ChatArtifactWorkspaceView({
       <div className={cn("h-full min-h-0 min-w-0 w-full", className)}>
         <div className="h-full min-h-0 min-w-0 w-full">
           {isMobile ? (
-            <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card">
+            <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
               <Tabs
                 value={mobileTab}
                 onValueChange={(value) => setMobileTab(value as "chat" | "canvas")}
