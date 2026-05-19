@@ -149,25 +149,25 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
           ? params.owner_agent.trim()
           : null;
 
-        // Default access. Three shapes:
-        //   1. owner_agent set — that agent owns and gets r/w/p (and is
+        // Default access. Three shapes (no `p`/promote flag — retired):
+        //   1. owner_agent set — that agent owns and gets r/w (and is
         //      auto-included in their context_search, s:true). Everyone
-        //      else, including `*` and `main`, gets r:false / s:false by
-        //      default. Operator can grant other agents read access
-        //      later via update_access; setting `s:false` lets them
-        //      query explicitly without polluting their default fan-out.
+        //      else, including `*` and `main`, gets nothing by default.
+        //      Operator can grant other agents read access later via
+        //      update_access; setting `s:false` lets them query
+        //      explicitly without polluting their default fan-out.
         //   2. No owner_agent, audience=public — `*` gets read-only,
-        //      `main` gets all. Both auto-search.
+        //      `main` gets read+write. Both auto-search.
         //   3. No owner_agent, audience=internal — `*` and `main` both
-        //      get read+write, only main promotes. Both auto-search.
+        //      get read+write. Both auto-search.
         let defaultAccess: AccessJson;
         if (ownerAgent) {
           defaultAccess = {
             audience,
             owners: [ownerAgent],
             agents: {
-              "*": { r: false, w: false, p: false, s: false },
-              [ownerAgent]: { r: true, w: true, p: true, s: true },
+              "*": { r: false, w: false, s: false },
+              [ownerAgent]: { r: true, w: true, s: true },
             },
           };
         } else if (audience === "public") {
@@ -175,8 +175,8 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
             audience: "public",
             owners: ["main"],
             agents: {
-              "*":    { r: true, w: false, p: false, s: false },
-              "main": { r: true, w: true,  p: true,  s: true  },
+              "*":    { r: true, w: false, s: false },
+              "main": { r: true, w: true,  s: true  },
             },
           };
         } else {
@@ -184,8 +184,8 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
             audience: "internal",
             owners: ["main"],
             agents: {
-              "*":    { r: true, w: true, p: false, s: true },
-              "main": { r: true, w: true, p: true,  s: true },
+              "*":    { r: true, w: true, s: true },
+              "main": { r: true, w: true, s: true },
             },
           };
         }

@@ -596,7 +596,7 @@ function AccessEditor({
     }
     setDraft((d) => ({
       ...d,
-      agents: { ...d.agents, [name]: { r: true, w: false, p: false, s: true } },
+      agents: { ...d.agents, [name]: { r: true, w: false, s: true } },
     }));
     setNewAgent("");
   }
@@ -638,13 +638,33 @@ function AccessEditor({
         </div>
       )}
 
+      <blockquote className="border-l-4 border-primary bg-primary/5 px-4 py-3 mb-4 text-sm text-foreground/80 space-y-1">
+        <p>
+          <span className="font-medium">Read</span> — can this agent read entries from this memory at all (via{" "}
+          <code className="text-foreground/70">context_search</code> or by targeting the slug explicitly).
+        </p>
+        <p>
+          <span className="font-medium">Write</span> — can this agent save into this memory via{" "}
+          <code className="text-foreground/70">save_memory</code>.
+        </p>
+        <p>
+          <span className="font-medium">Search</span> — include this memory in the agent&apos;s{" "}
+          <em>default</em> <code className="text-foreground/70">context_search</code> fan-out. Off means they can
+          still query the slug directly if needed, but it won&apos;t auto-surface in their everyday searches — useful
+          when you want an agent to be able to look something up here on request without polluting every search
+          with another agent&apos;s memories.
+        </p>
+        <p className="text-foreground/60">
+          The <code className="text-foreground/70">*</code> row is the fallback used for any agent not listed.
+        </p>
+      </blockquote>
+
       <Table>
         <TableHeader>
           <TableRow>
             <TableHead>Agent</TableHead>
             <TableHead className="w-[80px] text-center" title="Can read this memory at all">Read</TableHead>
             <TableHead className="w-[80px] text-center" title="Can save into this memory">Write</TableHead>
-            <TableHead className="w-[100px] text-center" title="Can promote inbox entries into structured concepts">Promote</TableHead>
             <TableHead className="w-[90px] text-center" title="Include in this agent's default context_search fan-out (off: they can still query the slug explicitly)">Search</TableHead>
             <TableHead className="w-[60px]" />
           </TableRow>
@@ -655,7 +675,6 @@ function AccessEditor({
               <TableCell className="font-medium">{agent === "*" ? <span className="text-muted-foreground">* (fallback)</span> : agent}</TableCell>
               <TableCell className="text-center"><Switch checked={entry.r} onCheckedChange={(v) => setFlag(agent, "r", v)} /></TableCell>
               <TableCell className="text-center"><Switch checked={entry.w} onCheckedChange={(v) => setFlag(agent, "w", v)} /></TableCell>
-              <TableCell className="text-center"><Switch checked={entry.p} onCheckedChange={(v) => setFlag(agent, "p", v)} /></TableCell>
               <TableCell className="text-center"><Switch checked={entry.s ?? entry.r} onCheckedChange={(v) => setFlag(agent, "s", v)} disabled={!entry.r} /></TableCell>
               <TableCell>
                 {agent !== "*" && (

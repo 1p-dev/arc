@@ -321,11 +321,11 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
 // Memory-system helpers
 // ---------------------------------------------------------------------------
 
-interface AccessFlags { r: boolean; w: boolean; p: boolean; }
+interface AccessFlags { r: boolean; w: boolean; s: boolean; }
 
-/** Resolve r/w/p for `agentId` on `row` via access.json: named row, then `*` fallback. */
+/** Resolve r/w/s for `agentId` on `row` via access.json: named row, then `*` fallback. */
 function accessCheck(row: MemorySystemRow, agentId?: string): AccessFlags {
-  const fallback = row.access_json.agents["*"] ?? { r: false, w: false, p: false };
+  const fallback = row.access_json.agents["*"] ?? { r: false, w: false, s: false };
   if (!agentId) return fallback;
   const named = row.access_json.agents[agentId];
   return named ?? fallback;

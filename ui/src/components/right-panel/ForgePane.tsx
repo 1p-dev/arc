@@ -724,7 +724,7 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
           ``,
           ...fields,
           ``,
-          `Now follow Step 5.5 of the \`create-agent\` skill: load the \`memory-system\` skill and walk me through setting up a memory system for this new agent. Default to engram-style for workers (\`memory-style-agent-history\` or \`memory-style-coding-agent\` depending on the domain), and \`memory-style-support-kb\` for sandboxed / customer-facing agents. Use a plain-English conversation — no \`user_prompt\` forms, no jargon.`,
+          `Now follow Step 5.5 of the \`create-agent\` skill: load the \`memory-system\` skill and walk me through setting up a memory system for this new agent. Default to engram-style for workers (\`memory-style-agent-history\` or \`memory-style-coding-agent\` depending on the domain), and \`memory-style-support-kb\` for sandboxed / customer-facing agents. Use a plain-English conversation — no \`user_prompt\` forms, no jargon.\n\nIMPORTANT: When you call \`memory_system_create\`, pass \`owner_agent: "${payload.agentId}"\` so the new agent gets r/w/s on its own memory and nobody else gets default search access. That's the right shape for a per-agent memory; the operator can grant other agents read/search later via the Memories UI if they want.`,
         ].join("\n");
         await gw.request("agent", {
           message: memoryPrompt,

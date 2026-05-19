@@ -11,7 +11,6 @@ export type Audience = "internal" | "public";
 export interface AccessAgentEntry {
   r: boolean;
   w: boolean;
-  p: boolean;
   /** "search-default" — when true, this memory system is included in the
    *  agent's `context_search` auto fan-out. When false (and `r: true`),
    *  the agent can still query the system by targeting its slug
