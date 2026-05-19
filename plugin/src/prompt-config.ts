@@ -381,12 +381,6 @@ const TOOLS_DISCOVERY_KERNEL = [
   // (which loses the routing logic in save-memory.ts), or worse, just skip
   // saving the lesson entirely.
   "save_memory",
-  // user_prompt is the universal "ask the operator for input mid-turn"
-  // surface. Useful for every active role -- main asks for confirmations,
-  // workers ask for missing parameters, coordinators ask the user before
-  // branching. Without it in the kernel, agents go silent when blocked
-  // or invent answers rather than asking.
-  "user_prompt",
 ];
 
 /**
