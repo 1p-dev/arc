@@ -9,7 +9,7 @@
 // concerns and remain easy to unit-test.
 
 import { randomBytes } from "node:crypto";
-import { getDb } from "../db.js";
+import { getDb, sqlParams } from "../db.js";
 import { type Consumer, consumerKey, parseConsumer } from "./subscriptionConsumers.js";
 
 export type SubscriptionFilter = Record<string, unknown>;
@@ -121,7 +121,7 @@ export function unregisterSubscriptionsByOwnerTag(ownerTag: string): number {
   const result = getDb()
     .prepare(`DELETE FROM subscription_registrations WHERE ownerTag = ?`)
     .run(ownerTag);
-  return result.changes;
+  return Number(result.changes ?? 0);
 }
 
 export function listSubscriptions(opts: { eventType?: string; ownerTag?: string; enabledOnly?: boolean } = {}): SubscriptionRow[] {
@@ -136,7 +136,7 @@ export function listSubscriptions(opts: { eventType?: string; ownerTag?: string;
       `SELECT id, eventType, filter, consumer, ownerTag, enabled, createdAt, updatedAt, lastFiredAt, fireCount
        FROM subscription_registrations ${where} ORDER BY createdAt`,
     )
-    .all(...params) as RawRow[];
+    .all(...sqlParams(...params)) as RawRow[];
   return rows.map(hydrate);
 }
 
