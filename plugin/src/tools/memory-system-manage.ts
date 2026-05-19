@@ -18,12 +18,19 @@ import {
   applySettingsToRow,
   countInboxFiles,
   deleteMemorySystem,
+  findEngramRoot,
+  findSleepCandidates,
   getMemorySystem,
   getMemorySystemDetail,
+  isLegacyEngramCandidate,
   listMemorySystems,
+  parseAccessJson,
   readSettings,
   releaseSleep,
+  updateAccessJson,
+  upgradeEngramInline,
   writeSettings,
+  type AccessJson,
   type MemorySystemSettings,
 } from "../memory-systems.js";
 import { clearCurrentSleep, isAnyoneSleeping, runSleepFor } from "../memory-systems-sleep.js";
@@ -34,6 +41,20 @@ function ok(data: Record<string, unknown>) {
 }
 function err(code: string, message: string) {
   return { status: "error", error: code, message };
+}
+
+/** Structured log line for every state-changing memory-systems tool call.
+ *  Lands in journalctl on mai under the gateway service unit. */
+function log(event: string, fields: Record<string, unknown> = {}): void {
+  const parts: string[] = [`[memory-systems] ${event}`];
+  for (const [k, v] of Object.entries(fields)) parts.push(`${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);
+  console.log(parts.join(" "));
+}
+
+function logWarn(event: string, fields: Record<string, unknown> = {}): void {
+  const parts: string[] = [`[memory-systems] ${event}`];
+  for (const [k, v] of Object.entries(fields)) parts.push(`${k}=${typeof v === "object" ? JSON.stringify(v) : v}`);
+  console.warn(parts.join(" "));
 }
 
 export function createMemorySystemListTool() {
@@ -176,6 +197,123 @@ export function createMemorySystemSettingsSetTool() {
   };
 }
 
+export function createMemorySystemUpdateAccessTool() {
+  return {
+    name: "memory_system_update_access",
+    label: "Update Memory System Access",
+    description:
+      "Edit the access.json of a memory system: grant or revoke r/w/p flags per agent, change owners, change audience. Use when the operator says things like 'give voice-bot read access to easy-kb', 'let main write to engram', 'lock everyone else out of mai-personal'. The tool validates the full access shape (audience, agents map, * fallback row required) and writes back to disk + bumps the changelog. Pass the COMPLETE access.json — partial updates aren't supported (read with memory_system_get first if you only know which flag to flip).",
+    parameters: {
+      type: "object",
+      required: ["slug", "access"],
+      properties: {
+        slug: { type: "string", description: "Memory system slug." },
+        access: {
+          type: "object",
+          description: "Full access.json object: { audience: 'internal' | 'public', owners: string[], agents: { '*': {r,w,p}, '<agent-id>': {r,w,p}, ... } }. The '*' row is required.",
+        },
+        actor: {
+          type: "string",
+          description: "Optional. Who's making the change — recorded in system/changelog.md. Defaults to 'agent'.",
+        },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      try {
+        const slug = typeof params.slug === "string" ? params.slug.trim() : "";
+        if (!slug) return err("invalid_slug", "slug required");
+        if (!params.access || typeof params.access !== "object") return err("invalid_access", "access object required");
+        // Validate via the canonical parser
+        const validated = parseAccessJson(JSON.stringify(params.access));
+        if (!validated.ok) return err("invalid_access", validated.error);
+        const actor = typeof params.actor === "string" ? params.actor.trim() : "agent";
+        const row = updateAccessJson(slug, validated.value as AccessJson, actor || "agent");
+        log("update_access", { slug, actor: actor || "agent", audience: row.audience, agents: Object.keys(row.access_json.agents).length });
+        emitMemorySystemsUpdated(slug, { action: "update_access" });
+        return ok({ system: row, message: `Access updated for "${slug}" by ${actor || "agent"}.` });
+      } catch (e: any) {
+        return err("update_failed", e?.message ?? String(e));
+      }
+    },
+  };
+}
+
+export function createMemorySystemUpgradeEngramTool() {
+  return {
+    name: "memory_system_upgrade_engram",
+    label: "Upgrade Engram (Generate Contract Files)",
+    description:
+      "Generate the four contract files (README.md, READ.md, WRITE.md, access.json) for a legacy engram folder so the memory-systems tooling can operate on it. Detects engram at <workspace>/engram/ or <workspace>/fold/engram/. Idempotent — skips any contract file that already exists. Registers the engram in the registry afterwards. Use when the operator says 'upgrade engram', 'make engram visible in Memories', or the Memories page shows the v1-engram banner.",
+    parameters: {
+      type: "object",
+      required: ["workspace_path"],
+      properties: {
+        workspace_path: {
+          type: "string",
+          description: "Absolute path to the Easy workspace whose engram should be upgraded (e.g. /home/operator/.openclaw/workspaces/main).",
+        },
+        fold_project: {
+          type: "string",
+          description: "Optional. Fold project slug used by this engram's content (e.g. 'agency-agent'). Defaults to null.",
+        },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      try {
+        const wsPath = typeof params.workspace_path === "string" ? params.workspace_path.trim() : "";
+        if (!wsPath) return err("invalid_workspace", "workspace_path required");
+        const engramRoot = findEngramRoot(wsPath);
+        if (!engramRoot) return err("no_engram", `no engram folder found in ${wsPath}`);
+        if (!isLegacyEngramCandidate(engramRoot) && existsContractFiles(engramRoot)) {
+          return ok({ message: `Engram at ${engramRoot} already has contract files; nothing to do.` });
+        }
+        const foldProject = typeof params.fold_project === "string" && params.fold_project ? params.fold_project : null;
+        const result = upgradeEngramInline({ workspace_path: wsPath, engram_root: engramRoot, fold_project: foldProject });
+        log("upgrade_engram", { workspace: wsPath, engram_root: engramRoot, generated: result.generated.length, skipped: result.skipped.length });
+        emitMemorySystemsUpdated("engram", { action: "upgrade" });
+        return ok({ ...result, message: `Engram upgraded. Generated ${result.generated.length} file${result.generated.length === 1 ? "" : "s"}${result.skipped.length > 0 ? `; ${result.skipped.length} already existed.` : "."}` });
+      } catch (e: any) {
+        return err("upgrade_failed", e?.message ?? String(e));
+      }
+    },
+  };
+}
+
+function existsContractFiles(root: string): boolean {
+  // Lightweight existence check — full validity check lives in
+  // memory-systems.ts via contractFilesPresent (not re-exported); we just
+  // need a "should we skip generation" answer here.
+  try {
+    return require("fs").existsSync(require("path").join(root, "README.md"))
+      && require("fs").existsSync(require("path").join(root, "READ.md"))
+      && require("fs").existsSync(require("path").join(root, "WRITE.md"))
+      && require("fs").existsSync(require("path").join(root, "access.json"));
+  } catch { return false; }
+}
+
+export function createMemorySystemSleepCandidatesTool() {
+  return {
+    name: "memory_system_sleep_candidates",
+    label: "List Sleep Candidates",
+    description:
+      "List which memory systems are currently eligible for a sleep pass — i.e. their inbox file count has crossed threshold_files OR their minutes_since_last_sleep has crossed threshold_minutes (whichever comes first). Diagnostic — useful when the operator asks 'what's about to be swept?' or 'why hasn't engram slept recently?'. Returns the ranked candidate list as the scheduler sees it.",
+    parameters: { type: "object", properties: {} },
+    async execute() {
+      try {
+        const candidates = findSleepCandidates();
+        const sleeping = isAnyoneSleeping();
+        return ok({
+          candidates,
+          count: candidates.length,
+          currently_sleeping: sleeping?.slug ?? null,
+        });
+      } catch (e: any) {
+        return err("list_failed", e?.message ?? String(e));
+      }
+    },
+  };
+}
+
 export function createMemorySystemDeleteTool() {
   return {
     name: "memory_system_delete",
@@ -216,6 +354,7 @@ export function createMemorySystemDeleteTool() {
         }
 
         const removed = deleteMemorySystem(slug);
+        log("delete", { slug, unregistered: removed, trashed_to });
         if (removed) emitMemorySystemsUpdated(slug, { action: "delete", trashed_to });
         return ok({
           slug,

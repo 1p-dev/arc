@@ -671,7 +671,13 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
         const payload = res.payload as { agentId?: string; created?: boolean; message?: string };
         if (payload.created && payload.agentId) {
           toast.success(payload.message ?? `Agent '${payload.agentId}' created.`);
-          navigate(`/agents/${payload.agentId}`);
+          // Stay in the chat. Main has the create-agent skill loaded
+          // (Step 5.5) and will follow up with the plain-English
+          // memory-system setup right after this. Pulling the operator
+          // to /agents/<id> here cuts that conversation off mid-flow.
+          // Close the pane so the chat fills the panel; the operator
+          // can navigate to the new agent later from the Agents page.
+          onClose();
         } else {
           toast.error(payload.message ?? "Create failed.");
         }
@@ -684,7 +690,7 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
     } finally {
       setForging(false);
     }
-  }, [onForge, gw, navigate]);
+  }, [onForge, gw, onClose]);
 
   /** "Forge this" on the preview card seeds the editable draft card from the
    *  template and any preview-time overrides main has already staged. */
