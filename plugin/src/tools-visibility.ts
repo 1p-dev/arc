@@ -259,8 +259,21 @@ export function resolveToolVisibility(
   const effective = getEffectiveToolsConfig(config, agentId, isSandbox);
   const promoted = getPromotedTools(sessionKey);
 
-  // Force-loaded = configured/default + promoted (deduped, order preserved).
-  const forceLoadedNames = new Set<string>([...effective.forceLoaded, ...promoted]);
+  // Force-loaded = base (configured/default) followed by promoted, deduped.
+  //
+  // Order matters for prompt-prefix caching. The G1 patch in OpenClaw's
+  // attempt.ts honours allow-list order when filtering the tools array,
+  // so we emit base tools FIRST (stable per role, same across every
+  // session of the agent) and session-promoted tools AFTER (sorted for
+  // determinism within a session). That keeps positions 0..N-1 of the
+  // wire tools array identical across sessions of the same agent, so
+  // OpenAI auto-cache and Anthropic cache_control both stay warm for
+  // the shared base prefix even when individual sessions tools_load
+  // different extras. See planning/tiered-tools-visibility/README.md.
+  const baseNames = effective.forceLoaded;
+  const baseSet = new Set(baseNames);
+  const promotedSorted = Array.from(promoted).filter((n) => !baseSet.has(n)).sort();
+  const forceLoadedNames = new Set<string>([...baseNames, ...promotedSorted]);
 
   // Hinted = configured/default minus anything force-loaded. Empty means
   // empty -- the agent uses `tools_search` to find anything not on the
