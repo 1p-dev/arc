@@ -665,15 +665,17 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
       return;
     }
 
-    // Resolve the current chat session + its agent from the URL. The
-    // operator is already chatting with main (or whichever agent is in
-    // their right-panel context), main has the forge directive injected
-    // into its prompt and already knows the draft. Rather than fire
-    // `agent.forge.commit` server-side (which detaches from the chat
-    // entirely and used to navigate to /agents/<id>), post a user-style
-    // message to the CURRENT session asking main to do the work. Main
-    // then calls agent_create per its create-agent skill, and continues
-    // with the memory-system setup (Step 5.5) in the same conversation.
+    // Two-step flow:
+    //   1. Server-side commit via `agent.forge.commit`. This is the
+    //      authoritative path — it does ROLE.md body + avatar + skills
+    //      force/hinted split in the right order. agent_create alone
+    //      can't substitute for it (main refused to call agent_create
+    //      directly when we tried that, exactly because it misses the
+    //      Forge-side extras).
+    //   2. After commit succeeds, post a chat message to the CURRENT
+    //      session asking main to set up a memory system for the new
+    //      agent (Step 5.5 of create-agent). This keeps the operator
+    //      in their session, no navigation, pane stays open.
     let sessionKey = "";
     let agentId = "main";
     try {
@@ -681,56 +683,46 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
       const chatPath = url.pathname.match(/\/chat\/(.+)/)?.[1] ?? "";
       if (chatPath) {
         sessionKey = chatPath.replaceAll("/", ":");
-        // session key: agent:<agentId>:...
         const parts = sessionKey.split(":");
         if (parts[0] === "agent" && parts[1]) agentId = parts[1];
       }
-    } catch { /* fall through to fallback below */ }
+    } catch { /* sessionKey stays empty; we skip step 2 below */ }
 
     setForging(true);
     try {
+      const commitRes = await gw.request("agent.forge.commit", { draft });
+      if (!commitRes.ok || !commitRes.payload) {
+        const errPayload = commitRes.error as { message?: string } | undefined;
+        toast.error(errPayload?.message ?? "Create failed.");
+        return;
+      }
+      const payload = commitRes.payload as { agentId?: string; created?: boolean; message?: string };
+      if (!payload.created || !payload.agentId) {
+        toast.error(payload.message ?? "Create failed.");
+        return;
+      }
+      toast.success(payload.message ?? `Agent '${payload.agentId}' created.`);
+
+      // Step 2: ask main (in this same session) to set up the memory
+      // system. Skip if we somehow have no session context.
       if (sessionKey) {
-        const message = `I've confirmed the agent draft in the Forge pane. Please build it now:
-
-1. Call \`agent_create\` with the draft details you can already see (id, title, description, sandbox flag, ROLE.md body, skills picks, avatar).
-2. Right after \`agent_create\` succeeds, follow Step 5.5 of the create-agent skill: load \`memory-system\` and walk me through setting up a memory system for the new agent (default to engram-style for workers, support-kb for sandboxed/customer-facing agents).
-
-Go ahead.`;
-        const res = await gw.request("agent", {
-          message,
+        const memoryPrompt = `Agent \`${payload.agentId}\` was just created via the Forge pane. Now follow Step 5.5 of the create-agent skill: load the \`memory-system\` skill and walk me through setting up a memory system for this new agent. Default to engram-style for workers, support-kb for sandboxed / customer-facing agents. Use a plain-English conversation — no \`user_prompt\` forms, no jargon.`;
+        await gw.request("agent", {
+          message: memoryPrompt,
           agentId,
           sessionKey,
           idempotencyKey: crypto.randomUUID(),
-        });
-        if (res.ok) {
-          toast.success("Confirmed — main is on it.");
-          onClose();
-        } else {
-          toast.error((res.error as any)?.message ?? "Failed to confirm with main.");
-        }
-      } else {
-        // No active chat session — fall back to the legacy direct
-        // commit. This path is exercised by tests/dev tooling, not the
-        // normal in-chat flow.
-        const res = await gw.request("agent.forge.commit", { draft });
-        if (res.ok && res.payload) {
-          const payload = res.payload as { agentId?: string; created?: boolean; message?: string };
-          if (payload.created && payload.agentId) {
-            toast.success(payload.message ?? `Agent '${payload.agentId}' created.`);
-            onClose();
-          } else {
-            toast.error(payload.message ?? "Create failed.");
-          }
-        } else {
-          toast.error((res.error as { message?: string } | undefined)?.message ?? "Create failed.");
-        }
+        }).catch(() => { /* non-fatal — the agent's created either way */ });
       }
+      // Leave the pane open. The operator can keep referring to the
+      // draft while main walks through the memory-system conversation
+      // in the chat below.
     } catch (err: any) {
       toast.error(err?.message ?? "Create failed.");
     } finally {
       setForging(false);
     }
-  }, [onForge, gw, onClose]);
+  }, [onForge, gw]);
 
   /** "Forge this" on the preview card seeds the editable draft card from the
    *  template and any preview-time overrides main has already staged. */
