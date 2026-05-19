@@ -252,7 +252,7 @@ export default function Alerts() {
       />
 
       {saveError && (
-        <div className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           <div className="font-medium mb-0.5">Couldn&rsquo;t save</div>
           <div className="text-xs opacity-90">{saveError}</div>
         </div>
@@ -260,7 +260,7 @@ export default function Alerts() {
 
       {/* Waiting for you -- only renders when non-empty */}
       {pendingRequests.length > 0 && (
-        <section className="rounded-2xl border border-[hsl(var(--status-warn))/0.3] bg-[hsl(var(--status-warn))/0.06] p-5">
+        <section className="rounded-lg border border-[hsl(var(--status-warn))/0.3] bg-[hsl(var(--status-warn))/0.06] p-5">
           <div className="flex items-center gap-2 mb-4">
             <Inbox className="w-4 h-4 text-[hsl(var(--status-warn))]" />
             <h2 className="text-sm font-bold text-foreground">Waiting for you</h2>
@@ -314,7 +314,7 @@ export default function Alerts() {
                 {TIERS.map((tier) => {
                   const selected = new Set(routing[tier.key] ?? []);
                   return (
-                    <div key={tier.key} className="rounded-2xl border border-border bg-card p-5">
+                    <div key={tier.key} className="rounded-lg border border-border bg-card p-5">
                       <div className="mb-4">
                         <div className="text-sm font-bold text-foreground">{tier.label}</div>
                         <div className="text-xs text-muted-foreground mt-0.5">{tier.blurb}</div>
@@ -373,7 +373,7 @@ export default function Alerts() {
                 return (
                   <div
                     key={spec.id}
-                    className={`rounded-2xl border transition-colors ${
+                    className={`rounded-lg border transition-colors ${
                       enabled ? "border-border bg-card" : "border-border/60 bg-muted/20"
                     }`}
                   >
@@ -553,7 +553,7 @@ export default function Alerts() {
                 <button onClick={() => void refreshHistory()} className="text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer">Refresh</button>
               </div>
               {history.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-border bg-card">
+                <div className="rounded-lg border border-dashed border-border bg-card">
                   <EmptyState
                     icon={History}
                     title="No alerts yet"
@@ -561,7 +561,7 @@ export default function Alerts() {
                   />
                 </div>
               ) : (
-                <div className="rounded-2xl border border-border bg-card overflow-hidden">
+                <div className="rounded-lg border border-border bg-card overflow-hidden">
                   <table className="w-full text-xs">
                     <thead className="bg-muted/50">
                       <tr>

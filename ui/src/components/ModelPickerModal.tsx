@@ -604,7 +604,7 @@ export function ModelPickerModal({
                    * reads as a coherent unit, not a header floating
                    * over a blank list.
                    */}
-                  <div className="flex items-center gap-3 mb-4 px-3 py-3 rounded-2xl border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.10)]">
+                  <div className="flex items-center gap-3 mb-4 px-3 py-3 rounded-lg border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.10)]">
                     <div className={`w-10 h-10 rounded-full ${providerColor(firstProvider)} flex items-center justify-center shrink-0`}>
                       {meta?.source === "env" ? (
                         <Globe className="w-5 h-5" strokeWidth={2.25} />
@@ -643,7 +643,7 @@ export function ModelPickerModal({
                           key={m.id}
                           type="button"
                           onClick={() => selected && onClear ? onClear() : onSelect(qualifiedId)}
-                          className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-left transition-all ${
+                          className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-left transition-all ${
                             selected
                               ? "bg-brand-icon/10 border-2 border-brand-icon shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.35)]"
                               : "hover:bg-muted border border-transparent hover:border-brand-icon/30"

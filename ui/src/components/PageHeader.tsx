@@ -16,7 +16,7 @@ import type { ReactNode } from "react";
  *   │ (chip) │
  *   └────────┘
  *
- *   icon chip:  w-10 h-10 rounded-2xl bg-sidebar-accent
+ *   icon chip:  w-10 h-10 rounded-lg bg-sidebar-accent
  *   icon glyph: w-5 h-5 text-brand-icon strokeWidth=2
  *   gap:        gap-3 between chip and text column
  *   slot:       `actions` renders right-aligned controls (refresh button, etc.)
@@ -34,7 +34,7 @@ export interface PageHeaderProps {
 export function PageHeader({ icon: Icon, title, description, actions, className }: PageHeaderProps) {
   return (
     <div className={`flex items-start gap-3 ${className ?? ""}`}>
-      <div className="w-10 h-10 rounded-2xl bg-sidebar-accent flex items-center justify-center shrink-0">
+      <div className="w-10 h-10 rounded-lg bg-sidebar-accent flex items-center justify-center shrink-0">
         <Icon className="w-5 h-5 text-brand-icon" strokeWidth={2} />
       </div>
       <div className="min-w-0 flex-1">

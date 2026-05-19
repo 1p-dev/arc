@@ -385,7 +385,7 @@ export default function LogViewer() {
         <div
           ref={streamRef}
           onScroll={handleStreamScroll}
-          className="absolute inset-4 overflow-auto bg-card font-mono text-xs leading-[1.65] rounded-2xl border border-border shadow-sm"
+          className="absolute inset-4 overflow-auto bg-card font-mono text-xs leading-[1.65] rounded-lg border border-border shadow-sm"
           style={{ scrollbarGutter: "stable" }}
         >
           {filtered.length === 0 ? (

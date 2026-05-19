@@ -1237,7 +1237,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
         <div className="bg-card border border-border rounded-xl p-8 space-y-6">
           {/* Icon */}
           <div className="flex justify-center">
-            <div className="w-16 h-16 rounded-2xl bg-brand-icon/12 flex items-center justify-center">
+            <div className="w-16 h-16 rounded-lg bg-brand-icon/12 flex items-center justify-center">
               <Sparkles className="w-8 h-8 text-brand-icon" />
             </div>
           </div>

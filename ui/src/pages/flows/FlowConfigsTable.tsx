@@ -254,13 +254,13 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
       )}
 
       {!loading && filtered.length === 0 && (
-        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)] py-16 text-center text-sm text-muted-foreground">
+        <div className="overflow-hidden rounded-lg border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)] py-16 text-center text-sm text-muted-foreground">
           {query ? "No configs match your search." : "No flow configs found."}
         </div>
       )}
 
       {filtered.length > 0 && (
-        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
+        <div className="overflow-hidden rounded-lg border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
           <table className="w-full table-fixed text-sm">
             <thead className="border-b bg-muted/35 text-xs text-muted-foreground">
               <tr>

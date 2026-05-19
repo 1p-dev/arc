@@ -2,11 +2,15 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
+/* Card radius / fill / border picked from the SiGMA Figma cards
+ * (node 229:6131): 8px corners, gray-100 fill, gray-200 border. The
+ * earlier rounded-2xl + brand-icon glow was the agency-agent house
+ * style; switched to Figma-exact for design parity. */
 const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(({ className, ...props }, ref) => (
   <div
     ref={ref}
     className={cn(
-      "rounded-2xl border border-border bg-card text-card-foreground transition-shadow shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)] hover:shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.22)]",
+      "rounded-lg border border-border bg-card text-card-foreground transition-shadow",
       className,
     )}
     {...props}

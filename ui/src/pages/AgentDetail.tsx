@@ -463,16 +463,16 @@ export default function AgentDetail() {
   /*
    * Figma Agent Detail tab strip — pill style inside a rounded card,
    * matching the Job Detail tab strip and the rest of the design system
-   * since the last Figma pass. Active = navy filled pill (rounded-2xl),
+   * since the last Figma pass. Active = navy filled pill (rounded-lg),
    * inactive = transparent muted text + soft accent hover.
    */
   const tabBarJSX = (sticky: boolean) => (
-    <div className={`${sticky ? "sticky top-0 z-10 " : ""}bg-card rounded-2xl border border-border px-2 py-2 flex items-center gap-1 overflow-x-auto scrollbar-none`}>
+    <div className={`${sticky ? "sticky top-0 z-10 " : ""}bg-card rounded-lg border border-border px-2 py-2 flex items-center gap-1 overflow-x-auto scrollbar-none`}>
       {agentTabs.map((tab) => (
         <button
           key={tab}
           onClick={() => setTopTab(tab)}
-          className={`px-4 py-2 text-sm font-medium rounded-2xl transition-colors whitespace-nowrap ${
+          className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
             topTab === tab
               ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 shadow-sm"
               : "text-muted-foreground hover:text-foreground hover:bg-accent"
@@ -621,7 +621,7 @@ export default function AgentDetail() {
           {advancedSubTab === "dangerous" && (
             <div className="space-y-6">
               {agent && !agent.isDefault && (
-                <div className="rounded-2xl border border-brand-icon/30 bg-brand-icon/5 p-5">
+                <div className="rounded-lg border border-brand-icon/30 bg-brand-icon/5 p-5">
                   <h3 className="text-sm font-bold text-foreground mb-1">Make default agent</h3>
                   <p className="text-sm text-muted-foreground mb-4">
                     Route the &ldquo;main&rdquo; chat surface and unprefixed messages to this agent. Useful for orchestrators that delegate to other agents. Only one default at a time.
@@ -648,7 +648,7 @@ export default function AgentDetail() {
               )}
 
               {agent && !agent.isDefault ? (
-                <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-5">
+                <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-5">
                   <div className="flex items-center gap-2 mb-2">
                     <AlertTriangle className="w-4 h-4 text-destructive" />
                     <h3 className="text-sm font-bold text-destructive">Danger zone</h3>
@@ -2126,8 +2126,8 @@ function AvatarEditable({
   size?: "md" | "lg";
 }) {
   const sizeClasses = size === "lg"
-    ? { box: "w-[136px] h-[136px] rounded-2xl", text: "text-8xl leading-none", icon: "w-7 h-7" }
-    : { box: "w-16 h-16 rounded-2xl", text: "text-4xl leading-none", icon: "w-5 h-5" };
+    ? { box: "w-[136px] h-[136px] rounded-lg", text: "text-8xl leading-none", icon: "w-7 h-7" }
+    : { box: "w-16 h-16 rounded-lg", text: "text-4xl leading-none", icon: "w-5 h-5" };
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [cropFile, setCropFile] = useState<File | null>(null);
@@ -2180,7 +2180,7 @@ function AvatarEditable({
             {emoji || fallback}
           </div>
         )}
-        <div className="absolute inset-0 rounded-2xl bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+        <div className="absolute inset-0 rounded-lg bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
           {uploading ? (
             <Loader2 className={`${sizeClasses.icon} text-white animate-spin`} />
           ) : (

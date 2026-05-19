@@ -201,7 +201,7 @@ export function AvatarCropDialog({
         <div className="flex justify-center">
           <div
             ref={viewportRef}
-            className="relative overflow-hidden rounded-2xl border border-border bg-background cursor-grab active:cursor-grabbing select-none touch-none hover:border-primary"
+            className="relative overflow-hidden rounded-lg border border-border bg-background cursor-grab active:cursor-grabbing select-none touch-none hover:border-primary"
             style={{ width: viewportSize, height: viewportSize }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}

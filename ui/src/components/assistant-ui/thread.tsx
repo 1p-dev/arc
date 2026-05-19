@@ -1565,7 +1565,7 @@ function ChatSkeleton() {
     <div className="w-full max-w-[720px] mx-auto space-y-5 p-4 animate-pulse">
       {/* User bubble */}
       <div className="flex justify-end">
-        <div className="bg-muted rounded-2xl px-4 py-2.5 max-w-[65%] space-y-1.5">
+        <div className="bg-muted rounded-lg px-4 py-2.5 max-w-[65%] space-y-1.5">
           <div className="h-3 bg-muted-foreground/10 rounded w-48" />
           <div className="h-3 bg-muted-foreground/10 rounded w-32" />
         </div>
@@ -2444,7 +2444,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
   if (recorderState.phase === "sending") {
     return (
       <div className={cn("px-3 relative z-30", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
-        <div className="border border-border rounded-2xl bg-card">
+        <div className="border border-border rounded-lg bg-card">
           <div className="flex items-center justify-center gap-2 px-4 py-4 text-muted-foreground">
             <Loader2 className="w-4 h-4 animate-spin" />
             <span className="text-sm">Sending audio...</span>
@@ -2458,7 +2458,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
   if (recorderState.phase === "recording") {
     return (
       <div className={cn("px-3 relative z-30", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
-        <div className="border border-border rounded-2xl bg-card">
+        <div className="border border-border rounded-lg bg-card">
           <AudioRecorder
             state={recorderState}
             controls={recorderControls}
@@ -2500,7 +2500,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
             ? "border-t border-border"
             : cn(
                 "border border-brand-icon/30 shadow-[0_0_0_4px_hsl(var(--brand-icon)/0.08),0_8px_24px_-8px_hsl(var(--brand-icon)/0.35)] hover:border-brand-icon/50 focus-within:border-brand-icon/60 focus-within:shadow-[0_0_0_4px_hsl(var(--brand-icon)/0.18),0_8px_28px_-6px_hsl(var(--brand-icon)/0.45)]",
-                queuedCount > 0 ? "rounded-b-2xl" : "rounded-2xl",
+                queuedCount > 0 ? "rounded-b-2xl" : "rounded-lg",
               ),
         )}
       >
@@ -3593,7 +3593,7 @@ const UserMessage = memo(function UserMessage() {
           Interrupted at &ldquo;{interruptedAt}&rdquo;
         </span>
       )}
-      <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-2xl px-4 py-2.5 text-base leading-relaxed max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-[hsl(var(--brand-icon)/0.12)]">
+      <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-lg px-4 py-2.5 text-base leading-relaxed max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-[hsl(var(--brand-icon)/0.12)]">
         {interruptedAt ? (
           <SmartText text={textContent} />
         ) : (

@@ -146,13 +146,13 @@ export default function ImportsPanel() {
 
   return (
     <div className="space-y-4">
-      <Card className="rounded-2xl border-border shadow-sm p-6">
+      <Card className="rounded-lg border-border shadow-sm p-6">
         <h2 className="text-lg font-semibold mb-1">Upload Backup</h2>
         <p className="text-xs text-muted-foreground mb-4">
           Select all zip parts from a previous export. Drag them in or pick them together.
         </p>
         <div
-          className="rounded-2xl border-2 border-dashed border-border bg-card/40 p-10 text-center hover:border-primary hover:bg-sidebar-accent/40 transition-colors cursor-pointer"
+          className="rounded-lg border-2 border-dashed border-border bg-card/40 p-10 text-center hover:border-primary hover:bg-sidebar-accent/40 transition-colors cursor-pointer"
           onClick={() => fileInputRef.current?.click()}
           onDragOver={(e) => {
             e.preventDefault();
@@ -162,7 +162,7 @@ export default function ImportsPanel() {
             onFiles(e.dataTransfer.files);
           }}
         >
-          <div className="w-12 h-12 rounded-2xl bg-sidebar-accent flex items-center justify-center mx-auto mb-3">
+          <div className="w-12 h-12 rounded-lg bg-sidebar-accent flex items-center justify-center mx-auto mb-3">
             <Upload className="w-6 h-6 text-brand-icon" strokeWidth={1.75} />
           </div>
           <div className="text-sm">
@@ -221,7 +221,7 @@ export default function ImportsPanel() {
       </Card>
 
       {diff && (
-        <Card className="rounded-2xl border-border shadow-sm p-6">
+        <Card className="rounded-lg border-border shadow-sm p-6">
           <h2 className="text-lg font-semibold mb-1">Preview</h2>
           <p className="text-sm text-muted-foreground mb-3">
             Export {diff.exportId} · {diff.partCount} parts · {diff.entities.length} entities ·{" "}

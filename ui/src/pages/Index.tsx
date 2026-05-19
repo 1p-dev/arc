@@ -516,7 +516,7 @@ export default function Dashboard() {
           welcomeMessage={
             isForgeSession ? null : flowEditTarget ? (
               <div className="w-full max-w-[795px] mx-auto px-3 pb-6">
-                <div className="rounded-2xl border border-brand-icon/30 bg-brand-icon/5 px-5 py-4 shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.2)]">
+                <div className="rounded-lg border border-brand-icon/30 bg-brand-icon/5 px-5 py-4 shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.2)]">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-brand-icon">
                     Flow editor
                   </div>

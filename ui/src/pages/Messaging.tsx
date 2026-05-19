@@ -275,7 +275,7 @@ export default function Messaging() {
         {loading && !status ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : visibleChannels.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border bg-card">
+          <div className="rounded-lg border border-dashed border-border bg-card">
             <EmptyState
               icon={Plug}
               title="No messaging plugins yet"

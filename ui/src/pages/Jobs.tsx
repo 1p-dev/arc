@@ -403,13 +403,13 @@ export default function Jobs() {
   const stickyHeader = (
       /*
        * Figma Job Detail tab strip — pill style inside a rounded card.
-       * Active tab = navy filled pill (rounded-2xl) with white text.
+       * Active tab = navy filled pill (rounded-lg) with white text.
        * Inactive tabs = transparent with muted-foreground text, hover
        * shows soft gray bg. The whole strip sits inside a `bg-card`
        * rounded container with breathing room around the pills (per
        * the Figma's grouped-controls look).
        */
-      <div className="bg-card rounded-2xl border border-border px-2 py-2 flex items-center gap-1 overflow-x-auto scrollbar-none">
+      <div className="bg-card rounded-lg border border-border px-2 py-2 flex items-center gap-1 overflow-x-auto scrollbar-none">
         {visibleTabs.map((tab) => {
           const isActive = activeTab === tab;
           const count = tab === "Tasks" ? tasks.length : tab === "Messages" ? messages.length : tab === "Activity" ? activities.length : null;
@@ -417,7 +417,7 @@ export default function Jobs() {
             <button
               key={tab}
               onClick={() => selectTab(tab)}
-              className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-2xl transition-colors whitespace-nowrap ${
+              className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
                 isActive
                   ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 shadow-sm"
                   : "text-muted-foreground hover:text-foreground hover:bg-accent"
