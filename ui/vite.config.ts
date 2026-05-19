@@ -27,6 +27,10 @@ export default defineConfig(({ mode }) => ({
   server: {
     host: "0.0.0.0",
     port: 3248,
+    // Trust any Host header so Cloudflare quick tunnels (URL rotates each
+    // restart), Tailscale, ngrok, and LAN IPs all reach the dev server
+    // without manual allowlist edits. Safe for a dev server.
+    allowedHosts: true,
     https: process.env.VITE_NO_HTTPS ? undefined : loadDevCerts(mode),
     proxy: {
       // Phase 49 (same-origin gateway proxy): the UI connects to

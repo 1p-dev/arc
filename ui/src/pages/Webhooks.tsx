@@ -146,7 +146,7 @@ export default function Webhooks() {
   }, []);
 
   return (
-    <PageShell>
+    <PageShell maxWidth="full" padding="p-0">
       <div className="flex flex-col gap-4 p-4 md:p-6">
         {error && (() => {
           const isMissingMethod = /unknown method:/i.test(error);

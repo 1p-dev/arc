@@ -10,7 +10,7 @@ export default function Backups() {
 
   return (
     <PageShell maxWidth="full">
-      <div className="max-w-5xl mx-auto">
+      <div className="w-full">
         <p className="text-sm text-muted-foreground mb-6">
           Export and restore agents, skills, workspaces, sessions, and jobs as zip archives.
         </p>
