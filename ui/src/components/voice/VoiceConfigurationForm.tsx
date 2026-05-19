@@ -223,17 +223,17 @@ export function VoiceConfigurationForm({
         <div className="space-y-1.5">
           <Label htmlFor="stt-model" className="text-xs">Model</Label>
           <Select value={value.sttModel || ""} onValueChange={(sttModel) => onChange({ sttModel })}>
-            <SelectTrigger id="stt-model" className="rounded-xl h-auto py-2 min-h-[2.75rem]">
+            <SelectTrigger id="stt-model" className="rounded-xl h-9">
               <SelectValue placeholder="Select model" />
             </SelectTrigger>
             <SelectContent>
               {(STT_MODELS[value.sttProvider] ?? []).map((m) => (
-                <SelectItem key={m.value} value={m.value} className="py-2">
+                <SelectItem key={m.value} value={m.value} textValue={m.label} className="py-2">
                   <ModelSelectItem option={m} />
                 </SelectItem>
               ))}
               {value.sttModel && !(STT_MODELS[value.sttProvider] ?? []).some((m) => m.value === value.sttModel) ? (
-                <SelectItem value={value.sttModel} className="py-2">
+                <SelectItem value={value.sttModel} textValue={value.sttModel} className="py-2">
                   <ModelSelectItem option={{ value: value.sttModel, label: value.sttModel, description: "Custom · not in catalogue" }} />
                 </SelectItem>
               ) : null}
@@ -268,17 +268,17 @@ export function VoiceConfigurationForm({
           <div className="space-y-1.5">
             <Label htmlFor="tts-model" className="text-xs">Model</Label>
             <Select value={value.ttsModel || ""} onValueChange={(ttsModel) => onChange({ ttsModel })}>
-              <SelectTrigger id="tts-model" className="rounded-xl h-auto py-2 min-h-[2.75rem]">
+              <SelectTrigger id="tts-model" className="rounded-xl h-9">
                 <SelectValue placeholder="Select model" />
               </SelectTrigger>
               <SelectContent>
                 {(TTS_MODELS[value.ttsProvider] ?? []).map((m) => (
-                  <SelectItem key={m.value} value={m.value} className="py-2">
+                  <SelectItem key={m.value} value={m.value} textValue={m.label} className="py-2">
                     <ModelSelectItem option={m} />
                   </SelectItem>
                 ))}
                 {value.ttsModel && !(TTS_MODELS[value.ttsProvider] ?? []).some((m) => m.value === value.ttsModel) ? (
-                  <SelectItem value={value.ttsModel} className="py-2">
+                  <SelectItem value={value.ttsModel} textValue={value.ttsModel} className="py-2">
                     <ModelSelectItem option={{ value: value.ttsModel, label: value.ttsModel, description: "Custom · not in catalogue" }} />
                   </SelectItem>
                 ) : null}
