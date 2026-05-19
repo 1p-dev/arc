@@ -334,6 +334,39 @@
 }
 
 /*
+ * AI message bubble — lightning border running around each chat
+ * bubble. Hue is parameterised via `--glow-hue` so each message can
+ * carry its own colour (hashed from the message id in JS). Slightly
+ * slower rotation than the search/composer glows so it reads as a
+ * gentle ambient AI shimmer rather than a "loading" state.
+ */
+.ai-message-glow {
+  position: relative;
+}
+.ai-message-glow::after {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--border-angle),
+    transparent 25%,
+    hsl(var(--glow-hue, 240) 78% 62% / 0.35) 38%,
+    hsl(var(--glow-hue, 240) 78% 62%) 50%,
+    hsl(var(--glow-hue, 240) 78% 62% / 0.35) 62%,
+    transparent 75%
+  );
+  animation: border-rotate 4s linear infinite;
+  z-index: 0;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  padding: 1.5px;
+  pointer-events: none;
+}
+
+/*
  * Composer-specific variant — same animation but a tighter inset so it
  * hugs the chat input edge cleanly, and a permanent halo behind the
  * gradient so the input always feels lit. Used by the chat composer
