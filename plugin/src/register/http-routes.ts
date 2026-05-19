@@ -92,7 +92,11 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
       }
       // Resolve workspace dir and join with the configured avatar filename
       // from openclaw.json. Default to 'avatar.webp' if not specified.
-      const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+      // Uses the stateDir passed into registerHttpRoutes so --profile dev
+      // (which sets stateDir to ~/.openclaw-dev) finds the dev agents, not
+      // the prod ones. Previously hardcoded to ~/.openclaw which 404'd
+      // every avatar in dev profile.
+      const configPath = nodePath.join(stateDir, "openclaw.json");
       let avatarFilename = "avatar.webp";
       let workspaceDir: string | undefined;
       try {
@@ -106,7 +110,7 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
         if (configured) avatarFilename = configured;
       } catch { /* fall through to default */ }
       if (!workspaceDir) {
-        workspaceDir = nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+        workspaceDir = nodePath.join(stateDir, "workspaces", agentId);
       }
       // Guard against path traversal: the resolved avatar path must be
       // inside the workspace directory.
