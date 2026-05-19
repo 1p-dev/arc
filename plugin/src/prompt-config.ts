@@ -435,6 +435,7 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
     "task_claim",
     "task_complete",
     "task_fail",
+    "task_drop",
     "task_link_session",
     "task_retry",
     "job_status",
