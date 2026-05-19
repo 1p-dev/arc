@@ -177,6 +177,39 @@ Universal sections every WRITE.md should have:
 
 For public systems, WRITE.md MUST also include a leading warning block listing what must never be saved (credentials, PII, internal hostnames, unreleased details, security info, internal pricing, anything embarrassing if leaked).
 
+## Deleting a memory system
+
+When the operator says "delete the X memory", "remove the easy-customer-support memory system", or anything similarly explicit, use the `memory_system_delete` tool. **Do NOT** improvise with `exec rm`, `find`, SQL queries, or grep-the-bundle reverse-engineering. The tool is the only correct path.
+
+### Confirm first
+
+Deletion is destructive. Before calling the tool:
+
+1. State plainly what you're about to remove and which mode:
+   > "I'm about to remove the `easy-customer-support` memory. This will unregister it from the Memories list. Should I also move the on-disk files to a trash folder (recoverable) or leave them in place?"
+2. Wait for explicit confirmation. "yes", "go ahead", "delete it" — all fine. Silence or anything ambiguous — ask again, don't guess.
+3. If the operator hesitates or asks what's in it, offer to summarise the contents first (`memory_system_get` + a one-line digest). Better to spend a turn confirming than to delete the wrong thing.
+
+### Two modes
+
+The `memory_system_delete` tool has two modes:
+
+- **Default (`trash: false`)** — unregister only. Drops the registry row so the memory disappears from the Memories list, `context_search` no longer fans out across it, and `memory_save` won't route to it. The on-disk folder stays exactly where it is. Recoverable by calling `memory_system_create` for the same path, or by manually re-registering.
+- **`trash: true`** — also moves `<system_root>/` to `<workspace>/.trash/memory-systems/<slug>-<timestamp>/` as a safety net. The folder is still on disk and recoverable until the operator purges `.trash/`. Use this when the operator says "remove the files too" or "I won't need it back".
+
+Never hard-delete files. There is no third mode and we don't add one.
+
+### What NOT to do
+
+- **No `exec rm -rf`** on a memory system's folder. Use `memory_system_delete` with `trash: true` instead. Same outcome, but recoverable.
+- **No SQL** to remove the registry row. The tool does it via the proper code path (events fire, UI refreshes).
+- **No "let me find the right tool" detective work.** The tool is `memory_system_delete`. If you can't recall the name, `tools_search` with "memory system delete" will surface it immediately.
+- **No bulk deletes.** If the operator asks to delete several, confirm each one separately. Memory systems are not interchangeable.
+
+### After deletion
+
+Tell the operator what landed. If `trash: true`, mention the trash path so they know where to look if they change their mind. If `trash: false`, mention that the folder is still on disk and the operator can clean it up manually if they want.
+
 ## What not to do
 
 - **Don't `exec find` or `cat` to inspect existing memory systems** — the style skills are sufficient.

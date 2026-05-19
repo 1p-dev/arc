@@ -11,9 +11,13 @@
  * RPCs call, just exposed as agent tools.
  */
 
+import * as fs from "fs/promises";
+import * as path from "path";
+
 import {
   applySettingsToRow,
   countInboxFiles,
+  deleteMemorySystem,
   getMemorySystem,
   getMemorySystemDetail,
   listMemorySystems,
@@ -167,6 +171,62 @@ export function createMemorySystemSettingsSetTool() {
         return ok({ settings: next, message: `Updated sleep settings for "${slug}".` });
       } catch (e: any) {
         return err("set_failed", e?.message ?? String(e));
+      }
+    },
+  };
+}
+
+export function createMemorySystemDeleteTool() {
+  return {
+    name: "memory_system_delete",
+    label: "Delete Memory System",
+    description:
+      "Remove a memory system. Two modes: (1) default — unregister only: drops the registry row, leaves the on-disk folder in place. The operator can re-register it later or clean up manually. (2) `trash: true` — also moves <root>/ to <workspace>/.trash/memory-systems/<slug>-<timestamp>/ as a safety net (recoverable; the operator can purge .trash/ separately). Never hard-deletes files. Always confirm with the operator BEFORE calling this — it's destructive. The operator may explicitly say 'delete X' or 'remove X'; never infer the intent.",
+    parameters: {
+      type: "object",
+      required: ["slug"],
+      properties: {
+        slug: { type: "string", description: "Memory system slug to delete." },
+        trash: {
+          type: "boolean",
+          description: "Default false (unregister only). Set true to also move the on-disk folder to <workspace>/.trash/memory-systems/<slug>-<timestamp>/. Recoverable. Use this when the operator says 'remove the files too' or 'I won't need it back' but still wants safety.",
+        },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      try {
+        const slug = typeof params.slug === "string" ? params.slug.trim() : "";
+        if (!slug) return err("invalid_slug", "slug required");
+        const row = getMemorySystem(slug);
+        if (!row) return err("not_found", `memory system not found: ${slug}`);
+        const trash = params.trash === true;
+
+        let trashed_to: string | null = null;
+        if (trash) {
+          try {
+            const ts = new Date().toISOString().replace(/[:.]/g, "-");
+            const trashRoot = path.join(row.workspace_path, ".trash", "memory-systems");
+            const dest = path.join(trashRoot, `${slug}-${ts}`);
+            await fs.mkdir(trashRoot, { recursive: true });
+            await fs.rename(row.system_root, dest);
+            trashed_to = dest;
+          } catch (e: any) {
+            return err("trash_failed", `failed to move ${row.system_root} to trash: ${e?.message ?? e}`);
+          }
+        }
+
+        const removed = deleteMemorySystem(slug);
+        if (removed) emitMemorySystemsUpdated(slug, { action: "delete", trashed_to });
+        return ok({
+          slug,
+          unregistered: removed,
+          trashed_to,
+          message: trashed_to
+            ? `"${slug}" unregistered. Files moved to ${trashed_to} (recoverable until .trash/ is purged).`
+            : `"${slug}" unregistered. On-disk folder left in place at ${row.system_root}.`,
+        });
+      } catch (e: any) {
+        return err("delete_failed", e?.message ?? String(e));
       }
     },
   };
