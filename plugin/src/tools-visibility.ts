@@ -25,7 +25,7 @@ import * as path from "path";
 import {
   loadSessionStore,
   resolveSessionStoreEntry,
-  updateSessionStoreEntry,
+  updateSessionStore,
 } from "openclaw/plugin-sdk/config-runtime";
 import { getEffectiveToolsConfig } from "./prompt-config.js";
 import type { PromptConfig } from "./prompt-config.js";
@@ -72,12 +72,12 @@ export function getLoadedTools(agentId: string, sessionKey: string): string[] {
 
 /**
  * Add tool names to the session's `loadedTools` array. Atomic via
- * `updateSessionStoreEntry`'s file lock. Returns the diff so callers can
- * detect no-op re-loads and skip the auto-bump.
+ * `updateSessionStore`'s file lock. Returns the diff so callers can detect
+ * no-op re-loads and skip the auto-bump.
  *
  * If no session entry exists yet (rare -- tools_load is normally called
- * from inside an active turn) the patch is a no-op and the call is
- * reported as "nothing added" so the auto-bump doesn't fire.
+ * from inside an active turn), the call is a no-op and reported as
+ * "nothing added" so the auto-bump doesn't fire.
  */
 export async function loadTools(
   agentId: string,
@@ -89,24 +89,23 @@ export async function loadTools(
   }
   const added: string[] = [];
   const alreadyPresent: string[] = [];
-  await updateSessionStoreEntry({
-    storePath: storePathForAgent(agentId),
-    sessionKey,
-    update: (entry) => {
-      const current = new Set(entry.loadedTools ?? []);
-      const next = [...(entry.loadedTools ?? [])];
-      for (const name of toolNames) {
-        if (current.has(name)) {
-          alreadyPresent.push(name);
-        } else {
-          current.add(name);
-          next.push(name);
-          added.push(name);
-        }
+  await updateSessionStore(storePathForAgent(agentId), (store) => {
+    const resolved = resolveSessionStoreEntry({ store, sessionKey });
+    const existing = resolved.existing;
+    if (!existing) return; // no entry to patch; tools_load is a no-op
+    const current = new Set(existing.loadedTools ?? []);
+    const next = [...(existing.loadedTools ?? [])];
+    for (const name of toolNames) {
+      if (current.has(name)) {
+        alreadyPresent.push(name);
+      } else {
+        current.add(name);
+        next.push(name);
+        added.push(name);
       }
-      if (added.length === 0) return null;
-      return { loadedTools: next };
-    },
+    }
+    if (added.length === 0) return;
+    store[resolved.normalizedKey] = { ...existing, loadedTools: next, updatedAt: Date.now() };
   });
   return { added, alreadyPresent };
 }
@@ -125,22 +124,20 @@ export async function unloadTools(
     return { removed: [] };
   }
   const removed: string[] = [];
-  await updateSessionStoreEntry({
-    storePath: storePathForAgent(agentId),
-    sessionKey,
-    update: (entry) => {
-      if (!entry.loadedTools || entry.loadedTools.length === 0) return null;
-      const drop = new Set(toolNames);
-      const next = entry.loadedTools.filter((n) => {
-        if (drop.has(n)) {
-          removed.push(n);
-          return false;
-        }
-        return true;
-      });
-      if (removed.length === 0) return null;
-      return { loadedTools: next };
-    },
+  await updateSessionStore(storePathForAgent(agentId), (store) => {
+    const resolved = resolveSessionStoreEntry({ store, sessionKey });
+    const existing = resolved.existing;
+    if (!existing?.loadedTools || existing.loadedTools.length === 0) return;
+    const drop = new Set(toolNames);
+    const next = existing.loadedTools.filter((n) => {
+      if (drop.has(n)) {
+        removed.push(n);
+        return false;
+      }
+      return true;
+    });
+    if (removed.length === 0) return;
+    store[resolved.normalizedKey] = { ...existing, loadedTools: next, updatedAt: Date.now() };
   });
   return { removed };
 }
@@ -148,13 +145,11 @@ export async function unloadTools(
 /** Clear all loaded tools for a session (for `tools_manage action=reset`). */
 export async function clearLoadedTools(agentId: string, sessionKey: string): Promise<void> {
   if (!agentId || !sessionKey) return;
-  await updateSessionStoreEntry({
-    storePath: storePathForAgent(agentId),
-    sessionKey,
-    update: (entry) => {
-      if (!entry.loadedTools || entry.loadedTools.length === 0) return null;
-      return { loadedTools: [] };
-    },
+  await updateSessionStore(storePathForAgent(agentId), (store) => {
+    const resolved = resolveSessionStoreEntry({ store, sessionKey });
+    const existing = resolved.existing;
+    if (!existing?.loadedTools || existing.loadedTools.length === 0) return;
+    store[resolved.normalizedKey] = { ...existing, loadedTools: [], updatedAt: Date.now() };
   });
 }
 

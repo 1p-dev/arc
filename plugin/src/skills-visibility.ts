@@ -14,7 +14,7 @@ import * as os from "os";
 import {
   loadSessionStore,
   resolveSessionStoreEntry,
-  updateSessionStoreEntry,
+  updateSessionStore,
 } from "openclaw/plugin-sdk/config-runtime";
 import type { PromptConfig } from "./prompt-config.js";
 import { getEffectiveSkillsConfig } from "./prompt-config.js";
@@ -61,7 +61,7 @@ export function getLoadedSkills(agentId: string, sessionKey: string): string[] {
 
 /**
  * Add a skill name to the session's loadedSkills array. Atomic via
- * updateSessionStoreEntry's file lock. Idempotent (re-adding is a no-op).
+ * updateSessionStore's file lock. Idempotent (re-adding is a no-op).
  * Returns true if newly added, false if already present or no entry.
  */
 export async function loadSkill(
@@ -71,16 +71,15 @@ export async function loadSkill(
 ): Promise<boolean> {
   if (!agentId || !sessionKey || !skillName) return false;
   let added = false;
-  await updateSessionStoreEntry({
-    storePath: storePathForAgent(agentId),
-    sessionKey,
-    update: (entry) => {
-      const current = new Set(entry.loadedSkills ?? []);
-      if (current.has(skillName)) return null;
-      const next = [...(entry.loadedSkills ?? []), skillName];
-      added = true;
-      return { loadedSkills: next };
-    },
+  await updateSessionStore(storePathForAgent(agentId), (store) => {
+    const resolved = resolveSessionStoreEntry({ store, sessionKey });
+    const existing = resolved.existing;
+    if (!existing) return;
+    const current = new Set(existing.loadedSkills ?? []);
+    if (current.has(skillName)) return;
+    const next = [...(existing.loadedSkills ?? []), skillName];
+    added = true;
+    store[resolved.normalizedKey] = { ...existing, loadedSkills: next, updatedAt: Date.now() };
   });
   return added;
 }
