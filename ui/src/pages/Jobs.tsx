@@ -409,7 +409,7 @@ export default function Jobs() {
        * rounded container with breathing room around the pills (per
        * the Figma's grouped-controls look).
        */
-      <div className="bg-card rounded-lg border border-border px-2 py-2 flex items-center gap-1 overflow-x-auto scrollbar-none">
+      <div className="bg-card rounded-2xl border border-border px-2 py-2 flex items-center gap-1 overflow-x-auto scrollbar-none">
         {visibleTabs.map((tab) => {
           const isActive = activeTab === tab;
           const count = tab === "Tasks" ? tasks.length : tab === "Messages" ? messages.length : tab === "Activity" ? activities.length : null;
@@ -600,7 +600,7 @@ export default function Jobs() {
       )}
 
       {activeTab === "Plan" && (
-        <div className="rounded-lg border border-border bg-card p-4 space-y-3">
+        <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
           <div className="flex items-center gap-2">
             <ListChecks className="w-4 h-4 text-muted-foreground" />
             <h3 className="text-sm font-semibold text-foreground">Plan</h3>
@@ -655,7 +655,7 @@ export default function Jobs() {
       {activeTab === "Messages" && <MessageFeed messages={messages} scrollElement={pageScrollRef.current} />}
 
       {activeTab === "Activity" && (
-        <div className="rounded-lg border border-border bg-card p-4">
+        <div className="rounded-2xl border border-border bg-card p-4">
           <ActivityTimeline activities={activities} showTaskId scrollElement={pageScrollRef.current} />
         </div>
       )}

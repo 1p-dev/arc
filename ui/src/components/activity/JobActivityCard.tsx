@@ -33,7 +33,7 @@ export default function JobActivityCard({ job, agentMap }: Props) {
   return (
     <button
       onClick={() => navigate(`/jobs/${job.id}`)}
-      className="w-full text-left rounded-lg border border-border bg-card p-4 hover:bg-accent transition-colors group"
+      className="w-full text-left rounded-2xl border border-border bg-card p-4 hover:bg-accent transition-colors group"
     >
       <div className="flex items-center gap-2.5 min-w-0">
         {statusDot(job.status)}

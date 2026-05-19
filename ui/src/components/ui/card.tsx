@@ -2,15 +2,19 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-/* Card radius / fill / border picked from the SiGMA Figma cards
- * (node 229:6131): 8px corners, gray-100 fill, gray-200 border. The
- * earlier rounded-2xl + brand-icon glow was the agency-agent house
- * style; switched to Figma-exact for design parity. */
+/* Card radius / fill / border / shadow picked from the SiGMA Figma
+ * DESKTOP - Dashboard recent-jobs card (node 134:40849):
+ *   rounded-[16px] (= rounded-2xl) corners
+ *   bg gray-50 (#F9FAFB) — also bg-card via the design token swap
+ *   border gray-200 (#E5E7EB)
+ *   Shadow/XSmall: 0 1px 2px 0 rgba(13,13,18,0.06)
+ * Earlier mobile-only frame had 8px / gray-100 — that was for MOBILE
+ * card chips, not the canonical desktop card. */
 const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(({ className, ...props }, ref) => (
   <div
     ref={ref}
     className={cn(
-      "rounded-lg border border-border bg-card text-card-foreground transition-shadow",
+      "rounded-2xl border border-border bg-card text-card-foreground shadow-[0_1px_2px_0_rgba(13,13,18,0.06)] transition-shadow",
       className,
     )}
     {...props}

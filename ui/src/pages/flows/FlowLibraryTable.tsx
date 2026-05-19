@@ -438,7 +438,7 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
       )}
 
       {filtered.length > 0 && (
-        <div className="overflow-hidden rounded-lg border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
+        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
               <tr>
@@ -686,7 +686,7 @@ function FlowRow({
         <tr className="border-t border-border bg-muted/20">
           <td></td>
           <td colSpan={6} className="px-4 py-5">
-            <div className="rounded-lg border border-border bg-card p-5 shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.10)] space-y-4">
+            <div className="rounded-2xl border border-border bg-card p-5 shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.10)] space-y-4">
               <MetaStrip
                 workspaceId={flow.workspaceId}
                 flowPath={flow.path}

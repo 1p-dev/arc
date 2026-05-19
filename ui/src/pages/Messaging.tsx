@@ -275,7 +275,7 @@ export default function Messaging() {
         {loading && !status ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : visibleChannels.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border bg-card">
+          <div className="rounded-2xl border border-dashed border-border bg-card">
             <EmptyState
               icon={Plug}
               title="No messaging plugins yet"
@@ -489,7 +489,7 @@ function DisconnectDialog({
       onClick={onCancel}
     >
       <div
-        className="w-full max-w-sm rounded-lg border border-border bg-card shadow-lg p-5"
+        className="w-full max-w-sm rounded-2xl border border-border bg-card shadow-lg p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 id="disconnect-dialog-title" className="text-sm font-semibold text-foreground mb-1">

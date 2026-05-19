@@ -222,7 +222,7 @@ export function SlashCommandPalette() {
   return (
     <div ref={paletteRef} className="relative">
       {visible && flatList.length > 0 && (
-        <div className="absolute bottom-full left-0 right-0 mb-1 z-50 bg-card border border-border rounded-lg shadow-lg max-h-64 overflow-y-auto">
+        <div className="absolute bottom-full left-0 right-0 mb-1 z-50 bg-card border border-border rounded-2xl shadow-lg max-h-64 overflow-y-auto">
           {[...grouped.entries()].map(([category, cmds]) => {
             const Icon = CATEGORY_ICONS[category] ?? Hash;
             const startIdx = cumulativeIndex;

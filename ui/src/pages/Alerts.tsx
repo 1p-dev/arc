@@ -314,7 +314,7 @@ export default function Alerts() {
                 {TIERS.map((tier) => {
                   const selected = new Set(routing[tier.key] ?? []);
                   return (
-                    <div key={tier.key} className="rounded-lg border border-border bg-card p-5">
+                    <div key={tier.key} className="rounded-2xl border border-border bg-card p-5">
                       <div className="mb-4">
                         <div className="text-sm font-bold text-foreground">{tier.label}</div>
                         <div className="text-xs text-muted-foreground mt-0.5">{tier.blurb}</div>
@@ -553,7 +553,7 @@ export default function Alerts() {
                 <button onClick={() => void refreshHistory()} className="text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer">Refresh</button>
               </div>
               {history.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-border bg-card">
+                <div className="rounded-2xl border border-dashed border-border bg-card">
                   <EmptyState
                     icon={History}
                     title="No alerts yet"
@@ -561,7 +561,7 @@ export default function Alerts() {
                   />
                 </div>
               ) : (
-                <div className="rounded-lg border border-border bg-card overflow-hidden">
+                <div className="rounded-2xl border border-border bg-card overflow-hidden">
                   <table className="w-full text-xs">
                     <thead className="bg-muted/50">
                       <tr>

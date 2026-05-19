@@ -258,7 +258,7 @@ export default function Contacts() {
         )}
 
         {/* Contacts list */}
-        <div className="border border-border rounded-lg overflow-hidden shadow-sm bg-card">
+        <div className="border border-border rounded-2xl overflow-hidden shadow-sm bg-card">
           {loading && <div className="p-4 text-sm text-muted-foreground">Loading…</div>}
           {!loading && contacts.length === 0 && (
             <EmptyState

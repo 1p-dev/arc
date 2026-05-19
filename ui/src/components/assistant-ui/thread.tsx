@@ -2444,7 +2444,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
   if (recorderState.phase === "sending") {
     return (
       <div className={cn("px-3 relative z-30", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
-        <div className="border border-border rounded-lg bg-card">
+        <div className="border border-border rounded-2xl bg-card">
           <div className="flex items-center justify-center gap-2 px-4 py-4 text-muted-foreground">
             <Loader2 className="w-4 h-4 animate-spin" />
             <span className="text-sm">Sending audio...</span>
@@ -2458,7 +2458,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
   if (recorderState.phase === "recording") {
     return (
       <div className={cn("px-3 relative z-30", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
-        <div className="border border-border rounded-lg bg-card">
+        <div className="border border-border rounded-2xl bg-card">
           <AudioRecorder
             state={recorderState}
             controls={recorderControls}

@@ -683,7 +683,7 @@ export default function Settings() {
             )}
 
             {foldStatus && !foldStatus.configured && (
-              <div className="rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+              <div className="rounded-2xl border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
                 Fold is not configured. Set <code className="text-xs bg-muted px-1 py-0.5 rounded">FOLD_URL</code> and <code className="text-xs bg-muted px-1 py-0.5 rounded">FOLD_TOKEN</code> environment variables.
               </div>
             )}
@@ -752,7 +752,7 @@ function SiteSection({ uiVersion, pluginVersion, gatewayVersion, buildCommit, bu
         {versionRows.map(({ label, version }) => (
           <div
             key={label}
-            className="rounded-lg border border-border bg-muted/30 px-3 py-2.5"
+            className="rounded-2xl border border-border bg-muted/30 px-3 py-2.5"
           >
             <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</div>
             <div className="text-sm font-mono font-medium text-foreground mt-0.5">
@@ -898,7 +898,7 @@ function describeRun(run: {
 
 function RunMetric({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-lg border border-border bg-card px-3 py-2">
+    <div className="rounded-2xl border border-border bg-card px-3 py-2">
       <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</div>
       <div className="text-sm font-medium text-foreground">{value}</div>
     </div>

@@ -313,11 +313,11 @@ export default function CronJobs() {
       {view === "list" ? (
         <>
           {loading && filteredJobs.length === 0 ? (
-            <div className="rounded-lg border border-border bg-card py-12 text-center text-sm text-muted-foreground shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
+            <div className="rounded-2xl border border-border bg-card py-12 text-center text-sm text-muted-foreground shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
               Loading scheduled jobs...
             </div>
           ) : filteredJobs.length === 0 ? (
-            <div className="rounded-lg border border-border bg-card py-16 px-6 text-center space-y-4 shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
+            <div className="rounded-2xl border border-border bg-card py-16 px-6 text-center space-y-4 shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
               <div className="mx-auto w-14 h-14 rounded-full bg-brand-icon/10 text-brand-icon flex items-center justify-center">
                 <Clock className="h-7 w-7" strokeWidth={2} />
               </div>

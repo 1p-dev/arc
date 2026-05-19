@@ -373,7 +373,7 @@ function SecretFieldRenderer({
   if (disabled && value) {
     // Read-only: show lock icon
     return (
-      <div className="flex items-center gap-2 rounded-lg border border-border px-4 py-3 bg-muted/30">
+      <div className="flex items-center gap-2 rounded-2xl border border-border px-4 py-3 bg-muted/30">
         <Lock className="w-4 h-4 text-muted-foreground" />
         <span className="text-sm text-muted-foreground">Secret stored securely</span>
       </div>

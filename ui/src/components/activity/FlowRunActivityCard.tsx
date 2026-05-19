@@ -34,7 +34,7 @@ export default function FlowRunActivityCard({ run, agentMap }: Props) {
   return (
     <button
       onClick={() => navigate(`/manage/flows/${run.id}`)}
-      className="w-full text-left rounded-lg border border-border bg-card p-4 hover:bg-accent transition-colors group"
+      className="w-full text-left rounded-2xl border border-border bg-card p-4 hover:bg-accent transition-colors group"
     >
       <div className="flex items-center gap-2.5 min-w-0">
         <Workflow className="shrink-0 w-4 h-4 text-muted-foreground" />

@@ -292,7 +292,7 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
       </div>
 
       {!elevenLabsCredential ? (
-        <div className="rounded-lg border border-border/70 bg-muted/30 p-3 text-sm text-muted-foreground">
+        <div className="rounded-2xl border border-border/70 bg-muted/30 p-3 text-sm text-muted-foreground">
           No ElevenLabs credential found. Add one in Settings &gt; Voice to pick a voice.
         </div>
       ) : voices.length === 0 ? (

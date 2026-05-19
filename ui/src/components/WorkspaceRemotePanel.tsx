@@ -118,7 +118,7 @@ export default function WorkspaceRemotePanel({ jobId }: WorkspaceRemotePanelProp
   );
 
   return (
-    <div className="rounded-lg border border-border bg-card p-4 space-y-3">
+    <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
       <div className="flex items-center gap-2">
         <Cloud className="h-4 w-4 text-muted-foreground" />
         <h3 className="text-sm font-semibold text-foreground">Connected Storage</h3>

@@ -152,7 +152,7 @@ export default function ImportsPanel() {
           Select all zip parts from a previous export. Drag them in or pick them together.
         </p>
         <div
-          className="rounded-lg border-2 border-dashed border-border bg-card/40 p-10 text-center hover:border-primary hover:bg-sidebar-accent/40 transition-colors cursor-pointer"
+          className="rounded-2xl border-2 border-dashed border-border bg-card/40 p-10 text-center hover:border-primary hover:bg-sidebar-accent/40 transition-colors cursor-pointer"
           onClick={() => fileInputRef.current?.click()}
           onDragOver={(e) => {
             e.preventDefault();

@@ -172,7 +172,7 @@ export default function JobTaskBoard({
         return (
           <section key={group.runId} className="space-y-3">
             {showRunHeaders && (
-              <div className="w-full min-w-0 flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2">
+              <div className="w-full min-w-0 flex items-center gap-2 rounded-2xl border border-border bg-card px-3 py-2">
                 <button
                   onClick={() => toggleRun(group.runId)}
                   className="min-w-0 w-0 flex-1 flex items-center gap-2 text-left overflow-hidden"
@@ -238,7 +238,7 @@ export default function JobTaskBoard({
 
             {!isCollapsed && (
               group.tasks.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-border bg-muted/30 p-6 text-sm text-muted-foreground">
+                <div className="rounded-2xl border border-dashed border-border bg-muted/30 p-6 text-sm text-muted-foreground">
                   No tasks in this run yet.
                 </div>
               ) : (
@@ -273,7 +273,7 @@ export default function JobTaskBoard({
                           <div
                             key={task.id}
                             onClick={() => onSelectTask?.(task)}
-                            className={`${isWorking ? "border-pulse" : isFailed ? "bg-card rounded-lg border border-destructive" : "bg-card rounded-lg border border-border"} p-3 hover:shadow-sm transition-shadow${onSelectTask ? " cursor-pointer" : ""}`}
+                            className={`${isWorking ? "border-pulse" : isFailed ? "bg-card rounded-2xl border border-destructive" : "bg-card rounded-2xl border border-border"} p-3 hover:shadow-sm transition-shadow${onSelectTask ? " cursor-pointer" : ""}`}
                           >
                             <div className="flex items-start gap-2 min-w-0">
                               <div className={`min-w-0 flex-1 text-sm font-medium break-words ${isFailed ? "text-destructive" : "text-card-foreground"}`}>{task.title}</div>

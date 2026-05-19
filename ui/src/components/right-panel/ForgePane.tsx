@@ -1150,7 +1150,7 @@ function ForgeDraftCard({
     <div className="flex-1 flex flex-col min-h-0">
       <div className="flex-1 overflow-y-auto">
         <div className="px-5 pt-5 pb-3 flex items-start gap-4">
-          <div className="w-28 h-28 rounded-lg overflow-hidden border-2 border-border bg-muted/30 flex items-center justify-center shrink-0">
+          <div className="w-28 h-28 rounded-2xl overflow-hidden border-2 border-border bg-muted/30 flex items-center justify-center shrink-0">
             {draft.avatarDataUrl ? (
               <img src={draft.avatarDataUrl} alt="" className="w-full h-full object-cover" />
             ) : (
@@ -1991,7 +1991,7 @@ function ForgePreview({
       <div className="flex-1 overflow-y-auto">
         {/* Header band: avatar + name/title + sandbox pill */}
         <div className="px-5 pt-5 pb-3 flex items-start gap-4">
-          <div className="w-28 h-28 rounded-lg overflow-hidden border-2 border-border bg-muted/30 flex items-center justify-center shrink-0">
+          <div className="w-28 h-28 rounded-2xl overflow-hidden border-2 border-border bg-muted/30 flex items-center justify-center shrink-0">
             {displayTemplate.avatarDataUrl ? (
               <img src={displayTemplate.avatarDataUrl} alt="" className="w-full h-full object-cover" />
             ) : (

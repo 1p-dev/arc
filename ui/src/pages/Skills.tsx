@@ -284,7 +284,7 @@ export default function Skills() {
       )}
 
       {filtered.length > 0 && (
-        <div className="bg-card rounded-lg border border-border divide-y divide-border shadow-sm overflow-hidden">
+        <div className="bg-card rounded-2xl border border-border divide-y divide-border shadow-sm overflow-hidden">
           {filtered.map((skill) => (
             <SkillRow key={skill.skillKey} skill={skill} />
           ))}

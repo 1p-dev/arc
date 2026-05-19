@@ -467,7 +467,7 @@ export default function AgentDetail() {
    * inactive = transparent muted text + soft accent hover.
    */
   const tabBarJSX = (sticky: boolean) => (
-    <div className={`${sticky ? "sticky top-0 z-10 " : ""}bg-card rounded-lg border border-border px-2 py-2 flex items-center gap-1 overflow-x-auto scrollbar-none`}>
+    <div className={`${sticky ? "sticky top-0 z-10 " : ""}bg-card rounded-2xl border border-border px-2 py-2 flex items-center gap-1 overflow-x-auto scrollbar-none`}>
       {agentTabs.map((tab) => (
         <button
           key={tab}
@@ -1168,7 +1168,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
                 </button>
               )}
             </div>
-            <div className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5">
+            <div className="flex items-center rounded-2xl border border-border bg-muted/30 p-0.5">
               {(["all", "force-loaded", "hinted", "discoverable"] as SkillFilter[]).map((f) => (
                 <button
                   key={f}
@@ -1425,7 +1425,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
             </div>
           )}
 
-          <div className="bg-muted/30 rounded-lg border border-border p-4">
+          <div className="bg-muted/30 rounded-2xl border border-border p-4">
             <h4 className="text-xs font-medium text-foreground mb-2">Tips</h4>
             <ul className="text-xs text-muted-foreground space-y-1.5">
               <li>Skills from external sources are often not well organised. Consider pasting them into a chat first to have the agent review and restructure before importing.</li>

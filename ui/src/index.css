@@ -51,14 +51,16 @@
      * new element gets sampled in Figma, update the ramp first, then
      * point the shadcn token here at the right ramp step.
      */
-    /* Figma's MOBILE - Jobs cards (node 229:6131) sit on a near-white
-     * page with cards filled gray-100 + border gray-200. Earlier the app
-     * had this inverted (gray-100 page, white cards) — flipped here to
-     * match the Figma surface hierarchy. */
-    --background: var(--gray-50);              /* #F9FAFB page bg          */
+    /* Surface hierarchy from the SiGMA Figma DESKTOP - Dashboard
+     * (node 134:39315) sampling. Cards sit just one notch lighter
+     * than the page bg (gray-50) and pages themselves use white-ish
+     * so the cards keep visual weight via their border + Shadow/XSmall.
+     * The earlier mobile-card sample (gray-100 cards) is overridden
+     * by the desktop reference. */
+    --background: var(--base-white);           /* #FFFFFF page bg          */
     --foreground: 232 21% 6%;                  /* #0D0D12 body text (Figma) */
 
-    --card: var(--gray-100);                   /* #F3F4F6 elevated surface */
+    --card: var(--gray-50);                    /* #F9FAFB elevated surface */
     --card-foreground: 232 21% 6%;             /* #0D0D12                  */
 
     --popover: var(--base-white);
