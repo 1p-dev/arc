@@ -296,7 +296,7 @@ function readWriteMd(systemRoot: string): string {
   try {
     return require("fs").readFileSync(writePath, "utf8") as string;
   } catch {
-    return "_(WRITE.md missing from this system. Apply minimal filing: drop content into `inbox/` with a dated filename like `YYYY-MM-DD-short-slug.md`. Consider creating WRITE.md to capture the filing rules going forward.)_";
+    return "_(WRITE.md missing from this system. Apply minimal filing: drop content into `memory/inbox/` with a dated filename like `YYYY-MM-DD-short-slug.md`. Consider creating WRITE.md to capture the filing rules going forward.)_";
   }
 }
 
@@ -338,7 +338,7 @@ function renderSingleSystemGuide(row: MemorySystemRow): string {
   lines.push("## How to save");
   lines.push("");
   lines.push(
-    "1. Decide the destination path inside the system root per WRITE.md. Most entries land in `inbox/` (the engram sleep agent will consolidate them); some systems route straight into `memory/concepts/<cat>/` or `memory/events/`.",
+    "1. Decide the destination path inside the system root per WRITE.md. Most entries land in `memory/inbox/` (Fold-indexed, picked up by the engram sleep agent for consolidation); some systems route straight into `memory/concepts/<cat>/` or `memory/events/`.",
   );
   lines.push(
     "2. Use `write` or `workspace_write_file` to create the file. Pick a dated, kebab-case filename like `YYYY-MM-DD-short-slug.md` unless WRITE.md says otherwise.",

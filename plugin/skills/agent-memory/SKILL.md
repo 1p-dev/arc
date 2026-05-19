@@ -69,7 +69,7 @@ If you don't know: `save_memory({})` with no arguments. The tool returns the lis
 
 If access is denied: the tool returns `access_denied`. Tell the operator; don't try to bypass.
 
-**Step 2 — read WRITE.md.** Every memory system has different filing rules: which folder, what filename convention, whether to write into `inbox/` for the engram sleep agent to consolidate or straight into `memory/concepts/<cat>/`, voice expectations, dedup behaviour. Ignoring WRITE.md destabilises the system.
+**Step 2 — read WRITE.md.** Every memory system has different filing rules: which folder, what filename convention, whether to write into `memory/inbox/` for the engram sleep agent to consolidate or straight into `memory/concepts/<cat>/`, voice expectations, dedup behaviour. Ignoring WRITE.md destabilises the system.
 
 **Step 3 — write the file yourself** with `write` or `workspace_write_file` at the destination WRITE.md tells you to use. The system root is in the save_memory response; everything else (inbox path, concepts path, events path) is implied by the structure WRITE.md describes.
 
@@ -110,7 +110,7 @@ A memory system's contract files (`README.md`, `READ.md`, `WRITE.md`, `access.js
 
 - Filing rules, naming conventions, sharding strategy, dedup behaviour → edit `WRITE.md`.
 - Structure map, categories, voice expectations for consumers → edit `READ.md`.
-- ACLs (who reads / writes / promotes) → edit `access.json`.
+- ACLs (who reads / writes / promotes) → edit `system/access.json`.
 - Purpose, audience, ownership, lifecycle → edit `README.md`.
 
 Append a one-line entry to `system/changelog.md` with the date and reason so future agents can see how the system evolved. Do not move existing content during the edit -- that's a separate restructure operation. Just update the rules.
@@ -131,10 +131,10 @@ without calling `save_memory` (or editing the relevant skill / AGENTS.md). If th
 
 ## Be honest about *when* a save becomes recallable
 
-A memory-system save (you wrote a file under `<root>/inbox/` after the save_memory guide) is captured on disk, but does NOT immediately become searchable in a fresh session. The flow is:
+A memory-system save (you wrote a file under `<root>/memory/inbox/` after the save_memory guide) lands inside the Fold-indexed memory zone, so it's recallable on the next `context_search` — but only after Fold's next sync. The flow is:
 
 1. `save_memory({ target_slug })` returns the WRITE.md guide.
-2. You write the file to `<root>/inbox/<date>-<slug>.md` (or wherever WRITE.md directs).
+2. You write the file to `<root>/memory/inbox/<date>-<slug>.md` (or wherever WRITE.md directs).
 3. The engram sleep agent runs periodically (or when inbox hits the threshold) and consolidates inbox → `<root>/memory/concepts/<cat>/...`.
 4. `context_search` finds the concepts version, not the inbox version.
 

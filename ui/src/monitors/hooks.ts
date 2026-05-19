@@ -5,7 +5,7 @@ import { useContext } from "react";
 import type { ResourceMonitor } from "./resource-monitor";
 import type { AgentEntry, AgentsState } from "./agents";
 import type { SkillEntry, SkillsState } from "./skills";
-import type { MemorySystemRow, MemorySystemsState, V1EngramCandidate } from "./memory-systems";
+import type { MemorySystemRow, MemorySystemsState } from "./memory-systems";
 import { agentsMonitor, skillsMonitor, memorySystemsMonitor } from "./instances";
 import { useOrchestrationEvents } from "../gateway/useOrchestrationEvents";
 
@@ -83,11 +83,6 @@ export function useMemorySystemsMonitor(): MonitorSnapshot<MemorySystemsState> {
 export function useMemorySystemList(): MemorySystemRow[] {
   const { data } = useMemorySystemsMonitor();
   return data?.systems ?? [];
-}
-
-export function useV1EngramCandidate(): V1EngramCandidate | null {
-  const { data } = useMemorySystemsMonitor();
-  return data?.v1EngramCandidate ?? null;
 }
 
 // ---------------------------------------------------------------------------

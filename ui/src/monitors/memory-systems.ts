@@ -68,14 +68,8 @@ export interface MemorySystemDetailResponse {
   sleep_running: boolean;
 }
 
-export interface V1EngramCandidate {
-  workspace_path: string;
-  engram_root: string;
-}
-
 export interface MemorySystemsState {
   systems: MemorySystemRow[];
-  v1EngramCandidate: V1EngramCandidate | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -83,17 +77,6 @@ export interface MemorySystemsState {
 // ---------------------------------------------------------------------------
 
 export class MemorySystemsMonitor extends ResourceMonitor<MemorySystemsState> {
-  // The list RPC takes an optional workspace_path for v1-engram detection.
-  // For the main UI we default to the gateway's "main" workspace, but the
-  // operator can override via a setter (e.g. when viewing a specific
-  // workspace's memories).
-  private workspacePath: string | null = null;
-
-  setWorkspacePath(path: string | null): void {
-    this.workspacePath = path;
-    void this.refresh();
-  }
-
   private orchestrationUnsub: (() => void) | null = null;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -126,20 +109,12 @@ export class MemorySystemsMonitor extends ResourceMonitor<MemorySystemsState> {
   }
 
   protected async fetchData(gw: GatewayClient): Promise<MemorySystemsState> {
-    const params: Record<string, unknown> = {};
-    if (this.workspacePath) {
-      params.workspace_path = this.workspacePath;
-      params.include_v1_engrams = true;
-    }
-    const res = await gw.request("memory_systems.list", params);
+    const res = await gw.request("memory_systems.list", {});
     if (!res.ok || !res.payload) {
       throw new Error(res.error?.message ?? "memory_systems.list failed");
     }
-    const payload = res.payload as { systems?: MemorySystemRow[]; v1_engram_candidate?: V1EngramCandidate };
-    return {
-      systems: payload.systems ?? [],
-      v1EngramCandidate: payload.v1_engram_candidate ?? null,
-    };
+    const payload = res.payload as { systems?: MemorySystemRow[] };
+    return { systems: payload.systems ?? [] };
   }
 
   protected eventNames(): string[] {
@@ -194,21 +169,6 @@ export async function updateMemorySystemAccess(
     throw new Error(res.error?.message ?? "memory_systems.update_access failed");
   }
   return (res.payload as { system: MemorySystemRow }).system;
-}
-
-export async function upgradeEngram(
-  gw: GatewayClient,
-  workspacePath: string,
-  foldProject?: string | null,
-): Promise<{ generated: string[]; skipped: string[]; row: MemorySystemRow }> {
-  const res = await gw.request("memory_systems.upgrade_engram", {
-    workspace_path: workspacePath,
-    fold_project: foldProject ?? null,
-  });
-  if (!res.ok || !res.payload) {
-    throw new Error(res.error?.message ?? "memory_systems.upgrade_engram failed");
-  }
-  return res.payload as { generated: string[]; skipped: string[]; row: MemorySystemRow };
 }
 
 export async function deleteMemorySystem(

@@ -38,8 +38,7 @@ import {
 } from "@/components/ui/select";
 import WorkspaceExplorer from "@/components/workspace/WorkspaceExplorer";
 import { cn } from "@/lib/utils";
-import { useMemorySystemList, useMemorySystemsMonitor, useV1EngramCandidate } from "@/monitors/hooks";
-import { memorySystemsMonitor } from "@/monitors/instances";
+import { useMemorySystemList, useMemorySystemsMonitor } from "@/monitors/hooks";
 import {
   deleteMemorySystem,
   getMemorySystem,
@@ -50,7 +49,6 @@ import {
   setMemorySystemSettings,
   triggerSleep,
   updateMemorySystemAccess,
-  upgradeEngram,
   type AccessAgentEntry,
   type AccessJson,
   type MemorySystemDetail,
@@ -66,7 +64,6 @@ export default function Memories() {
   const navigate = useNavigate();
   const { resetChat } = useSession();
   const systems = useMemorySystemList();
-  const v1Candidate = useV1EngramCandidate();
   const { loading } = useMemorySystemsMonitor();
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [trashOpen, setTrashOpen] = useState(false);
@@ -87,25 +84,6 @@ export default function Memories() {
     resetChat();
     navigate("/");
   }
-
-  // Resolve a workspace path so the monitor can detect v1 engram candidates.
-  // Fetched once on mount; if there are multiple workspaces we pick the
-  // default (`main` if present, otherwise the first).
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await gw.request("workspace.list", {});
-        if (!res.ok || cancelled) return;
-        const list = res.payload as Array<{ id: string; localPath: string }>;
-        const main = list.find((w) => w.id === "main") ?? list[0];
-        if (main?.localPath) memorySystemsMonitor.setWorkspacePath(main.localPath);
-      } catch {
-        // workspace.list optional; UI still works without v1-engram detection
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [gw]);
 
   if (selectedSlug) {
     return <MemoryDetail slug={selectedSlug} onBack={() => setSelectedSlug(null)} />;
@@ -139,14 +117,7 @@ export default function Memories() {
           customers, and the world.
         </p>
 
-        {v1Candidate && !systems.some((s) => s.slug === "engram") && (
-          <UpgradeEngramCard
-            engramRoot={v1Candidate.engram_root}
-            workspacePath={v1Candidate.workspace_path}
-          />
-        )}
-
-        {systems.length === 0 && !loading && !v1Candidate && <EmptyState />}
+        {systems.length === 0 && !loading && <EmptyState />}
 
         {systems.length > 0 && (
           <Card className="overflow-hidden">
@@ -638,48 +609,6 @@ function SearchTab({ detail }: { detail: MemorySystemDetail }) {
           markdown format an agent would receive.
         </p>
       )}
-    </Card>
-  );
-}
-
-function UpgradeEngramCard({ engramRoot, workspacePath }: { engramRoot: string; workspacePath: string }) {
-  const gw = useContext(GatewayContext);
-  const [busy, setBusy] = useState(false);
-
-  async function run() {
-    setBusy(true);
-    try {
-      const result = await upgradeEngram(gw, workspacePath, null);
-      toast.success(
-        `Engram upgraded. Generated ${result.generated.length} file${result.generated.length === 1 ? "" : "s"}` +
-          (result.skipped.length > 0 ? `; ${result.skipped.length} already existed.` : "."),
-      );
-    } catch (e: any) {
-      toast.error(e?.message ?? "Engram upgrade failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Card className="p-5 mb-6 border-2 border-dashed border-primary/30 bg-primary/5">
-      <div className="flex items-start gap-4">
-        <div className="rounded-full bg-primary/10 p-2.5 shrink-0">
-          <RefreshCw className="w-5 h-5 text-primary" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <p className="font-medium mb-1">Engram needs upgrading</p>
-          <p className="text-sm text-muted-foreground mb-3">
-            Found an engram folder at <code className="text-foreground/80">{engramRoot}</code> without the four
-            contract files (README, READ, WRITE, access.json). Generating them lets the new memory tools operate
-            on it. Your engram content won&apos;t be moved or changed.
-          </p>
-          <Button onClick={run} disabled={busy}>
-            {busy ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <RefreshCw className="w-4 h-4 mr-2" />}
-            Generate contract files
-          </Button>
-        </div>
-      </div>
     </Card>
   );
 }

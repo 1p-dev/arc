@@ -4,11 +4,9 @@ import {
   applySettingsToRow,
   countInboxFiles,
   deleteMemorySystem,
-  findEngramRoot,
   findSleepCandidates,
   getMemorySystem,
   getMemorySystemDetail,
-  isLegacyEngramCandidate,
   listMemorySystems,
   listTrashedMemorySystems,
   readSettings,
@@ -17,7 +15,6 @@ import {
   resolveTrashedMemorySystemPath,
   scanForMemorySystems,
   updateAccessJson,
-  upgradeEngramInline,
   writeSettings,
   type AccessJson,
   type MemorySystemSettings,
@@ -27,9 +24,9 @@ import { emitMemorySystemsUpdated } from "../events/publishers.js";
 
 /**
  * Register every `memory_systems.*` gateway method. Backs the Memories UI
- * (list / get / update_access / upgrade_engram) and the v0.2.2 update file
- * (register). Scanner-driven background reconciliation lives in the boot
- * sequence, not here.
+ * (list / get / update_access) and the v0.2.2 update prompt (register).
+ * Scanner-driven background reconciliation lives in the boot sequence,
+ * not here.
  */
 
 function trimOrNull(v: unknown): string | null {
@@ -40,25 +37,15 @@ function trimOrNull(v: unknown): string | null {
 
 export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
   // --- List ---
-  api.registerGatewayMethod("memory_systems.list", async ({ params, respond }: any) => {
-    const p = (params ?? {}) as { include_v1_engrams?: boolean; workspace_path?: string };
+  api.registerGatewayMethod("memory_systems.list", async ({ respond }: any) => {
     try {
       const rows = listMemorySystems();
       const sleeping = isAnyoneSleeping();
-      const result: Record<string, unknown> = {
+      respond(true, {
         systems: rows,
         running_slug: sleeping?.slug ?? null,
         running_since: sleeping ? new Date(sleeping.startedAt).toISOString() : null,
-      };
-      // Optionally surface v1-engram candidates so the UI can show an
-      // "Upgrade engram" card. Caller passes a workspace path to scan.
-      if (p.include_v1_engrams && p.workspace_path) {
-        const root = findEngramRoot(p.workspace_path);
-        if (root && isLegacyEngramCandidate(root)) {
-          result.v1_engram_candidate = { workspace_path: p.workspace_path, engram_root: root };
-        }
-      }
-      respond(true, result);
+      });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to list memory systems" });
     }
@@ -146,12 +133,12 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
         const row = getMemorySystem(slug);
         if (!row) { respond(false, { error: `memory system not found: ${slug}` }); return; }
         const inbox_files = countInboxFiles(row.system_root);
-        const result = await runSleepFor(slug, { slug, reason: "files", inbox_files, minutes_since_last_sleep: null }, logger);
+        const result = await runSleepFor(slug, { slug, reason: "files", inbox_files, minutes_since_last_sleep: null }, logger, api);
         respond(true, { ok: true, result });
         return;
       }
       // No slug — run one scheduler tick.
-      const result = await tickOnce(logger);
+      const result = await tickOnce(logger, api);
       respond(true, { ok: true, result });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to trigger sleep" });
@@ -185,28 +172,6 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     } catch (err: any) {
       api.logger.warn(`[memory-systems] register.failed slug=${p.slug}: ${err?.message ?? err}`);
       respond(false, { message: err?.message ?? "Failed to register memory system" });
-    }
-  });
-
-  // --- Upgrade engram (inline contract-file generation, called by UI button) ---
-  api.registerGatewayMethod("memory_systems.upgrade_engram", async ({ params, respond }: any) => {
-    const p = (params ?? {}) as { workspace_path?: string; fold_project?: string | null };
-    if (!p.workspace_path) { respond(false, { error: "missing workspace_path" }); return; }
-    try {
-      const engramRoot = findEngramRoot(p.workspace_path);
-      if (!engramRoot) {
-        respond(false, { error: `no engram folder found in ${p.workspace_path}` });
-        return;
-      }
-      const result = upgradeEngramInline({
-        workspace_path: p.workspace_path,
-        engram_root: engramRoot,
-        fold_project: p.fold_project ?? null,
-      });
-      emitMemorySystemsUpdated("engram", { action: "upgrade" });
-      respond(true, { ok: true, ...result });
-    } catch (err: any) {
-      respond(false, { message: err?.message ?? "Failed to upgrade engram" });
     }
   });
 

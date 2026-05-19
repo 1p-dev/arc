@@ -103,32 +103,37 @@ Each entry has a one-line summary and the matching child skill. Load the childre
 
 ## Layout you'll generate
 
-All memory systems share a common three-zone layout. The style determines what goes inside `memory/`:
+All memory systems share a common two-zone layout. The style determines what goes inside `memory/`:
 
 ```
 <root>/
-  README.md           pitch
-  READ.md             consumer contract
-  WRITE.md            writer contract
-  access.json         security manifest (audience + r/w/p per agent)
-  inbox/              pending entries; root level, NOT Fold-indexed
-  suggestions/        (public systems) bot-write channel; root level, NOT Fold-indexed
-  system/             operator internals (settings.json, changelog, template, interview)
-  memory/             Fold-indexed content
-    concepts/<cats>/    structured per the chosen style
-    library/            raw files (any style)
-    events/             dated entries (if style uses them)
-    <extras>            other style-specific folders
+  README.md             pitch
+  READ.md               consumer contract
+  WRITE.md              writer contract
+  system/               operator internals — never searched
+    access.json           security manifest (audience + r/w/s per agent)
+    settings.json         sleep thresholds + per-system flags
+    changelog.md          audit trail of contract-file edits
+    sleep-log.md          per-run summaries from the engram agent
+  memory/               Fold-indexed content
+    inbox/                pending entries — Fold-indexed so they're searchable
+                          the moment they land
+    concepts/<cats>/      structured per the chosen style
+    library/              raw files (any style)
+    events/               dated entries (if style uses them)
+    <extras>              other style-specific folders
+  suggestions/          (public systems) bot-write channel; root level, NOT Fold-indexed
 ```
 
-Why inbox/ and suggestions/ are OUTSIDE `memory/`:
+Why the split:
 
-- `inbox/` holds pending entries waiting for the sleep / consolidation pass. Putting it outside the Fold-indexed `memory/` zone means drafts don't show up in `context_search` results until they've been promoted into `concepts/` — no half-finished entries quoted to customers, no feedback loops where an agent finds its own raw notes.
-- `suggestions/` holds bot-recorded observations (a sandboxed/customer-facing bot using its tool to log things for operator review). Same logic: outside Fold means the bot can't search its own observations on the next turn.
+- **`system/` is operator zone.** access.json, settings, audit logs — config that should never surface in a consumer's `context_search`. Hard-coded path; the gateway always reads access.json from `<root>/system/access.json`.
+- **`memory/` is consumer zone.** Everything inside is Fold-indexed, including `inbox/`. Pending entries are recallable as soon as they land — the engram sleep pass later moves them into `concepts/` or `events/` with cleaner filing, but you don't lose recall in the gap.
+- **`suggestions/` (optional) sits outside both zones.** It's a bot-write channel for customer-facing agents to log observations for operator review. Keeping it un-indexed prevents the bot from finding its own scratch notes on the next turn.
 
 ## Sleep — when to use it, when not to
 
-Sleep is the background consolidation pass. Entries land in `<root>/inbox/` as raw notes; the `engram` agent (spawned by a 1-min scheduler on the gateway) periodically reads inbox, applies the WRITE.md filing rules, files entries into `memory/concepts/<cat>/` or `memory/events/`, dedups against existing entries, and cleans up the inbox.
+Sleep is the background consolidation pass. Entries land in `<root>/memory/inbox/` as raw notes; the `engram` agent (spawned by a 1-min scheduler on the gateway) periodically reads inbox, applies the WRITE.md filing rules, files entries into `memory/concepts/<cat>/` or `memory/events/`, dedups against existing entries, and cleans up the inbox.
 
 **Sleep is optional. Decide whether this memory system needs it.**
 
@@ -207,7 +212,7 @@ Everything you need is already wrapped — never `exec` your way around the regi
 | `memory_system_settings_get` | Read sleep settings (`threshold_files`, `threshold_minutes`, `enabled`). |
 | `memory_system_settings_set` | Change sleep settings. Partial updates supported — omitted fields keep their current value. |
 | `memory_system_update_access` | Change access.json — grant or revoke r/w/p flags per agent, change audience, change owners. Operator says "give voice-bot read on X" → this tool. |
-| `memory_system_upgrade_engram` | Operator wants to bring a legacy engram folder under the new contract. Generates the four contract files, registers it. Idempotent. |
+| `memory_system_register` | Bring an existing on-disk folder (e.g. a legacy engram you just wrote contract files into) into the registry. Pass `is_legacy_engram: true` for engram folders keeping the legacy root-level inbox/concepts layout. Requires the four contract files to already exist on disk. |
 | `memory_system_sleep_trigger` | Force a sleep / consolidation pass right now. Useful for diagnostics or when the operator says "sweep this". |
 | `memory_system_sleep_candidates` | Diagnostic: which systems are due for sleep. "What's about to be swept?" "Why hasn't engram slept lately?". |
 | `memory_system_sleep_complete` | **Engram's tool**, not yours. Engram calls this when finished a sleep run. Listed for completeness; you should not call it directly. |

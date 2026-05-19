@@ -16,19 +16,18 @@ import * as path from "path";
 
 import {
   applySettingsToRow,
+  contractFilesPresent,
   countInboxFiles,
   deleteMemorySystem,
-  findEngramRoot,
   findSleepCandidates,
   getMemorySystem,
   getMemorySystemDetail,
-  isLegacyEngramCandidate,
   listMemorySystems,
   parseAccessJson,
   readSettings,
+  registerMemorySystem,
   releaseSleep,
   updateAccessJson,
-  upgradeEngramInline,
   writeSettings,
   type AccessJson,
   type MemorySystemSettings,
@@ -239,57 +238,75 @@ export function createMemorySystemUpdateAccessTool() {
   };
 }
 
-export function createMemorySystemUpgradeEngramTool() {
+/**
+ * memory_system_register — bring an existing on-disk memory system into the
+ * registry without scaffolding files. Use this after the LLM has hand-written
+ * the contract files (README.md / READ.md / WRITE.md / system/access.json)
+ * onto an existing folder (e.g. when upgrading a legacy engram in-place via
+ * the 0.2.2 upgrade prompt). For NEW memory systems built from scratch, use
+ * memory_system_create — it scaffolds the directory layout AND registers in
+ * one call.
+ */
+export function createMemorySystemRegisterTool() {
   return {
-    name: "memory_system_upgrade_engram",
-    label: "Upgrade Engram (Generate Contract Files)",
+    name: "memory_system_register",
+    label: "Register Memory System",
     description:
-      "Generate the four contract files (README.md, READ.md, WRITE.md, access.json) for a legacy engram folder so the memory-systems tooling can operate on it. Detects engram at <workspace>/engram/ or <workspace>/fold/engram/. Idempotent — skips any contract file that already exists. Registers the engram in the registry afterwards. Use when the operator says 'upgrade engram', 'make engram visible in Memories', or the Memories page shows the v1-engram banner.",
+      "Register an existing on-disk memory system folder so context_search / save_memory / the Memories UI / the sleep scheduler all see it. Requires the four contract files to already exist on disk (README.md, READ.md, WRITE.md at the root + system/access.json — root-level access.json is also tolerated for legacy engrams). Idempotent: re-registering refreshes derived fields without breaking anything. Use this when an LLM has just hand-written contract files onto a legacy engram (per the 0.2.2 upgrade prompt). For NEW memory systems use memory_system_create instead.",
     parameters: {
       type: "object",
-      required: ["workspace_path"],
+      required: ["slug", "workspace_path", "system_root"],
       properties: {
+        slug: {
+          type: "string",
+          description: "Registry slug. Use 'engram' for the workspace's primary internal engram; otherwise a kebab-case identifier matching the folder name.",
+        },
         workspace_path: {
           type: "string",
-          description: "Absolute path to the Easy workspace whose engram should be upgraded (e.g. /home/operator/.openclaw/workspaces/main).",
+          description: "Absolute path to the Easy workspace this memory belongs to (e.g. /home/operator/.openclaw/workspaces/main).",
+        },
+        system_root: {
+          type: "string",
+          description: "Absolute path to the memory system folder. Must contain README.md, READ.md, WRITE.md, and access.json (under system/ or at root).",
         },
         fold_project: {
           type: "string",
-          description: "Optional. Fold project slug used by this engram's content (e.g. 'agency-agent'). Defaults to null.",
+          description: "Optional. Fold project slug for semantic recall (e.g. 'agency-agent'). Pass null/omit if Fold isn't attached yet — operator can attach later from the Memories UI.",
+        },
+        is_legacy_engram: {
+          type: "boolean",
+          description: "Set true when registering a legacy engram (root-level inbox/concepts/events layout, no memory/ subdir). The Memories UI and sleep agent use this flag to apply legacy-path resolution.",
         },
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
       try {
+        const slug = typeof params.slug === "string" ? params.slug.trim() : "";
         const wsPath = typeof params.workspace_path === "string" ? params.workspace_path.trim() : "";
+        const systemRoot = typeof params.system_root === "string" ? params.system_root.trim() : "";
+        if (!slug) return err("invalid_slug", "slug required");
         if (!wsPath) return err("invalid_workspace", "workspace_path required");
-        const engramRoot = findEngramRoot(wsPath);
-        if (!engramRoot) return err("no_engram", `no engram folder found in ${wsPath}`);
-        if (!isLegacyEngramCandidate(engramRoot) && existsContractFiles(engramRoot)) {
-          return ok({ message: `Engram at ${engramRoot} already has contract files; nothing to do.` });
+        if (!systemRoot) return err("invalid_system_root", "system_root required");
+        if (!contractFilesPresent(systemRoot)) {
+          return err("contract_files_missing", `Contract files missing at ${systemRoot}. Need README.md, READ.md, WRITE.md, and access.json (at <root>/system/access.json or <root>/access.json). Write those first, then register.`);
         }
         const foldProject = typeof params.fold_project === "string" && params.fold_project ? params.fold_project : null;
-        const result = upgradeEngramInline({ workspace_path: wsPath, engram_root: engramRoot, fold_project: foldProject });
-        log("upgrade_engram", { workspace: wsPath, engram_root: engramRoot, generated: result.generated.length, skipped: result.skipped.length });
-        emitMemorySystemsUpdated("engram", { action: "upgrade" });
-        return ok({ ...result, message: `Engram upgraded. Generated ${result.generated.length} file${result.generated.length === 1 ? "" : "s"}${result.skipped.length > 0 ? `; ${result.skipped.length} already existed.` : "."}` });
+        const isLegacy = params.is_legacy_engram === true;
+        const row = registerMemorySystem({
+          slug,
+          workspace_path: wsPath,
+          system_root: systemRoot,
+          fold_project: foldProject,
+          is_legacy_engram: isLegacy,
+        });
+        log("register", { slug, system_root: systemRoot, workspace: wsPath, legacy: isLegacy });
+        emitMemorySystemsUpdated(slug, { action: "register" });
+        return ok({ slug, system_root: systemRoot, is_legacy_engram: isLegacy, row, message: `Registered "${slug}" from ${systemRoot}.` });
       } catch (e: any) {
-        return err("upgrade_failed", e?.message ?? String(e));
+        return err("register_failed", e?.message ?? String(e));
       }
     },
   };
-}
-
-function existsContractFiles(root: string): boolean {
-  // Lightweight existence check — full validity check lives in
-  // memory-systems.ts via contractFilesPresent (not re-exported); we just
-  // need a "should we skip generation" answer here.
-  try {
-    return require("fs").existsSync(require("path").join(root, "README.md"))
-      && require("fs").existsSync(require("path").join(root, "READ.md"))
-      && require("fs").existsSync(require("path").join(root, "WRITE.md"))
-      && require("fs").existsSync(require("path").join(root, "access.json"));
-  } catch { return false; }
 }
 
 export function createMemorySystemSleepCandidatesTool() {
