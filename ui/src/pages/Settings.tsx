@@ -3,6 +3,7 @@ import { useSearchParams, useParams, useNavigate } from "react-router-dom";
 import { useTheme } from "next-themes";
 import { Loader2, Sun, Moon, Monitor, Code, RotateCw } from "lucide-react";
 import { useDevMode } from "@/contexts/DevModeContext";
+import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import PageShell from "@/components/PageShell";
 import { BrandingSettingsForm } from "@/components/branding/BrandingSettingsForm";
@@ -718,6 +719,7 @@ type SiteSectionProps = {
 function SiteSection({ uiVersion, pluginVersion, gatewayVersion, buildCommit, buildTime, foldVersion, voiceVersion, searchVersion }: SiteSectionProps) {
   const { settings, update } = useSiteSettings();
   const { devMode, setDevMode } = useDevMode();
+  const { developmentMode, setDevelopmentMode } = useDevelopmentMode();
   const inputCls = "w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
 
   const versionRows: { label: string; version?: string | null }[] = [
@@ -800,17 +802,32 @@ function SiteSection({ uiVersion, pluginVersion, gatewayVersion, buildCommit, bu
         <p className="text-xs text-muted-foreground">Show advanced tabs and debugging tools in the sidebar.</p>
       </div>
 
-      <button
-        onClick={() => setDevMode(!devMode)}
-        className={`flex items-center gap-2 px-4 py-2.5 rounded-lg border text-sm font-medium transition-colors ${
-          devMode
-            ? "border-primary bg-primary/10 text-primary"
-            : "border-border text-muted-foreground hover:text-foreground hover:bg-accent"
-        }`}
-      >
-        <Code className="w-4 h-4" />
-        {devMode ? "Enabled" : "Disabled"}
-      </button>
+      <div className="flex items-center gap-3 flex-wrap">
+        <button
+          onClick={() => setDevMode(!devMode)}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-lg border text-sm font-medium transition-colors ${
+            devMode
+              ? "border-primary bg-primary/10 text-primary"
+              : "border-border text-muted-foreground hover:text-foreground hover:bg-accent"
+          }`}
+        >
+          <Code className="w-4 h-4" />
+          Advanced: {devMode ? "Enabled" : "Disabled"}
+        </button>
+        {DEVELOPMENT_ENABLED && (
+          <button
+            onClick={() => setDevelopmentMode(!developmentMode)}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg border text-sm font-medium transition-colors ${
+              developmentMode
+                ? "border-primary bg-primary/10 text-primary"
+                : "border-border text-muted-foreground hover:text-foreground hover:bg-accent"
+            }`}
+          >
+            <Code className="w-4 h-4" />
+            Development: {developmentMode ? "Enabled" : "Disabled"}
+          </button>
+        )}
+      </div>
     </div>
     </div>
   );

@@ -18,6 +18,7 @@ import { PageSubtitleProvider } from "./contexts/PageSubtitleContext";
 import { SessionProvider } from "./contexts/SessionContext";
 import { ClipboardProvider } from "./contexts/ClipboardContext";
 import { DevModeProvider } from "./contexts/DevModeContext";
+import { DevelopmentModeProvider } from "./contexts/DevelopmentModeContext";
 import { HeaderSearchProvider } from "./contexts/HeaderSearchContext";
 import { SiteSettingsProvider } from "./contexts/SiteSettingsContext";
 import { SubagentInlineProvider } from "./contexts/SubagentInlineContext";
@@ -70,6 +71,7 @@ const App = () => (
   <ThemeProvider attribute="class" defaultTheme="light" storageKey="aa-theme">
   <VoiceSettingsProvider>
   <DevModeProvider>
+  <DevelopmentModeProvider>
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
       <GatewayProvider>
@@ -149,6 +151,7 @@ const App = () => (
       </GatewayProvider>
     </TooltipProvider>
   </QueryClientProvider>
+  </DevelopmentModeProvider>
   </DevModeProvider>
   </VoiceSettingsProvider>
   </ThemeProvider>

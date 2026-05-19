@@ -1,9 +1,10 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, Archive, BarChart3, Bot, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Cog, Contact, FileText, GitFork, HardDrive, Home, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, Pencil, Pin, PlugZap, Search, Settings, SlidersHorizontal, Sparkles, SquarePen, Trash2, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, BarChart3, Bot, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Code, Cog, Contact, FileText, GitFork, HardDrive, Home, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, Pencil, Pin, PlugZap, Search, Settings, SlidersHorizontal, Sparkles, SquarePen, Trash2, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { AdvancedIcon } from "./icons/SidebarIcons";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useDevMode } from "@/contexts/DevModeContext";
+import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
@@ -569,7 +570,6 @@ const manageNavItems: NavItem[] = [
   { to: "/manage/contacts", label: "Contacts", icon: Contact },
   { to: "/manage/webhooks", label: "Webhooks", icon: Webhook },
   { to: "/manage/messaging", label: "Messaging", icon: PlugZap },
-  { to: "/manage/automations", label: "Automations", icon: Zap },
   { to: "/usage", label: "Usage", icon: BarChart3 },
 ];
 
@@ -582,6 +582,12 @@ const devNavItems: NavItem[] = [
 // Always-on items under the Advanced menu (not gated by dev-mode).
 const advancedNavItems: NavItem[] = [
   { to: "/backups", label: "Backups", icon: Archive },
+];
+
+// Items shown under the Development menu (gated by VITE_ENABLE_DEVELOPMENT
+// at build time AND the per-user toggle in Settings > Site).
+const developmentNavItems: NavItem[] = [
+  { to: "/manage/automations", label: "Automations", icon: Zap },
 ];
 
 const OPEN_MENU_KEY = "aa:openMenu";
@@ -653,6 +659,8 @@ export default function Sidebar() {
   const navigate = useNavigate();
   const gateway = useContext(GatewayContext);
   const { devMode } = useDevMode();
+  const { developmentMode } = useDevelopmentMode();
+  const showDevelopmentMenu = DEVELOPMENT_ENABLED && developmentMode;
   const { resetChat } = useSession();
   const { settings: siteSettings, initials } = useSiteSettings();
   const visibleNavItems = navItems;
@@ -668,8 +676,10 @@ export default function Sidebar() {
 
   const manageMenuOpen = openMenu === "manage";
   const devMenuOpen = openMenu === "dev";
+  const developmentMenuOpen = openMenu === "development";
   const isManageItemActive = manageNavItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
   const isDevItemActive = [...devNavItems, ...advancedNavItems].some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
+  const isDevelopmentItemActive = developmentNavItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
 
   useEffect(() => {
     setMobileOpen(false);
@@ -861,6 +871,40 @@ export default function Sidebar() {
               )}
             </button>
             {devMenuOpen && (!collapsed || mobileOpen) && [...advancedNavItems, ...(devMode ? devNavItems : [])].map((item) => {
+              const isActive = location.pathname === item.to || location.pathname.startsWith(item.to + "/");
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={`flex items-center gap-3 pl-9 pr-4 py-2 rounded-full text-sm font-semibold transition-colors ${
+                    isActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
+                  }`}
+                >
+                  <item.icon className="w-[18px] h-[18px] shrink-0 text-brand-icon" strokeWidth={2} />
+                  <span>{item.label}</span>
+                </NavLink>
+              );
+            })}
+          </>
+        )}
+        {showDevelopmentMenu && (
+          <>
+            <button
+              onClick={() => toggleMenu("development")}
+              title={collapsed && !mobileOpen ? "Development" : undefined}
+              className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center" : "px-4 py-2 gap-2 w-full"} flex items-center rounded-full text-[15px] font-semibold transition-colors ${
+                isDevelopmentItemActive && !developmentMenuOpen ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
+              }`}
+            >
+              <Code className="w-[22px] h-[22px] shrink-0 text-brand-icon" strokeWidth={2} />
+              {(!collapsed || mobileOpen) && (
+                <>
+                  <span className="flex-1 text-left">Development</span>
+                  <ChevronRight className={`w-4 h-4 text-muted-foreground transition-transform ${developmentMenuOpen ? "rotate-90" : ""}`} />
+                </>
+              )}
+            </button>
+            {developmentMenuOpen && (!collapsed || mobileOpen) && developmentNavItems.map((item) => {
               const isActive = location.pathname === item.to || location.pathname.startsWith(item.to + "/");
               return (
                 <NavLink
