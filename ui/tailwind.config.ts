@@ -24,7 +24,13 @@ export default {
         "4xl": ["2.3125rem", { lineHeight: "2.625rem" }], // 37px (was 36px)
       },
       fontFamily: {
-        sans: ['Roboto', 'ui-sans-serif', 'system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', '"Helvetica Neue"', 'Arial', 'sans-serif'],
+        sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif'],
+      },
+      letterSpacing: {
+        /* Figma applies a subtle negative tracking on Inter (~-0.02em across the
+         * scale: -0.32px on 16px titles, -0.28px on 14px body, -0.24px on 12px
+         * small text). We collapse all three to a single utility class. */
+        figma: "-0.02em",
       },
       colors: {
         border: "hsl(var(--border))",

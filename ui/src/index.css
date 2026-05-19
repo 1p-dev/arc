@@ -235,6 +235,12 @@
   body {
     @apply bg-background text-foreground font-sans;
     font-size: var(--font-size-body);
+    /* Inter glyph + tracking tuning — matches the SiGMA Figma typography
+     * (Inter Regular/Medium/SemiBold with subtle negative letter-spacing). */
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    letter-spacing: -0.011em;
   }
 }
 
