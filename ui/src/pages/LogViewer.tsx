@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
@@ -284,13 +285,13 @@ export default function LogViewer() {
   // ------ Render ------
 
   return (
-    <div className="flex flex-col h-full overflow-hidden px-6 pt-6">
+    <PageShell maxWidth="full" padding="p-6" className="flex flex-col">
+      <div className="space-y-6 flex-1 min-h-0 flex flex-col">
       {/* Page header — matches Sigma standard (icon chip + title + sub-text) */}
       <PageHeader
         icon={FileText}
         title="System Logs"
         description="Tail the gateway log stream. Filter by level or text, pause to inspect a moment, or export the current view."
-        className="mb-6"
       />
       {/* Toolbar */}
       <div className="shrink-0 border border-border bg-card rounded-lg px-4 py-3">
@@ -448,6 +449,7 @@ export default function LogViewer() {
           </Button>
         )}
       </div>
-    </div>
+      </div>
+    </PageShell>
   );
 }
