@@ -3467,7 +3467,10 @@ const UserMessage = memo(function UserMessage() {
     return (
       <div className="flex items-start gap-3 flex-row-reverse">
         <img src={operatorAvatarUrl} alt={operatorName} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm" draggable={false} />
-        <MessagePrimitive.Root className="group flex flex-col items-end max-w-full">
+        <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
+        <div className="text-[11px] font-bold text-foreground leading-tight pt-3 mr-1">
+          {operatorName}
+        </div>
         <div className="text-foreground text-base max-w-[80%]">
           {hasText && (
             <div className="bg-muted rounded-t-xl px-4 py-2.5">
@@ -3535,7 +3538,10 @@ const UserMessage = memo(function UserMessage() {
     return (
       <div className="flex items-start gap-3 flex-row-reverse">
         <img src={operatorAvatarUrl} alt={operatorName} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm" draggable={false} />
-        <MessagePrimitive.Root className="group flex flex-col items-end max-w-full">
+        <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
+        <div className="text-[11px] font-bold text-foreground leading-tight pt-3 mr-1">
+          {operatorName}
+        </div>
         <div className="text-foreground text-base max-w-[80%]">
           {hasText && (
             <div className="bg-muted rounded-t-xl px-4 py-2.5">
@@ -3578,7 +3584,10 @@ const UserMessage = memo(function UserMessage() {
   return (
     <div className="flex items-start gap-3 flex-row-reverse">
         <img src={operatorAvatarUrl} alt={operatorName} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm" draggable={false} />
-        <MessagePrimitive.Root className="group flex flex-col items-end max-w-full">
+        <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
+        <div className="text-[11px] font-bold text-foreground leading-tight pt-3 mr-1">
+          {operatorName}
+        </div>
       {interruptedAt && (
         <span className="text-[11px] text-muted-foreground/70 italic mr-2 mb-0.5 max-w-[80%] truncate">
           Interrupted at &ldquo;{interruptedAt}&rdquo;
