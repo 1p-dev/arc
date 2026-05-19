@@ -122,11 +122,10 @@ interface MessageCallbacks {
   onForkAtMessage?: (transcriptSeqs: number[]) => void;
   /** Delete the message(s) identified by their transcript seq number(s). */
   onDeleteMessage?: (transcriptSeqs: number[]) => void;
-  /** Rewind: drop history after this message. For user messages we drop the
-   *  message itself too (so the file doesn't end on a user-role leaf, which
-   *  pi-coding-agent's session machinery treats as broken). For
-   *  assistant/system, the message is kept. */
-  onRewindToMessage?: (transcriptSeqs: number[], role: string) => void;
+  /** Rewind: remove all messages after the highest seq in the given array.
+   *  Only offered on non-user messages -- user-role leaves trip pi-coding-agent
+   *  heuristics on the next reply. Use Edit/Try-Again for user messages. */
+  onRewindToMessage?: (transcriptSeqs: number[]) => void;
   /** Replay: rewind to before this message and resend it. */
   onReplayMessage?: (transcriptSeqs: number[], messageText: string) => void;
 }
@@ -1612,7 +1611,7 @@ interface ThreadProps {
   /** Called when the user deletes a specific message. */
   onDeleteMessage?: (messageIndex: number) => void;
   /** Called when the user rewinds the chat to a specific message. */
-  onRewindToMessage?: (transcriptSeqs: number[], role: string) => void;
+  onRewindToMessage?: (transcriptSeqs: number[]) => void;
   /** Called when the user replays (try again) a message. */
   onReplayMessage?: (messageIndex: number, messageText: string) => void;
   /** Hide the file attachment button in the composer. */
@@ -2835,8 +2834,8 @@ const MessageOverflowMenu = () => {
             Fork from here
           </DropdownMenuItem>
         )}
-        {onRewindToMessage && (
-          <DropdownMenuItem onClick={() => onRewindToMessage(seqs, String(message.role ?? ""))}>
+        {onRewindToMessage && message.role !== "user" && (
+          <DropdownMenuItem onClick={() => onRewindToMessage(seqs)}>
             <RotateCcw className="w-4 h-4 mr-2" />
             Rewind to here
           </DropdownMenuItem>
