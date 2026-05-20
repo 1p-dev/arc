@@ -49,6 +49,14 @@ export interface SearchableFlow {
    * name. Format: `(arg1, arg2?, arg3=default)`.
    */
   entryPointSummary: string;
+  /**
+   * Workspace UUID that owns this flow's directory, when the caller
+   * supplied it via `FlowSearchOptions`. Populated at search time from
+   * `agentWorkspaceId` / `globalWorkspaceId` based on `isAgentLocal`,
+   * so an agent reading the result can use it directly for follow-up
+   * calls (flow_describe, flow_runs_start, etc.).
+   */
+  workspaceId?: string;
 }
 
 export interface FlowSearchOptions {
@@ -59,6 +67,10 @@ export interface FlowSearchOptions {
    * without a boost. Skipped if the same as `agentWorkspacePath`.
    */
   globalWorkspacePath?: string;
+  /** Workspace id for `agentWorkspacePath` -- stamped onto agent-local hits. */
+  agentWorkspaceId?: string;
+  /** Workspace id for `globalWorkspacePath` -- stamped onto global hits. */
+  globalWorkspaceId?: string;
 }
 
 interface IndexedFlow {
@@ -348,5 +360,11 @@ export function searchFlows(
   return [...byPath.values()]
     .sort((a, b) => b.score - a.score)
     .slice(0, limit)
-    .map((r) => r.entry.flow);
+    .map((r) => {
+      const f = r.entry.flow;
+      const workspaceId = f.isAgentLocal
+        ? opts.agentWorkspaceId
+        : opts.globalWorkspaceId;
+      return workspaceId ? { ...f, workspaceId } : f;
+    });
 }
