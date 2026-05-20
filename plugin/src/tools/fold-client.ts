@@ -335,18 +335,52 @@ export class FoldClient {
 // ---------------------------------------------------------------------------
 
 let _client: FoldClient | null = null;
+let _configCache: { url: string | null; token: string | null } | undefined;
+
+function readFoldConfigFromOpenclaw(): { url: string | null; token: string | null } {
+  if (_configCache !== undefined) return _configCache;
+  try {
+    // Lazy require so unit tests that stub `fs` don't break.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fs = require("fs") as typeof import("fs");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const os = require("os") as typeof import("os");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const path = require("path") as typeof import("path");
+    const raw = fs.readFileSync(path.join(os.homedir(), ".openclaw", "openclaw.json"), "utf-8");
+    const parsed = JSON.parse(raw) as { fold?: { url?: unknown; token?: unknown } };
+    const url = typeof parsed?.fold?.url === "string" && parsed.fold.url.trim() ? parsed.fold.url.trim() : null;
+    const token = typeof parsed?.fold?.token === "string" && parsed.fold.token.trim() ? parsed.fold.token.trim() : null;
+    _configCache = { url, token };
+  } catch {
+    _configCache = { url: null, token: null };
+  }
+  return _configCache;
+}
+
+function resolveFoldConfig(): { url: string | null; token: string | null } {
+  // Env vars win (production deployments); fall back to ~/.openclaw/openclaw.json
+  // fold.{url,token} so bare-metal `pnpm gateway:dev` can pick up local-dev
+  // settings without needing an exported shell env.
+  const envUrl = process.env.FOLD_URL?.trim() || null;
+  const envToken = process.env.FOLD_TOKEN?.trim() || null;
+  if (envUrl && envToken) return { url: envUrl, token: envToken };
+  const fileCfg = readFoldConfigFromOpenclaw();
+  return {
+    url: envUrl ?? fileCfg.url,
+    token: envToken ?? fileCfg.token,
+  };
+}
 
 export function getFoldClient(): FoldClient | null {
   if (_client) return _client;
-
-  const url = process.env.FOLD_URL;
-  const token = process.env.FOLD_TOKEN;
+  const { url, token } = resolveFoldConfig();
   if (!url || !token) return null;
-
   _client = new FoldClient(url, token);
   return _client;
 }
 
 export function isFoldConfigured(): boolean {
-  return !!(process.env.FOLD_URL && process.env.FOLD_TOKEN);
+  const { url, token } = resolveFoldConfig();
+  return !!(url && token);
 }
