@@ -1,13 +1,13 @@
 ---
 name: flowdown-invoke
-description: Invoke a Flowdown flow directly from an agent — discover the flow's call signature via `flow_describe`, build typed input from the operator's natural-language request, validate against the schema, call `flow_runs_start`, then poll for the result via `flow_runs_events`. Use this when the operator asks "start the X flow" / "run my X for Y" / "kick off the X campaign" and X exists as a direct-callable flow (one with a `## Entry Point` section in its source).
+description: Start / run / kick off / fire a Flowdown flow. Load this WHENEVER the operator asks to run an existing flow — "start the scheduler", "run my refund flow for ticket X", "kick off the campaign", "fire the daily review". Teaches the discover-then-call pattern: flow_describe to get the call signature, build typed input from the operator's natural-language request, flow_runs_start to invoke, flow_runs_events to poll. Stops the common failure of guessing input shape from the trigger declaration and getting silent no-ops.
 color: indigo
 emoji: "▶️"
 metadata:
   openclaw:
     emoji: "▶️"
 tier: core
-tags: [flowdown, invoke, run, agent]
+tags: [flowdown, invoke, run, start, fire, kick-off, agent]
 disable-model-invocation: true
 ---
 
@@ -57,17 +57,23 @@ real UUID, never a placeholder.
 flow_describe({ workspaceId, flowName })
 ```
 
-Returns `{ flow: { name, description, triggers, entryPoint?, directCallable } }`.
+Returns `{ flow: { name, description, triggers, entryPoint?,
+directCallable, howToInvoke } }`.
 
-- **`directCallable: false`** — the flow has no `## Entry Point`
-  section; it's trigger-only. You cannot start it with arguments
-  via `flow_runs_start` — it needs to be fired by its trigger
-  (cron, webhook, channel message). Tell the operator the flow
-  doesn't support direct invocation and stop.
-- **`directCallable: true`** — `entryPoint.inputSchema` describes the
-  required arguments. `entryPoint.exampleCall` (when present) shows
-  a natural-language invocation the flow author wrote to teach you
-  the shape.
+**Read `directCallable` FIRST. It is the gate.**
+
+- **`directCallable: false`** — STOP. The flow is trigger-only; it
+  CANNOT be started via `flow_runs_start` with input arguments.
+  Calling `flow_runs_start` anyway will run the artifact in a
+  meaningless state (no work done, looks "completed" but isn't).
+  Read `howToInvoke` for what to actually do — usually fire its
+  trigger (channel message, webhook POST, cron) or add a
+  `## Entry Point` section to the FLOW.md and recompile. Tell the
+  operator one of those options. Do NOT proceed to Step 4.
+- **`directCallable: true`** — continue. `entryPoint.inputSchema`
+  describes the required arguments. `entryPoint.exampleCall` (when
+  present) shows a natural-language invocation the flow author
+  wrote to teach you the shape.
 
 ### Step 4 — Build the input object from the operator's request
 

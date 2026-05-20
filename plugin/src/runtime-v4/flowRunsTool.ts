@@ -88,12 +88,22 @@ export function createFlowRunsStartTool() {
       // invocation carry their inputSchema on the build row; ad-hoc
       // artifacts (no build) skip validation.
       const input = isPlainObject(params.input) ? params.input : {};
-      if (build?.entryPointInputSchema) {
-        const validation = validateInputAgainstSchema(input, build.entryPointInputSchema);
+      const directCallable = Boolean(build?.entryPointInputSchema);
+      if (directCallable) {
+        const validation = validateInputAgainstSchema(input, build!.entryPointInputSchema!);
         if (!validation.ok) {
           return err("invalid_input", `input does not match the flow's entryPoint schema: ${validation.errors.join("; ")}`);
         }
       }
+
+      // EASY_INVOCATION_REASON: "direct" only when the flow opted into
+      // direct invocation by declaring a ## Entry Point. Trigger-only
+      // flows (and hand-written artifacts with no build) keep
+      // "trigger" semantics — their main() expects to dispatch the
+      // input payload as a trigger event. Setting "direct" on a
+      // trigger-only artifact would skip its trigger branch and exit
+      // silently with no work done.
+      const invocationReason: "trigger" | "direct" = directCallable ? "direct" : "trigger";
 
       try {
         const run = await startArtifactRun({
@@ -106,7 +116,7 @@ export function createFlowRunsStartTool() {
           buildId: build?.id,
           sourceHash: build?.sourceHash,
           triggeredBy: { kind: "manual", ref: "agent.flow_runs_start" },
-          invocationReason: "direct",
+          invocationReason,
         });
         return ok({
           run: {
@@ -241,6 +251,16 @@ export function createFlowDescribeTool() {
           }
         : undefined;
 
+      const directCallable = Boolean(entryPoint);
+      const triggerKinds = triggers
+        .map((t) => (isPlainObject(t) && typeof t.eventType === "string") ? t.eventType : null)
+        .filter((t): t is string => t !== null);
+      const howToInvoke = directCallable
+        ? `Call flow_runs_start({workspaceId, flowName, input}) with input matching entryPoint.inputSchema. See the flowdown-invoke skill.`
+        : triggerKinds.length > 0
+          ? `Trigger-only — NOT callable via flow_runs_start with arbitrary input. Fire via its trigger: ${triggerKinds.join(", ")}. To make it direct-callable, add a ## Entry Point section to the FLOW.md and recompile.`
+          : `No trigger declared and no ## Entry Point — flow cannot be invoked. Add either a ## Trigger or a ## Entry Point to the FLOW.md and recompile.`;
+
       return ok({
         flow: {
           name: build.flowName,
@@ -252,7 +272,9 @@ export function createFlowDescribeTool() {
           triggers,
           ...(entryPoint ? { entryPoint } : {}),
           /** True iff this flow can be started directly via flow_runs_start with `input`. */
-          directCallable: Boolean(entryPoint),
+          directCallable,
+          /** Plain-English guidance on how to fire this flow. */
+          howToInvoke,
         },
       });
     },
