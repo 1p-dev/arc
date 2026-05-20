@@ -131,6 +131,34 @@ export interface ParsedFlow {
   onFlowError: string;
   filename: string;
   lineCount: number;
+  /**
+   * Parsed `## Entry Point` section. Present when the flow opts into
+   * direct invocation (agent or operator starts it with arguments).
+   * A flow can have entryPoint, triggers, or both — see EP3 in
+   * flowdown/lib/rules.ts for the both-present rule.
+   */
+  entryPoint?: FlowEntryPoint;
+}
+
+export interface FlowEntryPoint {
+  /**
+   * JSON Schema (draft-07) describing the input arguments. Generated
+   * by the linter from the bullet list under `## Entry Point`. The
+   * compiler embeds this on the manifest as `entryPoint.inputSchema`;
+   * the artifact validates `rt.input` against it at the top of main().
+   */
+  inputSchema: Record<string, unknown>;
+  /**
+   * Optional natural-language example invocation, parsed from a
+   * `> Example call:` blockquote under `## Entry Point`. Surfaced to
+   * consuming agents via flow_describe so they can build correct
+   * inputs from operator requests.
+   */
+  exampleCall?: string;
+  /** Raw bullet lines as authored, for round-trip preservation. */
+  rawBullets: string[];
+  /** Section start line (1-indexed) for error reporting. */
+  line: number;
 }
 
 export interface LintResult {

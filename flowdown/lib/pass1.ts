@@ -59,7 +59,19 @@ const CHECKERS: Record<string, Checker> = {};
 
 CHECKERS.S1 = (flow) => flow.name ? [] : [fail('S1', 'Missing # Flow: name header', undefined, undefined, 'Add "# Flow: flow-name" as the first line')];
 CHECKERS.S2 = (flow) => flow.description ? [] : [fail('S2', 'Missing > description line after header', undefined, undefined, 'Add "> One-line description" immediately after the # Flow: header')];
-CHECKERS.S3 = (flow) => flow.trigger ? [] : [fail('S3', 'Missing ## Trigger section', undefined, undefined, 'Add a "## Trigger" section describing when this flow activates')];
+CHECKERS.S3 = (flow) => {
+  // A flow needs at least one invocation source: ## Trigger (external
+  // providers fire it) OR ## Entry Point (an agent / operator calls it
+  // with arguments) OR both. Flows with neither can't be invoked at all.
+  if (flow.trigger || flow.entryPoint) return [];
+  return [fail(
+    'S3',
+    'Missing ## Trigger and ## Entry Point sections — a flow needs at least one invocation source',
+    undefined,
+    undefined,
+    'Add "## Trigger" (for provider-driven flows) or "## Entry Point" (for direct-callable flows), or both',
+  )];
+};
 CHECKERS.S4 = (flow) => flow.steps.length > 0 ? [] : [fail('S4', 'Missing ## Steps section or no steps defined', undefined, undefined, 'Add "## Steps" with at least one "### Step 1: Name"')];
 CHECKERS.S5 = (flow) => flow.onFlowError ? [] : [fail('S5', 'Missing ## On Flow Error section', undefined, undefined, 'Add "## On Flow Error" with a catch-all error handler at the end')];
 
@@ -1453,6 +1465,142 @@ function fileExistsRecursive(dir: string, filename: string): boolean {
     return false;
   }
 }
+
+// ---------------------------------------------------------------------------
+// EP1 / EP2 / EP3 — Entry Point checkers
+// ---------------------------------------------------------------------------
+
+// Bullet syntax for ## Entry Point:
+//   - `argName` (type, modifier) -- description
+// where:
+//   type ∈ string | number | integer | boolean | array | object
+//   modifier ∈ required | optional | default <value>
+// Order of (type, modifier) parts doesn't matter; both are optional and
+// default to (string, optional). At least the argName backtick is needed.
+const EP_BULLET = /^-\s+`([^`]+)`\s*(?:\(([^)]*)\))?\s*(?:[-–—]\s*(.*))?$/;
+const EP_IDENT  = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/;
+const EP_TYPES  = new Set(['string', 'number', 'integer', 'boolean', 'array', 'object']);
+
+interface ParsedEpArg {
+  name: string;
+  type: string;
+  required: boolean;
+  defaultValue?: unknown;
+  description: string;
+  line: number;
+}
+
+function parseEpBullets(rawBullets: string[], startLine: number): { args: ParsedEpArg[]; errors: { message: string; line: number }[] } {
+  const args: ParsedEpArg[] = [];
+  const errors: { message: string; line: number }[] = [];
+  for (let i = 0; i < rawBullets.length; i++) {
+    const raw = rawBullets[i];
+    const m = raw.match(EP_BULLET);
+    const line = startLine + i;
+    if (!m) {
+      errors.push({ message: `bullet "${raw.slice(0, 60)}" does not parse — format: \`- \\\`argName\\\` (type, required|optional|default <v>) -- description\``, line });
+      continue;
+    }
+    const name = m[1].trim();
+    const modsRaw = (m[2] || '').trim();
+    const description = (m[3] || '').trim();
+
+    let type = 'string';
+    let required = false;
+    let defaultValue: unknown = undefined;
+
+    const parts = modsRaw.split(',').map((p) => p.trim()).filter(Boolean);
+    for (const p of parts) {
+      if (EP_TYPES.has(p.toLowerCase())) { type = p.toLowerCase(); continue; }
+      if (/^required$/i.test(p)) { required = true; continue; }
+      if (/^optional$/i.test(p)) { required = false; continue; }
+      const dm = p.match(/^default\s+(.+)$/i);
+      if (dm) {
+        const v = dm[1].trim();
+        // Try to coerce: number, boolean, JSON, else string
+        if (/^-?\d+(\.\d+)?$/.test(v)) defaultValue = Number(v);
+        else if (v === 'true' || v === 'false') defaultValue = v === 'true';
+        else if (v === 'null') defaultValue = null;
+        else {
+          try { defaultValue = JSON.parse(v); }
+          catch { defaultValue = v.replace(/^"(.*)"$/, '$1'); }
+        }
+        continue;
+      }
+      errors.push({ message: `unknown modifier "${p}" on argument "${name}" — use one of: string, number, integer, boolean, array, object, required, optional, default <value>`, line });
+    }
+
+    args.push({ name, type, required, defaultValue, description, line });
+  }
+  return { args, errors };
+}
+
+function epArgsToSchema(args: ParsedEpArg[]): Record<string, unknown> {
+  const properties: Record<string, unknown> = {};
+  const required: string[] = [];
+  for (const a of args) {
+    const prop: Record<string, unknown> = { type: a.type };
+    if (a.description) prop.description = a.description;
+    if (a.defaultValue !== undefined) prop.default = a.defaultValue;
+    if (a.type === 'array') prop.items = {};
+    properties[a.name] = prop;
+    if (a.required) required.push(a.name);
+  }
+  return {
+    type: 'object',
+    properties,
+    required,
+    additionalProperties: false,
+  };
+}
+
+CHECKERS.EP1 = (flow) => {
+  if (!flow.entryPoint) return [];
+  const { args, errors } = parseEpBullets(flow.entryPoint.rawBullets, flow.entryPoint.line + 1);
+  if (errors.length > 0) {
+    return errors.map((e) => fail('EP1', e.message, undefined, e.line, 'Fix the bullet format and re-lint'));
+  }
+  if (args.length === 0) {
+    return [fail('EP1', '## Entry Point section is empty — add at least one argument bullet, or remove the section if the flow takes no inputs', undefined, flow.entryPoint.line)];
+  }
+  // Build the schema and stash it back on the parsed entry point so
+  // downstream consumers (compiler, flow_describe) don't need to re-parse.
+  flow.entryPoint.inputSchema = epArgsToSchema(args);
+  return [];
+};
+
+CHECKERS.EP2 = (flow) => {
+  if (!flow.entryPoint) return [];
+  const { args } = parseEpBullets(flow.entryPoint.rawBullets, flow.entryPoint.line + 1);
+  const errs: LintResult[] = [];
+  const seen = new Set<string>();
+  for (const a of args) {
+    if (!EP_IDENT.test(a.name)) {
+      errs.push(fail('EP2', `argument name "${a.name}" is not a valid identifier — use camelCase letters, digits, $, _ (no spaces or special chars)`, undefined, a.line));
+    }
+    if (seen.has(a.name)) {
+      errs.push(fail('EP2', `duplicate argument name "${a.name}"`, undefined, a.line));
+    }
+    seen.add(a.name);
+  }
+  return errs;
+};
+
+CHECKERS.EP3 = (flow) => {
+  // Both ## Trigger and ## Entry Point present: artifact must branch
+  // on EASY_INVOCATION_REASON to handle "trigger" / "resume" / "direct".
+  // Warning, not error — the compiler will surface this; we just nudge.
+  if (flow.entryPoint && flow.trigger) {
+    return [warn(
+      'EP3',
+      'Flow has both ## Trigger and ## Entry Point — the compiled artifact must handle BOTH invocation reasons (trigger AND direct)',
+      undefined,
+      flow.entryPoint.line,
+      'Confirm with the operator that the flow should accept BOTH, or remove one. The compiler will wire main() to branch on EASY_INVOCATION_REASON',
+    )];
+  }
+  return [];
+};
 
 /**
  * True iff `flowsRoot` (or any sub-folder inside it) contains a directory

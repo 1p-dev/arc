@@ -43,6 +43,11 @@ export const RULES: Rule[] = [
   { code: 'R6', severity: 'warning', pass: 1, description: 'RUN JOB agent references valid' },
   { code: 'R7', severity: 'error', pass: 1, description: 'Backticked prose references resolve' },
 
+  // Entry Point (direct-invocation contract)
+  { code: 'EP1', severity: 'error',   pass: 1, description: 'Entry Point bullets parse into a valid JSON Schema' },
+  { code: 'EP2', severity: 'error',   pass: 1, description: 'Entry Point argument names are valid identifiers' },
+  { code: 'EP3', severity: 'warning', pass: 1, description: 'Flow with both ## Trigger and ## Entry Point: artifact must handle both invocation reasons' },
+
   // Triggers (v2 -- structured ## Trigger blocks)
   { code: 'T1', severity: 'warning', pass: 1, description: 'Structured trigger block parses' },
   { code: 'T5', severity: 'error',   pass: 1, description: 'Event trigger: text and textRegex are mutually exclusive' },
