@@ -1,9 +1,59 @@
+import * as fs from "fs/promises";
+import * as nodePath from "path";
 import { TaskClaimInput } from "../tool-schemas.js";
 import { appendActivity, buildActivity, getJob, recordTaskSession, saveJob, listTasks, saveTasks } from "../registry.js";
 import { getAgentProfile } from "../agent-registry.js";
 import { getTaggedLogger } from "../log.js";
+import type { Job } from "../types.js";
 
 const log = getTaggedLogger("task-claim");
+
+/** Maximum chars of plan excerpt to inline in the response (cap context bloat). */
+const PLAN_EXCERPT_MAX_CHARS = 2000;
+
+/**
+ * Read the job's plan.md and return a structured summary for the worker.
+ * Returns either:
+ *   - { exists: true, path, link, excerpt } when plan.md is on disk
+ *   - { exists: false, note: "..." } when there's no plan -- workers should
+ *     proceed from the task description alone, NOT abort looking for one.
+ *
+ * Trivial jobs intentionally skip the planning phase (see job-coordinator
+ * Step 0.5), so absence of plan.md is normal -- this helper makes that
+ * unambiguous in the claim response so workers don't end the session
+ * hunting for a file that was never written.
+ */
+async function buildPlanContext(job: Job): Promise<
+  | { exists: true; path: string; link: string; excerpt: string }
+  | { exists: false; note: string }
+> {
+  const ws = job.workspaces?.[0];
+  if (!ws || ws.provider !== "local" || !ws.uri) {
+    return { exists: false, note: "Job has no local workspace; proceed from the task description." };
+  }
+  const basePath = ws.path ?? "";
+  const planAbsPath = basePath
+    ? nodePath.join(ws.uri, basePath, "plan.md")
+    : nodePath.join(ws.uri, "plan.md");
+  try {
+    const raw = await fs.readFile(planAbsPath, "utf-8");
+    const excerpt = raw.length > PLAN_EXCERPT_MAX_CHARS
+      ? raw.slice(0, PLAN_EXCERPT_MAX_CHARS) + "\n\n... (truncated; read the full file from the link above)"
+      : raw;
+    const linkPath = basePath ? `${basePath}/plan.md` : "plan.md";
+    const link = ws.workspaceId
+      ? `workspace://${ws.workspaceId}/${linkPath}`
+      : planAbsPath;
+    return { exists: true, path: linkPath, link, excerpt };
+  } catch {
+    return {
+      exists: false,
+      note:
+        "No plan.md was written for this job (likely a trivial job that skipped the planning phase). " +
+        "Proceed from the task description above. Do NOT wait for or hunt for a plan file -- absence is intentional.",
+    };
+  }
+}
 
 export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
   return {
@@ -123,8 +173,18 @@ export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
         task.title,
       );
 
+      // Surface plan context so the worker has it in scope. If the job has
+      // no plan.md (trivial job, skipped planning phase), the response says
+      // so explicitly -- prevents workers from ending the session looking
+      // for a plan that was never written (observed job 5619d0b3, the
+      // worker died after loading tools without writing the deliverable).
+      const planContext = await buildPlanContext(job);
+
       return {
-        content: [{ type: "text", text: JSON.stringify(task, null, 2) }],
+        content: [{
+          type: "text",
+          text: JSON.stringify({ task, plan: planContext }, null, 2),
+        }],
       };
     },
   };
