@@ -26,6 +26,7 @@ import { getTool } from "../tool-registry.js";
 import { getToolset, listToolsets } from "../toolsets.js";
 import { extractGatewayChannelFromSessionKey } from "../session-key-channel.js";
 import { randomUUID } from "node:crypto";
+import { clearAutoBumpPending, markAutoBumpPending } from "./auto-bump-pending.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -122,10 +123,19 @@ function scheduleAutoBump(
   }
 
   pending.flushScheduled = true;
+  // Mark the session BEFORE the current turn's run-end is processed by the
+  // registry. The G1 patch in OpenClaw checks this marker and suppresses the
+  // false "task completion" announce that would otherwise fire to the
+  // parent for this auto-bump turn. The marker is cleared once the
+  // follow-up run actually starts (deliver resolves with a runId).
+  markAutoBumpPending(sessionKey);
   setImmediate(() => {
     const flush = pendingFlushes.get(sessionKey);
     pendingFlushes.delete(sessionKey);
-    if (!flush || flush.loads.length === 0) return;
+    if (!flush || flush.loads.length === 0) {
+      clearAutoBumpPending(sessionKey);
+      return;
+    }
     incrementBump(sessionKey);
     const payload = buildContinuationPayload(sessionKey, flush.loads);
     const message = `${CONTINUATION_MARKER} ${JSON.stringify(payload)}`;
@@ -145,8 +155,13 @@ function scheduleAutoBump(
       deliver: !!channel,
       idempotencyKey: randomUUID(),
       ...(channel ? { channel } : {}),
+    }).then(() => {
+      // Follow-up run has started; the registry's NEXT run-end (when this
+      // new run finishes) should announce normally, so clear the marker.
+      clearAutoBumpPending(sessionKey);
     }).catch((error) => {
       console.warn(`[tools_load] auto-bump delivery failed for ${sessionKey}: ${(error as Error).message}`);
+      clearAutoBumpPending(sessionKey);
     });
   });
 
