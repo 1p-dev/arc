@@ -2181,7 +2181,7 @@ const QueuedMessagesPanel = (_props: { compact?: boolean }) => {
   );
 };
 
-const SendOrCancel = () => {
+const SendOrCancel = memo(() => {
   const isRunning = useAuiState((s) => s.thread.isRunning);
   const composerIsEmpty = useAuiState((s) => s.composer.isEmpty);
   const { isQueuePaused } = useChatComposer();
@@ -2218,9 +2218,10 @@ const SendOrCancel = () => {
       )}
     </div>
   );
-};
+});
+SendOrCancel.displayName = "SendOrCancel";
 
-const ComposerAddAttachmentButton = () => {
+const ComposerAddAttachmentButton = memo(() => {
   const aui = useAui();
   const inputRef = useRef<HTMLInputElement>(null);
   const disabled = useAuiState((s) => !s.composer.isEditing);
@@ -2267,7 +2268,8 @@ const ComposerAddAttachmentButton = () => {
       </button>
     </>
   );
-};
+});
+ComposerAddAttachmentButton.displayName = "ComposerAddAttachmentButton";
 
 const VOICE_BETA_KEY = "voice-beta-acknowledged";
 
@@ -2316,6 +2318,48 @@ const VoiceCallButton = ({ onClick }: { onClick?: () => void }) => {
   );
 };
 
+// Subscribes to composer.text in isolation and debounces the localStorage
+// write. Returns null. Mounted inside Composer so the parent doesn't have
+// to re-subscribe to text on every keystroke (which would force every
+// sibling button to re-render).
+const ComposerDraftPersister = ({ draftKey }: { draftKey: string | null }) => {
+  const text = useAuiState((s) => s.composer.text);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!draftKey) return;
+    if (lastKeyRef.current !== draftKey) lastKeyRef.current = draftKey;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      if (text) {
+        window.localStorage.setItem(draftKey, text);
+      } else {
+        window.localStorage.removeItem(draftKey);
+      }
+    }, 300);
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, [draftKey, text]);
+
+  // Flush on unmount so navigating away doesn't lose an in-flight draft.
+  useEffect(() => {
+    return () => {
+      const key = lastKeyRef.current;
+      if (!key) return;
+      if (text) {
+        window.localStorage.setItem(key, text);
+      } else {
+        window.localStorage.removeItem(key);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return null;
+};
+
 const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean }) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const composerRef = useRef<HTMLFormElement>(null);
@@ -2326,7 +2370,6 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
   const aui = useAui();
   const uploadProgress = useChatUploadProgress();
   const composerIsEmpty = useAuiState((s) => s.composer.isEmpty);
-  const composerText = useAuiState((s) => s.composer.text);
   const isRunning = useAuiState((s) => s.thread.isRunning);
   const { queuedCount, sessionKey: composerSessionKey } = useChatComposer();
   const queueComposerDraft = useQueueComposerDraft();
@@ -2372,7 +2415,10 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
     }
   }, [aui]);
 
-  // Persist composer draft to localStorage
+  // Persist composer draft to localStorage. The save itself runs in a
+  // separate leaf component so the parent doesn't subscribe to composerText
+  // (which fires on every keystroke and would cascade re-renders across
+  // every child here).
   const draftKey = composerSessionKey ? `agency-agent:composer-draft:${composerSessionKey}` : null;
   const draftRestoredRef = useRef(false);
   useEffect(() => {
@@ -2383,14 +2429,6 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
       aui.composer().setText(saved);
     }
   }, [draftKey, aui]);
-  useEffect(() => {
-    if (!draftKey) return;
-    if (composerText) {
-      window.localStorage.setItem(draftKey, composerText);
-    } else {
-      window.localStorage.removeItem(draftKey);
-    }
-  }, [draftKey, composerText]);
 
   const handleStartRecording = useCallback(async () => {
     // start() transitions phase: idle -> warming -> recording
@@ -2506,6 +2544,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
         )}
       >
         <div className="flex flex-col flex-1 min-w-0">
+          <ComposerDraftPersister draftKey={draftKey} />
           <div className="flex gap-2 px-3 pt-3 empty:hidden flex-wrap">
             <ComposerPrimitive.Attachments
               components={{
