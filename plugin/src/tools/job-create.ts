@@ -4,6 +4,7 @@ import { JobCreateInput, COORDINATOR_AGENT_ID } from "../tool-schemas.js";
 import { listJobs, saveJob, insertRun, saveTasks, appendActivity, buildActivity } from "../registry.js";
 import { initLocalWorkspace, jobDirInWorkspace } from "../workspace.js";
 import { ensureDefaultWorkspace } from "./workspace-manager.js";
+import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
 import type { Job, Run, Task, SandboxConfig, WorkspaceRef } from "../types.js";
 
 function normalizeWhitespace(value: string): string {
@@ -122,27 +123,27 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
 
           if (explicitUri) {
             // Caller specified an absolute path. Two sub-cases:
-            //   (a) it equals the default workspace root -- this is the
-            //       Flowdown compile shape: "I want to work in the main
-            //       workspace, but the job itself still owns a scoped
-            //       subdir for plan.md and deliverables". Compute the
-            //       convention path so the UI Plan tab and file links
-            //       resolve correctly.
-            //   (b) it's outside the default workspace -- treat as a
-            //       free-standing workspace location with no scoped
-            //       subdir (caller is asserting they want the URI to be
-            //       the job's root).
+            //   (a) URI matches a known workspace root (default, main, or
+            //       any other registered workspace). The job lives inside
+            //       that workspace; compute the convention basePath
+            //       (jobs/<YYYY>/<Month>/<slug>) so the UI Plan tab and
+            //       file links resolve correctly. Resolve the matching
+            //       workspaceId too.
+            //   (b) URI is something else entirely -- treat as a
+            //       free-standing location, no scoped subdir, no
+            //       workspaceId (caller is asserting the URI is the
+            //       job's root).
             await initLocalWorkspace(id, item.uri);
-            const sameAsDefault = item.uri === defaultWs.localPath;
-            const jobRelPath = sameAsDefault
-              ? path.relative(defaultWs.localPath, jobDirInWorkspace(defaultWs.localPath, metadata.slug)).replace(/\\/g, "/")
+            const matchedWorkspaceId = item.workspaceId ?? resolveWorkspaceIdForLocalPathSync(item.uri);
+            const jobRelPath = matchedWorkspaceId
+              ? path.relative(item.uri, jobDirInWorkspace(item.uri, metadata.slug)).replace(/\\/g, "/")
               : undefined;
             workspaces.push({
               provider: "local",
               uri: item.uri,
               mountPath: item.mountPath,
               label: item.label,
-              workspaceId: item.workspaceId ?? (sameAsDefault ? defaultWs.id : undefined),
+              ...(matchedWorkspaceId ? { workspaceId: matchedWorkspaceId } : {}),
               ...(jobRelPath ? { path: jobRelPath } : {}),
             });
           } else {
