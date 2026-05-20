@@ -10,6 +10,7 @@ import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import JobTaskBoard from "@/components/JobTaskBoard";
 import JobDotsMenu from "@/components/JobDotsMenu";
 import JobWorkspacePanel from "@/components/JobWorkspacePanel";
+import JobTeamPanel from "@/components/JobTeamPanel";
 import PlanReview from "@/components/PlanReview";
 import TaskDetail from "@/components/TaskDetail";
 import MessageFeed from "@/components/MessageFeed";
@@ -20,7 +21,7 @@ import { useSetPageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 
-const tabs = ["Tasks", "Plan", "Coordinator", "Files", "Messages", "Activity"] as const;
+const tabs = ["Team", "Tasks", "Plan", "Files", "Messages", "Activity"] as const;
 type Tab = (typeof tabs)[number];
 
 const runPriority: Record<"planned" | "pending" | "active" | "done" | "failed", number> = {
@@ -39,7 +40,7 @@ export default function Jobs() {
   const api = useJobsApi();
 
   const tabParam = searchParams.get("tab");
-  const [activeTab, setActiveTab] = useState<Tab>("Tasks");
+  const [activeTab, setActiveTab] = useState<Tab>("Team");
   const [reviewTask, setReviewTask] = useState<Task | null>(null);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [selectedCoordinatorSourceKey, setSelectedCoordinatorSourceKey] = useState<string | null>(null);
@@ -117,7 +118,10 @@ export default function Jobs() {
     if (routeJobId) {
       const stored = localStorage.getItem(`oc:jobs:tab:${routeJobId}`);
       if (stored) {
-        const match = tabs.find((tab) => tab === stored);
+        // Migrate the old "Coordinator" tab value to its replacement "Team"
+        // so muscle-memory landings still work after the rename.
+        const normalized = stored === "Coordinator" ? "Team" : stored;
+        const match = tabs.find((tab) => tab === normalized);
         if (match) {
           setActiveTab(match);
           return;
@@ -125,7 +129,7 @@ export default function Jobs() {
       }
     }
 
-    setActiveTab("Tasks");
+    setActiveTab("Team");
     if (tabParam) {
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
@@ -142,7 +146,7 @@ export default function Jobs() {
     }
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
-      if (nextTab === "Tasks") next.delete("tab");
+      if (nextTab === "Team") next.delete("tab");
       else next.set("tab", nextTab);
       return next;
     }, { replace: true });
@@ -549,17 +553,24 @@ export default function Jobs() {
     );
   })();
 
-  // Coordinator tab: full-height chat layout (no PageShell scroll wrapper)
-  if (activeTab === "Coordinator") {
+  // Team tab: full-height two-pane layout (sidebar + selected session chat).
+  // Replaces the old Coordinator tab; the coordinator is now the pinned
+  // first row in the sidebar alongside every worker session that's touched
+  // this job. See JobTeamPanel for sidebar/status-dot rendering.
+  if (activeTab === "Team") {
     return (
       <div className="absolute inset-0 flex flex-col">
-        {/* Tab bar */}
         <div className="shrink-0 bg-background">
           {stickyHeader}
         </div>
-        {/* Chat fills remaining height */}
         <div className="flex-1 min-h-0">
-          {coordinatorContent}
+          <JobTeamPanel
+            jobId={job.id}
+            workspaces={job.workspaces}
+            agentMap={agentMap}
+            coordinatorAgentId={job.team.coordinator.agentId}
+            runs={runs}
+          />
         </div>
 
         {reviewTask && (

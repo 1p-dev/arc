@@ -443,6 +443,21 @@ export type MailboxMessage = {
   readBy: string[];
 };
 
+/**
+ * One row in the Team tab sidebar. Coordinator pins first; workers follow,
+ * one row per (sessionKey, taskId) pair so an agent that claimed two tasks
+ * appears twice with each task title.
+ */
+export type JobSession = {
+  sessionKey: string;
+  agentId: string;
+  kind: "coordinator" | "worker";
+  taskId?: string;
+  taskTitle?: string;
+  taskStatus?: Task["status"];
+  lastActiveAt?: string;
+};
+
 export type OperatorInboxQuery = {
   limit?: number;
   offset?: number;
@@ -1215,6 +1230,9 @@ export function useJobsApi() {
 
     getActivities: (jobId: string, taskId?: string, limit = 100) =>
       gw.request("job.activities", { jobId, taskId, limit }).then((r) => (r.ok ? (r.payload as TaskActivity[]) : [])),
+
+    listJobSessions: (jobId: string, runId: string) =>
+      gw.request("job.sessions", { jobId, runId }).then((r) => (r.ok ? (r.payload as JobSession[]) : [])),
 
     getTaskDetail: (jobId: string, taskId: string) =>
       gw.request("job.taskDetail", { jobId, taskId }).then((r) => (r.ok ? (r.payload as { task: Task; activities: TaskActivity[] }) : null)),

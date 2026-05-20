@@ -1,0 +1,257 @@
+import { useEffect, useMemo, useState } from "react";
+import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
+import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { parseAgentIdFromKey } from "@/contexts/SessionContext";
+import { useJobsApi, type JobSession, type RichChatMessage, type Run, type WorkspaceRef } from "@/gateway/jobsApi";
+import type { AgentEntry } from "@/monitors/agents";
+
+interface Props {
+  jobId: string;
+  workspaces: WorkspaceRef[];
+  agentMap: Map<string, AgentEntry>;
+  /** Coordinator's display agent id (always the pinned row's agentId). */
+  coordinatorAgentId: string;
+  /** All runs on this job, newest first. The selector picks one. */
+  runs: Run[];
+}
+
+/**
+ * Status colour for the sidebar row dot. Active = green (worker has the
+ * task claimed and is running), idle = amber (claimed but quiet), grey =
+ * terminal (done/failed/dropped) or coordinator after job close.
+ */
+function rowStatusColour(session: JobSession): string {
+  if (session.kind === "coordinator") {
+    return "bg-emerald-500";
+  }
+  const status = session.taskStatus;
+  if (!status) return "bg-muted";
+  if (status === "claimed" || status === "planning") {
+    // Idle vs. active: under 60s since lastActiveAt counts as active.
+    if (session.lastActiveAt) {
+      const ageMs = Date.now() - Date.parse(session.lastActiveAt);
+      if (Number.isFinite(ageMs) && ageMs < 60_000) return "bg-emerald-500";
+    }
+    return "bg-amber-400";
+  }
+  return "bg-muted";
+}
+
+export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorAgentId, runs }: Props) {
+  const api = useJobsApi();
+  const [sessions, setSessions] = useState<JobSession[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [resolvedKey, setResolvedKey] = useState<string | null>(null);
+  const [history, setHistory] = useState<RichChatMessage[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+
+  // Default to the most recent run (active > pending > done > failed),
+  // falling back to the first listed. The selector lets the user switch.
+  const orderedRuns = useMemo(() => {
+    const priority: Record<Run["status"], number> = {
+      active: 5, pending: 4, planned: 3, done: 2, failed: 1,
+    };
+    return [...runs].sort((a, b) => {
+      const p = (priority[b.status] ?? 0) - (priority[a.status] ?? 0);
+      if (p !== 0) return p;
+      return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+    });
+  }, [runs]);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  useEffect(() => {
+    if (selectedRunId && orderedRuns.some((r) => r.id === selectedRunId)) return;
+    setSelectedRunId(orderedRuns[0]?.id ?? null);
+  }, [orderedRuns, selectedRunId]);
+
+  // Poll session list for the selected run. New worker sessions show up
+  // while the run is live.
+  useEffect(() => {
+    if (!selectedRunId) {
+      setSessions([]);
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    const load = async () => {
+      const rows = await api.listJobSessions(jobId, selectedRunId);
+      if (cancelled) return;
+      setSessions(rows);
+      setLoading(false);
+      // First load for this run: default to the coordinator (pinned first).
+      setSelectedKey((current) => {
+        if (current && rows.some((r) => r.sessionKey === current)) return current;
+        return rows[0]?.sessionKey ?? null;
+      });
+    };
+    load();
+    const t = setInterval(load, 5_000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, [api, jobId, selectedRunId]);
+
+  // Resolve + load chat history for the selected session.
+  useEffect(() => {
+    if (!selectedKey) {
+      setResolvedKey(null);
+      setHistory([]);
+      return;
+    }
+    let cancelled = false;
+    setHistoryLoading(true);
+    (async () => {
+      const resolved = (await api.resolveSessionKey(selectedKey)) ?? selectedKey;
+      const msgs = await api.getChatHistory(resolved);
+      if (cancelled) return;
+      setResolvedKey(resolved);
+      setHistory(msgs);
+    })().finally(() => {
+      if (!cancelled) setHistoryLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, selectedKey]);
+
+  // Sort: coordinator first; active workers next; idle next; terminal last.
+  // Within each bucket, most-recently-active first.
+  const ordered = useMemo(() => {
+    const tier = (s: JobSession): number => {
+      if (s.kind === "coordinator") return 0;
+      const status = s.taskStatus;
+      if (status === "claimed" || status === "planning") return 1;
+      if (status === "pending" || status === "approved") return 2;
+      return 3;
+    };
+    return [...sessions].sort((a, b) => {
+      const ta = tier(a);
+      const tb = tier(b);
+      if (ta !== tb) return ta - tb;
+      const aAt = a.lastActiveAt ? Date.parse(a.lastActiveAt) : 0;
+      const bAt = b.lastActiveAt ? Date.parse(b.lastActiveAt) : 0;
+      return bAt - aAt;
+    });
+  }, [sessions]);
+
+  const selected = ordered.find((s) => s.sessionKey === selectedKey) ?? null;
+
+  const runLabel = (r: Run, idx: number) => {
+    // Stable, human-readable label for the dropdown. Newest first via
+    // orderedRuns, so idx=0 is "Latest". Append status when not done.
+    const ordinal = idx === 0 ? "Latest" : `Run ${orderedRuns.length - idx}`;
+    return `${ordinal} · ${r.status} · ${new Date(r.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
+  };
+
+  return (
+    <div className="flex h-full min-h-0">
+      {/* Sidebar */}
+      <aside className="w-64 shrink-0 border-r border-border bg-card overflow-y-auto flex flex-col">
+        {/* Run selector */}
+        {orderedRuns.length > 0 && (
+          <div className="shrink-0 border-b border-border px-3 py-2 bg-card">
+            <label className="block text-[10px] uppercase tracking-wide text-muted-foreground font-semibold mb-1">
+              Run
+            </label>
+            <select
+              value={selectedRunId ?? ""}
+              onChange={(e) => {
+                setSelectedRunId(e.target.value);
+                setSelectedKey(null);
+              }}
+              className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+            >
+              {orderedRuns.map((r, idx) => (
+                <option key={r.id} value={r.id}>
+                  {runLabel(r, idx)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <div className="flex-1 min-h-0 overflow-y-auto">
+        {loading && sessions.length === 0 ? (
+          <div className="p-3 text-xs text-muted-foreground">Loading sessions...</div>
+        ) : sessions.length === 0 ? (
+          <div className="p-3 text-xs text-muted-foreground">
+            No sessions in this run yet. Start the run to spawn the coordinator.
+          </div>
+        ) : (
+          <ul className="py-1">
+            {ordered.map((session) => {
+              const agent = agentMap.get(session.agentId);
+              const avatarUrl = getAgentAvatarUrl(agent ?? { id: session.agentId });
+              const isSelected = session.sessionKey === selectedKey;
+              const name = agent?.name ?? session.agentId;
+              const subtitle = session.kind === "coordinator"
+                ? "Coordinator"
+                : session.taskTitle ?? "(no task)";
+              return (
+                <li key={`${session.sessionKey}:${session.taskId ?? "_"}`}>
+                  <button
+                    onClick={() => setSelectedKey(session.sessionKey)}
+                    className={`w-full flex items-start gap-2.5 px-3 py-2 text-left transition-colors ${
+                      isSelected
+                        ? "bg-sidebar-primary/10 border-l-2 border-sidebar-primary"
+                        : "hover:bg-accent border-l-2 border-transparent"
+                    }`}
+                  >
+                    <div className="relative shrink-0">
+                      <img
+                        src={avatarUrl}
+                        alt={name}
+                        className="w-9 h-9 rounded-full object-cover border border-border"
+                      />
+                      <span
+                        className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-card ${rowStatusColour(session)}`}
+                        aria-hidden
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1">
+                        <span className="text-sm font-medium text-foreground truncate">{name}</span>
+                        {session.kind === "coordinator" && (
+                          <span className="text-[9px] uppercase tracking-wide text-muted-foreground font-semibold">pin</span>
+                        )}
+                      </div>
+                      <div className="text-xs text-muted-foreground truncate">{subtitle}</div>
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        </div>
+      </aside>
+
+      {/* Chat pane */}
+      <div className="flex-1 min-w-0 min-h-0">
+        {!selected ? (
+          <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
+            Select an agent on the left to view their session.
+          </div>
+        ) : !resolvedKey && historyLoading ? (
+          <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
+            Loading session...
+          </div>
+        ) : resolvedKey ? (
+          <ChatArtifactWorkspace
+            key={resolvedKey}
+            agentName={parseAgentIdFromKey(resolvedKey) ?? selected.agentId ?? coordinatorAgentId}
+            sessionKey={resolvedKey}
+            initialMessages={history}
+            placeholder={`Message ${agentMap.get(selected.agentId)?.name ?? selected.agentId}...`}
+            jobId={jobId}
+            workspaces={workspaces}
+          />
+        ) : (
+          <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
+            Session not resolvable.
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
