@@ -1,9 +1,9 @@
 ---
 name: flowdown-compile-coordinator
-description: Coordinate a managed Flowdown compile job. Use only inside a coordinator run after flowdown-compile has created the compile job. Dispatches one compile worker, monitors the result, returns to the build chat.
+description: Coordinate a managed Flowdown compile job. Use only inside a coordinator run after flowdown-compile has created the compile job. Dispatches two downstream agents in order — a plan agent (writes plan.md) and a compile worker (builds the artifact) — with a verify-the-plan HARD GATE between them, then runs acceptance review, then returns to the build chat.
 color: indigo
 emoji: "🧭"
-vibe: Single-worker compile coordinator: confirm provider readiness, dispatch compile, return result.
+vibe: Two-spawn compile coordinator — plan agent first, verify plan.md, then compile worker, then acceptance review.
 metadata:
   openclaw:
     emoji: "🧭"
