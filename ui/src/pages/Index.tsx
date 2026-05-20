@@ -231,6 +231,24 @@ function AgentSelector({
     }
   }, [open]);
 
+  // Solo-agent setups: skip the popover trigger entirely. A chevron next to
+  // a single-item picker is an empty-dropdown footgun ("dropdown with
+  // nothing to drop"). Just render the avatar as a static badge.
+  if (agents.length <= 1) {
+    return (
+      <span
+        className="flex items-center shrink-0"
+        title={`Talking to ${name}`}
+      >
+        <img
+          src={getAgentAvatarUrl(selected ?? { name })}
+          alt={name}
+          className="w-8 h-8 rounded-full object-cover"
+        />
+      </span>
+    );
+  }
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
