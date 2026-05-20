@@ -26,11 +26,16 @@ context:
 
 - A **task brief** in the worker's job context naming the flow + the
   absolute path to its `FLOW.md`.
-- A **`plan.md`** in the job workspace written by the coordinator
-  with: which template to start from, the config inventory the
-  artifact needs to expose, the schema per `ask_*`, the smoke tape
-  payloads, and any flow-specific gotchas. Read it first; it
-  contains the design decisions you'd otherwise re-derive.
+- A **`plan.md`** in the job workspace, written by a dedicated
+  plan agent (using the `flowdown-compile-plan` skill, which loads
+  `flowdown-compiler-architect` for the discover-then-spec
+  pattern). Contains: which template to start from, the config
+  inventory the artifact needs to expose, the schema per `ask_*`,
+  the smoke tape payloads, the entry-point input schema (if
+  direct-callable), any flow-specific gotchas, and a Learnings
+  section. May link to sub-documents under `plan-details/` for
+  large sections. Read it first; it contains the design decisions
+  you'd otherwise re-derive in a shallower context.
 - A **flow source dir** at `<workspace>/flows/<name>/` containing the
   `FLOW.md` and (often) prior `compilation-notes.md`,
   `bindings.json`, `bindings.smoke.json` from earlier compiles.
@@ -111,17 +116,17 @@ workspace_read_file({ workspaceId, basePath, path: "plan.md" })
 ```
 
 **If the file is missing, empty, or only contains section headings
-with no body** — stop. Do not start compiling. The coordinator
-violated the plan-before-spawn invariant. Call `task_fail` with
-reason `"plan.md missing or incomplete — coordinator dispatched
-without finishing the plan, see flowdown-compile-coordinator §
-Plan-before-spawn invariant"` and let the coordinator (or a fresh
-coordinator) finish the plan. Don't guess your way through.
+with no body** — stop. Do not start compiling. The plan agent
+failed (or the coordinator dispatched you without verifying its
+output). Call `task_fail` with reason `"plan.md missing or
+incomplete — the plan agent's output was not verified, see
+flowdown-compile-coordinator § Verify the plan before Spawn 2"`
+and let the coordinator re-spawn the plan agent. Don't guess
+your way through.
 
-The spawn prompt may have inlined the plan content for orientation,
-but the disk copy is the source of truth — the coordinator may have
-amended sections after spawning you, and you want the latest. Read
-the disk copy.
+Also follow any links to sub-documents under `plan-details/` (the
+plan agent may have split large sections out). Read those too;
+they're part of the plan.
 
 After reading, keep `plan.md` open in your context (re-reference as
 you go); every design decision the worker would otherwise make on

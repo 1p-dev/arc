@@ -30,8 +30,12 @@ half:
 - Resolve the compile's external needs silently (existing providers,
   credentials, contacts) and only ask about real gaps.
 - Create a fresh compile job and spawn the coordinator. The
-  coordinator writes the plan and dispatches the actual compile
-  worker — you don't write the artifact, you don't call `flow.build`.
+  coordinator runs a two-spawn flow: first a plan agent
+  (`flowdown-compile-plan` + `flowdown-compiler-architect`) that
+  writes `plan.md`, then a compile worker
+  (`flowdown-compiler-node`) that reads the plan and produces
+  the artifact. You don't write the artifact, you don't call
+  `flow.build`.
 - When the job returns, tell the operator what changed in their
   world. Plain English, no `flow_build_…` ids.
 

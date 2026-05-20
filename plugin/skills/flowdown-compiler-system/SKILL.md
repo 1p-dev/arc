@@ -68,7 +68,8 @@ lives in a sibling skill named `flowdown-compiler-<kind>`:
 |---|---|---|
 | `node` | `flowdown-compiler-node` | ships today; the default |
 
-The coordinator's `plan.md` names which sibling skill the worker
+The plan agent (`flowdown-compile-plan` + `flowdown-compiler-architect`)
+writes `plan.md` and names which sibling skill the compile worker
 should load for this compile. Future kinds (Python, node-red, etc.)
 plug in by adding a sibling skill + a row to this table — no router
 skill, no architecture change.
