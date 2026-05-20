@@ -1,5 +1,8 @@
 import { TaskLinkSessionInput } from "../tool-schemas.js";
-import { listTasks, saveTasks, appendActivity, buildActivity } from "../registry.js";
+import { listTasks, saveTasks, appendActivity, buildActivity, recordTaskSession } from "../registry.js";
+import { getTaggedLogger } from "../log.js";
+
+const log = getTaggedLogger("task-link");
 
 export function createTaskLinkSessionTool(agentId?: string, ctxSessionKey?: string) {
   return {
@@ -35,6 +38,11 @@ export function createTaskLinkSessionTool(agentId?: string, ctxSessionKey?: stri
       task.sessionKey = resolvedKey;
       await saveTasks(jobId, tasks);
       await appendActivity(jobId, buildActivity(jobId, taskId, "session_linked", agentId ?? "unknown", `Session linked: ${resolvedKey}`, resolvedKey));
+      recordTaskSession({ jobId, taskId, sessionKey: resolvedKey, role: "link" });
+      log.info(
+        { evt: "task-session-linked", job: jobId, task: taskId, session: resolvedKey, caller: agentId ?? "unknown" },
+        task.title,
+      );
 
       return {
         content: [{ type: "text", text: JSON.stringify({ linked: true, taskId, sessionKey: resolvedKey }) }],

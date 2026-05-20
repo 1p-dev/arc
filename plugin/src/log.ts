@@ -89,6 +89,34 @@ export interface TaggedLogger {
   infoDedup(fields: LogFields & { sig?: string }, msg?: string, repeatAfterMs?: number): void;
 }
 
+// ---------------------------------------------------------------------------
+// Global singleton for places that can't easily plumb api.logger
+// ---------------------------------------------------------------------------
+
+let globalBase: PluginLogger | null = null;
+
+/**
+ * Register the PluginLogger at plugin init time so other modules (tools
+ * executed via the tool registry, not via a service ctx) can grab a
+ * tagged logger without threading `api` through every callsite.
+ */
+export function setGlobalPluginLogger(logger: PluginLogger): void {
+  globalBase = logger;
+}
+
+/**
+ * Get a tagged logger bound to `component`. Falls back to console if the
+ * global plugin logger hasn't been set yet (early-init paths, tests).
+ */
+export function getTaggedLogger(component: string): TaggedLogger {
+  const base: PluginLogger = globalBase ?? {
+    info: (m: string) => console.log(m),
+    warn: (m: string) => console.warn(m),
+    error: (m: string) => console.error(m),
+  };
+  return createTaggedLogger(base, component);
+}
+
 /**
  * Build a TaggedLogger bound to a component name. The underlying PluginLogger
  * is the same one OpenClaw passes to plugins; journald sees the same

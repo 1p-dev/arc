@@ -149,9 +149,9 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((_ctx: any) => createRunCompleteTool());
   api.registerTool((ctx: any) => createTaskAddTool(ctx.agentId));
   api.registerTool((ctx: any) => createTaskClaimTool(ctx.agentId, ctx.sessionKey));
-  api.registerTool((_ctx: any) => createTaskCompleteTool());
-  api.registerTool((ctx: any) => createTaskFailTool(ctx.agentId));
-  api.registerTool((ctx: any) => createTaskDropTool(ctx.agentId));
+  api.registerTool((ctx: any) => createTaskCompleteTool(ctx.sessionKey));
+  api.registerTool((ctx: any) => createTaskFailTool(ctx.agentId, ctx.sessionKey));
+  api.registerTool((ctx: any) => createTaskDropTool(ctx.agentId, ctx.sessionKey));
 
   api.registerTool((ctx: any) => createTeammateMessageTool(ctx.agentId));
   api.registerTool((ctx: any) => createTeammateBroadcastTool(ctx.agentId));
@@ -169,7 +169,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createTaskLogTool(ctx.agentId));
   api.registerTool((ctx: any) => createTaskAttachTool(ctx.agentId));
   api.registerTool((ctx: any) => createTaskLinkSessionTool(ctx.agentId, ctx.sessionKey));
-  api.registerTool((ctx: any) => createTaskRetryTool(ctx.agentId));
+  api.registerTool((ctx: any) => createTaskRetryTool(ctx.agentId, ctx.sessionKey));
 
   // --- Agent provisioning ---
   api.registerTool((_ctx: any) => createAgentCreateTool());

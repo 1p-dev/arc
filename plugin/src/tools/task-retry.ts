@@ -1,10 +1,13 @@
 import { randomUUID } from "crypto";
 import { TaskRetryInput } from "../tool-schemas.js";
-import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveJob, saveMessages, saveTasks } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordTaskSession, saveJob, saveMessages, saveTasks } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
 import { reactivateJobIfNeeded } from "./reactivate-job.js";
+import { getTaggedLogger } from "../log.js";
 
-export function createTaskRetryTool(agentId?: string) {
+const log = getTaggedLogger("task-retry");
+
+export function createTaskRetryTool(agentId?: string, ctxSessionKey?: string) {
   return {
     name: "task_retry",
     label: "Retry Task",
@@ -46,7 +49,12 @@ export function createTaskRetryTool(agentId?: string) {
       await saveTasks(jobId, tasks);
       await appendActivity(
         jobId,
-        buildActivity(jobId, taskId, "escalated", agentId ?? "operator", reason ?? "Task escalated for re-evaluation"),
+        buildActivity(jobId, taskId, "escalated", agentId ?? "operator", reason ?? "Task escalated for re-evaluation", ctxSessionKey),
+      );
+      recordTaskSession({ jobId, taskId, sessionKey: ctxSessionKey, role: "retry", agentId: agentId ?? "operator", message: reason });
+      log.info(
+        { evt: "task-retried", job: jobId, task: taskId, session: ctxSessionKey, caller: agentId ?? "operator", title: task.title },
+        reason ?? "task escalated",
       );
 
       const job = await getJob(jobId);

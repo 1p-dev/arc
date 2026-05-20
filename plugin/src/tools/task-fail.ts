@@ -1,9 +1,12 @@
 import { randomUUID } from "crypto";
 import { TaskFailInput } from "../tool-schemas.js";
-import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveJob, saveMessages, saveTasks } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordTaskSession, saveJob, saveMessages, saveTasks } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
+import { getTaggedLogger } from "../log.js";
 
-export function createTaskFailTool(agentId?: string) {
+const log = getTaggedLogger("task-fail");
+
+export function createTaskFailTool(agentId?: string, ctxSessionKey?: string) {
   return {
     name: "task_fail",
     label: "Fail Task",
@@ -29,7 +32,12 @@ export function createTaskFailTool(agentId?: string) {
       task.result = reason;
       await saveTasks(jobId, tasks);
       const reporter = agentId ?? task.assignedTo ?? "unknown";
-      await appendActivity(jobId, buildActivity(jobId, taskId, "failed", reporter, reason.slice(0, 120)));
+      await appendActivity(jobId, buildActivity(jobId, taskId, "failed", reporter, reason.slice(0, 120), ctxSessionKey));
+      recordTaskSession({ jobId, taskId, sessionKey: ctxSessionKey, role: "fail", agentId: reporter, message: reason.slice(0, 200) });
+      log.warn(
+        { evt: "task-failed", job: jobId, task: taskId, session: ctxSessionKey, reporter, title: task.title },
+        reason.slice(0, 200),
+      );
 
       const job = await getJob(jobId);
       if (job) {
