@@ -232,7 +232,7 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
         jobId: id,
         runId: run.id,
         title: "Setup & Plan",
-        description: "Analyse the job objective, explore the workspace, and produce a phased plan in plan.md at the workspace root.",
+        description: "Analyse the job objective, explore the workspace, and produce a phased plan in plan.md at the job's basePath (e.g. jobs/<YYYY>/<Month>/<job-slug>/plan.md). NEVER write plan.md at the workspace root -- that file is shared across jobs and would leak into unrelated coordinators' prompts.",
         status: "pending",
         dependsOn: [],
         createdBy: COORDINATOR_AGENT_ID,

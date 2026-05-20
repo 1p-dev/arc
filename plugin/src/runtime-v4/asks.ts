@@ -246,6 +246,28 @@ async function askFlow(api: OpenClawPluginApi, params: Record<string, unknown>):
   if (!build) throw new Error(`no accepted build for flow "${flowName}" in workspace ${workspaceId}`);
   if (!build.artifactAvailable) throw new Error(`accepted build ${build.id} has no artifact files`);
 
+  // Same gate as flow_runs_start: child must have opted into direct
+  // invocation via `## Entry Point`. ask_flow IS a direct call from
+  // the parent's perspective — the child receives EASY_INVOCATION_REASON
+  // ="direct" and rt.input via the entry-point contract. A trigger-only
+  // child has no "direct" branch and would silently no-op.
+  if (!build.entryPointInputSchema) {
+    throw new Error(
+      `flow "${flowName}" is not direct-callable — its source has no '## Entry Point' section. ` +
+        `ask_flow requires the child flow to declare an entry point. Add one to the FLOW.md and recompile.`,
+    );
+  }
+
+  // Validate input against the child's schema BEFORE creating the ask
+  // so the parent surfaces shape errors synchronously, not as an async
+  // ask.failed event after the child run starts.
+  const inputValidation = validateInputAgainstEpSchema(input, build.entryPointInputSchema);
+  if (!inputValidation.ok) {
+    throw new Error(
+      `ask_flow input does not match the entryPointInputSchema for "${flowName}": ${inputValidation.errors.join("; ")}`,
+    );
+  }
+
   const correlationId = idempotencyKey ?? `cor_${randomUUID().replace(/-/g, "")}`;
 
   const ask = createAsk({
@@ -310,6 +332,7 @@ async function startSubFlow(params: {
     parentRunId: params.parentRunId,
     callerStep: params.callerStep,
     triggeredBy: { kind: "ask_flow", ref: params.correlationId },
+    invocationReason: "direct",
     buildId: params.buildId,
     sourceHash: params.sourceHash,
   });
@@ -423,4 +446,55 @@ function numberOrDefault(value: unknown, fallback: number): number {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+// Minimal JSON-Schema-ish gate for ask_flow input. Mirrors the helper
+// in runtime-v4/flowRunsTool.ts (kept local rather than imported to
+// avoid a cross-module dep). Catches the obvious shape errors before
+// the child run spawns; the child re-validates via
+// validateEntryPointInput from flowdown-runtime/helpers.
+function validateInputAgainstEpSchema(
+  input: Record<string, unknown>,
+  schema: Record<string, unknown>,
+): { ok: true } | { ok: false; errors: string[] } {
+  const errors: string[] = [];
+  const properties = isPlainObject(schema.properties) ? (schema.properties as Record<string, unknown>) : {};
+  const required = Array.isArray(schema.required) ? (schema.required as unknown[]).filter((r) => typeof r === "string") as string[] : [];
+  const additionalProps = schema.additionalProperties !== false;
+
+  for (const name of required) {
+    if (!(name in input)) errors.push(`missing required field "${name}"`);
+  }
+  for (const [name, value] of Object.entries(input)) {
+    const propSchema = properties[name];
+    if (!propSchema) {
+      if (!additionalProps) errors.push(`unknown field "${name}" (additionalProperties: false)`);
+      continue;
+    }
+    if (!isPlainObject(propSchema)) continue;
+    const expectedType = typeof propSchema.type === "string" ? propSchema.type : null;
+    if (expectedType && !_matchesType(value, expectedType)) {
+      errors.push(`field "${name}" expected type ${expectedType}, got ${_actualType(value)}`);
+    }
+  }
+  return errors.length === 0 ? { ok: true } : { ok: false, errors };
+}
+
+function _matchesType(value: unknown, type: string): boolean {
+  switch (type) {
+    case "string":  return typeof value === "string";
+    case "number":  return typeof value === "number" && !Number.isNaN(value);
+    case "integer": return typeof value === "number" && Number.isInteger(value);
+    case "boolean": return typeof value === "boolean";
+    case "array":   return Array.isArray(value);
+    case "object":  return isPlainObject(value);
+    case "null":    return value === null;
+    default:        return true;
+  }
+}
+
+function _actualType(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  return typeof value;
 }

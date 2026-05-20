@@ -13,18 +13,13 @@ metadata:
 
 **These are mandatory.** The smoke gate alone is not enough — smoke
 uses fixtures and short-circuit helpers that bypass the real runtime
-path. Two real-world failures on mai (2026-05-16, runs
-`00mp8anxfg0c26d80a0bcc46c6` and `00mp8niwdfd4d128e49ad442b8`,
-zendesk-draft-replies) BOTH passed acceptance smoke and BOTH crashed
-on first live execution because the worker didn't pre-flight the
-artifact against the host it would actually run on.
-
-The class of bug: smoke says "the artifact starts, branches correctly,
-ends cleanly with fixture inputs" — production says "the artifact
-spawns a binary that doesn't exist / reads env vars that aren't set
-/ shells out to a host-specific path". Build acceptance must prove
-the artifact's real runtime dependencies resolve on the target host,
-not just that the happy-path branches reach `rt.result`.
+path. The class of bug it misses: smoke says "the artifact starts,
+branches correctly, ends cleanly with fixture inputs" — production
+says "the artifact spawns a binary that doesn't exist / reads env
+vars that aren't set / shells out to a host-specific path". Build
+acceptance must prove the artifact's real runtime dependencies
+resolve on the target host, not just that the happy-path branches
+reach `rt.result`.
 
 Run every check below BEFORE calling `flow_build`. Any failure stops
 the build: return the gap to the build chat in plain English with the
@@ -65,11 +60,11 @@ discover the patterns from scratch. Add new patterns by editing
 `plugin/src/tools/flowdown-scan-scripts.ts` rather than each
 worker's skill.
 
-The real failure that triggered this rule: `fetch-candidates.sh`
-called `/home/node/.openclaw/skills/zendesk/scripts/zd`. The tool
-would have returned two findings (`hardcoded_user_home` AND
-`external_skill_ref`) before the build accepted. Run history is in
-`engram/inbox/2026-05-16-compile-preflight-and-logging-contract.md`.
+Example findings the scanner catches: a helper script calling
+`/home/node/.openclaw/skills/zendesk/scripts/zd` would return both a
+`hardcoded_user_home` finding (different user on the deploy host)
+AND an `external_skill_ref` finding (depends on a workspace-installed
+skill that may not be present). Either is a blocking error.
 
 ## Check 2 — Credential file existence
 

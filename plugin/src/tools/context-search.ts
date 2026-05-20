@@ -45,7 +45,7 @@ import {
   getAllAgentProfiles,
   type AgentProfile,
 } from "../agent-registry.js";
-import { workspaceGetDefault } from "./workspace-manager.js";
+import { getAgentWorkspaceIdSync, workspaceGetDefault } from "./workspace-manager.js";
 import {
   type FoldSearchResult,
 } from "./fold-client.js";
@@ -643,7 +643,7 @@ export async function handleSearch(
         bucketIdx: idx,
         label: "flows",
         timeoutMs,
-        promise: searchFlowsProvider(keywords, limits.flows, workspaceDir),
+        promise: searchFlowsProvider(keywords, limits.flows, workspaceDir, agentId),
       });
     }
 
@@ -816,31 +816,50 @@ async function searchFlowsProvider(
   keywords: string,
   limit: number,
   workspaceDir: string,
+  agentId: string,
 ): Promise<UnifiedResult[]> {
   // Also search the default workspace's flows as a shared/global library.
   // Agent-local hits get a boost inside searchFlows().
   let globalWorkspacePath: string | undefined;
+  let globalWorkspaceId: string | undefined;
   try {
     const defaultWs = await workspaceGetDefault();
     if (defaultWs?.localPath) globalWorkspacePath = defaultWs.localPath;
+    if (defaultWs?.id) globalWorkspaceId = defaultWs.id;
   } catch {
     // best effort -- a missing default workspace just means no global flows
   }
 
+  const agentWorkspaceId = getAgentWorkspaceIdSync(agentId) ?? undefined;
+
   const results = searchFlows(
     keywords,
-    { agentWorkspacePath: workspaceDir, globalWorkspacePath },
+    {
+      agentWorkspacePath: workspaceDir,
+      globalWorkspacePath,
+      agentWorkspaceId,
+      globalWorkspaceId,
+    },
     limit,
   );
 
   return results.map((f: SearchableFlow) => {
     const scope = f.isAgentLocal ? "agent" : "global";
-    const fallbackSnippet = `(flow with ${f.stepNames.length} steps; run via Flowdown v2 compile/accept/run)`;
+    // Direct-callable flows: surface the call signature in the path
+    // so a consuming agent reading the result sees both the flow name
+    // AND how to invoke it (no separate flow_describe round-trip just
+    // to learn whether it's callable). See plugin/skills/flowdown-invoke
+    // for the discover-then-call pattern.
+    const callTag = f.entryPointSummary ? ` ▶${f.entryPointSummary}` : "";
+    const wsTag = f.workspaceId ? `|ws:${f.workspaceId}` : "";
+    const fallbackSnippet = f.entryPointSummary
+      ? `direct-callable; use flow_runs_start({flowName, input}) or see flow_describe + flowdown-invoke`
+      : `(flow with ${f.stepNames.length} steps; run via Flowdown v2 compile/accept/run)`;
     return {
       provider: "flows",
       type: "flow",
-      path: `${f.name} [${scope}] -> ${f.path}`,
-      snippet: truncate(f.description || fallbackSnippet, 120),
+      path: `${f.name}${callTag} [${scope}${wsTag}] -> ${f.path}`,
+      snippet: truncate(f.description || fallbackSnippet, 160),
     };
   });
 }
@@ -851,8 +870,12 @@ async function searchTriggersProvider(
 ): Promise<UnifiedResult[]> {
   const hits = await searchFlowRuntime(keywords, {}, limit);
   return hits.map((h: FlowRuntimeHit) => {
+    // Full workspaceId rather than an 8-char prefix -- agents reading the
+    // hit often need it verbatim for follow-up calls (flow_describe,
+    // flow_runs_start, provider lifecycle RPCs). The `*` sentinel for
+    // workspace-agnostic providers is preserved.
+    const wsTag = h.workspaceId === "*" ? "ws:*" : `ws:${h.workspaceId}`;
     if (h.kind === "provider") {
-      const wsTag = h.workspaceId === "*" ? "ws:*" : `ws:${h.workspaceId.slice(0, 8)}`;
       const errTag = h.lastError ? ` ⚠ ${truncate(h.lastError, 60)}` : "";
       const snippet = truncate(
         h.description || `(${h.providerKind} provider, ${h.state}, no description)`,
@@ -867,7 +890,6 @@ async function searchTriggersProvider(
       };
     }
     // trigger subscription
-    const wsTag = h.workspaceId === "*" ? "ws:*" : `ws:${h.workspaceId.slice(0, 8)}`;
     const errTag = h.lastError ? ` ⚠ ${truncate(h.lastError, 60)}` : "";
     const fireTag = h.fireCount > 0 ? ` fired:${h.fireCount}` : "";
     const snippet = `${h.triggerType} -> ${truncate(h.binding, 120)}`;

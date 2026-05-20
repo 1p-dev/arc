@@ -88,8 +88,11 @@ Heading matches the directory name: `# Flow: daily-support-email-review`.
 
 > One-line description.
 
-## Trigger
+## Trigger                        (required IF no ## Entry Point)
 When this process runs, in plain English. One activation mode only.
+
+## Entry Point                    (required IF no ## Trigger)
+Direct invocation arguments (see "Entry Point" section below).
 
 ## What This Process Needs        (optional but preferred)
 - Plain-English capability, access, policy, or info the process relies on.
@@ -124,6 +127,61 @@ Plain-English business instruction.
 Catch-all for unhandled failures.
 **STOP**
 ```
+
+A flow needs at least ONE invocation source: a `## Trigger` (an
+external provider fires it — cron, webhook, channel message) OR an
+`## Entry Point` (an agent or operator calls it directly with
+arguments) OR both. A flow with neither cannot be invoked.
+
+## Entry Point
+
+Opt into direct invocation when the flow should be callable by an
+agent or by `flow_runs_start` with typed arguments — e.g. "start a
+group meeting scheduler for X invitees, Y date range".
+
+Format: bullet list of arguments, optional example call.
+
+```markdown
+## Entry Point
+
+Direct invocation arguments:
+
+- `meetingTitle` (string, required) — the meeting subject
+- `durationMins` (number, default 60) — how long the meeting is
+- `invitees` (array, required) — list of `{name, channel, address}`
+- `dateRange` (string, required) — e.g. "Mon-Fri next week"
+- `minimumAttendance` (string, optional) — rule for who must attend
+
+Example call:
+> Start the scheduler for a 60-min Local strategy call with Frank and
+> Sam, Mon-Fri next week, both required.
+```
+
+Bullet shape: `` - `argName` (type, modifier) — description ``
+
+- `argName` — camelCase identifier (letters, digits, `$`, `_`).
+- `type` — one of `string`, `number`, `integer`, `boolean`, `array`,
+  `object`. Defaults to `string` if omitted.
+- `modifier` — `required`, `optional` (default), or `default <value>`.
+  `default` implies optional. Combine: `(number, default 60)`.
+- `description` — what the argument means, in plain English.
+
+The example call (optional `> Example call:` blockquote) is shown to
+consuming agents via `flow_describe` so they can build inputs from
+natural-language operator requests.
+
+**Trigger-only vs direct-callable vs both:**
+
+| `## Trigger` | `## Entry Point` | Meaning |
+|---|---|---|
+| ✓ | — | Provider-driven only (cron / webhook / channel message) |
+| — | ✓ | Direct-callable only (agent or operator starts it with args) |
+| ✓ | ✓ | Both — accepts trigger events AND direct calls |
+
+The "both" case is common for campaign-style flows (operator starts
+it directly; inbound replies arrive via trigger). The artifact reads
+`EASY_INVOCATION_REASON` to know which path it's on (see the
+runtime-v4 SURFACE.md).
 
 ## Keywords
 
@@ -201,6 +259,25 @@ consider whether prose without backticks would read better.
 - Ask the missing business rule instead of inventing one.
 - Domain knowledge belongs in skills (`**RUN SKILL:** …`), not
   embedded as long manuals in source.
+
+## `save_memory` discipline
+
+`save_memory` is for durable facts the next compile/run needs to
+know — operator decisions, provider choices, channel mappings,
+named-contact wirings. Not for your own self-debugging notes
+mid-task.
+
+Save: *"Frank picked Brevo as the outbound email provider for the
+scheduler campaign"*, *"This flow's primary operator contact is
+`frank` via Telegram"*.
+
+Don't save: *"I shouldn't run duplicate parallel lint calls"*,
+*"The CLI name `flowdown-lint` doesn't exist, only the gateway
+tool `flowdown_lint`"*. Those are your own working notes — keep
+them in your reasoning, don't pollute the skill catalogue with
+recoveries from one-off mistakes. The skill catalogue is for
+facts the next session reads at the start; mid-task self-
+corrections rot it.
 
 ## Showing a flow
 

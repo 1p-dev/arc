@@ -22,6 +22,12 @@ export interface FlowBuild {
   acceptedAt: string | null;
   artifactAvailable: boolean;
   cleanedAt: string | null;
+  /**
+   * JSON Schema for the direct-invocation input (from manifest.entryPoint.inputSchema).
+   * Present when the source FLOW.md declared a `## Entry Point` section.
+   * Used by flow_runs_start to validate `input` before spawning the artifact.
+   */
+  entryPointInputSchema?: Record<string, unknown> | null;
 }
 
 export interface CreateFlowBuildParams {
@@ -35,6 +41,8 @@ export interface CreateFlowBuildParams {
   specHashes?: Record<string, string>;
   status?: FlowBuildStatus;
   acceptedAt?: string | null;
+  /** Optional: populated from the build's manifest.entryPoint.inputSchema. */
+  entryPointInputSchema?: Record<string, unknown> | null;
 }
 
 export interface ListFlowBuildsParams {
@@ -93,7 +101,18 @@ function rowToBuild(row: Record<string, unknown>): FlowBuild {
     acceptedAt: (row.acceptedAt as string) ?? null,
     artifactAvailable: row.artifactAvailable == null ? true : Number(row.artifactAvailable) !== 0,
     cleanedAt: (row.cleanedAt as string) ?? null,
+    entryPointInputSchema: parseEntryPointSchema(row.entryPointInputSchema),
   };
+}
+
+function parseEntryPointSchema(value: unknown): Record<string, unknown> | null {
+  if (value == null || typeof value !== "string" || value.trim() === "") return null;
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
 }
 
 export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
@@ -114,6 +133,7 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     acceptedAt: params.acceptedAt === undefined ? (status === "built" ? createdAt : null) : params.acceptedAt,
     artifactAvailable: true,
     cleanedAt: null,
+    entryPointInputSchema: params.entryPointInputSchema ?? null,
   };
 
   const db = getDb();
@@ -121,8 +141,8 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     `INSERT INTO flow_builds (
       id, workspaceId, flowName, flowPath, sourceHash,
       artifact, compileReport, specHashes, status, createdAt,
-      acceptedAt, artifactAvailable, cleanedAt
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      acceptedAt, artifactAvailable, cleanedAt, entryPointInputSchema
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     sql(build.id),
     sql(build.workspaceId),
@@ -137,6 +157,7 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     sql(build.acceptedAt),
     build.artifactAvailable ? 1 : 0,
     sql(build.cleanedAt),
+    build.entryPointInputSchema ? JSON.stringify(build.entryPointInputSchema) : null,
   );
 
   return build;

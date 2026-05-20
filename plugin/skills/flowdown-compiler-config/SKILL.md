@@ -64,6 +64,34 @@ operator might ever want to change without rebuilding, it's config.
 - File paths derived from env vars (`FLOWDOWN_APP_DATA_DIR`,
   `<NAME>_CREDENTIALS_PATH`).
 
+## Per-call entry-point args do NOT go in `defaultConfig`
+
+If the source FLOW.md has `## Entry Point`, those arguments
+(`meetingTitle`, `invitees`, `dateRange`, etc.) are PER-CALL inputs,
+not operator-tunable config. They flow through the runtime as
+`EASY_FLOW_INPUT_JSON` and are read via `rt.input` — validated
+against `manifest.entryPoint.inputSchema` by `flow_runs_start` and
+again by the artifact via `validateEntryPointInput`.
+
+Decide which surface each value belongs on:
+
+- **`defaultConfig` / `bindings.json`** — values the operator picks
+  ONCE for the flow and rarely changes (which Gmail account to read,
+  what schedule, what threshold, default urgency). Read at run time
+  via `loadFlowConfig(defaultConfig)`. Surfaces in `/manage/flows
+  → Configs`.
+- **`entryPoint.inputSchema`** — values the caller supplies on EACH
+  invocation (the specific meeting title, the specific invitees, the
+  specific date range). Read via `rt.input`. Surfaces in
+  `flow_describe` so consuming agents know what to pass.
+
+A single field is one or the other, never both. If you find yourself
+wanting both a default in `bindings.json` AND an override in the
+entry-point input, the field belongs in the entry-point (with a
+`default <value>` modifier in the source bullet) — `bindings.json`
+is for cross-call defaults the operator owns, not per-call defaults
+the caller might override.
+
 ## Secrets do NOT go in `defaultConfig` or `bindings.json`
 
 `bindings.json` is editable in the UI by anyone with workspace

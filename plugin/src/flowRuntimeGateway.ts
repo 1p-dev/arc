@@ -753,6 +753,7 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     compileReport: effectiveCompileReport,
     specHashes: isPlainObject(params.specHashes) ? params.specHashes as Record<string, string> : undefined,
     status,
+    entryPointInputSchema: resolveEntryPointInputSchema(params),
   });
 
   const triggers = status === "built"
@@ -942,8 +943,33 @@ function mergeCompileReportFromManifest(params: Record<string, unknown>): Record
   if (isPlainObject(params.bindings) && !isPlainObject(merged.bindings)) {
     merged.bindings = params.bindings;
   }
+  // Promote entryPoint (with both inputSchema and exampleCall) into
+  // compileReport so flow_describe can return the example sentence to
+  // consuming agents. The inputSchema also flows to its own column for
+  // fast validation in flow_runs_start; this is for the descriptive
+  // surface only.
+  if (isPlainObject(params.entryPoint) && !isPlainObject(merged.entryPoint)) {
+    merged.entryPoint = params.entryPoint;
+  }
+  // Top-level description field (some manifests carry one) is useful in
+  // flow_describe for the operator-facing summary.
+  if (typeof params.description === "string" && typeof merged.description !== "string") {
+    merged.description = params.description;
+  }
 
   return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
+function resolveEntryPointInputSchema(params: Record<string, unknown>): Record<string, unknown> | null {
+  // Manifest top-level `entryPoint.inputSchema` is the canonical place.
+  // Workers writing the manifest should emit it when the source FLOW.md
+  // declared a `## Entry Point` section (the linter populates the schema
+  // and stashes it on the parsed flow; the compiler reads it through).
+  const ep = params.entryPoint;
+  if (isPlainObject(ep) && isPlainObject(ep.inputSchema)) {
+    return ep.inputSchema as Record<string, unknown>;
+  }
+  return null;
 }
 
 function resolveCredentialEnv(params: Record<string, unknown>): Record<string, string> {

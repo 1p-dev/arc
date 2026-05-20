@@ -1,6 +1,6 @@
 ---
 name: flowdown-compiler-artifact
-description: How to write the Flowdown Node artifact.mjs and its manifest.json. Covers the manifest contract (flowName, sourceHash, smokeTape, triggerSubscriptions, bindings), the smoke-tape responsibilities, the flow_build tool call shape, worker-context anti-patterns (don't hand-roll WebSocket clients, don't probe DB schema, etc.), the runtime contract (what main() must honour, smoke guards, long-loop patterns), the shared helpers in flowdown-runtime/helpers, and the gotchas list (three-branch resume, target:operator semantics, greeting:, smokeOverrideTarget, schemas, __rt.step checkpoint, idempotency, broken rt.ask_agent workaround). Load on every flow compile.
+description: How to write the Flowdown **Node** artifact.mjs and its manifest.json (kind=node only — the only compile kind today). Covers the manifest contract (flowName, sourceHash, smokeTape, triggerSubscriptions, bindings, entryPoint), the smoke-tape responsibilities, the flow_build tool call shape, worker-context anti-patterns, the runtime contract (rt.reason trigger/resume/direct branches, what main() must honour, smoke guards, long-loop patterns), the shared helpers in flowdown-runtime/helpers (loadFlowConfig, validateEntryPointInput, sanitiseAgentText, etc.), and the gotchas list. Load on every Node-kind compile via the flowdown-compiler-node router.
 color: indigo
 emoji: "🏗️"
 disable-model-invocation: true
@@ -9,17 +9,21 @@ metadata:
     emoji: "🏗️"
 ---
 
-# Flowdown Compiler — Writing the artifact (manifest, smoke, runtime, gotchas)
+# Flowdown Compiler — Writing the Node artifact (manifest, smoke, runtime, gotchas)
 
-This is the meat of writing the `.mjs`. Manifest shape + smoke tape +
-runtime contract + the worker-context anti-patterns that have
-actually burned compile sessions + the gotchas the templates implement
-for you. Load on every flow compile.
+The meat of writing the `.mjs` for **Node-kind** flows (the only
+compile kind today; future kinds — Python, n8n, etc. — will own
+sibling skills like `flowdown-compiler-python-artifact`). Manifest
+shape + smoke tape + runtime contract + the worker-context
+anti-patterns that have actually burned compile sessions + the
+gotchas the templates implement for you. Loaded by the
+`flowdown-compiler-node` router on every Node compile.
 
 ## Manifest
 
 Required: `flowName`, `flowPath`, `sourceHash`, `artifact`, `smokeTape`
-(or `smokeRuns`). Optional: `triggerSubscriptions`, `bindings`.
+(or `smokeRuns`). Optional: `triggerSubscriptions`, `bindings`,
+`entryPoint`.
 
 ```json
 {
@@ -38,9 +42,35 @@ Required: `flowName`, `flowPath`, `sourceHash`, `artifact`, `smokeTape`
   ],
   "bindings": {
     "credentials": [{ "envVar": "ZENDESK_CREDENTIALS_PATH", "name": "zendesk" }]
+  },
+  "entryPoint": {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ticketId":   { "type": "string", "description": "Zendesk ticket id" },
+        "amount":     { "type": "number", "description": "Refund amount", "default": 25 },
+        "reason":     { "type": "string", "description": "Why we're refunding" }
+      },
+      "required": ["ticketId", "reason"],
+      "additionalProperties": false
+    },
+    "exampleCall": "Refund $25 for ticket 12345 because the duplicate charge was confirmed"
   }
 }
 ```
+
+### Entry Point (direct-invocation manifest field)
+
+Emit `entryPoint` when the source FLOW.md has a `## Entry Point`
+section (parsed by the linter into a JSON Schema, available on
+`parsedFlow.entryPoint.inputSchema`). The gateway persists this
+schema on the build row; `flow_runs_start` validates `input`
+against it before spawning. The artifact MUST re-validate at the
+top of `main()` (see "Runtime contract" below).
+
+If the source has both `## Trigger` and `## Entry Point`, emit
+BOTH `triggerSubscriptions` AND `entryPoint` — the artifact handles
+both invocation reasons.
 
 For multi-branch coverage (e.g. testing the approve path AND the
 decline path separately):
@@ -157,27 +187,22 @@ correct workspace, sees no build with the matching `workspaceId`,
 and falls back to the prose-inferred trigger declaration (typed as
 `"webhook"` instead of `"event"`, missing the manifest-side filter).
 Net result: the trigger row exists in `flow_trigger_state` but the
-ingress lookup misses it and inbound POSTs return 404. Caught
-2026-05-15 during the test-webhook-analyse compile. The compile
+ingress lookup misses it and inbound POSTs return 404. The compile
 session always knows the operator's workspace UUID via the chat
 context — pass it explicitly.
 
-## Worker-context anti-patterns that have actually bitten
+## Worker-context anti-patterns
 
-These came out of real worker sessions compiling v4 flows on mai
-(2026-05-15, session log in
-`engram/inbox/2026-05-15-phase9-live-e2e-on-mai.md`). The compiles
-finished but the workers burned ~12 minutes each going down rabbit
-holes. Skip these.
+The patterns below are easy to slip into and waste worker time.
+Skip them.
 
 ### Don't hand-roll a WebSocket gateway client
 
-Three sessions on 2026-05-15 (7b8a567f, be66db1e, c34e96d7)
-reinvented a `/tmp/easy-rpc.mjs` or `/tmp/gateway-rpc.mjs` to call
-`flow.build` directly. Worker subagents don't have device pairing;
-every attempt fails with `origin not allowed` / `Tool not available`
-/ `pairing required`. Call `flow_build` directly — it's the plugin
-tool that exists to avoid this.
+Reinventing `/tmp/easy-rpc.mjs` or `/tmp/gateway-rpc.mjs` to call
+`flow.build` directly does not work. Worker subagents don't have
+device pairing; every attempt fails with `origin not allowed` /
+`Tool not available` / `pairing required`. Call `flow_build`
+directly — it's the plugin tool that exists to avoid this.
 
 ### Don't use `flowdown rpc flow.build`
 
@@ -276,8 +301,7 @@ Each `flow_*` table uses a different key column for "this run":
 A generic "WHERE runId OR id OR ownerRunId" query across multiple
 tables fails on whichever table doesn't have the column. Run
 `.schema <table>` for each table you intend to query before writing
-the SQL. Two worker sessions (2026-05-15) burned time on
-`no such column` errors from this pattern.
+the SQL.
 
 ### Don't `find | xargs grep` over `dist/` or binary assets
 
@@ -347,7 +371,21 @@ flow, reach for the helper instead.
 
 `flowdown-tools` § "How a v4 artifact actually runs" describes the
 trigger/resume/final invocation model and exit-code semantics —
-read it once. The shape of `main()` you'll write:
+read it once.
+
+`rt.reason` reads `EASY_INVOCATION_REASON` and is one of three values:
+
+- `"trigger"` — external provider fired the flow (cron / webhook /
+  channel message). `rt.input` is the normalised provider payload.
+- `"resume"` — subsequent invocation after `rt.await` matched. Read
+  `rt.resumeEvent` for the matched event.
+- `"direct"` — agent or operator started the run via
+  `flow_runs_start`. `rt.input` is the validated entry-point input.
+  Only fires when the source FLOW.md declared `## Entry Point` —
+  `flow_runs_start` refuses with `not_direct_callable` otherwise,
+  so the artifact never sees `"direct"` without a schema.
+
+The shape of `main()` for a trigger-only flow:
 
 ```js
 import { FlowdownRuntime } from "flowdown-runtime";
@@ -371,9 +409,47 @@ async function main() {
 runArtifact(main);
 ```
 
-`rt.reason` reads `EASY_INVOCATION_REASON`; `rt.input` parses
-`EASY_FLOW_INPUT_JSON`; `rt.resumeEvent` parses
-`EASY_RESUME_EVENT_JSON` (null on trigger).
+For a direct-callable flow (source has `## Entry Point`), validate
+input at the top of `main()` and branch on `reason`:
+
+```js
+import { FlowdownRuntime } from "flowdown-runtime";
+import { runArtifact, currentStep, validateEntryPointInput } from "flowdown-runtime/helpers";
+
+// Embedded by the compiler from the source's parsed ## Entry Point.
+const INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    meetingTitle: { type: "string" },
+    durationMins: { type: "number", default: 60 },
+    invitees:     { type: "array" },
+  },
+  required: ["meetingTitle", "invitees"],
+  additionalProperties: false,
+};
+
+async function main() {
+  const rt = FlowdownRuntime.fromEnv();
+
+  if (rt.reason === "direct") {
+    const input = validateEntryPointInput(rt.input, INPUT_SCHEMA);
+    return handleDirect(rt, input);
+  }
+  if (rt.reason === "trigger") return handleTrigger(rt);
+
+  // reason === "resume"
+  const step = await currentStep(rt);
+  // ... resume dispatch
+}
+
+runArtifact(main);
+```
+
+For a flow with BOTH `## Trigger` AND `## Entry Point`, handle all
+three reasons. Direct starts the campaign; trigger handles inbound
+events; resume continues after awaits. `validateEntryPointInput`
+applies defaults from the schema for any optional fields the caller
+omitted — use its return value, not the raw `rt.input`.
 
 ### Smoke guards on YOUR direct calls
 
@@ -409,10 +485,7 @@ reference.
 ## Gotchas this system has actually hit
 
 These are the failures that burn retry budget if you forget them. The
-templates implement them all; check yours has them after editing. The
-list comes from the first real-world deploy on mai
-(`engram/inbox/2026-05-14-runtime-v4-real-world-mai.md`) + the
-2026-05-15 phase 9 sessions.
+templates implement them all; check yours has them after editing.
 
 ### Things every artifact must do
 
@@ -519,8 +592,7 @@ list comes from the first real-world deploy on mai
    then the actual agent dispatch fails with `system_error` ("gateway
    internal dispatch not available; cannot reach
    flow.runtime.callAgent"); the publish-ask.failed event isn't
-   matched against the wait, so the run suspends forever. Real failure
-   on 2026-05-15 (qa-test-email-reply, run `00mp6t2kju7…`).
+   matched against the wait, so the run suspends forever.
 
    Until the gateway gap is closed, **do not use `rt.ask_agent`** for
    LLM work inside an artifact. Workarounds:
@@ -537,10 +609,10 @@ list comes from the first real-world deploy on mai
    `plugin/src/runtime-v4/asks.ts:208` — the throw site).
 
 10. **Don't `tools_load` from artifacts.** That's an LLM-only
-    affordance and risks the auto-bump deadlock (real bug from the
-    2026-05-14 mai deploy: 100+ yield loops). Artifacts that need tool
-    execution use `flow.runtime.tools.call` directly via the CLI / RPC
-    surface.
+    affordance and risks the auto-bump deadlock (artifacts that have
+    tried it have seen 100+ yield loops). Artifacts that need tool
+    execution use `flow.runtime.tools.call` directly via the CLI /
+    RPC surface.
 
 11. **Don't pass `value: undefined` to `rt.state.set`.** The gateway
     validator throws "value is required" because `JSON.stringify`
@@ -567,11 +639,11 @@ list comes from the first real-world deploy on mai
     const clean = sanitiseAgentText(response.text ?? "");
     ```
 
-    Wrong (deprecated 2026-05-18) — prepending an instruction telling
-    the bound LLM to call `skills_load` itself. Models echo the
-    directive back as literal text into customer-facing surfaces.
-    Real failure on 2026-05-17: a Zendesk draft was posted as
-    `<skills_load names="..." />\n{"body":"Hi,..."}`.
+    Wrong — prepending an instruction telling the bound LLM to call
+    `skills_load` itself. Models echo the directive back as literal
+    text into customer-facing surfaces (the shape of bug this catches
+    is a posted reply containing literal markup like
+    `<skills_load names="..." />` followed by a JSON envelope).
 
     Also wrong — inlining the skill body into a hand-rolled prompt
     template. That keeps the body in two places and drifts on the

@@ -30,10 +30,22 @@ half:
 - Resolve the compile's external needs silently (existing providers,
   credentials, contacts) and only ask about real gaps.
 - Create a fresh compile job and spawn the coordinator. The
-  coordinator writes the plan and dispatches the actual compile
-  worker — you don't write the artifact, you don't call `flow.build`.
+  coordinator runs a two-spawn flow: first a plan agent
+  (`flowdown-compile-plan` + `flowdown-compiler-architect`) that
+  writes `plan.md`, then a compile worker
+  (`flowdown-compiler-node`) that reads the plan and produces
+  the artifact. You don't write the artifact, you don't call
+  `flow.build`.
 - When the job returns, tell the operator what changed in their
   world. Plain English, no `flow_build_…` ids.
+
+**You do not author the FLOW.md from this skill.** If the source
+doesn't exist yet, or needs heavy rewriting, switch to the
+`flowdown` skill and author it there first; come back here when
+there's a source to compile. This skill is for compiling an
+existing FLOW.md, not for designing one. Authoring + compiling in
+the same session burns context and tends to ship un-previewed
+source straight into a doomed compile job.
 
 ## Goal
 
@@ -43,98 +55,187 @@ talk to each other. Walk them through it. The path is: pre-flight in
 this chat → spawn a coordinator job → report the result back. Expect
 back-and-forth in pre-flight; that's the work.
 
-## Path
+## Path — strict order, no skipping ahead
 
-1. Lint the `FLOW.md` (`flowdown_lint`). If it fails, route back to
-   `flowdown` to fix the source.
-2. Run **Pre-flight** below.
-3. Create a fresh job and spawn the coordinator.
-4. When the coordinator returns, deliver the result to the operator
-   in plain English.
+Each step is a gate: do not begin step N until step N-1 is complete.
+The whole sequence runs in THIS chat before any coordinator job
+exists. Spawning the coordinator with gaps in steps 1-6 produces a
+doomed compile (the coordinator can't fix what's not wired)
 
-## Pre-flight
+### Step 1 — Load all the tools you'll need (BLOCKING)
 
-The compiled program will need things from the world: external
-accounts, credentials, schedules, recipients, addresses, automation
-toggles. Pre-flight resolves what it can silently and asks the
-operator only what's actually missing — in plain English.
+Call ONCE, up front:
 
-### 1. Read the source
+```
+tools_load({
+  toolsets: ["job-admin"],
+  names: ["flowdown_lint", "workspace_list", "workspace_read_file",
+          "user_prompt", "contacts_manage", "skills_refresh"],
+})
+```
 
-List every concrete dependency the artifact will need: external
+Bumps are scarce; if you load tools mid-task they may not appear
+in time. If `flowdown_lint`, `job_create`, or `oc_sessions_spawn`
+don't show on your tool list after this call, tell the operator the
+toolset isn't available this turn and stop — do not improvise with
+shell commands.
+
+### Step 2 — Resolve the workspace ID (BLOCKING)
+
+Call `workspace_list({})` and pick the operator's main workspace.
+Use the real UUID. **Never use placeholders like
+`00000000-0000-0000-0000-000000000000`** — that's the most common
+preflight self-own.
+
+### Step 3 — Read the source (BLOCKING)
+
+If the FLOW.md exists: `workspace_read_file` it. If it doesn't yet
+exist: stop here, you're not at compile time, you're at design
+time — route to the `flowdown` skill to author the source first.
+
+Enumerate every concrete dependency the artifact will need: external
 accounts (Gmail, Telegram, Zendesk, …), credentials, named business
-phrases ("the support inbox", "weekday morning", "Frank's approval"),
-and any choice that changes production behaviour.
+phrases, named contacts, schedules, recipients, automation toggles.
+Write the list as plain text — you'll walk it in step 5.
 
-### 2. Resolve silently from existing state
+If the source has a `## Entry Point` section, the flow is
+direct-callable — surface this to the operator in plain English so
+they know how the flow will be invoked. Example:
 
-Check, in order, before asking anything:
+> *"Once compiled, this flow will be callable as
+> `flow_runs_start('group-meeting-scheduler', { meetingTitle, durationMins, invitees, dateRange })`.
+> You'll also be able to start it from the chat by name."*
 
-- source-adjacent `compilation-notes.md` (durable per-flow Q&A from
-  prior compiles — this is where past answers live)
-- the operator's prior instructions in this chat
-- existing flow config / accepted build manifest in this workspace
-- providers in `flow.providers.list` (and the sentinel workspace `*`
-  for channel adapters)
-- provider config under `trigger-providers/<name>/PROVIDER.md`
-- saved credential files at `<workspace>/config/credentials/<service>.json`
-- contacts directory via `flow.runtime.contacts.primary` /
-  `flow.runtime.contacts.find` — is there a primary operator in
-  `list_main`? Are the named contacts the FLOW.md mentions actually
-  in the directory? Contacts are identified by `id` (e.g. `"frank"`)
-  and grouped by `listId` (defaults to `"list_main"`); no workspace
-  scoping (changed 2026-05-17 — the old workspace partitioning
-  caused silent "no primary operator" failures when the chat and
-  flow lived in different workspaces).
-- nearby `bindings.json`, current workspace files
+This is the operator's confirmation that the entry-point shape
+matches what they expect. If they wanted different args, fix the
+source in `flowdown` BEFORE proceeding to Step 4.
 
-If found, resolved silently — don't surface for confirmation unless
-genuinely ambiguous (two candidate Gmail accounts, no obvious match).
+### Step 4 — Inventory existing state (BLOCKING)
 
-### 3. Sort the gaps
+For each dependency from step 3, check in order:
 
-| Bucket | Action |
+1. source-adjacent `compilation-notes.md` (prior decisions live here)
+2. `flow.providers.list({workspaceId})` — for the channels and
+   external sources (also workspace `*` for channel adapters)
+3. credential files at `<workspace>/config/credentials/<service>.json`
+4. contacts directory via `flow.runtime.contacts.primary` /
+   `flow.runtime.contacts.find` — primary operator in `list_main`,
+   named contacts the FLOW.md mentions
+5. skills the FLOW.md references via `**RUN SKILL:**` — present in
+   the workspace skills dir or global catalogue?
+6. existing flow config / accepted build manifest in this workspace
+7. operator's prior instructions in this chat
+
+Output a single "have X / missing Y" summary to yourself (do not yet
+show the operator).
+
+### Step 5 — Close every gap, in this chat, before moving on (BLOCKING)
+
+| Gap | Action |
 |---|---|
-| **Missing connection** — external account / service / credential isn't set up yet (no provider, no credential, no API key) | Switch to `provider-setup` for that service *in this chat, right now*. Walk the operator through opening the source admin, the clicks, where to paste the JSON. Do not stop and report. The setup ritual *is* the action. |
-| **Missing contact** — FLOW.md uses generic operator references (`**ASK OPERATOR:** ...`) but the contacts directory has no primary operator, OR a named contact in FLOW.md is missing. | Use the `contacts_manage` agent tool to add it in this chat. For the primary operator, ask the operator how they prefer to be reached (Telegram bot, email, in-app) and add the channel. One short question, then move on. |
-| **Operator choice** — business decision only the operator can make (which of two Gmail accounts, which addresses count as support, what schedule, what threshold, what recipients, automation on/off) | Ask in plain English. One question per gap. |
+| **Missing connection** — provider/credential not set up | Run the `provider-setup` ritual IN THIS CHAT. The setup is the action; do not defer it to the coordinator. |
+| **Missing contact** — primary operator absent, or a named contact missing | Use `contacts_manage` IN THIS CHAT. One short question per missing channel, then add. |
+| **Missing skill** — `RUN SKILL:` target not in catalogue | `skills_refresh`. If still missing, install the skill (workspace skills dir) before continuing. |
+| **Operator choice** — business decision (which Gmail, what schedule, what threshold) | One `user_prompt` question per gap. Plain English. Persist answer to `compilation-notes.md` BEFORE moving on. |
 
-False positives — these are *not* missing connections:
+Do NOT proceed to step 6 with any gap still open. Doomed compile
+jobs are the #1 cost of skipping this.
 
-- Outbound to a configured channel (Telegram send, Slack send, etc.)
-  — handled by `channel_send` against an existing channel-message
-  provider. Check `flow.providers.list` first.
-- `operator_notify` routes — already routed via `operator.json`.
-- Read tools the runtime exposes — check `flowdown-tools` first.
+Not gaps (false positives — don't waste a round-trip):
 
-### 4. Asking operator-choice questions
+- Outbound on a configured channel-message provider (`channel_send`
+  uses it; `flow.providers.list` shows it).
+- `operator_notify` routes — already wired via the contacts directory.
+- Runtime read verbs (`rt.state.*`, `rt.contacts.*`, etc.) — see
+  `flowdown-tools`.
 
-The right question is one a colleague would type in chat: *"Which
-Gmail account should this check?"*, *"What schedule — weekday
-mornings, daily, on demand?"*. Use `user_prompt` typed fields;
-`secret` fields for credentials. Never present an "I don't know /
-what does this mean?" option — that's a sign the question itself is
-broken.
+### Step 6 — Lint the FLOW.md (BLOCKING)
 
-For the operator-language rules (jargon to drop, no internal
-narration, translation table), follow `flowdown-compiler-system`.
+Call `flowdown_lint({ path })`. Treat the result as authoritative.
 
-### 5. Persist the answers
+- `ok: true` → continue to step 7.
+- `ok: false` → fix against reported errors (route to `flowdown`
+  skill if structural), then re-lint. ONE call per re-lint, NOT
+  three in parallel.
+- Tool can't be invoked → stop, tell the operator the linter is
+  unavailable, do NOT show the file as ready, do NOT do a
+  "manual structural pass".
 
-So next compile doesn't re-ask:
+Warnings: `flowdown_lint` is a gateway tool, not a shell binary —
+no `flowdown lint`. Your prose read is not a substitute (it checks
+Y7, R2, R6, R7, K1, K2, C2 rules that prose-eye misses).
 
-- **Business choices** → append to `compilation-notes.md` beside the
-  `FLOW.md` with plain headings ("Schedule", "Gmail account", "Support
-  addresses") and the operator's wording.
-- **Credentials** → save under
-  `<workspace>/config/credentials/<service>.json`. Never echo back,
-  never put in compile-notes / chat / task output.
-- **Provider settings** → update the relevant
-  `trigger-providers/<name>/PROVIDER.md`.
+### Step 7 — Persist the chat-side decisions to `compilation-notes.md`
 
-Pre-flight should converge to zero questions over time. Don't create
-the compile job while operator-choice questions remain unanswered,
-unless the operator explicitly asks for a draft compile.
+`compilation-notes.md` is the right place for per-flow durable
+facts (operator decisions, provider choices, contact wirings).
+`save_memory` is for cross-flow durable facts that apply beyond
+this one compile. Neither is for your own mid-task working notes
+— those stay in your reasoning, not in either store. See
+`flowdown` skill § "save_memory discipline".
+
+
+
+Append (or create) `<flow-dir>/compilation-notes.md` with:
+
+```yaml
+origin:
+  chat_session_id: <this session id, from your runtime context>
+  chat_url: https://<host>/chat/agent/<agentId>/<topic>/<sessionId>
+  operator: <operator name or id>
+  created_at: <ISO timestamp>
+
+decisions:
+  - <plain-English heading>: <operator's wording>
+  # one entry per operator-choice question answered above
+
+# Only if the source has a `## Entry Point` section
+entry-point:
+  example-call: <the > Example call: line from the source, verbatim>
+  args:
+    - meetingTitle (string, required)
+    - durationMins (number, default 60)
+    - invitees (array, required)
+    # one bullet per arg, mirroring the source
+```
+
+This is the breadcrumb back to the design conversation. When the
+flow misbehaves three months from now, the next agent walks from
+the flow dir → `compilation-notes.md` → chat URL → full design
+context. Without it, the only trail is git blame on FLOW.md, which
+doesn't carry the why.
+
+For new compiles, also persist:
+- credentials at `<workspace>/config/credentials/<service>.json`
+  (never echo, never log)
+- provider settings at `trigger-providers/<name>/PROVIDER.md`
+
+### Step 8 — Spawn the compile job
+
+Only now. Two rules before you call `oc_sessions_spawn`:
+
+- **If you looped back to Step 5 to close a gap mid-sequence,
+  re-run Step 4 inventory before spawning.** A fix in one place
+  can change the inventory (a freshly-added skill flips a `RUN
+  SKILL:` from missing to present; a freshly-saved credential
+  changes the credentials check). Spawning against a stale
+  inventory is how you ship the same doomed compile twice.
+- **Recompile-after-setup-fix = REUSE the prior compile job.**
+  Adding a missing skill, dropping a credential file, or wiring
+  a provider doesn't change the artifact shape — it changes the
+  environment around it. The fresh-vs-reuse table below covers
+  the full rules; the short version is: if the FLOW.md itself
+  didn't change, reuse the open job. A "Retry" job for a setup
+  fix is almost always wrong.
+
+See "Spawning the compile job" below for the full fresh-vs-reuse
+rules and the spawn-prompt shape.
+
+### Step 9 — Wait for the coordinator, deliver in plain English
+
+When the coordinator returns, translate `{status, buildId, ...}`
+into operator language. No `flow_build_...` ids in the message;
+say what changed in their world.
 
 ## Spawning the compile job — fresh vs. reuse
 
@@ -164,6 +265,10 @@ that doesn't change the artifact's shape. Examples:
 - Raising or lowering a numeric threshold
 - Adding / removing a single skill name from a step that already had
   a `**RUN SKILL:**` reference
+- **Recompile after a setup fix** — you installed a missing skill /
+  added a credential file / wired a provider, and the FLOW.md
+  itself didn't change. The previous coordinator's plan is still
+  valid; only the environment around it changed. Reuse.
 
 For these, your message to the operator should look like:
 
@@ -293,7 +398,7 @@ Coordinator instructions:
       to specify in the plan. The artifact passes `config.skills` to
       `rt.callAgentText` / `rt.ask_agent` / `rt.ask_human` via the
       `skills:` option; the gateway auto-prepends the SKILL.md bodies.
-      No hand-rolled `skillPreamble` (deprecated 2026-05-18).
+      No hand-rolled `skillPreamble` (deprecated).
 - Plan has exactly one downstream task: compile and accept the build,
   delegated to agentId "flowdown-compiler".
 - If a remaining operator-choice gap surfaces, stop and report it

@@ -144,17 +144,34 @@ function extractPlanContext(plan: string | undefined, taskTitle: string): string
   return `\n\n## Plan Context\n\n${capped}`;
 }
 
-export async function readPlanFile(workspaceUri: string): Promise<string | null> {
+/**
+ * Read the job's plan.md, scoped to the job's basePath inside the workspace.
+ *
+ * Never reads from the workspace root. The main workspace root is shared
+ * across every job; a leftover plan.md from a previous job (observed:
+ * yesterday's haiku plan injected into a Flowdown compile coordinator,
+ * 2026-05-20) leaks straight into unrelated prompts.
+ *
+ * Returns null when:
+ *   - `workspace.path` is missing -- workspace is not job-scoped, refuse
+ *     to read anything (the alternative is reading whatever stale file
+ *     happens to be at the root).
+ *   - plan.md doesn't exist at the scoped location.
+ */
+export async function readPlanFile(workspace: WorkspaceRef): Promise<string | null> {
+  if (!workspace.path) return null;
   try {
-    return await fs.readFile(path.join(workspaceUri, "plan.md"), "utf-8");
+    return await fs.readFile(path.join(workspace.uri, workspace.path, "plan.md"), "utf-8");
   } catch {
     return null;
   }
 }
 
-async function readContextFile(workspaceUri: string): Promise<string | null> {
+/** Same scoping rule as readPlanFile: refuse to read workspace-root context.md. */
+async function readContextFile(workspace: WorkspaceRef): Promise<string | null> {
+  if (!workspace.path) return null;
   try {
-    return await fs.readFile(path.join(workspaceUri, "context.md"), "utf-8");
+    return await fs.readFile(path.join(workspace.uri, workspace.path, "context.md"), "utf-8");
   } catch {
     return null;
   }
@@ -175,10 +192,10 @@ export async function buildTaskWorkerContext(job: Job, task: Task, workspaceRefs
     ? buildSandboxConstraints(job.team.config.sandbox, workspaceRefs)
     : "";
 
-  const primaryUri = workspaceRefs[0]?.uri;
+  const primary = workspaceRefs[0];
   const [planText, contextText] = await Promise.all([
-    primaryUri ? readPlanFile(primaryUri) : null,
-    primaryUri ? readContextFile(primaryUri) : null,
+    primary ? readPlanFile(primary) : null,
+    primary ? readContextFile(primary) : null,
   ]);
   const planContext = extractPlanContext(planText ?? undefined, task.title);
 

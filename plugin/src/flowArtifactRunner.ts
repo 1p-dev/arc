@@ -34,6 +34,13 @@ export interface StartArtifactRunParams {
   triggeredBy?: { kind: string; ref?: string };
   buildId?: string;
   sourceHash?: string | null;
+  /**
+   * Sets `EASY_INVOCATION_REASON` on the first invocation. Default
+   * "trigger" (artifact was fired by an external provider). Pass
+   * "direct" when an agent or operator started the run with explicit
+   * input via flow_runs_start (the flow's declared `## Entry Point`).
+   */
+  invocationReason?: "trigger" | "direct";
   runtimeGrant?: {
     allowedMethods?: string[];
     agents?: string[];
@@ -108,7 +115,7 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
       EASY_WORKSPACE_ID: run.workspaceId,
       EASY_FLOW_NAME: run.flowName,
       EASY_AGENT_ID: run.agentId,
-      EASY_INVOCATION_REASON: "trigger",
+      EASY_INVOCATION_REASON: params.invocationReason ?? "trigger",
       ...(params.gatewayUrl ? { EASY_GATEWAY_URL: params.gatewayUrl } : {}),
       ...inputDelivery.env,
       FLOWDOWN_RUNTIME_ENDPOINT: runtimeEndpoint,

@@ -173,6 +173,95 @@ export function interpolate(template, values = {}) {
 //   {"body":"Hi,\n\nThanks for checking..."}
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// validateEntryPointInput — artifact-side schema validation
+//
+// When the source FLOW.md declares a `## Entry Point`, the compiler embeds
+// the parsed JSON Schema on the manifest. The gateway also validates input
+// in flow_runs_start before spawning, but the artifact should re-validate
+// at the top of main() to:
+//   - catch direct artifact invocations that bypassed the gateway
+//   - apply defaults for optional fields with `default <value>` modifiers
+//   - give the artifact a typed, validated input object to work with
+//
+// Returns a normalised input object (with defaults applied). Throws on
+// validation failure with a clear error so the run fails fast.
+//
+// Usage at the top of main():
+//
+//   import { FlowdownRuntime } from "flowdown-runtime";
+//   import { validateEntryPointInput } from "flowdown-runtime/helpers";
+//   const INPUT_SCHEMA = { type: "object", properties: {...}, required: [...] };
+//   const rt = FlowdownRuntime.fromEnv();
+//   if (rt.reason === "direct") {
+//     const input = validateEntryPointInput(rt.input, INPUT_SCHEMA);
+//     // ... use input
+//   }
+// ---------------------------------------------------------------------------
+
+export function validateEntryPointInput(input, schema) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new Error(`Entry point input must be an object, got ${input === null ? "null" : typeof input}`);
+  }
+  if (!schema || typeof schema !== "object") {
+    throw new Error("Entry point schema is missing or invalid");
+  }
+  const properties = (schema.properties && typeof schema.properties === "object") ? schema.properties : {};
+  const required = Array.isArray(schema.required) ? schema.required.filter((r) => typeof r === "string") : [];
+  const additionalProps = schema.additionalProperties !== false;
+  const errors = [];
+
+  for (const name of required) {
+    if (!(name in input)) errors.push(`missing required field "${name}"`);
+  }
+
+  // Apply defaults from the schema for fields not present in input.
+  const out = { ...input };
+  for (const [name, propSchema] of Object.entries(properties)) {
+    if (name in out) continue;
+    if (propSchema && typeof propSchema === "object" && "default" in propSchema) {
+      out[name] = propSchema.default;
+    }
+  }
+
+  for (const [name, value] of Object.entries(out)) {
+    const propSchema = properties[name];
+    if (!propSchema) {
+      if (!additionalProps) errors.push(`unknown field "${name}" (additionalProperties: false)`);
+      continue;
+    }
+    if (!propSchema || typeof propSchema !== "object") continue;
+    const expectedType = typeof propSchema.type === "string" ? propSchema.type : null;
+    if (expectedType && !_matchesType(value, expectedType)) {
+      errors.push(`field "${name}" expected type ${expectedType}, got ${_actualType(value)}`);
+    }
+  }
+
+  if (errors.length > 0) {
+    throw new Error(`Entry point input validation failed: ${errors.join("; ")}`);
+  }
+  return out;
+}
+
+function _matchesType(value, type) {
+  switch (type) {
+    case "string":  return typeof value === "string";
+    case "number":  return typeof value === "number" && !Number.isNaN(value);
+    case "integer": return typeof value === "number" && Number.isInteger(value);
+    case "boolean": return typeof value === "boolean";
+    case "array":   return Array.isArray(value);
+    case "object":  return value !== null && typeof value === "object" && !Array.isArray(value);
+    case "null":    return value === null;
+    default:        return true;
+  }
+}
+
+function _actualType(value) {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  return typeof value;
+}
+
 export function sanitiseAgentText(text, opts = {}) {
   const jsonFields = opts.jsonFields ?? ["replyBody", "body", "text", "message", "content"];
   let out = String(text ?? "").trim();

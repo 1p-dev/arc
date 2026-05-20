@@ -40,11 +40,14 @@ export function createFlowRunsStartTool() {
     name: "flow_runs_start",
     label: "Start Flow Run",
     description:
-      "Start a v4 flow run. Pass `workspaceId` and `flowName`; for compiled flows the latest accepted build " +
-      "is used automatically. For hand-written flows (e.g. demos / smoke tapes), pass `artifact` with " +
-      "{command, args, cwd} so the gateway can spawn it directly. `input` (object) is forwarded to the " +
-      "artifact as EASY_FLOW_INPUT_JSON. Returns {runId, flowName, status}; pair with `flow_runs_get` to " +
-      "watch progress.",
+      "Invoke a compiled Flowdown flow directly with typed input. ONLY works for flows that declared a " +
+      "`## Entry Point` section in their source — others return `not_direct_callable` with a pointer to " +
+      "fire via their trigger or recompile. Always call `flow_describe({workspaceId, flowName})` FIRST to " +
+      "get the entry-point schema; build input to match; this tool validates before spawning. For " +
+      "hand-written ad-hoc artifacts (demos/smoke tapes only, no compiled build), pass `artifact: " +
+      "{command, args, cwd}` and the gate is skipped. Returns {run: {id, flowName, status}}; pair with " +
+      "`flow_runs_events` to watch progress. See the `flowdown-invoke` skill for the full " +
+      "discover-then-call pattern.",
     parameters: {
       type: "object",
       required: ["workspaceId", "flowName"],
@@ -83,17 +86,50 @@ export function createFlowRunsStartTool() {
         );
       }
 
+      const input = isPlainObject(params.input) ? params.input : {};
+
+      // Direct invocation requires the flow to have opted in via a
+      // `## Entry Point` section in the source. The compiler embeds
+      // the parsed schema on the build row at flow_build time. If
+      // it's missing, the artifact has no "direct" branch in main()
+      // and would exit silently — refuse the call with a clear
+      // pointer to the right action. Ad-hoc artifacts (no build at
+      // all, just an explicit {command, args, cwd}) bypass this gate
+      // — they're test/smoke shapes, not compiled flows.
+      if (build && !build.entryPointInputSchema) {
+        return err(
+          "not_direct_callable",
+          `Flow '${flowName}' is not direct-callable — its source has no '## Entry Point' section. ` +
+            `Options: (1) fire it via its existing trigger using flow_triggers_test_fire, or ` +
+            `(2) add a '## Entry Point' section to the FLOW.md and recompile. ` +
+            `Use flow_describe({workspaceId, flowName}) to see the flow's trigger types and the howToInvoke hint.`,
+        );
+      }
+
+      // Validate input against the build's declared schema.
+      if (build?.entryPointInputSchema) {
+        const validation = validateInputAgainstSchema(input, build.entryPointInputSchema);
+        if (!validation.ok) {
+          return err(
+            "invalid_input",
+            `input does not match the flow's entryPoint schema: ${validation.errors.join("; ")}. ` +
+              `Use flow_describe({workspaceId, flowName}) to see the schema and the exampleCall hint.`,
+          );
+        }
+      }
+
       try {
         const run = await startArtifactRun({
           workspaceId,
           flowName,
           artifact: (explicitArtifact ?? build?.artifact) as any,
-          input: isPlainObject(params.input) ? params.input : {},
+          input,
           agentId: optString(params.agentId) || undefined,
           flowPath: optString(params.flowPath) || build?.flowPath,
           buildId: build?.id,
           sourceHash: build?.sourceHash,
           triggeredBy: { kind: "manual", ref: "agent.flow_runs_start" },
+          invocationReason: "direct",
         });
         return ok({
           run: {
@@ -109,6 +145,153 @@ export function createFlowRunsStartTool() {
       } catch (e) {
         return err("start_failed", (e as Error).message);
       }
+    },
+  };
+}
+
+// Minimal JSON-Schema-ish input validation for the flow_runs_start
+// gate. We don't ship a full draft-07 validator here -- the goal is to
+// catch obvious mistakes (missing required field, wrong basic type)
+// before spawning the artifact. The artifact itself can do deeper
+// validation via flowdown/runtime/js/helpers.mjs validateEntryPointInput
+// if needed.
+function validateInputAgainstSchema(
+  input: Record<string, unknown>,
+  schema: Record<string, unknown>,
+): { ok: true } | { ok: false; errors: string[] } {
+  const errors: string[] = [];
+  const properties = isPlainObject(schema.properties) ? (schema.properties as Record<string, unknown>) : {};
+  const required = Array.isArray(schema.required) ? (schema.required as unknown[]).filter((r) => typeof r === "string") as string[] : [];
+  const additionalProps = schema.additionalProperties !== false; // default true per JSON Schema
+
+  for (const name of required) {
+    if (!(name in input)) errors.push(`missing required field "${name}"`);
+  }
+
+  for (const [name, value] of Object.entries(input)) {
+    const propSchema = properties[name];
+    if (!propSchema) {
+      if (!additionalProps) errors.push(`unknown field "${name}" (additionalProperties: false)`);
+      continue;
+    }
+    if (!isPlainObject(propSchema)) continue;
+    const expectedType = typeof propSchema.type === "string" ? propSchema.type : null;
+    if (expectedType && !matchesType(value, expectedType)) {
+      errors.push(`field "${name}" expected type ${expectedType}, got ${actualType(value)}`);
+    }
+  }
+
+  return errors.length === 0 ? { ok: true } : { ok: false, errors };
+}
+
+function matchesType(value: unknown, type: string): boolean {
+  switch (type) {
+    case "string": return typeof value === "string";
+    case "number": return typeof value === "number" && !Number.isNaN(value);
+    case "integer": return typeof value === "number" && Number.isInteger(value);
+    case "boolean": return typeof value === "boolean";
+    case "array": return Array.isArray(value);
+    case "object": return isPlainObject(value);
+    case "null": return value === null;
+    default: return true;
+  }
+}
+
+function actualType(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  return typeof value;
+}
+
+// ---------------------------------------------------------------------------
+// flow_describe — return a flow's call signature for consuming agents
+// ---------------------------------------------------------------------------
+// The discover-before-call surface for direct-invocation flows. Consuming
+// agents call this BEFORE flow_runs_start so they know what `input` shape
+// to build from the operator's natural-language request. Returns:
+//   { name, description, triggers, entryPoint? }
+// entryPoint is present iff the source FLOW.md declared a `## Entry Point`
+// section. triggers is the manifest's triggerSubscriptions list (empty for
+// direct-only flows).
+//
+// Pairs with flow_runs_start (the canonical invoke tool) — flow_describe
+// shows the shape, flow_runs_start passes the typed input.
+
+export function createFlowDescribeTool() {
+  return {
+    name: "flow_describe",
+    label: "Describe Flow",
+    description:
+      "Discover-before-call. Returns {flow: {name, description, triggers, entryPoint?, directCallable, " +
+      "howToInvoke}}. Check `directCallable` FIRST — if false, the flow can't be started via " +
+      "flow_runs_start with input; read `howToInvoke` for what to do instead (usually: fire its trigger, " +
+      "or add a `## Entry Point` to the FLOW.md and recompile). If true, `entryPoint.inputSchema` is the " +
+      "input contract and `entryPoint.exampleCall` shows a natural-language model. Always run this before " +
+      "flow_runs_start on a flow you haven't called this session. See the `flowdown-invoke` skill.",
+    parameters: {
+      type: "object",
+      required: ["workspaceId", "flowName"],
+      properties: {
+        workspaceId: { type: "string", description: "Target workspace id." },
+        flowName: { type: "string", description: "Flow name (matches the source FLOW.md directory)." },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
+      const workspaceId = optString(params.workspaceId);
+      const flowName = optString(params.flowName);
+      if (!workspaceId) return err("missing_field", "workspaceId is required");
+      if (!flowName) return err("missing_field", "flowName is required");
+
+      const build = getLatestSuccessfulFlowBuild({ workspaceId, flowName });
+      if (!build) {
+        return err("not_found", `No accepted build for ${workspaceId}/${flowName}`);
+      }
+
+      // Pull triggers + entryPoint metadata from compileReport (the manifest
+      // we persisted at flow_build time). Fall back gracefully if anything's
+      // missing — the response shape stays consistent.
+      const report = (build as { compileReport?: unknown }).compileReport;
+      const triggers = (isPlainObject(report) && Array.isArray(report.triggerSubscriptions))
+        ? (report.triggerSubscriptions as unknown[])
+        : [];
+      const description = (isPlainObject(report) && typeof report.description === "string")
+        ? report.description
+        : "";
+      const entryPoint = build.entryPointInputSchema
+        ? {
+            inputSchema: build.entryPointInputSchema,
+            exampleCall: (isPlainObject(report) && isPlainObject(report.entryPoint) && typeof report.entryPoint.exampleCall === "string")
+              ? report.entryPoint.exampleCall
+              : undefined,
+          }
+        : undefined;
+
+      const directCallable = Boolean(entryPoint);
+      const triggerKinds = triggers
+        .map((t) => (isPlainObject(t) && typeof t.eventType === "string") ? t.eventType : null)
+        .filter((t): t is string => t !== null);
+      const howToInvoke = directCallable
+        ? `Call flow_runs_start({workspaceId, flowName, input}) with input matching entryPoint.inputSchema. See the flowdown-invoke skill.`
+        : triggerKinds.length > 0
+          ? `Trigger-only — NOT callable via flow_runs_start with arbitrary input. Fire via its trigger: ${triggerKinds.join(", ")}. To make it direct-callable, add a ## Entry Point section to the FLOW.md and recompile.`
+          : `No trigger declared and no ## Entry Point — flow cannot be invoked. Add either a ## Trigger or a ## Entry Point to the FLOW.md and recompile.`;
+
+      return ok({
+        flow: {
+          name: build.flowName,
+          workspaceId: build.workspaceId,
+          flowPath: build.flowPath,
+          buildId: build.id,
+          sourceHash: build.sourceHash,
+          description,
+          triggers,
+          ...(entryPoint ? { entryPoint } : {}),
+          /** True iff this flow can be started directly via flow_runs_start with `input`. */
+          directCallable,
+          /** Plain-English guidance on how to fire this flow. */
+          howToInvoke,
+        },
+      });
     },
   };
 }

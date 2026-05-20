@@ -228,10 +228,46 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
   // --- On Flow Error ---
   const onFlowError = sectionBody(findSection(/^On\s+Flow\s+Error$/i));
 
+  // --- Entry Point (optional) ---
+  // Direct-invocation contract. Bullet list format:
+  //   - `argName` (type, modifier) -- description
+  // Optional `> Example call:` blockquote at the end.
+  // Parsed bullets convert to JSON Schema in pass1; we just capture
+  // the raw lines here so pass1 / EP1 can do the schema build with
+  // proper error reporting.
+  const entryPointSec = findSection(/^Entry\s+Point$/i);
+  let entryPoint: ParsedFlow['entryPoint'];
+  if (entryPointSec) {
+    const rawBullets: string[] = [];
+    let exampleCall = '';
+    let inExample = false;
+    for (let i = entryPointSec.start + 1; i <= entryPointSec.end; i++) {
+      const line = lines[i];
+      if (/^>\s/.test(line)) {
+        const text = line.replace(/^>\s?/, '');
+        if (/^Example\s+call:/i.test(text)) { inExample = true; continue; }
+        if (inExample) exampleCall = (exampleCall + '\n' + text).trim();
+      } else if (/^-\s+/.test(line)) {
+        inExample = false;
+        rawBullets.push(line);
+      } else if (line.trim() === '' && inExample) {
+        // blank line ends the example
+        inExample = false;
+      }
+    }
+    entryPoint = {
+      inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false },
+      exampleCall: exampleCall || undefined,
+      rawBullets,
+      line: entryPointSec.start + 1,
+    };
+  }
+
   return {
     name, description, trigger, triggers, triggerParseError,
     inputs, requires, assumptions, healing, steps, onFlowError,
     filename: filename || '', lineCount: lines.length,
+    ...(entryPoint ? { entryPoint } : {}),
   };
 }
 
