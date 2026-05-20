@@ -74,16 +74,14 @@ session-bound mediator), do this in the artifact:
    });
    ```
 
-   Why this shape — the **prior** pattern (deprecated 2026-05-18) was
-   to prepend a `skillPreamble` instructing the bound LLM to call
-   `skills_load` itself. That pattern shipped the
-   `<skills_load names="..." />` directive in the prompt, which models
-   bound to skill-aware agent profiles would sometimes echo back into
-   their text response — landing as literal markup in customer-facing
-   Zendesk drafts, Slack replies, etc. (real failure: session
-   `47318df3-...` on 2026-05-17). Passing the body in directly removes
-   the `<skills_load>` directive from the prompt entirely, so there is
-   nothing for the model to echo.
+   Why this shape — the prior pattern was to prepend a
+   `skillPreamble` instructing the bound LLM to call `skills_load`
+   itself. That shipped a `<skills_load names="..." />` directive in
+   the prompt, which models bound to skill-aware agent profiles would
+   sometimes echo back as literal text into customer-facing output
+   (Zendesk drafts, Slack replies, etc.). Passing the body in
+   directly removes the directive from the prompt entirely, so
+   there's nothing for the model to echo.
 
 3. **The body is loaded at RUNTIME, not compile time.** The artifact
    just declares names; the gateway reads the live SKILL.md off disk
@@ -118,22 +116,15 @@ session-bound mediator), do this in the artifact:
    reply, a public chat reply) SHOULD funnel the response through
    `sanitiseAgentText` before consuming it.
 
-   The exact failure on 2026-05-17 (session `47318df3-...`,
-   zendesk-draft-replies): a draft was posted to a Zendesk internal
-   note as
+   The shape of bug this catches: a draft body posted to a human
+   surface containing literal markup such as
+   `<skills_load names="..." />` followed by a JSON envelope
+   (`{"body":"..."}`) — the LLM echoed the directive AND wrapped its
+   reply, both posted verbatim. The auto-prepend pattern removes the
+   directive; the sanitiser removes the envelope.
 
-   ```
-   <skills_load names="easyone-zendesk-draft-reply" />
-   {"body":"Hi,\n\nThanks for checking. Could you please share a bit more detail..."}
-   ```
-
-   — both the `<skills_load>` directive the LLM had been instructed to
-   call AND a JSON wrapper, posted verbatim into Zendesk. The bug was
-   patched per-flow with a `cleanDraft` function; this section makes
-   that the default pattern for every flow.
-
-   Generate this helper into every artifact that has a non-empty
-   `config.skills` and a human-visible agent-call output:
+   `sanitiseAgentText` ships in `flowdown/runtime/js/helpers.mjs`.
+   Reference implementation:
 
    ```js
    function sanitiseAgentText(text, opts = {}) {

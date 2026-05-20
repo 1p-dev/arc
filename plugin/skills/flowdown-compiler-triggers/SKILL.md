@@ -34,13 +34,11 @@ on the polling path by default and that's wrong** — go back to step
 1 of the decision flow below and check whether webhooks are
 actually unavailable, not just less-familiar.
 
-The 2026-05-16 zendesk-draft-replies recompile (worker session
-`6058f57f-...`) loaded this skill but never thought about the
-webhook decision — the artifact shipped as hourly polling even
-though Zendesk's REST API can register webhooks programmatically
-using the same token already in workspace credentials. The skill
-was read as reference rather than as a gate. The "say it out loud"
-rule above is the fix.
+The "say it out loud" rule above exists because the cheapest failure
+mode is to load this skill, read it as reference, and ship a polling
+artifact for a service that supports webhooks. Writing the decision
+sentence in your own thinking surfaces whether you actually made a
+decision or just defaulted.
 
 ## Decision flow
 
@@ -90,22 +88,14 @@ rule above is the fix.
    compile and tell the operator to set the env var (see
    `OPERATIONS.md` → Public URL configuration).
 
-The zendesk-draft-replies flow shipped on 2026-05-16 as hourly
-polling. It should be webhook-driven — Zendesk's REST API can
-register webhooks programmatically using the same `ZENDESK_API_TOKEN`
-already in `<workspace>/config/credentials/zendesk.json`. A future
-recompile that follows this decision flow would convert it.
-
 ## Programmatic webhook registration — exact recipes
 
 When you've decided "use webhooks because…", **registering the
 webhook with the external service is part of the compile**, not
-something the operator does later out-of-band. The 2026-05-17
-zendesk-draft-replies failure was exactly this: trigger rows
-registered in our DB, manifest declared `webhook.fired`, but
-nobody told Zendesk where to POST. The webhook URL existed in our
-config; Zendesk had never heard of it; the email arrived at Zendesk
-and went nowhere.
+something the operator does later out-of-band. The failure mode
+this rule prevents: trigger rows registered in our DB, manifest
+declares `webhook.fired`, but nobody told the external service
+where to POST — events arrive at the service and go nowhere.
 
 Two paths:
 
@@ -126,10 +116,9 @@ webhook when a **trigger** routes events to it. You must create BOTH:
 2. `POST /api/v2/triggers` — one per event-kind we care about, with
    `actions.notification_webhook = <webhook id>`
 
-The 2026-05-17 zendesk-draft-replies session (`47318df3-...`) shipped
-with the webhook registered but no triggers; tickets arrived in Zendesk
-and went nowhere. Don't repeat it — create the triggers as part of the
-same compile step.
+A Zendesk compile that registers the webhook but skips the triggers
+ships an inactive webhook — tickets arrive in Zendesk and go
+nowhere. Create both as part of the same compile step.
 
 **Before creating, check what already exists** (re-runs of the same
 compile are the common case — duplicates pollute the Zendesk admin):
@@ -224,7 +213,7 @@ The compile is NOT done until either Path A registration succeeded
 (with the id recorded) OR Path B instructions were given AND the
 operator confirmed "yes I set it up". A build that registers
 `webhook.fired` triggers in our DB without one of these is dead on
-arrival — that's the failure mode 2026-05-17 hit.
+arrival.
 
 ## What MUST be in compilation-notes.md after a webhook compile
 
@@ -240,7 +229,7 @@ external-webhook-registration:
       event: "zendesk.ticket.created" # Zendesk) MUST list every trigger id.
     - id: "36135899326493"            # If the service routes natively
       event: "zendesk.ticket.updated" # (e.g. Stripe enabled_events), omit.
-  registered-at: "2026-05-17T01:23:45Z"
+  registered-at: "<ISO timestamp>"
   signing-secret-env: "ZENDESK_WEBHOOK_SECRET"   # if HMAC used
   notes: "Created webhook + 2 triggers in Zendesk admin via API. To
           delete: DELETE /api/v2/webhooks/<id> and each trigger id."

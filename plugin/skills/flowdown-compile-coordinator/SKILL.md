@@ -233,8 +233,7 @@ API call? If yes → answer the next set:
     A flow that compiles with `webhook.fired` triggers in our DB but
     no `external-webhook-registration:` block in
     `compilation-notes.md` is dead on arrival — events arrive at the
-    external service and nobody told it where to POST. That's the
-    failure mode session `47318df3-...` shipped on 2026-05-17.
+    external service and nobody told it where to POST.
 
 **Existing trigger rows?** Load the `flow-triggers` toolset and call
 `flow_triggers_list({flowName, workspaceId})`.
@@ -587,8 +586,8 @@ build merely exists.
       an explicit subset of `config.skills`) so the gateway can
       auto-prepend the skill bodies. If the artifact instead
       hand-builds a `skillPreamble` string telling the bound LLM to
-      call `skills_load` — that's the deprecated 2026-05-18 shape
-      and ships the leak vector. Reject. Also reject artifacts that
+      call `skills_load` — that's the deprecated shape and ships the
+      leak vector. Reject. Also reject artifacts that
       inline the skill body into the prompt template — fresh bodies
       should come from the runtime, not from compile-time strings.
       Per `flowdown-compiler-credentials` §§ 2-5.

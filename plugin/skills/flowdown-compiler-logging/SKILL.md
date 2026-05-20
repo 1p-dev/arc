@@ -14,10 +14,10 @@ metadata:
 Every artifact you emit MUST log densely. A successful happy-path run
 that produces zero log lines between `artifact_started` and
 `rt.result` is broken on its own merits — the operator can't diagnose
-anything without re-running with extra prints. Per the failures
-captured in `flowdown-compiler-preflight`, both 2026-05-16 runs
-produced exactly one `runtime_log` entry (the crash) before exit.
-That's a logging failure as much as a pre-flight failure.
+anything without re-running with extra prints. A run that produces a
+single crash log line and nothing else is the same shape of failure:
+the artifact wasn't observable. Sparse logging is a known failure
+mode, not a stylistic preference.
 
 ## Required log points
 
