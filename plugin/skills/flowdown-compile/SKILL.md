@@ -48,8 +48,7 @@ back-and-forth in pre-flight; that's the work.
 Each step is a gate: do not begin step N until step N-1 is complete.
 The whole sequence runs in THIS chat before any coordinator job
 exists. Spawning the coordinator with gaps in steps 1-6 produces a
-doomed compile (the coordinator can't fix what's not wired) — see
-the engram entry for session `9e7f3db6`.
+doomed compile (the coordinator can't fix what's not wired)
 
 ### Step 1 — Load all the tools you'll need (BLOCKING)
 
