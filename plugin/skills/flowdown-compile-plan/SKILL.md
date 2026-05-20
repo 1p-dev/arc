@@ -66,17 +66,34 @@ freezing their flow on their behalf.
 ## Step 2 — Use Flowdown compile as your domain
 
 When the architect pattern says "load the domain's router
-skill", load `flowdown-compiler-node`. Its "Sub-skills" table is
-the compiler-family map; load every sub-skill that might apply
-based on the FLOW.md (preflight, artifact, config, logging are
-always-on; credentials / triggers / contacts / providers are
-conditional).
+skill", here's a **suggested starter pack** to get you moving
+quickly. Load these in ONE call up front so the obvious
+compiler-family skills are in context before you start
+discovery. You'll likely want more — keep loading as you
+learn what THIS flow needs.
 
-Then add the broader system + communication skills the FLOW.md
-implies — channel adapters (telegram-channel, email-channel,
-etc.), system concepts (contacts-system, workspaces), anything
-the source references via `**RUN SKILL:**`. Search for them via
-`context_search` — don't work from a fixed list.
+```text
+skills_load({names: [
+  "flowdown-compiler-node",           // router (its Sub-skills table is the family map)
+  "flowdown-compiler-system",         // shared compiler-runtime model
+  "flowdown-compiler-preflight",      // 4 mandatory build-time gates
+  "flowdown-compiler-artifact",       // manifest, smoke tape, gotchas
+  "flowdown-compiler-config",         // bindings.json + smoke + schema
+  "flowdown-compiler-logging",        // log/event/progress contract
+  "flowdown-compiler-credentials",    // any external API / token / env var
+  "flowdown-compiler-triggers",       // any `## Trigger` shape
+  "flowdown-compiler-contacts",       // named people / `**ASK OPERATOR**` / `channel:operator`
+  "flowdown-compiler-providers",      // service / channel adapter the workspace needs
+]})
+```
+
+Then add anything the FLOW.md actually references —
+`**RUN SKILL:**` named targets, channel adapters
+(`channel-telegram`, `email-connect`, etc.), system concepts
+(`contacts-system`, workspaces). Find them via `context_search`.
+Loading more skills than you turn out to need is fine; missing
+one and re-deriving from shallow context is the failure mode
+this skill exists to prevent.
 
 ## Step 3 — Write `plan.md` with these 8 sections
 
