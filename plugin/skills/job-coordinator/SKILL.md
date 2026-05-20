@@ -138,17 +138,22 @@ dispatch the next as each completes. For pipeline work, one phase at a time
 
 Every `sessions_spawn` for a worker MUST include in the spawn prompt:
 
+- **First instruction: `skills_load(skills: ["task-worker"])` and READ
+  IT.** Then claim. The `task-worker` skill is the worker contract --
+  five-step lifecycle, verb rules, file-path rules, what to do when
+  stuck. Workers that skip this skill miss `task_complete`/`task_fail`
+  hygiene and waste retries.
 - Task ID, job ID, run ID.
 - Workspace ID and basePath (from your system prompt).
 - Full task description -- the worker must be able to start without asking.
-- Active-phase context from plan.md (Status block + the phase containing
-  this task). Not the full plan.
-- "Your FIRST action is `task_claim(taskId, jobId)`."
+- Any domain skill the work needs (`skills_load(skills: ["british-writing-style"])` etc.).
+- "Your FIRST action after loading task-worker is
+  `task_claim(taskId, jobId)`. The claim response tells you whether a
+  plan exists; if it does, read it in full before working."
 - "Before ending: did every part succeed? YES -> `task_complete(taskId,
   jobId, result)`. NO -> `task_fail(taskId, jobId, reason)`. Do not end
-  without calling one."
-- "After completing or failing, read the `plan-update` skill and update the
-  living plan."
+  without calling one. `task_drop` is forbidden for workers."
+- "After completing or failing, update plan.md if one exists."
 
 Call `sessions_spawn` with only `task`, `agentId`, `label`, `thinking`. Never
 set `mode` or `thread` for task workers.

@@ -8,23 +8,21 @@ import type { Job } from "../types.js";
 
 const log = getTaggedLogger("task-claim");
 
-/** Maximum chars of plan excerpt to inline in the response (cap context bloat). */
-const PLAN_EXCERPT_MAX_CHARS = 2000;
-
 /**
- * Read the job's plan.md and return a structured summary for the worker.
- * Returns either:
- *   - { exists: true, path, link, excerpt } when plan.md is on disk
- *   - { exists: false, note: "..." } when there's no plan -- workers should
- *     proceed from the task description alone, NOT abort looking for one.
+ * Probe for the job's plan.md and tell the worker either where to read
+ * it OR that none exists. We deliberately do NOT inline the content --
+ * surfacing an excerpt invites the worker to skim it from the claim
+ * response and skip the actual file read. Forcing a `workspace_read_file`
+ * call makes them engage with the full plan, which matters when the
+ * plan has multiple phases and the worker is responsible for one of
+ * them.
  *
  * Trivial jobs intentionally skip the planning phase (see job-coordinator
- * Step 0.5), so absence of plan.md is normal -- this helper makes that
- * unambiguous in the claim response so workers don't end the session
- * hunting for a file that was never written.
+ * Step 0.5), so absence of plan.md is normal. The "missing" branch tells
+ * the worker not to hunt -- absence is intentional.
  */
 async function buildPlanContext(job: Job): Promise<
-  | { exists: true; path: string; link: string; excerpt: string }
+  | { exists: true; path: string; link: string; instruction: string }
   | { exists: false; note: string }
 > {
   const ws = job.workspaces?.[0];
@@ -36,15 +34,21 @@ async function buildPlanContext(job: Job): Promise<
     ? nodePath.join(ws.uri, basePath, "plan.md")
     : nodePath.join(ws.uri, "plan.md");
   try {
-    const raw = await fs.readFile(planAbsPath, "utf-8");
-    const excerpt = raw.length > PLAN_EXCERPT_MAX_CHARS
-      ? raw.slice(0, PLAN_EXCERPT_MAX_CHARS) + "\n\n... (truncated; read the full file from the link above)"
-      : raw;
+    await fs.stat(planAbsPath);
     const linkPath = basePath ? `${basePath}/plan.md` : "plan.md";
     const link = ws.workspaceId
       ? `workspace://${ws.workspaceId}/${linkPath}`
       : planAbsPath;
-    return { exists: true, path: linkPath, link, excerpt };
+    return {
+      exists: true,
+      path: linkPath,
+      link,
+      instruction:
+        `BEFORE working on this task you MUST read the plan in full via ` +
+        `workspace_read_file(workspaceId: "${ws.workspaceId ?? ""}", basePath: "${basePath}", path: "plan.md"). ` +
+        `Do not skip this step. Your task is one phase of a larger plan; ` +
+        `acting without reading the plan risks duplicating or contradicting other phases.`,
+    };
   } catch {
     return {
       exists: false,
