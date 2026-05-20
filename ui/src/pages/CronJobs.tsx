@@ -255,7 +255,7 @@ export default function CronJobs() {
       {/* Filters bar */}
       {view === "list" && showFilters && (
         <div className="flex items-center gap-3 pb-4 flex-wrap">
-          <Select value={enabledFilter} onValueChange={(v) => setEnabledFilter(v as any)}>
+          <Select value={enabledFilter} onValueChange={(v) => setEnabledFilter(v as typeof enabledFilter)}>
             <SelectTrigger className="w-[120px] h-8 text-xs">
               <SelectValue placeholder="Status" />
             </SelectTrigger>
@@ -265,7 +265,7 @@ export default function CronJobs() {
               <SelectItem value="disabled">Disabled</SelectItem>
             </SelectContent>
           </Select>
-          <Select value={sortBy} onValueChange={(v) => setSortBy(v as any)}>
+          <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
             <SelectTrigger className="w-[140px] h-8 text-xs">
               <SelectValue placeholder="Sort by" />
             </SelectTrigger>
@@ -275,7 +275,7 @@ export default function CronJobs() {
               <SelectItem value="name">Name</SelectItem>
             </SelectContent>
           </Select>
-          <Select value={sortDir} onValueChange={(v) => setSortDir(v as any)}>
+          <Select value={sortDir} onValueChange={(v) => setSortDir(v as typeof sortDir)}>
             <SelectTrigger className="w-[100px] h-8 text-xs">
               <SelectValue />
             </SelectTrigger>

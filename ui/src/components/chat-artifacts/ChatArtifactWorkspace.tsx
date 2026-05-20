@@ -32,6 +32,7 @@ import {
   artifactReducer,
   createBlankArtifact,
   initialArtifactState,
+  type ArtifactAction,
 } from "./store";
 import type { ArtifactRecord, ArtifactUpsertInput } from "./types";
 import { RightPanel, RightPanelProvider, useRightPanel } from "@/components/right-panel";
@@ -322,7 +323,7 @@ function ChatArtifactWorkspaceView({
   hydration: InitialHydration;
   autoSendMessage?: string | AutoSendMessageConfig;
   artifacts: typeof initialArtifactState;
-  dispatch: Dispatch<any>;
+  dispatch: Dispatch<ArtifactAction>;
   orderedArtifacts: ArtifactRecord[];
   activeArtifact: ArtifactRecord | null;
   welcomeMessage?: ReactNode;

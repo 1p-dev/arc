@@ -107,9 +107,12 @@ function contentToString(content: unknown): string {
   if (content == null) return "";
   if (Array.isArray(content)) {
     return content
-      .map((c: any) => {
+      .map((c) => {
         if (typeof c === "string") return c;
-        if (c?.type === "text" && typeof c.text === "string") return c.text;
+        if (c && typeof c === "object" && "type" in c && (c as { type: unknown }).type === "text") {
+          const txt = (c as { text?: unknown }).text;
+          if (typeof txt === "string") return txt;
+        }
         return JSON.stringify(c);
       })
       .join("\n");

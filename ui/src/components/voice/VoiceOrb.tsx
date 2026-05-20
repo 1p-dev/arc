@@ -418,7 +418,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const clientRef = useRef<WebSocketVoiceClient | null>(null);
   const callRef = useRef<VoiceStartResponse | null>(null);
   const voiceBotUrlRef = useRef<string | null>(null);
-  const userStopTimerRef = useRef<ReturnType<typeof setTimeout>>(0 as any);
+  const userStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const intentionalDisconnectRef = useRef(false);
   const reconnectingRef = useRef(false);
   const reconnectAbortRef = useRef(false);
@@ -865,7 +865,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     if (targetAgentId) {
       try {
         const configRes = await gateway.request("voice.config.get", { agentId: targetAgentId });
-        const agentConfig = (configRes as any)?.payload?.config;
+        const agentConfig = (configRes?.payload as { config?: { ttsVoiceId?: string } } | undefined)?.config;
         if (!agentConfig?.ttsVoiceId) {
           voiceSendRef.current?.(
             "Pick a voice",

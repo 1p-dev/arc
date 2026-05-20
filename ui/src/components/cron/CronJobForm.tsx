@@ -19,7 +19,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { useConnectedModels } from "@/monitors/hooks";
-import type { CronFormState, CronFieldErrors, CronPreset, CronJob } from "./cron-utils";
+import type { CronFormState, CronFieldErrors, CronPreset, CronJob, CronWakeMode, CronDeliveryMode } from "./cron-utils";
 import {
   DEFAULT_FORM,
   PRESETS,
@@ -233,7 +233,7 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
               {/* Schedule */}
               <div className="space-y-3">
                 <Label className="text-xs text-muted-foreground uppercase tracking-wider">Schedule</Label>
-                <Tabs value={form.scheduleKind} onValueChange={(v) => patch({ scheduleKind: v as any })}>
+                <Tabs value={form.scheduleKind} onValueChange={(v) => patch({ scheduleKind: v as CronFormState["scheduleKind"] })}>
                   <TabsList className="w-full">
                     <TabsTrigger value="cron" className="flex-1">Cron</TabsTrigger>
                     <TabsTrigger value="every" className="flex-1">Interval</TabsTrigger>
@@ -277,7 +277,7 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
                       onChange={(e) => patch({ everyAmount: e.target.value })}
                       className="w-24"
                     />
-                    <Select value={form.everyUnit} onValueChange={(v) => patch({ everyUnit: v as any })}>
+                    <Select value={form.everyUnit} onValueChange={(v) => patch({ everyUnit: v as CronFormState["everyUnit"] })}>
                       <SelectTrigger className="w-[130px]">
                         <SelectValue />
                       </SelectTrigger>
@@ -375,7 +375,7 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
                 <div className="space-y-2">
                   <Label>Payload type</Label>
                   {form.sessionTarget === "isolated" ? (
-                    <Tabs value={form.payloadKind} onValueChange={(v) => patch({ payloadKind: v as any })}>
+                    <Tabs value={form.payloadKind} onValueChange={(v) => patch({ payloadKind: v as CronFormState["payloadKind"] })}>
                       <TabsList>
                         <TabsTrigger value="agentTurn">Agent message</TabsTrigger>
                         <TabsTrigger value="systemEvent">System event</TabsTrigger>
@@ -474,7 +474,7 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
                 {form.sessionTarget === "main" && (
                   <div className="space-y-2">
                     <Label>Wake mode</Label>
-                    <Select value={form.wakeMode} onValueChange={(v) => patch({ wakeMode: v as any })}>
+                    <Select value={form.wakeMode} onValueChange={(v) => patch({ wakeMode: v as CronWakeMode })}>
                       <SelectTrigger>
                         <SelectValue />
                       </SelectTrigger>
@@ -494,7 +494,7 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
                 <Label className="text-xs text-muted-foreground uppercase tracking-wider">Delivery</Label>
                 <Select
                   value={form.deliveryMode}
-                  onValueChange={(v) => patch({ deliveryMode: v as any })}
+                  onValueChange={(v) => patch({ deliveryMode: v as CronDeliveryMode })}
                 >
                   <SelectTrigger>
                     <SelectValue />

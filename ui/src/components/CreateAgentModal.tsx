@@ -153,7 +153,7 @@ export function CreateAgentModal({
     gw.request("agent.templates.list", {})
       .then((res) => {
         if (res.ok && res.payload) {
-          const server = (res.payload as any).templates as TemplateSummary[] | undefined;
+          const server = (res.payload as { templates?: TemplateSummary[] }).templates;
           if (server && server.length > 0) {
             setTemplates(server);
           } else {
@@ -224,7 +224,7 @@ export function CreateAgentModal({
       });
 
       if (res.ok && res.payload) {
-        const payload = res.payload as any;
+        const payload = res.payload as { created?: boolean; agentId?: string };
         if (payload.created) {
           toast.success(`Agent "${agentName}" created. Gateway restart required.`);
           await agentsMonitor.refresh();

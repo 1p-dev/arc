@@ -38,7 +38,7 @@ function makeChecks(): HealthCheck[] {
   ];
 }
 
-type GwResponse<T = any> = { ok: boolean; payload?: T; error?: { message?: string } };
+type GwResponse<T = unknown> = { ok: boolean; payload?: T; error?: { message?: string } };
 
 export function VoiceHealthSection() {
   const gateway = useGateway();

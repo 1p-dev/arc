@@ -492,7 +492,7 @@ function LegendItem({
   onClick?: () => void;
 }) {
   void source;
-  const Wrap: any = onClick ? "button" : "span";
+  const Wrap: React.ElementType = onClick ? "button" : "span";
   return (
     <Wrap
       type={onClick ? "button" : undefined}

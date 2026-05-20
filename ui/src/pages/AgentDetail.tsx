@@ -18,6 +18,7 @@ import { agentsMonitor, skillsMonitor } from "@/monitors/instances";
 import type { AgentProfile } from "@/monitors/agents";
 import type { ModelChoice, SessionRow } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
+import type { GatewayClient } from "@/gateway/client";
 import { useGatewayStatus } from "@/gateway/hooks";
 import { useSession } from "@/contexts/SessionContext";
 import { SessionRow, sessionTitle, formatAge } from "@/components/SessionRow";
@@ -1094,7 +1095,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
     if (!files?.length || !onStartImportChat || !workspaceId) return;
 
     const collected = Array.from(files).map((file) => ({
-      path: (file as any).webkitRelativePath || file.name,
+      path: file.webkitRelativePath || file.name,
       file,
     }));
 
@@ -1621,7 +1622,7 @@ function AgentChatsPage({ agentId, agentName, namedWorkspaceId, pendingSession, 
       order: "desc",
     }).then((res) => {
       if (res.ok && res.payload) {
-        const rows = ((res.payload as any).sessions ?? []) as Array<{
+        const rows = ((res.payload as { sessions?: unknown[] }).sessions ?? []) as Array<{
           sessionKey: string; title: string | null; kind: string | null;
           model: string | null; lastText: string | null; updatedAt: string;
         }>;
@@ -2122,7 +2123,7 @@ function AvatarEditable({
   emoji?: string;
   fallback: string;
   color: string;
-  gw: any;
+  gw: GatewayClient;
   size?: "md" | "lg";
 }) {
   const sizeClasses = size === "lg"

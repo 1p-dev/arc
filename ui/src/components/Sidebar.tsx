@@ -140,10 +140,10 @@ function useSidebarSessions(agents: { id: string }[]) {
       ([recentRes, pinnedRes]) => {
         if (fetchRef.current !== id) return;
         const recentRows = (recentRes.ok && recentRes.payload
-          ? ((recentRes.payload as any).sessions ?? [])
+          ? ((recentRes.payload as { sessions?: SessionIndexListRow[] }).sessions ?? [])
           : []) as SessionIndexListRow[];
         const pinnedRows = (pinnedRes.ok && pinnedRes.payload
-          ? ((pinnedRes.payload as any).sessions ?? [])
+          ? ((pinnedRes.payload as { sessions?: SessionIndexListRow[] }).sessions ?? [])
           : []) as SessionIndexListRow[];
         // Drop system-agent sessions (passthrough is title-generation,
         // coordinator/workers are job-orchestration noise the operator
