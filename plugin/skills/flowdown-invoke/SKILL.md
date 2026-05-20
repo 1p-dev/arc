@@ -45,7 +45,7 @@ described it ("the scheduler", "my refund flow"), `context_search`
 the `flows` provider first to disambiguate:
 
 ```
-context_search({ query: "<operator's description>", providers: { flows: 3 } })
+context_search({ query: "<operator's description>", providers: { flows: 10 } })
 ```
 
 Then resolve the workspace id via `workspace_list({})` — use the
@@ -103,11 +103,14 @@ flow_runs_start({ workspaceId, flowName, input })
 ```
 
 The gateway validates `input` against `entryPoint.inputSchema`
-before spawning. If validation fails, the tool returns
-`{ status: "error", error: "invalid_input", message: "<field-level details>" }`.
-Read the message, fix the input, retry. Do NOT fall back to
-explicit `artifact:` to bypass validation — that's how malformed
-inputs reach the artifact and crash the run.
+before spawning. Possible errors:
+
+- `not_direct_callable` — you skipped Step 3 or ignored
+  `directCallable: false`. The flow has no `## Entry Point`. Read
+  the error message's `howToInvoke` pointer and tell the operator.
+- `invalid_input` — your input doesn't match the schema. The
+  message includes field-level details. Fix and retry. Do NOT fall
+  back to explicit `artifact:` to bypass validation.
 
 Returns `{ run: { id, flowName, status, ... } }`. Capture `run.id`
 for status polling.

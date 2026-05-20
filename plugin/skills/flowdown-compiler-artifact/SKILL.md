@@ -378,7 +378,9 @@ read it once.
   `rt.resumeEvent` for the matched event.
 - `"direct"` — agent or operator started the run via
   `flow_runs_start`. `rt.input` is the validated entry-point input.
-  Only fires when the source FLOW.md declared `## Entry Point`.
+  Only fires when the source FLOW.md declared `## Entry Point` —
+  `flow_runs_start` refuses with `not_direct_callable` otherwise,
+  so the artifact never sees `"direct"` without a schema.
 
 The shape of `main()` for a trigger-only flow:
 

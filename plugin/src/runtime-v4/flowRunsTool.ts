@@ -40,11 +40,14 @@ export function createFlowRunsStartTool() {
     name: "flow_runs_start",
     label: "Start Flow Run",
     description:
-      "Start a v4 flow run. Pass `workspaceId` and `flowName`; for compiled flows the latest accepted build " +
-      "is used automatically. For hand-written flows (e.g. demos / smoke tapes), pass `artifact` with " +
-      "{command, args, cwd} so the gateway can spawn it directly. `input` (object) is forwarded to the " +
-      "artifact as EASY_FLOW_INPUT_JSON. Returns {runId, flowName, status}; pair with `flow_runs_get` to " +
-      "watch progress.",
+      "Invoke a compiled Flowdown flow directly with typed input. ONLY works for flows that declared a " +
+      "`## Entry Point` section in their source — others return `not_direct_callable` with a pointer to " +
+      "fire via their trigger or recompile. Always call `flow_describe({workspaceId, flowName})` FIRST to " +
+      "get the entry-point schema; build input to match; this tool validates before spawning. For " +
+      "hand-written ad-hoc artifacts (demos/smoke tapes only, no compiled build), pass `artifact: " +
+      "{command, args, cwd}` and the gate is skipped. Returns {run: {id, flowName, status}}; pair with " +
+      "`flow_runs_events` to watch progress. See the `flowdown-invoke` skill for the full " +
+      "discover-then-call pattern.",
     parameters: {
       type: "object",
       required: ["workspaceId", "flowName"],
@@ -83,27 +86,37 @@ export function createFlowRunsStartTool() {
         );
       }
 
-      // Validate input against the build's declared ## Entry Point
-      // schema, if any. Compiled flows that opted into direct
-      // invocation carry their inputSchema on the build row; ad-hoc
-      // artifacts (no build) skip validation.
       const input = isPlainObject(params.input) ? params.input : {};
-      const directCallable = Boolean(build?.entryPointInputSchema);
-      if (directCallable) {
-        const validation = validateInputAgainstSchema(input, build!.entryPointInputSchema!);
-        if (!validation.ok) {
-          return err("invalid_input", `input does not match the flow's entryPoint schema: ${validation.errors.join("; ")}`);
-        }
+
+      // Direct invocation requires the flow to have opted in via a
+      // `## Entry Point` section in the source. The compiler embeds
+      // the parsed schema on the build row at flow_build time. If
+      // it's missing, the artifact has no "direct" branch in main()
+      // and would exit silently — refuse the call with a clear
+      // pointer to the right action. Ad-hoc artifacts (no build at
+      // all, just an explicit {command, args, cwd}) bypass this gate
+      // — they're test/smoke shapes, not compiled flows.
+      if (build && !build.entryPointInputSchema) {
+        return err(
+          "not_direct_callable",
+          `Flow '${flowName}' is not direct-callable — its source has no '## Entry Point' section. ` +
+            `Options: (1) fire it via its existing trigger using flow_triggers_test_fire, or ` +
+            `(2) add a '## Entry Point' section to the FLOW.md and recompile. ` +
+            `Use flow_describe({workspaceId, flowName}) to see the flow's trigger types and the howToInvoke hint.`,
+        );
       }
 
-      // EASY_INVOCATION_REASON: "direct" only when the flow opted into
-      // direct invocation by declaring a ## Entry Point. Trigger-only
-      // flows (and hand-written artifacts with no build) keep
-      // "trigger" semantics — their main() expects to dispatch the
-      // input payload as a trigger event. Setting "direct" on a
-      // trigger-only artifact would skip its trigger branch and exit
-      // silently with no work done.
-      const invocationReason: "trigger" | "direct" = directCallable ? "direct" : "trigger";
+      // Validate input against the build's declared schema.
+      if (build?.entryPointInputSchema) {
+        const validation = validateInputAgainstSchema(input, build.entryPointInputSchema);
+        if (!validation.ok) {
+          return err(
+            "invalid_input",
+            `input does not match the flow's entryPoint schema: ${validation.errors.join("; ")}. ` +
+              `Use flow_describe({workspaceId, flowName}) to see the schema and the exampleCall hint.`,
+          );
+        }
+      }
 
       try {
         const run = await startArtifactRun({
@@ -116,7 +129,7 @@ export function createFlowRunsStartTool() {
           buildId: build?.id,
           sourceHash: build?.sourceHash,
           triggeredBy: { kind: "manual", ref: "agent.flow_runs_start" },
-          invocationReason,
+          invocationReason: "direct",
         });
         return ok({
           run: {
@@ -209,10 +222,12 @@ export function createFlowDescribeTool() {
     name: "flow_describe",
     label: "Describe Flow",
     description:
-      "Look up a flow's call signature before invoking it. Returns {name, description, triggers, entryPoint?}. " +
-      "entryPoint.inputSchema describes the input shape for direct-callable flows (flows with a ## Entry Point " +
-      "section in the source). Use this to build typed input from natural-language operator requests, then " +
-      "call flow_runs_start with the validated input.",
+      "Discover-before-call. Returns {flow: {name, description, triggers, entryPoint?, directCallable, " +
+      "howToInvoke}}. Check `directCallable` FIRST — if false, the flow can't be started via " +
+      "flow_runs_start with input; read `howToInvoke` for what to do instead (usually: fire its trigger, " +
+      "or add a `## Entry Point` to the FLOW.md and recompile). If true, `entryPoint.inputSchema` is the " +
+      "input contract and `entryPoint.exampleCall` shows a natural-language model. Always run this before " +
+      "flow_runs_start on a flow you haven't called this session. See the `flowdown-invoke` skill.",
     parameters: {
       type: "object",
       required: ["workspaceId", "flowName"],
