@@ -180,6 +180,85 @@ function actualType(value: unknown): string {
   return typeof value;
 }
 
+// ---------------------------------------------------------------------------
+// flow_describe — return a flow's call signature for consuming agents
+// ---------------------------------------------------------------------------
+// The discover-before-call surface for direct-invocation flows. Consuming
+// agents call this BEFORE flow_runs_start so they know what `input` shape
+// to build from the operator's natural-language request. Returns:
+//   { name, description, triggers, entryPoint? }
+// entryPoint is present iff the source FLOW.md declared a `## Entry Point`
+// section. triggers is the manifest's triggerSubscriptions list (empty for
+// direct-only flows).
+//
+// Pairs with flow_runs_start (the canonical invoke tool) — flow_describe
+// shows the shape, flow_runs_start passes the typed input.
+
+export function createFlowDescribeTool() {
+  return {
+    name: "flow_describe",
+    label: "Describe Flow",
+    description:
+      "Look up a flow's call signature before invoking it. Returns {name, description, triggers, entryPoint?}. " +
+      "entryPoint.inputSchema describes the input shape for direct-callable flows (flows with a ## Entry Point " +
+      "section in the source). Use this to build typed input from natural-language operator requests, then " +
+      "call flow_runs_start with the validated input.",
+    parameters: {
+      type: "object",
+      required: ["workspaceId", "flowName"],
+      properties: {
+        workspaceId: { type: "string", description: "Target workspace id." },
+        flowName: { type: "string", description: "Flow name (matches the source FLOW.md directory)." },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
+      const workspaceId = optString(params.workspaceId);
+      const flowName = optString(params.flowName);
+      if (!workspaceId) return err("missing_field", "workspaceId is required");
+      if (!flowName) return err("missing_field", "flowName is required");
+
+      const build = getLatestSuccessfulFlowBuild({ workspaceId, flowName });
+      if (!build) {
+        return err("not_found", `No accepted build for ${workspaceId}/${flowName}`);
+      }
+
+      // Pull triggers + entryPoint metadata from compileReport (the manifest
+      // we persisted at flow_build time). Fall back gracefully if anything's
+      // missing — the response shape stays consistent.
+      const report = (build as { compileReport?: unknown }).compileReport;
+      const triggers = (isPlainObject(report) && Array.isArray(report.triggerSubscriptions))
+        ? (report.triggerSubscriptions as unknown[])
+        : [];
+      const description = (isPlainObject(report) && typeof report.description === "string")
+        ? report.description
+        : "";
+      const entryPoint = build.entryPointInputSchema
+        ? {
+            inputSchema: build.entryPointInputSchema,
+            exampleCall: (isPlainObject(report) && isPlainObject(report.entryPoint) && typeof report.entryPoint.exampleCall === "string")
+              ? report.entryPoint.exampleCall
+              : undefined,
+          }
+        : undefined;
+
+      return ok({
+        flow: {
+          name: build.flowName,
+          workspaceId: build.workspaceId,
+          flowPath: build.flowPath,
+          buildId: build.id,
+          sourceHash: build.sourceHash,
+          description,
+          triggers,
+          ...(entryPoint ? { entryPoint } : {}),
+          /** True iff this flow can be started directly via flow_runs_start with `input`. */
+          directCallable: Boolean(entryPoint),
+        },
+      });
+    },
+  };
+}
+
 export function createFlowRunsGetTool() {
   return {
     name: "flow_runs_get",

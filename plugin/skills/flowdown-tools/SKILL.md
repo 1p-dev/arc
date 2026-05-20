@@ -414,7 +414,8 @@ into the runs they spawned.
 | `flow_runs_get` | One run's full record by id: status, terminalReason, output, waitState, timestamps. Use after `flow_runs_list` to inspect a specific failure. |
 | `flow_runs_events` | The event timeline for a single run (same data the UI's filtered/paginated Events panel shows). Optional `since` (ms timestamp), `kinds` filter array (`['runtime_log','artifact_failed','healing_requested']`), `limit` (default 1000, max 10000). For `runtime_log` events the level lives in `payload.level` (`debug`/`info`/`warn`/`error`). |
 | `flow_runs_tree` | Walk parent + child runs from a root id. Returns every related run (via `parentRunId`) plus their combined event stream. Use when a flow spawns sub-runs via `RUN FLOW` / `ask_flow` and you need the whole story. |
-| `flow_runs_start` | Fire a flow run (compiled artifact, or pass `artifact:{command,args,cwd}` for a hand-written one). |
+| `flow_runs_start` | **The canonical way to invoke a flow.** Pass `workspaceId`, `flowName`, and `input` (object). For direct-callable flows (source has `## Entry Point`), `input` is validated against the build's `entryPointInputSchema` before the artifact spawns — invalid inputs return `invalid_input` with field-level errors. For hand-written artifacts (no build), pass `artifact:{command,args,cwd}` directly. Sets `EASY_INVOCATION_REASON="direct"` so the artifact branches on `rt.reason === "direct"`. |
+| `flow_describe` | Look up a flow's call signature before invoking. Returns `{flow: {name, description, triggers, entryPoint?, directCallable}}`. `entryPoint.inputSchema` describes the required arguments for direct-callable flows; `entryPoint.exampleCall` shows a natural-language model. Pair with `flow_runs_start`. See the `flowdown-invoke` skill for the full discover-then-call pattern. |
 
 Typical debug pattern:
 

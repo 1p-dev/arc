@@ -71,6 +71,7 @@ import {
   createFlowRunsStartTool as createFlowRunsStartToolV4,
   createFlowRunsGetTool as createFlowRunsGetToolV4,
   createFlowRunsListTool as createFlowRunsListToolV4,
+  createFlowDescribeTool as createFlowDescribeToolV4,
   createFlowRunsEventsTool as createFlowRunsEventsToolV4,
   createFlowRunsTreeTool as createFlowRunsTreeToolV4,
 } from "./src/runtime-v4/flowRunsTool.js";
@@ -191,6 +192,7 @@ const teamOrchestration = {
     // process management, not RPC calls).
     api.registerTool((_ctx: any) => createFlowRunsStartToolV4());
     api.registerTool((_ctx: any) => createFlowRunsGetToolV4());
+    api.registerTool((_ctx: any) => createFlowDescribeToolV4());
     // Read-side: list / events / tree -- agent-debug surface so the LLM
     // can answer "why did run X fail" without falling back to raw SQLite.
     // Bundled into the `flow-runs` toolset alongside flow_runs_start/get.
