@@ -47,6 +47,7 @@ export function createTaskApprovePlanTool(agentId?: string) {
         const msg: MailboxMessage = {
           id: randomUUID(),
           jobId,
+          taskId,
           fromAgentId: agentId ?? "operator",
           toAgentId: task.assignedTo,
           subject: `Plan approved: ${task.title}`,

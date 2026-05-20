@@ -372,6 +372,12 @@ export type TaskArtifact = {
 export type MailboxMessage = {
   id: string;
   jobId: string;
+  /**
+   * Optional task this message is about. Set on task lifecycle alerts
+   * (task_failure, plan submitted/approved/rejected, retry, etc.) so the
+   * UI can deep-link the message to that task's session in the Team tab.
+   */
+  taskId?: string;
   fromAgentId: string;
   toAgentId?: string;
   /** True when operator action/response is required. */

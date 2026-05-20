@@ -69,6 +69,7 @@ export function createTaskRetryTool(agentId?: string, ctxSessionKey?: string) {
         const msg: MailboxMessage = {
           id: randomUUID(),
           jobId,
+          taskId,
           fromAgentId: agentId ?? "operator",
           toAgentId: job.team.coordinator.agentId,
           subject: `Escalated: ${task.title}`,

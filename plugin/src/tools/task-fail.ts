@@ -47,6 +47,7 @@ export function createTaskFailTool(agentId?: string, ctxSessionKey?: string) {
         const msg: MailboxMessage = {
           id: randomUUID(),
           jobId,
+          taskId,
           fromAgentId: reporter,
           toAgentId: "operator",
           inputNeeded: true,

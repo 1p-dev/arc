@@ -49,6 +49,7 @@ export function createTaskRejectPlanTool(agentId?: string) {
         const msg: MailboxMessage = {
           id: randomUUID(),
           jobId,
+          taskId,
           fromAgentId: agentId ?? "operator",
           toAgentId: submitter,
           subject: `Plan rejected: ${task.title}`,

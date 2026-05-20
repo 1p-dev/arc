@@ -47,6 +47,7 @@ export function createTaskSubmitPlanTool(agentId?: string) {
       const msg: MailboxMessage = {
         id: randomUUID(),
         jobId,
+        taskId,
         fromAgentId: agentId ?? "unknown",
         toAgentId: job.team.coordinator.agentId,
         subject: `Plan ready for review: ${task.title}`,

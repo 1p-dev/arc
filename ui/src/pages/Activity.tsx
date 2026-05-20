@@ -180,7 +180,11 @@ export default function ActivityPage() {
               return (
                 <button
                   key={msg.id}
-                  onClick={() => navigate(`/jobs/${msg.jobId}`)}
+                  onClick={() => navigate(
+                    msg.taskId
+                      ? `/jobs/${msg.jobId}/team/${encodeURIComponent(msg.taskId)}`
+                      : `/jobs/${msg.jobId}/team`,
+                  )}
                   className={`w-full flex items-start gap-3 px-4 py-3.5 text-left hover:bg-accent transition-colors ${!isRead ? "bg-accent/40" : ""}`}
                 >
                   {/* Avatar */}

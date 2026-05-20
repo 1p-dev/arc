@@ -433,6 +433,8 @@ export type TaskActivity = {
 export type MailboxMessage = {
   id: string;
   jobId: string;
+  /** Set on task-lifecycle alerts so the UI can deep-link to the task's session. */
+  taskId?: string;
   fromAgentId: string;
   toAgentId?: string;
   inputNeeded?: boolean;
