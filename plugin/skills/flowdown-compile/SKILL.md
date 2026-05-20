@@ -45,12 +45,58 @@ back-and-forth in pre-flight; that's the work.
 
 ## Path
 
-1. Lint the `FLOW.md` (`flowdown_lint`). If it fails, route back to
-   `flowdown` to fix the source.
+0. **Tool preflight (BLOCKING)** — Call
+   `tools_load({ names: ["flowdown_lint"] })` BEFORE you write or
+   edit the FLOW.md. The lint tool must be on your tool list at the
+   moment you finish writing, not added after — bumps are scarce and
+   writing a long FLOW.md tends to exhaust them. If `flowdown_lint`
+   does not appear in your tool list after the load, stop and tell
+   the operator the linter isn't available this turn; do NOT proceed
+   to write or show a file. Don't fall back to a "manual structural
+   pass" — that's how unlinted files reach operators (see Lint
+   gotcha below).
+1. **Lint the `FLOW.md` (BLOCKING)** — call the gateway tool
+   `flowdown_lint({ path })`. Treat the result as authoritative.
+   - If `ok: true` → continue to step 2.
+   - If `ok: false` → fix the source against the actual reported
+     errors (route back to the `flowdown` skill if needed) and
+     re-lint. Repeat until `ok: true`.
+   - If the tool itself fails to invoke (transport error, tool
+     missing from your list, permission denied): stop. Tell the
+     operator the linter is unavailable and ask them to retry on
+     the next turn. **Do NOT show the file as ready. Do NOT say
+     "the structure looks sound" based on your own reading.** A
+     FLOW.md that hasn't been through `flowdown_lint` is unverified.
+   - Never try `flowdown lint` as a shell CLI. There is no such
+     binary. The lint surface is the gateway tool `flowdown_lint`
+     only.
 2. Run **Pre-flight** below.
 3. Create a fresh job and spawn the coordinator.
 4. When the coordinator returns, deliver the result to the operator
    in plain English.
+
+### Lint gotcha — why this is a HARD GATE
+
+Real failure on 2026-05-20 (session `9e7f3db6-...`): the agent
+wrote the FLOW.md first, then tried to invoke `flowdown lint` as a
+shell CLI (no such binary), then said "I don't have the linter
+exposed as a callable tool in this turn despite it being registered,
+so I'm doing a structural pass manually" — and showed the operator
+the file as "structurally sound". The operator's reply was "it has
+linting errors". Only after that pushback did the agent run the
+real `flowdown_lint` tool and find the real errors.
+
+Two failure modes the gate above blocks:
+
+- **Tool absent when you need it**: bumps got eaten by file-writing
+  before the lint turn. Fix: load the tool in step 0 BEFORE writing.
+- **Falling back to "manual structural pass"**: your own reading is
+  not a substitute for the linter. The linter checks rules (Y7
+  backtick conventions, R2/R6/R7 reference validation, K1/K2
+  instructional extraction, C2 catalogue presence) that the source
+  may pass-or-fail in ways your prose-eye won't catch. If the
+  linter can't run, neither can the compile — stop, don't paper
+  over.
 
 ## Pre-flight
 
