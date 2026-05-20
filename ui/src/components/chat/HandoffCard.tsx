@@ -297,8 +297,13 @@ function ToolStepPill({
  * spawned it. Each assistant turn streams in document order — text segments
  * appear as Slack-style bubbles, tool calls appear as compact pills, and any
  * nested `oc_sessions_spawn` call recursively renders the spawned child's
- * transcript right where it happens. Fetches via `debug.session.read` and
- * polls silently every 3s while the subagent is still running.
+ * transcript right where it happens.
+ *
+ * Realtime path: subscribes to gateway `agent` events filtered by sessionKey
+ * and renders deltas into a local overlay (liveText + liveTools) so tokens
+ * appear the instant the gateway emits them. The initial `debug.session.read`
+ * is just for catch-up if the operator mounts after the subagent started; the
+ * final consolidating fetch fires only once on `lifecycle:end`.
  */
 export function SubagentInlineTranscript({
   sessionKey,
@@ -330,7 +335,7 @@ export function SubagentInlineTranscript({
   const [liveText, setLiveText] = useState<string | null>(null);
   const [liveTools, setLiveTools] = useState<Array<{ toolCallId: string; toolName: string; args?: Record<string, unknown>; result?: unknown; done: boolean }>>([]);
 
-  const fetchTranscript = async (options: { silent?: boolean } = {}) => {
+  const fetchTranscript = async (options: { silent?: boolean; retriedNotFound?: boolean } = {}) => {
     if (!options.silent) setLoading(true);
     setError(null);
     try {
@@ -341,11 +346,17 @@ export function SubagentInlineTranscript({
       if (!res.ok) {
         const errCode = (res.payload as { error?: string })?.error;
         // A freshly-spawned subagent's transcript file may not exist for the
-        // first ~100ms after spawn. Treat session_not_found as a transient
-        // pre-materialization state: leave messages=null so the empty
-        // placeholder shows ("hasn't produced output yet…") and wait for the
-        // first live "agent" event to populate the overlay. No red error box.
+        // first ~100ms after spawn. Retry once after 200ms to bridge that
+        // race -- the parent UI typically mounts faster than the child writes
+        // its first .jsonl line. If still not found after the retry, fall
+        // through to the empty-state placeholder and let live events fill in.
         if (errCode === "session_not_found") {
+          if (!options.retriedNotFound) {
+            setTimeout(() => {
+              void fetchTranscript({ silent: true, retriedNotFound: true });
+            }, 200);
+            return;
+          }
           setMessages([]);
           return;
         }
