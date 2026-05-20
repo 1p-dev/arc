@@ -259,27 +259,17 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
       const runSessionKey = `agent:${COORDINATOR_AGENT_ID}:subagent:job-${id}-${run.id}`;
       run.coordinatorSessionKey = runSessionKey;
 
-      // Pre-create the Setup & Plan task so it's immediately visible in the UI
-      const setupTask: Task = {
-        id: randomUUID(),
-        jobId: id,
-        runId: run.id,
-        title: "Setup & Plan",
-        description: "Analyse the job objective, explore the workspace, and produce a phased plan in plan.md at the job's basePath (e.g. jobs/<YYYY>/<Month>/<job-slug>/plan.md). NEVER write plan.md at the workspace root -- that file is shared across jobs and would leak into unrelated coordinators' prompts.",
-        status: "pending",
-        dependsOn: [],
-        createdBy: COORDINATOR_AGENT_ID,
-        createdAt: now,
-        workspaceIndexes: [0],
-      };
-
-      run.tasks.push(setupTask.id);
+      // Don't pre-create a Setup & Plan task. The coordinator decides on
+      // wake whether the job actually needs a planning phase (see
+      // job-coordinator skill, Step 0.5 triviality gate). Pre-spawning
+      // forces every trivial job through a drop-then-create dance and
+      // adds an unhandled-failure alert vector for no benefit. The
+      // coordinator's first turn calls job_status, classifies the job,
+      // and creates the right tasks itself.
       job.runs.push(run.id);
       job.updatedAt = now;
 
       await insertRun(run);
-      await saveTasks(id, [setupTask]);
-      await appendActivity(id, buildActivity(id, setupTask.id, "created", COORDINATOR_AGENT_ID, setupTask.title));
       await saveJob(job);
 
       // The full coordinator protocol is injected server-side via the

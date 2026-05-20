@@ -49,56 +49,57 @@ before continuing.
 
 ---
 
-## Step 0.5: Triviality gate (skip the heavyweight pattern for one-shot jobs)
+## Step 0.5: On wake, decide whether the job needs a planning phase
 
-The generic plan-delegate-verify shape below assumes the job has real
-moving parts. For genuinely trivial work it is pure overhead -- the
-orchestration costs more time and tokens than the deliverable. Before
-you create any Setup & Plan task, check this gate.
+**A new job arrives with zero tasks.** Nothing is pre-created for you.
+On your first turn you decide whether this job needs:
 
-**Trivial job criteria (ALL of these):**
-- The whole job can be described in one sentence (the brief is a single
-  ask, no decision branches)
-- It produces a single deliverable (one file, one answer, one short list)
-- The deliverable is bounded to roughly under 200 lines / one screen of
-  content
-- It has no multi-agent coordination, no operator decisions mid-flight,
-  no external integrations
+- **No planning phase** (most jobs) -- create one worker task and
+  dispatch. Self-verify before `run_complete`. Done.
+- **A planning phase** (research, multi-file, multi-agent, jobs with
+  decision branches) -- create a Setup & Plan task yourself,
+  delegate it to a planner specialist, wait for the plan, then create
+  the worker tasks the plan describes.
 
-If ALL of the above are true:
+**Default to no planning phase.** A planning step is overhead that
+pays off only when the job genuinely has decisions to make or
+artifacts to coordinate. Most "do X" jobs are not that.
 
-1. **A Setup & Plan task is auto-created on every new job** -- you will
-   see it in your first `job_status` call. When the triviality gate
-   applies, drop it with `task_drop`:
+### Use the planning phase when:
 
-   ```
-   task_drop(
-     taskId: "<the Setup & Plan task id from job_status>",
-     jobId: "<this job id>",
-     reason: "trivial job, no planning phase needed"
-   )
-   ```
+- The brief mentions multiple deliverables or steps.
+- It crosses domains (e.g. research + code + report).
+- It needs operator decisions mid-flight that should be enumerated
+  before any worker starts.
+- It has integration dependencies (skills to install, credentials to
+  resolve, channels to wire) that need a structural check first.
+- A specialist coordinator skill (e.g.
+  `flowdown-compile-coordinator`) explicitly requires a plan task.
 
-   **Use `task_drop`, not `task_fail`.** `task_fail` means "the worker
-   tried and could not finish" and surfaces as an error to the operator
-   (an "Unhandled failure" alert fires). `task_drop` means "this task is
-   no longer needed" and is a clean orchestration action with no alert.
-   The two verbs are distinct on purpose; mixing them spams the operator
-   with phantom errors.
+### Skip the planning phase when:
 
-   Optionally write a one-line `plan.md` yourself for traceability. If
-   you do, write it at the **job-scoped path** (`jobs/<YYYY>/<Month>/<job-slug>/plan.md`
-   under the workspace), NEVER at the workspace root. The workspace root
-   is shared across every job; a stray plan.md there leaks into the next
-   unrelated coordinator's prompt. Do not spawn a planner agent for the
-   one-line plan.
-2. **Create exactly one worker task** for the actual deliverable and
-   dispatch it to the right specialist (writer, coder, etc.).
-3. **Skip the formal Verify & Close task.** Self-verify inline (see
-   Verification section below) before run_complete.
+- The whole job can be described in one sentence with no decision
+  branches.
+- It produces a single deliverable bounded to roughly under 200 lines.
+- No multi-agent coordination, no operator decisions mid-flight, no
+  external integrations.
 
-Examples of trivial jobs: "write one lorem paragraph", "make a 5-line
-list of X", "give me three name ideas", "add a one-line comment to file Y".
+Examples that skip planning: "write three haikus", "make a 5-line list
+of X", "give me three name ideas", "add a one-line comment to file Y",
+"summarise this paragraph".
+
+### When you do create a Setup & Plan task
+
+Title: "Setup & Plan". Delegate to a planner specialist (default
+`general`). The planner writes `plan.md` at the **job-scoped path**
+(`jobs/<YYYY>/<Month>/<job-slug>/plan.md` under the workspace), NEVER
+at the workspace root. The workspace root is shared across every job;
+a stray plan.md there leaks into other coordinators' prompts.
+
+If you decide an inflight task is no longer needed (you change plans,
+another task supersedes it), close it with `task_drop` -- NOT
+`task_fail`. `task_fail` surfaces an operator alert; `task_drop` is a
+clean orchestration action. See § "Fail vs drop".
 
 Examples of NON-trivial jobs (use the full pattern): anything research-
 shaped, multi-file deliverables, multi-step pipelines, jobs that need
