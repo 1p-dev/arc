@@ -696,41 +696,29 @@ export default function Layout() {
         style={{ backgroundColor: topbarBg }}
       >
         {/*
-         * Topbar logo. No plate, no shrink — the logo gets the full 92px
-         * topbar height (minus 16px breathing room top/bottom = 60px tall
-         * max) and up to 280px wide. If your uploaded logo is dark on
-         * transparent, upload a light variant to Settings → Branding →
-         * "Topbar logo" so it reads on the navy bar. We deliberately
-         * removed the white plate per operator feedback: the plate
-         * looked like a chiclet stamped onto the topbar, not part of
-         * the brand.
+         * Topbar logo. Sized against the 64px topbar token: max-h 40px
+         * leaves 24px of vertical gutter (12px top + 12px bottom), and
+         * the wrapping button gets overflow-hidden so a tall upload
+         * can't bleed past the topbar border. If your uploaded logo is
+         * dark on transparent, upload a light variant to Settings ->
+         * Branding -> "Topbar logo" so it reads on the navy bar.
          */}
         <button
           type="button"
           onClick={() => { resetChat(); if (location.pathname !== "/") navigate("/"); }}
-          className="shrink-0 mr-4 hidden md:flex items-center cursor-pointer rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="shrink-0 mr-4 hidden md:flex items-center cursor-pointer rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring h-full overflow-hidden"
           title="Home"
         >
           {(siteSettings.topbarLogoDataUrl || siteSettings.siteLogoDataUrl) ? (
             <img
               src={siteSettings.topbarLogoDataUrl ?? siteSettings.siteLogoDataUrl}
               alt={siteSettings.siteName}
-              /*
-               * Logo fills the topbar with comfortable breathing room:
-               *   - max-h 76px = 92px topbar - 16px (8px gutter top + bottom)
-               *   - max-w 420px so wide wordmarks read large without pushing
-               *     the centred search bar
-               *   - object-contain preserves aspect ratio
-               * Wide wordmark uploads (rectangular images saved directly by
-               * BrandingSettingsForm without the square-crop dialog) now
-               * scale up to fill the height edge-to-edge.
-               */
-              className="max-h-[76px] max-w-[420px] w-auto h-auto object-contain"
+              className="max-h-[40px] max-w-[260px] w-auto h-auto object-contain"
               draggable={false}
             />
           ) : (
             /* Text fallback at the same visual scale as a real wordmark. */
-            <EasyWordmark className="text-[44px]" />
+            <EasyWordmark className="text-[24px]" />
           )}
         </button>
           <div className="shrink-0 flex items-center gap-2">
