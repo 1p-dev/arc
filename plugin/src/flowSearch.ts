@@ -42,6 +42,13 @@ export interface SearchableFlow {
   path: string;
   /** True when the hit comes from the agent's own workspace `flows/` dir. */
   isAgentLocal: boolean;
+  /**
+   * One-line entry-point summary for direct-callable flows. Empty when
+   * the source has no `## Entry Point`. Shown in context_search results
+   * so a consuming agent sees the call signature alongside the flow
+   * name. Format: `(arg1, arg2?, arg3=default)`.
+   */
+  entryPointSummary: string;
 }
 
 export interface FlowSearchOptions {
@@ -148,10 +155,42 @@ function entryForFile(file: string, isAgentLocal: boolean): SearchableFlow | nul
       stepNames: flow.steps.map((s) => s.name),
       path: nodePath.resolve(file),
       isAgentLocal,
+      entryPointSummary: flow.entryPoint ? buildEntryPointSummary(flow.entryPoint) : "",
     };
   } catch {
     return null;
   }
+}
+
+// Compact one-line signature for the search snippet. The parser
+// captures raw bullets; we read them directly here rather than
+// depending on the linter having run. Format:
+// `(arg1, arg2?, arg3=default)` -- required without suffix, optional
+// with `?`, default with `=value`.
+const EP_SUMMARY_BULLET = /^-\s+`([^`]+)`\s*(?:\(([^)]*)\))?/;
+function buildEntryPointSummary(entryPoint: { rawBullets: string[] }): string {
+  if (entryPoint.rawBullets.length === 0) return "()";
+  const parts: string[] = [];
+  for (const raw of entryPoint.rawBullets) {
+    const m = raw.match(EP_SUMMARY_BULLET);
+    if (!m) continue;
+    const name = m[1].trim();
+    const mods = (m[2] || "").split(",").map((p) => p.trim());
+    let required = false;
+    let defaultValue: string | undefined;
+    for (const p of mods) {
+      if (/^required$/i.test(p)) required = true;
+      else if (/^optional$/i.test(p)) required = false;
+      else {
+        const dm = p.match(/^default\s+(.+)$/i);
+        if (dm) defaultValue = dm[1].trim();
+      }
+    }
+    if (defaultValue !== undefined) parts.push(`${name}=${defaultValue}`);
+    else if (required) parts.push(name);
+    else parts.push(`${name}?`);
+  }
+  return `(${parts.join(", ")})`;
 }
 
 function buildDirIndex(flowsDir: string, isAgentLocal: boolean): DirFlowIndex {
