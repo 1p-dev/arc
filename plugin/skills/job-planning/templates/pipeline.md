@@ -17,10 +17,10 @@ Updated: planner -- initial plan
 Status: pending
 Dependencies: none
 
-- [ ] <Stage 1 task> [<agent>]
+- [ ] <Stage 1 task> [Agent: <agent-id>]
 - [ ] **Validate stage 1 output** -- confirm shape, completeness, and
       that it matches what stage 2 will need to consume. Block stage 2
-      if anything is missing or off. [<reviewer or self>]
+      if anything is missing or off. [Agent: <agent-id>]
 
 Outputs: <stage-1-output>, validation note in plan.md Decisions
 
@@ -29,8 +29,8 @@ Outputs: <stage-1-output>, validation note in plan.md Decisions
 Status: pending
 Dependencies: Phase 1 (including validation)
 
-- [ ] <Stage 2 task, consumes Phase 1 output> [<agent>]
-- [ ] **Validate stage 2 output** -- as above. [<reviewer or self>]
+- [ ] <Stage 2 task, consumes Phase 1 output> [Agent: <agent-id>]
+- [ ] **Validate stage 2 output** -- as above. [Agent: <agent-id>]
 
 Outputs: <stage-2-output>
 
@@ -39,8 +39,8 @@ Outputs: <stage-2-output>
 Status: pending
 Dependencies: Phase 2 (including validation)
 
-- [ ] <Stage 3 task, consumes Phase 2 output> [<agent>]
-- [ ] **Validate stage 3 output.** [<reviewer or self>]
+- [ ] <Stage 3 task, consumes Phase 2 output> [Agent: <agent-id>]
+- [ ] **Validate stage 3 output.** [Agent: <agent-id>]
 
 Outputs: <stage-3-output>
 
@@ -53,8 +53,8 @@ Dependencies: Phase N-1
 
 - [ ] **End-to-end validation** -- replay the input through the chain;
       confirm the final artifact matches the brief, not just stage N-1's
-      output. [<reviewer>]
-- [ ] Publish / hand off [<owner>]
+      output. [Agent: <agent-id>]
+- [ ] Publish / hand off [Agent: <agent-id>]
 
 Outputs: `<final-artifact>`, `validation.md` (what was checked, what was found)
 

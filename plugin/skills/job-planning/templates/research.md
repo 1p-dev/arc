@@ -13,12 +13,12 @@ Updated: planner -- initial plan
 Status: pending
 Dependencies: none
 
-- [ ] Identify candidate sources across <list source classes> [researcher]
+- [ ] Identify candidate sources across <list source classes> [Agent: <agent-id>]
 - [ ] Draft source-diversity map (`source-map.md`) -- one row per source
       including: title, author, date, source class, access URL/citation,
-      credibility rating. NO unattributed sources beyond this point. [researcher]
+      credibility rating. NO unattributed sources beyond this point. [Agent: <agent-id>]
 - [ ] Define evidence grading rubric (`grading.md`) -- explicit criteria
-      for "strong / moderate / weak / contested / unsafe". [researcher]
+      for "strong / moderate / weak / contested / unsafe". [Agent: <agent-id>]
 
 Outputs: `source-map.md`, `grading.md`
 
@@ -31,9 +31,9 @@ Dependencies: Phase 1
      and writes its own notes file under research-notes/. Every claim
      must carry a citation from source-map.md. -->
 
-- [ ] Research <sub-domain A> -> `research-notes/<a>.md` [researcher]
-- [ ] Research <sub-domain B> -> `research-notes/<b>.md` [researcher]
-- [ ] Research <sub-domain C> -> `research-notes/<c>.md` [researcher]
+- [ ] Research <sub-domain A> -> `research-notes/<a>.md` [Agent: <agent-id>]
+- [ ] Research <sub-domain B> -> `research-notes/<b>.md` [Agent: <agent-id>]
+- [ ] Research <sub-domain C> -> `research-notes/<c>.md` [Agent: <agent-id>]
 
 Each research-notes/*.md must contain:
   - A claim-by-claim list with inline citations (`[Source N, p. ...]`).
@@ -50,13 +50,13 @@ Dependencies: Phase 2
 
 - [ ] Build the integrated `claim-evidence-table.md` -- every claim that
       will appear in the final report mapped to its supporting sources
-      (and any opposing ones). [researcher]
+      (and any opposing ones). [Agent: <agent-id>]
 - [ ] Draft the final report (`report.md`). Every substantive claim in
       the prose carries an inline citation pointing into the
-      claim-evidence-table. [researcher]
+      claim-evidence-table. [Agent: <agent-id>]
 - [ ] Build `references.md` -- the canonical reference list in the
       operator-specified citation style (default APA). One entry per
-      source, alphabetised. [researcher]
+      source, alphabetised. [Agent: <agent-id>]
 
 Outputs: `report.md`, `claim-evidence-table.md`, `references.md`
 
@@ -70,21 +70,21 @@ Dependencies: Phase 3
 
 - [ ] **Citation audit.** Walk every inline citation in `report.md`;
       confirm it resolves to a row in `claim-evidence-table.md` AND a
-      row in `references.md`. Flag any unattributed claims. [reviewer]
+      row in `references.md`. Flag any unattributed claims. [Agent: <agent-id>]
 - [ ] **Source coverage audit.** Confirm every entry in `source-map.md`
       is either cited at least once in the report or explicitly marked
-      "not used (reason: ...)" in `references.md`. No silent drops. [reviewer]
+      "not used (reason: ...)" in `references.md`. No silent drops. [Agent: <agent-id>]
 - [ ] **Contradiction audit.** Walk `claim-evidence-table.md` for rows
       where sources disagree; confirm the report either resolves or
-      explicitly flags the contradiction. [reviewer]
+      explicitly flags the contradiction. [Agent: <agent-id>]
 - [ ] **Evidence-grade audit.** Confirm every "strong" grade has at
       least two independent corroborating sources; every "contested"
       grade is named as such in the prose; no "weak / unsafe" claim is
-      presented as fact. [reviewer]
+      presented as fact. [Agent: <agent-id>]
 - [ ] **References format audit.** Spot-check 5 random entries against
-      the operator-specified citation style for shape + URL liveness. [reviewer]
+      the operator-specified citation style for shape + URL liveness. [Agent: <agent-id>]
 - [ ] Produce `verification-audit.md` documenting each check above:
-      what was verified, what was found, what was fixed. [reviewer]
+      what was verified, what was found, what was fixed. [Agent: <agent-id>]
 
 Outputs: `verification-audit.md` (the proof); fixes to `report.md` and
 `references.md` as needed.

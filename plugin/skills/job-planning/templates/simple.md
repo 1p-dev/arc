@@ -13,8 +13,8 @@ Updated: planner -- initial plan
 Status: pending
 Dependencies: none
 
-- [ ] <Task 1 imperative title> [<agent>]
-- [ ] <Task 2 imperative title> [<agent>]
+- [ ] <Task 1 imperative title> [Agent: <agent-id>]
+- [ ] <Task 2 imperative title> [Agent: <agent-id>]
 
 Outputs: <files / answers this phase produces>
 
@@ -23,7 +23,7 @@ Outputs: <files / answers this phase produces>
 Status: pending
 Dependencies: Phase 1
 
-- [ ] <Task title> [<agent>]
+- [ ] <Task title> [Agent: <agent-id>]
 
 Outputs: <files / answers>
 

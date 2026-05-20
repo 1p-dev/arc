@@ -41,7 +41,36 @@ their own template; don't override theirs.
 skeleton with placeholders. Copy the structure; fill in the
 job-specific values; delete any phase or section that doesn't apply.
 
-## Step 3: write plan.md to the job's basePath
+## Step 3: suggest an agent per task
+
+Once the phases and tasks are sketched, attach a suggested agent to
+each task. The suggestion is a head start for the coordinator -- the
+coordinator can override at spawn time if a different agent fits
+better.
+
+How to pick:
+
+1. Call `agent_inspect` with no `agentId`. It returns every agent on
+   this instance with `agentId`, `domain`, `role`, and `strengths`.
+   Scan that list once; don't fetch full ROLE.md bodies (the summary
+   is enough to choose).
+2. For each task, match the work against `strengths` and `domain` and
+   pick the best-fit agent's `agentId` (e.g. `general`,
+   `flowdown-compiler`, `researcher`). Prefer specialists over
+   `general` only when the match is clear.
+3. **Default to `general`** when no specialist obviously fits.
+   Validation, audit, and review steps with no domain skill attached
+   are usually `general` too.
+4. Never suggest `main` -- it is the operator chat agent, not a
+   worker.
+
+Write the suggestion straight into the task line using the
+`[Agent: <agent-id>]` suffix every template uses (e.g.
+`- [ ] Draft report [Agent: general]`). One agent id per task. If you
+genuinely cannot decide between two, pick one and note the
+alternative in `Decisions`.
+
+## Step 4: write plan.md to the job's basePath
 
 The brief includes a workspace ID and basePath. Write to
 `<basePath>/plan.md` -- never the workspace root. The basePath has
@@ -52,7 +81,7 @@ Use `workspace_write_file` with the workspace ID + basePath + path
 "plan.md". This fires the platform's plan tracker so the UI Plan tab
 opens.
 
-## Step 4: report back
+## Step 5: report back
 
 Call `task_complete` with a short summary of:
 - Which template you used.

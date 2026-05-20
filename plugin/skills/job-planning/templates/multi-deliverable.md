@@ -13,8 +13,8 @@ Updated: planner -- initial plan
 Status: pending
 Dependencies: none
 
-- [ ] Confirm the common brief, audience, voice, constraints [<agent>]
-- [ ] Capture brand / style references the deliverables share [<agent>]
+- [ ] Confirm the common brief, audience, voice, constraints [Agent: <agent-id>]
+- [ ] Capture brand / style references the deliverables share [Agent: <agent-id>]
 
 Outputs: `brief.md`
 
@@ -23,9 +23,9 @@ Outputs: `brief.md`
 Status: pending
 Dependencies: Phase 1
 
-- [ ] Draft <deliverable A> [<specialist>]
+- [ ] Draft <deliverable A> [Agent: <agent-id>]
 - [ ] **Self-verify A** -- check against brief.md (audience, voice,
-      constraints). Note any deviations explicitly in the file. [<specialist>]
+      constraints). Note any deviations explicitly in the file. [Agent: <agent-id>]
 
 Outputs: `<deliverable-a.md>`
 
@@ -34,8 +34,8 @@ Outputs: `<deliverable-a.md>`
 Status: pending
 Dependencies: Phase 1
 
-- [ ] Draft <deliverable B> [<specialist>]
-- [ ] **Self-verify B.** [<specialist>]
+- [ ] Draft <deliverable B> [Agent: <agent-id>]
+- [ ] **Self-verify B.** [Agent: <agent-id>]
 
 Outputs: `<deliverable-b.md>`
 
@@ -52,15 +52,15 @@ Dependencies: all deliverable phases
      consistency checks are independent of any one author's choices. -->
 
 - [ ] **Voice + style consistency** across every deliverable. Flag any
-      drift from `brief.md`. [<reviewer>]
+      drift from `brief.md`. [Agent: <agent-id>]
 - [ ] **Cross-references intact** -- if deliverables link to or quote
-      each other, every reference resolves. [<reviewer>]
+      each other, every reference resolves. [Agent: <agent-id>]
 - [ ] **No accidental contradictions** -- e.g. the email says "free
-      trial" and the landing page says "paid only". [<reviewer>]
+      trial" and the landing page says "paid only". [Agent: <agent-id>]
 - [ ] **Brief coverage** -- confirm every requirement in `brief.md` is
-      met by at least one deliverable; nothing dropped silently. [<reviewer>]
+      met by at least one deliverable; nothing dropped silently. [Agent: <agent-id>]
 - [ ] Package final outputs into `deliverables-index.md` (links + one-
-      line summary per deliverable + the validation note). [<reviewer>]
+      line summary per deliverable + the validation note). [Agent: <agent-id>]
 
 Outputs: `deliverables-index.md`, `validation.md`
 
