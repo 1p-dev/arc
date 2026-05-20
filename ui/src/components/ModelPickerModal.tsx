@@ -52,7 +52,7 @@ function credTypeBadge(meta: ProviderMeta): string {
 function getRecommendation(
   modelId: string,
 ): { label: string; tooltip: string; className: string } | null {
-  if (/(^|\/)claude-opus-4[.\-]6(\b|$)/i.test(modelId)) {
+  if (/(^|\/)claude-opus-4[.-]6(\b|$)/i.test(modelId)) {
     return {
       label: "Recommended",
       tooltip:
@@ -60,7 +60,7 @@ function getRecommendation(
       className: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] dark:text-[hsl(var(--status-done))]",
     };
   }
-  if (/(^|\/)claude-opus-4[.\-]7(\b|$)/i.test(modelId)) {
+  if (/(^|\/)claude-opus-4[.-]7(\b|$)/i.test(modelId)) {
     return {
       label: "Preview",
       tooltip:
@@ -111,7 +111,7 @@ const TIER_HINTS: [RegExp, number][] = [
   [/o[34]-(?:mini|high)/i, 95],
   [/o[34]-/i, 93],
   [/gpt-?5/i, 92],
-  [/gpt-?4\.?1/i, 88],
+  [/gpt-?4.?1/i, 88],
   [/gpt-?4o(?!-mini)/i, 85],
   [/gpt-?4o-mini/i, 75],
   [/gpt-?4(?!o)/i, 70],
@@ -119,10 +119,10 @@ const TIER_HINTS: [RegExp, number][] = [
 
   // Google family
   [/gemini.*ultra/i, 98],
-  [/gemini.*2\.?\d.*pro/i, 90],
+  [/gemini.*2.?\d.*pro/i, 90],
   [/gemini.*pro/i, 85],
-  [/gemini.*2\.?\d.*flash.*thinking/i, 82],
-  [/gemini.*2\.?\d.*flash/i, 78],
+  [/gemini.*2.?\d.*flash.*thinking/i, 82],
+  [/gemini.*2.?\d.*flash/i, 78],
   [/gemini.*flash/i, 72],
   [/gemini.*nano/i, 50],
 
@@ -160,7 +160,7 @@ function modelTier(m: ModelChoice): number {
 /** Extract a version-like number from the id for secondary sorting (higher = newer). */
 function modelVersion(m: ModelChoice): number {
   // Match patterns like 4.6, 5.3, 2.5, 3.5, etc.
-  const verMatch = m.id.match(/(\d+)[\.\-](\d+)/);
+  const verMatch = m.id.match(/(\d+)[.-](\d+)/);
   if (verMatch) return Number(verMatch[1]) * 100 + Number(verMatch[2]);
   // Match date-based versions like 20250301
   const dateMatch = m.id.match(/(\d{8})/);
@@ -182,7 +182,7 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
     provider: /^openai-codex$/,
     rules: [
       [/spark/, false],
-      [/gpt-5\.1|gpt-5-1/, false],
+      [/gpt-5.1|gpt-5-1/, false],
     ],
   },
   {
@@ -190,8 +190,8 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
     rules: [
       // Keep current-gen: grok-4.20 (flagship), grok-4.1 family (incl. fast),
       // grok-4-fast tier, grok-code. Block legacy grok-3/grok-4-0709.
-      [/grok-4[.\-]20/, true],
-      [/grok-4[.\-]1/, true],
+      [/grok-4[.-]20/, true],
+      [/grok-4[.-]1/, true],
       [/grok-4-fast/, true],
       [/grok-code/, true],
       [/grok-/, false],
@@ -210,15 +210,15 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
     provider: /^openrouter$/,
     rules: [
       // -- Anthropic --
-      [/anthropic\/claude-opus-4[.\-]7/, true],
-      [/anthropic\/claude-opus-4[.\-]6/, true],
-      [/anthropic\/claude-sonnet-4[.\-]6/, true],
-      [/anthropic\/claude-haiku-4[.\-]5/, true],
+      [/anthropic\/claude-opus-4[.-]7/, true],
+      [/anthropic\/claude-opus-4[.-]6/, true],
+      [/anthropic\/claude-sonnet-4[.-]6/, true],
+      [/anthropic\/claude-haiku-4[.-]5/, true],
       [/anthropic\/claude/, false],
 
       // -- OpenAI --
-      [/openai\/gpt-5[.\-]5/, true],
-      [/openai\/gpt-5[.\-]4/, true],
+      [/openai\/gpt-5[.-]5/, true],
+      [/openai\/gpt-5[.-]4/, true],
       [/openai\/gpt-5-nano/, true],
       [/openai\/gpt-audio/, true],
       [/openai\/gpt-oss-120b/, true],
@@ -241,11 +241,11 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
 
       // -- DeepSeek --
       [/deepseek\/deepseek-r1-0528/, true],
-      [/deepseek\/deepseek-v3[.\-]2/, true],
+      [/deepseek\/deepseek-v3[.-]2/, true],
       [/deepseek\//, false],
 
       // -- Qwen --
-      [/qwen\/qwen3[.\-]5/, true],
+      [/qwen\/qwen3[.-]5/, true],
       [/qwen\/qwen3-coder/, true],
       [/qwen\/qwen3-next/, true],
       [/qwen\/qwen3-vl-235b/, true],
@@ -254,8 +254,8 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
 
       // -- Mistral --
       [/mistralai\/mistral-large-2512/, true],
-      [/mistralai\/mistral-medium-3[.\-]1/, true],
-      [/mistralai\/mistral-small-3[.\-]2/, true],
+      [/mistralai\/mistral-medium-3[.-]1/, true],
+      [/mistralai\/mistral-small-3[.-]2/, true],
       [/mistralai\/mistral-small-creative/, true],
       [/mistralai\/codestral-2508/, true],
       [/mistralai\/devstral-medium/, true],
@@ -267,7 +267,7 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
 
       // -- x-ai (Grok) --
       [/x-ai\/grok-4(?!-fast)/, true],
-      [/x-ai\/grok-4[.\-]1-fast/, true],
+      [/x-ai\/grok-4[.-]1-fast/, true],
       [/x-ai\/grok-code-fast/, true],
       [/x-ai\//, false],
 
@@ -276,17 +276,17 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
       [/cohere\//, false],
 
       // -- MiniMax --
-      [/minimax\/minimax-m2[.\-]5/, true],
+      [/minimax\/minimax-m2[.-]5/, true],
       [/minimax\//, false],
 
       // -- z-ai (GLM) --
       [/z-ai\/glm-5/, true],
-      [/z-ai\/glm-4[.\-]7/, true],
-      [/z-ai\/glm-4[.\-]6v/, true],
+      [/z-ai\/glm-4[.-]7/, true],
+      [/z-ai\/glm-4[.-]6v/, true],
       [/z-ai\//, false],
 
       // -- MoonshotAI (Kimi) --
-      [/moonshotai\/kimi-k2[.\-]5/, true],
+      [/moonshotai\/kimi-k2[.-]5/, true],
       [/moonshotai\//, false],
 
       // -- NousResearch --
@@ -304,11 +304,11 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
       [/amazon\//, false],
 
       // -- Aion Labs --
-      [/aion-labs\/aion-2[.\-]0/, true],
+      [/aion-labs\/aion-2[.-]0/, true],
       [/aion-labs\//, false],
 
       // -- AllenAI --
-      [/allenai\/olmo-3[.\-]1/, true],
+      [/allenai\/olmo-3[.-]1/, true],
       [/allenai\//, false],
 
       // -- Arcee --
@@ -318,12 +318,12 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
       [/arcee-ai\//, false],
 
       // -- Baidu --
-      [/baidu\/ernie-4[.\-]5-300b/, true],
-      [/baidu\/ernie-4[.\-]5-vl-424b/, true],
+      [/baidu\/ernie-4[.-]5-300b/, true],
+      [/baidu\/ernie-4[.-]5-vl-424b/, true],
       [/baidu\//, false],
 
       // -- ByteDance --
-      [/bytedance-seed\/seed-2[.\-]0-mini/, true],
+      [/bytedance-seed\/seed-2[.-]0-mini/, true],
       [/bytedance/, false],
 
       // -- Inception --

@@ -171,7 +171,7 @@ export function MarkdownEditorRoot({
           .getApi(MarkdownPlugin)
           .markdown.deserialize(value);
         editor.tf.setValue(nodes);
-      } catch {}
+      } catch { /* parse error — ignore */ }
     }
   }, [value]);
 
@@ -181,7 +181,7 @@ export function MarkdownEditorRoot({
         const md = editor.getApi(MarkdownPlugin).markdown.serialize();
         lastEmittedRef.current = md;
         onChange(md);
-      } catch {}
+      } catch { /* parse error — ignore */ }
     }
   };
 
