@@ -86,8 +86,12 @@ If ALL of the above are true:
    The two verbs are distinct on purpose; mixing them spams the operator
    with phantom errors.
 
-   Optionally write a one-line `plan.md` yourself for traceability, but
-   do not spawn a planner agent for it.
+   Optionally write a one-line `plan.md` yourself for traceability. If
+   you do, write it at the **job-scoped path** (`jobs/<YYYY>/<Month>/<job-slug>/plan.md`
+   under the workspace), NEVER at the workspace root. The workspace root
+   is shared across every job; a stray plan.md there leaks into the next
+   unrelated coordinator's prompt. Do not spawn a planner agent for the
+   one-line plan.
 2. **Create exactly one worker task** for the actual deliverable and
    dispatch it to the right specialist (writer, coder, etc.).
 3. **Skip the formal Verify & Close task.** Self-verify inline (see

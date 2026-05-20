@@ -534,7 +534,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
           if (isFirstTurn) {
             const run = runFromSession ?? newestRun!;
             const { workspace } = await ensureJobWorkspaceSelection(job);
-            const planText = await readPlanFile(workspace.uri);
+            const planText = await readPlanFile(workspace);
             // Look up the pre-created Setup & Plan task so the coordinator knows its ID
             const tasks = await listTasks(job.id);
             const setupTask = tasks.find((t) => t.runId === run.id && t.title === "Setup & Plan" && ["pending", "claimed"].includes(t.status));
