@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components */
 import { SidecarHttpError, SidecarNetworkError } from "@/gateway/sidecarApi";
 
 export interface ErrorInfo {

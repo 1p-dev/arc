@@ -2,8 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { MessageSquare, ChevronRight } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { useRecentSessions } from "@/monitors/hooks";
-import { cleanTitle, sessionTitle } from "@/components/SessionRow";
-import { formatAge } from "@/components/SessionRow";
+import { cleanTitle, sessionTitle, formatAge } from "@/components/session-helpers";
 
 export function RecentChatsGrid({
   agents,

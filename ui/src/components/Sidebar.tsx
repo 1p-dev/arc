@@ -15,7 +15,7 @@ import { GatewayContext } from "@/gateway/store";
 import { saveConfig, defaultConfig, loadConfig, getApiUrl, isDirectMode } from "@/gateway/settings";
 import { createSidecarApi } from "@/gateway/sidecarApi";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
-import { sessionTitle, cleanTitle } from "@/components/SessionRow";
+import { sessionTitle, cleanTitle } from "@/components/session-helpers";
 import {
   DropdownMenu,
   DropdownMenuContent,
