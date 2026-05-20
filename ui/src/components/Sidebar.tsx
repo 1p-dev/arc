@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Code, Cog, Contact, FileText, GitFork, HardDrive, Home, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, Pencil, Pin, PlugZap, Search, Settings, SlidersHorizontal, Sparkles, SquarePen, Trash2, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Cog, Contact, FileText, GitFork, HardDrive, Home, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, Pencil, Pin, PlugZap, Search, Settings, SlidersHorizontal, Sparkles, SquarePen, Trash2, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { AdvancedIcon } from "./icons/SidebarIcons";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useDevMode } from "@/contexts/DevModeContext";
@@ -556,13 +556,11 @@ type NavGroup = NavItem & { children?: NavItem[] };
 const navItems: NavGroup[] = [
   { to: "/dashboard", label: "Dashboard", icon: Home },
   { to: "/", label: "New chat", icon: MessageSquare },
-  { to: "/jobs", label: "Jobs", icon: Briefcase, children: [
-    { to: "/activity", label: "Messages", icon: MessageSquare },
-  ]},
   { to: "/agents", label: "Agents", icon: MessageCircle },
 ];
 
 const manageNavItems: NavItem[] = [
+  { to: "/jobs", label: "Jobs", icon: Briefcase },
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
   { to: "/manage/memories", label: "Memories", icon: Brain },
   { to: "/manage/flows", label: "Flows", icon: Workflow },
@@ -570,8 +568,9 @@ const manageNavItems: NavItem[] = [
   { to: "/manage/alerts", label: "Alerts", icon: MessageSquare },
   { to: "/manage/contacts", label: "Contacts", icon: Contact },
   { to: "/manage/webhooks", label: "Webhooks", icon: Webhook },
-  { to: "/manage/messaging", label: "Messaging", icon: PlugZap },
+  { to: "/manage/messaging", label: "Communications", icon: PlugZap },
   { to: "/usage", label: "Usage", icon: BarChart3 },
+  { to: "/activity", label: "Messages", icon: MessageSquare },
 ];
 
 const devNavItems: NavItem[] = [
@@ -677,10 +676,13 @@ export default function Sidebar() {
 
   const manageMenuOpen = openMenu === "manage";
   const devMenuOpen = openMenu === "dev";
-  const developmentMenuOpen = openMenu === "development";
+  const advancedItems = [
+    ...advancedNavItems,
+    ...(devMode ? devNavItems : []),
+    ...(showDevelopmentMenu ? developmentNavItems : []),
+  ];
   const isManageItemActive = manageNavItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
-  const isDevItemActive = [...devNavItems, ...advancedNavItems].some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
-  const isDevelopmentItemActive = developmentNavItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
+  const isDevItemActive = advancedItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
 
   useEffect(() => {
     setMobileOpen(false);
@@ -856,7 +858,7 @@ export default function Sidebar() {
             </NavLink>
           );
         })}
-        {(devMode || advancedNavItems.length > 0) && (
+        {advancedItems.length > 0 && (
           <>
             <button
               onClick={() => toggleMenu("dev")}
@@ -873,41 +875,7 @@ export default function Sidebar() {
                 </>
               )}
             </button>
-            {devMenuOpen && (!collapsed || mobileOpen) && [...advancedNavItems, ...(devMode ? devNavItems : [])].map((item) => {
-              const isActive = location.pathname === item.to || location.pathname.startsWith(item.to + "/");
-              return (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  className={`flex items-center gap-3 pl-9 pr-4 py-2 rounded-full text-sm font-semibold transition-colors ${
-                    isActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
-                  }`}
-                >
-                  <item.icon className="w-[18px] h-[18px] shrink-0 text-brand-icon" strokeWidth={2} />
-                  <span>{item.label}</span>
-                </NavLink>
-              );
-            })}
-          </>
-        )}
-        {showDevelopmentMenu && (
-          <>
-            <button
-              onClick={() => toggleMenu("development")}
-              title={collapsed && !mobileOpen ? "Development" : undefined}
-              className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center" : "px-4 py-2 gap-2 w-full"} flex items-center rounded-full text-[15px] font-semibold transition-colors ${
-                isDevelopmentItemActive && !developmentMenuOpen ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
-              }`}
-            >
-              <Code className="w-[22px] h-[22px] shrink-0 text-brand-icon" strokeWidth={2} />
-              {(!collapsed || mobileOpen) && (
-                <>
-                  <span className="flex-1 text-left">Development</span>
-                  <ChevronRight className={`w-4 h-4 text-muted-foreground transition-transform ${developmentMenuOpen ? "rotate-90" : ""}`} />
-                </>
-              )}
-            </button>
-            {developmentMenuOpen && (!collapsed || mobileOpen) && developmentNavItems.map((item) => {
+            {devMenuOpen && (!collapsed || mobileOpen) && advancedItems.map((item) => {
               const isActive = location.pathname === item.to || location.pathname.startsWith(item.to + "/");
               return (
                 <NavLink
