@@ -156,13 +156,21 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
               ...(jobRelPath ? { path: jobRelPath } : {}),
             });
           } else {
-            // Default: create a subdirectory under the default workspace's jobs/ tree
+            // Default: create a subdirectory under the default workspace's
+            // jobs/ tree. Storage shape MUST match the explicit-URI branch
+            // above: uri = workspace ROOT, path = relative job subdir.
+            // Historically this branch set uri = jobAbsPath (the full
+            // job-scoped path) AND path = jobRelPath, with the subdir
+            // duplicated between them; that broke URI-keyed matching in
+            // updatePlanTimestampForWorkspace (and any other consumer that
+            // expects `uri` to mean "workspace root"). See engram inbox
+            // 2026-05-20-workspace-scoping-four-pieces.md.
             const jobAbsPath = jobDirInWorkspace(defaultWs.localPath, metadata.slug);
             const jobRelPath = path.relative(defaultWs.localPath, jobAbsPath).replace(/\\/g, "/");
             await initLocalWorkspace(id, jobAbsPath);
             workspaces.push({
               provider: "local",
-              uri: jobAbsPath,
+              uri: defaultWs.localPath,
               mountPath: item.mountPath,
               label: item.label,
               workspaceId: defaultWs.id,

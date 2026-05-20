@@ -1,6 +1,9 @@
 import { TaskClaimInput } from "../tool-schemas.js";
-import { appendActivity, buildActivity, getJob, saveJob, listTasks, saveTasks } from "../registry.js";
+import { appendActivity, buildActivity, getJob, recordTaskSession, saveJob, listTasks, saveTasks } from "../registry.js";
 import { getAgentProfile } from "../agent-registry.js";
+import { getTaggedLogger } from "../log.js";
+
+const log = getTaggedLogger("task-claim");
 
 export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
   return {
@@ -74,7 +77,15 @@ export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
       }
       task.assignedTo = resolvedAgentId;
       task.claimedAt = new Date().toISOString();
-      if (ctxSessionKey) task.sessionKey = ctxSessionKey;
+      // Only stamp the caller's session onto the task when the caller is
+      // actually the worker. Coordinators routinely call task_claim with
+      // an explicit agentId to delegate -- in that case ctxSessionKey is
+      // the COORDINATOR's session and assigning it would mis-point the
+      // UI "Open session" link until a follow-up task_link_session call
+      // overwrites it. Leave sessionKey null until the worker links its
+      // own session.
+      const delegated = Boolean(explicitAgentId) && explicitAgentId !== agentId;
+      if (ctxSessionKey && !delegated) task.sessionKey = ctxSessionKey;
 
       // Always bump job.updatedAt when a task is claimed
       job.updatedAt = new Date().toISOString();
@@ -96,6 +107,21 @@ export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
 
       await saveTasks(jobId, tasks);
       await appendActivity(jobId, buildActivity(jobId, taskId, "claimed", resolvedAgentId, task.title, ctxSessionKey));
+      recordTaskSession({
+        jobId,
+        taskId,
+        sessionKey: ctxSessionKey,
+        role: "claim",
+        // The session that called task_claim isn't always the worker -- for
+        // delegated claims (coordinator delegating to a specialist), this
+        // records the COORDINATOR's session under role=claim. The worker's
+        // own session arrives later via task_link_session (role=link).
+        agentId: agentId,
+      });
+      log.info(
+        { evt: "task-claimed", job: jobId, task: taskId, session: ctxSessionKey, assignedTo: resolvedAgentId, delegated: String(delegated) },
+        task.title,
+      );
 
       return {
         content: [{ type: "text", text: JSON.stringify(task, null, 2) }],
