@@ -282,7 +282,21 @@ export function hasErrors(errors: CronFieldErrors): boolean {
 // Form <-> API conversion
 // ---------------------------------------------------------------------------
 
-export function formToCreatePayload(form: CronFormState) {
+export type CronCreatePayload = {
+  name: string;
+  description?: string;
+  agentId?: string;
+  deleteAfterRun?: boolean;
+  enabled: boolean;
+  schedule: CronSchedule;
+  sessionTarget: CronSessionTarget;
+  wakeMode: CronWakeMode;
+  payload: CronPayload;
+  delivery?: CronDelivery;
+  failureAlert?: CronFailureAlert;
+};
+
+export function formToCreatePayload(form: CronFormState): CronCreatePayload {
   let schedule: CronSchedule;
   if (form.scheduleKind === "at") {
     schedule = { kind: "at", at: new Date(form.scheduleAt).toISOString() };
@@ -291,20 +305,20 @@ export function formToCreatePayload(form: CronFormState) {
     schedule = { kind: "every", everyMs: ms };
   } else {
     schedule = { kind: "cron", expr: form.cronExpr.trim() };
-    if (form.cronTz) (schedule as any).tz = form.cronTz;
+    if (form.cronTz) schedule.tz = form.cronTz;
   }
 
-  let payload: any;
+  let payload: CronPayload;
   if (form.payloadKind === "systemEvent") {
     payload = { kind: "systemEvent", text: form.payloadText.trim() };
   } else {
-    payload = { kind: "agentTurn", message: form.payloadText.trim() } as any;
+    payload = { kind: "agentTurn", message: form.payloadText.trim() };
     if (form.payloadModel) payload.model = form.payloadModel;
     if (form.payloadThinking) payload.thinking = form.payloadThinking;
     if (form.timeoutSeconds) payload.timeoutSeconds = Number(form.timeoutSeconds);
   }
 
-  const result: any = {
+  const result: CronCreatePayload = {
     name: form.name.trim(),
     schedule,
     sessionTarget: form.sessionTarget,
@@ -318,18 +332,20 @@ export function formToCreatePayload(form: CronFormState) {
   if (form.deleteAfterRun) result.deleteAfterRun = true;
 
   if (form.deliveryMode !== "none") {
-    result.delivery = { mode: form.deliveryMode } as any;
-    if (form.deliveryTo) result.delivery.to = form.deliveryTo;
-    if (form.deliveryChannel) result.delivery.channel = form.deliveryChannel;
-    if (form.deliveryBestEffort) result.delivery.bestEffort = true;
+    const delivery: CronDelivery = { mode: form.deliveryMode };
+    if (form.deliveryTo) delivery.to = form.deliveryTo;
+    if (form.deliveryChannel) delivery.channel = form.deliveryChannel;
+    if (form.deliveryBestEffort) delivery.bestEffort = true;
+    result.delivery = delivery;
   }
 
   if (form.failureAlertEnabled) {
-    result.failureAlert = {} as any;
-    if (form.failureAlertAfter) result.failureAlert.after = Number(form.failureAlertAfter);
+    const failureAlert: CronFailureAlert = {};
+    if (form.failureAlertAfter) failureAlert.after = Number(form.failureAlertAfter);
     if (form.failureAlertCooldownSeconds) {
-      result.failureAlert.cooldownMs = Number(form.failureAlertCooldownSeconds) * 1000;
+      failureAlert.cooldownMs = Number(form.failureAlertCooldownSeconds) * 1000;
     }
+    result.failureAlert = failureAlert;
   }
 
   return result;

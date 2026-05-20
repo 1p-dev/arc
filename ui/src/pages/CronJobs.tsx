@@ -139,7 +139,7 @@ export default function CronJobs() {
       setEditingJob(null);
       setCloneSource(null);
       refresh();
-    } catch (e: any) {
+    } catch (e) {
       toast.error(e?.message ?? "Operation failed");
     } finally {
       setBusy(false);

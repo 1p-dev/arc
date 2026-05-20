@@ -104,7 +104,7 @@ interface PromptField {
   persist?: PromptPersistConfig;
 }
 
-interface UserPromptArgs {
+export interface UserPromptArgs {
   title?: string;
   description?: string;
   fields: PromptField[];
@@ -112,7 +112,7 @@ interface UserPromptArgs {
   submitLabel?: string;
 }
 
-interface UserPromptResult {
+export interface UserPromptResult {
   promptId?: string;
   status?: string;
 }

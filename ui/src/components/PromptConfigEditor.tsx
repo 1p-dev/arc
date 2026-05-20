@@ -208,7 +208,7 @@ export function PromptConfigEditor({
       refetch();
       refetchPreview();
       showToast("Saved");
-    } catch (err: any) {
+    } catch (err) {
       showToast(`Error: ${err.message}`);
     } finally {
       setSaving(false);
@@ -224,7 +224,7 @@ export function PromptConfigEditor({
         setDraft(structuredClone(defaultConfig));
         showToast("Reset to defaults (unsaved)");
       }
-    } catch (err: any) {
+    } catch (err) {
       showToast(`Error: ${err.message}`);
     }
   };
@@ -237,7 +237,7 @@ export function PromptConfigEditor({
       refetchPreview();
       showToast(`Copied from ${copyFromAgent}`);
       setCopyFromAgent("");
-    } catch (err: any) {
+    } catch (err) {
       showToast(`Error: ${err.message}`);
     }
   };

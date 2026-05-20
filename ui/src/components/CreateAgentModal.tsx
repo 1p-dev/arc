@@ -238,9 +238,9 @@ export function CreateAgentModal({
           toast.error(payload.message ?? "Failed to create agent.");
         }
       } else {
-        toast.error((res.error as any)?.message ?? "Failed to create agent.");
+        toast.error(res.error?.message ?? "Failed to create agent.");
       }
-    } catch (err: any) {
+    } catch (err) {
       toast.error(err.message ?? "Failed to create agent.");
     } finally {
       setCreating(false);

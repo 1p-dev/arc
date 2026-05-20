@@ -1393,13 +1393,13 @@ export function useJobsApi() {
     getSessionIndexEntry: async (sessionKey: string): Promise<SessionIndexRow | null> => {
       const res = await gw.request("session_index.get", { sessionKey });
       if (!res.ok || !res.payload) return null;
-      return (res.payload as any).session as SessionIndexRow | null;
+      return (res.payload as { session: SessionIndexRow | null }).session;
     },
 
     searchSessionIndex: async (query: string, params?: Omit<SessionIndexListParams, "isPinned">): Promise<SessionIndexRow[]> => {
       const res = await gw.request("session_index.search", { query, ...params });
       if (!res.ok || !res.payload) return [];
-      return (res.payload as any).sessions as SessionIndexRow[];
+      return (res.payload as { sessions: SessionIndexRow[] }).sessions;
     },
 
     setSessionIndexTitle: async (sessionKey: string, title: string | null): Promise<boolean> => {
@@ -1421,11 +1421,11 @@ export function useJobsApi() {
     reindexSessions: async (): Promise<SessionIndexReindexResult> => {
       // Step 1: fetch all sessions from the gateway
       const listRes = await gw.request("sessions.list", { includeDerivedTitles: true });
-      const sessions = (listRes.payload as any)?.sessions ?? [];
+      const sessions = (listRes.payload as { sessions?: unknown[] })?.sessions ?? [];
       // Step 2: pass them to the session index for bulk upsert
       const res = await gw.request("session_index.reindex", { sessions });
       if (!res.ok || !res.payload) {
-        return { ok: false, error: (res.error as any)?.message ?? "Failed to reindex sessions" };
+        return { ok: false, error: res.error?.message ?? "Failed to reindex sessions" };
       }
       return res.payload as SessionIndexReindexResult;
     },
@@ -1874,7 +1874,7 @@ export function useUsageData(startDate?: string, endDate?: string): {
         if (id !== fetchRef.current) return;
         if (!res.ok || !res.payload) {
           // Older gateways may not support mode/utcOffset -- retry without them
-          const errMsg = (res.error as any)?.message ?? "";
+          const errMsg = res.error?.message ?? "";
           const isLegacy = /unexpected property.*mode|unexpected property.*utcoffset|invalid sessions\.usage/i.test(errMsg);
           if (isLegacy) {
             const legacyParams: Record<string, unknown> = { limit: 1000 };
@@ -1884,7 +1884,7 @@ export function useUsageData(startDate?: string, endDate?: string): {
               (res2) => {
                 if (id !== fetchRef.current) return;
                 if (!res2.ok || !res2.payload) {
-                  setError((res2.error as any)?.message ?? "sessions.usage failed");
+                  setError(res2.error?.message ?? "sessions.usage failed");
                   setLoading(false);
                   return;
                 }
@@ -2046,13 +2046,33 @@ export function useProviderUsage(): {
   return { data, loading, error, refetch: () => doFetch(true) };
 }
 
+type UsageDailyRaw = {
+  date: string;
+  tokens?: number;
+  cost?: number;
+  messages?: number;
+  toolCalls?: number;
+};
+
+type UsagePayload = {
+  startDate?: string;
+  endDate?: string;
+  totals?: UsageTotals;
+  aggregates?: {
+    daily?: UsageDailyRaw[];
+    byModel?: UsageModelRow[];
+    byAgent?: UsageAgentRow[];
+    messages?: UsageData["messages"];
+  };
+};
+
 function mapPayload(payload: unknown): UsageData {
-  const p = payload as any;
+  const p = payload as UsagePayload;
   return {
     startDate: p.startDate ?? "",
     endDate: p.endDate ?? "",
     totals: p.totals ?? zeroCostTotals(),
-    daily: (p.aggregates?.daily ?? []).map((d: any) => ({
+    daily: (p.aggregates?.daily ?? []).map((d) => ({
       date: d.date,
       tokens: d.tokens ?? 0,
       cost: d.cost ?? 0,

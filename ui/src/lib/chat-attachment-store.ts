@@ -54,8 +54,8 @@ function normaliseMimeType(mimeType: string | undefined, fileName: string): stri
 
 function sanitiseFileName(fileName: string): string {
   const trimmed = fileName.trim();
-  // eslint-disable-next-line no-control-regex
   const cleaned = trimmed
+    // eslint-disable-next-line no-control-regex
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-")
     .replace(/\s+/g, " ")
     .replace(/\.+$/, "")

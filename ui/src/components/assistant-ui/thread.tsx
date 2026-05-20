@@ -4,6 +4,7 @@ import type {
   ReasoningGroupComponent,
   ToolCallContentPartComponent,
 } from "@assistant-ui/react";
+import type { Element as HastElement } from "hast";
 import { useAui, useAuiState } from "@assistant-ui/store";
 import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Clipboard, ClipboardList, Clock, Copy, Download, FileText, Folder, GitFork, GripVertical, Image, Loader2, Mic, MoreHorizontal, Paperclip, Pause, Pencil, Play, Plus, Radio, RefreshCw, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
 import {
@@ -65,7 +66,7 @@ import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { cn } from "@/lib/utils";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
 import { useChatComposer, useChatUploadProgress, useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { UserPromptCard } from "@/components/chat/UserPromptCard";
+import { UserPromptCard, type UserPromptArgs, type UserPromptResult } from "@/components/chat/UserPromptCard";
 import { HandoffCard, HandoffArrivalCard, SubagentInlineToggle, SubagentInlineTranscript } from "@/components/chat/HandoffCard";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
@@ -861,25 +862,25 @@ const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTe
             </a>
           );
         },
-        video: ({ node, src, children, ...props }: ComponentPropsWithoutRef<"video"> & { node?: any; children?: React.ReactNode }) => {
+        video: ({ node, src, children, ...props }: ComponentPropsWithoutRef<"video"> & { node?: HastElement; children?: React.ReactNode }) => {
           // src can be on the <video> tag or on a <source> child
           let mediaSrc = src ?? "";
           if (!mediaSrc && node?.children) {
             for (const child of node.children) {
-              if (child.tagName === "source" && child.properties?.src) {
-                mediaSrc = String(child.properties.src);
+              if (child.type === "element" && child.tagName === "source" && typeof child.properties?.src === "string") {
+                mediaSrc = child.properties.src;
                 break;
               }
             }
           }
           return <InlineWorkspaceMedia src={mediaSrc} mediaType="video" />;
         },
-        audio: ({ node, src, children, ...props }: ComponentPropsWithoutRef<"audio"> & { node?: any; children?: React.ReactNode }) => {
+        audio: ({ node, src, children, ...props }: ComponentPropsWithoutRef<"audio"> & { node?: HastElement; children?: React.ReactNode }) => {
           let mediaSrc = src ?? "";
           if (!mediaSrc && node?.children) {
             for (const child of node.children) {
-              if (child.tagName === "source" && child.properties?.src) {
-                mediaSrc = String(child.properties.src);
+              if (child.type === "element" && child.tagName === "source" && typeof child.properties?.src === "string") {
+                mediaSrc = child.properties.src;
                 break;
               }
             }
@@ -1471,8 +1472,8 @@ const UserPromptCardWrapper = ({ args, result, isRunning, agentId }: {
 
   return (
     <UserPromptCard
-      args={args as any}
-      result={parsedResult as any}
+      args={args as unknown as UserPromptArgs}
+      result={parsedResult as UserPromptResult | undefined}
       isRunning={isRunning}
       onSubmit={handleSubmit}
       gatewayHttpBaseUrl={gateway.httpBaseUrl}
@@ -3819,11 +3820,17 @@ const AssistantMessage = memo(function AssistantMessage() {
                   );
                 }
                 if (seg.kind === "handoff") {
-                  let parsed: any = null;
+                  let parsed: {
+                    ok?: boolean;
+                    url?: unknown;
+                    targetAgentId?: string;
+                    briefSummary?: string;
+                    reason?: string;
+                  } | null = null;
                   try {
                     parsed = typeof seg.result === "string"
                       ? JSON.parse(seg.result)
-                      : seg.result;
+                      : (seg.result as typeof parsed);
                   } catch { /* ignore */ }
                   if (parsed?.ok) {
                     // Convert `/chat/agent/<id>/aa/<uuid>` → `agent:<id>:aa:<uuid>`

@@ -738,7 +738,7 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
       // we just posted, so it can run the memory step without the
       // Forge directive.
       onClose();
-    } catch (err: any) {
+    } catch (err) {
       toast.error(err?.message ?? "Create failed.");
     } finally {
       setForging(false);

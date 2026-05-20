@@ -215,7 +215,7 @@ function TrashView({ onBack }: { onBack: () => void }) {
       const paths = list.map((w) => w.localPath).filter(Boolean);
       const res = await listTrashedMemorySystems(gw, paths);
       setEntries(res);
-    } catch (e: any) {
+    } catch (e) {
       setError(e?.message ?? "Failed to load trash");
     } finally {
       setLoading(false);
@@ -234,7 +234,7 @@ function TrashView({ onBack }: { onBack: () => void }) {
       });
       setPurgeTarget(null);
       await refresh();
-    } catch (e: any) {
+    } catch (e) {
       toast.error(e?.message ?? "Purge failed");
     } finally {
       setPurging(false);
@@ -423,7 +423,7 @@ function AttachFoldProjectPanel({ slug }: { slug: string }) {
         const res = await api.getFoldProjects();
         if (cancelled) return;
         setProjects(res.projects);
-      } catch (e: any) {
+      } catch (e) {
         if (cancelled) return;
         setError(e?.message ?? "Failed to list Fold projects");
       } finally {
@@ -450,7 +450,7 @@ function AttachFoldProjectPanel({ slug }: { slug: string }) {
         description: `Search will now run against ${project.name}.`,
       });
       // The memory_systems.updated event will refresh the detail row.
-    } catch (e: any) {
+    } catch (e) {
       toast.error(e?.message ?? "Attach failed");
     } finally {
       setSaving(false);
@@ -541,7 +541,7 @@ function SearchTab({ detail }: { detail: MemorySystemDetail }) {
         slug: detail.slug,
       });
       setResult(text);
-    } catch (e: any) {
+    } catch (e) {
       setError(e?.message ?? "Search failed");
     } finally {
       setLoading(false);
@@ -718,7 +718,7 @@ function MemoryDetailContent({
       }
       setRemoveOpen(false);
       onDeleted();
-    } catch (e: any) {
+    } catch (e) {
       toast.error(e?.message ?? "Delete failed");
     } finally {
       setRemoving(false);
@@ -900,7 +900,7 @@ function SleepEditor({
         memory_write_skill: styleSkill.trim() ? styleSkill.trim() : null,
       });
       toast.success("Settings saved");
-    } catch (e: any) {
+    } catch (e) {
       toast.error(e?.message ?? "Save failed");
     } finally {
       setSaving(false);
@@ -918,7 +918,7 @@ function SleepEditor({
       } else {
         toast.error(`Sleep ${result?.status ?? "failed"}: ${result?.message ?? "unknown"}`);
       }
-    } catch (e: any) {
+    } catch (e) {
       toast.error(e?.message ?? "Sleep trigger failed");
     } finally {
       setTriggering(false);
@@ -1109,7 +1109,7 @@ function FilesTab({ detail }: { detail: MemorySystemDetail }) {
           remotes,
         });
         setLoading(false);
-      } catch (e: any) {
+      } catch (e) {
         if (cancelled) return;
         setError(e?.message ?? "Failed to load workspace.");
         setLoading(false);
@@ -1213,7 +1213,7 @@ function AccessEditor({
     try {
       await updateMemorySystemAccess(gw, slug, draft);
       toast.success("Access updated");
-    } catch (e: any) {
+    } catch (e) {
       toast.error(e?.message ?? "Save failed");
     } finally {
       setSaving(false);
