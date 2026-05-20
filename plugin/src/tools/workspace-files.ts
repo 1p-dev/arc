@@ -337,11 +337,19 @@ export function createWorkspaceWriteFileTool(callerAgentId: string = "") {
           result = await writeWorkspaceFileFromBase64(ref, relPath, contentBase64, true);
         }
 
-        // Update planUpdatedAt when plan.md is written.
-        // Use the base workspace URI (without basePath) since that's what the job stores.
-        if (relPath === "plan.md" && !temp) {
+        // Update planUpdatedAt when plan.md is written. Two shapes accepted:
+        //   relPath === "plan.md"            -> workspace-root plan.md (legacy)
+        //   relPath ends with "/plan.md"    -> job-scoped plan.md
+        // The matching basePath is the directory portion before /plan.md
+        // (empty string for the legacy case). The base workspace URI is
+        // resolved without effectiveBasePath since that's what the job's
+        // workspaces[0].uri stores.
+        if (!temp && (relPath === "plan.md" || relPath.endsWith("/plan.md"))) {
           const baseRef = await resolveRef(effectiveWsId);
-          updatePlanTimestampForWorkspace(baseRef.uri).catch(() => {});
+          const planBasePath = relPath === "plan.md"
+            ? (effectiveBasePath ?? "")
+            : (effectiveBasePath ? `${effectiveBasePath}/${relPath.slice(0, -"/plan.md".length)}` : relPath.slice(0, -"/plan.md".length));
+          updatePlanTimestampForWorkspace(baseRef.uri, planBasePath).catch(() => {});
         }
 
         // Build a workspace:// markdown link agents can paste into messages
