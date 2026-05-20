@@ -313,6 +313,17 @@ Each item references the plan section that created the expectation;
 the review is checking that the build matches the plan, not that the
 build merely exists.
 
+**One `flow_runs_get(smokeRunId)` is enough.** By the time the
+worker returns `{status: "accepted"}` the smoke run is already
+terminal. Read the result once and reference its fields across
+every checklist item. Do NOT call `flow_runs_get` repeatedly for
+the same smokeRunId — and especially not multiple times in the
+same parallel tool batch. Each redundant call adds noise to the
+activity log and burns LLM time. Same rule for `flow_runs_events`
+and `flow_runs_tree`: one call, cache the response, reuse.
+Build ids (`flow_build_*`) are NOT runtime run ids — don't pass
+them to `flow_runs_get` at all.
+
 - [ ] **Build state**: `acceptance.status === "passed"`, NOT
       "passed_with_warnings". Warnings are not green.
 - [ ] **Trigger registration**: `triggers.registered` count matches
