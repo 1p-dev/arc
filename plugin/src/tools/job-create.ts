@@ -133,11 +133,20 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
             //       free-standing location, no scoped subdir, no
             //       workspaceId (caller is asserting the URI is the
             //       job's root).
-            await initLocalWorkspace(id, item.uri);
             const matchedWorkspaceId = item.workspaceId ?? resolveWorkspaceIdForLocalPathSync(item.uri);
-            const jobRelPath = matchedWorkspaceId
-              ? path.relative(item.uri, jobDirInWorkspace(item.uri, metadata.slug)).replace(/\\/g, "/")
+            // When the URI matches a registered workspace, compute the
+            // convention basePath AND mkdir it. The empty-URI branch
+            // creates the subdir via initLocalWorkspace(jobAbsPath); the
+            // explicit-URI branch used to only init the workspace root,
+            // leaving the scoped subdir missing -- which then ENOENT'd
+            // any UI tab that tried to stat it.
+            const jobAbsPath = matchedWorkspaceId
+              ? jobDirInWorkspace(item.uri, metadata.slug)
               : undefined;
+            const jobRelPath = jobAbsPath
+              ? path.relative(item.uri, jobAbsPath).replace(/\\/g, "/")
+              : undefined;
+            await initLocalWorkspace(id, jobAbsPath ?? item.uri);
             workspaces.push({
               provider: "local",
               uri: item.uri,
