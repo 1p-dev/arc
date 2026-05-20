@@ -38,9 +38,25 @@ A working flow comes from two activities:
 One compile job, one worker. No validation worker, no acceptance
 worker.
 
-The artifact-side mechanics (trigger/resume invocation model, smoke
-contract, exit codes) all live in `flowdown-tools` — that's the
-canonical reference. This skill is the mental model around it.
+The artifact-side mechanics (trigger/resume/direct invocation model,
+smoke contract, exit codes) all live in `flowdown-tools` — that's
+the canonical reference. This skill is the mental model around it.
+
+A flow's lifecycle has TWO ways in:
+
+- **Provider-driven** (existing) — `## Trigger` declares the source.
+  External event fires → `flow_runs_start` (gateway-internal) →
+  artifact runs with `rt.reason === "trigger"`.
+- **Direct-callable** (added 2026-05-20) — `## Entry Point` declares
+  the input schema. An agent or operator calls
+  `flow_runs_start({flowName, input})` (or a parent flow calls
+  `rt.ask_flow(name, input)`) → input validated against schema →
+  artifact runs with `rt.reason === "direct"`. See the
+  `flowdown-invoke` skill for the consumer's view.
+
+A flow can declare both — common for campaign-style flows that
+the operator starts directly AND that receive inbound trigger
+events while running.
 
 ### Compile target kind
 

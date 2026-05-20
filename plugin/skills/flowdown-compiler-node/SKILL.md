@@ -146,8 +146,8 @@ skills_load({names: [
 | Sub-skill | Why every compile needs it |
 |---|---|
 | `flowdown-compiler-preflight` | The 4 mandatory gates before `flow_build` (static script scan, credential file existence, env-var wiring, real-helper dry-run). Smoke alone doesn't catch this class of failure. |
-| `flowdown-compiler-artifact` | Manifest contract, smoke tape responsibilities, `flow_build` call shape, worker-context anti-patterns (don't hand-roll WebSocket clients etc.), runtime contract (`main()` shape, smoke guards, long-loop patterns), shared helpers, gotchas (three-branch resume, `target:operator`, `greeting:`, `smokeOverrideTarget`, schemas, `__rt.step` checkpoint, idempotency, broken `rt.ask_agent` workaround). |
-| `flowdown-compiler-config` | What goes in `defaultConfig` (everything operator-tunable), what stays in code (control flow, schemas), what NEVER goes in config (secrets), files the compiler emits, durable state (per-run `rt.state` vs cross-run SQLite under `FLOWDOWN_APP_DATA_DIR`). |
+| `flowdown-compiler-artifact` | Manifest contract (incl. `entryPoint` for direct-callable flows), smoke tape responsibilities, `flow_build` call shape, worker-context anti-patterns, runtime contract (three-way `rt.reason` branch — `trigger` / `resume` / `direct` — `main()` shape, smoke guards, long-loop patterns), shared helpers (`validateEntryPointInput`, `sanitiseAgentText`, ...), gotchas. |
+| `flowdown-compiler-config` | What goes in `defaultConfig` (everything operator-tunable), what stays in code (control flow, schemas), per-call entry-point args (NOT config), what NEVER goes in config (secrets), files the compiler emits, durable state. |
 | `flowdown-compiler-logging` | Required log points, helper-script log relay, operator-tunable `config.logLevel`. Dense logging is mandatory — silent happy-path runs are broken on their own merits. |
 
 **Load conditionally** based on what's in the FLOW.md:
