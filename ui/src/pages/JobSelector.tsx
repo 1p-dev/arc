@@ -59,8 +59,18 @@ function statusForFilter(key: FilterKey): Job["status"] | undefined {
   return undefined;
 }
 
+// A Run stays status="active" until something explicitly sets it done/failed,
+// so a crashed coordinator from days ago still trips runsActive>0. Real
+// "Working now" requires (a) runs actually open, (b) not flagged for
+// orchestrator resume, and (c) some sign of life within ACTIVE_STALE_MS. The
+// 15-minute window covers legit between-task gaps while filtering stale jobs.
+const ACTIVE_STALE_MS = 15 * 60 * 1000;
 function isActuallyRunning(job: Job): boolean {
-  return (job.counts?.runsActive ?? 0) > 0;
+  if ((job.counts?.runsActive ?? 0) === 0) return false;
+  if (job.orchestrator?.needsResume === true) return false;
+  const lastTouchedAt = new Date(job.updatedAt).getTime();
+  if (!Number.isFinite(lastTouchedAt)) return false;
+  return Date.now() - lastTouchedAt < ACTIVE_STALE_MS;
 }
 
 function statusDot(job: Job) {
