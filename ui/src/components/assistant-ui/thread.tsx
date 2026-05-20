@@ -6,7 +6,7 @@ import type {
 } from "@assistant-ui/react";
 import type { Element as HastElement } from "hast";
 import { useAui, useAuiState } from "@assistant-ui/store";
-import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Clipboard, ClipboardList, Clock, Copy, Download, FileText, Folder, GitFork, GripVertical, Image, Loader2, Mic, MoreHorizontal, Paperclip, Pause, Pencil, Play, Plus, Radio, RefreshCw, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
+import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Clipboard, ClipboardList, Clock, Copy, Download, FileText, Folder, GitFork, GripVertical, Image, Loader2, Mic, MoreHorizontal, Paperclip, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -2294,7 +2294,7 @@ const VoiceCallButton = ({ onClick }: { onClick?: () => void }) => {
         type="button"
         onClick={handleClick}
         title="Voice call"
-        className="shrink-0 w-8 h-8 rounded-full bg-foreground text-background flex items-center justify-center hover:bg-foreground/80 transition-colors"
+        className="shrink-0 w-8 h-8 rounded-full bg-[hsl(var(--brand-icon))] text-white flex items-center justify-center hover:bg-[hsl(var(--brand-icon))]/90 transition-colors"
       >
         <AudioLines className="w-4 h-4" />
       </button>
@@ -2321,7 +2321,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
   const composerRef = useRef<HTMLFormElement>(null);
   const [recorderState, recorderControls] = useAudioRecorder();
   const audioCtx = useAudioRecording();
-  const { settings: voiceSettings, update: updateVoiceSettings } = useVoiceSettings();
+  const { settings: voiceSettings } = useVoiceSettings();
   const voiceEnabled = useVoiceEnabled();
   const aui = useAui();
   const uploadProgress = useChatUploadProgress();
@@ -2538,29 +2538,25 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
               <Progress value={uploadProgress.value} className="h-1.5 bg-muted" />
             </div>
           )}
-          <ComposerPrimitive.Input
-            placeholder={placeholder ?? "Send a message..."}
-            className={cn(
-              "resize-none bg-transparent px-4 pb-2 text-base text-foreground placeholder:text-muted-foreground outline-none",
-              !sidebarHidden && "rounded-t-2xl",
-              uploadProgress.active ? "pt-1" : "pt-3",
-            )}
-            minRows={minRows}
-            maxRows={16}
-            autoFocus
-            enterKeyHint="send"
-            onKeyDown={handleComposerKeyDown}
-            onBlur={handleComposerBlur}
-            onPaste={handleComposerPaste}
-          />
-          <div className="flex items-center justify-between px-3 pb-2.5 min-w-0">
-            <div className="flex items-center gap-1 min-w-0 overflow-hidden">
+          {/* Single-row composer: [avatar][model][attach] | input | [mic][voice][send] */}
+          <div className="flex items-end gap-1 px-3 py-2 min-w-0">
+            <div className="flex items-center gap-1 shrink-0 pb-1">
               {extra}
               <ModelSelectorButton />
               {!hideAttachments && <ComposerAddAttachmentButton />}
             </div>
-            <div className="flex items-center gap-1 shrink-0">
-              {voiceEnabled && !hideVoiceCall && <VoiceCallButton onClick={onVoiceCall} />}
+            <ComposerPrimitive.Input
+              placeholder={placeholder ?? "Ask anything"}
+              className="flex-1 min-w-0 resize-none bg-transparent px-2 py-1.5 text-base text-foreground placeholder:text-muted-foreground outline-none"
+              minRows={minRows}
+              maxRows={16}
+              autoFocus
+              enterKeyHint="send"
+              onKeyDown={handleComposerKeyDown}
+              onBlur={handleComposerBlur}
+              onPaste={handleComposerPaste}
+            />
+            <div className="flex items-center gap-1 shrink-0 pb-1">
               <button
                 type="button"
                 onClick={handleStartRecording}
@@ -2572,41 +2568,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
                   ? <Loader2 className="w-4 h-4 animate-spin" />
                   : <Mic className="w-4 h-4" />}
               </button>
-              <button
-                type="button"
-                onClick={() => updateVoiceSettings({ streamingEnabled: !voiceSettings.streamingEnabled })}
-                title={voiceSettings.streamingEnabled
-                  ? `Streaming on (${voiceSettings.streamingChunkSec}s chunks). Click to disable.`
-                  : "Enable streaming chunks"}
-                aria-pressed={voiceSettings.streamingEnabled}
-                className={cn(
-                  "shrink-0 w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer",
-                  voiceSettings.streamingEnabled
-                    ? "bg-brand-icon/12 text-brand-icon hover:bg-brand-icon/12"
-                    : "hover:bg-accent text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <Radio className="w-4 h-4" />
-              </button>
-              {voiceSettings.streamingEnabled && (
-                <input
-                  type="number"
-                  min={1}
-                  max={60}
-                  step={1}
-                  value={voiceSettings.streamingChunkSec}
-                  onChange={(event) => {
-                    const parsed = Number.parseInt(event.target.value, 10);
-                    if (Number.isFinite(parsed) && parsed >= 1) {
-                      updateVoiceSettings({ streamingChunkSec: parsed });
-                    }
-                  }}
-                  title="Streaming chunk duration (seconds)"
-                  aria-label="Streaming chunk duration in seconds"
-                  className="shrink-0 h-8 w-12 rounded-xl border border-input bg-background !px-0 text-xs text-foreground tabular-nums text-center outline-none focus:ring-1 focus:ring-ring [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  style={{ paddingLeft: 0, paddingRight: 0 }}
-                />
-              )}
+              {voiceEnabled && !hideVoiceCall && <VoiceCallButton onClick={onVoiceCall} />}
               <SendOrCancel />
             </div>
           </div>
