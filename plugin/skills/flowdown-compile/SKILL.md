@@ -35,6 +35,14 @@ half:
 - When the job returns, tell the operator what changed in their
   world. Plain English, no `flow_build_…` ids.
 
+**You do not author the FLOW.md from this skill.** If the source
+doesn't exist yet, or needs heavy rewriting, switch to the
+`flowdown` skill and author it there first; come back here when
+there's a source to compile. This skill is for compiling an
+existing FLOW.md, not for designing one. Authoring + compiling in
+the same session burns context and tends to ship un-previewed
+source straight into a doomed compile job.
+
 ## Goal
 
 Get the operator to a working flow. They might not know what
@@ -143,6 +151,15 @@ Y7, R2, R6, R7, K1, K2, C2 rules that prose-eye misses).
 
 ### Step 7 — Persist the chat-side decisions to `compilation-notes.md`
 
+`compilation-notes.md` is the right place for per-flow durable
+facts (operator decisions, provider choices, contact wirings).
+`save_memory` is for cross-flow durable facts that apply beyond
+this one compile. Neither is for your own mid-task working notes
+— those stay in your reasoning, not in either store. See
+`flowdown` skill § "save_memory discipline".
+
+
+
 Append (or create) `<flow-dir>/compilation-notes.md` with:
 
 ```yaml
@@ -170,8 +187,24 @@ For new compiles, also persist:
 
 ### Step 8 — Spawn the compile job
 
-Only now. See "Spawning the compile job" below for fresh-vs-reuse
-and the spawn-prompt shape.
+Only now. Two rules before you call `oc_sessions_spawn`:
+
+- **If you looped back to Step 5 to close a gap mid-sequence,
+  re-run Step 4 inventory before spawning.** A fix in one place
+  can change the inventory (a freshly-added skill flips a `RUN
+  SKILL:` from missing to present; a freshly-saved credential
+  changes the credentials check). Spawning against a stale
+  inventory is how you ship the same doomed compile twice.
+- **Recompile-after-setup-fix = REUSE the prior compile job.**
+  Adding a missing skill, dropping a credential file, or wiring
+  a provider doesn't change the artifact shape — it changes the
+  environment around it. The fresh-vs-reuse table below covers
+  the full rules; the short version is: if the FLOW.md itself
+  didn't change, reuse the open job. A "Retry" job for a setup
+  fix is almost always wrong.
+
+See "Spawning the compile job" below for the full fresh-vs-reuse
+rules and the spawn-prompt shape.
 
 ### Step 9 — Wait for the coordinator, deliver in plain English
 
@@ -207,6 +240,10 @@ that doesn't change the artifact's shape. Examples:
 - Raising or lowering a numeric threshold
 - Adding / removing a single skill name from a step that already had
   a `**RUN SKILL:**` reference
+- **Recompile after a setup fix** — you installed a missing skill /
+  added a credential file / wired a provider, and the FLOW.md
+  itself didn't change. The previous coordinator's plan is still
+  valid; only the environment around it changed. Reuse.
 
 For these, your message to the operator should look like:
 

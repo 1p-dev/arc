@@ -202,6 +202,25 @@ consider whether prose without backticks would read better.
 - Domain knowledge belongs in skills (`**RUN SKILL:** …`), not
   embedded as long manuals in source.
 
+## `save_memory` discipline
+
+`save_memory` is for durable facts the next compile/run needs to
+know — operator decisions, provider choices, channel mappings,
+named-contact wirings. Not for your own self-debugging notes
+mid-task.
+
+Save: *"Frank picked Brevo as the outbound email provider for the
+scheduler campaign"*, *"This flow's primary operator contact is
+`frank` via Telegram"*.
+
+Don't save: *"I shouldn't run duplicate parallel lint calls"*,
+*"The CLI name `flowdown-lint` doesn't exist, only the gateway
+tool `flowdown_lint`"*. Those are your own working notes — keep
+them in your reasoning, don't pollute the skill catalogue with
+recoveries from one-off mistakes. The skill catalogue is for
+facts the next session reads at the start; mid-task self-
+corrections rot it.
+
 ## Showing a flow
 
 Whenever you display, search-and-find, read aloud, or otherwise surface a
