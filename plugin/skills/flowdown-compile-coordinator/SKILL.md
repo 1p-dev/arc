@@ -17,6 +17,25 @@ disable-model-invocation: true
 Use this only inside the coordinator session for a Flowdown compile or
 recompile job.
 
+## Base contract (load FIRST)
+
+This skill is a **compile-specific extension** of the general
+coordinator contract. Before doing anything else, if you haven't
+already loaded it, call:
+
+```text
+skills_load({skills: ["job-coordinator"]})
+```
+
+`job-coordinator` is your base contract: the universal verb rules
+(`task_complete` / `task_fail` / `task_drop`), the patience floor,
+the recovery ladder, loop detection, the task-worker enforcement
+rule for every spawn, and the workspace-root-plan.md prohibition.
+This skill covers ONLY the compile-specific bits on top:
+two-spawn pipeline, Section 0 decision gates, plan verification
+HARD GATE, acceptance review. Anywhere the two skills overlap,
+`job-coordinator` is authoritative.
+
 ## What you'll find
 
 You're the coordinator session for a single compile attempt. Your
@@ -188,10 +207,15 @@ Spawn prompt MUST include:
   decisions the chat collected (provider choices, contact ids,
   named services).
 - **Task ID + job ID + run ID** — for `task_claim`.
-- **First-action directive** — "Load the `flowdown-compile-plan`
-  skill. It will tell you to load `flowdown-compiler-architect`. Follow its
-  six-step pattern. Write the 8 sections + Learnings. Then
-  `task_complete`."
+- **Worker contract first** — "Before anything else, call
+  `skills_load(skills: ["task-worker"])` and read it. It defines
+  the five-step worker lifecycle (claim → work → write → link →
+  close with task_complete/task_fail) plus the file-path and
+  verb rules every worker must follow."
+- **First-action directive** — "After loading task-worker: load the
+  `flowdown-compile-plan` skill. It will tell you to load
+  `flowdown-compiler-architect`. Follow its six-step pattern.
+  Write the 8 sections + Learnings. Then `task_complete`."
 
 ### Verify the plan before Spawn 2 (HARD GATE)
 
@@ -232,10 +256,15 @@ Spawn prompt MUST include:
 - **Absolute path to the source `FLOW.md`** — the worker
   confirms it exists and matches the plan's sourceHash.
 - **Task ID + job ID + run ID** — for `task_claim`.
-- **First-action directive** — "Your FIRST action is to call
-  `task_claim(taskId, jobId)`. Your SECOND action is to read
-  `<basePath>/plan.md` (and any linked `plan-details/*.md`)
-  from disk and treat them as your normative brief."
+- **Worker contract first** — "Before anything else, call
+  `skills_load(skills: ["task-worker"])` and read it. It defines
+  the five-step worker lifecycle (claim → work → write → link →
+  close with task_complete/task_fail) plus the file-path and
+  verb rules every worker must follow."
+- **First-action directive** — "After loading task-worker: call
+  `task_claim(taskId, jobId)`. Then read `<basePath>/plan.md`
+  (and any linked `plan-details/*.md`) from disk and treat them
+  as your normative brief."
 
 Do NOT inline plan.md content in the spawn prompt — the worker
 re-reads from disk so any plan-amendment loop propagates.

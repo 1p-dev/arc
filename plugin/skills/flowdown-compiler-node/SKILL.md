@@ -49,13 +49,27 @@ inserts a row in `flow_builds`. Calling it as "exploration", as a
 placeholder, with `command: "true"` or other no-op shells, or with
 garbage args like `workspaceId: "bad", flowName: "x"` creates real
 failed-build rows in the production DB and pollutes the audit trail.
-Never fire it in parallel with `read`, `exec`, or any other tool —
-the model has been observed emitting `flow_build` calls when it
-intended `flow_triggers_list` or `flowdown_scan_scripts`. Stop and
-re-check the tool name and arguments before each call. If you're
-exploring (checking stale triggers, scanning helpers, listing files),
-use `flow_triggers_list` / `flowdown_scan_scripts` / `read` / `exec`
-— not `flow_build`.
+
+**HARD RULE: `flow_build` is always the ONLY tool call in its turn.**
+Never emit `flow_build` in parallel with any other tool — not with a
+`read`, not with an `exec`, not with `flow_triggers_list`, not with
+anything. Make your reads and checks in one turn, wait for the
+results, THINK about whether you're really ready to submit the
+artifact, then call `flow_build` ALONE in the next turn. This is
+the only rule that actually prevents the parallel-emit misfire
+where the model intends `flow_triggers_list` or
+`flowdown_scan_scripts` but emits `flow_build` with placeholder
+args (observed live in compile-worker traces).
+
+If you're exploring (checking stale triggers, scanning helpers,
+listing files), use `flow_triggers_list` / `flowdown_scan_scripts`
+/ `read` / `exec` — not `flow_build`.
+
+Before each `flow_build` call, read your own args back: is
+`artifact.command === "node"`? Is `workspaceId` a real UUID? Is
+`flowPath` an absolute path under your real flow dir? Is
+`smokeTape` populated? If any of those answers is "no", you're
+about to misfire — cancel the call.
 
 ## Goal
 
