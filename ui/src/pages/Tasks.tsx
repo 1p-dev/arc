@@ -93,7 +93,7 @@ export default function Tasks() {
 
   return (
     <PageShell maxWidth="full" stickyHeader={stickyHeader}>
-      <div className="space-y-5">
+      <div className="space-y-6">
       <div className="flex items-center justify-end">
         <div className="flex items-center gap-2">
           <button className="p-2 rounded-lg border border-border bg-card hover:bg-accent text-muted-foreground transition-colors">
@@ -141,7 +141,7 @@ export default function Tasks() {
                   <div
                     ref={provided.innerRef}
                     {...provided.droppableProps}
-                    className={`space-y-2 min-h-[200px] rounded-xl p-2 transition-colors ${col.bgClass} ${
+                    className={`space-y-2 min-h-[200px] rounded-lg p-2 transition-colors ${col.bgClass} ${
                       snapshot.isDraggingOver ? "ring-2 ring-primary/30" : ""
                     }`}
                   >
