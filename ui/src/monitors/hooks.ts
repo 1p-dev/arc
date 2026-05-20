@@ -1185,7 +1185,7 @@ export async function setAgentSecurityGroup(
 ): Promise<void> {
   const res = await gw.request("security-groups.agent.set", { agentId, groupId });
   if (!res.ok) {
-    throw new Error((res.error as any)?.message ?? "security-groups.agent.set failed");
+    throw new Error(res.error?.message ?? "security-groups.agent.set failed");
   }
 }
 
@@ -1196,7 +1196,7 @@ export async function deleteAgent(
 ): Promise<{ deleted: boolean; agentId: string }> {
   const res = await gw.request("agent.delete", { agentId, moveFilesToDefault });
   if (!res.ok) {
-    throw new Error((res.error as any)?.message ?? "agent.delete failed");
+    throw new Error(res.error?.message ?? "agent.delete failed");
   }
   await agentsMonitor.refresh();
   return res.payload as { deleted: boolean; agentId: string };
@@ -1209,7 +1209,7 @@ export async function createSecurityGroup(
 ): Promise<SecurityGroup> {
   const res = await gw.request("security-groups.create", { name, copyFromGroupId });
   if (!res.ok || !res.payload) {
-    throw new Error((res.error as any)?.message ?? "security-groups.create failed");
+    throw new Error(res.error?.message ?? "security-groups.create failed");
   }
   return (res.payload as { group: SecurityGroup }).group;
 }
@@ -1319,7 +1319,7 @@ export async function setAgentTagsRpc(
 ): Promise<void> {
   const res = await gw.request("agent-tags.set", { agentId, tags });
   if (!res.ok) {
-    throw new Error((res.error as any)?.message ?? "agent-tags.set failed");
+    throw new Error(res.error?.message ?? "agent-tags.set failed");
   }
 }
 
@@ -1329,7 +1329,7 @@ export async function reorderTagsRpc(
 ): Promise<void> {
   const res = await gw.request("agent-tags.reorder", { tags });
   if (!res.ok) {
-    throw new Error((res.error as any)?.message ?? "agent-tags.reorder failed");
+    throw new Error(res.error?.message ?? "agent-tags.reorder failed");
   }
 }
 
@@ -1401,7 +1401,7 @@ export function usePromptConfig(agentId: string | undefined): {
           setIsDefault(p.isDefault);
           setAvailableFiles(p.availableFiles ?? []);
         } else {
-          setError((res.error as any)?.message ?? "Failed to load prompt config");
+          setError(res.error?.message ?? "Failed to load prompt config");
         }
         setLoading(false);
       },
@@ -1427,7 +1427,7 @@ export async function savePromptConfig(
 ): Promise<void> {
   const res = await gw.request("prompt-config.set", { agentId, config });
   if (!res.ok) {
-    throw new Error((res.error as any)?.message ?? "prompt-config.set failed");
+    throw new Error(res.error?.message ?? "prompt-config.set failed");
   }
 }
 
@@ -1462,7 +1462,7 @@ export function usePromptPreview(agentId: string | undefined): {
           setSections(p.sections);
           setConfig(p.config);
         } else {
-          setError((res.error as any)?.message ?? "Failed to load preview");
+          setError(res.error?.message ?? "Failed to load preview");
         }
         setLoading(false);
       },
@@ -1488,7 +1488,7 @@ export async function copyPromptConfig(
 ): Promise<void> {
   const res = await gw.request("prompt-config.copy", { fromAgentId, toAgentId });
   if (!res.ok) {
-    throw new Error((res.error as any)?.message ?? "prompt-config.copy failed");
+    throw new Error(res.error?.message ?? "prompt-config.copy failed");
   }
 }
 
@@ -1497,7 +1497,7 @@ export async function getPromptConfigDefaults(
 ): Promise<Record<string, PromptConfig>> {
   const res = await gw.request("prompt-config.defaults", {});
   if (!res.ok || !res.payload) {
-    throw new Error((res.error as any)?.message ?? "prompt-config.defaults failed");
+    throw new Error(res.error?.message ?? "prompt-config.defaults failed");
   }
   return (res.payload as { defaults: Record<string, PromptConfig> }).defaults;
 }

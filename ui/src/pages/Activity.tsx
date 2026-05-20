@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Activity as ActivityIcon, Inbox } from "lucide-react";
+import PageHeader from "@/components/PageHeader";
+import EmptyState from "@/components/EmptyState";
 import { Skeleton } from "@/components/ui/skeleton";
 import PageShell from "@/components/PageShell";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
@@ -115,7 +117,13 @@ export default function ActivityPage() {
 
   return (
     <PageShell maxWidth="full">
-      <div className="space-y-4">
+      <div className="space-y-6">
+      <PageHeader
+        icon={ActivityIcon}
+        title="Activity"
+        description="Inbound messages, job updates, and channel events across all your agents."
+      />
+
       {/* Mark All Read button */}
       {unreadIdsOnPage.length > 0 && (
         <div className="flex justify-center">
@@ -129,7 +137,7 @@ export default function ActivityPage() {
       )}
 
       {!hasMessages && loading && (
-        <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
+        <div className="bg-card rounded-lg border border-border divide-y divide-border overflow-hidden shadow-sm">
           {Array.from({ length: 5 }).map((_, i) => (
             <div key={i} className="flex items-start gap-3 px-4 py-3.5">
               <Skeleton className="w-8 h-8 rounded-full shrink-0" />
@@ -147,9 +155,11 @@ export default function ActivityPage() {
       )}
 
       {!hasMessages && !loading && (
-        <div className="bg-card rounded-xl border border-border px-5 py-10 text-sm text-muted-foreground text-center">
-          No messages
-        </div>
+        <EmptyState
+          icon={Inbox}
+          title="No activity yet"
+          description="Inbound messages and job events will appear here as your agents work."
+        />
       )}
 
       {grouped.map((group) => (
@@ -161,7 +171,7 @@ export default function ActivityPage() {
             <div className="h-px flex-1 bg-border" />
           </div>
 
-          <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
+          <div className="bg-card rounded-lg border border-border divide-y divide-border overflow-hidden shadow-sm">
             {group.items.map((msg) => {
               const isRead = msg.toAgentId !== "operator" || msg.readBy.includes("operator");
               const name = agentName(msg.fromAgentId);

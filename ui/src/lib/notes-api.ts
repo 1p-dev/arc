@@ -139,11 +139,14 @@ export function parseNoteIdFromPath(path: string): string | null {
   return m ? m[1] : null;
 }
 
-// Plate.js emits an "empty" editor as `​\n` (zero-width space +
-// newline). JavaScript's trim() doesn't strip ZWSP / similar invisible
+// Plate.js emits an "empty" editor as zero-width space + newline.
+// JavaScript's trim() doesn't strip ZWSP / similar invisible
 // characters, so a vanilla `s.trim() === ""` check would treat freshly
 // created empty notes as non-empty. This helper strips the invisible
 // joiners we've actually seen Plate emit and then trims regular whitespace.
+// Codepoints: U+200B ZWSP, U+200C ZWNJ, U+200D ZWJ, U+2060 word joiner,
+// U+FEFF zero-width no-break space (BOM).
+// eslint-disable-next-line no-irregular-whitespace, no-misleading-character-class
 const INVISIBLE_RE = /[​‌‍⁠﻿]/g;
 
 export function isEffectivelyEmpty(s: string): boolean {

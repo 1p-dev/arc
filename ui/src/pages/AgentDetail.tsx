@@ -10,7 +10,8 @@ import remarkGfm from "remark-gfm";
 import { FullscreenMdEditor } from "@/components/FullscreenMdEditor";
 import { AvatarUpload } from "@/components/AvatarUpload";
 import { AvatarCropDialog } from "@/components/AvatarCropDialog";
-import { ModelRoutingEditor, toModelList, fromModelList, parseModelConfig, modelListsEqual, type ModelConfig } from "@/components/ModelRoutingEditor";
+import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
+import { toModelList, fromModelList, parseModelConfig, modelListsEqual, type ModelConfig } from "@/components/model-routing";
 import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, useAgentSessions, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent, getSkillDefaults, saveSkillsConfig, useAgentTags, useAllTags, setAgentTagsRpc } from "@/monitors/hooks";
 import type { SkillsConfig } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
@@ -18,9 +19,11 @@ import { agentsMonitor, skillsMonitor } from "@/monitors/instances";
 import type { AgentProfile } from "@/monitors/agents";
 import type { ModelChoice, SessionRow } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
+import type { GatewayClient } from "@/gateway/client";
 import { useGatewayStatus } from "@/gateway/hooks";
 import { useSession } from "@/contexts/SessionContext";
-import { SessionRow, sessionTitle, formatAge } from "@/components/SessionRow";
+import { SessionRow } from "@/components/SessionRow";
+import { sessionTitle, formatAge } from "@/components/session-helpers";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
 import { useJobsApi, type NamedWorkspace, type NamedWorkspaceDetail, type Task } from "@/gateway/jobsApi";
 import { useDevMode } from "@/contexts/DevModeContext";
@@ -199,7 +202,7 @@ export default function AgentDetail() {
   const handleStartImportChat = useCallback((pending: PendingSession) => {
     setPendingImportChat(pending);
     setTopTab("Chat");
-  }, []);
+  }, [setTopTab]);
 
   // Delete agent
   const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0); // 0=none, 1=first warning, 2=final confirm
@@ -463,16 +466,16 @@ export default function AgentDetail() {
   /*
    * Figma Agent Detail tab strip — pill style inside a rounded card,
    * matching the Job Detail tab strip and the rest of the design system
-   * since the last Figma pass. Active = navy filled pill (rounded-2xl),
+   * since the last Figma pass. Active = navy filled pill (rounded-lg),
    * inactive = transparent muted text + soft accent hover.
    */
   const tabBarJSX = (sticky: boolean) => (
-    <div className={`${sticky ? "sticky top-0 z-10 " : ""}bg-card rounded-2xl border border-border px-2 py-2 flex items-center gap-1 overflow-x-auto scrollbar-none`}>
+    <div className={`${sticky ? "sticky top-0 z-10 " : ""}bg-card rounded-lg border border-border px-2 py-2 flex items-center gap-1 overflow-x-auto scrollbar-none`}>
       {agentTabs.map((tab) => (
         <button
           key={tab}
           onClick={() => setTopTab(tab)}
-          className={`px-4 py-2 text-sm font-medium rounded-2xl transition-colors whitespace-nowrap ${
+          className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
             topTab === tab
               ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 shadow-sm"
               : "text-muted-foreground hover:text-foreground hover:bg-accent"
@@ -487,7 +490,7 @@ export default function AgentDetail() {
   return (
     <div className={`flex min-w-0 flex-col ${chatBody ? "h-full overflow-hidden" : "h-full overflow-auto"}`} style={{ scrollbarGutter: "stable" }}>
       {/* Header + tabs -- always mounted, transitions between compact/full */}
-      <div className={`shrink-0 px-6 max-w-5xl mx-auto w-full transition-all duration-150 ease-in-out ${compactHeader ? "pt-3 space-y-2" : "pt-6 space-y-6"}`}>
+      <div className={`shrink-0 px-6 w-full transition-all duration-150 ease-in-out ${compactHeader ? "pt-3 space-y-2" : "pt-6 space-y-6"}`}>
         {agentHeaderJSX}
         {tabBarJSX(false)}
       </div>
@@ -501,9 +504,9 @@ export default function AgentDetail() {
         </div>
       )}
 
-      {/* Non-chat tab body -- max-width constrained, scrolls with page */}
+      {/* Non-chat tab body -- full-width to match the rest of the app */}
       {!chatBody && (
-          <div className="max-w-5xl mx-auto px-6 pt-6 pb-6 space-y-6 w-full">
+          <div className="px-6 pt-6 pb-6 space-y-6 w-full">
 
       {/* Tab content */}
       {topTab === "Task" && (
@@ -621,7 +624,7 @@ export default function AgentDetail() {
           {advancedSubTab === "dangerous" && (
             <div className="space-y-6">
               {agent && !agent.isDefault && (
-                <div className="rounded-2xl border border-brand-icon/30 bg-brand-icon/5 p-5">
+                <div className="rounded-lg border border-brand-icon/30 bg-brand-icon/5 p-5">
                   <h3 className="text-sm font-bold text-foreground mb-1">Make default agent</h3>
                   <p className="text-sm text-muted-foreground mb-4">
                     Route the &ldquo;main&rdquo; chat surface and unprefixed messages to this agent. Useful for orchestrators that delegate to other agents. Only one default at a time.
@@ -648,7 +651,7 @@ export default function AgentDetail() {
               )}
 
               {agent && !agent.isDefault ? (
-                <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-5">
+                <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-5">
                   <div className="flex items-center gap-2 mb-2">
                     <AlertTriangle className="w-4 h-4 text-destructive" />
                     <h3 className="text-sm font-bold text-destructive">Danger zone</h3>
@@ -897,7 +900,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
   const [strengthsDirty, setStrengthsDirty] = useState(false);
   const [savingStrengths, setSavingStrengths] = useState(false);
 
-  useEffect(() => { if (agentProfile) { setStrengths(agentProfile.strengths); setStrengthsDirty(false); } }, [agentProfile?.strengths]);
+  useEffect(() => { if (agentProfile) { setStrengths(agentProfile.strengths); setStrengthsDirty(false); } }, [agentProfile]);
 
   const saveStrengths = useCallback(async () => {
     setSavingStrengths(true);
@@ -1094,7 +1097,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
     if (!files?.length || !onStartImportChat || !workspaceId) return;
 
     const collected = Array.from(files).map((file) => ({
-      path: (file as any).webkitRelativePath || file.name,
+      path: file.webkitRelativePath || file.name,
       file,
     }));
 
@@ -1595,9 +1598,15 @@ function AgentChatsPage({ agentId, agentName, namedWorkspaceId, pendingSession, 
     if (!key || gw.status !== "connected") return;
     urlSessionRef.current = null;
     void handleOpenSession(key);
+    // handleOpenSession is captured at mount; the urlSessionRef guard
+    // ensures we don't re-fire when it changes identity later.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gw.status]);
 
-  // Handle pending skill-import session from SkillsTab drag-drop
+  // Handle pending skill-import session from SkillsTab drag-drop.
+  // onPendingConsumed is fired imperatively as a one-shot side effect; we
+  // only re-run when a new pendingSession arrives, not when the parent
+  // re-renders its callback identity.
   useEffect(() => {
     if (!pendingSession) return;
     setActiveKey(pendingSession.key);
@@ -1605,6 +1614,7 @@ function AgentChatsPage({ agentId, agentName, namedWorkspaceId, pendingSession, 
     setAutoSendMessage(pendingSession.message);
     setChatNonce((n) => n + 1);
     onPendingConsumed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingSession]);
 
   // Fetch recent sessions from session index (capped at 20)
@@ -1621,7 +1631,7 @@ function AgentChatsPage({ agentId, agentName, namedWorkspaceId, pendingSession, 
       order: "desc",
     }).then((res) => {
       if (res.ok && res.payload) {
-        const rows = ((res.payload as any).sessions ?? []) as Array<{
+        const rows = ((res.payload as { sessions?: unknown[] }).sessions ?? []) as Array<{
           sessionKey: string; title: string | null; kind: string | null;
           model: string | null; lastText: string | null; updatedAt: string;
         }>;
@@ -2122,12 +2132,12 @@ function AvatarEditable({
   emoji?: string;
   fallback: string;
   color: string;
-  gw: any;
+  gw: GatewayClient;
   size?: "md" | "lg";
 }) {
   const sizeClasses = size === "lg"
-    ? { box: "w-[136px] h-[136px] rounded-2xl", text: "text-8xl leading-none", icon: "w-7 h-7" }
-    : { box: "w-16 h-16 rounded-2xl", text: "text-4xl leading-none", icon: "w-5 h-5" };
+    ? { box: "w-[136px] h-[136px] rounded-lg", text: "text-8xl leading-none", icon: "w-7 h-7" }
+    : { box: "w-16 h-16 rounded-lg", text: "text-4xl leading-none", icon: "w-5 h-5" };
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [cropFile, setCropFile] = useState<File | null>(null);
@@ -2180,7 +2190,7 @@ function AvatarEditable({
             {emoji || fallback}
           </div>
         )}
-        <div className="absolute inset-0 rounded-2xl bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+        <div className="absolute inset-0 rounded-lg bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
           {uploading ? (
             <Loader2 className={`${sizeClasses.icon} text-white animate-spin`} />
           ) : (

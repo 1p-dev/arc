@@ -36,7 +36,7 @@ function ensureFlushScheduled() {
     const total = entries.reduce((s, [, n]) => s + n, 0);
     const breakdown = entries.map(([name, count]) => `${name}=${count}`).join(" ");
     // Single-line summary so the breakdown is visible without expanding.
-    // eslint-disable-next-line no-console
+     
     console.log(`[oc-renders 1s] total=${total} ${breakdown}`);
     counts.clear();
   }, 1000);

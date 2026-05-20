@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import type { AgentEntry } from "@/monitors/agents";
-import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 
 interface Props {
   agentIds: string[];
@@ -38,7 +38,7 @@ export default function AgentAvatarStack({ agentIds, agentMap, activeAgentIds, s
               onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); navigate(`/agents/${id}`); } }}
             >
               {/* Always render an illustrated face via the helper — no more bare initial squares in the avatar stack. */}
-              <img src={avatarUrl} alt={agent?.name ?? id} className="w-full h-full object-cover" />
+              <img src={avatarUrl} onError={handleAvatarError(agent ?? { id })} alt={agent?.name ?? id} className="w-full h-full object-cover" />
             </div>
             {isActive && (
               <span

@@ -5,10 +5,16 @@ import { loadConfig, saveConfig, isConfigured, getApiUrl, resolveGatewayUrl, isD
 import { createSidecarApi } from "./sidecarApi";
 import { agentsMonitor, skillsMonitor, memorySystemsMonitor } from "../monitors/instances";
 
+declare global {
+  interface Window {
+    gatewayClient?: GatewayClient;
+  }
+}
+
 // One client for the entire app lifetime
 export const gatewayClient = new GatewayClient();
 // Expose for console debugging (debug.profile.start, debug.eventloop, etc.)
-(window as any).gatewayClient = gatewayClient;
+window.gatewayClient = gatewayClient;
 
 async function tryInitialConnect(): Promise<void> {
   const savedConfig = loadConfig();

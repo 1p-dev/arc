@@ -93,10 +93,10 @@ export function AvatarUpload({
             <img
               src={value}
               alt="Avatar"
-              className="w-full h-full rounded-2xl object-cover"
+              className="w-full h-full rounded-lg object-cover"
             />
             {/* Hover overlay */}
-            <div className="absolute inset-0 rounded-2xl bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+            <div className="absolute inset-0 rounded-lg bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
               <Camera className="w-5 h-5 text-white" />
             </div>
             {/* Clear button */}
@@ -108,7 +108,7 @@ export function AvatarUpload({
             </button>
           </>
         ) : (
-          <div className="w-full h-full rounded-2xl border-2 border-dashed border-border hover:border-primary transition-colors bg-muted/50 flex flex-col items-center justify-center gap-1">
+          <div className="w-full h-full rounded-lg border-2 border-dashed border-border hover:border-primary transition-colors bg-muted/50 flex flex-col items-center justify-center gap-1">
             <Camera className="w-5 h-5 text-muted-foreground" />
             <span className="text-[10px] text-muted-foreground">Avatar</span>
           </div>

@@ -1,5 +1,7 @@
 import { useContext, useState } from "react";
-import { Loader2, ChevronDown, Download } from "lucide-react";
+import { Loader2, ChevronDown, Download, Sparkles } from "lucide-react";
+import PageHeader from "@/components/PageHeader";
+import EmptyState from "@/components/EmptyState";
 import PageShell from "@/components/PageShell";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -229,6 +231,12 @@ export default function Skills() {
   return (
     <PageShell maxWidth="full">
       <div className="space-y-6">
+      <PageHeader
+        icon={Sparkles}
+        title="Skills"
+        description="Reusable agent behaviours and prompt fragments — install, update, and manage them here."
+      />
+
       <div className="flex items-center gap-4">
         <div className="flex items-center gap-2">
           <Switch
@@ -266,13 +274,17 @@ export default function Skills() {
       )}
 
       {!loading && !error && filtered.length === 0 && skills.length > 0 && (
-        <div className="text-sm text-muted-foreground py-8 text-center">
-          {query ? `No skills match "${query}"` : "No skills to show"}
-        </div>
+        <EmptyState
+          icon={Sparkles}
+          title={query ? "No skills match" : "No skills to show"}
+          description={query
+            ? `Nothing matched "${query}". Try a different search term.`
+            : "Toggle 'Show built-in' to see all skills, or install a new skill to get started."}
+        />
       )}
 
       {filtered.length > 0 && (
-        <div className="bg-card rounded-xl border border-border divide-y divide-border">
+        <div className="bg-card rounded-lg border border-border divide-y divide-border shadow-sm overflow-hidden">
           {filtered.map((skill) => (
             <SkillRow key={skill.skillKey} skill={skill} />
           ))}

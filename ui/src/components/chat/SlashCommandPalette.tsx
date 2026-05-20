@@ -72,7 +72,7 @@ export function SlashCommandPalette() {
   useEffect(() => {
     // The ComposerPrimitive.Input renders a textarea inside ComposerPrimitive.Root
     const findTextarea = () => {
-      const el = paletteRef.current?.closest("[class*='ComposerRoot'], [class*='rounded-2xl']");
+      const el = paletteRef.current?.closest("[class*='ComposerRoot'], [class*='rounded-lg']");
       return el?.querySelector("textarea") ?? document.querySelector("[class*='composer'] textarea") ?? null;
     };
     // Retry briefly in case React hasn't rendered yet
@@ -152,7 +152,7 @@ export function SlashCommandPalette() {
         clearInterval(interval);
         return;
       }
-      const el = paletteRef.current?.closest("[class*='rounded-2xl']");
+      const el = paletteRef.current?.closest("[class*='rounded-lg']");
       const ta = el?.querySelector("textarea") ?? null;
       if (ta) {
         textareaRef.current = ta as HTMLTextAreaElement;

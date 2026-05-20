@@ -93,8 +93,7 @@ export function useCronJobs() {
     async (params: Record<string, unknown>): Promise<CronJob | null> => {
       const res = await gw.request("cron.add", params);
       if (res.ok && res.payload) return res.payload as CronJob;
-      const msg = (res.payload as any)?.message ?? "Failed to create job";
-      throw new Error(msg);
+      throw new Error(res.error?.message ?? "Failed to create job");
     },
     [gw],
   );
@@ -103,8 +102,7 @@ export function useCronJobs() {
     async (id: string, patch: Record<string, unknown>): Promise<CronJob | null> => {
       const res = await gw.request("cron.update", { id, patch });
       if (res.ok && res.payload) return res.payload as CronJob;
-      const msg = (res.payload as any)?.message ?? "Failed to update job";
-      throw new Error(msg);
+      throw new Error(res.error?.message ?? "Failed to update job");
     },
     [gw],
   );
@@ -143,7 +141,7 @@ export function useCronJobs() {
         sortDir: params.sortDir ?? "desc",
       });
       if (res.ok && res.payload) {
-        const p = res.payload as any;
+        const p = res.payload as Partial<CronRunsResult>;
         return {
           entries: p.entries ?? [],
           total: p.total ?? 0,

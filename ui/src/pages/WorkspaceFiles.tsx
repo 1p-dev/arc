@@ -143,7 +143,7 @@ export default function WorkspaceFiles() {
 
   if (loading && !detail) {
     return (
-      <PageShell>
+      <PageShell maxWidth="full">
         <div className="flex items-center gap-2 text-xs text-muted-foreground py-4">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
           Loading workspace...
@@ -154,7 +154,7 @@ export default function WorkspaceFiles() {
 
   if (!detail) {
     return (
-      <PageShell>
+      <PageShell maxWidth="full">
         <div className="flex items-center justify-center py-24 text-sm text-muted-foreground">
           Workspace not found.
         </div>

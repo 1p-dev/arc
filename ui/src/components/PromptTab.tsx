@@ -106,12 +106,29 @@ function usePromptInspect(agentId: string | undefined): {
     const id = ++fetchRef.current;
     setLoading(true);
     gw.request("prompt-config.inspect", { agentId }).then(
-      (res: any) => {
+      (res) => {
         if (id !== fetchRef.current) return;
         if (res.ok && res.payload) {
-          setSections(res.payload.sections ?? []);
-          setBasePromptMode(res.payload.basePromptMode ?? "full");
-          const bsp = res.payload.baseSystemPrompt;
+          const payload = res.payload as {
+            sections?: unknown[];
+            basePromptMode?: string;
+            baseSystemPrompt?: {
+              content: string;
+              userPrompt?: string;
+              historyCount?: number;
+              provider?: string;
+              model?: string;
+              imagesCount?: number;
+              tools?: unknown[];
+              capturedAt?: number;
+              inputTokens?: number | null;
+              outputTokens?: number | null;
+              size?: number;
+            };
+          };
+          setSections((payload.sections as PromptSection[]) ?? []);
+          setBasePromptMode((payload.basePromptMode as BasePromptMode) ?? "full");
+          const bsp = payload.baseSystemPrompt;
           setCapturedInput(bsp ? {
             content: bsp.content,
             userPrompt: bsp.userPrompt ?? "",
@@ -156,10 +173,11 @@ function useSkillsContent(names: string[]): { data: Map<string, SkillContent>; l
     }
     setLoading(true);
     gw.request("skills.content", { names }).then(
-      (res: any) => {
-        if (res.ok && res.payload?.skills) {
+      (res) => {
+        const payload = res.payload as { skills?: SkillContent[] } | undefined;
+        if (res.ok && payload?.skills) {
           const map = new Map<string, SkillContent>();
-          for (const s of res.payload.skills as SkillContent[]) {
+          for (const s of payload.skills) {
             map.set(s.name, s);
           }
           setData(map);
@@ -734,7 +752,7 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
       refetchConfig();
       refetchInspect();
       showToast("Saved");
-    } catch (err: any) {
+    } catch (err) {
       showToast(`Error: ${err.message}`);
     } finally {
       setSaving(false);
@@ -750,7 +768,7 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
         setDraft(structuredClone(defaultConfig));
         showToast("Reset to defaults (unsaved)");
       }
-    } catch (err: any) {
+    } catch (err) {
       showToast(`Error: ${err.message}`);
     }
   };
@@ -763,7 +781,7 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
       refetchInspect();
       showToast(`Copied from ${copyFromAgent}`);
       setCopyFromAgent("");
-    } catch (err: any) {
+    } catch (err) {
       showToast(`Error: ${err.message}`);
     }
   };
@@ -777,12 +795,13 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
         message: "REPLY_OK",
         agentId,
         idempotencyKey: crypto.randomUUID(),
-      }).catch((err: any) => { agentError = err?.message ?? String(err); });
+      }).catch((err) => { agentError = err instanceof Error ? err.message : String(err); });
 
       for (let i = 0; i < 8; i++) {
         await new Promise((r) => setTimeout(r, 2500));
-        const res = await gw.request("prompt-config.system-prompt", { agentId }) as any;
-        if (res.ok && res.payload?.systemPrompt && res.payload.capturedAt >= captureStartedAt) {
+        const res = await gw.request("prompt-config.system-prompt", { agentId });
+        const payload = res.payload as { systemPrompt?: string; capturedAt?: number } | undefined;
+        if (res.ok && payload?.systemPrompt && (payload.capturedAt ?? 0) >= captureStartedAt) {
           refetchInspect();
           showToast("Prompt captured");
           setCapturing(false);
@@ -796,7 +815,7 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
       } else {
         showToast("Capture timed out -- check gateway logs.");
       }
-    } catch (err: any) {
+    } catch (err) {
       showToast(`Capture failed: ${err.message}`);
     } finally {
       setCapturing(false);
@@ -949,7 +968,7 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
             ]).map(({ key, label, desc }) => (
               <button
                 key={key}
-                onClick={() => updateDraft((d) => { (d.plugin as any)[key] = !d.plugin[key]; })}
+                onClick={() => updateDraft((d) => { d.plugin[key] = !d.plugin[key]; })}
                 className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-accent/50 transition-colors rounded-lg"
               >
                 {draft.plugin[key] ? (

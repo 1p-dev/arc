@@ -563,8 +563,8 @@ export const FlowCanvas = forwardRef<FlowCanvasHandle, FlowCanvasProps>(function
 });
 
 function cssEscape(v: string): string {
-  if (typeof (window as any).CSS !== "undefined" && typeof (window as any).CSS.escape === "function") {
-    return (window as any).CSS.escape(v);
+  if (typeof window.CSS?.escape === "function") {
+    return window.CSS.escape(v);
   }
   return v.replace(/(["\\])/g, "\\$1");
 }

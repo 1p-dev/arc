@@ -32,6 +32,7 @@ import {
   artifactReducer,
   createBlankArtifact,
   initialArtifactState,
+  type ArtifactAction,
 } from "./store";
 import type { ArtifactRecord, ArtifactUpsertInput } from "./types";
 import { RightPanel, RightPanelProvider, useRightPanel } from "@/components/right-panel";
@@ -322,7 +323,7 @@ function ChatArtifactWorkspaceView({
   hydration: InitialHydration;
   autoSendMessage?: string | AutoSendMessageConfig;
   artifacts: typeof initialArtifactState;
-  dispatch: Dispatch<any>;
+  dispatch: Dispatch<ArtifactAction>;
   orderedArtifacts: ArtifactRecord[];
   activeArtifact: ArtifactRecord | null;
   welcomeMessage?: ReactNode;
@@ -860,7 +861,7 @@ function ChatArtifactWorkspaceView({
     deferExpandRef.current = !isMobile;
     openTool("workspace");
     if (isMobile) setMobileTab("canvas");
-  }, [openTool, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, openProviderApproval, close, isMobile, nextWorkspaceRequestKey, previewTarget, refreshPreview, setWorkspaceTarget, state]);
+  }, [openTool, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, openProviderApproval, openForgeGallery, close, isMobile, gw, sessionKey, nextWorkspaceRequestKey, previewTarget, refreshPreview, setWorkspaceTarget, state]);
 
   // Workspace link click: open the workspace panel and navigate to the path.
   // If the link carries `?preview=standard|wide`, reactivate the preview pane
@@ -1516,7 +1517,7 @@ export default function ChatArtifactWorkspace({
     // so the runtime doesn't lose its session mid-transition.  The remount
     // from continueSession (runtimeKey change) resets it via fresh useState.
     externalOnVoiceEnd?.();
-  }, [globalVoice.onVoiceEnd, externalOnVoiceEnd]);
+  }, [globalVoice, externalOnVoiceEnd]);
 
   // When a voice session is created, track it so the runtime polls that session.
   const handleVoiceSessionCreated = useCallback((key: string) => {

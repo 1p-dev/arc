@@ -1,4 +1,6 @@
-import { MessageCircle, Loader2, Plus, ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
+import { MessageCircle, Loader2, Plus, ChevronLeft, ChevronRight, ChevronDown, Users } from "lucide-react";
+import PageHeader from "@/components/PageHeader";
+import EmptyState from "@/components/EmptyState";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { DragDropContext, Droppable, Draggable, type DropResult } from "@hello-pangea/dnd";
@@ -12,7 +14,7 @@ import { fuzzyMatch } from "@/lib/fuzzy-match";
 import { AgentAvatarLock } from "@/components/AgentAvatarLock";
 import { GatewayContext } from "@/gateway/store";
 import PageShell from "@/components/PageShell";
-import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 
 const CARD_COLORS = [
   "bg-sky-100",
@@ -92,7 +94,7 @@ export default function Agents() {
   const { openChat } = useChat();
   const { resetChat } = useSession();
   const { data, loading, error } = useAgentsMonitor();
-  const allAgents = data?.agents ?? [];
+  const allAgents = useMemo(() => data?.agents ?? [], [data?.agents]);
   const { query } = useHeaderSearch();
   const { tags: allTags, refetch: refetchTags } = useAllTags();
   const [activeTab, setActiveTab] = useState("All");
@@ -186,6 +188,12 @@ export default function Agents() {
   return (
     <PageShell maxWidth="full">
       <div className="space-y-6">
+
+      <PageHeader
+        icon={Users}
+        title="Agents"
+        description="Manage your AI agents — open chats, edit configuration, or spin up new agents."
+      />
 
       {/* Tab bar */}
       <div className="flex items-center gap-3">
@@ -296,11 +304,19 @@ export default function Agents() {
       )}
 
       {!loading && !error && agents.length === 0 && query && (
-        <p className="text-sm text-muted-foreground py-8 text-center">No agents match &ldquo;{query}&rdquo;</p>
+        <EmptyState
+          icon={Users}
+          title="No agents match"
+          description={<>Nothing matched &ldquo;{query}&rdquo;. Try a different search term.</>}
+        />
       )}
 
       {!loading && !error && agents.length === 0 && !query && activeTab !== "All" && (
-        <p className="text-sm text-muted-foreground py-8 text-center">No agents in &ldquo;{activeTab}&rdquo;</p>
+        <EmptyState
+          icon={Users}
+          title={<>No agents in &ldquo;{activeTab}&rdquo;</>}
+          description={<>Tag an agent with &ldquo;{activeTab}&rdquo; or pick a different tab.</>}
+        />
       )}
 
       {/*
@@ -334,7 +350,7 @@ export default function Agents() {
           return (
             <div
               key={agent.id}
-              className="bg-card rounded-2xl border border-border overflow-hidden hover:border-brand-icon/40 hover:shadow-[0_8px_24px_-6px_hsl(var(--brand-icon)/0.25)] transition-all cursor-pointer group relative flex flex-col"
+              className="bg-card rounded-lg border border-border overflow-hidden hover:border-brand-icon/40 hover:shadow-[0_8px_24px_-6px_hsl(var(--brand-icon)/0.25)] transition-all cursor-pointer group relative flex flex-col"
               onClick={() => navigate(`/agents/${agent.id}`)}
             >
               {/* Navy banner — avatar left, identity stacked right. */}
@@ -345,6 +361,7 @@ export default function Agents() {
                 <div className="shrink-0 w-16 h-16 rounded-full overflow-hidden bg-white/10 ring-2 ring-white/15 shadow-lg">
                   <img
                     src={getAgentAvatarUrl(agent)}
+                    onError={handleAvatarError(agent)}
                     alt={name}
                     className="w-full h-full object-cover"
                     draggable={false}

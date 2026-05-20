@@ -43,7 +43,7 @@ import ConnectStorageButton from "@/components/ConnectStorageButton";
 import { providerLabel } from "@/components/workspace/WorkspaceActionsMenu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAgentsMonitor } from "@/monitors/hooks";
-import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
 // Constants
 
@@ -406,10 +406,10 @@ export default function WorkspaceSelector() {
   // Empty state: no workspaces at all
   if (!loading && workspaces.length === 0 && !showCreate) {
     return (
-      <PageShell>
+      <PageShell maxWidth="full">
         <div className="flex items-center justify-center" style={{ minHeight: "calc(100vh - 12rem)" }}>
           <div className="text-center max-w-sm">
-            <div className="mx-auto w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center mb-5">
+            <div className="mx-auto w-14 h-14 rounded-lg bg-primary/10 flex items-center justify-center mb-5">
               <FolderOpen className="w-7 h-7 text-primary" />
             </div>
             <h2 className="text-lg font-semibold text-foreground mb-2">No workspaces yet</h2>
@@ -549,7 +549,7 @@ export default function WorkspaceSelector() {
     return (
       <div
         key={ws.id}
-        className="flex items-center gap-3 rounded-2xl border border-border bg-card pl-3 pr-3 py-3 transition-all hover:border-brand-icon/40 hover:shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.18)]"
+        className="flex items-center gap-3 rounded-lg border border-border bg-card pl-3 pr-3 py-3 transition-all hover:border-brand-icon/40 hover:shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.18)]"
       >
         <button
           type="button"
@@ -558,7 +558,7 @@ export default function WorkspaceSelector() {
           title={ws.name}
         >
           {linkedAgent ? (
-            <img src={getAgentAvatarUrl(linkedAgent)} alt={linkedAgent.name ?? ws.name} className="w-full h-full object-cover" />
+            <img src={getAgentAvatarUrl(linkedAgent)} onError={handleAvatarError(linkedAgent)} alt={linkedAgent.name ?? ws.name} className="w-full h-full object-cover" />
           ) : (
             <div className="w-full h-full flex items-center justify-center bg-brand-icon/10 text-brand-icon font-bold text-sm">
               {ws.name[0]?.toUpperCase() ?? "W"}
@@ -622,7 +622,7 @@ export default function WorkspaceSelector() {
         {loading && workspaces.length === 0 && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="rounded-2xl border border-border bg-card px-4 py-3 flex items-center gap-3">
+              <div key={i} className="rounded-lg border border-border bg-card px-4 py-3 flex items-center gap-3">
                 <Skeleton className="h-10 w-10 rounded-full" />
                 <div className="flex-1 space-y-1.5">
                   <Skeleton className="h-3.5 w-24" />
@@ -636,7 +636,7 @@ export default function WorkspaceSelector() {
 
         {/* No results after filtering */}
         {filteredWorkspaces.length === 0 && !loading && hasFilters && (
-          <div className="rounded-2xl border border-dashed border-border px-6 py-10 text-center text-sm text-muted-foreground">
+          <div className="rounded-lg border border-dashed border-border px-6 py-10 text-center text-sm text-muted-foreground">
             No workspaces match your filters.
           </div>
         )}
@@ -661,7 +661,7 @@ export default function WorkspaceSelector() {
             <section className="space-y-3">
               <div className="text-[11px] font-bold uppercase tracking-wider text-foreground">All workspaces</div>
               {otherPaged.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-border px-4 py-6 text-center text-xs text-muted-foreground">
+                <div className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs text-muted-foreground">
                   {pinnedWorkspaces.length > 0 ? "All workspaces are pinned above." : "No workspaces to show."}
                 </div>
               ) : (

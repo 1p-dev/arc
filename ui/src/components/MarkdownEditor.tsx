@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components */
 import { useMemo, useEffect, useRef, type ReactNode } from "react";
 import {
   Plate,
@@ -71,6 +72,10 @@ const plugins = [
 // -- Hook: create a Plate editor with markdown support ------------------------
 
 export function useMarkdownEditor(initialValue: string) {
+  // Capture only the first initialValue so mounted editors don't re-seed
+  // their content if the parent re-renders with a new prop. Use the
+  // imperative API (setContent) to update content after mount.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const stable = useMemo(() => initialValue, []);
 
   return usePlateEditor({
@@ -105,7 +110,9 @@ export function MarkdownEditor({
   // This also handles React Strict Mode's double-invocation of effects.
   const initialValueRef = useRef(value);
 
-  // Sync external value changes (e.g. switching tabs/files)
+  // Sync external value changes (e.g. switching tabs/files). The editor
+  // reference is stable across renders so deliberately omit it from deps
+  // to avoid re-running this sync on every editor identity check.
   useEffect(() => {
     if (editor && value !== initialValueRef.current && value !== lastEmittedRef.current) {
       try {
@@ -117,6 +124,7 @@ export function MarkdownEditor({
         // ignore deserialize errors on stale editors
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
 
   const handleChange = () => {
@@ -164,6 +172,7 @@ export function MarkdownEditorRoot({
   const initialValueRef = useRef(value);
 
   // Sync external value -- skip when it matches the initial seed or our own echo.
+  // Editor identity is stable across renders, omit from deps deliberately.
   useEffect(() => {
     if (editor && value !== initialValueRef.current && value !== lastEmittedRef.current) {
       try {
@@ -171,8 +180,9 @@ export function MarkdownEditorRoot({
           .getApi(MarkdownPlugin)
           .markdown.deserialize(value);
         editor.tf.setValue(nodes);
-      } catch {}
+      } catch { /* parse error — ignore */ }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
 
   const handleChange = () => {
@@ -181,7 +191,7 @@ export function MarkdownEditorRoot({
         const md = editor.getApi(MarkdownPlugin).markdown.serialize();
         lastEmittedRef.current = md;
         onChange(md);
-      } catch {}
+      } catch { /* parse error — ignore */ }
     }
   };
 

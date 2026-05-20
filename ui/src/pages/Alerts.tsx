@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import PageShell from "@/components/PageShell";
+import PageHeader from "@/components/PageHeader";
+import EmptyState from "@/components/EmptyState";
 import { useGateway } from "@/gateway/hooks";
 import { useOperatorRequests, type OperatorRequest } from "@/gateway/jobsApi";
 import {
@@ -241,18 +243,16 @@ export default function Alerts() {
   );
 
   return (
-    <PageShell maxWidth="full" padding="px-6 py-8">
-      <div className="space-y-8 max-w-5xl">
-      {/* Page heading */}
-      <header className="space-y-2">
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">Alerts</h1>
-        <p className="text-sm text-muted-foreground max-w-2xl">
-          When an agent or flow needs to ask you something, we send it everywhere you&rsquo;ve turned on below. Your reply on any channel comes straight back.
-        </p>
-      </header>
+    <PageShell maxWidth="full" padding="p-6">
+      <div className="space-y-6">
+      <PageHeader
+        icon={Bell}
+        title="Alerts"
+        description="When an agent or flow needs to ask you something, we send it everywhere you've turned on below. Your reply on any channel comes straight back."
+      />
 
       {saveError && (
-        <div className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           <div className="font-medium mb-0.5">Couldn&rsquo;t save</div>
           <div className="text-xs opacity-90">{saveError}</div>
         </div>
@@ -260,7 +260,7 @@ export default function Alerts() {
 
       {/* Waiting for you -- only renders when non-empty */}
       {pendingRequests.length > 0 && (
-        <section className="rounded-2xl border border-[hsl(var(--status-warn))/0.3] bg-[hsl(var(--status-warn))/0.06] p-5">
+        <section className="rounded-lg border border-[hsl(var(--status-warn))/0.3] bg-[hsl(var(--status-warn))/0.06] p-5">
           <div className="flex items-center gap-2 mb-4">
             <Inbox className="w-4 h-4 text-[hsl(var(--status-warn))]" />
             <h2 className="text-sm font-bold text-foreground">Waiting for you</h2>
@@ -314,7 +314,7 @@ export default function Alerts() {
                 {TIERS.map((tier) => {
                   const selected = new Set(routing[tier.key] ?? []);
                   return (
-                    <div key={tier.key} className="rounded-2xl border border-border bg-card p-5">
+                    <div key={tier.key} className="rounded-lg border border-border bg-card p-5">
                       <div className="mb-4">
                         <div className="text-sm font-bold text-foreground">{tier.label}</div>
                         <div className="text-xs text-muted-foreground mt-0.5">{tier.blurb}</div>
@@ -373,7 +373,7 @@ export default function Alerts() {
                 return (
                   <div
                     key={spec.id}
-                    className={`rounded-2xl border transition-colors ${
+                    className={`rounded-lg border transition-colors ${
                       enabled ? "border-border bg-card" : "border-border/60 bg-muted/20"
                     }`}
                   >
@@ -553,12 +553,15 @@ export default function Alerts() {
                 <button onClick={() => void refreshHistory()} className="text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer">Refresh</button>
               </div>
               {history.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-border bg-card p-10 text-center">
-                  <History className="w-8 h-8 mx-auto text-muted-foreground/40 mb-2" />
-                  <p className="text-sm text-muted-foreground">Nothing yet — operator asks will show up here.</p>
+                <div className="rounded-lg border border-dashed border-border bg-card">
+                  <EmptyState
+                    icon={History}
+                    title="No alerts yet"
+                    description="Operator asks will show up here once your agents or flows need something from you."
+                  />
                 </div>
               ) : (
-                <div className="rounded-2xl border border-border bg-card overflow-hidden">
+                <div className="rounded-lg border border-border bg-card overflow-hidden">
                   <table className="w-full text-xs">
                     <thead className="bg-muted/50">
                       <tr>

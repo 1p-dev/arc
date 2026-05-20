@@ -28,7 +28,7 @@ export default function AuditPanel() {
   }, [refresh]);
 
   return (
-    <Card className="rounded-2xl border-border shadow-sm p-6">
+    <Card className="rounded-lg border-border shadow-sm p-6">
       <div className="flex items-center justify-between mb-1">
         <h2 className="text-lg font-semibold">Audit Log</h2>
         <Button variant="ghost" size="sm" onClick={refresh} disabled={loading} className="rounded-full">
@@ -39,8 +39,8 @@ export default function AuditPanel() {
         Every backup export, import, and delete action is recorded here.
       </p>
       {entries.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card/40 px-6 py-12 flex flex-col items-center justify-center text-center">
-          <div className="w-12 h-12 rounded-2xl bg-sidebar-accent flex items-center justify-center mb-3">
+        <div className="rounded-lg border border-dashed border-border bg-card/40 px-6 py-12 flex flex-col items-center justify-center text-center">
+          <div className="w-12 h-12 rounded-lg bg-sidebar-accent flex items-center justify-center mb-3">
             <ClipboardList className="w-6 h-6 text-brand-icon" strokeWidth={1.75} />
           </div>
           <p className="text-sm font-medium text-foreground">No audit entries</p>

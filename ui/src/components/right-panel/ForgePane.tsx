@@ -738,7 +738,7 @@ export default function ForgePane({ onClose, onForge }: ForgePaneProps) {
       // we just posted, so it can run the memory step without the
       // Forge directive.
       onClose();
-    } catch (err: any) {
+    } catch (err) {
       toast.error(err?.message ?? "Create failed.");
     } finally {
       setForging(false);
@@ -1149,7 +1149,7 @@ function ForgeDraftCard({
     <div className="flex-1 flex flex-col min-h-0">
       <div className="flex-1 overflow-y-auto">
         <div className="px-5 pt-5 pb-3 flex items-start gap-4">
-          <div className="w-28 h-28 rounded-2xl overflow-hidden border-2 border-border bg-muted/30 flex items-center justify-center shrink-0">
+          <div className="w-28 h-28 rounded-lg overflow-hidden border-2 border-border bg-muted/30 flex items-center justify-center shrink-0">
             {draft.avatarDataUrl ? (
               <img src={draft.avatarDataUrl} alt="" className="w-full h-full object-cover" />
             ) : (
@@ -1990,7 +1990,7 @@ function ForgePreview({
       <div className="flex-1 overflow-y-auto">
         {/* Header band: avatar + name/title + sandbox pill */}
         <div className="px-5 pt-5 pb-3 flex items-start gap-4">
-          <div className="w-28 h-28 rounded-2xl overflow-hidden border-2 border-border bg-muted/30 flex items-center justify-center shrink-0">
+          <div className="w-28 h-28 rounded-lg overflow-hidden border-2 border-border bg-muted/30 flex items-center justify-center shrink-0">
             {displayTemplate.avatarDataUrl ? (
               <img src={displayTemplate.avatarDataUrl} alt="" className="w-full h-full object-cover" />
             ) : (
@@ -2099,7 +2099,7 @@ function ForgePreviewSkeleton() {
     <div className="flex-1 flex flex-col min-h-0" aria-busy="true" aria-label="Loading template">
       <div className="flex-1 overflow-y-auto">
         <div className="px-5 pt-5 pb-3 flex items-start gap-4">
-          <div className="w-28 h-28 rounded-2xl bg-muted animate-pulse shrink-0" />
+          <div className="w-28 h-28 rounded-lg bg-muted animate-pulse shrink-0" />
           <div className="flex-1 min-w-0 space-y-2 pt-1">
             <div className="h-5 w-40 rounded bg-muted animate-pulse" />
             <div className="h-3.5 w-28 rounded bg-muted/60 animate-pulse" />
@@ -2116,7 +2116,7 @@ function ForgePreviewSkeleton() {
               >
                 <div className="h-11 bg-muted/70 animate-pulse" />
                 <div className="p-4">
-                  <div className={`rounded-2xl bg-muted/40 animate-pulse ${height}`} />
+                  <div className={`rounded-lg bg-muted/40 animate-pulse ${height}`} />
                 </div>
               </div>
             ))}

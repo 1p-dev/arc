@@ -1,3 +1,4 @@
+import type React from "react";
 
 type AgentLike = {
   id?: string;
@@ -25,6 +26,18 @@ function hashSeed(seed: string): number {
   return h;
 }
 
+/**
+ * DiceBear fallback URL for an agent — deterministic per agent id/name.
+ * Use as the `onError` swap when an uploaded avatar 404s (which happens
+ * for agents whose gateway-returned /__avatars__/<id> path resolves to a
+ * missing file).
+ */
+export function getAgentAvatarFallback(agent: AgentLike): string {
+  const seed = encodeURIComponent(agent.id || agent.identity?.name || agent.name || "agent");
+  const bg = BG_POOL[hashSeed(seed) % BG_POOL.length];
+  return `https://api.dicebear.com/9.x/personas/svg?seed=${seed}&radius=50&scale=110&backgroundColor=${bg}`;
+}
+
 export function getAgentAvatarUrl(agent: AgentLike): string {
   const uploaded = agent.identity?.avatarUrl;
   if (uploaded && uploaded.length > 0) {
@@ -37,9 +50,23 @@ export function getAgentAvatarUrl(agent: AgentLike): string {
     return uploaded;
   }
 
-  const seed = encodeURIComponent(agent.id || agent.identity?.name || agent.name || "agent");
-  const bg = BG_POOL[hashSeed(seed) % BG_POOL.length];
-  return `https://api.dicebear.com/9.x/personas/svg?seed=${seed}&radius=50&scale=110&backgroundColor=${bg}`;
+  return getAgentAvatarFallback(agent);
+}
+
+/**
+ * React-friendly onError handler: swap to the DiceBear fallback on
+ * image load failure. Idempotent (clears the handler after the swap so
+ * a second failure doesn't loop).
+ */
+export function handleAvatarError(agent: AgentLike) {
+  const fallback = getAgentAvatarFallback(agent);
+  return (e: React.SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget;
+    if (img.src !== fallback) {
+      img.onerror = null;
+      img.src = fallback;
+    }
+  };
 }
 
 export function getAgentInitial(agent: AgentLike): string {

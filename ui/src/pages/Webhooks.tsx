@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import PageShell from "@/components/PageShell";
 import { useGateway } from "@/gateway/hooks";
-import { Copy, Trash2, RefreshCw, ExternalLink, ShieldCheck, ShieldOff } from "lucide-react";
+import { Copy, Trash2, RefreshCw, ExternalLink, ShieldCheck, ShieldOff, Webhook } from "lucide-react";
+import PageHeader from "@/components/PageHeader";
+import EmptyState from "@/components/EmptyState";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -147,7 +149,13 @@ export default function Webhooks() {
 
   return (
     <PageShell maxWidth="full" padding="p-0">
-      <div className="flex flex-col gap-4 p-4 md:p-6">
+      <div className="flex flex-col gap-6 p-4 md:p-6">
+        <PageHeader
+          icon={Webhook}
+          title="Webhooks"
+          description="Public endpoints other services can call to trigger your agents. Manage active webhooks and their bindings."
+        />
+
         {error && (() => {
           const isMissingMethod = /unknown method:/i.test(error);
           const title = isMissingMethod ? "Gateway plugin not loaded" : "Couldn't reach the gateway";
@@ -155,7 +163,7 @@ export default function Webhooks() {
             ? "The Easy plugin (where Webhooks lives) isn't loaded on your gateway. Restart the gateway from the Easy repo to enable this page."
             : error;
           return (
-            <div className="rounded-2xl border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.08)] px-4 py-3 flex items-start gap-3">
+            <div className="rounded-lg border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.08)] px-4 py-3 flex items-start gap-3">
               <span className="inline-flex w-5 h-5 rounded-full bg-[hsl(var(--status-warn)/0.15)] items-center justify-center text-[hsl(var(--status-warn))] text-xs font-bold shrink-0 mt-0.5">!</span>
               <div className="flex-1 min-w-0">
                 <div className="text-sm font-semibold text-foreground">{title}</div>
@@ -219,12 +227,16 @@ export default function Webhooks() {
         </div>
 
         {rows.length === 0 && !loading && (
-          <div className="rounded-md border border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
-            No active webhooks. Flows with webhook triggers and per-run one-shot registrations appear here once they exist.
+          <div className="rounded-lg border border-border bg-card shadow-sm">
+            <EmptyState
+              icon={Webhook}
+              title="No active webhooks"
+              description="Flows with webhook triggers and per-run one-shot registrations will appear here once they exist."
+            />
           </div>
         )}
 
-        <div className="overflow-hidden rounded-md border border-slate-200 bg-white">
+        <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
               <tr>

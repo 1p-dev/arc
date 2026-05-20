@@ -134,7 +134,7 @@ function RotatingPhrase() {
     );
 
     return () => { clearInterval(interval); clearTimeout(next); };
-  }, [index, phrase]);
+  }, [index, phrase, order.length]);
 
   const words = phrase.split(" ");
   let offset = 0;
@@ -231,6 +231,24 @@ function AgentSelector({
     }
   }, [open]);
 
+  // Solo-agent setups: skip the popover trigger entirely. A chevron next to
+  // a single-item picker is an empty-dropdown footgun ("dropdown with
+  // nothing to drop"). Just render the avatar as a static badge.
+  if (agents.length <= 1) {
+    return (
+      <span
+        className="flex items-center shrink-0"
+        title={`Talking to ${name}`}
+      >
+        <img
+          src={getAgentAvatarUrl(selected ?? { name })}
+          alt={name}
+          className="w-8 h-8 rounded-full object-cover"
+        />
+      </span>
+    );
+  }
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -301,7 +319,7 @@ function AgentSelector({
 
 export default function Dashboard() {
   const { data: agentsData, loading: agentsLoading } = useAgentsMonitor();
-  const agents = agentsData?.agents ?? [];
+  const agents = useMemo(() => agentsData?.agents ?? [], [agentsData?.agents]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const navigate = useNavigate();
   const { "*": chatPath } = useParams();
@@ -379,7 +397,7 @@ export default function Dashboard() {
     if (!activeSession?.agentId || agents.length === 0) return;
     const idx = agents.findIndex((a) => a.id === activeSession.agentId);
     if (idx >= 0 && idx !== selectedIndex) setSelectedIndex(idx);
-  }, [activeSession?.agentId, agents]);
+  }, [activeSession?.agentId, agents, selectedIndex]);
 
   // Keep index in bounds when the agent list changes
   const safeIndex = agents.length === 0 ? -1 : Math.min(selectedIndex, agents.length - 1);
@@ -516,7 +534,7 @@ export default function Dashboard() {
           welcomeMessage={
             isForgeSession ? null : flowEditTarget ? (
               <div className="w-full max-w-[795px] mx-auto px-3 pb-6">
-                <div className="rounded-2xl border border-brand-icon/30 bg-brand-icon/5 px-5 py-4 shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.2)]">
+                <div className="rounded-lg border border-brand-icon/30 bg-brand-icon/5 px-5 py-4 shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.2)]">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-brand-icon">
                     Flow editor
                   </div>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
-import { Info, X } from "lucide-react";
+import { Info, X, BarChart3 } from "lucide-react";
+import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useUsageData } from "../gateway/jobsApi";
@@ -183,6 +184,12 @@ export default function Usage() {
     return (
       <PageShell maxWidth="full">
         <div className="space-y-6">
+          <PageHeader
+            icon={BarChart3}
+            title="Usage"
+            description="Token consumption and cost across providers, agents, and models."
+          />
+
           <EstimateNotice />
           <div className="flex items-center justify-between gap-4">
             <div className="flex gap-6">
@@ -193,7 +200,7 @@ export default function Usage() {
             </div>
             {periodPicker}
           </div>
-          <div className="bg-card rounded-xl border border-border p-5">
+          <div className="bg-card rounded-lg border border-border shadow-sm p-5">
             <div className="flex items-center justify-between mb-4">
               <Skeleton className="h-4 w-20" />
               <Skeleton className="h-7 w-40 rounded-lg" />
@@ -206,7 +213,7 @@ export default function Usage() {
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {[0, 1].map((i) => (
-              <div key={i} className="bg-card rounded-xl border border-border p-5 space-y-4">
+              <div key={i} className="bg-card rounded-lg border border-border shadow-sm p-5 space-y-4">
                 <Skeleton className="h-4 w-24" />
                 {Array.from({ length: 3 }, (_, j) => (
                   <div key={j} className="flex items-center gap-4">
@@ -226,6 +233,12 @@ export default function Usage() {
   return (
     <PageShell maxWidth="full">
       <div className="space-y-6">
+      <PageHeader
+        icon={BarChart3}
+        title="Usage"
+        description="Token consumption and cost across providers, agents, and models."
+      />
+
       <EstimateNotice />
       {/* Period picker + totals bar */}
       <div className="flex items-center justify-between gap-4">
@@ -253,7 +266,7 @@ export default function Usage() {
       </div>
 
       {/* Chart */}
-      <div className="bg-card rounded-xl border border-border p-5">
+      <div className="bg-card rounded-lg border border-border shadow-sm p-5">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-sm font-semibold text-card-foreground">Over Time</h2>
           <div className="flex bg-muted rounded-lg p-0.5">
@@ -312,7 +325,7 @@ export default function Usage() {
 
       {/* By Model + By Agent */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-card rounded-xl border border-border p-5">
+        <div className="bg-card rounded-lg border border-border shadow-sm p-5">
           <h2 className="text-sm font-semibold text-card-foreground mb-4">By Model</h2>
           {byModel.length === 0 ? (
             <p className="text-sm text-muted-foreground">No model usage in this period</p>
@@ -359,7 +372,7 @@ export default function Usage() {
           )}
         </div>
 
-        <div className="bg-card rounded-xl border border-border p-5">
+        <div className="bg-card rounded-lg border border-border shadow-sm p-5">
           <h2 className="text-sm font-semibold text-card-foreground mb-4">By Agent</h2>
           {byAgent.length === 0 ? (
             <p className="text-sm text-muted-foreground">No agent activity in this period</p>

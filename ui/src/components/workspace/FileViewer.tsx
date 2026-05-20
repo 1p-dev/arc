@@ -386,7 +386,7 @@ function AudioPlayer({
     if (!ws) return;
     const idx = SPEED_OPTIONS.indexOf(speed as typeof SPEED_OPTIONS[number]);
     const next = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
-    (ws as any).setPlaybackRate(next);
+    ws.setPlaybackRate(next);
     setSpeed(next);
   };
 
@@ -508,6 +508,7 @@ function VideoPlayer({
   const flashPauseRef = useRef<SVGSVGElement | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hideRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const videoCleanupRef = useRef<(() => void) | null>(null);
   // No React state for flash -- all toggling is via direct DOM to avoid re-rendering Plyr.
 
   // Trigger flash via direct DOM manipulation -- no React state change, so Plyr never re-renders.
@@ -543,7 +544,7 @@ function VideoPlayer({
       videoEl.addEventListener("play", onPlay);
       videoEl.addEventListener("pause", onPause);
 
-      (wrapperRef as any)._videoCleanup = () => {
+      videoCleanupRef.current = () => {
         videoEl?.removeEventListener("play", onPlay);
         videoEl?.removeEventListener("pause", onPause);
       };
@@ -564,8 +565,8 @@ function VideoPlayer({
     return () => {
       clearInterval(interval);
       document.removeEventListener("keydown", onKeyDown);
-      (wrapperRef as any)._videoCleanup?.();
-      (wrapperRef as any)._videoCleanup = null;
+      videoCleanupRef.current?.();
+      videoCleanupRef.current = null;
       if (debounceRef.current) { clearTimeout(debounceRef.current); debounceRef.current = null; }
       if (hideRef.current) { clearTimeout(hideRef.current); hideRef.current = null; }
     };

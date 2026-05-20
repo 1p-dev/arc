@@ -265,7 +265,10 @@ export default function JobSelector() {
     [],
   );
   const recentResult = useJobList(recentParams);
-  const recentJobs = filter === "all" ? recentResult.jobs : [];
+  const recentJobs = useMemo(
+    () => (filter === "all" ? recentResult.jobs : []),
+    [filter, recentResult.jobs],
+  );
 
   // Apply the UI-only working/paused subdivision.
   const visibleJobs = useMemo(() => {
@@ -293,7 +296,7 @@ export default function JobSelector() {
       <PageShell maxWidth="full">
         <div className="flex items-center justify-center" style={{ minHeight: "calc(100vh - 12rem)" }}>
           <div className="text-center max-w-sm">
-            <div className="mx-auto w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center mb-5">
+            <div className="mx-auto w-14 h-14 rounded-lg bg-primary/10 flex items-center justify-center mb-5">
               <Briefcase className="w-7 h-7 text-primary" />
             </div>
             <h2 className="text-lg font-semibold text-foreground mb-2">No jobs yet</h2>

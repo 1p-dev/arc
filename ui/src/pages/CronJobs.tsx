@@ -139,7 +139,7 @@ export default function CronJobs() {
       setEditingJob(null);
       setCloneSource(null);
       refresh();
-    } catch (e: any) {
+    } catch (e) {
       toast.error(e?.message ?? "Operation failed");
     } finally {
       setBusy(false);
@@ -255,7 +255,7 @@ export default function CronJobs() {
       {/* Filters bar */}
       {view === "list" && showFilters && (
         <div className="flex items-center gap-3 pb-4 flex-wrap">
-          <Select value={enabledFilter} onValueChange={(v) => setEnabledFilter(v as any)}>
+          <Select value={enabledFilter} onValueChange={(v) => setEnabledFilter(v as typeof enabledFilter)}>
             <SelectTrigger className="w-[120px] h-8 text-xs">
               <SelectValue placeholder="Status" />
             </SelectTrigger>
@@ -265,7 +265,7 @@ export default function CronJobs() {
               <SelectItem value="disabled">Disabled</SelectItem>
             </SelectContent>
           </Select>
-          <Select value={sortBy} onValueChange={(v) => setSortBy(v as any)}>
+          <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
             <SelectTrigger className="w-[140px] h-8 text-xs">
               <SelectValue placeholder="Sort by" />
             </SelectTrigger>
@@ -275,7 +275,7 @@ export default function CronJobs() {
               <SelectItem value="name">Name</SelectItem>
             </SelectContent>
           </Select>
-          <Select value={sortDir} onValueChange={(v) => setSortDir(v as any)}>
+          <Select value={sortDir} onValueChange={(v) => setSortDir(v as typeof sortDir)}>
             <SelectTrigger className="w-[100px] h-8 text-xs">
               <SelectValue />
             </SelectTrigger>
@@ -305,7 +305,7 @@ export default function CronJobs() {
       )}
 
       {error && (
-        <div className="rounded-2xl border border-destructive/30 bg-destructive/10 p-4 mb-4 text-sm text-destructive">
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 mb-4 text-sm text-destructive">
           {error}
         </div>
       )}
@@ -313,11 +313,11 @@ export default function CronJobs() {
       {view === "list" ? (
         <>
           {loading && filteredJobs.length === 0 ? (
-            <div className="rounded-2xl border border-border bg-card py-12 text-center text-sm text-muted-foreground shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
+            <div className="rounded-lg border border-border bg-card py-12 text-center text-sm text-muted-foreground shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
               Loading scheduled jobs...
             </div>
           ) : filteredJobs.length === 0 ? (
-            <div className="rounded-2xl border border-border bg-card py-16 px-6 text-center space-y-4 shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
+            <div className="rounded-lg border border-border bg-card py-16 px-6 text-center space-y-4 shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
               <div className="mx-auto w-14 h-14 rounded-full bg-brand-icon/10 text-brand-icon flex items-center justify-center">
                 <Clock className="h-7 w-7" strokeWidth={2} />
               </div>

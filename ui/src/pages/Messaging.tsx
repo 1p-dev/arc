@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import PageShell from "@/components/PageShell";
+import PageHeader from "@/components/PageHeader";
+import EmptyState from "@/components/EmptyState";
 import { useGateway } from "@/gateway/hooks";
 import {
   AlertTriangle,
@@ -237,25 +239,26 @@ export default function Messaging() {
   }, [status, visibleChannels]);
 
   return (
-    <PageShell maxWidth="full" padding="px-6 py-8">
-      <div className="space-y-8">
-        {/* Intro + refresh */}
-        <div className="flex items-start justify-between gap-4">
-          <p className="text-sm text-muted-foreground max-w-2xl">
-            Connections to messaging platforms your agents can talk through. Set up new connections with the matching <span className="font-mono text-[12px]">connect</span> skill (e.g. <span className="font-mono text-[12px]">whatsapp-connect</span>) -- they show up here once configured.
-          </p>
-          <button
-            onClick={() => void fetchStatus({ probe: true })}
-            disabled={refreshing || loading}
-            className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-accent disabled:opacity-50"
-            title="Re-check every connection"
-          >
-            {refreshing
-              ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-              : <RefreshCcw className="w-3.5 h-3.5" aria-hidden="true" />}
-            {refreshing ? "Checking…" : "Refresh"}
-          </button>
-        </div>
+    <PageShell maxWidth="full" padding="p-6">
+      <div className="space-y-6">
+        <PageHeader
+          icon={MessageCircle}
+          title="Messaging"
+          description={<>Connections to messaging platforms your agents can talk through. Set up new connections with the matching <span className="font-mono text-[12px]">connect</span> skill (e.g. <span className="font-mono text-[12px]">whatsapp-connect</span>) — they show up here once configured.</>}
+          actions={(
+            <button
+              onClick={() => void fetchStatus({ probe: true })}
+              disabled={refreshing || loading}
+              className="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-accent disabled:opacity-50"
+              title="Re-check every connection"
+            >
+              {refreshing
+                ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                : <RefreshCcw className="w-3.5 h-3.5" aria-hidden="true" />}
+              {refreshing ? "Checking…" : "Refresh"}
+            </button>
+          )}
+        />
 
         {/* Top-level error */}
         {error && (
@@ -272,9 +275,12 @@ export default function Messaging() {
         {loading && !status ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : visibleChannels.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border bg-card px-6 py-10 text-center">
-            <Plug className="w-5 h-5 mx-auto text-muted-foreground mb-2" aria-hidden="true" />
-            <p className="text-sm text-muted-foreground">No messaging plugins are installed on this gateway yet.</p>
+          <div className="rounded-lg border border-dashed border-border bg-card">
+            <EmptyState
+              icon={Plug}
+              title="No messaging plugins yet"
+              description={<>Run a <span className="font-mono">*-connect</span> skill (e.g. <span className="font-mono">whatsapp-connect</span>) to wire up the first channel.</>}
+            />
           </div>
         ) : (
           <>

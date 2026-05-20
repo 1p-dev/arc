@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Loader2, Radio } from "lucide-react";
 import { useGatewayReadiness, type GatewayReadiness } from "@/gateway/useGatewayReadiness";
@@ -107,7 +108,7 @@ function CheckingScreen() {
       <div className="w-full max-w-md text-center">
         <div className="bg-card border border-border rounded-xl p-8 space-y-6">
           <div className="flex justify-center">
-            <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center">
+            <div className="w-16 h-16 rounded-lg bg-primary/10 flex items-center justify-center">
               <Radio className="w-8 h-8 text-primary" />
             </div>
           </div>

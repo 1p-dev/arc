@@ -8,6 +8,7 @@ import { serveFileHttpHandler } from "../tools/serve-file.js";
 import { createBrandingHttpHandler } from "../site-settings.js";
 import { handleWorkspaceOAuthCallback } from "../tools/workspace-sync.js";
 import { nodeRedHttpHandler } from "../node-red-proxy.js";
+import { avatarAssetsDir } from "../agent-provision.js";
 
 /**
  * Register every HTTP route the plugin owns:
@@ -92,7 +93,11 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
       }
       // Resolve workspace dir and join with the configured avatar filename
       // from openclaw.json. Default to 'avatar.webp' if not specified.
-      const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+      // Uses the stateDir passed into registerHttpRoutes so --profile dev
+      // (which sets stateDir to ~/.openclaw-dev) finds the dev agents, not
+      // the prod ones. Previously hardcoded to ~/.openclaw which 404'd
+      // every avatar in dev profile.
+      const configPath = nodePath.join(stateDir, "openclaw.json");
       let avatarFilename = "avatar.webp";
       let workspaceDir: string | undefined;
       try {
@@ -105,8 +110,45 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
           typeof agent?.identity?.avatar === "string" ? agent.identity.avatar.trim() : "";
         if (configured) avatarFilename = configured;
       } catch { /* fall through to default */ }
+
+      // Fallback for "core" agents (engram, etc.) that aren't in
+      // openclaw.json::agents.list. They live at
+      // {stateDir}/agents/<id>/profile.json with an `avatarAsset` field
+      // pointing to a file inside the plugin's assets/avatars/ dir
+      // (registered in agent-provision.ts). Serve that file directly.
       if (!workspaceDir) {
-        workspaceDir = nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+        try {
+          const profilePath = nodePath.join(stateDir, "agents", agentId, "profile.json");
+          const profile = JSON.parse(await fs.readFile(profilePath, "utf-8"));
+          const asset = typeof profile?.avatarAsset === "string" ? profile.avatarAsset.trim() : "";
+          if (asset) {
+            const assetPath = nodePath.resolve(avatarAssetsDir(), asset);
+            const assetsRoot = nodePath.resolve(avatarAssetsDir());
+            if (assetPath.startsWith(assetsRoot + nodePath.sep)) {
+              try {
+                const data = await fs.readFile(assetPath);
+                const ext = nodePath.extname(assetPath).toLowerCase();
+                const ct = ext === ".webp" ? "image/webp"
+                  : ext === ".png" ? "image/png"
+                  : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg"
+                  : ext === ".gif" ? "image/gif"
+                  : ext === ".svg" ? "image/svg+xml"
+                  : "application/octet-stream";
+                res.writeHead(200, {
+                  "Content-Type": ct,
+                  "Content-Length": data.length,
+                  "Cache-Control": "public, max-age=300",
+                });
+                res.end(data);
+                return;
+              } catch { /* asset not on disk, continue to default workspace fallback */ }
+            }
+          }
+        } catch { /* no per-agent profile, continue */ }
+      }
+
+      if (!workspaceDir) {
+        workspaceDir = nodePath.join(stateDir, "workspaces", agentId);
       }
       // Guard against path traversal: the resolved avatar path must be
       // inside the workspace directory.

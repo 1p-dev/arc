@@ -76,7 +76,7 @@ export default function MessageFeed({ messages, scrollElement }: Props) {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
       {messages.map((msg) => (
-        <div key={msg.id} className="bg-card rounded-2xl border border-border p-4">
+        <div key={msg.id} className="bg-card rounded-lg border border-border p-4">
           <div className="flex items-baseline justify-between gap-2 min-w-0">
             <div className="text-sm font-semibold text-foreground truncate">
               {msg.subject || msg.body.slice(0, 60)}

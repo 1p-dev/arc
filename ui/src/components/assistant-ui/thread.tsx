@@ -4,8 +4,9 @@ import type {
   ReasoningGroupComponent,
   ToolCallContentPartComponent,
 } from "@assistant-ui/react";
+import type { Element as HastElement } from "hast";
 import { useAui, useAuiState } from "@assistant-ui/store";
-import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Clipboard, ClipboardList, Clock, Copy, Download, FileText, Folder, GitFork, GripVertical, Image, Loader2, Mic, MoreHorizontal, Paperclip, Pause, Pencil, Play, Plus, Radio, RefreshCw, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
+import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Clipboard, ClipboardList, Clock, Copy, Download, FileText, Folder, GitFork, GripVertical, Image, Loader2, Mic, MoreHorizontal, Paperclip, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,6 +40,7 @@ import {
   useContext,
   type ComponentPropsWithoutRef,
   type ChangeEvent,
+  type CSSProperties,
   type FormEvent,
   type PointerEvent,
   type HTMLAttributes,
@@ -50,7 +52,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ModelSelectorButton } from "@/components/chat/ModelSelectorButton";
+import { ModelMenuPopover } from "@/components/chat/ModelMenuPopover";
 import VoiceOrb from "@/components/voice/VoiceOrb";
 import { useVoiceEnabled } from "@/gateway/voiceGatewayApi";
 import FlowingRope from "@/components/FlowingRope";
@@ -64,7 +66,7 @@ import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { cn } from "@/lib/utils";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
 import { useChatComposer, useChatUploadProgress, useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { UserPromptCard } from "@/components/chat/UserPromptCard";
+import { UserPromptCard, type UserPromptArgs, type UserPromptResult } from "@/components/chat/UserPromptCard";
 import { HandoffCard, HandoffArrivalCard, SubagentInlineToggle, SubagentInlineTranscript } from "@/components/chat/HandoffCard";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
@@ -860,25 +862,25 @@ const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTe
             </a>
           );
         },
-        video: ({ node, src, children, ...props }: ComponentPropsWithoutRef<"video"> & { node?: any; children?: React.ReactNode }) => {
+        video: ({ node, src, children, ...props }: ComponentPropsWithoutRef<"video"> & { node?: HastElement; children?: React.ReactNode }) => {
           // src can be on the <video> tag or on a <source> child
           let mediaSrc = src ?? "";
           if (!mediaSrc && node?.children) {
             for (const child of node.children) {
-              if (child.tagName === "source" && child.properties?.src) {
-                mediaSrc = String(child.properties.src);
+              if (child.type === "element" && child.tagName === "source" && typeof child.properties?.src === "string") {
+                mediaSrc = child.properties.src;
                 break;
               }
             }
           }
           return <InlineWorkspaceMedia src={mediaSrc} mediaType="video" />;
         },
-        audio: ({ node, src, children, ...props }: ComponentPropsWithoutRef<"audio"> & { node?: any; children?: React.ReactNode }) => {
+        audio: ({ node, src, children, ...props }: ComponentPropsWithoutRef<"audio"> & { node?: HastElement; children?: React.ReactNode }) => {
           let mediaSrc = src ?? "";
           if (!mediaSrc && node?.children) {
             for (const child of node.children) {
-              if (child.tagName === "source" && child.properties?.src) {
-                mediaSrc = String(child.properties.src);
+              if (child.type === "element" && child.tagName === "source" && typeof child.properties?.src === "string") {
+                mediaSrc = child.properties.src;
                 break;
               }
             }
@@ -1188,9 +1190,9 @@ const SECRET_PATTERNS = [
   /\b(ghp_[a-zA-Z0-9]{36,})\b/g,                       // GitHub PAT
   /\b(gho_[a-zA-Z0-9]{36,})\b/g,                       // GitHub OAuth
   /\b(glpat-[a-zA-Z0-9\-_]{20,})\b/g,                  // GitLab PAT
-  /\b(xox[bpsa]-[a-zA-Z0-9\-]{10,})\b/g,               // Slack tokens
+  /\b(xox[bpsa]-[a-zA-Z0-9-]{10,})\b/g,                // Slack tokens
   /\b(Bearer\s+[a-zA-Z0-9\-_.]{20,})\b/g,              // Bearer tokens
-  /\b(vault:[a-f0-9\-]{36})\b/g,                       // Vault tokens
+  /\b(vault:[a-f0-9-]{36})\b/g,                        // Vault tokens
   /\b([A-Z0-9]{6,}-[A-Z0-9]{6,}-[A-Z0-9]{6,}-[A-Z0-9]{6,})\b/g, // XXXX-XXXX-XXXX-XXXX keys
   /\b([a-zA-Z0-9]{32,})\b/g,                           // 32+ char hex/alnum (generic API keys)
 ];
@@ -1470,8 +1472,8 @@ const UserPromptCardWrapper = ({ args, result, isRunning, agentId }: {
 
   return (
     <UserPromptCard
-      args={args as any}
-      result={parsedResult as any}
+      args={args as unknown as UserPromptArgs}
+      result={parsedResult as UserPromptResult | undefined}
       isRunning={isRunning}
       onSubmit={handleSubmit}
       gatewayHttpBaseUrl={gateway.httpBaseUrl}
@@ -1564,7 +1566,7 @@ function ChatSkeleton() {
     <div className="w-full max-w-[720px] mx-auto space-y-5 p-4 animate-pulse">
       {/* User bubble */}
       <div className="flex justify-end">
-        <div className="bg-muted rounded-2xl px-4 py-2.5 max-w-[65%] space-y-1.5">
+        <div className="bg-muted rounded-lg px-4 py-2.5 max-w-[65%] space-y-1.5">
           <div className="h-3 bg-muted-foreground/10 rounded w-48" />
           <div className="h-3 bg-muted-foreground/10 rounded w-32" />
         </div>
@@ -2179,7 +2181,7 @@ const QueuedMessagesPanel = (_props: { compact?: boolean }) => {
   );
 };
 
-const SendOrCancel = () => {
+const SendOrCancel = memo(() => {
   const isRunning = useAuiState((s) => s.thread.isRunning);
   const composerIsEmpty = useAuiState((s) => s.composer.isEmpty);
   const { isQueuePaused } = useChatComposer();
@@ -2216,9 +2218,10 @@ const SendOrCancel = () => {
       )}
     </div>
   );
-};
+});
+SendOrCancel.displayName = "SendOrCancel";
 
-const ComposerAddAttachmentButton = () => {
+const ComposerAddAttachmentButton = memo(() => {
   const aui = useAui();
   const inputRef = useRef<HTMLInputElement>(null);
   const disabled = useAuiState((s) => !s.composer.isEditing);
@@ -2265,7 +2268,8 @@ const ComposerAddAttachmentButton = () => {
       </button>
     </>
   );
-};
+});
+ComposerAddAttachmentButton.displayName = "ComposerAddAttachmentButton";
 
 const VOICE_BETA_KEY = "voice-beta-acknowledged";
 
@@ -2292,7 +2296,7 @@ const VoiceCallButton = ({ onClick }: { onClick?: () => void }) => {
         type="button"
         onClick={handleClick}
         title="Voice call"
-        className="shrink-0 w-8 h-8 rounded-full bg-foreground text-background flex items-center justify-center hover:bg-foreground/80 transition-colors"
+        className="shrink-0 w-8 h-8 rounded-full bg-[hsl(var(--brand-icon))] text-white flex items-center justify-center hover:bg-[hsl(var(--brand-icon))]/90 transition-colors"
       >
         <AudioLines className="w-4 h-4" />
       </button>
@@ -2314,17 +2318,58 @@ const VoiceCallButton = ({ onClick }: { onClick?: () => void }) => {
   );
 };
 
+// Subscribes to composer.text in isolation and debounces the localStorage
+// write. Returns null. Mounted inside Composer so the parent doesn't have
+// to re-subscribe to text on every keystroke (which would force every
+// sibling button to re-render).
+const ComposerDraftPersister = ({ draftKey }: { draftKey: string | null }) => {
+  const text = useAuiState((s) => s.composer.text);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!draftKey) return;
+    if (lastKeyRef.current !== draftKey) lastKeyRef.current = draftKey;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      if (text) {
+        window.localStorage.setItem(draftKey, text);
+      } else {
+        window.localStorage.removeItem(draftKey);
+      }
+    }, 300);
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, [draftKey, text]);
+
+  // Flush on unmount so navigating away doesn't lose an in-flight draft.
+  useEffect(() => {
+    return () => {
+      const key = lastKeyRef.current;
+      if (!key) return;
+      if (text) {
+        window.localStorage.setItem(key, text);
+      } else {
+        window.localStorage.removeItem(key);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return null;
+};
+
 const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean }) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const composerRef = useRef<HTMLFormElement>(null);
   const [recorderState, recorderControls] = useAudioRecorder();
   const audioCtx = useAudioRecording();
-  const { settings: voiceSettings, update: updateVoiceSettings } = useVoiceSettings();
+  const { settings: voiceSettings } = useVoiceSettings();
   const voiceEnabled = useVoiceEnabled();
   const aui = useAui();
   const uploadProgress = useChatUploadProgress();
   const composerIsEmpty = useAuiState((s) => s.composer.isEmpty);
-  const composerText = useAuiState((s) => s.composer.text);
   const isRunning = useAuiState((s) => s.thread.isRunning);
   const { queuedCount, sessionKey: composerSessionKey } = useChatComposer();
   const queueComposerDraft = useQueueComposerDraft();
@@ -2370,7 +2415,10 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
     }
   }, [aui]);
 
-  // Persist composer draft to localStorage
+  // Persist composer draft to localStorage. The save itself runs in a
+  // separate leaf component so the parent doesn't subscribe to composerText
+  // (which fires on every keystroke and would cascade re-renders across
+  // every child here).
   const draftKey = composerSessionKey ? `agency-agent:composer-draft:${composerSessionKey}` : null;
   const draftRestoredRef = useRef(false);
   useEffect(() => {
@@ -2381,14 +2429,6 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
       aui.composer().setText(saved);
     }
   }, [draftKey, aui]);
-  useEffect(() => {
-    if (!draftKey) return;
-    if (composerText) {
-      window.localStorage.setItem(draftKey, composerText);
-    } else {
-      window.localStorage.removeItem(draftKey);
-    }
-  }, [draftKey, composerText]);
 
   const handleStartRecording = useCallback(async () => {
     // start() transitions phase: idle -> warming -> recording
@@ -2443,7 +2483,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
   if (recorderState.phase === "sending") {
     return (
       <div className={cn("px-3 relative z-30", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
-        <div className="border border-border rounded-2xl bg-card">
+        <div className="border border-border rounded-lg bg-card">
           <div className="flex items-center justify-center gap-2 px-4 py-4 text-muted-foreground">
             <Loader2 className="w-4 h-4 animate-spin" />
             <span className="text-sm">Sending audio...</span>
@@ -2457,7 +2497,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
   if (recorderState.phase === "recording") {
     return (
       <div className={cn("px-3 relative z-30", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
-        <div className="border border-border rounded-2xl bg-card">
+        <div className="border border-border rounded-lg bg-card">
           <AudioRecorder
             state={recorderState}
             controls={recorderControls}
@@ -2498,12 +2538,13 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
           sidebarHidden
             ? "border-t border-border"
             : cn(
-                "border border-brand-icon/30 shadow-[0_0_0_4px_hsl(var(--brand-icon)/0.08),0_8px_24px_-8px_hsl(var(--brand-icon)/0.35)] hover:border-brand-icon/50 focus-within:border-brand-icon/60 focus-within:shadow-[0_0_0_4px_hsl(var(--brand-icon)/0.18),0_8px_28px_-6px_hsl(var(--brand-icon)/0.45)]",
-                queuedCount > 0 ? "rounded-b-2xl" : "rounded-2xl",
+                "border border-border/80 shadow-[0_2px_8px_-2px_rgba(13,13,18,0.06)] hover:border-border focus-within:border-brand-icon/40 focus-within:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
+                queuedCount > 0 ? "rounded-b-[40px] rounded-t-none" : "rounded-[40px]",
               ),
         )}
       >
         <div className="flex flex-col flex-1 min-w-0">
+          <ComposerDraftPersister draftKey={draftKey} />
           <div className="flex gap-2 px-3 pt-3 empty:hidden flex-wrap">
             <ComposerPrimitive.Attachments
               components={{
@@ -2536,29 +2577,25 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
               <Progress value={uploadProgress.value} className="h-1.5 bg-muted" />
             </div>
           )}
-          <ComposerPrimitive.Input
-            placeholder={placeholder ?? "Send a message..."}
-            className={cn(
-              "resize-none bg-transparent px-4 pb-2 text-base text-foreground placeholder:text-muted-foreground outline-none",
-              !sidebarHidden && "rounded-t-2xl",
-              uploadProgress.active ? "pt-1" : "pt-3",
-            )}
-            minRows={minRows}
-            maxRows={16}
-            autoFocus
-            enterKeyHint="send"
-            onKeyDown={handleComposerKeyDown}
-            onBlur={handleComposerBlur}
-            onPaste={handleComposerPaste}
-          />
-          <div className="flex items-center justify-between px-3 pb-2.5 min-w-0">
-            <div className="flex items-center gap-1 min-w-0 overflow-hidden">
+          {/* Single-row composer: [avatar][model][attach] | input | [mic][voice][send] */}
+          <div className="flex items-end gap-2 px-4 py-2.5 min-w-0">
+            <div className="flex items-center gap-1 shrink-0 pb-1">
               {extra}
-              <ModelSelectorButton />
+              <ModelMenuPopover />
               {!hideAttachments && <ComposerAddAttachmentButton />}
             </div>
-            <div className="flex items-center gap-1 shrink-0">
-              {voiceEnabled && !hideVoiceCall && <VoiceCallButton onClick={onVoiceCall} />}
+            <ComposerPrimitive.Input
+              placeholder={placeholder ?? "Ask anything"}
+              className="flex-1 min-w-0 resize-none bg-transparent px-2 py-2 text-base text-foreground placeholder:text-muted-foreground outline-none"
+              minRows={minRows}
+              maxRows={16}
+              autoFocus
+              enterKeyHint="send"
+              onKeyDown={handleComposerKeyDown}
+              onBlur={handleComposerBlur}
+              onPaste={handleComposerPaste}
+            />
+            <div className="flex items-center gap-1 shrink-0 pb-1">
               <button
                 type="button"
                 onClick={handleStartRecording}
@@ -2570,41 +2607,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
                   ? <Loader2 className="w-4 h-4 animate-spin" />
                   : <Mic className="w-4 h-4" />}
               </button>
-              <button
-                type="button"
-                onClick={() => updateVoiceSettings({ streamingEnabled: !voiceSettings.streamingEnabled })}
-                title={voiceSettings.streamingEnabled
-                  ? `Streaming on (${voiceSettings.streamingChunkSec}s chunks). Click to disable.`
-                  : "Enable streaming chunks"}
-                aria-pressed={voiceSettings.streamingEnabled}
-                className={cn(
-                  "shrink-0 w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer",
-                  voiceSettings.streamingEnabled
-                    ? "bg-brand-icon/12 text-brand-icon hover:bg-brand-icon/12"
-                    : "hover:bg-accent text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <Radio className="w-4 h-4" />
-              </button>
-              {voiceSettings.streamingEnabled && (
-                <input
-                  type="number"
-                  min={1}
-                  max={60}
-                  step={1}
-                  value={voiceSettings.streamingChunkSec}
-                  onChange={(event) => {
-                    const parsed = Number.parseInt(event.target.value, 10);
-                    if (Number.isFinite(parsed) && parsed >= 1) {
-                      updateVoiceSettings({ streamingChunkSec: parsed });
-                    }
-                  }}
-                  title="Streaming chunk duration (seconds)"
-                  aria-label="Streaming chunk duration in seconds"
-                  className="shrink-0 h-8 w-12 rounded-xl border border-input bg-background !px-0 text-xs text-foreground tabular-nums text-center outline-none focus:ring-1 focus:ring-ring [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  style={{ paddingLeft: 0, paddingRight: 0 }}
-                />
-              )}
+              {voiceEnabled && !hideVoiceCall && <VoiceCallButton onClick={onVoiceCall} />}
               <SendOrCancel />
             </div>
           </div>
@@ -3407,6 +3410,17 @@ const UserMessage = memo(function UserMessage() {
     ? message.content
     : extractMessageText(getUserContentParts(message.content));
 
+  // Stable per-message hue for the animated AI lightning border. Hashed
+  // from the message id (or a fallback) so the colour stays the same
+  // across re-renders but is different per bubble — gives the chat a
+  // varied, "alive" feel without flickering.
+  const glowHue = useMemo(() => {
+    const seed = message.id ?? String(message.createdAt ?? "");
+    let h = 0;
+    for (let i = 0; i < seed.length; i++) h = ((h << 5) - h + seed.charCodeAt(i)) >>> 0;
+    return h % 360;
+  }, [message.id, message.createdAt]);
+
   if (handoff.fromAgentId && rawText.startsWith("[handoff]")) {
     const briefText = rawText.replace(/^\[handoff\]\s*/, "");
     return (
@@ -3466,10 +3480,13 @@ const UserMessage = memo(function UserMessage() {
     return (
       <div className="flex items-start gap-3 flex-row-reverse">
         <img src={operatorAvatarUrl} alt={operatorName} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm" draggable={false} />
-        <MessagePrimitive.Root className="group flex flex-col items-end max-w-full">
+        <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
+        <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
+          {operatorName}
+        </div>
         <div className="text-foreground text-base max-w-[80%]">
           {hasText && (
-            <div className="bg-muted rounded-t-xl px-4 py-2.5">
+            <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl px-4 py-2.5 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
               <SmartText text={textContent} />
             </div>
           )}
@@ -3534,10 +3551,13 @@ const UserMessage = memo(function UserMessage() {
     return (
       <div className="flex items-start gap-3 flex-row-reverse">
         <img src={operatorAvatarUrl} alt={operatorName} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm" draggable={false} />
-        <MessagePrimitive.Root className="group flex flex-col items-end max-w-full">
+        <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
+        <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
+          {operatorName}
+        </div>
         <div className="text-foreground text-base max-w-[80%]">
           {hasText && (
-            <div className="bg-muted rounded-t-xl px-4 py-2.5">
+            <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl px-4 py-2.5 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
               <SmartText text={textContent} />
             </div>
           )}
@@ -3577,13 +3597,19 @@ const UserMessage = memo(function UserMessage() {
   return (
     <div className="flex items-start gap-3 flex-row-reverse">
         <img src={operatorAvatarUrl} alt={operatorName} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm" draggable={false} />
-        <MessagePrimitive.Root className="group flex flex-col items-end max-w-full">
+        <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
+        <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
+          {operatorName}
+        </div>
       {interruptedAt && (
         <span className="text-[11px] text-muted-foreground/70 italic mr-2 mb-0.5 max-w-[80%] truncate">
           Interrupted at &ldquo;{interruptedAt}&rdquo;
         </span>
       )}
-      <div className="bg-muted text-foreground rounded-xl px-4 py-1 text-base max-w-[80%]">
+      <div
+        className="ai-message-glow mt-2 bg-card text-foreground rounded-lg px-4 py-2.5 text-base leading-relaxed max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-transparent"
+        style={{ "--glow-hue": glowHue } as CSSProperties}
+      >
         {interruptedAt ? (
           <SmartText text={textContent} />
         ) : (
@@ -3750,7 +3776,7 @@ const AssistantMessage = memo(function AssistantMessage() {
         draggable={false}
       />
       <MessagePrimitive.Root className="group flex-1 min-w-0">
-        <div className="text-[11px] font-bold text-foreground leading-tight pt-3">
+        <div className="text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight">
           {senderDisplayName}
         </div>
         <div className="text-foreground pb-3 text-base">
@@ -3795,11 +3821,17 @@ const AssistantMessage = memo(function AssistantMessage() {
                   );
                 }
                 if (seg.kind === "handoff") {
-                  let parsed: any = null;
+                  let parsed: {
+                    ok?: boolean;
+                    url?: unknown;
+                    targetAgentId?: string;
+                    briefSummary?: string;
+                    reason?: string;
+                  } | null = null;
                   try {
                     parsed = typeof seg.result === "string"
                       ? JSON.parse(seg.result)
-                      : seg.result;
+                      : (seg.result as typeof parsed);
                   } catch { /* ignore */ }
                   if (parsed?.ok) {
                     // Convert `/chat/agent/<id>/aa/<uuid>` → `agent:<id>:aa:<uuid>`

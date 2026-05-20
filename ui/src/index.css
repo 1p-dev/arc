@@ -51,11 +51,17 @@
      * new element gets sampled in Figma, update the ramp first, then
      * point the shadcn token here at the right ramp step.
      */
-    --background: var(--gray-100);             /* #F3F4F6 page bg          */
-    --foreground: var(--gray-900);             /* primary text             */
+    /* Surface hierarchy from the SiGMA Figma DESKTOP - Dashboard
+     * (node 134:39315) sampling. Cards sit just one notch lighter
+     * than the page bg (gray-50) and pages themselves use white-ish
+     * so the cards keep visual weight via their border + Shadow/XSmall.
+     * The earlier mobile-card sample (gray-100 cards) is overridden
+     * by the desktop reference. */
+    --background: var(--base-white);           /* #FFFFFF page bg          */
+    --foreground: 232 21% 6%;                  /* #0D0D12 body text (Figma) */
 
-    --card: var(--base-white);                 /* #FFFFFF                  */
-    --card-foreground: var(--gray-900);
+    --card: var(--gray-50);                    /* #F9FAFB elevated surface */
+    --card-foreground: 232 21% 6%;             /* #0D0D12                  */
 
     --popover: var(--base-white);
     --popover-foreground: var(--gray-900);
@@ -235,6 +241,12 @@
   body {
     @apply bg-background text-foreground font-sans;
     font-size: var(--font-size-body);
+    /* Inter glyph + tracking tuning — matches the SiGMA Figma typography
+     * (Inter Regular/Medium/SemiBold with subtle negative letter-spacing). */
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    letter-spacing: -0.011em;
   }
 }
 
@@ -318,6 +330,39 @@
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   padding: 2px;
+  pointer-events: none;
+}
+
+/*
+ * AI message bubble — lightning border running around each chat
+ * bubble. Hue is parameterised via `--glow-hue` so each message can
+ * carry its own colour (hashed from the message id in JS). Slightly
+ * slower rotation than the search/composer glows so it reads as a
+ * gentle ambient AI shimmer rather than a "loading" state.
+ */
+.ai-message-glow {
+  position: relative;
+}
+.ai-message-glow::after {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--border-angle),
+    transparent 25%,
+    hsl(var(--glow-hue, 240) 78% 62% / 0.35) 38%,
+    hsl(var(--glow-hue, 240) 78% 62%) 50%,
+    hsl(var(--glow-hue, 240) 78% 62% / 0.35) 62%,
+    transparent 75%
+  );
+  animation: border-rotate 4s linear infinite;
+  z-index: 0;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  padding: 1.5px;
   pointer-events: none;
 }
 

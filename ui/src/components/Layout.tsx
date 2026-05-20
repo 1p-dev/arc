@@ -3,7 +3,7 @@ import { useMemo, useState, useEffect, useRef, useCallback, useContext } from "r
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAgentList, usePinnedSessions, renameSession } from "@/monitors/hooks";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
-import { formatAge, cleanTitle } from "@/components/SessionRow";
+import { formatAge, cleanTitle } from "@/components/session-helpers";
 import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useSessionUsage, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot } from "@/gateway/jobsApi";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";

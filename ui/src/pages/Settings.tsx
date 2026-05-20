@@ -184,8 +184,9 @@ export default function Settings() {
     void loadFoldStatus();
     void loadSessionIndexStats();
     void jobsApi.ping().then((r) => setPluginBuild(r?.build ?? null));
-    gateway?.request("voice.tunnel.status", {}).then((res: any) => {
-      if (res?.ok && res.payload?.voiceBotVersion) setVoiceBotVersion(res.payload.voiceBotVersion);
+    gateway?.request("voice.tunnel.status", {}).then((res) => {
+      const payload = res?.payload as { voiceBotVersion?: string } | undefined;
+      if (res?.ok && payload?.voiceBotVersion) setVoiceBotVersion(payload.voiceBotVersion);
     }).catch(() => {});
   }, [status, loadSearchStatus, loadFoldStatus, loadSessionIndexStats, jobsApi, gateway]);
 

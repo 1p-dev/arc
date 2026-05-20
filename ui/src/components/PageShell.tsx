@@ -34,15 +34,16 @@ export default function PageShell({
   }, [externalScrollRef]);
 
   const [isStuck, setIsStuck] = useState(false);
+  const hasStickyHeader = !!stickyHeader;
 
   useEffect(() => {
     const el = internalRef.current;
-    if (!el || !stickyHeader) return;
+    if (!el || !hasStickyHeader) return;
     const onScroll = () => setIsStuck(el.scrollTop > 0);
     el.addEventListener("scroll", onScroll, { passive: true });
     onScroll();
     return () => el.removeEventListener("scroll", onScroll);
-  }, [!!stickyHeader]);
+  }, [hasStickyHeader]);
 
   return (
     <div

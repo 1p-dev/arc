@@ -473,7 +473,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       try {
         await apiDeleteNote(gw, wsId, id);
       } catch (err) {
-        // eslint-disable-next-line no-console
+         
         console.warn("[Notes] deleteIfEmpty server delete failed", { id, err });
       }
       setTimeout(() => silentlyDeletedRef.current.delete(id), 3000);

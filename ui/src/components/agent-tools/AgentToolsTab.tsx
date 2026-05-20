@@ -69,8 +69,14 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
   const [drawerMode, setDrawerMode] = useState<"allow" | "deny" | null>(null);
 
   const effectiveGroup = pendingGroup ?? state?.group ?? "";
-  const effectiveAllow = pendingAllow ?? state?.alsoAllow ?? [];
-  const effectiveDeny = pendingDeny ?? state?.deny ?? [];
+  const effectiveAllow = useMemo(
+    () => pendingAllow ?? state?.alsoAllow ?? [],
+    [pendingAllow, state?.alsoAllow],
+  );
+  const effectiveDeny = useMemo(
+    () => pendingDeny ?? state?.deny ?? [],
+    [pendingDeny, state?.deny],
+  );
   const dirty =
     pendingGroup !== null ||
     pendingAllow !== null ||
@@ -492,7 +498,7 @@ function LegendItem({
   onClick?: () => void;
 }) {
   void source;
-  const Wrap: any = onClick ? "button" : "span";
+  const Wrap: React.ElementType = onClick ? "button" : "span";
   return (
     <Wrap
       type={onClick ? "button" : undefined}

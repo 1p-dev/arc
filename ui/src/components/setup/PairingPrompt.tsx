@@ -49,7 +49,7 @@ export function PairingPrompt() {
       <div className="w-full max-w-md text-center">
         <div className="bg-card border border-border rounded-xl p-8 space-y-6">
           <div className="flex justify-center">
-            <div className="w-16 h-16 rounded-2xl bg-blue-500/10 flex items-center justify-center">
+            <div className="w-16 h-16 rounded-lg bg-blue-500/10 flex items-center justify-center">
               <Shield className="w-8 h-8 text-blue-500" />
             </div>
           </div>

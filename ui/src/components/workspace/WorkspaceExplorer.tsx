@@ -217,7 +217,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
       setSortKey(key);
       setSortDir(key === "name" ? "asc" : "desc");
     }
-  }, [sortKey]);
+  }, [sortKey, setSortDir, setSortKey]);
 
   const sortedEntries = useMemo(() => {
     const sorted = [...entries];
@@ -341,6 +341,8 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     setSelectedPaths(new Set());
     lastSelectedIndexRef.current = -1;
     lastLoadedPathRef.current = null;
+    // initialPath is the seed on workspace change; later updates shouldn't reset
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveWorkspaceIndex, namedWorkspaceId, hasExternalSearch]);
 
   useEffect(() => {

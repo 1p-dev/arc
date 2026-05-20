@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowLeft,
+  Boxes,
   Braces,
   ChevronDown,
   ChevronRight,
@@ -15,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import PageShell from "@/components/PageShell";
+import PageHeader from "@/components/PageHeader";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 
 // ---------------------------------------------------------------------------
@@ -105,9 +107,12 @@ function contentToString(content: unknown): string {
   if (content == null) return "";
   if (Array.isArray(content)) {
     return content
-      .map((c: any) => {
+      .map((c) => {
         if (typeof c === "string") return c;
-        if (c?.type === "text" && typeof c.text === "string") return c.text;
+        if (c && typeof c === "object" && "type" in c && (c as { type: unknown }).type === "text") {
+          const txt = (c as { text?: unknown }).text;
+          if (typeof txt === "string") return txt;
+        }
         return JSON.stringify(c);
       })
       .join("\n");
@@ -350,7 +355,7 @@ function SessionList({
               >
                 <button
                   onClick={() => onSelect(s)}
-                  className="w-full h-full text-left rounded-2xl border border-border bg-card hover:border-primary/40 hover:shadow-sm transition-all px-4 py-3 flex items-start gap-3"
+                  className="w-full h-full text-left rounded-lg border border-border bg-card hover:border-primary/40 hover:shadow-sm transition-all px-4 py-3 flex items-start gap-3"
                 >
                   <span className={`mt-1.5 w-2 h-2 rounded-full ${style.dot} shrink-0`} />
                   <div className="flex-1 min-w-0">
@@ -864,16 +869,25 @@ export default function DebugSessions() {
   const [selected, setSelected] = useState<SessionSummary | null>(null);
 
   return (
-    <PageShell maxWidth="full" padding="px-6 py-0" className="flex flex-col">
-      <div className="flex-1 min-h-0">
-        {selected ? (
-          <SessionDetailView
-            session={selected}
-            onBack={() => setSelected(null)}
+    <PageShell maxWidth="full" padding="p-6" className="flex flex-col">
+      <div className="space-y-6 flex-1 min-h-0 flex flex-col">
+        {!selected && (
+          <PageHeader
+            icon={Boxes}
+            title="Sessions"
+            description="Every agent session the gateway has loaded. Click a row to inspect its transcript, model, and tool calls."
           />
-        ) : (
-          <SessionList onSelect={setSelected} />
         )}
+        <div className="flex-1 min-h-0">
+          {selected ? (
+            <SessionDetailView
+              session={selected}
+              onBack={() => setSelected(null)}
+            />
+          ) : (
+            <SessionList onSelect={setSelected} />
+          )}
+        </div>
       </div>
     </PageShell>
   );

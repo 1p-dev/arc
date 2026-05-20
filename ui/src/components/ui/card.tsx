@@ -2,11 +2,18 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
+/* Card radius / fill / border / shadow picked from the SiGMA Figma
+ * DESKTOP - Dashboard recent-jobs card (node 134:40849):
+ *   rounded-[16px] corners (= rounded-lg in this app — --radius is 16px
+ *   so rounded-lg already resolves to the Figma 16px exactly)
+ *   bg gray-50 (#F9FAFB) — also bg-card via the design token swap
+ *   border gray-200 (#E5E7EB)
+ *   Shadow/XSmall: 0 1px 2px 0 rgba(13,13,18,0.06) */
 const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(({ className, ...props }, ref) => (
   <div
     ref={ref}
     className={cn(
-      "rounded-2xl border border-border bg-card text-card-foreground transition-shadow shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)] hover:shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.22)]",
+      "rounded-lg border border-border bg-card text-card-foreground shadow-[0_1px_2px_0_rgba(13,13,18,0.06)] transition-shadow",
       className,
     )}
     {...props}

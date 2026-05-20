@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Brain, ChevronLeft, Eye, FileText, FolderOpen, Loader2, Lock, Plus, RefreshCw, Trash2, Globe, Archive, Search as SearchIcon } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import PageShell from "@/components/PageShell";
+import PageHeader from "@/components/PageHeader";
 import { useSession } from "@/contexts/SessionContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -95,27 +96,22 @@ export default function Memories() {
 
   return (
     <PageShell maxWidth="full">
-      <div className="max-w-5xl mx-auto">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-3">
-            <Brain className="w-7 h-7 text-brand-icon" strokeWidth={2} />
-            <h1 className="text-2xl font-semibold">Memories</h1>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => setTrashOpen(true)}>
-              <Archive className="w-4 h-4 mr-2" /> Trash
-            </Button>
-            <Button onClick={openCreateChat}>
-              <Plus className="w-4 h-4 mr-2" /> New
-            </Button>
-          </div>
-        </div>
-        <p className="text-sm text-muted-foreground mb-6">
-          Storage spaces this instance can read from and write to. Each memory system has its own contract:
-          who reads it, who writes, how content is filed. <span className="text-foreground font-medium">Internal</span> memories
-          stay private to your instance; <span className="text-foreground font-medium">public</span> ones are surfaced to bots,
-          customers, and the world.
-        </p>
+      <div className="space-y-6">
+        <PageHeader
+          icon={Brain}
+          title="Memories"
+          description={<>Storage spaces this instance can read from and write to. Each memory system has its own contract: who reads it, who writes, how content is filed. <span className="text-foreground font-medium">Internal</span> memories stay private to your instance; <span className="text-foreground font-medium">public</span> ones are surfaced to bots, customers, and the world.</>}
+          actions={(
+            <>
+              <Button variant="outline" onClick={() => setTrashOpen(true)}>
+                <Archive className="w-4 h-4 mr-2" /> Trash
+              </Button>
+              <Button onClick={openCreateChat}>
+                <Plus className="w-4 h-4 mr-2" /> New
+              </Button>
+            </>
+          )}
+        />
 
         {systems.length === 0 && !loading && <EmptyState />}
 
@@ -219,7 +215,7 @@ function TrashView({ onBack }: { onBack: () => void }) {
       const paths = list.map((w) => w.localPath).filter(Boolean);
       const res = await listTrashedMemorySystems(gw, paths);
       setEntries(res);
-    } catch (e: any) {
+    } catch (e) {
       setError(e?.message ?? "Failed to load trash");
     } finally {
       setLoading(false);
@@ -238,7 +234,7 @@ function TrashView({ onBack }: { onBack: () => void }) {
       });
       setPurgeTarget(null);
       await refresh();
-    } catch (e: any) {
+    } catch (e) {
       toast.error(e?.message ?? "Purge failed");
     } finally {
       setPurging(false);
@@ -427,7 +423,7 @@ function AttachFoldProjectPanel({ slug }: { slug: string }) {
         const res = await api.getFoldProjects();
         if (cancelled) return;
         setProjects(res.projects);
-      } catch (e: any) {
+      } catch (e) {
         if (cancelled) return;
         setError(e?.message ?? "Failed to list Fold projects");
       } finally {
@@ -454,7 +450,7 @@ function AttachFoldProjectPanel({ slug }: { slug: string }) {
         description: `Search will now run against ${project.name}.`,
       });
       // The memory_systems.updated event will refresh the detail row.
-    } catch (e: any) {
+    } catch (e) {
       toast.error(e?.message ?? "Attach failed");
     } finally {
       setSaving(false);
@@ -545,7 +541,7 @@ function SearchTab({ detail }: { detail: MemorySystemDetail }) {
         slug: detail.slug,
       });
       setResult(text);
-    } catch (e: any) {
+    } catch (e) {
       setError(e?.message ?? "Search failed");
     } finally {
       setLoading(false);
@@ -722,7 +718,7 @@ function MemoryDetailContent({
       }
       setRemoveOpen(false);
       onDeleted();
-    } catch (e: any) {
+    } catch (e) {
       toast.error(e?.message ?? "Delete failed");
     } finally {
       setRemoving(false);
@@ -904,7 +900,7 @@ function SleepEditor({
         memory_write_skill: styleSkill.trim() ? styleSkill.trim() : null,
       });
       toast.success("Settings saved");
-    } catch (e: any) {
+    } catch (e) {
       toast.error(e?.message ?? "Save failed");
     } finally {
       setSaving(false);
@@ -922,7 +918,7 @@ function SleepEditor({
       } else {
         toast.error(`Sleep ${result?.status ?? "failed"}: ${result?.message ?? "unknown"}`);
       }
-    } catch (e: any) {
+    } catch (e) {
       toast.error(e?.message ?? "Sleep trigger failed");
     } finally {
       setTriggering(false);
@@ -1113,7 +1109,7 @@ function FilesTab({ detail }: { detail: MemorySystemDetail }) {
           remotes,
         });
         setLoading(false);
-      } catch (e: any) {
+      } catch (e) {
         if (cancelled) return;
         setError(e?.message ?? "Failed to load workspace.");
         setLoading(false);
@@ -1217,7 +1213,7 @@ function AccessEditor({
     try {
       await updateMemorySystemAccess(gw, slug, draft);
       toast.success("Access updated");
-    } catch (e: any) {
+    } catch (e) {
       toast.error(e?.message ?? "Save failed");
     } finally {
       setSaving(false);

@@ -51,7 +51,7 @@ function ConnectingScreen({ showError }: { showError?: string | null }) {
         <div className="bg-card border border-border rounded-xl p-8 space-y-6">
           {/* Icon */}
           <div className="flex justify-center">
-            <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center">
+            <div className="w-16 h-16 rounded-lg bg-primary/10 flex items-center justify-center">
               <Radio className="w-8 h-8 text-primary" />
             </div>
           </div>

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import PageShell from "@/components/PageShell";
 import { useGateway } from "@/gateway/hooks";
-import { Plus, Trash2, Pencil, Check, X, Star } from "lucide-react";
+import { Plus, Trash2, Pencil, Check, X, Star, Contact2 } from "lucide-react";
+import PageHeader from "@/components/PageHeader";
+import EmptyState from "@/components/EmptyState";
 
 // ---------------------------------------------------------------------------
 // Types matching plugin/src/runtime-v4/types.ts
@@ -134,7 +136,13 @@ export default function Contacts() {
 
   return (
     <PageShell maxWidth="full" padding="p-0">
-      <div className="flex flex-col gap-4 p-4 md:p-6">
+      <div className="flex flex-col gap-6 p-4 md:p-6">
+        <PageHeader
+          icon={Contact2}
+          title="Contacts"
+          description="People your agents can reach over channels. Organise them into lists and link them to identities."
+        />
+
         {error && (() => {
           const isMissingMethod = /unknown method:/i.test(error);
           const title = isMissingMethod ? "Gateway plugin not loaded" : "Couldn't reach the gateway";
@@ -142,7 +150,7 @@ export default function Contacts() {
             ? "The Easy plugin (where Contacts lives) isn't loaded on your gateway. Restart the gateway from the Easy repo to enable this page."
             : error;
           return (
-            <div className="rounded-2xl border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.08)] px-4 py-3 flex items-start gap-3">
+            <div className="rounded-lg border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.08)] px-4 py-3 flex items-start gap-3">
               <span className="inline-flex w-5 h-5 rounded-full bg-[hsl(var(--status-warn)/0.15)] items-center justify-center text-[hsl(var(--status-warn))] text-xs font-bold shrink-0 mt-0.5">!</span>
               <div className="flex-1 min-w-0">
                 <div className="text-sm font-semibold text-foreground">{title}</div>
@@ -250,12 +258,14 @@ export default function Contacts() {
         )}
 
         {/* Contacts list */}
-        <div className="border border-border rounded-md overflow-hidden">
+        <div className="border border-border rounded-lg overflow-hidden shadow-sm bg-card">
           {loading && <div className="p-4 text-sm text-muted-foreground">Loading…</div>}
           {!loading && contacts.length === 0 && (
-            <div className="p-8 text-center text-sm text-muted-foreground">
-              No contacts yet in <em>{activeList?.name ?? "this list"}</em>. Click <strong>Add contact</strong> to get started.
-            </div>
+            <EmptyState
+              icon={Contact2}
+              title={<>No contacts in &ldquo;{activeList?.name ?? "this list"}&rdquo;</>}
+              description={<>Click <strong className="font-semibold text-foreground">Add contact</strong> to get started.</>}
+            />
           )}
           {!loading && contacts.map((c) => (
             <ContactRow

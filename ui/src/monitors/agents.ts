@@ -173,7 +173,7 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
     // Fetch capability profiles and per-agent models (non-blocking)
     let profileMap = new Map<string, AgentProfile>();
     let globalToolsConfig: ToolsConfig | undefined;
-    let agentModelMap = new Map<string, string>();
+    const agentModelMap = new Map<string, string>();
     let agentTagsMap = new Map<string, string[]>();
     let sandboxedIds = new Set<string>();
     try {

@@ -14,7 +14,7 @@ import { useJobList, useOperatorInbox, useSearch } from "@/gateway/jobsApi";
 import type { SearchHit } from "@/gateway/jobsApi";
 import { GatewayContext } from "@/gateway/store";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
-import { sessionTitle, formatAge } from "@/components/SessionRow";
+import { sessionTitle, formatAge } from "@/components/session-helpers";
 import { sanitizeAssistantText } from "@/lib/sanitize-text";
 
 const AGENT_COLOURS = [
@@ -1089,7 +1089,7 @@ function ChatHistoryList({
     if (lastItem.index >= flatItems.length - 5) {
       loadMore();
     }
-  }, [lastItem?.index, flatItems.length, hasMore, loadingMore, loadMore]);
+  }, [lastItem, flatItems.length, hasMore, loadingMore, loadMore]);
 
   if (loading) {
     return (
