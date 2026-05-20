@@ -121,14 +121,29 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
           const explicitUri = typeof item.uri === "string" && item.uri.trim().length > 0;
 
           if (explicitUri) {
-            // Caller specified an absolute path -- use it directly
+            // Caller specified an absolute path. Two sub-cases:
+            //   (a) it equals the default workspace root -- this is the
+            //       Flowdown compile shape: "I want to work in the main
+            //       workspace, but the job itself still owns a scoped
+            //       subdir for plan.md and deliverables". Compute the
+            //       convention path so the UI Plan tab and file links
+            //       resolve correctly.
+            //   (b) it's outside the default workspace -- treat as a
+            //       free-standing workspace location with no scoped
+            //       subdir (caller is asserting they want the URI to be
+            //       the job's root).
             await initLocalWorkspace(id, item.uri);
+            const sameAsDefault = item.uri === defaultWs.localPath;
+            const jobRelPath = sameAsDefault
+              ? path.relative(defaultWs.localPath, jobDirInWorkspace(defaultWs.localPath, metadata.slug)).replace(/\\/g, "/")
+              : undefined;
             workspaces.push({
               provider: "local",
               uri: item.uri,
               mountPath: item.mountPath,
               label: item.label,
-              workspaceId: item.workspaceId,
+              workspaceId: item.workspaceId ?? (sameAsDefault ? defaultWs.id : undefined),
+              ...(jobRelPath ? { path: jobRelPath } : {}),
             });
           } else {
             // Default: create a subdirectory under the default workspace's jobs/ tree
