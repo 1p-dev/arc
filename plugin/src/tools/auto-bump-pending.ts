@@ -27,8 +27,15 @@ interface PendingEntry {
 }
 
 const PENDING: Map<string, PendingEntry> = new Map();
-/** Safety TTL so a leaked entry doesn't suppress real announces forever. */
-const PENDING_TTL_MS = 60_000;
+/**
+ * Safety TTL so a leaked entry doesn't suppress real announces forever.
+ * Sized to comfortably outlast a single LLM turn (LLM emits NO_REPLY, run
+ * ends, announce check fires -- usually within seconds, but a thinking-heavy
+ * turn can run a couple of minutes). The mark is normally consumed by the
+ * announce check well before this; TTL only catches the case where the
+ * follow-up never fires (gateway restart mid-bump, scheduling crash, etc.).
+ */
+const PENDING_TTL_MS = 300_000;
 
 /**
  * Mark a session as having an auto-bump follow-up scheduled. Called
@@ -41,8 +48,9 @@ export function markAutoBumpPending(sessionKey: string, followUpRunId?: string):
 }
 
 /**
- * Clear the mark. Called after the follow-up run actually starts (deliver
- * resolved) so subsequent run-ends on the session announce normally.
+ * Explicit clear. Kept for parity; the consume-on-read in hasAutoBumpPending
+ * is the normal cleanup path. Callers may invoke this on deliver failure to
+ * release the mark immediately rather than waiting for TTL.
  */
 export function clearAutoBumpPending(sessionKey: string): void {
   PENDING.delete(sessionKey);
@@ -51,12 +59,21 @@ export function clearAutoBumpPending(sessionKey: string): void {
 /**
  * Has the session got a pending auto-bump follow-up? Read by the G1 patch
  * via globalThis to decide whether to defer the announce.
+ *
+ * CONSUME-ON-READ: returning true also clears the marker. The very next
+ * announce check on the same session (which will be the auto-bump follow-up's
+ * own run-end) will see no marker and announce normally. This semantics
+ * sidesteps a race we hit in the first version of this patch: deliver()
+ * resolves microseconds after setImmediate fires (subagent.run just queues
+ * and returns the runId), so a deliver().then(clear) eagerly wipes the
+ * marker long before the LLM's NO_REPLY response is processed and the
+ * announce check runs.
  */
 export function hasAutoBumpPending(sessionKey: string): boolean {
   const entry = PENDING.get(sessionKey);
   if (!entry) return false;
+  PENDING.delete(sessionKey);
   if (Date.now() - entry.scheduledAt > PENDING_TTL_MS) {
-    PENDING.delete(sessionKey);
     return false;
   }
   return true;

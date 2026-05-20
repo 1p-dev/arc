@@ -124,10 +124,15 @@ function scheduleAutoBump(
 
   pending.flushScheduled = true;
   // Mark the session BEFORE the current turn's run-end is processed by the
-  // registry. The G1 patch in OpenClaw checks this marker and suppresses the
-  // false "task completion" announce that would otherwise fire to the
-  // parent for this auto-bump turn. The marker is cleared once the
-  // follow-up run actually starts (deliver resolves with a runId).
+  // registry. The G1 patch in OpenClaw checks this marker (consume-on-read)
+  // and suppresses the false "task completion" announce that would otherwise
+  // fire to the parent for this auto-bump turn. The marker is NOT cleared
+  // when deliver resolves: subagent.run just queues the new run and returns
+  // a runId in microseconds, long before the LLM finishes its NO_REPLY turn
+  // and the announce check runs. Clearing on deliver().then() raced ahead of
+  // the announce check and wiped the marker before it could be read (live
+  // hit: job a09f4b50). The announce check itself consumes the marker; TTL
+  // catches the case where the follow-up never reaches OpenClaw.
   markAutoBumpPending(sessionKey);
   setImmediate(() => {
     const flush = pendingFlushes.get(sessionKey);
@@ -155,11 +160,11 @@ function scheduleAutoBump(
       deliver: !!channel,
       idempotencyKey: randomUUID(),
       ...(channel ? { channel } : {}),
-    }).then(() => {
-      // Follow-up run has started; the registry's NEXT run-end (when this
-      // new run finishes) should announce normally, so clear the marker.
-      clearAutoBumpPending(sessionKey);
     }).catch((error) => {
+      // Deliver failed -- the follow-up run will never fire, so release the
+      // mark immediately rather than letting it block real announces for the
+      // full TTL window. Success path leaves the mark in place; the upcoming
+      // announce check on the current run-end consumes it.
       console.warn(`[tools_load] auto-bump delivery failed for ${sessionKey}: ${(error as Error).message}`);
       clearAutoBumpPending(sessionKey);
     });
