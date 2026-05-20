@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { parseAgentIdFromKey } from "@/contexts/SessionContext";
-import { useJobsApi, type JobSession, type RichChatMessage, type Run, type WorkspaceRef } from "@/gateway/jobsApi";
+import { useJobsApi, type JobSession, type RichChatMessage, type Run, type Task, type WorkspaceRef } from "@/gateway/jobsApi";
 import type { AgentEntry } from "@/monitors/agents";
 
 interface Props {
@@ -13,6 +14,14 @@ interface Props {
   coordinatorAgentId: string;
   /** All runs on this job, newest first. The selector picks one. */
   runs: Run[];
+  /** All tasks on this job, used to resolve a task-id deep-link to a run. */
+  tasks: Task[];
+  /**
+   * Deep link from `/jobs/<jobId>/team/<taskId>`. When set, the panel jumps
+   * to the run that owns this task and auto-selects its sidebar row. The
+   * parent passes null when the URL is just `/team` (no selection).
+   */
+  initialTaskId: string | null;
 }
 
 /**
@@ -37,8 +46,9 @@ function rowStatusColour(session: JobSession): string {
   return "bg-muted";
 }
 
-export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorAgentId, runs }: Props) {
+export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorAgentId, runs, tasks, initialTaskId }: Props) {
   const api = useJobsApi();
+  const navigate = useNavigate();
   const [sessions, setSessions] = useState<JobSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -48,6 +58,10 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
 
   // Default to the most recent run (active > pending > done > failed),
   // falling back to the first listed. The selector lets the user switch.
+  // If a deep-link initialTaskId is set, jump to THAT task's run first --
+  // resolved via tasks.runId. Only applied on first mount / when the
+  // deep-link param changes, so the user can click sibling rows in the
+  // same run without being yanked back.
   const orderedRuns = useMemo(() => {
     const priority: Record<Run["status"], number> = {
       active: 5, pending: 4, planned: 3, done: 2, failed: 1,
@@ -60,9 +74,38 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
   }, [runs]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   useEffect(() => {
+    if (initialTaskId) {
+      const task = tasks.find((t) => t.id === initialTaskId);
+      if (task?.runId && orderedRuns.some((r) => r.id === task.runId)) {
+        setSelectedRunId(task.runId);
+        return;
+      }
+    }
     if (selectedRunId && orderedRuns.some((r) => r.id === selectedRunId)) return;
     setSelectedRunId(orderedRuns[0]?.id ?? null);
-  }, [orderedRuns, selectedRunId]);
+  }, [orderedRuns, selectedRunId, initialTaskId, tasks]);
+
+  // When initialTaskId resolves to a sidebar row in this run, select it.
+  useEffect(() => {
+    if (!initialTaskId) return;
+    const match = sessions.find((s) => s.taskId === initialTaskId);
+    if (match) {
+      setSelectedKey(match.sessionKey);
+    }
+  }, [initialTaskId, sessions]);
+
+  // After a sidebar click, sync the URL: `/jobs/<jobId>/team/<taskId>` if a
+  // worker row, `/jobs/<jobId>/team` for the coordinator pin. Replace
+  // (no history push) so the back button still escapes the job page in
+  // one step instead of cycling through every sidebar click.
+  const onSelectSession = (session: JobSession) => {
+    setSelectedKey(session.sessionKey);
+    if (session.kind === "coordinator" || !session.taskId) {
+      navigate(`/jobs/${jobId}/team`, { replace: true });
+    } else {
+      navigate(`/jobs/${jobId}/team/${encodeURIComponent(session.taskId)}`, { replace: true });
+    }
+  };
 
   // Poll session list for the selected run. New worker sessions show up
   // while the run is live.
@@ -190,7 +233,7 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
               return (
                 <li key={`${session.sessionKey}:${session.taskId ?? "_"}`}>
                   <button
-                    onClick={() => setSelectedKey(session.sessionKey)}
+                    onClick={() => onSelectSession(session)}
                     className={`w-full flex items-start gap-2.5 px-3 py-2 text-left transition-colors ${
                       isSelected
                         ? "bg-sidebar-primary/10 border-l-2 border-sidebar-primary"

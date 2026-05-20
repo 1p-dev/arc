@@ -78,13 +78,15 @@ export default function TaskDetail({ task, jobId, onClose }: Props) {
               {task.sessionKey && (
                 <button
                   onClick={() => {
-                    // Canonical chat URL: encode the sessionKey segments as
-                    // a path under /chat/. Same shape the Sidebar uses,
-                    // and it actually opens the transcript (the
-                    // /agents/<name>?session=KEY query-param form only
-                    // auto-opens on initial mount, which is a separate
-                    // bug; this routes around it).
-                    navigate(`/chat/${task.sessionKey!.split(":").map(encodeURIComponent).join("/")}`);
+                    // Open this task's worker session in the Team tab on
+                    // the job page. The Team panel reads the task id from
+                    // the path and auto-selects the matching sidebar row,
+                    // landing you on the right conversation with the rest
+                    // of the run's sessions still in the sidebar. Close
+                    // the modal first so the user lands on the new view
+                    // rather than the same task card overlay.
+                    onClose();
+                    navigate(`/jobs/${jobId}/team/${encodeURIComponent(task.id)}`);
                   }}
                   className="inline-flex items-center gap-1 text-xs text-info underline hover:text-info/80 cursor-pointer"
                 >

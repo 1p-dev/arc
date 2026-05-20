@@ -191,7 +191,14 @@ export default function ActivityTimeline({ activities, showTaskId = false, scrol
                   return (
                     <button
                       onClick={() => {
-                        if (agentName) {
+                        // Prefer the Team tab deep-link when we have a
+                        // jobId + taskId: lands in the per-run sidebar
+                        // with this worker's session auto-selected.
+                        // Falls back to the agent chat view (legacy
+                        // path) only when the activity isn't task-bound.
+                        if (a.jobId && a.taskId) {
+                          navigate(`/jobs/${a.jobId}/team/${encodeURIComponent(a.taskId)}`);
+                        } else if (agentName) {
                           navigate(`/agents/${encodeURIComponent(agentName)}?tab=Chats&session=${encodeURIComponent(a.sessionKey!)}`);
                         } else {
                           navigate(`/?session=${encodeURIComponent(a.sessionKey!)}`);
