@@ -1,9 +1,8 @@
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Brain, ChevronLeft, Eye, FileText, FolderOpen, Loader2, Lock, Plus, RefreshCw, Trash2, Globe, Archive, Search as SearchIcon } from "lucide-react";
+import { Brain, ChevronLeft, Eye, FileText, FolderOpen, Loader2, Lock, Plus, RefreshCw, Trash2, Archive, Search as SearchIcon } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import PageShell from "@/components/PageShell";
-import PageHeader from "@/components/PageHeader";
 import { useSession } from "@/contexts/SessionContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -68,6 +67,23 @@ export default function Memories() {
   const { loading } = useMemorySystemsMonitor();
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [trashOpen, setTrashOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<"all" | "internal" | "public">("all");
+
+  // Hooks MUST run on every render — keep them above the early returns
+  // below or React unmounts the tree and the page goes blank when the
+  // operator drills into a memory.
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return systems.filter((s) => {
+      if (filter !== "all" && s.audience !== filter) return false;
+      if (!q) return true;
+      return (
+        s.slug.toLowerCase().includes(q) ||
+        (s.purpose ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [systems, search, filter]);
 
   async function openCreateChat() {
     // Reset to a fresh main chat. Until the create-skill ships with a proper
@@ -94,59 +110,117 @@ export default function Memories() {
     return <TrashView onBack={() => setTrashOpen(false)} />;
   }
 
+  const totalCount = systems.length;
+  const internalCount = systems.filter((s) => s.audience === "internal").length;
+  const publicCount = systems.filter((s) => s.audience === "public").length;
+
   return (
     <PageShell maxWidth="full">
       <div className="space-y-6">
-        <PageHeader
-          icon={Brain}
-          title="Memories"
-          description={<>Storage spaces this instance can read from and write to. Each memory system has its own contract: who reads it, who writes, how content is filed. <span className="text-foreground font-medium">Internal</span> memories stay private to your instance; <span className="text-foreground font-medium">public</span> ones are surfaced to bots, customers, and the world.</>}
-          actions={(
-            <>
-              <Button variant="outline" onClick={() => setTrashOpen(true)}>
-                <Archive className="w-4 h-4 mr-2" /> Trash
-              </Button>
-              <Button onClick={openCreateChat}>
-                <Plus className="w-4 h-4 mr-2" /> New
-              </Button>
-            </>
-          )}
-        />
+        {/* Header: title + description on the left, stat tiles on the right (Figma layout). */}
+        <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-6">
+          <div className="flex items-start gap-3 min-w-0 xl:max-w-3xl">
+            <div className="w-10 h-10 rounded-lg bg-sidebar-accent flex items-center justify-center shrink-0">
+              <Brain className="w-5 h-5 text-brand-icon" strokeWidth={2} />
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-2xl font-semibold leading-tight">Memories</h1>
+              <p className="text-sm text-muted-foreground mt-1">
+                Storage spaces this instance can read from and write to. Each memory system has its own
+                contract: who reads it, who writes, how content is filed.{" "}
+                <span className="text-foreground font-medium">Internal</span> memories stay private to
+                your instance; <span className="text-foreground font-medium">public</span> ones are
+                surfaced to bots, customers, and the world.
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-3 shrink-0">
+            <StatTile label="TOTAL MEMORIES" value={totalCount} hint="across all audiences" />
+            <StatTile label="INTERNAL" value={internalCount} hint="private to this instance" />
+            <StatTile label="PUBLIC" value={publicCount} hint="visible to bots & customers" />
+          </div>
+        </div>
 
+        {/* Search */}
+        <div className="relative">
+          <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search memories"
+            className="pl-10 h-11 rounded-full"
+          />
+        </div>
+
+        {/* Filter pills + Trash / New */}
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <Tabs value={filter} onValueChange={(v) => setFilter(v as "all" | "internal" | "public")}>
+            <TabsList>
+              <TabsTrigger value="all">All</TabsTrigger>
+              <TabsTrigger value="internal">Internal</TabsTrigger>
+              <TabsTrigger value="public">Public</TabsTrigger>
+            </TabsList>
+          </Tabs>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" onClick={() => setTrashOpen(true)}>
+              <Archive className="w-4 h-4 mr-2" /> Trash
+            </Button>
+            <Button onClick={openCreateChat}>
+              <Plus className="w-4 h-4 mr-2" /> New
+            </Button>
+          </div>
+        </div>
+
+        {/* States */}
         {systems.length === 0 && !loading && <EmptyState />}
+        {systems.length > 0 && filtered.length === 0 && (
+          <div className="rounded-2xl border border-dashed border-border bg-card/40 px-6 py-10 text-center">
+            <p className="text-sm font-medium">No memories match this filter</p>
+            <p className="text-xs text-muted-foreground mt-1">Try a different tab or clear the search.</p>
+          </div>
+        )}
 
-        {systems.length > 0 && (
-          <Card className="overflow-hidden">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-[180px]">Name</TableHead>
-                  <TableHead className="w-[110px]">Audience</TableHead>
-                  <TableHead>Purpose</TableHead>
-                  <TableHead className="w-[160px]">Updated</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {systems.map((s) => (
-                  <TableRow
-                    key={s.slug}
-                    className="cursor-pointer hover:bg-accent/40"
-                    onClick={() => setSelectedSlug(s.slug)}
-                  >
-                    <TableCell className="font-medium align-middle">{s.slug}</TableCell>
-                    <TableCell className="align-middle"><AudienceBadge audience={s.audience} /></TableCell>
-                    <TableCell className="text-sm text-muted-foreground align-middle">
-                      <span className="block line-clamp-2 leading-snug">{s.purpose ?? "—"}</span>
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground align-middle">{formatDate(s.updated_at)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Card>
+        {/* Card grid (Figma: 4 columns on xl, responsive down) */}
+        {filtered.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {filtered.map((s) => (
+              <MemoryCard key={s.slug} system={s} onClick={() => setSelectedSlug(s.slug)} />
+            ))}
+          </div>
         )}
       </div>
     </PageShell>
+  );
+}
+
+function StatTile({ label, value, hint }: { label: string; value: number; hint: string }) {
+  return (
+    <Card className="rounded-2xl border-border shadow-sm px-4 py-3 min-w-[140px]">
+      <div className="text-[10px] font-semibold tracking-wider uppercase text-muted-foreground">{label}</div>
+      <div className="text-2xl font-semibold leading-tight mt-1 tabular-nums">{value}</div>
+      <div className="text-[11px] text-muted-foreground mt-0.5">{hint}</div>
+    </Card>
+  );
+}
+
+function MemoryCard({ system, onClick }: { system: MemorySystemRow; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="text-left rounded-2xl border border-border bg-card shadow-sm hover:border-primary/40 hover:shadow-md transition-all p-4 flex flex-col gap-3 h-full"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <h3 className="font-semibold text-sm truncate flex-1">{system.slug}</h3>
+        <AudienceBadge audience={system.audience} />
+      </div>
+      <p className="text-xs text-muted-foreground line-clamp-4 leading-relaxed flex-1">
+        {system.purpose ?? "No description"}
+      </p>
+      <div className="text-[11px] text-muted-foreground pt-2 border-t border-border/50">
+        Updated {formatDate(system.updated_at)}
+      </div>
+    </button>
   );
 }
 
@@ -157,15 +231,17 @@ export default function Memories() {
 function AudienceBadge({ audience }: { audience: "internal" | "public" }) {
   if (audience === "public") {
     return (
-      <Badge variant="destructive" className="gap-1">
-        <Globe className="w-3 h-3" /> public
-      </Badge>
+      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-semibold uppercase tracking-wide border border-emerald-200">
+        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+        Public
+      </span>
     );
   }
   return (
-    <Badge variant="secondary" className="gap-1">
-      <Lock className="w-3 h-3" /> internal
-    </Badge>
+    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-muted text-muted-foreground text-[10px] font-semibold uppercase tracking-wide border border-border">
+      <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/60" />
+      Internal
+    </span>
   );
 }
 
