@@ -94,6 +94,18 @@ accounts (Gmail, Telegram, Zendesk, …), credentials, named business
 phrases, named contacts, schedules, recipients, automation toggles.
 Write the list as plain text — you'll walk it in step 5.
 
+If the source has a `## Entry Point` section, the flow is
+direct-callable — surface this to the operator in plain English so
+they know how the flow will be invoked. Example:
+
+> *"Once compiled, this flow will be callable as
+> `flow_runs_start('group-meeting-scheduler', { meetingTitle, durationMins, invitees, dateRange })`.
+> You'll also be able to start it from the chat by name."*
+
+This is the operator's confirmation that the entry-point shape
+matches what they expect. If they wanted different args, fix the
+source in `flowdown` BEFORE proceeding to Step 4.
+
 ### Step 4 — Inventory existing state (BLOCKING)
 
 For each dependency from step 3, check in order:
@@ -172,6 +184,15 @@ origin:
 decisions:
   - <plain-English heading>: <operator's wording>
   # one entry per operator-choice question answered above
+
+# Only if the source has a `## Entry Point` section
+entry-point:
+  example-call: <the > Example call: line from the source, verbatim>
+  args:
+    - meetingTitle (string, required)
+    - durationMins (number, default 60)
+    - invitees (array, required)
+    # one bullet per arg, mirroring the source
 ```
 
 This is the breadcrumb back to the design conversation. When the

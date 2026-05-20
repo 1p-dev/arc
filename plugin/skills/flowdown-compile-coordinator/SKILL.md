@@ -235,6 +235,20 @@ API call? If yes → answer the next set:
     `compilation-notes.md` is dead on arrival — events arrive at the
     external service and nobody told it where to POST.
 
+**Direct-callable?** Does the FLOW.md have a `## Entry Point`
+section?
+  - If yes — the flow is invokable directly by an agent or operator
+    via `flow_runs_start({flowName, input})`. The worker MUST:
+    - Embed the parsed input schema in the artifact (the linter
+      populated `parsedFlow.entryPoint.inputSchema`).
+    - Emit `manifest.entryPoint = { inputSchema, exampleCall }`.
+    - Wire `main()` to branch on `rt.reason === "direct"` and call
+      `validateEntryPointInput(rt.input, INPUT_SCHEMA)` at the top.
+    - If the flow ALSO has `## Trigger`, handle both `"direct"` and
+      `"trigger"` reasons (EP3 warning in the lint).
+  - If no — flow is trigger-only; no `entryPoint` in the manifest;
+    main() handles `"trigger"` and `"resume"` only.
+
 **Existing trigger rows?** Load the `flow-triggers` toolset and call
 `flow_triggers_list({flowName, workspaceId})`.
   - If empty or all rows match the current source → write "N/A, clean".
@@ -557,6 +571,16 @@ build merely exists.
       `bindings.json` / `bindings.schema.json`, NOT inline in the
       artifact body. Grep the artifact for literal-looking values
       that should be `config.<x>` instead.
+- [ ] **Entry Point wired through** (only when source has `## Entry Point`):
+      `manifest.entryPoint.inputSchema` matches what the linter parsed
+      (`parsedFlow.entryPoint.inputSchema`). The artifact's `main()`
+      branches on `rt.reason === "direct"` and calls
+      `validateEntryPointInput(rt.input, INPUT_SCHEMA)` at the top.
+      Grep the artifact for `validateEntryPointInput` AND
+      `INPUT_SCHEMA` (or equivalent embedded const). Reject if either
+      is missing — without validation the artifact will crash on
+      malformed input and without the `"direct"` branch the run
+      misroutes as `"trigger"`.
 - [ ] **Capability gate respected** (only when Section 0 mentioned an
       external service): if the artifact's manifest declares
       `webhook.fired` triggers, OR the artifact calls

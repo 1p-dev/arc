@@ -44,6 +44,19 @@ export function runArtifact(main: () => Promise<unknown> | unknown): void;
 export function interpolate(template: string, values?: Record<string, unknown>): string;
 
 /**
+ * Validate (and apply defaults to) the input object an artifact received
+ * via `EASY_FLOW_INPUT_JSON` against the entry-point schema the compiler
+ * embedded at the top of the artifact. Throws if validation fails.
+ * Returns a normalised input object with `default <value>` fields filled
+ * in for any optional arg the caller omitted. See `flowdown` skill
+ * § "Entry Point".
+ */
+export function validateEntryPointInput<T = Record<string, unknown>>(
+  input: unknown,
+  schema: Record<string, unknown>,
+): T;
+
+/**
  * Defence-in-depth scrub for LLM responses that reach a human-visible
  * surface. Strips `<skills_load>` / `<skill_load>` markup, the gateway's
  * `<<< SKILL: ... >>>` auto-prepend framing if echoed back, JSON envelopes

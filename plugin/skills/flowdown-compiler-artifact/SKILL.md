@@ -19,7 +19,8 @@ for you. Load on every flow compile.
 ## Manifest
 
 Required: `flowName`, `flowPath`, `sourceHash`, `artifact`, `smokeTape`
-(or `smokeRuns`). Optional: `triggerSubscriptions`, `bindings`.
+(or `smokeRuns`). Optional: `triggerSubscriptions`, `bindings`,
+`entryPoint`.
 
 ```json
 {
@@ -38,9 +39,35 @@ Required: `flowName`, `flowPath`, `sourceHash`, `artifact`, `smokeTape`
   ],
   "bindings": {
     "credentials": [{ "envVar": "ZENDESK_CREDENTIALS_PATH", "name": "zendesk" }]
+  },
+  "entryPoint": {
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ticketId":   { "type": "string", "description": "Zendesk ticket id" },
+        "amount":     { "type": "number", "description": "Refund amount", "default": 25 },
+        "reason":     { "type": "string", "description": "Why we're refunding" }
+      },
+      "required": ["ticketId", "reason"],
+      "additionalProperties": false
+    },
+    "exampleCall": "Refund $25 for ticket 12345 because the duplicate charge was confirmed"
   }
 }
 ```
+
+### Entry Point (direct-invocation manifest field)
+
+Emit `entryPoint` when the source FLOW.md has a `## Entry Point`
+section (parsed by the linter into a JSON Schema, available on
+`parsedFlow.entryPoint.inputSchema`). The gateway persists this
+schema on the build row; `flow_runs_start` validates `input`
+against it before spawning. The artifact MUST re-validate at the
+top of `main()` (see "Runtime contract" below).
+
+If the source has both `## Trigger` and `## Entry Point`, emit
+BOTH `triggerSubscriptions` AND `entryPoint` — the artifact handles
+both invocation reasons.
 
 For multi-branch coverage (e.g. testing the approve path AND the
 decline path separately):
@@ -341,7 +368,19 @@ flow, reach for the helper instead.
 
 `flowdown-tools` § "How a v4 artifact actually runs" describes the
 trigger/resume/final invocation model and exit-code semantics —
-read it once. The shape of `main()` you'll write:
+read it once.
+
+`rt.reason` reads `EASY_INVOCATION_REASON` and is one of three values:
+
+- `"trigger"` — external provider fired the flow (cron / webhook /
+  channel message). `rt.input` is the normalised provider payload.
+- `"resume"` — subsequent invocation after `rt.await` matched. Read
+  `rt.resumeEvent` for the matched event.
+- `"direct"` — agent or operator started the run via
+  `flow_runs_start`. `rt.input` is the validated entry-point input.
+  Only fires when the source FLOW.md declared `## Entry Point`.
+
+The shape of `main()` for a trigger-only flow:
 
 ```js
 import { FlowdownRuntime } from "flowdown-runtime";
@@ -365,9 +404,47 @@ async function main() {
 runArtifact(main);
 ```
 
-`rt.reason` reads `EASY_INVOCATION_REASON`; `rt.input` parses
-`EASY_FLOW_INPUT_JSON`; `rt.resumeEvent` parses
-`EASY_RESUME_EVENT_JSON` (null on trigger).
+For a direct-callable flow (source has `## Entry Point`), validate
+input at the top of `main()` and branch on `reason`:
+
+```js
+import { FlowdownRuntime } from "flowdown-runtime";
+import { runArtifact, currentStep, validateEntryPointInput } from "flowdown-runtime/helpers";
+
+// Embedded by the compiler from the source's parsed ## Entry Point.
+const INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    meetingTitle: { type: "string" },
+    durationMins: { type: "number", default: 60 },
+    invitees:     { type: "array" },
+  },
+  required: ["meetingTitle", "invitees"],
+  additionalProperties: false,
+};
+
+async function main() {
+  const rt = FlowdownRuntime.fromEnv();
+
+  if (rt.reason === "direct") {
+    const input = validateEntryPointInput(rt.input, INPUT_SCHEMA);
+    return handleDirect(rt, input);
+  }
+  if (rt.reason === "trigger") return handleTrigger(rt);
+
+  // reason === "resume"
+  const step = await currentStep(rt);
+  // ... resume dispatch
+}
+
+runArtifact(main);
+```
+
+For a flow with BOTH `## Trigger` AND `## Entry Point`, handle all
+three reasons. Direct starts the campaign; trigger handles inbound
+events; resume continues after awaits. `validateEntryPointInput`
+applies defaults from the schema for any optional fields the caller
+omitted — use its return value, not the raw `rt.input`.
 
 ### Smoke guards on YOUR direct calls
 

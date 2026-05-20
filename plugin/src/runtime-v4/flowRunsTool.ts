@@ -83,17 +83,30 @@ export function createFlowRunsStartTool() {
         );
       }
 
+      // Validate input against the build's declared ## Entry Point
+      // schema, if any. Compiled flows that opted into direct
+      // invocation carry their inputSchema on the build row; ad-hoc
+      // artifacts (no build) skip validation.
+      const input = isPlainObject(params.input) ? params.input : {};
+      if (build?.entryPointInputSchema) {
+        const validation = validateInputAgainstSchema(input, build.entryPointInputSchema);
+        if (!validation.ok) {
+          return err("invalid_input", `input does not match the flow's entryPoint schema: ${validation.errors.join("; ")}`);
+        }
+      }
+
       try {
         const run = await startArtifactRun({
           workspaceId,
           flowName,
           artifact: (explicitArtifact ?? build?.artifact) as any,
-          input: isPlainObject(params.input) ? params.input : {},
+          input,
           agentId: optString(params.agentId) || undefined,
           flowPath: optString(params.flowPath) || build?.flowPath,
           buildId: build?.id,
           sourceHash: build?.sourceHash,
           triggeredBy: { kind: "manual", ref: "agent.flow_runs_start" },
+          invocationReason: "direct",
         });
         return ok({
           run: {
@@ -111,6 +124,60 @@ export function createFlowRunsStartTool() {
       }
     },
   };
+}
+
+// Minimal JSON-Schema-ish input validation for the flow_runs_start
+// gate. We don't ship a full draft-07 validator here -- the goal is to
+// catch obvious mistakes (missing required field, wrong basic type)
+// before spawning the artifact. The artifact itself can do deeper
+// validation via flowdown/runtime/js/helpers.mjs validateEntryPointInput
+// if needed.
+function validateInputAgainstSchema(
+  input: Record<string, unknown>,
+  schema: Record<string, unknown>,
+): { ok: true } | { ok: false; errors: string[] } {
+  const errors: string[] = [];
+  const properties = isPlainObject(schema.properties) ? (schema.properties as Record<string, unknown>) : {};
+  const required = Array.isArray(schema.required) ? (schema.required as unknown[]).filter((r) => typeof r === "string") as string[] : [];
+  const additionalProps = schema.additionalProperties !== false; // default true per JSON Schema
+
+  for (const name of required) {
+    if (!(name in input)) errors.push(`missing required field "${name}"`);
+  }
+
+  for (const [name, value] of Object.entries(input)) {
+    const propSchema = properties[name];
+    if (!propSchema) {
+      if (!additionalProps) errors.push(`unknown field "${name}" (additionalProperties: false)`);
+      continue;
+    }
+    if (!isPlainObject(propSchema)) continue;
+    const expectedType = typeof propSchema.type === "string" ? propSchema.type : null;
+    if (expectedType && !matchesType(value, expectedType)) {
+      errors.push(`field "${name}" expected type ${expectedType}, got ${actualType(value)}`);
+    }
+  }
+
+  return errors.length === 0 ? { ok: true } : { ok: false, errors };
+}
+
+function matchesType(value: unknown, type: string): boolean {
+  switch (type) {
+    case "string": return typeof value === "string";
+    case "number": return typeof value === "number" && !Number.isNaN(value);
+    case "integer": return typeof value === "number" && Number.isInteger(value);
+    case "boolean": return typeof value === "boolean";
+    case "array": return Array.isArray(value);
+    case "object": return isPlainObject(value);
+    case "null": return value === null;
+    default: return true;
+  }
+}
+
+function actualType(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  return typeof value;
 }
 
 export function createFlowRunsGetTool() {

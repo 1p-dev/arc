@@ -753,6 +753,7 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     compileReport: effectiveCompileReport,
     specHashes: isPlainObject(params.specHashes) ? params.specHashes as Record<string, string> : undefined,
     status,
+    entryPointInputSchema: resolveEntryPointInputSchema(params),
   });
 
   const triggers = status === "built"
@@ -944,6 +945,18 @@ function mergeCompileReportFromManifest(params: Record<string, unknown>): Record
   }
 
   return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
+function resolveEntryPointInputSchema(params: Record<string, unknown>): Record<string, unknown> | null {
+  // Manifest top-level `entryPoint.inputSchema` is the canonical place.
+  // Workers writing the manifest should emit it when the source FLOW.md
+  // declared a `## Entry Point` section (the linter populates the schema
+  // and stashes it on the parsed flow; the compiler reads it through).
+  const ep = params.entryPoint;
+  if (isPlainObject(ep) && isPlainObject(ep.inputSchema)) {
+    return ep.inputSchema as Record<string, unknown>;
+  }
+  return null;
 }
 
 function resolveCredentialEnv(params: Record<string, unknown>): Record<string, string> {
