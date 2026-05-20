@@ -75,25 +75,23 @@ export default function TaskDetail({ task, jobId, onClose }: Props) {
               {task.status !== "done" && task.status !== "failed" && (
                 <span className={`text-[11px] px-1.5 py-0.5 rounded font-medium ${status.cls}`}>{status.text}</span>
               )}
-              {task.sessionKey && (() => {
-                const parts = task.sessionKey!.split(":");
-                const agentName = parts.length >= 2 ? parts[1] : null;
-                return (
-                  <button
-                    onClick={() => {
-                      if (agentName) {
-                        navigate(`/agents/${encodeURIComponent(agentName)}?tab=Chats&session=${encodeURIComponent(task.sessionKey!)}`);
-                      } else {
-                        navigate(`/?session=${encodeURIComponent(task.sessionKey!)}`);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1 text-xs text-info underline hover:text-info/80 cursor-pointer"
-                  >
-                    <ExternalLink className="w-3 h-3" />
-                    Open session
-                  </button>
-                );
-              })()}
+              {task.sessionKey && (
+                <button
+                  onClick={() => {
+                    // Canonical chat URL: encode the sessionKey segments as
+                    // a path under /chat/. Same shape the Sidebar uses,
+                    // and it actually opens the transcript (the
+                    // /agents/<name>?session=KEY query-param form only
+                    // auto-opens on initial mount, which is a separate
+                    // bug; this routes around it).
+                    navigate(`/chat/${task.sessionKey!.split(":").map(encodeURIComponent).join("/")}`);
+                  }}
+                  className="inline-flex items-center gap-1 text-xs text-info underline hover:text-info/80 cursor-pointer"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  Open session
+                </button>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-2 ml-3 shrink-0 self-center">

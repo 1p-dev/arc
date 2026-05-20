@@ -1591,17 +1591,24 @@ function AgentChatsPage({ agentId, agentName, namedWorkspaceId, pendingSession, 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [autoSendMessage, setAutoSendMessage] = useState<string | undefined>(undefined);
 
-  // Auto-open session from URL query param
-  const urlSessionRef = useRef(searchParams.get("session"));
+  // Auto-open session from URL query param.
+  //
+  // Re-read the param every render so that clicking a session link from
+  // INSIDE this component (sidebar, task modal, anywhere that navigates
+  // to ?session=X) opens the new key. Previously the param was captured
+  // once at mount into a ref and consumed on first fire, so any
+  // subsequent navigation to a different session key was ignored -- the
+  // user landed on the URL but the chat surface stayed on whatever was
+  // already open (or empty).
+  //
+  // handleOpenSession is no-op when key === activeKey, so re-firing on
+  // every render or unrelated gw.status flip is cheap.
+  const sessionFromUrl = searchParams.get("session");
   useEffect(() => {
-    const key = urlSessionRef.current;
-    if (!key || gw.status !== "connected") return;
-    urlSessionRef.current = null;
-    void handleOpenSession(key);
-    // handleOpenSession is captured at mount; the urlSessionRef guard
-    // ensures we don't re-fire when it changes identity later.
+    if (!sessionFromUrl || gw.status !== "connected") return;
+    void handleOpenSession(sessionFromUrl);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gw.status]);
+  }, [sessionFromUrl, gw.status]);
 
   // Handle pending skill-import session from SkillsTab drag-drop.
   // onPendingConsumed is fired imperatively as a one-shot side effect; we
