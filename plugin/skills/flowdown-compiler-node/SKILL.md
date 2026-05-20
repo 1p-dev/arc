@@ -44,6 +44,19 @@ Your one big tool is `flow_build` — force-loaded for this agent so
 you can call it as a normal tool. If the tool isn't visible in your
 catalog, run `tools_load({names: ["flow_build"]})` first.
 
+**`flow_build` is fire-once-per-real-artifact-attempt.** Every call
+inserts a row in `flow_builds`. Calling it as "exploration", as a
+placeholder, with `command: "true"` or other no-op shells, or with
+garbage args like `workspaceId: "bad", flowName: "x"` creates real
+failed-build rows in the production DB and pollutes the audit trail.
+Never fire it in parallel with `read`, `exec`, or any other tool —
+the model has been observed emitting `flow_build` calls when it
+intended `flow_triggers_list` or `flowdown_scan_scripts`. Stop and
+re-check the tool name and arguments before each call. If you're
+exploring (checking stale triggers, scanning helpers, listing files),
+use `flow_triggers_list` / `flowdown_scan_scripts` / `read` / `exec`
+— not `flow_build`.
+
 ## Goal
 
 Make the flow work in real life. The operator may not know how programs

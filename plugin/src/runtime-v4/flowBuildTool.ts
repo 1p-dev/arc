@@ -123,6 +123,40 @@ export function createFlowBuildTool() {
       },
     },
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
+      // Guard against the LLM-misfire pattern where the worker emits
+      // flow_build when it meant flow_triggers_list / flowdown_scan_scripts.
+      // Symptom: artifact.command is a no-op shell ("true", "false",
+      // "echo", ":") OR the workspaceId / flowName / flowPath look
+      // like placeholder values ("bad", "x", "/x"). These calls
+      // would otherwise insert real failed-build rows in flow_builds
+      // and pollute the audit trail. Reject WITHOUT recording.
+      const artifact = params.artifact as { command?: unknown } | undefined;
+      const command = typeof artifact?.command === "string" ? artifact.command.trim() : "";
+      const NOOP_COMMANDS = new Set(["true", "false", "echo", ":", "noop"]);
+      if (NOOP_COMMANDS.has(command)) {
+        return err(
+          "rejected_placeholder_artifact",
+          `flow_build rejected: artifact.command="${command}" is a no-op shell, which indicates an accidental call. ` +
+          `If you meant to list triggers, call flow_triggers_list. If you meant to scan helper scripts, call ` +
+          `flowdown_scan_scripts. Re-check your tool name and arguments before retrying. No flow_builds row was written.`,
+        );
+      }
+      const ws = typeof params.workspaceId === "string" ? params.workspaceId : "";
+      const flowName = typeof params.flowName === "string" ? params.flowName : "";
+      const flowPath = typeof params.flowPath === "string" ? params.flowPath : "";
+      if (
+        ws === "bad" || ws === "x" || ws.length < 8 ||
+        flowName === "x" || flowName === "test" || flowName.length < 2 ||
+        flowPath === "/x" || flowPath.length < 8
+      ) {
+        return err(
+          "rejected_placeholder_artifact",
+          `flow_build rejected: workspaceId/flowName/flowPath look like placeholder values ` +
+          `(ws="${ws}", flowName="${flowName}", flowPath="${flowPath}"). ` +
+          `Re-check your tool name and arguments before retrying. No flow_builds row was written.`,
+        );
+      }
+
       try {
         const result = await runFlowBuild(params);
         return ok({
