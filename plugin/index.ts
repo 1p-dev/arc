@@ -14,6 +14,7 @@ import { registerHttpRoutes } from "./src/register/http-routes.js";
 
 // Hooks
 import { installAgentBootstrapHook } from "./src/hooks/agent-bootstrap.js";
+import { installSilentExitReminderHook } from "./src/silent-exit-reminder.js";
 import { installLlmCaptureHooks } from "./src/hooks/llm-capture.js";
 import { installPassthroughHook } from "./src/hooks/passthrough.js";
 import { installSessionIndexHooks } from "./src/hooks/session-index-hooks.js";
@@ -119,6 +120,11 @@ const teamOrchestration = {
 
     // agent:bootstrap hook moved to src/hooks/agent-bootstrap.ts.
     installAgentBootstrapHook(api);
+
+    // subagent_ended hook: nudge a worker that ended its run without
+    // closing a claimed task (silent-exit recovery). Reuses the
+    // auto-bump marker to suppress the false completion announce.
+    installSilentExitReminderHook(api);
 
     // after_tool_call + llm_input + llm_output (prompt capture) moved to src/hooks/llm-capture.ts.
     installLlmCaptureHooks(api);

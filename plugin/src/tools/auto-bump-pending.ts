@@ -79,6 +79,20 @@ export function hasAutoBumpPending(sessionKey: string): boolean {
   return true;
 }
 
+/**
+ * Non-consuming read. For callers that want to know "is an auto-bump
+ * pending?" without affecting the announce-suppression lifecycle. Use
+ * sparingly -- only consume-on-read participates in the race-free shape
+ * documented above. Current consumer: silent-exit reminder, which fires
+ * from `subagent_ended` BEFORE the announce check runs and must not steal
+ * the marker that the announce check needs to suppress its own run.
+ */
+export function peekAutoBumpPending(sessionKey: string): boolean {
+  const entry = PENDING.get(sessionKey);
+  if (!entry) return false;
+  return Date.now() - entry.scheduledAt <= PENDING_TTL_MS;
+}
+
 // Install on globalThis so the OpenClaw G1 patch can read without
 // importing from plugins. Idempotent.
 const g = globalThis as Record<string, unknown>;
