@@ -92,6 +92,13 @@ export default function JobTaskBoard({
   }, [tasks.length, scrollElement]);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [manualCollapseOverrides, setManualCollapseOverrides] = useState<Record<string, boolean>>({});
+  // Per-run active tab. Default to the column that has the most non-empty
+  // content so operators land on the busiest tab (matches the reference
+  // design where the "loudest" status is foregrounded).
+  const [activeTabByRun, setActiveTabByRun] = useState<Record<string, string>>({});
+  const setRunTab = (runId: string, tabId: string) => {
+    setActiveTabByRun((prev) => ({ ...prev, [runId]: tabId }));
+  };
 
   const runGroups = useMemo(() => {
     const runOrder = runs.map((run) => run.id);
@@ -242,23 +249,51 @@ export default function JobTaskBoard({
                   No tasks in this run yet.
                 </div>
               ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {tasksByColumn.map((column) => (
-                  <div key={`${group.runId}:${column.id}`} className="space-y-3">
-                    <div className="flex items-center gap-2">
-                      <span className={`w-2 h-2 rounded-sm ${column.color}`} />
-                      <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{column.title}</span>
-                      {column.tasks.length > 0 && (
-                        <span className="text-xs font-semibold px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
-                          {column.tasks.length}
-                        </span>
-                      )}
+              (() => {
+                const activeTabId =
+                  activeTabByRun[group.runId] ??
+                  (tasksByColumn.find((c) => c.tasks.length > 0)?.id ?? "pending");
+                const activeColumn = tasksByColumn.find((c) => c.id === activeTabId) ?? tasksByColumn[0];
+                return (
+                  <div className="rounded-xl bg-card border border-border">
+                    {/* Tab bar */}
+                    <div role="tablist" className="flex border-b border-border px-2 pt-2">
+                      {tasksByColumn.map((column) => {
+                        const isActive = column.id === activeTabId;
+                        return (
+                          <button
+                            key={`${group.runId}:tab:${column.id}`}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            onClick={() => setRunTab(group.runId, column.id)}
+                            className={`relative flex-1 flex items-center justify-center gap-2 px-3 pb-3 pt-2 text-xs font-semibold uppercase tracking-wide transition-colors ${
+                              isActive
+                                ? "text-foreground"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            <span className={`w-2 h-2 rounded-full ${column.color}`} />
+                            <span>{column.title}</span>
+                            {column.tasks.length > 0 && (
+                              <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+                                {column.tasks.length}
+                              </span>
+                            )}
+                            {isActive && (
+                              <span className="absolute left-3 right-3 -bottom-px h-0.5 bg-brand-icon rounded-full" />
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
+                    {/* Active tab content -- single vertical list */}
+                    <div className="p-3 space-y-2">
+                      {activeColumn.tasks.length === 0 && (
+                        <p className="text-xs text-muted-foreground text-center py-8">No tasks</p>
+                      )}
 
-                    <div className={`space-y-2 min-h-[200px] rounded-xl p-2 ${column.bgClass}`}>
-                      {column.tasks.length === 0 && <p className="text-xs text-muted-foreground text-center py-8">No tasks</p>}
-
-                      {column.tasks.map((task) => {
+                      {activeColumn.tasks.map((task) => {
                         const hasUnresolvedDeps =
                           task.dependsOn.length > 0 &&
                           task.dependsOn.some((depId) => {
@@ -344,8 +379,8 @@ export default function JobTaskBoard({
                       })}
                     </div>
                   </div>
-                ))}
-              </div>
+                );
+              })()
               )
             )}
           </section>

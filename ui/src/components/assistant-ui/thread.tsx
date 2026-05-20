@@ -52,7 +52,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ModelSelectorButton } from "@/components/chat/ModelSelectorButton";
+import { ModelMenuPopover } from "@/components/chat/ModelMenuPopover";
 import VoiceOrb from "@/components/voice/VoiceOrb";
 import { useVoiceEnabled } from "@/gateway/voiceGatewayApi";
 import FlowingRope from "@/components/FlowingRope";
@@ -2539,7 +2539,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
             ? "border-t border-border"
             : cn(
                 "border border-border/80 shadow-[0_2px_8px_-2px_rgba(13,13,18,0.06)] hover:border-border focus-within:border-brand-icon/40 focus-within:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
-                queuedCount > 0 ? "rounded-b-[28px] rounded-t-none" : "rounded-[28px]",
+                queuedCount > 0 ? "rounded-b-[40px] rounded-t-none" : "rounded-[40px]",
               ),
         )}
       >
@@ -2581,7 +2581,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
           <div className="flex items-end gap-2 px-4 py-2.5 min-w-0">
             <div className="flex items-center gap-1 shrink-0 pb-1">
               {extra}
-              <ModelSelectorButton />
+              <ModelMenuPopover />
               {!hideAttachments && <ComposerAddAttachmentButton />}
             </div>
             <ComposerPrimitive.Input
