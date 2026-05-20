@@ -80,9 +80,7 @@ import remarkGfm from "remark-gfm";
 import mime from "mime";
 import { useGateway } from "@/gateway/hooks";
 import FileViewer from "@/components/workspace/FileViewer";
-import { useAgentList, useConnectedModels } from "@/monitors/hooks";
-import { useChatModel } from "@/contexts/ChatModelContext";
-import { pickVisionModel, supportsVision } from "@/lib/model-vision";
+import { useAgentList } from "@/monitors/hooks";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 
@@ -2223,37 +2221,10 @@ const SendOrCancel = memo(() => {
 });
 SendOrCancel.displayName = "SendOrCancel";
 
-// Auto-swap to a vision-capable model when the operator attaches an image
-// while a text-only model is active. The upstream typically rejects an image
-// payload on a text-only model with an opaque "unauthorized" error, so this
-// fixes the UX papercut at the source rather than translating the error.
-function useEnsureVisionModel() {
-  const { activeModel, effectiveModel, selectModel } = useChatModel();
-  const { models } = useConnectedModels();
-  return useCallback((files: ReadonlyArray<File>) => {
-    if (!files.some((f) => f.type.startsWith("image/"))) return;
-    const currentId = activeModel ?? effectiveModel ?? null;
-    const current = currentId
-      ? models.find((m) => `${m.provider}/${m.id}` === currentId || m.id === currentId)
-      : undefined;
-    if (current && supportsVision(current)) return;
-    const replacement = pickVisionModel(models, currentId);
-    if (!replacement) {
-      toast.warning("This model can't read images and no vision-capable model is connected.");
-      return;
-    }
-    const nextId = `${replacement.provider}/${replacement.id}`;
-    selectModel(nextId);
-    const label = replacement.name?.trim() ? replacement.name : replacement.id;
-    toast.info(`Switched to ${label} — previous model can't read images.`);
-  }, [activeModel, effectiveModel, models, selectModel]);
-}
-
 const ComposerAddAttachmentButton = memo(() => {
   const aui = useAui();
   const inputRef = useRef<HTMLInputElement>(null);
   const disabled = useAuiState((s) => !s.composer.isEditing);
-  const ensureVisionModel = useEnsureVisionModel();
 
   const handleClick = useCallback(() => {
     if (disabled) return;
@@ -2268,7 +2239,6 @@ const ComposerAddAttachmentButton = memo(() => {
     event.target.value = "";
     if (files.length === 0 || disabled) return;
 
-    ensureVisionModel(files);
     try {
       for (const file of files) {
         await aui.composer().addAttachment(file);
@@ -2276,7 +2246,7 @@ const ComposerAddAttachmentButton = memo(() => {
     } catch (err) {
       toast.error(`Failed to add attachment: ${err instanceof Error ? err.message : String(err)}`);
     }
-  }, [aui, disabled, ensureVisionModel]);
+  }, [aui, disabled]);
 
   return (
     <>
@@ -2426,18 +2396,11 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
 
   // Convert large plain-text clipboard pastes into a synthetic text-file
   // attachment rather than dumping sprawling text into the composer.
-  const ensureVisionModel = useEnsureVisionModel();
   const handleComposerPaste = useCallback(async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const dt = e.clipboardData;
     if (!dt) return;
     // Don't hijack if the user pasted files/images -- the library handles those.
-    // We DO peek at the file list first so we can swap to a vision-capable
-    // model before the library's paste handler routes the image to a
-    // text-only model (which would surface as a cryptic "unauthorized").
-    if (dt.files && dt.files.length > 0) {
-      ensureVisionModel(Array.from(dt.files));
-      return;
-    }
+    if (dt.files && dt.files.length > 0) return;
     const text = dt.getData("text/plain");
     if (!text) return;
     if (text.length < CLIPBOARD_PASTE_CHAR_THRESHOLD && text.split("\n").length < CLIPBOARD_PASTE_LINE_THRESHOLD) return;
