@@ -1189,9 +1189,9 @@ const SECRET_PATTERNS = [
   /\b(ghp_[a-zA-Z0-9]{36,})\b/g,                       // GitHub PAT
   /\b(gho_[a-zA-Z0-9]{36,})\b/g,                       // GitHub OAuth
   /\b(glpat-[a-zA-Z0-9\-_]{20,})\b/g,                  // GitLab PAT
-  /\b(xox[bpsa]-[a-zA-Z0-9\-]{10,})\b/g,               // Slack tokens
+  /\b(xox[bpsa]-[a-zA-Z0-9-]{10,})\b/g,                // Slack tokens
   /\b(Bearer\s+[a-zA-Z0-9\-_.]{20,})\b/g,              // Bearer tokens
-  /\b(vault:[a-f0-9\-]{36})\b/g,                       // Vault tokens
+  /\b(vault:[a-f0-9-]{36})\b/g,                        // Vault tokens
   /\b([A-Z0-9]{6,}-[A-Z0-9]{6,}-[A-Z0-9]{6,}-[A-Z0-9]{6,})\b/g, // XXXX-XXXX-XXXX-XXXX keys
   /\b([a-zA-Z0-9]{32,})\b/g,                           // 32+ char hex/alnum (generic API keys)
 ];
