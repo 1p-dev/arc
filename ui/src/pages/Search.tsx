@@ -1089,7 +1089,7 @@ function ChatHistoryList({
     if (lastItem.index >= flatItems.length - 5) {
       loadMore();
     }
-  }, [lastItem?.index, flatItems.length, hasMore, loadingMore, loadMore]);
+  }, [lastItem, flatItems.length, hasMore, loadingMore, loadMore]);
 
   if (loading) {
     return (

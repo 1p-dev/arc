@@ -202,7 +202,7 @@ export default function AgentDetail() {
   const handleStartImportChat = useCallback((pending: PendingSession) => {
     setPendingImportChat(pending);
     setTopTab("Chat");
-  }, []);
+  }, [setTopTab]);
 
   // Delete agent
   const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0); // 0=none, 1=first warning, 2=final confirm
@@ -900,7 +900,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
   const [strengthsDirty, setStrengthsDirty] = useState(false);
   const [savingStrengths, setSavingStrengths] = useState(false);
 
-  useEffect(() => { if (agentProfile) { setStrengths(agentProfile.strengths); setStrengthsDirty(false); } }, [agentProfile?.strengths]);
+  useEffect(() => { if (agentProfile) { setStrengths(agentProfile.strengths); setStrengthsDirty(false); } }, [agentProfile]);
 
   const saveStrengths = useCallback(async () => {
     setSavingStrengths(true);
@@ -1598,9 +1598,15 @@ function AgentChatsPage({ agentId, agentName, namedWorkspaceId, pendingSession, 
     if (!key || gw.status !== "connected") return;
     urlSessionRef.current = null;
     void handleOpenSession(key);
+    // handleOpenSession is captured at mount; the urlSessionRef guard
+    // ensures we don't re-fire when it changes identity later.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gw.status]);
 
-  // Handle pending skill-import session from SkillsTab drag-drop
+  // Handle pending skill-import session from SkillsTab drag-drop.
+  // onPendingConsumed is fired imperatively as a one-shot side effect; we
+  // only re-run when a new pendingSession arrives, not when the parent
+  // re-renders its callback identity.
   useEffect(() => {
     if (!pendingSession) return;
     setActiveKey(pendingSession.key);
@@ -1608,6 +1614,7 @@ function AgentChatsPage({ agentId, agentName, namedWorkspaceId, pendingSession, 
     setAutoSendMessage(pendingSession.message);
     setChatNonce((n) => n + 1);
     onPendingConsumed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingSession]);
 
   // Fetch recent sessions from session index (capped at 20)

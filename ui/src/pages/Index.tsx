@@ -134,7 +134,7 @@ function RotatingPhrase() {
     );
 
     return () => { clearInterval(interval); clearTimeout(next); };
-  }, [index, phrase]);
+  }, [index, phrase, order.length]);
 
   const words = phrase.split(" ");
   let offset = 0;
@@ -301,7 +301,7 @@ function AgentSelector({
 
 export default function Dashboard() {
   const { data: agentsData, loading: agentsLoading } = useAgentsMonitor();
-  const agents = agentsData?.agents ?? [];
+  const agents = useMemo(() => agentsData?.agents ?? [], [agentsData?.agents]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const navigate = useNavigate();
   const { "*": chatPath } = useParams();
@@ -379,7 +379,7 @@ export default function Dashboard() {
     if (!activeSession?.agentId || agents.length === 0) return;
     const idx = agents.findIndex((a) => a.id === activeSession.agentId);
     if (idx >= 0 && idx !== selectedIndex) setSelectedIndex(idx);
-  }, [activeSession?.agentId, agents]);
+  }, [activeSession?.agentId, agents, selectedIndex]);
 
   // Keep index in bounds when the agent list changes
   const safeIndex = agents.length === 0 ? -1 : Math.min(selectedIndex, agents.length - 1);

@@ -137,11 +137,14 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
 
   const patch = (p: Partial<CronFormState>) => setForm((f) => ({ ...f, ...p }));
 
-  // Auto-switch payload kind based on session target
+  // Auto-switch payload kind based on session target. Only re-runs when
+  // sessionTarget changes; payloadKind is a snap-to value we want to set
+  // once on that transition, not re-check on every payloadKind edit.
   useEffect(() => {
     if (form.sessionTarget === "main" && form.payloadKind === "agentTurn") {
       patch({ payloadKind: "systemEvent" });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.sessionTarget]);
 
   const applyPreset = (preset: CronPreset) => {

@@ -122,7 +122,9 @@ function useWaveformRing(
     draw();
 
     return () => cancelAnimationFrame(rafRef.current);
-  }, [canvasRef, phase, size]); // audioLevel read via ref in the loop
+    // audioLevel is read via ref inside the draw loop, not via this closure
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canvasRef, phase, size]);
 
   // Keep the audio level accessible to the draw loop
   useEffect(() => {

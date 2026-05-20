@@ -8,7 +8,7 @@
  *   skipped  -- read-only, shows "Skipped"
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -620,7 +620,7 @@ function formatRemaining(ms: number): string {
 }
 
 export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpBaseUrl, agentId }: UserPromptCardProps) {
-  const fields = args.fields ?? [];
+  const fields = useMemo(() => args.fields ?? [], [args.fields]);
   const skippable = args.skippable !== false;
   const promptId = result?.promptId ?? "";
 

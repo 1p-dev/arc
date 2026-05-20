@@ -180,7 +180,7 @@ export default function OperatorInbox() {
 
     if (!open) setHasFreshUnread(true);
     if (soundEnabled) void playAlertSound();
-  }, [messages, open, soundEnabled]);
+  }, [activeMessages, open, soundEnabled]);
 
   // Fire the same bell animation + sound when a new operator_request arrives.
   useEffect(() => {

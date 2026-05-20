@@ -269,7 +269,7 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
     setFlowdownFlowName(parsedFlow.name);
   }, [parsedFlow?.name, frame.flowName, setFlowdownFlowName]);
 
-  const stack = flowdownTarget?.stack ?? [frame];
+  const stack = useMemo(() => flowdownTarget?.stack ?? [frame], [flowdownTarget?.stack, frame]);
 
   // ---- Selection ----
   // Clicking a card selects it AND selects its owning step at the context

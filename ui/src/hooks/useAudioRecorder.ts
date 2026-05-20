@@ -147,6 +147,16 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     rafRef.current = requestAnimationFrame(updateWaveform);
   }, []);
 
+  const scheduleNextCycle = useCallback(() => {
+    if (cycleTimerRef.current) clearTimeout(cycleTimerRef.current);
+    cycleTimerRef.current = setTimeout(() => {
+      const recorder = mediaRecorderRef.current;
+      if (!recorder || recorder.state !== "recording") return;
+      if (stopRequestedRef.current) return;
+      try { recorder.stop(); } catch { /* ignore */ }
+    }, chunkMsRef.current);
+  }, []);
+
   /**
    * Build a MediaRecorder bound to the current stream. In streaming mode,
    * onstop emits the chunk via onChunk and immediately spins up the next
@@ -202,17 +212,7 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     };
 
     return recorder;
-  }, []);
-
-  const scheduleNextCycle = useCallback(() => {
-    if (cycleTimerRef.current) clearTimeout(cycleTimerRef.current);
-    cycleTimerRef.current = setTimeout(() => {
-      const recorder = mediaRecorderRef.current;
-      if (!recorder || recorder.state !== "recording") return;
-      if (stopRequestedRef.current) return;
-      try { recorder.stop(); } catch { /* ignore */ }
-    }, chunkMsRef.current);
-  }, []);
+  }, [scheduleNextCycle]);
 
   const start = useCallback(async (options?: StartOptions) => {
     setPhase("warming");

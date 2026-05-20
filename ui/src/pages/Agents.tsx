@@ -94,7 +94,7 @@ export default function Agents() {
   const { openChat } = useChat();
   const { resetChat } = useSession();
   const { data, loading, error } = useAgentsMonitor();
-  const allAgents = data?.agents ?? [];
+  const allAgents = useMemo(() => data?.agents ?? [], [data?.agents]);
   const { query } = useHeaderSearch();
   const { tags: allTags, refetch: refetchTags } = useAllTags();
   const [activeTab, setActiveTab] = useState("All");

@@ -351,7 +351,7 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
     } finally {
       markBusy(id, false);
     }
-  }, [gw, markBusy, navigate, refresh]);
+  }, [gw, markBusy, navigate, refresh, refreshBuilds]);
 
   const openFlowEditor = useCallback((f: FlowSummary) => {
     // Deterministic session key per (workspace, flow path) so clicking

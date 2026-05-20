@@ -265,7 +265,10 @@ export default function JobSelector() {
     [],
   );
   const recentResult = useJobList(recentParams);
-  const recentJobs = filter === "all" ? recentResult.jobs : [];
+  const recentJobs = useMemo(
+    () => (filter === "all" ? recentResult.jobs : []),
+    [filter, recentResult.jobs],
+  );
 
   // Apply the UI-only working/paused subdivision.
   const visibleJobs = useMemo(() => {

@@ -517,7 +517,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [gw, cpName, cpBaseUrl, cpApiKey, cpModelId, cpApiType, canSaveCustom]);
+  }, [gw, cpName, cpBaseUrl, cpApiKey, cpApiType, canSaveCustom]);
 
   // Save token via onboard.auth.token RPC (writes to auth-profiles.json).
   const handleSaveToken = useCallback(async () => {

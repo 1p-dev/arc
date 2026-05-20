@@ -88,7 +88,7 @@ export default function Jobs() {
       })
       .catch(() => setPlanContent(null))
       .finally(() => setPlanLoading(false));
-  }, [activeTab, api, job?.id, job?.planUpdatedAt]);
+  }, [activeTab, api, job]);
 
   // Reset coordinator state when switching jobs so stale messages don't linger
   useEffect(() => {
@@ -367,7 +367,7 @@ export default function Jobs() {
   const visibleTabs = useMemo(() => {
     if (!job) return [...tabs];
     return tabs.filter((tab) => tab !== "Plan" || Boolean(job.planUpdatedAt));
-  }, [job?.planUpdatedAt]);
+  }, [job]);
 
   if (!job) {
     return (
