@@ -2577,16 +2577,18 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
               <Progress value={uploadProgress.value} className="h-1.5 bg-muted" />
             </div>
           )}
-          {/* Single-row composer: [avatar][model][attach] | input | [mic][voice][send] */}
-          <div className="flex items-end gap-2 px-4 py-2.5 min-w-0">
-            <div className="flex items-center gap-1 shrink-0 pb-1">
-              {extra}
-              <ModelMenuPopover />
-              {!hideAttachments && <ComposerAddAttachmentButton />}
-            </div>
+          {/*
+           * ChatGPT/Claude composer layout: input is the top row, taking
+           * the full bubble width; controls (model + attach left, mic +
+           * voice + send right) live on a second row underneath. This
+           * lets long messages wrap inside the full bubble instead of
+           * being squeezed into the middle column between the side
+           * controls.
+           */}
+          <div className="flex flex-col px-3 pt-2.5 pb-2 min-w-0 gap-1">
             <ComposerPrimitive.Input
               placeholder={placeholder ?? "Ask anything"}
-              className="flex-1 min-w-0 resize-none bg-transparent px-2 py-2 text-base text-foreground placeholder:text-muted-foreground outline-none"
+              className="w-full min-w-0 resize-none bg-transparent px-2 py-1 text-base text-foreground placeholder:text-muted-foreground outline-none"
               minRows={minRows}
               maxRows={16}
               autoFocus
@@ -2595,20 +2597,27 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
               onBlur={handleComposerBlur}
               onPaste={handleComposerPaste}
             />
-            <div className="flex items-center gap-1 shrink-0 pb-1">
-              <button
-                type="button"
-                onClick={handleStartRecording}
-                disabled={recorderState.phase === "warming"}
-                title="Record audio"
-                className="shrink-0 w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
-              >
-                {recorderState.phase === "warming"
-                  ? <Loader2 className="w-4 h-4 animate-spin" />
-                  : <Mic className="w-4 h-4" />}
-              </button>
-              {voiceEnabled && !hideVoiceCall && <VoiceCallButton onClick={onVoiceCall} />}
-              <SendOrCancel />
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1 shrink-0">
+                {extra}
+                <ModelMenuPopover />
+                {!hideAttachments && <ComposerAddAttachmentButton />}
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleStartRecording}
+                  disabled={recorderState.phase === "warming"}
+                  title="Record audio"
+                  className="shrink-0 w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
+                >
+                  {recorderState.phase === "warming"
+                    ? <Loader2 className="w-4 h-4 animate-spin" />
+                    : <Mic className="w-4 h-4" />}
+                </button>
+                {voiceEnabled && !hideVoiceCall && <VoiceCallButton onClick={onVoiceCall} />}
+                <SendOrCancel />
+              </div>
             </div>
           </div>
         </div>
@@ -3484,7 +3493,7 @@ const UserMessage = memo(function UserMessage() {
         <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
           {operatorName}
         </div>
-        <div className="text-foreground text-base max-w-[80%]">
+        <div className="text-foreground text-base max-w-full">
           {hasText && (
             <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl px-4 py-2.5 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
               <SmartText text={textContent} />
@@ -3555,7 +3564,7 @@ const UserMessage = memo(function UserMessage() {
         <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
           {operatorName}
         </div>
-        <div className="text-foreground text-base max-w-[80%]">
+        <div className="text-foreground text-base max-w-full">
           {hasText && (
             <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl px-4 py-2.5 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
               <SmartText text={textContent} />
