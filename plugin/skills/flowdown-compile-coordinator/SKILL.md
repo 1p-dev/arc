@@ -324,6 +324,22 @@ and `flow_runs_tree`: one call, cache the response, reuse.
 Build ids (`flow_build_*`) are NOT runtime run ids — don't pass
 them to `flow_runs_get` at all.
 
+**Never call `flow_runs_start` during acceptance review.** The
+smoke run already happened; the worker's `{status: "accepted"}`
+return is the proof. Calling `flow_runs_start` to "inspect" or
+"re-check" the run creates a NEW run with real side effects
+(duplicate log appends, duplicate ask emissions, duplicate
+external API calls). This has been observed as a model misfire:
+the agent intends `flow_runs_get` or `flow_runs_events` and
+emits `flow_runs_start` instead — same parallel-emit class as
+the old `flow_build` placeholder bug. If you need to inspect a
+run, use `flow_runs_get` / `flow_runs_events` / `flow_runs_tree`
+on the EXISTING run id. The only legitimate `flow_runs_start`
+in this phase is a deliberate post-acceptance direct run that
+the build chat explicitly requested — and even then, fire it
+exactly ONCE, then poll that one run id, never re-start it
+while waiting for output.
+
 - [ ] **Build state**: `acceptance.status === "passed"`, NOT
       "passed_with_warnings". Warnings are not green.
 - [ ] **Trigger registration**: `triggers.registered` count matches
