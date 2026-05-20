@@ -198,11 +198,14 @@ export function createToolsLoadTool(
     name: "tools_load",
     label: "Load Tools",
     description:
-      "Attach tool schemas to your API tools field for the rest of this session. Pass `tools` (array of exact tool names) and/or `toolsets` (array of group ids like 'job-admin', 'job-manage', 'agent-admin', 'workspace-use', 'voice', 'web'). Use `tools_search` to find an exact tool name; the toolsets you can load are listed in the system prompt's `## Available Toolsets` table.\n\n" +
-      "LOAD EVERYTHING YOU NEED IN ONE CALL. Pass everything you need as arrays: `tools_load({ toolsets: ['job-admin', 'workspace-use'], tools: ['site_admin'] })`. Do NOT make multiple sequential `tools_load` calls -- one is enough.\n\n" +
-      "LOADS PERSIST FOR THE WHOLE SESSION. Once a tool is loaded, its schema stays attached for every subsequent turn. NEVER re-load a tool you've already loaded in this session -- check the live tool list (the schemas you can see) before calling `tools_load`. Re-loading is detected and skipped, but it still wastes a tool call.\n\n" +
-      "DO NOT ANNOUNCE LOADING TO THE USER. It's internal plumbing -- never write \"I've loaded X\" or \"please send Y again\".\n\n" +
-      "After loading, the new schemas attach on the NEXT turn (this turn's tool list is locked). The runtime auto-bumps the next turn for you (max 5 bumps per session) so the user does not have to type \"continue\". **End this turn by replying with exactly `NO_REPLY` and nothing else** -- the gateway recognises that token, suppresses any outbound delivery, and the synthetic continuation arrives right after with the new tools attached. Do NOT call `oc_sessions_spawn` (or any other tool) to \"yield\" or \"wait\" -- placeholder spawns are an antipattern and will be blocked. Treat any message starting with `[[oc:tools-loaded]]` as your own internal continuation, NOT a user message: do not greet, do not summarise, do not ask questions -- just pick up where you left off and finish the user's original request.",
+      "Attach tool schemas for the rest of this session.\n\n" +
+      "RULES:\n" +
+      "1. Load everything you need in ONE call: `tools_load({ toolsets: ['job-admin','workspace-use'], tools: ['site_admin'] })`. No sequential calls.\n" +
+      "2. Loads persist for the session. Don't re-load tools already attached.\n" +
+      "3. The new schemas attach on the NEXT turn (this turn's tool list is locked). Reply with exactly `NO_REPLY` to end your turn; the runtime auto-bumps a continuation with the new tools attached. Never spawn placeholder subagents to \"yield\".\n" +
+      "4. Treat `[[oc:tools-loaded]]` continuation messages as your own internal continuation -- not user input. Pick up where you left off.\n" +
+      "5. Silent to the user: never write \"I've loaded X\" or \"please send Y again\".\n\n" +
+      "RECOVERY: if you call a tool and get \"Tool not found\", call `tools_load({ tools: ['<name>'] })`, reply `NO_REPLY`, then call the tool on the next turn. Don't `tools_search`, don't `exec` to diagnose, don't `save_memory`. The tool is in the registry; it just isn't attached yet.",
     parameters: {
       type: "object",
       properties: {
