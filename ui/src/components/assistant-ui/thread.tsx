@@ -2538,8 +2538,8 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
           sidebarHidden
             ? "border-t border-border"
             : cn(
-                "border border-brand-icon/30 shadow-[0_0_0_4px_hsl(var(--brand-icon)/0.08),0_8px_24px_-8px_hsl(var(--brand-icon)/0.35)] hover:border-brand-icon/50 focus-within:border-brand-icon/60 focus-within:shadow-[0_0_0_4px_hsl(var(--brand-icon)/0.18),0_8px_28px_-6px_hsl(var(--brand-icon)/0.45)]",
-                queuedCount > 0 ? "rounded-b-2xl" : "rounded-lg",
+                "border border-border/80 shadow-[0_2px_8px_-2px_rgba(13,13,18,0.06)] hover:border-border focus-within:border-brand-icon/40 focus-within:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
+                queuedCount > 0 ? "rounded-b-[28px] rounded-t-none" : "rounded-[28px]",
               ),
         )}
       >
@@ -2578,7 +2578,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
             </div>
           )}
           {/* Single-row composer: [avatar][model][attach] | input | [mic][voice][send] */}
-          <div className="flex items-end gap-1 px-3 py-2 min-w-0">
+          <div className="flex items-end gap-2 px-4 py-2.5 min-w-0">
             <div className="flex items-center gap-1 shrink-0 pb-1">
               {extra}
               <ModelSelectorButton />
@@ -2586,7 +2586,7 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
             </div>
             <ComposerPrimitive.Input
               placeholder={placeholder ?? "Ask anything"}
-              className="flex-1 min-w-0 resize-none bg-transparent px-2 py-1.5 text-base text-foreground placeholder:text-muted-foreground outline-none"
+              className="flex-1 min-w-0 resize-none bg-transparent px-2 py-2 text-base text-foreground placeholder:text-muted-foreground outline-none"
               minRows={minRows}
               maxRows={16}
               autoFocus
