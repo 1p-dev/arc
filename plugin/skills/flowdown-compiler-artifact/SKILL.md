@@ -1,6 +1,6 @@
 ---
 name: flowdown-compiler-artifact
-description: How to write the Flowdown Node artifact.mjs and its manifest.json. Covers the manifest contract (flowName, sourceHash, smokeTape, triggerSubscriptions, bindings), the smoke-tape responsibilities, the flow_build tool call shape, worker-context anti-patterns (don't hand-roll WebSocket clients, don't probe DB schema, etc.), the runtime contract (what main() must honour, smoke guards, long-loop patterns), the shared helpers in flowdown-runtime/helpers, and the gotchas list (three-branch resume, target:operator semantics, greeting:, smokeOverrideTarget, schemas, __rt.step checkpoint, idempotency, broken rt.ask_agent workaround). Load on every flow compile.
+description: How to write the Flowdown **Node** artifact.mjs and its manifest.json (kind=node only — the only compile kind today). Covers the manifest contract (flowName, sourceHash, smokeTape, triggerSubscriptions, bindings, entryPoint), the smoke-tape responsibilities, the flow_build tool call shape, worker-context anti-patterns, the runtime contract (rt.reason trigger/resume/direct branches, what main() must honour, smoke guards, long-loop patterns), the shared helpers in flowdown-runtime/helpers (loadFlowConfig, validateEntryPointInput, sanitiseAgentText, etc.), and the gotchas list. Load on every Node-kind compile via the flowdown-compiler-node router.
 color: indigo
 emoji: "🏗️"
 disable-model-invocation: true
@@ -9,12 +9,15 @@ metadata:
     emoji: "🏗️"
 ---
 
-# Flowdown Compiler — Writing the artifact (manifest, smoke, runtime, gotchas)
+# Flowdown Compiler — Writing the Node artifact (manifest, smoke, runtime, gotchas)
 
-This is the meat of writing the `.mjs`. Manifest shape + smoke tape +
-runtime contract + the worker-context anti-patterns that have
-actually burned compile sessions + the gotchas the templates implement
-for you. Load on every flow compile.
+The meat of writing the `.mjs` for **Node-kind** flows (the only
+compile kind today; future kinds — Python, n8n, etc. — will own
+sibling skills like `flowdown-compiler-python-artifact`). Manifest
+shape + smoke tape + runtime contract + the worker-context
+anti-patterns that have actually burned compile sessions + the
+gotchas the templates implement for you. Loaded by the
+`flowdown-compiler-node` router on every Node compile.
 
 ## Manifest
 
