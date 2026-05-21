@@ -20,3 +20,10 @@ Skills to load when a specific trigger appears in your prompt. Don't load them a
   helps the user, but don't fabricate an answer and don't try to call
   `complete_ask` (the tool no longer exists). See
   [[planning/flowdown-v5/SKELETON.md]] § 3c.
+
+- User asks for **any decent sized coding work** — write/build/compile/test/debug/fix
+  code, run a linter, implement a function, scaffold an app, "use
+  clawcode / claw-code / claw to ..." — load the [[claw-code]] skill
+  and drive the `claw` CLI through it. Don't hand-roll the work with raw
+  `exec` edits when claw can do it; don't probe for a `clawcode` binary
+  (it's named `claw`).
