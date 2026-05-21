@@ -440,7 +440,7 @@ Five agent-callable tools for managing flow trigger subscriptions
 | `flow_triggers_list` | Enumerate all triggers, optionally filtered by `workspaceId` / `flowName`. Use first to find the id you want to act on. |
 | `flow_triggers_unregister_flow` | DELETE every trigger row for the named flow. Use when a flow is renamed / retired and the old rows linger with "recompile and accept" errors. Optional `workspaceId` scope. |
 | `flow_triggers_set_state` | Pause (`disabled`) or resume (`active`) a trigger by id, without deleting it. |
-| `flow_triggers_test_fire` | Fire a trigger immediately, bypassing its natural condition. Optional `payload` passed to the artifact as the trigger event body. |
+| `flow_triggers_fire` | Fire a trigger immediately, bypassing its natural condition. Optional `payload` passed to the artifact as the trigger event body. |
 | `flow_triggers_reregister_flow` | Re-register all triggers for a flow against the current source. Use after editing the `## Trigger` block or fixing a stale trigger row. |
 
 `killAll` is deliberately NOT in this toolset — it's a UI-only
@@ -458,13 +458,13 @@ flow_triggers_unregister_flow({ flowName: "zendesk-draft-replies", workspaceId: 
 // waiting an hour":
 flow_triggers_list({ flowName: "zendesk-replies", workspaceId: "<ws>" })
 // → pick the cron trigger id
-flow_triggers_test_fire({ id: "flow_trigger_<...>" })
+flow_triggers_fire({ id: "flow_trigger_<...>" })
 
 // "Pause this trigger while I investigate":
 flow_triggers_set_state({ id: "flow_trigger_<...>", state: "disabled" })
 ```
 
-Note: `flow_triggers_test_fire` calls `fireCompiledTrigger` which needs
+Note: `flow_triggers_fire` calls `fireCompiledTrigger` which needs
 the plugin api. The api is bound once at plugin load (see
 `bindFireApi` in `plugin/src/tools/flow-triggers.ts`); if the tool
 ever returns `fire_api_unbound`, the plugin isn't in a callable state.

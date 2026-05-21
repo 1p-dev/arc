@@ -315,7 +315,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createFlowdownScanScriptsTool(ctx.workspaceDir));
 
   // --- Flowdown trigger management (the `flow-triggers` toolset) ---
-  // Bind the plugin api once so flow_triggers_test_fire can call
+  // Bind the plugin api once so flow_triggers_fire can call
   // fireCompiledTrigger(api, ...). This is module-level state, but the
   // plugin instance is a singleton so it's fine.
   bindFlowTriggersFireApi(api);

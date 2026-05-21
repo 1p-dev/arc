@@ -100,7 +100,7 @@ export function createFlowRunsStartTool() {
         return err(
           "not_direct_callable",
           `Flow '${flowName}' is not direct-callable — its source has no '## Entry Point' section. ` +
-            `Options: (1) fire it via its existing trigger using flow_triggers_test_fire, or ` +
+            `Options: (1) fire it via its existing trigger using flow_triggers_fire, or ` +
             `(2) add a '## Entry Point' section to the FLOW.md and recompile. ` +
             `Use flow_describe({workspaceId, flowName}) to see the flow's trigger types and the howToInvoke hint.`,
         );
