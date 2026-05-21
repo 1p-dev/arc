@@ -70,6 +70,7 @@ import { UserPromptCard, type UserPromptArgs, type UserPromptResult } from "@/co
 import { HandoffCard, HandoffArrivalCard, SubagentInlineToggle, SubagentInlineTranscript } from "@/components/chat/HandoffCard";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
+import { WorkerTaskInitCard, parseWorkerTaskInitMarker } from "@/components/chat/WorkerTaskInitCard";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import ReactMarkdown from "react-markdown";
@@ -3456,6 +3457,23 @@ const UserMessage = memo(function UserMessage() {
           toolsets={toolsLoaded.toolsets}
           tools={toolsLoaded.tools}
           bumpsRemaining={toolsLoaded.bumpsRemaining}
+        />
+      </MessagePrimitive.Root>
+    );
+  }
+
+  // Worker boot marker emitted by task_spawn_worker: render the brief in
+  // a clean card with a link back to the task, hiding the
+  // "IMPORTANT FIRST STEP: call task_link_session" boilerplate that's
+  // meant for the LLM, not the operator reading the session.
+  const workerInit = parseWorkerTaskInitMarker(rawText);
+  if (workerInit) {
+    return (
+      <MessagePrimitive.Root>
+        <WorkerTaskInitCard
+          taskId={workerInit.taskId}
+          jobId={workerInit.jobId}
+          brief={workerInit.brief}
         />
       </MessagePrimitive.Root>
     );
