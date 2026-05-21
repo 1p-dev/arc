@@ -11,39 +11,16 @@ metadata:
 
 # Flowdown Compiler — Writing the Node artifact (manifest, smoke, runtime, gotchas)
 
-> **Use `claw-code` to do the actual code writing — do NOT type the artifact
-> by hand.** `claw` is the platform's coding agent for bounded, mechanical code
-> work: it iterates against your feedback (the Coverage Contract rows, the
-> smoke tape, the FLOW.md verbs), fixes its own mistakes when it hits errors,
-> and is much less likely to ship the kind of artifact bug we've seen with
-> hand-typed compiles (state-recorder where coordinator was needed, log-line
-> placeholders where real skill calls were needed, mis-branching kick-off vs
-> reply, target shapes the resolver can't resolve). Load the `claw-code` skill
-> as your FIRST tool-load on the artifact-writing step, then drive `claw` via
-> `exec` (pattern 2 — yieldMs, async completion event) to produce
-> `artifact.mjs` and the supporting files. Read `claw-code` SKILL.md for the
-> exact invocation shape; don't paraphrase the env vars.
+Use `claw-code` to write `artifact.mjs`. Load that skill first; follow its `exec` pattern 2 invocation.
 
-> **The plan you were given has a `## REQUIRED BY COMPILER — Coverage Contract`
-> table at the top. THAT is the contract you're graded against.** Every row is a
-> verb the FLOW.md uses. Every row needs you to:
->
-> 1. Write the implementation — call the runtime primitive named in the row,
->    with arguments derived from the FLOW.md context. A log line (`rt.info`) is
->    NEVER the right implementation for an action verb.
-> 2. Fill the "Implementation reference" cell with the real `<file>:<line>`.
-> 3. Fill the "Function name" cell.
-> 4. Flip the "Confirmed by worker" box from `☐` to `☑`.
->
-> When every row is filled and checked, copy the FINAL table verbatim into
-> `compilation-notes.md` under a `coverage:` heading. Only THEN call `flow_build`.
->
-> **`flow_build` rejects builds whose coverage block is missing, has empty cells,
-> or has unchecked boxes.** The coordinator's acceptance review opens every cited
-> file:line and verifies the code at that location actually performs the verb
-> — placeholders (log lines, comments, flag flips, TODOs) get rejected per row
-> and you're sent back to rewrite just that function. Build is not accepted until
-> every row passes verification. There is no "I shipped most of it" outcome.
+The plan's `## REQUIRED BY COMPILER — Coverage Contract` table is the contract. Fill every row's `<file>:<line>`, function name, and `☑` box. Copy the final table into `compilation-notes.md` under a `coverage:` heading before calling `flow_build`. `flow_build` rejects on placeholder cells or unchecked boxes. The coordinator's acceptance review opens every cited line and rejects placeholders (log lines, flag flips, TODOs) per row.
+
+## Agent selection on `rt.callAgent*`
+
+- `agentId:"passthrough"` — text-only LLM. Use for classification, summarisation, prose drafting against a schema. No tools, no shell.
+- `agentId:"main"` (or another agent that has shell/MCP tools) — required when the skill body asks for actual work: shell commands, API calls, file reads, calendar/CRM/DB queries.
+
+A skill body in `skills:[...]` is guidance injected into the prompt — it does not give passthrough new tools. If the skill says "run `gog calendar list ...`" and you target passthrough, the result is a hallucinated answer.
 
 The meat of writing the `.mjs` for **Node-kind** flows (the only
 compile kind today; future kinds — Python, n8n, etc. — will own

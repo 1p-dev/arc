@@ -86,7 +86,8 @@ table is the spine. The rest of the plan is supporting context.
 |---|---|---|---|---|---|
 | 1 | "sends invitations to invitees" | `rt.notifyHuman` per invitee | `<artifact.mjs:LINE>` | `<function>` | ☐ |
 | 2 | "asks Frank to approve the draft batch" | `rt.askHuman({target:{kind:'operator'}, goal:..., schema:...})` | `<artifact.mjs:LINE>` | `<function>` | ☐ |
-| 3 | "creates the calendar event" | `rt.callAgent({agentId:'frank-calendars', prompt:..., skills:['frank-calendars']})` | `<artifact.mjs:LINE>` | `<function>` | ☐ |
+| 3 | "creates the calendar event" | `rt.callAgentJson({agentId:'main', skills:['frank-calendars'], ...})` — action skill, needs tool-having agent (not `passthrough`) | `<artifact.mjs:LINE>` | `<function>` | ☐ |
+| 4 | "classifies the reply" | `rt.callAgentJson({agentId:'passthrough', skills:['british-writing-style'], ...})` — pure LLM judgement, no tools needed | `<artifact.mjs:LINE>` | `<function>` | ☐ |
 | ... | ... | ... | ... | ... | ☐ |
 
 Rules:
@@ -554,34 +555,11 @@ each will check for THIS flow:
   helpers that already honour it; the worker must add the
   branch to any that don't.
 
-### 7.5 Compile worker MUST use `claw-code` for the actual code writing
+### 7.5 Worker writes the artifact with `claw-code`
 
-The compile worker MUST load the `claw-code` skill at the start of the
-artifact-writing step and drive `claw` (via `exec` with `pty:true,
-yieldMs`) to write `artifact.mjs` and the supporting files. Hand-typing
-the artifact has caused recurring bugs the coverage contract caught (log-
-line placeholders, wrong target shapes, mis-branched trigger handling).
-`claw` iterates against feedback automatically.
+Pre-populate with the exact `exec` invocation per `claw-code` SKILL.md (pattern 2) and the prompt referencing the FLOW.md, this plan, and the Coverage Contract rows. Worker reads the async completion event, fills in row implementation refs from `artifact.mjs` line numbers, then calls `flow_build`.
 
-Pre-populate this plan section with:
-
-- The exact `exec` invocation the worker should use, with the gateway
-  env vars (`OPENAI_BASE_URL=http://127.0.0.1:18789/v1`,
-  `OPENAI_API_KEY=$OPENCLAW_GATEWAY_TOKEN`, model
-  `openai/agent:passthrough`). See `claw-code` SKILL.md § "Wire its LLM
-  through the gateway (mandatory)" and § "Pattern 2: long compile /
-  iterative fix".
-- The prompt to pass `claw`: it should reference (a) the FLOW.md path,
-  (b) this plan, (c) the Coverage Contract table with all rows to
-  implement, (d) the runtime primitives expected per row (`rt.askHuman`,
-  `rt.notifyHuman`, `rt.callAgentJson` with `skills:[...]`, etc.).
-- A short note that the worker reads `claw`'s async completion event,
-  fills in the Coverage Contract implementation references from the
-  resulting `artifact.mjs` line numbers, then calls `flow_build`.
-
-If `claw` isn't available (`doctor` says red), the worker falls back to
-hand-typed writing AND surfaces the gap in `compilation-notes.md` so
-the operator knows.
+Fallback: hand-typed if `claw doctor` is red — note the fallback in `compilation-notes.md`.
 
 ### 8. Files to write
 
