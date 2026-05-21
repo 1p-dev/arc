@@ -95,6 +95,34 @@ Loading more skills than you turn out to need is fine; missing
 one and re-deriving from shallow context is the failure mode
 this skill exists to prevent.
 
+### Compile-plan-specific: load the tools Section 0 actually calls
+
+You will call `flow_triggers_list` in Section 0 (Decision Gates)
+and `flow.runtime.capabilities` for the external-service gate.
+Load them up front so the model has the right tool surface when
+it gets to those questions — otherwise the model wants
+`flow_triggers_list` and the static namespace selects the
+closest available tool (e.g. `flow_build`), which fires a
+spurious misfire that the tool layer then has to reject.
+
+```text
+tools_load({names: [
+  "flow_triggers_list",        // Section 0 — existing trigger rows
+  "flow_runtime_capabilities", // Section 0 — webhook capability gate
+  "workspace_read_file",       // discovery — read FLOW.md / siblings
+  "workspace_list_files",      // discovery — scripts/, config/
+  "context_search",            // discovery — find skills / patterns
+  "flow_compilation_notes"     // optional — read prior notes if recompile
+]})
+```
+
+You are the PLAN agent. You do NOT have — and MUST NOT call —
+`flow_build`, `flow_runs_start`, `flow_triggers_register`,
+`flow_triggers_unregister_flow`, or any other production-side
+action tool. Those belong to the compile worker (Spawn 2).
+If you find yourself wanting one of those, write the requirement
+into `plan.md` and let the worker do it.
+
 ## Step 3 — Write `plan.md` with these 8 sections
 
 Save to `<basePath>/plan.md` (the absolute basePath is in your

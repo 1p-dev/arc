@@ -216,6 +216,39 @@ Spawn prompt MUST include:
   `flowdown-compile-plan` skill. It will tell you to load
   `flowdown-compiler-architect`. Follow its six-step pattern.
   Write the 8 sections + Learnings. Then `task_complete`."
+- **Tool surface — explicit allow + deny list.** Spell it out in
+  the spawn prompt verbatim:
+
+  > You are the PLAN agent. Your job is to WRITE `plan.md`, not
+  > to build anything. The `flowdown-compile-plan` skill will
+  > `tools_load` what you need (`flow_triggers_list`,
+  > `flow_runtime_capabilities`, `workspace_read_file`,
+  > `workspace_list_files`, `context_search`,
+  > `flow_compilation_notes`).
+  >
+  > **DO NOT CALL** `flow_build`, `flow_runs_start`,
+  > `flow_triggers_register`, `flow_triggers_unregister_flow`,
+  > or any other production-side action tool. Those belong to
+  > the compile worker that runs AFTER you. If you find a
+  > production-side action that needs to happen, WRITE IT INTO
+  > `plan.md` and let the worker execute it.
+  >
+  > If your tool surface still includes `flow_build` from a
+  > prior load, treat it as not-yours: do not call it under any
+  > circumstance, including "just to check" or "with a
+  > placeholder". A `flow_build` call from the plan agent has
+  > historically been a wrong-tool misfire (the model wanted
+  > `flow_triggers_list` and the static namespace picked the
+  > closest available tool). The fix is to call
+  > `flow_triggers_list` directly — never `flow_build`.
+
+  Surface the prohibition explicitly because it has been
+  observed as a recurring misfire: plan agent wanted a
+  list/read tool that wasn't loaded, the surface selected
+  `flow_build` as the nearest match, the tool layer had to
+  reject a placeholder build. Loading the right tools (fix in
+  `flowdown-compile-plan`) addresses the cause; this explicit
+  deny is defence-in-depth.
 
 ### Verify the plan before Spawn 2 (HARD GATE)
 
