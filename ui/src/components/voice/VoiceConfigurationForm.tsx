@@ -36,15 +36,11 @@ const STT_MODELS: Record<string, ModelOption[]> = {
     { value: "scribe_v1", label: "Scribe v1", description: "Standard accuracy · batch" },
   ],
   openai: [
-    // Realtime models are the only ones that work against
-    // wss://api.openai.com/v1/realtime — the voice-bot's STT path. The
-    // batch-transcribe ones below are kept for reference / future
-    // non-realtime use but cannot serve the live mic stream.
-    { value: "gpt-4o-mini-realtime-preview", label: "GPT-4o mini Realtime", description: "Realtime websocket · low latency · recommended" },
-    { value: "gpt-4o-realtime-preview", label: "GPT-4o Realtime", description: "Realtime websocket · highest accuracy" },
-    { value: "gpt-4o-mini-transcribe", label: "GPT-4o mini Transcribe (batch only)", description: "Batch · NOT compatible with realtime" },
-    { value: "gpt-4o-transcribe", label: "GPT-4o Transcribe (batch only)", description: "Batch · NOT compatible with realtime" },
-    { value: "whisper-1", label: "Whisper v1 (batch only)", description: "Batch · NOT compatible with realtime" },
+    // Pipecat's OpenAI realtime STT only supports these three; other ids
+    // open the WS but never emit transcripts.
+    { value: "gpt-4o-mini-transcribe", label: "GPT-4o mini Transcribe", description: "Realtime · low latency · recommended" },
+    { value: "gpt-4o-transcribe", label: "GPT-4o Transcribe", description: "Realtime · highest accuracy" },
+    { value: "whisper-1", label: "Whisper v1", description: "Stable · widely supported" },
   ],
 };
 

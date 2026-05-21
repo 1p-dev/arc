@@ -471,9 +471,16 @@ export default function VoicePage() {
     }
 
     const client = ensureClient();
-    const requestData = normaliseForm(form);
+    const requestData: Record<string, unknown> = {
+      ...normaliseForm(form),
+      // ChatGPT-voice path: use OpenAI's unified Realtime audio model whenever
+      // the user has OpenAI configured. ~250ms RTT vs ~2-7s for the chained
+      // STT→LLM→TTS pipeline.
+      realtimeMode: form.sttProvider === "openai" || form.ttsProvider === "openai",
+      realtimeVoice: form.ttsVoiceId || undefined,
+    };
 
-    const validationError = validateVoiceRequest(requestData);
+    const validationError = validateVoiceRequest(requestData as VoiceStartRequest);
     if (validationError) {
       setError(validationError);
       return;
@@ -487,7 +494,7 @@ export default function VoicePage() {
     setCallStatus(null);
 
     try {
-      const preparedSession = await prepareVoiceSession(gateway, requestData);
+      const preparedSession = await prepareVoiceSession(gateway, requestData as VoiceStartRequest);
       const vbUrl = preparedSession.voiceBotUrl;
       if (!vbUrl) throw new Error("Gateway did not return a voice-bot URL. Set VOICE_BOT_PUBLIC_URL on the gateway.");
       voiceBotUrlRef.current = vbUrl;
@@ -496,6 +503,8 @@ export default function VoicePage() {
         ...(preparedSession.session ?? {}),
         ...(preparedSession.runtime ?? {}),
       };
+      if (requestData.realtimeMode) preparedPayload.realtimeMode = true;
+      if (requestData.realtimeVoice) preparedPayload.realtimeVoice = requestData.realtimeVoice;
       if (preparedSession.gatewayId) preparedPayload.gatewayId = preparedSession.gatewayId;
       if (preparedSession.voiceToken) preparedPayload.voiceToken = preparedSession.voiceToken;
       if (preparedSession.voiceExpires) preparedPayload.voiceExpires = preparedSession.voiceExpires;
