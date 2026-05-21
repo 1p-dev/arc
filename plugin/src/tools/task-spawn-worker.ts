@@ -1,0 +1,215 @@
+// task_spawn_worker: atomic claim + spawn.
+//
+// Background. The coordinator's "spawn then check" pattern races:
+//
+//   T0   oc_sessions_spawn(agentId, task=...) -- returns sessionKey immediately
+//   T0+  worker session boots, loads prompt
+//   T0+  ... LLM call to choose first tool ...
+//   T5+  worker calls task_claim -- only NOW is the claim visible
+//
+// If the coordinator calls `job_status` anywhere in T0..T5, it sees
+// status=pending / sessionKey=undefined and concludes "the spawn must
+// have failed, no one is on this task". It then spawns AGAIN. The second
+// worker boots into a task that the first worker eventually claims, so
+// the second worker's task_claim fails and it exits -- wasted LLM time.
+//
+// Observed live on job fe5f45e3 (2026-05-21): both the plan task and the
+// compile task got two spawned workers each; one claim per task succeeded,
+// the other failed. The pattern is independent of the false-completion
+// announce respawn class that commit f42e731e was meant to prevent --
+// this race lives at the spawn-claim seam, not the announce path.
+//
+// Fix shape: claim BEFORE spawn, in the same tool call. By the time this
+// tool returns, `tasks.status === "claimed"` is synchronously true; a
+// subsequent claim attempt by any other session fails with "invalid_status".
+// The race is eliminated at the seam rather than the LLM-reasoning layer.
+//
+// Lifecycle:
+//   1. Coordinator calls task_spawn_worker({jobId, taskId, agentId, brief, ...})
+//   2. Server does a delegated task_claim under the coordinator's session
+//      (same path as if the coordinator called task_claim with explicit
+//      agentId -- task.assignedTo=<worker>, task.sessionKey=<coordinator>).
+//   3. Server spawns a new subagent session on `agentId` with a synthetic
+//      sessionKey, passing the brief + a header instructing the worker to
+//      task_link_session(taskId, jobId) on boot. The link transfers
+//      task.sessionKey from the coordinator to the worker.
+//   4. If the spawn fails, the claim is rolled back (status back to
+//      pending/approved, assignedTo/sessionKey cleared, activity logged).
+//
+// Coordinator does NOT call oc_sessions_spawn for task work -- this tool
+// replaces that pattern. oc_sessions_spawn remains available for non-task
+// spawns (debugger, ad-hoc helpers, etc.) where there's no taskId to claim.
+
+import { randomUUID } from "node:crypto";
+
+import { claimTaskInternal, rollbackClaim } from "./task-claim.js";
+import { getJob } from "../registry.js";
+
+const TASK_LINK_HEADER = (taskId: string, jobId: string) =>
+  `[[oc:worker-task-init]] {"taskId":"${taskId}","jobId":"${jobId}"}\n\n` +
+  `IMPORTANT FIRST STEP: This task has already been claimed for you (delegated by the coordinator). Before doing ANY other work, call:\n\n` +
+  `  task_link_session({ taskId: "${taskId}", jobId: "${jobId}" })\n\n` +
+  `That transfers the claim from the coordinator's session to YOUR session so the UI and the task board point at the right place. The claim is already valid; you do NOT need to call task_claim. After linking, do the work and close with task_complete or task_fail.\n\n` +
+  `--- BRIEF FOLLOWS ---\n`;
+
+type SpawnFn = (params: {
+  sessionKey: string;
+  message: string;
+  deliver: boolean;
+  agentId?: string;
+  idempotencyKey?: string;
+}) => Promise<{ runId: string }>;
+
+export const TaskSpawnWorkerInput = {
+  type: "object",
+  required: ["jobId", "taskId", "agentId", "brief"],
+  properties: {
+    jobId: { type: "string", description: "Job ID containing the task." },
+    taskId: { type: "string", description: "Task to claim and dispatch. Must be in `pending` or `approved` status; the tool fails fast if another session already claimed it." },
+    agentId: {
+      type: "string",
+      description: "Worker agent id (e.g. `general`, `flowdown-compiler`). The task is delegated to this agent and the spawned session runs on it.",
+    },
+    brief: {
+      type: "string",
+      description:
+        "Task brief for the worker. Include the deliverable, constraints, and any files/links the worker needs. A header is prepended automatically instructing the worker to call task_link_session first; you do NOT need to include that instruction yourself.",
+    },
+    label: {
+      type: "string",
+      description: "Optional session label shown in the team-tab sidebar.",
+    },
+  },
+} as const;
+
+export function createTaskSpawnWorkerTool(
+  callerAgentId?: string,
+  callerSessionKey?: string,
+  spawn?: SpawnFn,
+) {
+  return {
+    name: "task_spawn_worker",
+    label: "Spawn Task Worker",
+    description:
+      "Atomically claim a task (delegated to a worker agent) and spawn the worker subagent in one server-side call. " +
+      "Use this INSTEAD of oc_sessions_spawn + task_claim for dispatching task work -- it eliminates the spawn-then-check " +
+      "race where the coordinator sees a still-`pending` task in the seconds between spawn and the worker's own claim, " +
+      "and accidentally spawns a duplicate worker. By the time this tool returns, the task is already claimed; a " +
+      "concurrent claim attempt will fail with invalid_status.",
+    parameters: TaskSpawnWorkerInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { jobId, taskId, agentId, brief, label } = params as {
+        jobId: string;
+        taskId: string;
+        agentId: string;
+        brief: string;
+        label?: string;
+      };
+
+      if (!spawn) {
+        return err(
+          "not_available",
+          "task_spawn_worker requires the subagent runtime, which is not available in this tool registration context. This is a wiring bug -- report it.",
+        );
+      }
+      if (!callerSessionKey) {
+        return err(
+          "no_session",
+          "task_spawn_worker requires the caller's sessionKey to delegate the claim. The plugin tool factory did not capture it.",
+        );
+      }
+
+      // Step 1: delegated claim. Uses the same claimTaskInternal helper as
+      // the regular task_claim tool, so dependency / plan-approval /
+      // status / agent-registration / activity-log / task_sessions rules
+      // are identical. callerAgentId is whatever spawned us (coordinator);
+      // explicitAgentId is the worker we're delegating to. The mismatch
+      // marks this as a delegated claim and records the coordinator's
+      // session as role=claim in task_sessions.
+      const claim = await claimTaskInternal({
+        jobId,
+        taskId,
+        callerAgentId,
+        callerSessionKey,
+        explicitAgentId: agentId,
+      });
+      if (!claim.ok) {
+        if (claim.blocked) {
+          return ok({
+            blocked: true,
+            waitingOn: claim.blocked.waitingOn,
+            message: "Task is blocked on unfinished dependencies; resolve those before spawning a worker.",
+          });
+        }
+        return err(claim.error, claim.message);
+      }
+
+      // Step 2: spawn the worker. Synthetic sessionKey on the worker
+      // agent -- the runtime creates the session when it sees this key
+      // for the first time. The message header is the task-link
+      // instruction; the brief follows it. The worker is expected to
+      // call task_link_session on boot to transfer the claim from the
+      // coordinator's session to its own.
+      const workerSessionKey = `agent:${agentId}:subagent:${randomUUID()}`;
+      const message = `${TASK_LINK_HEADER(taskId, jobId)}${brief.trim()}`;
+      try {
+        const result = await spawn({
+          sessionKey: workerSessionKey,
+          message,
+          deliver: false,
+          agentId,
+          idempotencyKey: `task-spawn:${jobId}:${taskId}:${randomUUID()}`,
+        });
+
+        // Fetch the freshly claimed task so the response shows the
+        // post-claim shape (assignedTo, claimedAt, etc.) without an
+        // extra job_status round-trip on the coordinator side.
+        const job = await getJob(jobId);
+        const refreshed = job
+          ? (await import("../registry.js")).listTasks(jobId)
+          : null;
+        const task = refreshed ? (await refreshed).find((t) => t.id === taskId) : claim.task;
+
+        return ok({
+          taskId,
+          agentId,
+          claimDelegated: true,
+          workerSessionKey,
+          runId: result.runId,
+          label: label ?? null,
+          task,
+          plan: claim.plan,
+          message:
+            `Task ${taskId} claimed (delegated to ${agentId}) and worker session spawned at ${workerSessionKey}. ` +
+            `Wait for the worker's task_completion announce before considering this task done. Do NOT call task_spawn_worker or oc_sessions_spawn for the same task again -- the claim is already held and a second spawn would fail to claim and exit.`,
+        });
+      } catch (error) {
+        // Spawn failed but the claim already succeeded. Roll it back so
+        // the task isn't stuck "claimed" with no worker on it (which
+        // would only get cleaned up after the orchestrator's 15min
+        // stuck-task scan reset).
+        const detail = (error as Error)?.message ?? String(error);
+        await rollbackClaim({
+          jobId,
+          taskId,
+          callerAgentId,
+          callerSessionKey,
+          reason: `task_spawn_worker rolled back: spawn failed (${detail})`,
+        });
+        return err("spawn_failed", `Worker spawn failed; claim has been rolled back so the task is back to pending. Detail: ${detail}`);
+      }
+    },
+  };
+}
+
+function ok(data: Record<string, unknown>) {
+  return {
+    content: [{ type: "text", text: JSON.stringify({ status: "ok", ...data }, null, 2) }],
+  };
+}
+
+function err(code: string, message: string) {
+  return {
+    content: [{ type: "text", text: JSON.stringify({ status: "error", error: code, message }) }],
+  };
+}

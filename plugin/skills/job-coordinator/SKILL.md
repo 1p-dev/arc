@@ -136,27 +136,55 @@ dispatch the next as each completes. For pipeline work, one phase at a time
 
 ## Delegating a task
 
-Every `sessions_spawn` for a worker MUST include in the spawn prompt:
+**Use `task_spawn_worker` for every task dispatch.** It atomically claims
+the task (delegated to the worker agent) and spawns the worker session in
+one server-side call. Do NOT use `oc_sessions_spawn` + `task_claim` as
+separate steps -- the seconds between spawn and the worker's own claim
+look like "no one is on this task" if you check `job_status` in between,
+and the recovery instinct is to spawn another worker. We hit this twice
+on job `fe5f45e3` (2026-05-21): every task got two workers, one claim
+won, the other failed. `task_spawn_worker` collapses the two calls so
+the claim is synchronously visible before the tool returns.
+
+```
+task_spawn_worker({
+  jobId,
+  taskId,
+  agentId: "<worker-agent>",   // e.g. "general", "flowdown-compiler"
+  brief: "<the worker's prompt>",
+  label: "<optional UI label>"
+})
+```
+
+The brief must include:
 
 - **First instruction: `skills_load(skills: ["task-worker"])` and READ
-  IT.** Then claim. The `task-worker` skill is the worker contract --
-  five-step lifecycle, verb rules, file-path rules, what to do when
-  stuck. Workers that skip this skill miss `task_complete`/`task_fail`
+  IT.** The `task-worker` skill is the worker contract -- five-step
+  lifecycle, verb rules, file-path rules, what to do when stuck.
+  Workers that skip this skill miss `task_complete`/`task_fail`
   hygiene and waste retries.
-- Task ID, job ID, run ID.
 - Workspace ID and basePath (from your system prompt).
 - Full task description -- the worker must be able to start without asking.
 - Any domain skill the work needs (`skills_load(skills: ["british-writing-style"])` etc.).
-- "Your FIRST action after loading task-worker is
-  `task_claim(taskId, jobId)`. The claim response tells you whether a
-  plan exists; if it does, read it in full before working."
 - "Before ending: did every part succeed? YES -> `task_complete(taskId,
   jobId, result)`. NO -> `task_fail(taskId, jobId, reason)`. Do not end
   without calling one. `task_drop` is forbidden for workers."
 - "After completing or failing, update plan.md if one exists."
 
-Call `sessions_spawn` with only `task`, `agentId`, `label`, `thinking`. Never
-set `mode` or `thread` for task workers.
+You do NOT need to include task ID, job ID, or "call task_claim first"
+in the brief -- `task_spawn_worker` prepends a header that tells the
+worker to call `task_link_session(taskId, jobId)` (the claim is already
+held under your session; the link transfers ownership to the worker).
+
+**Never call `task_spawn_worker` twice for the same task.** The first
+call holds the claim. The second will fail with `invalid_status`. If
+you see the failure response, read `job_status` -- the task is already
+claimed (by the worker you just spawned, give it 5-30 seconds to call
+`task_link_session`).
+
+`oc_sessions_spawn` is still available for non-task spawns (debugger,
+ad-hoc helpers, jobs you orchestrate without a task board). Don't use
+it for worker dispatch.
 
 Never use placeholder dependency IDs. If task B depends on task A, create A
 first, capture its real ID, then use it in B's `dependsOn`.
