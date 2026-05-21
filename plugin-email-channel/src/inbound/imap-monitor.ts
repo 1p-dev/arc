@@ -31,29 +31,52 @@ export type ImapMonitorHooks = {
 export interface ImapClient {
   connect(): Promise<void>;
   close(): Promise<void>;
-  mailboxOpen(path: string): Promise<unknown>;
+  // ImapFlow's mailboxOpen resolves to a MailboxObject with uidValidity +
+  // uidNext among other fields. We type it loosely here so test fakes don't
+  // have to mimic the full shape.
+  mailboxOpen(path: string): Promise<{ uidValidity?: number | bigint; uidNext?: number; exists?: number } | unknown>;
   fetchOne(seq: string, query: object): Promise<FetchMessageObject | undefined>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  fetch(range: string | object, query: object): AsyncIterable<FetchMessageObject>;
+  fetch(range: string | object, query: object, options?: { uid?: boolean }): AsyncIterable<FetchMessageObject>;
   idle(): Promise<void>;
   on(event: "exists", listener: (payload: { count: number; prevCount: number }) => void): void;
   off(event: "exists", listener: (payload: { count: number; prevCount: number }) => void): void;
   noop?(): Promise<void>;
-  // Mark messages \\Seen so the next unseen-fetch skips them. Without this,
-  // every gateway restart replays the entire backlog of unprocessed unseen
-  // mail. The first arg is a uid string when options.uid=true, which avoids
-  // races against concurrent sequence renumbers on the server.
-  messageFlagsAdd?(
-    range: string | { uid: string },
-    flags: string[],
-    options?: { uid?: boolean },
-  ): Promise<unknown>;
 }
 
 export type ImapClientFactory = (opts: ImapFlowOptions) => ImapClient;
 
 export const defaultImapClientFactory: ImapClientFactory = (opts) =>
   new ImapFlow(opts) as unknown as ImapClient;
+
+/**
+ * Caller-supplied UID cursor hooks. The IMAP monitor only handles the
+ * fetch + dispatch loop; the CALLER owns dedupe state. Pick whatever
+ * storage you like — file, SQLite, in-memory, none. The monitor calls
+ * `getCursor()` on every drain to learn where to start, and calls
+ * `setCursor(uid, uidValidity)` after each successfully handled message
+ * so the caller can persist progress.
+ *
+ * When `getCursor` is omitted the monitor falls back to in-memory cursor
+ * state seeded from `processExisting` (true=start at uid 0; false=start
+ * at uidNext-1). That's fine for tests and short-lived processes but no
+ * dedupe across restarts.
+ */
+export interface CursorHooks {
+  /**
+   * Return the last successfully processed UID for this account. Return
+   * `null` if there's no stored cursor yet — the monitor will seed one
+   * based on `processExisting`.
+   */
+  getCursor?: (accountId: string) => Promise<{ lastProcessedUid: number; uidValidity: number | null } | null>;
+  /**
+   * Persist a new cursor. Called after every successfully handled message.
+   * If this throws, the monitor logs via `onError` and continues — the
+   * next drain will re-fetch this UID, so duplicate-handling cost is the
+   * worst case from a failed persist.
+   */
+  setCursor?: (accountId: string, cursor: { lastProcessedUid: number; uidValidity: number | null }) => Promise<void>;
+}
 
 export class ImapMonitor {
   private client: ImapClient | null = null;
@@ -62,16 +85,22 @@ export class ImapMonitor {
   private readonly reconnectCapMs = 60_000;
   private running = false;
   private _draining = false;
+  // In-memory cursor state. Always present; mirrors what the caller (if
+  // any) has persisted via the cursorHooks. After a successful handler,
+  // both this and the caller's store are updated.
+  private cursor: { lastProcessedUid: number; uidValidity: number | null };
 
   constructor(
     private readonly account: ResolvedEmailAccount,
     private readonly handler: ImapMonitorHandler,
     private readonly hooks: ImapMonitorHooks = {},
     private readonly factory: ImapClientFactory = defaultImapClientFactory,
+    private readonly cursorHooks: CursorHooks = {},
   ) {
     if (account.inbound.mode !== "imap") {
       throw new Error(`ImapMonitor requires inbound.mode = "imap", got ${account.inbound.mode}`);
     }
+    this.cursor = { lastProcessedUid: 0, uidValidity: null };
   }
 
   async start(): Promise<void> {
@@ -130,9 +159,60 @@ export class ImapMonitor {
       logger: false,
     });
     await client.connect();
-    await client.mailboxOpen(cfg.folder);
+    const mailbox = await client.mailboxOpen(cfg.folder);
     this.client = client;
+
+    // Read the caller's stored cursor (if any). If UIDVALIDITY changed
+    // since the caller last saw this mailbox, the stored UID is meaningless
+    // — reset to tail and tell the caller via setCursor so their record
+    // matches reality. If there's no stored cursor, seed from processExisting.
+    const uidValidity = readUidValidity(mailbox);
+    let stored: { lastProcessedUid: number; uidValidity: number | null } | null = null;
+    if (this.cursorHooks.getCursor) {
+      try {
+        stored = await this.cursorHooks.getCursor(this.account.accountId);
+      } catch (err) {
+        // Caller's read failed — fall back to fresh init. Surface so the
+        // operator can fix it; the monitor will run at-most-once-from-tail
+        // until the read works again.
+        this.hooks.onError?.(
+          new Error(`cursor read failed: ${(err as Error).message}`),
+          this.account,
+        );
+      }
+    }
+    if (!stored) {
+      const initial = cfg.processExisting ? 0 : Math.max(0, readUidNext(mailbox) - 1);
+      this.cursor = { lastProcessedUid: initial, uidValidity };
+      await this.persistCursor();
+    } else if (uidValidity != null && stored.uidValidity != null && stored.uidValidity !== uidValidity) {
+      const initial = Math.max(0, readUidNext(mailbox) - 1);
+      this.cursor = { lastProcessedUid: initial, uidValidity };
+      await this.persistCursor();
+      this.hooks.onError?.(
+        new Error(`UIDVALIDITY changed (${stored.uidValidity} → ${uidValidity}); cursor reset to ${initial}`),
+        this.account,
+      );
+    } else {
+      this.cursor = { lastProcessedUid: stored.lastProcessedUid, uidValidity };
+    }
+
     this.hooks.onConnect?.(this.account);
+  }
+
+  private async persistCursor(): Promise<void> {
+    if (!this.cursorHooks.setCursor) return;
+    try {
+      await this.cursorHooks.setCursor(this.account.accountId, {
+        lastProcessedUid: this.cursor.lastProcessedUid,
+        uidValidity: this.cursor.uidValidity,
+      });
+    } catch (err) {
+      this.hooks.onError?.(
+        new Error(`cursor persist failed for uid=${this.cursor.lastProcessedUid}: ${(err as Error).message}`),
+        this.account,
+      );
+    }
   }
 
   private async watch(): Promise<void> {
@@ -141,11 +221,9 @@ export class ImapMonitor {
     const cfg = this.account.inbound.imap;
 
     // Register the EXISTS listener BEFORE the initial drain so any new
-    // arrivals during the drain are queued for follow-up. Without this,
-    // EXISTS events that fire while drainUnseen is iterating get dropped
-    // and those messages stall until the next reconnect. drainUnseen is
-    // serialised by the _draining flag so concurrent EXISTS triggers fold
-    // into a single follow-up pass.
+    // arrivals during the drain are queued for follow-up. drainSinceCursor
+    // is serialised by the _draining flag so concurrent EXISTS triggers
+    // fold into a single follow-up pass.
     let pendingDrain = false;
     const triggerDrain = async () => {
       if (this._draining) {
@@ -155,7 +233,7 @@ export class ImapMonitor {
       pendingDrain = false;
       this._draining = true;
       try {
-        await this.drainUnseen();
+        await this.drainSinceCursor();
       } catch (err) {
         this.hooks.onError?.(err as Error, this.account);
       } finally {
@@ -169,11 +247,13 @@ export class ImapMonitor {
     const onExists = () => { void triggerDrain(); };
     this.client.on("exists", onExists);
 
-    if (cfg.processExisting) {
-      // Initial drain — also flushes any EXISTS that fired during it via the
-      // pendingDrain flag above.
-      await triggerDrain();
-    }
+    // Always drain on connect — the cursor (not processExisting) decides
+    // how far back we go. A fresh install with processExisting:false starts
+    // the cursor at uidNext-1 so this drain is a no-op; a longstanding
+    // install resumes from the last successfully handled UID, catching up
+    // anything that arrived while the adapter was down — regardless of
+    // whether the user has read those messages in their normal Gmail UI.
+    await triggerDrain();
 
     try {
       if (cfg.useIdle) {
@@ -187,7 +267,7 @@ export class ImapMonitor {
           await sleep(cfg.pollIntervalMs, this.abort?.signal);
           if (!this.running) break;
           if (this.client.noop) await this.client.noop();
-          await this.drainUnseen();
+          await this.drainSinceCursor();
         }
       }
     } finally {
@@ -195,21 +275,31 @@ export class ImapMonitor {
     }
   }
 
-  private async drainUnseen(): Promise<void> {
+  // Fetch every message with UID > cursor.lastProcessedUid. Does NOT filter
+  // on the \Seen flag — that's the user's reading state, not ours. We track
+  // our processing state in the persisted cursor so the user can read mail
+  // freely without making it invisible to the adapter.
+  //
+  // After each successful handler call we advance + persist the cursor so a
+  // crash mid-batch resumes from the right place. A handler failure leaves
+  // the cursor untouched for that UID, so the next drain retries it.
+  private async drainSinceCursor(): Promise<void> {
     if (!this.client) return;
-    const range = { seen: false };
+    const startAfter = this.cursor.lastProcessedUid;
+    // UID range "N:*" is INCLUSIVE of N, so ask for startAfter+1 onwards.
+    const range = `${startAfter + 1}:*`;
     const query = { uid: true, envelope: true, source: true, internalDate: true };
 
-    // Buffer the entire fetch BEFORE invoking handlers / mark-seen. ImapFlow
-    // runs one command at a time per connection: issuing a STORE (mark seen)
-    // while a FETCH is mid-iteration silently aborts the fetch on real Gmail,
-    // so on a backlog of N unseen we'd only ever process the first one before
-    // the iterator ends. Collect raw bytes first, release the FETCH, THEN
-    // invoke the handler and mark-seen for each.
+    // Buffer first to avoid issuing other commands while the fetch iterates
+    // — ImapFlow serialises commands per connection and a concurrent command
+    // mid-fetch silently aborts the fetch on real Gmail.
     const buffered: Array<{ uid: number; raw: Buffer; receivedAt: Date; seq?: number }> = [];
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    for await (const msg of this.client.fetch(range as any, query)) {
+    for await (const msg of this.client.fetch(range, query, { uid: true })) {
       if (!this.running) return;
+      const uid = msg.uid ?? 0;
+      // Defensive: if the server returns a UID <= cursor (shouldn't happen
+      // with N:* but some servers are quirky), skip it.
+      if (uid <= startAfter) continue;
       const src = msg.source;
       const raw = Buffer.isBuffer(src) ? src : typeof src === "string" ? Buffer.from(src) : null;
       if (!raw) continue;
@@ -220,43 +310,51 @@ export class ImapMonitor {
           : typeof rawInternalDate === "string"
             ? new Date(rawInternalDate)
             : new Date();
-      buffered.push({ uid: msg.uid ?? 0, raw, receivedAt, seq: msg.seq });
+      buffered.push({ uid, raw, receivedAt, seq: msg.seq });
     }
 
+    // Process in UID order so the cursor only moves forward.
+    buffered.sort((a, b) => a.uid - b.uid);
     for (const item of buffered) {
       if (!this.running) return;
-      let handled = false;
       try {
         await this.handler(
           { uid: item.uid, raw: item.raw, receivedAt: item.receivedAt, seq: item.seq },
           this.account,
         );
-        handled = true;
       } catch (err) {
-        // Surface the error but DO NOT mark seen — leave the message unseen
-        // so the next drain retries it.
+        // Surface the error and STOP advancing the cursor — leaving this UID
+        // unprocessed means the next drain retries it. Continuing past a
+        // failed UID would mean silently dropping mail.
         this.hooks.onError?.(err as Error, this.account);
+        return;
       }
-      if (handled && item.uid > 0) {
-        await this.markSeen(item.uid);
-      }
+      this.cursor = {
+        lastProcessedUid: item.uid,
+        uidValidity: this.cursor.uidValidity,
+      };
+      // Persist after every message so a mid-batch crash resumes cleanly.
+      // Caller's persist failure is non-fatal here — we already handled the
+      // message; next drain may re-process it (idempotent at the caller's
+      // dedupe layer is the caller's responsibility).
+      await this.persistCursor();
     }
   }
 
-  // Mark a uid as \\Seen on the IMAP server. Best-effort: log but do not
-  // throw on failure. Worst case is the message is reprocessed on the next
-  // drain, which the in-memory dedupe cache catches anyway.
-  private async markSeen(uid: number): Promise<void> {
-    if (!this.client?.messageFlagsAdd) return;
-    try {
-      await this.client.messageFlagsAdd(String(uid), ["\\Seen"], { uid: true });
-    } catch (err) {
-      this.hooks.onError?.(
-        new Error(`mark-seen failed for uid=${uid}: ${(err as Error).message}`),
-        this.account,
-      );
-    }
-  }
+}
+
+function readUidValidity(mailbox: unknown): number | null {
+  if (!mailbox || typeof mailbox !== "object") return null;
+  const v = (mailbox as { uidValidity?: number | bigint }).uidValidity;
+  if (typeof v === "number") return v;
+  if (typeof v === "bigint") return Number(v);
+  return null;
+}
+
+function readUidNext(mailbox: unknown): number {
+  if (!mailbox || typeof mailbox !== "object") return 1;
+  const v = (mailbox as { uidNext?: number }).uidNext;
+  return typeof v === "number" && v > 0 ? v : 1;
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {

@@ -168,7 +168,17 @@ function buildProviderRow(spec: ChannelAccountSpec, adapterEnabled: boolean): Fl
   const name = spec.accountId === "default"
     ? `${spec.channelId}-channel`
     : `${spec.channelId}-${spec.accountId}-channel`;
-  const live = spec.enabled && adapterEnabled;
+  // Single source of truth = the spec.enabled flag (channels.<id>.enabled
+  // and channels.<id>.accounts.<accountId>.enabled in openclaw.json).
+  // The operator-channel adapter's enabled() is for OUTBOUND notification
+  // (notify_operator), a separate concern. Channels like email have NO
+  // operator-channel adapter registered yet are valid inbound sources;
+  // gating their channel.message provider on adapter presence was the
+  // bug that made the UI toggle revert. If a channel author wants to
+  // gate inbound on outbound adapter state, do that explicitly in the
+  // adapter, not here. Hold on to the parameter for tests still mocking it.
+  void adapterEnabled;
+  const live = spec.enabled;
   const now = new Date().toISOString();
   // Strip secrets/tokens from metadata before storing — manifestJson
   // is operator-visible and we don't want bot tokens leaking into the
