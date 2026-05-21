@@ -118,7 +118,7 @@ C8: People are first-class contacts. Anyone the flow addresses (ASK
     following anti-patterns as `WARN C8`:
 
     1. **Raw email or phone in step prose.** Bare addresses like
-       `<operator-email>`, `+447712345678`, `dev@somewhere.com`
+       `alice@example.com`, `+15550100123`, `bob@example.org`
        in step body or business rules. Should be `` `contact:<id>` ``.
        Exception: example/illustrative addresses in code-fence prose
        inside `> Hint:` blockquotes.
@@ -136,7 +136,7 @@ C8: People are first-class contacts. Anyone the flow addresses (ASK
        names in business rules count.
 
     4. **Inline address in defaultConfig.** Plan or notes mention
-       baking `fallbackAddress: "..."`, `to: "frank@..."`,
+       baking `fallbackAddress: "..."`, `to: "someone@..."`,
        `operatorEmail: "..."` into bindings. Channel addresses come
        from contacts; only the contact id goes in config.
 

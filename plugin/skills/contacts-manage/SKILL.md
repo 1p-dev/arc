@@ -171,6 +171,158 @@ new primary clears the previous (DB-enforced via partial unique
 index). Flows that fire `rt.ask_human({target:{kind:"operator"}})`
 without a `listId` resolve to the `list_main` primary by default.
 
+## Batch add — operator pastes a block of contacts
+
+The most common contact-creation path: the operator pastes a chunk
+of text ("Alice Example <alice@example.com>, Bob Roe <bob@example.org>",
+or a CSV, or a meeting attendee list copied out of a calendar
+invite, or a Slack member list). The system parses, dedups, and
+adds — no manual one-by-one CRUD by the operator.
+
+The procedure for the LLM:
+
+1. **Identify which list.** Ask the operator: *"Should these go in
+   the main contacts list, or do they belong to a specific
+   project / event / campaign?"* If the latter — see the
+   "Recommending a new list" section below before adding.
+
+2. **Parse the block.** Extract each contact as
+   `{ rawName, rawAddress, rawChannel }`. Be tolerant of formats:
+   `Name <addr>`, `Name (addr)`, `Name — addr`, `addr` alone,
+   one-per-line, CSV. If the channel isn't named (no `tel:`,
+   `tg:`), default to email if the address has `@`, telegram if
+   it's numeric or `@username`.
+
+3. **Pre-flight against the chosen list.** For each parsed entry:
+
+   ```
+   const existing = await contacts_manage({
+     action: "list",
+     listId: "<chosen-list>",
+     limit: 500
+   });
+   ```
+
+   Then compare each parsed entry against the existing rows on
+   BOTH displayName (case-insensitive) AND every channel address.
+   Bucket each parsed entry as:
+   - **new** — no name match, no address match → create
+   - **address collision** — address matches an existing
+     contact's channel → ask the operator if it's the same
+     person (often yes), then skip OR update the existing
+     contact's display name if the new one is clearer
+   - **name collision, different address** — operator decides:
+     same person with a new address (add channel to existing
+     contact) or a different person with the same name (create
+     a new contact, suggest disambiguating the display name)
+
+4. **Confirm before writing.** Show the operator the bucketed
+   summary in plain English ("Found 5: 3 new, 1 already in list
+   under another name, 1 ambiguous — proceed?"). For the 1-2
+   ambiguous cases, ask specifically before the write batch.
+
+5. **Create.** Walk the "new" bucket calling
+   `contacts_manage({action: "contact.create", ...})` for each,
+   then `channel.add` for each channel. Run sequentially — the
+   `address_in_use` error is the safety net if step 3 missed a
+   collision (e.g. someone added in parallel).
+
+6. **Report.** "Added Alice (alice@), Bob (bob@), Carla (carla@)
+   to list_qcon-2026-speakers. Skipped Dan — already in the list as
+   contact_dan." Operator now has the list ready for any flow
+   that takes a `contactListId` or `array of contactId` argument.
+
+### Worked example
+
+Operator says:
+
+> Add these people to a new "QCon 2026 speakers" list:
+> Alice Example, alice@example.com
+> Bob Roe, bob@roe.example
+> Carla Doe, carla@doe.example
+> Dan Quinn, dan@quinn.example
+
+Procedure:
+
+```
+// 1. Create the list
+const list = await contact_lists_manage({
+  action: "create",
+  name: "QCon 2026 speakers",
+  description: "Confirmed speakers for QCon 2026."
+});  // → { id: "list_qcon-2026-speakers", ... }
+
+// 2. (Pre-flight is trivial — the list is brand new, no existing rows.)
+
+// 3. Confirm summary with operator (one chat exchange).
+
+// 4. Create contacts + channels:
+for (const { name, address } of parsed) {
+  const c = await contacts_manage({
+    action: "contact.create",
+    listId: list.id,
+    displayName: name,
+    kind: "external"
+  });
+  await contacts_manage({
+    action: "channel.add",
+    contactId: c.id,
+    channel: "email",
+    address,
+    urgencies: ["normal"]
+  });
+}
+```
+
+If the operator instead pastes into an existing list:
+
+> Add the same crew to the main list.
+
+Insert step (3) — list current contents, surface collisions
+("Alice is already in list_main as contact_alice — keep
+existing, no change needed.") — then create only the genuine
+new entries.
+
+## Recommending a new list
+
+The `main` list isn't a junk drawer. Suggest a new list when the
+cohort is **bounded and named** — an event, a project, a
+customer organisation, a campaign, a workshop. Suggest staying
+in `main` when the contacts are **part of the operator's
+permanent network** — colleagues, recurring collaborators,
+operators themselves.
+
+Good list candidates:
+
+- "Local strategy 2026" — workshop attendees, used by one
+  campaign, archived after
+- "Acme Corp" — every contact at a customer org
+- "Beta testers Q3" — time-bounded group, queried by tag
+- "On-call rotation" — small, stable, queried often
+
+Stay in `main` for:
+
+- The operator's regular colleagues
+- People who get tagged across many lists (use tags instead)
+- One-off contacts that don't belong to a cohort
+
+When the operator says *"send a meeting invite to dev and
+francis"* and neither is in any list yet, ask:
+
+> *"Are these one-off invitees, or part of a cohort I should make
+> a list for (e.g. for a project or recurring meeting)?"*
+
+If one-off: add to `main`. If cohort: create the list first.
+
+A flow can be wired to either:
+- A specific `listId` baked into bindings (one-flow-one-list)
+- A `contactListId` Entry Point arg (one flow, many lists at run
+  time — the caller picks)
+- A query like `filterTags: ["attendee"]` against `list_main`
+  (one flow, dynamic membership)
+
+The flow author and operator decide together at compile time.
+
 ## Renaming or describing a list
 
 ```

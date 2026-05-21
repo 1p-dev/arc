@@ -203,8 +203,8 @@ email or phone, never as an ad-hoc `{name, channel, address}` triple.
 ✓  **NOTIFY** every `contact-list:list_main` member tagged `admin`.
 
 ✗  **ASK** "Frank" for approval.
-✗  **SEND** the draft to <operator-email> and <operator-email>.
-✗  **NOTIFY** the team at <operator-email>.
+✗  **SEND** the draft to alice@example.com and bob@example.org.
+✗  **NOTIFY** the team at admins@example.com.
 ```
 
 For `## Entry Point` args, type them as contact ids (the caller

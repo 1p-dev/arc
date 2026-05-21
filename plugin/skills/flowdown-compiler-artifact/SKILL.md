@@ -495,7 +495,7 @@ channel event:
 {
   "message": {
     "channel": "email" | "telegram" | "...",
-    "accountId": "operator-slug",
+    "accountId": "primary",
     "senderId": "<address-or-id>",
     "chatId": "<thread-id>",
     "messageType": "text",

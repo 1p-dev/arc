@@ -109,7 +109,7 @@ Runs an isolated agent turn.
   "wakeMode": "now",
   "deliver": true,
   "channel": "telegram",
-  "to": "555000123",
+  "to": "12345678",
   "model": "anthropic/claude-haiku-4-5-20251001",
   "timeoutSeconds": 120
 }

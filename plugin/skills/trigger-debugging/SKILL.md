@@ -78,7 +78,7 @@ checks:
 - `filter.text` / `filter.textRegex`
 
 `chatId` is tolerant of `<channel>:<id>` prefixing — manifest filter
-`12345678` matches inbound `telegram:555000123`, both ways. Don't
+`12345678` matches inbound `telegram:12345678`, both ways. Don't
 add the prefix manually in `FLOW.md`; the compiler doesn't need to
 either.
 

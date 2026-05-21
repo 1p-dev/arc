@@ -21,13 +21,13 @@ contact's verified channels without baking addresses into the artifact.
 
 **The directive**: anyone the flow addresses goes through the contacts
 directory. No ad-hoc `{name, channel, address}` triples. No raw email
-addresses or phone numbers in `defaultConfig`. No `to:["frank@..."]`
+addresses or phone numbers in `defaultConfig`. No `to:["someone@..."]`
 inline. Every named person is a contact reference at source time,
 manifest time, and artifact-emission time.
 
 ## Why this rule is absolute
 
-1. **Reply matching.** When `<operator-email>` replies to a scheduling
+1. **Reply matching.** When `bob@example.org` replies to a scheduling
    email, the inbound channel.message provider tags the message with a
    `contactId` *only if* a contact owns that address. Ad-hoc invitee
    triples mean the reply arrives with no contact id and the flow can't
@@ -68,9 +68,9 @@ Good:
 Bad (caught by linter rule C8):
 
 ```markdown
-**SEND** to <operator-email> and <operator-email> the draft.
+**SEND** to alice@example.com and bob@example.org the draft.
 **ASK** "Frank" for approval.
-**NOTIFY** the team at <operator-email>.
+**NOTIFY** the team at admins@example.com.
 ```
 
 For flows with an `## Entry Point` that accepts people as call-time
@@ -164,16 +164,37 @@ await rt.sendEmail({ to: invitee.email, subject: ..., body: ... });
 // ✗ Ad-hoc channel decision
 await rt.notify_human({ target: { kind: "email", address: invitee.email } });
 // ✗ Defaulted address in config
-const recipient = config.fallbackAddress || "<operator-email>";
+const recipient = config.fallbackAddress || "ops@example.com";
 ```
 
 Every one of those bypasses the directory.
+
+## Lists — not everything goes in `list_main`
+
+`list_main` is the operator's permanent network — colleagues,
+recurring collaborators, themselves. **Cohorts get their own list**:
+events, projects, customer organisations, campaigns, workshops.
+
+A flow that addresses a cohort should be wired to ONE of these
+shapes — pick at compile time with the operator:
+
+| Wiring | When to use | Shape in FLOW.md |
+|---|---|---|
+| **Specific listId in bindings** | one-flow-one-cohort, list rarely changes | `bindings.listId = "list_local-strategy-2026"`; flow uses `rt.contacts.find({listId: config.listId})` |
+| **`contactListId` Entry Point arg** | one flow, many cohorts; caller picks at run time | `- \`contactListId\` (string, required) — list of invitees`; flow uses `rt.contacts.find({listId: rt.input.contactListId})` |
+| **`array of contactId` Entry Point arg** | caller hand-picks people from anywhere | `- \`invitees\` (array of contactId, required)`; flow resolves each via `rt.contacts.get` |
+| **Tag query against `list_main`** | dynamic membership, "all admins" style | flow uses `rt.contacts.find({listId: "list_main", filterTags: ["admin"]})` |
+
+The plan agent documents which shape the flow uses under Section 0
+of `plan.md`. If the operator hasn't decided, the plan agent asks
+during pre-flight — that's a cheap ask, vastly cheaper than
+recompiling later when the answer becomes obvious.
 
 ## Pre-flight responsibility split
 
 | Who | When | What |
 |---|---|---|
-| **Build chat** (before compile) | when authoring/recompiling | Resolves every named human in FLOW.md to a contact id; if a contact is missing, asks the operator to add it via `contacts-manage` before compiling. |
+| **Build chat** (before compile) | when authoring/recompiling | Resolves every named human in FLOW.md to a contact id. If a contact / list is missing, helps the operator add it via `contacts-manage` (the "batch paste-and-add" recipe handles the common "I pasted a block of attendees" case — with dedup and cohort-list suggestion built in). Compile does not start until every referenced contact / list exists. |
 | **Coordinator** (during compile) | preflight, before spawning the plan agent | Confirms `list_main` has a primary contact for `kind:"operator"` if the flow uses generic operator references. |
 | **Plan agent** | during planning | Verifies every named-person `contact:<id>` ref in FLOW.md resolves; lists any gap under Section 0 → "Contacts wiring". |
 | **Compile worker** | during artifact write | Embeds `validateContactRef` calls at `main()` entry for every contact-id argument; emits `target:{kind:"contact", id}` for every human send/notify/ask. |
