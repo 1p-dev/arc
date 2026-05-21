@@ -1,25 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, ChevronDown, ChevronRight, Copy, RefreshCw, Wrench } from "lucide-react";
-import PageShell from "@/components/PageShell";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import PageShell from "@/components/PageShell";
+import { PageHeader } from "@/components/PageHeader";
 import { useGateway } from "@/gateway/hooks";
 import { cn } from "@/lib/utils";
 
 /**
- * Observe — trace viewer over our existing prompt-capture data.
+ * /manage/observe — LLM trace viewer.
  *
- * Backed by the gateway's `observe.sessions.list` + `observe.session.get`
- * RPCs (plugin/src/rpc/observe.ts), which scan capture files already
- * written by the llm-capture hook. No new data pipeline — pure UI on
- * data we've been recording all along.
+ * Reads existing prompt-capture data (one JSON file per session, written
+ * by hooks/llm-capture.ts) via two gateway RPCs in plugin/src/rpc/observe.ts.
  *
- * Three columns:
- *   - Left: sessions list (newest first; agentId + model + tokens + ago)
- *   - Right: when a session is selected, show full capture
- *       - system prompt (collapsible — usually long)
- *       - last user prompt
- *       - tool list (expandable per-tool schema)
- *       - provider/model + token totals
+ * Layout mirrors Voice (the design reference for premium operator surfaces):
+ *   - Header row: icon-in-rounded-bg + h1 + subtitle + status badges
+ *   - Two-column grid: 380px session list + flexible capture detail
+ *   - Card primitives (rounded-lg, --shadow-xs, Figma-spec border)
  */
 
 interface SessionSummary {
@@ -88,21 +86,21 @@ function Collapsible({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="border border-border rounded-lg bg-card">
+    <div className="rounded-lg border border-border bg-muted/30">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center gap-2 px-3 py-2 text-sm font-semibold hover:bg-muted/50 transition-colors"
+        className="w-full flex items-center gap-2 px-4 py-3 text-sm font-semibold hover:bg-muted/50 transition-colors rounded-lg"
       >
-        {open ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-        <span className="flex-1 text-left">{title}</span>
+        {open ? <ChevronDown className="w-4 h-4 text-muted-foreground" /> : <ChevronRight className="w-4 h-4 text-muted-foreground" />}
+        <span className="flex-1 text-left text-foreground">{title}</span>
         {badge && (
-          <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
             {badge}
           </span>
         )}
       </button>
-      {open && <div className="border-t border-border p-3">{children}</div>}
+      {open && <div className="border-t border-border p-4">{children}</div>}
     </div>
   );
 }
@@ -117,10 +115,10 @@ function CopyButton({ text }: { text: string }) {
         setCopied(true);
         setTimeout(() => setCopied(false), 1500);
       }}
-      className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+      className="inline-flex items-center gap-1.5 text-xs px-2 py-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
       title="Copy to clipboard"
     >
-      <Copy className="w-3 h-3" />
+      <Copy className="w-3.5 h-3.5" />
       {copied ? "copied" : "copy"}
     </button>
   );
@@ -152,7 +150,6 @@ export default function Observe() {
         setTotal(payload.total);
       } else {
         const msg = res.error?.message ?? "Unable to list sessions";
-        // Graceful degradation if gateway plugin missing this RPC
         if (/unknown method/i.test(msg)) {
           setError("plugin_not_loaded");
         } else {
@@ -199,217 +196,265 @@ export default function Observe() {
     return Array.from(set).sort();
   }, [sessions]);
 
+  // Plugin-missing state — premium status-warn card matching Voice page's
+  // "Voice setup required" treatment.
   if (error === "plugin_not_loaded") {
     return (
       <PageShell maxWidth="full">
-        <div className="max-w-2xl mx-auto rounded-lg border border-[hsl(var(--status-warn))] bg-[hsl(var(--status-warn))]/10 p-6">
-          <div className="text-sm font-semibold mb-2">Gateway plugin not loaded</div>
-          <p className="text-sm text-muted-foreground">
-            The Observe page needs the <code className="text-xs px-1 rounded bg-muted">observe.*</code> RPCs from the
-            team-orchestration plugin. They were added in this commit — make sure the plugin has been rebuilt and the
-            gateway restarted, then refresh.
-          </p>
-          <Button onClick={() => void refresh()} variant="outline" size="sm" className="mt-4">
-            <RefreshCw className="w-4 h-4 mr-2" />
-            Retry
-          </Button>
+        <div className="space-y-6">
+          <PageHeader
+            icon={Activity}
+            title="Observe"
+            description="Trace viewer over captured LLM calls — every system prompt, user turn, tool, and token count."
+          />
+          <div className="space-y-4 rounded-xl border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] p-4 max-w-2xl">
+            <div>
+              <h3 className="text-sm font-semibold text-foreground">Gateway plugin not loaded</h3>
+              <p className="mt-1 text-sm text-muted-foreground">
+                The Observe page needs the <code className="rounded bg-muted px-1.5 py-0.5 text-xs">observe.*</code> RPCs
+                from the team-orchestration plugin. Rebuild the plugin and restart the gateway, then refresh.
+              </p>
+            </div>
+            <Button onClick={() => void refresh()} variant="outline" size="sm" className="rounded-full">
+              <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+              Retry
+            </Button>
+          </div>
         </div>
       </PageShell>
     );
   }
 
   return (
-    <PageShell maxWidth="full" padding="p-0">
-      <div className="flex h-full flex-col">
-        {/* Header */}
-        <div className="border-b border-border bg-card px-4 py-3 flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <Activity className="w-4 h-4 text-brand-icon" />
-            <span className="text-sm font-semibold">Observe</span>
-            <span className="text-xs text-muted-foreground">
-              {total} session{total === 1 ? "" : "s"}
-            </span>
-          </div>
-          <div className="ml-auto flex items-center gap-2">
-            <select
-              value={agentFilter}
-              onChange={(e) => setAgentFilter(e.target.value)}
-              className="h-8 rounded-md border border-border bg-card px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
-            >
-              <option value="">All agents</option>
-              {agentIds.map((id) => (
-                <option key={id} value={id}>
-                  {id}
-                </option>
-              ))}
-            </select>
-            <Button onClick={() => void refresh()} variant="outline" size="sm" disabled={loading}>
-              <RefreshCw className={cn("w-4 h-4 mr-2", loading && "animate-spin")} />
-              Refresh
-            </Button>
-          </div>
-        </div>
+    <PageShell maxWidth="full">
+      <div className="space-y-6">
+        <PageHeader
+          icon={Activity}
+          title="Observe"
+          description="Trace viewer over captured LLM calls — every system prompt, user turn, tool, and token count."
+          actions={
+            <>
+              <Badge variant="secondary">
+                {total} session{total === 1 ? "" : "s"}
+              </Badge>
+              <select
+                value={agentFilter}
+                onChange={(e) => setAgentFilter(e.target.value)}
+                className="h-9 rounded-full border border-border bg-card px-3 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+              >
+                <option value="">All agents</option>
+                {agentIds.map((id) => (
+                  <option key={id} value={id}>
+                    {id}
+                  </option>
+                ))}
+              </select>
+              <Button onClick={() => void refresh()} variant="outline" size="sm" disabled={loading} className="rounded-full">
+                <RefreshCw className={cn("w-3.5 h-3.5 mr-1.5", loading && "animate-spin")} />
+                Refresh
+              </Button>
+            </>
+          }
+        />
 
-        <div className="flex flex-1 min-h-0 overflow-hidden">
-          {/* Left: sessions list */}
-          <div className="w-[360px] shrink-0 border-r border-border overflow-y-auto bg-muted/20">
-            {loading && sessions.length === 0 ? (
-              <div className="p-6 text-xs text-muted-foreground text-center">Loading captures…</div>
-            ) : sessions.length === 0 ? (
-              <div className="p-6 text-xs text-muted-foreground text-center">
-                No captures yet. They'll appear here automatically once any agent answers a prompt.
-              </div>
-            ) : (
-              <div className="divide-y divide-border">
-                {sessions.map((s) => {
-                  const isSelected =
-                    selected?.agentId === s.agentId && selected?.fileHash === s.fileHash;
-                  return (
-                    <button
-                      key={`${s.agentId}:${s.fileHash}`}
-                      type="button"
-                      onClick={() => setSelected({ agentId: s.agentId, fileHash: s.fileHash })}
-                      className={cn(
-                        "w-full text-left px-3 py-2.5 hover:bg-card transition-colors",
-                        isSelected && "bg-card border-l-2 border-l-brand-icon",
-                      )}
-                    >
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="text-sm font-semibold truncate flex-1">
-                          {s.agentId}
-                          {s.isLatest && (
-                            <span className="ml-2 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-brand-icon/15 text-brand-icon">
-                              LATEST
-                            </span>
-                          )}
-                        </span>
-                        <span className="text-[10px] text-muted-foreground shrink-0">{timeAgo(s.capturedAt)}</span>
-                      </div>
-                      <div className="text-[11px] text-muted-foreground truncate">
-                        {s.provider}/{s.model}
-                      </div>
-                      <div className="mt-1 flex items-center gap-3 text-[11px] text-muted-foreground">
-                        <span>in {fmtTokens(s.inputTokens)}</span>
-                        <span>out {fmtTokens(s.outputTokens)}</span>
-                        <span>
-                          <Wrench className="w-3 h-3 inline mr-0.5" />
-                          {s.toolCount}
-                        </span>
-                        <span>{s.historyCount} turns</span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Right: capture detail */}
-          <div className="flex-1 min-w-0 overflow-y-auto p-4 bg-background">
-            {!selected ? (
-              <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
-                Select a session from the left to inspect its captured prompt.
-              </div>
-            ) : captureLoading ? (
-              <div className="text-sm text-muted-foreground">Loading capture…</div>
-            ) : !capture ? (
-              <div className="text-sm text-muted-foreground">No data for this session.</div>
-            ) : (
-              <div className="max-w-4xl mx-auto space-y-3">
-                {/* Header strip */}
-                <div className="rounded-lg border border-border bg-card p-3">
-                  <div className="text-xs font-semibold text-muted-foreground mb-1">SESSION</div>
-                  <div className="text-sm font-mono text-foreground break-all">
-                    {capture.sessionKey ?? "(no sessionKey)"}
-                  </div>
-                  <div className="mt-2 grid grid-cols-2 gap-3 text-xs">
-                    <div>
-                      <span className="text-muted-foreground">Provider/model</span>
-                      <div className="font-mono text-foreground">
-                        {capture.provider}/{capture.model}
-                      </div>
-                    </div>
-                    <div>
-                      <span className="text-muted-foreground">Captured</span>
-                      <div className="font-mono text-foreground">{new Date(capture.capturedAt).toLocaleString()}</div>
-                    </div>
-                    <div>
-                      <span className="text-muted-foreground">Input tokens</span>
-                      <div className="font-mono text-foreground">{fmtTokens(capture.inputTokens ?? null)}</div>
-                    </div>
-                    <div>
-                      <span className="text-muted-foreground">Output tokens</span>
-                      <div className="font-mono text-foreground">{fmtTokens(capture.outputTokens ?? null)}</div>
-                    </div>
-                    <div>
-                      <span className="text-muted-foreground">History</span>
-                      <div className="font-mono text-foreground">{capture.historyCount} turns</div>
-                    </div>
-                    <div>
-                      <span className="text-muted-foreground">Tools loaded</span>
-                      <div className="font-mono text-foreground">{capture.tools.length}</div>
-                    </div>
-                  </div>
+        {/* Two-column grid */}
+        <div className="grid gap-6 xl:grid-cols-[380px_minmax(0,1fr)]">
+          {/* Sessions list */}
+          <Card className="h-fit">
+            <CardHeader>
+              <CardTitle>Sessions</CardTitle>
+              <CardDescription>
+                One capture per agent turn. Newest first. Click to inspect the full prompt.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="p-0">
+              {loading && sessions.length === 0 ? (
+                <div className="px-6 py-10 text-sm text-muted-foreground text-center">Loading captures…</div>
+              ) : sessions.length === 0 ? (
+                <div className="px-6 py-10 text-sm text-muted-foreground text-center">
+                  No captures yet. They'll appear here automatically once any agent answers a prompt.
                 </div>
+              ) : (
+                <div className="divide-y divide-border max-h-[70vh] overflow-y-auto">
+                  {sessions.map((s) => {
+                    const isSelected =
+                      selected?.agentId === s.agentId && selected?.fileHash === s.fileHash;
+                    return (
+                      <button
+                        key={`${s.agentId}:${s.fileHash}`}
+                        type="button"
+                        onClick={() => setSelected({ agentId: s.agentId, fileHash: s.fileHash })}
+                        className={cn(
+                          "w-full text-left px-5 py-3 hover:bg-muted/30 transition-colors",
+                          isSelected && "bg-muted/50 border-l-2 border-l-brand-icon",
+                        )}
+                      >
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className="text-sm font-semibold truncate flex-1 text-foreground">{s.agentId}</span>
+                          {s.isLatest && (
+                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 font-medium">
+                              LATEST
+                            </Badge>
+                          )}
+                          <span className="text-[11px] text-muted-foreground shrink-0">{timeAgo(s.capturedAt)}</span>
+                        </div>
+                        <div className="text-xs text-muted-foreground truncate">
+                          {s.provider} / {s.model}
+                        </div>
+                        <div className="mt-1.5 flex items-center gap-3 text-[11px] text-muted-foreground">
+                          <span>in {fmtTokens(s.inputTokens)}</span>
+                          <span>out {fmtTokens(s.outputTokens)}</span>
+                          <span className="inline-flex items-center gap-0.5">
+                            <Wrench className="w-3 h-3" />
+                            {s.toolCount}
+                          </span>
+                          <span>{s.historyCount} turns</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
 
-                {/* Last user prompt */}
-                <Collapsible
-                  title="User prompt (last turn)"
-                  badge={`${capture.userPrompt.length} chars`}
-                  defaultOpen={true}
-                >
-                  <div className="flex items-center justify-end mb-2">
-                    <CopyButton text={capture.userPrompt} />
-                  </div>
-                  <pre className="text-xs whitespace-pre-wrap break-words text-foreground font-mono bg-muted/30 p-3 rounded">
-                    {capture.userPrompt || "(empty)"}
-                  </pre>
-                </Collapsible>
-
-                {/* System prompt */}
-                <Collapsible
-                  title="System prompt"
-                  badge={`${capture.systemPrompt.length} chars`}
-                  defaultOpen={false}
-                >
-                  <div className="flex items-center justify-end mb-2">
-                    <CopyButton text={capture.systemPrompt} />
-                  </div>
-                  <pre className="text-xs whitespace-pre-wrap break-words text-foreground font-mono bg-muted/30 p-3 rounded max-h-[60vh] overflow-y-auto">
-                    {capture.systemPrompt}
-                  </pre>
-                </Collapsible>
-
-                {/* Tools */}
-                <Collapsible title="Tools loaded" badge={`${capture.tools.length}`} defaultOpen={false}>
-                  {capture.tools.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">No tools loaded for this turn.</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {capture.tools.map((t, i) => (
-                        <Collapsible
-                          key={`${t.name}:${i}`}
-                          title={t.name}
-                          badge={t.description.slice(0, 50) + (t.description.length > 50 ? "…" : "")}
-                        >
-                          <div className="space-y-2">
-                            <div>
-                              <div className="text-[11px] font-semibold text-muted-foreground mb-1">DESCRIPTION</div>
-                              <p className="text-xs text-foreground">{t.description || "(no description)"}</p>
-                            </div>
-                            <div>
-                              <div className="text-[11px] font-semibold text-muted-foreground mb-1">SCHEMA</div>
-                              <pre className="text-[11px] font-mono bg-muted/30 p-2 rounded overflow-x-auto">
-                                {JSON.stringify(t.schema, null, 2)}
-                              </pre>
-                            </div>
-                          </div>
-                        </Collapsible>
-                      ))}
+          {/* Capture detail */}
+          <div className="space-y-6">
+            {!selected ? (
+              <Card>
+                <CardContent className="py-16 text-center text-sm text-muted-foreground">
+                  Select a session from the left to inspect its captured prompt.
+                </CardContent>
+              </Card>
+            ) : captureLoading ? (
+              <Card>
+                <CardContent className="py-10 text-sm text-muted-foreground text-center">Loading capture…</CardContent>
+              </Card>
+            ) : !capture ? (
+              <Card>
+                <CardContent className="py-10 text-sm text-muted-foreground text-center">
+                  No data for this session.
+                </CardContent>
+              </Card>
+            ) : (
+              <>
+                {/* Session metadata card */}
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Session</CardTitle>
+                    <CardDescription>
+                      <span className="font-mono break-all">{capture.sessionKey ?? "(no sessionKey)"}</span>
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
+                      <div>
+                        <div className="text-xs text-muted-foreground">Provider / model</div>
+                        <div className="mt-1 font-mono text-foreground">
+                          {capture.provider} / {capture.model}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-xs text-muted-foreground">Captured</div>
+                        <div className="mt-1 font-mono text-foreground">
+                          {new Date(capture.capturedAt).toLocaleString()}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-xs text-muted-foreground">History</div>
+                        <div className="mt-1 font-mono text-foreground">{capture.historyCount} turns</div>
+                      </div>
+                      <div>
+                        <div className="text-xs text-muted-foreground">Input tokens</div>
+                        <div className="mt-1 font-mono text-foreground">{fmtTokens(capture.inputTokens ?? null)}</div>
+                      </div>
+                      <div>
+                        <div className="text-xs text-muted-foreground">Output tokens</div>
+                        <div className="mt-1 font-mono text-foreground">{fmtTokens(capture.outputTokens ?? null)}</div>
+                      </div>
+                      <div>
+                        <div className="text-xs text-muted-foreground">Tools loaded</div>
+                        <div className="mt-1 font-mono text-foreground">{capture.tools.length}</div>
+                      </div>
                     </div>
-                  )}
-                </Collapsible>
-              </div>
+                  </CardContent>
+                </Card>
+
+                {/* Prompts card */}
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Prompts</CardTitle>
+                    <CardDescription>
+                      The system prompt and the most recent user turn. Click to expand.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <Collapsible
+                      title="User prompt (last turn)"
+                      badge={`${capture.userPrompt.length} chars`}
+                      defaultOpen={true}
+                    >
+                      <div className="flex items-center justify-end mb-2">
+                        <CopyButton text={capture.userPrompt} />
+                      </div>
+                      <pre className="text-xs whitespace-pre-wrap break-words text-foreground font-mono bg-card p-3 rounded-md border border-border max-h-[40vh] overflow-y-auto">
+                        {capture.userPrompt || "(empty)"}
+                      </pre>
+                    </Collapsible>
+
+                    <Collapsible
+                      title="System prompt"
+                      badge={`${capture.systemPrompt.length} chars`}
+                      defaultOpen={false}
+                    >
+                      <div className="flex items-center justify-end mb-2">
+                        <CopyButton text={capture.systemPrompt} />
+                      </div>
+                      <pre className="text-xs whitespace-pre-wrap break-words text-foreground font-mono bg-card p-3 rounded-md border border-border max-h-[60vh] overflow-y-auto">
+                        {capture.systemPrompt}
+                      </pre>
+                    </Collapsible>
+                  </CardContent>
+                </Card>
+
+                {/* Tools card */}
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Tools loaded</CardTitle>
+                    <CardDescription>
+                      Every tool the agent had available on this turn — name, description, and JSON schema.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {capture.tools.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">No tools loaded for this turn.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {capture.tools.map((t, i) => (
+                          <Collapsible
+                            key={`${t.name}:${i}`}
+                            title={t.name}
+                            badge={t.description.slice(0, 60) + (t.description.length > 60 ? "…" : "")}
+                          >
+                            <div className="space-y-3">
+                              <div>
+                                <div className="text-xs font-semibold text-muted-foreground mb-1">Description</div>
+                                <p className="text-sm text-foreground">{t.description || "(no description)"}</p>
+                              </div>
+                              <div>
+                                <div className="text-xs font-semibold text-muted-foreground mb-1">Schema</div>
+                                <pre className="text-xs font-mono bg-card p-3 rounded-md border border-border overflow-x-auto">
+                                  {JSON.stringify(t.schema, null, 2)}
+                                </pre>
+                              </div>
+                            </div>
+                          </Collapsible>
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </>
             )}
           </div>
         </div>
