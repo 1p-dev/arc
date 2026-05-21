@@ -32,7 +32,6 @@ import {
   readSettings,
   type MemorySystemRow,
 } from "../memory-systems.js";
-import { isAgentSandboxed } from "../agent-sandbox.js";
 
 function err(code: string, message: string) {
   return { status: "error", error: code, message };
@@ -115,18 +114,11 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
     },
     async execute(_id: string, params: Record<string, unknown>) {
       try {
-        // Sandbox guard: customer-facing sandboxed agents must never write
-        // into operator engram or per-skill notes. Passthrough agents have
-        // no force-loaded tools and can't `tools_load`, so they're already
-        // unable to reach this code path -- but we don't gate them here
-        // because there's no per-agent "isPassthrough" check that's as
-        // cheap as isAgentSandboxed. The natural unreachability is enough.
-        if (agentId && isAgentSandboxed(agentId)) {
-          return err(
-            "sandbox_blocked",
-            "save_memory is not available to sandboxed agents. Memory writes are an operator-only action.",
-          );
-        }
+        // save_memory is available to every agent except passthrough.
+        // Sandboxed agents can write into the memory systems they have
+        // `w` access to in the system's access.json -- the per-system
+        // access check below handles the security boundary, not a
+        // blanket sandbox refusal.
         const targetSlug = typeof params.target_slug === "string" ? params.target_slug.trim() : "";
         const lessonRaw = typeof params.lesson === "string" ? params.lesson.trim() : "";
         const skillName = typeof params.skill === "string" ? params.skill.trim() : "";
