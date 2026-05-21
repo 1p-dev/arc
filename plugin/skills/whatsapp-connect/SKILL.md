@@ -35,11 +35,13 @@ gateway({ action: "config.patch", path: "channels.whatsapp", raw: JSON.stringify
   enabled: true,
   dmPolicy: "allowlist",
   allowFrom: ["+<user's number>"],
-  groupPolicy: "off"
+  groupPolicy: "disabled"
 }) })
 ```
 
 This ensures only the user's number can DM the agent. Everyone else is ignored.
+
+**`groupPolicy` accepts `"open" | "allowlist" | "disabled"` only.** Do not use `"off"` -- the gateway rejects it with `INVALID_CONFIG` and the WhatsApp plugin will not load. Use `"disabled"` for the same effect (agent stays out of all groups).
 
 ### Step 2: Generate QR
 
@@ -109,7 +111,7 @@ To add multiple groups, include all JIDs in `groupAllowFrom` and add entries to 
 
 ```
 gateway({ action: "config.patch", path: "channels.whatsapp", raw: JSON.stringify({
-  groupPolicy: "off"
+  groupPolicy: "disabled"
 }) })
 ```
 
@@ -152,7 +154,7 @@ If the WhatsApp session drops (phone restart, Baileys timeout):
 |---|---|---|
 | `dmPolicy` | `"allowlist"` / `"pairing"` / `"open"` | Who can DM the agent. **Always use `"allowlist"`** |
 | `allowFrom` | `string[]` | Phone numbers allowed to DM (e.g. `["+447700900123"]`) |
-| `groupPolicy` | `"allowlist"` / `"open"` / `"off"` | Which groups the agent participates in |
+| `groupPolicy` | `"allowlist"` / `"open"` / `"disabled"` | Which groups the agent participates in. Note: `"off"` is rejected with `INVALID_CONFIG` -- use `"disabled"` |
 | `groupAllowFrom` | `string[]` | Group JIDs allowed (e.g. `["120363XXX@g.us"]`) |
 | `groups` | `Record<JID, { requireMention?: boolean }>` | Per-group config |
 | `selfChatMode` | `boolean` | Allow the user to chat with themselves via the agent |
@@ -170,6 +172,7 @@ If the WhatsApp session drops (phone restart, Baileys timeout):
 | QR code expires before scan | Baileys QR TTL ~60s | Generate a new one with `action: "start"` |
 | QR not visible in chat | `qrMarkdown` not in response | Copy the `qrMarkdown` field verbatim into your message |
 | `whatsapp_not_installed` | Extension not loaded | Install with `openclaw plugins install whatsapp`, restart gateway |
+| `config reload skipped (invalid config): channels.whatsapp.groupPolicy` | Patched `groupPolicy: "off"` -- not a valid value | Re-patch with `groupPolicy: "disabled"` (schema accepts `"open" \| "allowlist" \| "disabled"`) |
 | Session drops after hours | Baileys reconnection | Re-scan QR with `force: true`; config is preserved |
 
 ---
