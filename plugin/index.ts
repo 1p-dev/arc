@@ -78,13 +78,14 @@ import {
   createFlowRunsTreeTool as createFlowRunsTreeToolV4,
 } from "./src/runtime-v4/flowRunsTool.js";
 import { createFlowBuildTool as createFlowBuildToolV4 } from "./src/runtime-v4/flowBuildTool.js";
-import { ensureMediatorAgent } from "./src/runtime-v4/mediatorAgent.js";
-import {
-  createCompleteAskTool as createCompleteAskToolV4,
-  createFailAskTool as createFailAskToolV4,
-  createTouchAskTool as createTouchAskToolV4,
-  createExtendAskTool as createExtendAskToolV4,
-} from "./src/runtime-v4/mediatorTools.js";
+// The mediator scaffolding (ensureMediatorAgent / complete_ask / fail_ask /
+// touch / extend tools / spawnFreshMediator / the flow-ask-mediator skill /
+// the auto-provisioned `mediator` system agent) is gone — see
+// planning/flowdown-v5/SKELETON.md § 10. ask_human now sends the question
+// on the resolved channel and the dispatcher matches the next inbound on
+// that conversation to the pending ask. There is no LLM-in-the-middle that
+// can self-answer from context, so the verbs that existed to let it do
+// that aren't needed.
 
 // Misc glue (cache primers + dynamic tools + site settings)
 import { loadToolConfigCache } from "./src/agent-tool-config.js";
@@ -176,12 +177,6 @@ const teamOrchestration = {
     registerWebhookVerbs(api);
     registerWebhookIngressRoute(api);
     startDispatcherV4(api);
-    // Auto-provision the `mediator` system agent. Idempotent — no-ops
-    // if the agent already exists in this workspace's config. Fires
-    // asynchronously so a slow config write doesn't block plugin boot.
-    void ensureMediatorAgent(api).catch((err) =>
-      api.logger?.warn?.(`[runtime-v4] mediator agent provisioning failed: ${(err as Error).message}`),
-    );
 
     // Contacts directory mutation tool. The agent runs all CRUD over
     // contacts + their channel rows through this single tool; reads
@@ -218,18 +213,13 @@ const teamOrchestration = {
     // worker just calls it like flow_runs_start. See flowBuildTool.ts.
     api.registerTool((_ctx: any) => createFlowBuildToolV4());
 
-    // Pattern A mediator tools — complete_ask / fail_ask / touch / extend.
-    // The host LLM (the agent that owns the session targeted by ask_human)
-    // calls these to wrap up a pending ask. Each tool scope-checks the
-    // calling session's sessionKey against the ask's mediatorSessionKey
-    // before mutating, so the tools are safe to expose universally.
-    // sessionKey is captured at factory time because per-call ctx does
-    // not reliably carry session context for plugin tools (same caveat
-    // as tools_load above).
-    api.registerTool((ctx: any) => createCompleteAskToolV4(ctx?.sessionKey));
-    api.registerTool((ctx: any) => createFailAskToolV4(ctx?.sessionKey));
-    api.registerTool((ctx: any) => createTouchAskToolV4(ctx?.sessionKey));
-    api.registerTool((ctx: any) => createExtendAskToolV4(ctx?.sessionKey));
+    // complete_ask / fail_ask / touch / extend used to be mediator-LLM
+    // verbs. Now that ask resolution doesn't route through an LLM
+    // mediator (see planning/flowdown-v5/SKELETON.md § 10), these tools
+    // are gone — completion happens in the dispatcher on inbound match,
+    // touch happens on inbound activity. If a future flow needs an
+    // operator-cancel verb, it should be a workspace-action tool, not a
+    // mediator-LLM action.
 
     // Flow conversation lock — note: the actual muzzle happens in the
     // existing inbound_claim handler in setup-operator-channel.ts.

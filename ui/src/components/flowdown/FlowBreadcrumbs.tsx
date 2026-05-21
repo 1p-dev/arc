@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import { ChevronLeft, Maximize2, Minimize2, RefreshCw, X, ZoomIn, ZoomOut } from "lucide-react";
 import type { FlowdownStackFrame } from "@/components/right-panel/RightPanelContext";
 
@@ -7,7 +7,9 @@ import type { FlowdownStackFrame } from "@/components/right-panel/RightPanelCont
 // ---------------------------------------------------------------------------
 //
 // Top toolbar for the flowdown pane. Shows the sub-flow stack as
-// breadcrumbs, plus zoom / fit / refresh / close controls.
+// breadcrumbs, plus zoom / fit / refresh / close controls. An optional
+// `tabs` slot lets the host attach extra controls (e.g. flow-info tab
+// strip) between the breadcrumbs and the zoom group.
 
 interface FlowBreadcrumbsProps {
   stack: FlowdownStackFrame[];
@@ -21,6 +23,8 @@ interface FlowBreadcrumbsProps {
   onClose: () => void;
   zoomPercent: number;
   isWide: boolean;
+  /** Optional controls rendered between the crumbs and the zoom group. */
+  tabs?: ReactNode;
 }
 
 function FlowBreadcrumbsImpl({
@@ -35,6 +39,7 @@ function FlowBreadcrumbsImpl({
   onClose,
   zoomPercent,
   isWide,
+  tabs,
 }: FlowBreadcrumbsProps) {
   const canPop = stack.length > 1;
   return (
@@ -68,6 +73,13 @@ function FlowBreadcrumbsImpl({
           );
         })}
       </div>
+
+      {tabs && (
+        <>
+          <div style={{ width: 1, height: 18, background: "hsl(var(--border))", margin: "0 4px" }} />
+          <div className="fd-tb-tabs">{tabs}</div>
+        </>
+      )}
 
       <div style={{ width: 1, height: 18, background: "hsl(var(--border))", margin: "0 4px" }} />
 

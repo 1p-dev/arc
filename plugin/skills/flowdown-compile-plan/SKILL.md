@@ -82,6 +82,7 @@ skills_load({names: [
   "flowdown-compiler-logging",        // log/event/progress contract
   "flowdown-compiler-credentials",    // any external API / token / env var
   "flowdown-compiler-triggers",       // any `## Trigger` shape
+  "flowdown-compiler-email-channel",  // load if any email trigger or send
   "flowdown-compiler-contacts",       // named people / `**ASK OPERATOR**` / `channel:operator`
   "flowdown-compiler-providers",      // service / channel adapter the workspace needs
 ]})
@@ -248,7 +249,9 @@ explicitly — which is the spine, which is the inlined branch.
 One of (or a fusion of):
 
 - `operator-approval` — Trigger → ask operator yes/no → branch
-- `customer-conversation` — Multi-turn customer chat via mediator
+- `customer-conversation` — Multi-turn customer chat: each turn sends a
+  message via the channel adapter, awaits the next inbound on the same
+  conversation, repeats until the flow's exit condition
 - `agent-classify` — LLM categorisation + branch
 - `webhook-then-approve` — External callback then operator confirm
 - `batch-pipeline` — Queue + self-rearming timer await
@@ -277,9 +280,8 @@ becomes a config row.
 
 ### 3. Smoke config overrides (`bindings.smoke.json` contents)
 
-Smoke-friendly versions of the same keys: short timeouts, a
-pinned `mediatorSessionKey`, fake recipient addresses,
-SMOKE-safe URLs, fixture inputs.
+Smoke-friendly versions of the same keys: short timeouts, fake
+recipient addresses, SMOKE-safe URLs, fixture inputs.
 
 ### 4. Schema definitions per `ask_*`
 
@@ -295,8 +297,11 @@ discriminated-union schema derived from FLOW.md outcome clauses:
 }
 ```
 
-Every variant the FLOW.md mentions MUST appear in the schema;
-the mediator only completes with one of these.
+Every variant the FLOW.md mentions MUST appear in the schema; the
+artifact uses it to validate the reply payload on resume (for
+`ask_human`, the artifact does this itself against the verbatim
+inbound text; for `ask_agent`, the runtime validates with retry
+before publishing `ask.completed`).
 
 ### 5. Smoke tape entries
 
@@ -317,7 +322,9 @@ in `flowdown-tools`.
 Read through `flowdown-compiler-artifact` § "Gotchas this system
 has actually hit" and call out any that apply:
 
-- Pattern A vs B/C decision (persistent channel vs ephemeral)
+- Channel reachability — if the flow's contacts only have one verified
+  channel and that adapter isn't configured, `ask_human` will fail at
+  send time
 - Webhook-not-yet-shipped (if FLOW.md references webhook callbacks)
 - Contacts directory dependency (if FLOW.md uses generic
   operator references)

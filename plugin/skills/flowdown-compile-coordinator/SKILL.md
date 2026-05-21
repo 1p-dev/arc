@@ -189,14 +189,19 @@ This three-session shape is deliberate:
 
 ### Spawn 1: the plan agent
 
-Create a `plan` task and `sessions_spawn` an agent using the
-`flowdown-compile-plan` skill. Its job: load
-`flowdown-compiler-architect` + all relevant compiler / channel
-/ system skills, do full
-discovery, write `<basePath>/plan.md` (splitting into
-`<basePath>/plan-details/` if large), `task_complete`.
+Create a `plan` task, then call `task_spawn_worker` (the atomic
+claim-and-spawn tool — see the parent `job-coordinator` skill's
+"Delegating a task" section for why this replaces the old
+`sessions_spawn` + `task_claim` pattern). Worker agent:
+`flowdown-compiler`. Its job: load `flowdown-compile-plan`, which
+in turn loads `flowdown-compiler-architect` + relevant compiler /
+channel / system skills, do full discovery, write
+`<basePath>/plan.md` (splitting into `<basePath>/plan-details/`
+if large), `task_complete`.
 
-Spawn prompt MUST include:
+`task_spawn_worker({jobId, taskId, agentId: "flowdown-compiler", brief, label})`.
+
+The brief MUST include:
 
 - **`workspaceId` and `basePath`** — for plan.md path resolution.
 - **Absolute path to `<basePath>/plan.md`** — phrase as imperative:
@@ -206,16 +211,20 @@ Spawn prompt MUST include:
   build chat that spawned this compile job, plus any prior
   decisions the chat collected (provider choices, contact ids,
   named services).
-- **Task ID + job ID + run ID** — for `task_claim`.
 - **Worker contract first** — "Before anything else, call
   `skills_load(skills: ["task-worker"])` and read it. It defines
-  the five-step worker lifecycle (claim → work → write → link →
-  close with task_complete/task_fail) plus the file-path and
-  verb rules every worker must follow."
+  the five-step worker lifecycle plus the file-path and verb
+  rules every worker must follow."
 - **First-action directive** — "After loading task-worker: load the
   `flowdown-compile-plan` skill. It will tell you to load
   `flowdown-compiler-architect`. Follow its six-step pattern.
   Write the 8 sections + Learnings. Then `task_complete`."
+
+`task_spawn_worker` prepends a header that tells the worker to
+call `task_link_session(taskId, jobId)` first; the claim is already
+held under your session and the link transfers it to the worker.
+You do NOT need to include "call task_claim" or the task/job IDs
+in the brief.
 - **Tool surface — explicit allow + deny list.** Spell it out in
   the spawn prompt verbatim:
 
@@ -274,12 +283,14 @@ the build chat. Never spawn the compile worker against a stale
 
 ### Spawn 2: the compile worker
 
-Create a `compile` task and `sessions_spawn` an agent using the
-`flowdown-compiler-node` skill. Its job: read the plan, write
-the artifact + manifest + bindings, call `flow_build`,
-`task_complete`.
+Create a `compile` task and call `task_spawn_worker` (same
+atomic claim-and-spawn tool as the plan agent). Worker agent:
+`flowdown-compiler`. Its job: read the plan, write the artifact
++ manifest + bindings, call `flow_build`, `task_complete`.
 
-Spawn prompt MUST include:
+`task_spawn_worker({jobId, taskId, agentId: "flowdown-compiler", brief, label})`.
+
+The brief MUST include:
 
 - **`workspaceId` and `basePath`** — so the worker can resolve
   job-scoped paths.
@@ -288,19 +299,21 @@ Spawn prompt MUST include:
   Treat it as your normative brief."
 - **Absolute path to the source `FLOW.md`** — the worker
   confirms it exists and matches the plan's sourceHash.
-- **Task ID + job ID + run ID** — for `task_claim`.
 - **Worker contract first** — "Before anything else, call
   `skills_load(skills: ["task-worker"])` and read it. It defines
-  the five-step worker lifecycle (claim → work → write → link →
-  close with task_complete/task_fail) plus the file-path and
-  verb rules every worker must follow."
-- **First-action directive** — "After loading task-worker: call
-  `task_claim(taskId, jobId)`. Then read `<basePath>/plan.md`
-  (and any linked `plan-details/*.md`) from disk and treat them
-  as your normative brief."
+  the five-step worker lifecycle plus the file-path and verb
+  rules every worker must follow."
+- **First-action directive** — "After loading task-worker: read
+  `<basePath>/plan.md` (and any linked `plan-details/*.md`) from
+  disk and treat them as your normative brief. Then load the
+  `flowdown-compiler-node` skill and follow it to build, smoke,
+  and accept."
 
 Do NOT inline plan.md content in the spawn prompt — the worker
-re-reads from disk so any plan-amendment loop propagates.
+re-reads from disk so any plan-amendment loop propagates. You
+do NOT need to include task/job IDs or "call task_claim" — the
+header `task_spawn_worker` prepends to the brief handles the
+task_link_session step.
 
 ### What the worker does after the spawn
 

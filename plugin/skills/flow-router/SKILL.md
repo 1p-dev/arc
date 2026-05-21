@@ -21,6 +21,33 @@ This skill only routes. The detailed product model and Flowdown routing map live
 
 If the user asks for a "quick job", "cron", or "schedule" but the work is a repeatable process with external checks, state, summaries, approvals, or notification logic, treat it as flow-shaped until `work-router` proves otherwise. Do not jump straight to cron tools just because the user used the word "job" or "every N minutes".
 
+## Keep searching context as you go
+
+Flowdown work — authoring, compiling, debugging, running, fixing
+provider issues — touches a lot of surface area: skills, tools,
+runtime verbs, channel adapters, contacts, providers, build state.
+You will NOT have it all loaded.
+
+Every time you move to a new stage (drafting → linting; compiling →
+acceptance; runtime error → root cause; "why isn't the trigger
+firing") **search context first**:
+
+- `context_search` with the question or symptom you're chasing
+  ("how do I declare an email trigger filter", "what does
+  `pipeline outcome=reject` mean", "what tools exist for inspecting a
+  flow_run") — find the skill that already covers it.
+- `tools_load` the specific tool you need when you find a tool name
+  you don't have yet (linter, lint helpers, runtime gateway calls,
+  diagnostics).
+- Re-search every time the problem shape changes. "Why is the flow
+  stuck?" is a different search from "why didn't this email reply
+  match the ask?" — don't try to brute-force a single load.
+
+Loading more skills as you learn what THIS flow needs is the
+expected mode, not a fallback. Missing the skill that already covers
+a constraint and re-deriving it from shallow context is the failure
+mode this rule exists to prevent.
+
 ## First Rule
 
 Do not run or simulate `FLOW.md` directly in chat.

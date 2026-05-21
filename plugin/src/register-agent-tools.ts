@@ -21,6 +21,7 @@ import { createTaskLinkSessionTool } from "./tools/task-link-session.js";
 import { createTaskLogTool } from "./tools/task-log.js";
 import { createTaskRejectPlanTool } from "./tools/task-reject-plan.js";
 import { createTaskRetryTool } from "./tools/task-retry.js";
+import { createTaskSpawnWorkerTool } from "./tools/task-spawn-worker.js";
 import { createTaskSubmitPlanTool } from "./tools/task-submit-plan.js";
 import { createTeammateBroadcastTool } from "./tools/teammate-broadcast.js";
 import { createTeammateInboxTool } from "./tools/teammate-inbox.js";
@@ -152,6 +153,17 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createTaskCompleteTool(ctx.sessionKey));
   api.registerTool((ctx: any) => createTaskFailTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createTaskDropTool(ctx.agentId, ctx.sessionKey));
+  api.registerTool((ctx: any) =>
+    createTaskSpawnWorkerTool(
+      ctx.agentId,
+      ctx.sessionKey,
+      // Pass the subagent.run binding through so the tool can spawn a
+      // new session without importing api directly. Same shape the
+      // tools_load auto-bump path uses, so behaviour stays consistent
+      // (channel routing, idempotency, etc.).
+      (params) => api.runtime.subagent.run(params),
+    ),
+  );
 
   api.registerTool((ctx: any) => createTeammateMessageTool(ctx.agentId));
   api.registerTool((ctx: any) => createTeammateBroadcastTool(ctx.agentId));

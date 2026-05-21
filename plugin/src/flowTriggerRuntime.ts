@@ -140,11 +140,21 @@ async function dispatchChannelEvent(
   message: Record<string, unknown>,
   reason: string,
 ): Promise<{ report: Record<string, unknown> }> {
+  // Enrich the inbound with structured envelope fields. The email channel
+  // adapter prepends a `Subject: ... / From: ... / Auth: ...` header block
+  // to the body so chat-style consumers can see it (the openclaw event
+  // shape was built for short-form chat channels and doesn't carry these
+  // as top-level fields). For flow triggers we lift those back into
+  // structured payload.message fields so flows can read subject / from /
+  // auth without parsing text — and we expose the original text under
+  // `rawText` for any flow that still wants it.
+  const enrichedMessage = enrichInboundEnvelope(message);
+
   const subscriptions = (await getAllFlowTriggerSubscriptions())
     .filter((subscription) => subscription.state === "active" && subscription.type === "event");
   const outcomes = [];
   for (const subscription of subscriptions) {
-    const matched = channelEventMatches(subscription, message);
+    const matched = channelEventMatches(subscription, enrichedMessage);
     if (!matched) {
       outcomes.push({
         subscriptionId: subscription.id,
@@ -156,7 +166,7 @@ async function dispatchChannelEvent(
     }
     const outcome = await fireCompiledTrigger(api, subscription, {
       reason,
-      payload: { message },
+      payload: { message: enrichedMessage },
     });
     outcomes.push({
       subscriptionId: subscription.id,
@@ -481,6 +491,66 @@ function firstString(...values: unknown[]): string | undefined {
     if (typeof value === "number" && Number.isFinite(value)) return String(value);
   }
   return undefined;
+}
+
+/**
+ * Lift email-style header lines out of the inbound message text into
+ * structured envelope fields. The email channel adapter prepends a
+ * "Subject: ... / From: ... / Auth: ..." block to the body so chat-
+ * style consumers can see those fields; flow triggers want them as
+ * structured payload.message.{subject,from,auth} instead of having
+ * to parse text. Idempotent and harmless for channels that don't use
+ * the convention — non-matching messages pass through unchanged.
+ */
+function enrichInboundEnvelope(message: Record<string, unknown>): Record<string, unknown> {
+  const text = typeof message.text === "string" ? message.text : null;
+  if (!text) return message;
+
+  // Match leading "Header: value\n" lines until a blank line. Only the
+  // three canonical email headers (Subject, From, Auth) are recognised;
+  // anything else stays in the body so we don't silently drop content.
+  const HEADER_RE = /^(Subject|From|Auth):\s*(.+)$/;
+  const lines = text.split("\n");
+  const headers: Record<string, string> = {};
+  let bodyStart = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line === "") {
+      // Blank line: end of header block IF we saw at least one header.
+      if (Object.keys(headers).length > 0) {
+        bodyStart = i + 1;
+      }
+      break;
+    }
+    const m = line.match(HEADER_RE);
+    if (!m) break; // First non-blank, non-header line ends parsing — no enrichment for this message.
+    headers[m[1].toLowerCase()] = m[2].trim();
+  }
+  if (Object.keys(headers).length === 0) return message;
+
+  const cleanText = lines.slice(bodyStart).join("\n");
+  const enriched: Record<string, unknown> = { ...message, text: cleanText, rawText: text };
+
+  if (headers.subject) enriched.subject = headers.subject;
+  if (headers.from) {
+    // "Felix <operator-email>" or "<operator-email>"
+    const nameAddr = headers.from.match(/^(.+?)\s*<([^>]+)>$/);
+    if (nameAddr) {
+      enriched.from = { name: nameAddr[1].trim(), address: nameAddr[2].trim() };
+    } else {
+      enriched.from = { address: headers.from };
+    }
+  }
+  if (headers.auth) {
+    // "dmarc=none spf=none dkim=none"
+    const auth: Record<string, string> = {};
+    for (const part of headers.auth.split(/\s+/)) {
+      const eq = part.indexOf("=");
+      if (eq > 0) auth[part.slice(0, eq).toLowerCase()] = part.slice(eq + 1);
+    }
+    if (Object.keys(auth).length > 0) enriched.auth = auth;
+  }
+  return enriched;
 }
 
 function firstFiniteNumber(...values: unknown[]): number | undefined {

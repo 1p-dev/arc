@@ -71,6 +71,17 @@ export function startFlowRuntimeLocalBridge(
           capabilityGrant: req.headers["x-flowdown-grant"],
           __grantValidated: true,
         });
+        // Handlers sometimes return {error, message} envelopes to signal a
+        // controlled failure (e.g. send_failed, no_destination, run_not_found).
+        // Surface those as HTTP 500 with the error shape; otherwise the SDK
+        // sees ok:true and returns the envelope as the success payload —
+        // the artifact then destructures undefined fields out of it and
+        // crashes downstream with a confusing error. Mirror the
+        // gateway-side isErrorEnvelope check in registerRuntimeMethod.
+        if (isErrorEnvelope(payload)) {
+          writeJson(res, 500, { ok: false, error: payload });
+          return;
+        }
         writeJson(res, 200, { ok: true, payload });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -100,6 +111,15 @@ export function startFlowRuntimeLocalBridge(
   });
 
   return pending.then((state) => state.endpoint);
+}
+
+function isErrorEnvelope(value: unknown): value is { error: string; message: string } {
+  return !!value
+    && typeof value === "object"
+    && !Array.isArray(value)
+    && typeof (value as { error?: unknown }).error === "string"
+    && typeof (value as { message?: unknown }).message === "string"
+    && !("correlationId" in (value as object));
 }
 
 function validateBridgeGrant(params: {

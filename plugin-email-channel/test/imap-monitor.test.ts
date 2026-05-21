@@ -3,8 +3,28 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
-import { ImapMonitor, type ImapClient, type ImapClientFactory } from "../src/inbound/imap-monitor.js";
+import {
+  ImapMonitor,
+  type CursorHooks,
+  type ImapClient,
+  type ImapClientFactory,
+} from "../src/inbound/imap-monitor.js";
 import type { ResolvedEmailAccount } from "../src/types.js";
+
+/**
+ * Tiny in-memory cursor hooks for tests. Mirrors the caller-owned
+ * storage pattern the real host uses (a file), without the I/O.
+ */
+function makeCursorHooks(): { hooks: CursorHooks; get: () => { lastProcessedUid: number; uidValidity: number | null } | null } {
+  let cursor: { lastProcessedUid: number; uidValidity: number | null } | null = null;
+  return {
+    hooks: {
+      getCursor: async () => cursor,
+      setCursor: async (_id, c) => { cursor = c; },
+    },
+    get: () => cursor,
+  };
+}
 
 function makeAccount(overrides: Partial<ResolvedEmailAccount["inbound"]> = {}): ResolvedEmailAccount {
   const baseImap = {
@@ -53,26 +73,40 @@ function makeAccount(overrides: Partial<ResolvedEmailAccount["inbound"]> = {}): 
   };
 }
 
+interface FakeMsg { uid: number; raw: string; internalDate: Date; seq: number }
+
 class FakeImapClient extends EventEmitter implements ImapClient {
   connectCalls = 0;
   closeCalls = 0;
   mailboxOpened: string | null = null;
   idleResolver: (() => void) | null = null;
   noopCalls = 0;
-  markedSeen: number[] = [];
-  markSeenShouldThrow = false;
+  // Mailbox state — tests can override before start()
+  uidValidity = 1000;
+  uidNext = 1;
+  // Append-only message store; fetch filters by UID range against this.
+  private messages: FakeMsg[] = [];
 
-  private batches: Array<Array<{ uid: number; raw: string; internalDate: Date; seq: number }>> = [];
+  /**
+   * Append a message to the fake mailbox at the next UID. Mimics a new
+   * arrival the way IMAP servers do (assign uid, bump uidNext, emit
+   * EXISTS on demand).
+   */
+  appendOne(raw: string, opts: { internalDate?: Date } = {}): FakeMsg {
+    const uid = this.uidNext++;
+    const msg: FakeMsg = {
+      uid,
+      raw,
+      internalDate: opts.internalDate ?? new Date(),
+      seq: this.messages.length + 1,
+    };
+    this.messages.push(msg);
+    return msg;
+  }
 
-  queueBatch(batch: Array<{ uid: number; raw: string; internalDate?: Date; seq?: number }>) {
-    this.batches.push(
-      batch.map((b, i) => ({
-        uid: b.uid,
-        raw: b.raw,
-        internalDate: b.internalDate ?? new Date(),
-        seq: b.seq ?? i + 1,
-      })),
-    );
+  /** Batch append for convenience in tests. */
+  appendMany(batch: Array<{ raw: string; internalDate?: Date }>) {
+    return batch.map((b) => this.appendOne(b.raw, b));
   }
 
   async connect(): Promise<void> {
@@ -85,22 +119,28 @@ class FakeImapClient extends EventEmitter implements ImapClient {
       this.idleResolver = null;
     }
   }
-  async mailboxOpen(path: string): Promise<unknown> {
-    this.mailboxOpened = path;
-    return {};
+  async mailboxOpen(_path: string): Promise<{ uidValidity: number; uidNext: number; exists: number }> {
+    this.mailboxOpened = _path;
+    return { uidValidity: this.uidValidity, uidNext: this.uidNext, exists: this.messages.length };
   }
   async fetchOne(): Promise<undefined> {
     return undefined;
   }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  async *fetch(): AsyncIterable<any> {
-    const batch = this.batches.shift() ?? [];
-    for (const m of batch) {
+  async *fetch(range: string | object, _query: object, _options?: { uid?: boolean }): AsyncIterable<any> {
+    // Real IMAP supports "N:*" semantics — yield every message with UID >= N.
+    let startUid = 1;
+    if (typeof range === "string") {
+      const m = range.match(/^(\d+):(\*|\d+)$/);
+      if (m) startUid = Number(m[1]);
+    }
+    for (const msg of this.messages) {
+      if (msg.uid < startUid) continue;
       yield {
-        uid: m.uid,
-        seq: m.seq,
-        source: Buffer.from(m.raw),
-        internalDate: m.internalDate,
+        uid: msg.uid,
+        seq: msg.seq,
+        source: Buffer.from(msg.raw),
+        internalDate: msg.internalDate,
       };
     }
   }
@@ -112,26 +152,15 @@ class FakeImapClient extends EventEmitter implements ImapClient {
   async noop(): Promise<void> {
     this.noopCalls++;
   }
-  async messageFlagsAdd(
-    range: string | { uid: string },
-    flags: string[],
-    options?: { uid?: boolean },
-  ): Promise<unknown> {
-    if (this.markSeenShouldThrow) throw new Error("mark-seen failed");
-    if (options?.uid && typeof range === "string" && flags.includes("\\Seen")) {
-      this.markedSeen.push(Number(range));
-    }
-    return true;
-  }
 }
 
 describe("ImapMonitor (fake client, polling path)", () => {
-  it("connects, opens folder, drains unseen, and delivers to handler", async () => {
+  it("connects, opens folder, drains since cursor, and delivers to handler", async () => {
     const account = makeAccount();
     const fake = new FakeImapClient();
-    fake.queueBatch([
-      { uid: 1, raw: `Subject: a\nMessage-ID: <1@h>\n\nbody1` },
-      { uid: 2, raw: `Subject: b\nMessage-ID: <2@h>\n\nbody2` },
+    fake.appendMany([
+      { raw: `Subject: a\nMessage-ID: <1@h>\n\nbody1` },
+      { raw: `Subject: b\nMessage-ID: <2@h>\n\nbody2` },
     ]);
 
     const delivered: number[] = [];
@@ -140,16 +169,16 @@ describe("ImapMonitor (fake client, polling path)", () => {
     });
 
     const factory: ImapClientFactory = () => fake;
-    // Enable processExisting so drainUnseen runs on first watch().
+    // Enable processExisting so the initial cursor is 0 (process all existing).
     const acct = { ...account };
     acct.inbound = {
       mode: "imap",
       imap: { ...account.inbound.imap, processExisting: true, useIdle: false, pollIntervalMs: 10 },
     } as ResolvedEmailAccount["inbound"];
 
-    const monitor = new ImapMonitor(acct, handler, {}, factory);
+    const cs = makeCursorHooks();
+    const monitor = new ImapMonitor(acct, handler, {}, factory, cs.hooks);
     await monitor.start();
-    // Give the poll loop a tick.
     await waitFor(() => delivered.length === 2, 500);
     await monitor.stop();
 
@@ -186,12 +215,15 @@ describe("ImapMonitor (fake client, polling path)", () => {
     expect(attempts).toBeGreaterThanOrEqual(2);
   });
 
-  it("marks each delivered message \\Seen on the IMAP server after the handler succeeds", async () => {
+  it("advances the persisted UID cursor after each delivered message", async () => {
     const account = makeAccount();
     const fake = new FakeImapClient();
-    fake.queueBatch([
-      { uid: 11, raw: `Subject: a\nMessage-ID: <11@h>\n\nbody1` },
-      { uid: 22, raw: `Subject: b\nMessage-ID: <22@h>\n\nbody2` },
+    // Skip uids 1-10 to simulate prior history; cursor should still land
+    // on the highest delivered uid regardless of starting point.
+    fake.uidNext = 11;
+    fake.appendMany([
+      { raw: `Subject: a\nMessage-ID: <11@h>\n\nbody1` },
+      { raw: `Subject: b\nMessage-ID: <22@h>\n\nbody2` },
     ]);
 
     const handler = vi.fn(async () => {});
@@ -201,20 +233,24 @@ describe("ImapMonitor (fake client, polling path)", () => {
       imap: { ...account.inbound.imap, processExisting: true, useIdle: false, pollIntervalMs: 10 },
     } as ResolvedEmailAccount["inbound"];
 
-    const monitor = new ImapMonitor(acct, handler, {}, () => fake);
+    const cs = makeCursorHooks();
+    const monitor = new ImapMonitor(acct, handler, {}, () => fake, cs.hooks);
     await monitor.start();
-    await waitFor(() => fake.markedSeen.length === 2, 500);
+    await waitFor(async () => {
+      const c = await Promise.resolve(cs.get());
+      return c?.lastProcessedUid === 12;
+    }, 500);
     await monitor.stop();
 
-    expect(fake.markedSeen).toEqual([11, 22]);
+    const final = await Promise.resolve(cs.get());
+    expect(final?.lastProcessedUid).toBe(12);
+    expect(final?.uidValidity).toBe(1000);
   });
 
-  it("does NOT mark a message \\Seen when the handler throws (so the next drain retries it)", async () => {
+  it("does NOT advance the cursor when the handler throws (so the next drain retries it)", async () => {
     const account = makeAccount();
     const fake = new FakeImapClient();
-    fake.queueBatch([
-      { uid: 7, raw: `Subject: x\nMessage-ID: <7@h>\n\nbody` },
-    ]);
+    fake.appendOne(`Subject: x\nMessage-ID: <7@h>\n\nbody`);
 
     const errors: string[] = [];
     const handler = vi.fn(async () => {
@@ -226,31 +262,37 @@ describe("ImapMonitor (fake client, polling path)", () => {
       imap: { ...account.inbound.imap, processExisting: true, useIdle: false, pollIntervalMs: 10 },
     } as ResolvedEmailAccount["inbound"];
 
+    const cs = makeCursorHooks();
     const monitor = new ImapMonitor(
       acct,
       handler,
       { onError: (err) => errors.push(err.message) },
       () => fake,
+      cs.hooks,
     );
     await monitor.start();
     await waitFor(() => errors.includes("handler boom"), 500);
     await monitor.stop();
 
-    expect(fake.markedSeen).toEqual([]);
+    const final = await Promise.resolve(cs.get());
+    // Cursor stayed at 0 (initial for processExisting:true) because the
+    // single message failed; the next drain will re-fetch uid=1.
+    expect(final?.lastProcessedUid).toBe(0);
     expect(errors).toContain("handler boom");
   });
 
-  it("logs but tolerates mark-seen failures so the rest of the batch keeps draining", async () => {
+  it("does NOT use the \\Seen flag — adapter dedupe is independent of the user's reading state", async () => {
+    // The whole point of the cursor: if the user reads a message in Gmail
+    // web, \Seen flips to true, but our adapter still processes it because
+    // we don't filter on \Seen.
     const account = makeAccount();
     const fake = new FakeImapClient();
-    fake.markSeenShouldThrow = true;
-    fake.queueBatch([
-      { uid: 33, raw: `Subject: a\nMessage-ID: <33@h>\n\nbody1` },
-      { uid: 44, raw: `Subject: b\nMessage-ID: <44@h>\n\nbody2` },
+    fake.appendMany([
+      { raw: `Subject: a\nMessage-ID: <1@h>\n\nbody1` },
+      { raw: `Subject: b\nMessage-ID: <2@h>\n\nbody2` },
     ]);
 
     const delivered: number[] = [];
-    const errors: string[] = [];
     const handler = vi.fn(async (msg) => { delivered.push(msg.uid); });
     const acct = { ...account };
     acct.inbound = {
@@ -258,40 +300,33 @@ describe("ImapMonitor (fake client, polling path)", () => {
       imap: { ...account.inbound.imap, processExisting: true, useIdle: false, pollIntervalMs: 10 },
     } as ResolvedEmailAccount["inbound"];
 
-    const monitor = new ImapMonitor(
-      acct,
-      handler,
-      { onError: (err) => errors.push(err.message) },
-      () => fake,
-    );
+    const cs = makeCursorHooks();
+    const monitor = new ImapMonitor(acct, handler, {}, () => fake, cs.hooks);
     await monitor.start();
     await waitFor(() => delivered.length === 2, 500);
     await monitor.stop();
 
-    // Both messages were delivered to the handler even though mark-seen failed.
-    expect(delivered).toEqual([33, 44]);
-    // mark-seen errors were surfaced via onError.
-    expect(errors.filter((e) => e.includes("mark-seen failed")).length).toBe(2);
+    // Both messages were delivered. The FakeImapClient has no \Seen state
+    // at all — proof we never called messageFlagsAdd.
+    expect(delivered).toEqual([1, 2]);
   });
 
-  it("buffers the full FETCH before invoking handler/mark-seen so a backlog of N drains all N", async () => {
-    // Regression for: Gmail aborts an in-progress FETCH if a STORE (\\Seen)
-    // is issued mid-iteration, meaning a backlog of unseen mail would only
-    // ever advance one message per drain. The fix is to buffer the whole
-    // fetch first, then iterate handlers + mark-seens.
+  it("buffers the full FETCH before invoking handler so a backlog of N drains all N in order", async () => {
+    // ImapFlow serialises commands per connection. Issuing a second command
+    // mid-fetch silently aborts the fetch on real Gmail. We buffer the
+    // whole fetch before invoking handlers + cursor-persist for each.
     const account = makeAccount();
     const fake = new FakeImapClient();
-    fake.queueBatch([
-      { uid: 100, raw: `Subject: a\nMessage-ID: <100@h>\n\nbody` },
-      { uid: 101, raw: `Subject: b\nMessage-ID: <101@h>\n\nbody` },
-      { uid: 102, raw: `Subject: c\nMessage-ID: <102@h>\n\nbody` },
-      { uid: 103, raw: `Subject: d\nMessage-ID: <103@h>\n\nbody` },
-      { uid: 104, raw: `Subject: e\nMessage-ID: <104@h>\n\nbody` },
+    fake.appendMany([
+      { raw: `Subject: a\nMessage-ID: <100@h>\n\nbody` },
+      { raw: `Subject: b\nMessage-ID: <101@h>\n\nbody` },
+      { raw: `Subject: c\nMessage-ID: <102@h>\n\nbody` },
+      { raw: `Subject: d\nMessage-ID: <103@h>\n\nbody` },
+      { raw: `Subject: e\nMessage-ID: <104@h>\n\nbody` },
     ]);
     const delivered: number[] = [];
     const handler = vi.fn(async (msg) => {
-      // Simulate slow async handler so the fetch->store->fetch interleaving
-      // would normally cause trouble.
+      // Simulate slow async handler.
       await new Promise((r) => setTimeout(r, 5));
       delivered.push(msg.uid);
     });
@@ -301,34 +336,32 @@ describe("ImapMonitor (fake client, polling path)", () => {
       imap: { ...account.inbound.imap, processExisting: true, useIdle: false, pollIntervalMs: 10 },
     } as ResolvedEmailAccount["inbound"];
 
-    const monitor = new ImapMonitor(acct, handler, {}, () => fake);
+    const cs = makeCursorHooks();
+    const monitor = new ImapMonitor(acct, handler, {}, () => fake, cs.hooks);
     await monitor.start();
-    await waitFor(() => fake.markedSeen.length === 5, 1000);
+    await waitFor(async () => (await Promise.resolve(cs.get()))?.lastProcessedUid === 5, 1000);
     await monitor.stop();
-    expect(delivered).toEqual([100, 101, 102, 103, 104]);
-    expect(fake.markedSeen).toEqual([100, 101, 102, 103, 104]);
+    expect(delivered).toEqual([1, 2, 3, 4, 5]);
   });
 
   it("EXISTS events that fire DURING the initial drain are not lost (race-safe)", async () => {
-    // Regression: EXISTS used to be registered AFTER the initial drainUnseen
+    // Regression: EXISTS used to be registered AFTER the initial drain
     // returned, so any new mail that arrived while the drain was still
-    // iterating its first batch was silently dropped — those messages then
-    // sat unseen until the next reconnect. The fix registers the listener
-    // first and serialises drain runs through a re-entrancy flag.
+    // iterating its first batch was silently dropped. The fix registers
+    // the listener first and serialises drain runs through a re-entrancy
+    // flag. With cursor-based dedupe, the new message is fetched on the
+    // follow-up drain because its UID is above the cursor we just persisted.
     const account = makeAccount();
     const fake = new FakeImapClient();
-    fake.queueBatch([{ uid: 1, raw: `Subject: a\nMessage-ID: <1@h>\n\nbody1` }]);
+    fake.appendOne(`Subject: a\nMessage-ID: <1@h>\n\nbody1`);
 
     let firstHandlerStarted = false;
     let firedExists = false;
     const handler = vi.fn(async () => {
       firstHandlerStarted = true;
-      // While the first batch is still being processed, a new message lands
-      // and the server emits EXISTS. With the race fix, this triggers a
-      // follow-up drain after the current one finishes.
       if (!firedExists) {
         firedExists = true;
-        fake.queueBatch([{ uid: 2, raw: `Subject: b\nMessage-ID: <2@h>\n\nbody2` }]);
+        fake.appendOne(`Subject: b\nMessage-ID: <2@h>\n\nbody2`);
         fake.emit("exists", { count: 2, prevCount: 1 });
       }
       await new Promise((r) => setTimeout(r, 10));
@@ -339,13 +372,86 @@ describe("ImapMonitor (fake client, polling path)", () => {
       imap: { ...account.inbound.imap, processExisting: true, useIdle: false, pollIntervalMs: 10 },
     } as ResolvedEmailAccount["inbound"];
 
-    const monitor = new ImapMonitor(acct, handler, {}, () => fake);
+    const cs = makeCursorHooks();
+    const monitor = new ImapMonitor(acct, handler, {}, () => fake, cs.hooks);
     await monitor.start();
-    await waitFor(() => fake.markedSeen.length === 2, 1000);
+    await waitFor(async () => (await Promise.resolve(cs.get()))?.lastProcessedUid === 2, 1000);
     await monitor.stop();
 
     expect(firstHandlerStarted).toBe(true);
-    expect(fake.markedSeen).toEqual([1, 2]);
+    const final = await Promise.resolve(cs.get());
+    expect(final?.lastProcessedUid).toBe(2);
+  });
+
+  it("processExisting:false starts the cursor at uidNext-1 so existing mail is ignored", async () => {
+    // Day-one default for new accounts: don't replay history on first run.
+    const account = makeAccount();
+    const fake = new FakeImapClient();
+    fake.uidNext = 50;
+    fake.appendMany([
+      { raw: `Subject: a\nMessage-ID: <50@h>\n\nbody` },
+      { raw: `Subject: b\nMessage-ID: <51@h>\n\nbody` },
+    ]);
+
+    const delivered: number[] = [];
+    const handler = vi.fn(async (msg) => { delivered.push(msg.uid); });
+    const acct = { ...account };
+    acct.inbound = {
+      mode: "imap",
+      imap: { ...account.inbound.imap, processExisting: false, useIdle: false, pollIntervalMs: 10 },
+    } as ResolvedEmailAccount["inbound"];
+
+    const cs = makeCursorHooks();
+    const monitor = new ImapMonitor(acct, handler, {}, () => fake, cs.hooks);
+    await monitor.start();
+    // Let two poll cycles run.
+    await new Promise((r) => setTimeout(r, 80));
+    await monitor.stop();
+
+    expect(delivered).toEqual([]);
+    const final = await Promise.resolve(cs.get());
+    // After appending 2 messages starting at uid=50, uidNext is 52.
+    // Cursor starts at uidNext-1 = 51, meaning "we've already processed
+    // everything through uid=51"; the existing 50 and 51 are skipped.
+    expect(final?.lastProcessedUid).toBe(51);
+  });
+
+  it("UIDVALIDITY change resets the cursor to tail (old UID space is meaningless)", async () => {
+    const account = makeAccount();
+    const fake = new FakeImapClient();
+    fake.uidValidity = 9999;
+    fake.uidNext = 100;
+    fake.appendOne(`Subject: a\nMessage-ID: <100@h>\n\nbody`);
+
+    const errors: string[] = [];
+    const handler = vi.fn(async () => {});
+    const acct = { ...account };
+    acct.inbound = {
+      mode: "imap",
+      imap: { ...account.inbound.imap, processExisting: false, useIdle: false, pollIntervalMs: 10 },
+    } as ResolvedEmailAccount["inbound"];
+
+    const cs = makeCursorHooks();
+    // Pre-seed cursor from a DIFFERENT uidValidity — simulating a mailbox rebuild.
+    await cs.hooks.setCursor!("support", { lastProcessedUid: 500, uidValidity: 1234 });
+
+    const monitor = new ImapMonitor(
+      acct,
+      handler,
+      { onError: (err) => errors.push(err.message) },
+      () => fake,
+      cs.hooks,
+    );
+    await monitor.start();
+    await new Promise((r) => setTimeout(r, 80));
+    await monitor.stop();
+
+    const final = await Promise.resolve(cs.get());
+    // Cursor reset to the new mailbox's tail (uidNext-1 = 100).
+    expect(final?.lastProcessedUid).toBe(100);
+    expect(final?.uidValidity).toBe(9999);
+    // A diagnostic error was raised for the operator to see.
+    expect(errors.some((e) => e.includes("UIDVALIDITY changed"))).toBe(true);
   });
 
   it("rejects non-imap inbound mode at construction", () => {
@@ -361,11 +467,13 @@ describe("ImapMonitor (fake client, polling path)", () => {
   });
 });
 
-function waitFor(pred: () => boolean, timeoutMs: number): Promise<void> {
+function waitFor(pred: () => boolean | Promise<boolean>, timeoutMs: number): Promise<void> {
   const start = Date.now();
   return new Promise((resolve, reject) => {
-    const tick = () => {
-      if (pred()) return resolve();
+    const tick = async () => {
+      try {
+        if (await pred()) return resolve();
+      } catch (err) { return reject(err as Error); }
       if (Date.now() - start > timeoutMs) return reject(new Error("waitFor timeout"));
       setTimeout(tick, 10);
     };

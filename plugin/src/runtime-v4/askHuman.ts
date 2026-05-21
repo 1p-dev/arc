@@ -25,7 +25,6 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createAsk } from "./pendingAsks.js";
 import { resolveAskTarget } from "./targetResolver.js";
-import { spawnFreshMediator } from "./spawnFreshMediator.js";
 import { sendRuntimeChannelMessage } from "../flowRuntimeGateway.js";
 import { getRun } from "../flowRegistry.js";
 import { DEFAULT_CONTACTS_WORKSPACE_ID } from "./contacts.js";
@@ -114,13 +113,6 @@ async function askHuman(
     return { error: resolution.code, message: resolution.message };
   }
 
-  // The mediator override controls Pattern B vs C when we have to
-  // spawn fresh. Default (`undefined` or "mediator") spawns the system
-  // mediator agent (B); `{agent: "<id>"}` spawns the named agent (C).
-  // Ignored when pattern==="A" — the bound session's owning agent is
-  // the mediator regardless.
-  const mediatorOverride = parseMediatorOverride(params.mediator);
-
   // Carry urgency into metadata so the prompt renderer can sort/style.
   const askMetadata = {
     ...(metadata ?? {}),
@@ -129,37 +121,85 @@ async function askHuman(
 
   const correlationId = idempotencyKey ?? `cor_${randomUUID().replace(/-/g, "")}`;
 
-  // Decide the mediator sessionKey BEFORE creating the pending_asks
-  // row — for Pattern A it's already known; for spawn_fresh we mint
-  // it here so the row goes in with the right binding.
-  let mediatorSessionKey: string;
-  let resolvedPattern: "A" | "B" | "C";
-  let spawnedRunId: string | null = null;
-
+  // Per planning/flowdown-v5/SKELETON.md: ask is "send a message on the
+  // resolved channel + register a pending await on (conversation,
+  // correlationId)". The dispatcher matches the next inbound on that
+  // conversation to the pending ask and fires `ask.completed`. No LLM-in-
+  // the-middle deciding for the operator; no mediator subagent that can
+  // self-answer from context alone. The only way to complete is a real
+  // inbound from the addressed human, or a timeout/cancel.
+  //
+  // Three resolved-destination cases:
+  //   1. Real channel destination (telegram/email/etc.) — Pattern A or
+  //      spawn_fresh-with-resolved. We just SEND + AWAIT. No subagent.
+  //   2. kind:"session" target — message goes into that session's
+  //      channel adapter; same shape.
+  //   3. spawn_fresh with NO resolved destination — contact has no
+  //      reachable channel. We can't fire and forget; surface as an
+  //      error so the flow can ask the operator to fix the contact.
+  let resolvedPattern: "A" | "channel_send";
+  let dest: { channel: string; accountId?: string; address: string } | null = null;
   if (resolution.pattern === "A") {
-    mediatorSessionKey = resolution.mediatorSessionKey;
+    // Pre-existing live session bound to a channel destination. Send via
+    // that channel (the existing session may also see the message via its
+    // own host-LLM hook, which is fine; the runtime owns ask matching).
     resolvedPattern = "A";
+    dest = pickDest(resolution.resolved);
   } else {
-    // spawn_fresh — Pattern B (default mediator) or C (named agent).
-    try {
-      const spawn = await spawnFreshMediator(api, {
-        correlationId,
-        ownerRunId,
-        goal,
-        schema,
-        metadata: askMetadata,
-        mediator: mediatorOverride,
-      });
-      mediatorSessionKey = spawn.mediatorSessionKey;
-      resolvedPattern = spawn.pattern;
-      spawnedRunId = spawn.runId;
-      api.logger?.info?.(
-        `[runtime-v4 ask_human] spawned Pattern ${spawn.pattern} mediator (agent=${spawn.agentId}, session=${spawn.mediatorSessionKey}, reason="${resolution.reason}")`,
-      );
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return { error: "spawn_failed", message: `Failed to spawn fresh mediator: ${message}` };
+    // spawn_fresh from the resolver — we no longer spawn a mediator
+    // subagent. If a destination resolved, treat it like Pattern A
+    // (send-and-wait on that channel). If not, fail the ask cleanly.
+    if (resolution.resolved) {
+      resolvedPattern = "channel_send";
+      dest = pickDest(resolution.resolved);
+    } else {
+      return {
+        error: "no_destination",
+        message:
+          `Cannot ask: no reachable channel for this target. ${resolution.reason}. ` +
+          `Add a verified channel to the contact (see contacts-manage) or use target.kind='channel' with explicit channel + to.`,
+      };
     }
+  }
+  if (!dest) {
+    return {
+      error: "no_destination",
+      message: "Cannot ask: the resolved destination has no channel/address.",
+    };
+  }
+
+  // SEND the question on the resolved channel. We render the question as
+  // a structured plain-text message: goal as the body, with an envelope
+  // marker line so reply matching can recognise it. For email the subject
+  // is set to "Question from <agent>"; channel adapters render plain
+  // text for other channels.
+  const subject = (askMetadata as { subject?: unknown }).subject;
+  const renderedQuestion = renderQuestionMessage({ goal, schema });
+  try {
+    const send = await sendRuntimeChannelMessage(api, {
+      channel: dest.channel,
+      to: dest.address,
+      text: renderedQuestion,
+      accountId: dest.accountId,
+      ...(typeof subject === "string" ? { subject } : {}),
+      idempotencyKey: `ask_send_${correlationId}`,
+    });
+    if (!send.ok) {
+      return {
+        error: "send_failed",
+        message: `Failed to send question on ${dest.channel}:${dest.address}: ${send.error}`,
+      };
+    }
+    api.logger?.info?.(
+      `[runtime-v4 ask_human] sent question on ${dest.channel}:${dest.address}` +
+      (dest.accountId ? ` (account=${dest.accountId})` : "") +
+      ` correlationId=${correlationId}`,
+    );
+  } catch (err) {
+    return {
+      error: "send_failed",
+      message: `Send threw: ${(err as Error).message}`,
+    };
   }
 
   const ask = createAsk({
@@ -167,12 +207,15 @@ async function askHuman(
     kind: "human",
     ownerRunId,
     ownerStep,
-    mediatorSessionKey,
+    // mediatorSessionKey: only set for Pattern A so the existing host LLM
+    // sees PENDING_FLOW_ASKS as a hint that an ask is in flight. The
+    // ask still completes via inbound match in the dispatcher, NOT via
+    // the host LLM calling complete_ask.
+    mediatorSessionKey: resolution.pattern === "A" ? resolution.mediatorSessionKey : null,
     target: {
       original: target,
-      resolved: resolution.pattern === "A" ? resolution.resolved : resolution.resolved ?? null,
+      resolved: { ...dest } as Record<string, unknown>,
       pattern: resolvedPattern,
-      ...(spawnedRunId ? { spawnedMediatorRunId: spawnedRunId } : {}),
     },
     goal,
     schema,
@@ -181,49 +224,43 @@ async function askHuman(
     metadata: askMetadata,
   });
 
-  // Optional greeting — pings the destination channel so the operator
-  // is alerted there's a new ask waiting, rather than relying on them
-  // to spontaneously send something to trigger their next turn. Only
-  // applies for Pattern A on a real channel (kind="channel"). For
-  // kind="session" the bound agent will see PENDING_FLOW_ASKS on its
-  // next turn naturally; for spawn_fresh the brief delivered through
-  // subagent.run already wakes the spawned subagent, no extra ping.
-  if (
-    greeting
-    && resolution.pattern === "A"
-    && resolution.resolved.channel !== "session"
-  ) {
-    try {
-      const send = await sendRuntimeChannelMessage(api, {
-        channel: resolution.resolved.channel,
-        to: resolution.resolved.address,
-        text: greeting,
-        accountId: resolution.resolved.accountId,
-        idempotencyKey: `ask_greeting_${ask.correlationId}`,
-      });
-      if (!send.ok) {
-        api.logger?.warn?.(
-          `[runtime-v4 ask_human] greeting send failed for ${ask.correlationId}: ${send.error}`,
-        );
-      }
-    } catch (err) {
-      api.logger?.warn?.(
-        `[runtime-v4 ask_human] greeting threw for ${ask.correlationId}: ${(err as Error).message}`,
-      );
-    }
-  }
+  // Greeting is now redundant — the question itself is the first message
+  // on the channel. Kept the param for backwards-compat with callers that
+  // still pass it; ignored.
+  void greeting;
 
   return { correlationId: ask.correlationId };
 }
 
-function parseMediatorOverride(value: unknown): "mediator" | { agent: string } | undefined {
-  if (value == null) return undefined;
-  if (value === "mediator") return "mediator";
-  if (isPlainObject(value)) {
-    const agent = (value as { agent?: unknown }).agent;
-    if (typeof agent === "string" && agent.trim()) return { agent: agent.trim() };
-  }
-  return undefined;
+/**
+ * Pick the (channel, accountId, address) tuple to send the question to.
+ * Skips pseudo-channels like "session" that aren't routable on their own.
+ */
+function pickDest(
+  resolved: { channel?: string; accountId?: string; address?: string } | undefined | null,
+): { channel: string; accountId?: string; address: string } | null {
+  if (!resolved || !resolved.channel || !resolved.address) return null;
+  if (resolved.channel === "session") return null; // pseudo; not sendable
+  return {
+    channel: resolved.channel,
+    accountId: resolved.accountId,
+    address: resolved.address,
+  };
+}
+
+/**
+ * Format the question for outbound delivery. Plain-text rendering works
+ * across channels (email body, telegram message, web chat). The schema
+ * is omitted from the visible message — the runtime parses the reply
+ * against it server-side when the inbound arrives.
+ */
+function renderQuestionMessage(params: { goal: string; schema: Record<string, unknown> }): string {
+  // For now: send goal as-is. The schema is server-side metadata used to
+  // shape the parsed reply, not something the human needs to see. A future
+  // version may render channel-specific structured controls (Yes/No
+  // buttons for telegram, form for web) when the schema is a known shape.
+  void params.schema;
+  return params.goal;
 }
 
 // ---------------------------------------------------------------------------

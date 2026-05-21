@@ -23,6 +23,8 @@
 
 import { resolveAccount } from "./accounts.js";
 import { ImapMonitor, type ImapClientFactory } from "./inbound/imap-monitor.js";
+import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { DedupeCache } from "./inbound/dedupe.js";
 import { RateLimiter } from "./inbound/filtering.js";
 import {
@@ -162,6 +164,12 @@ export class EmailChannelRuntime {
 
     let monitor: ImapMonitor | null = null;
     if (account.inbound.mode === "imap") {
+      // Persist the UID cursor on disk so adapter dedupe survives restarts
+      // AND is independent of the user's \Seen flag (Gmail web, mobile, etc.
+      // flip \Seen on read; we cannot rely on it). The ImapMonitor exposes
+      // cursor hooks; this host stores them in a tiny JSON file alongside
+      // the existing thread store.
+      const cursorPath = this.defaultCursorPath(accountId);
       monitor = new ImapMonitor(
         account,
         async (bytes, acct) => {
@@ -220,6 +228,10 @@ export class EmailChannelRuntime {
           },
         },
         this.opts.imapClientFactory,
+        {
+          getCursor: () => readCursorFile(cursorPath),
+          setCursor: (_id, cursor) => writeCursorFile(cursorPath, cursor),
+        },
       );
     }
 
@@ -231,4 +243,35 @@ export class EmailChannelRuntime {
     const base = this.opts.stateDir ?? "./.state/email-channel";
     return `${base}/threads-${accountId}.json`;
   }
+
+  private defaultCursorPath(accountId: string): string {
+    const base = this.opts.stateDir ?? "./.state/email-channel";
+    return join(base, `imap-cursor-${accountId.replace(/[^a-zA-Z0-9._-]/g, "_")}.json`);
+  }
+}
+
+async function readCursorFile(
+  path: string,
+): Promise<{ lastProcessedUid: number; uidValidity: number | null } | null> {
+  try {
+    const raw = await readFile(path, "utf-8");
+    const parsed = JSON.parse(raw) as Partial<{ lastProcessedUid: number; uidValidity: number | null }>;
+    if (typeof parsed.lastProcessedUid !== "number") return null;
+    return {
+      lastProcessedUid: parsed.lastProcessedUid,
+      uidValidity: typeof parsed.uidValidity === "number" ? parsed.uidValidity : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function writeCursorFile(
+  path: string,
+  cursor: { lastProcessedUid: number; uidValidity: number | null },
+): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  const tmp = `${path}.tmp`;
+  await writeFile(tmp, JSON.stringify({ ...cursor, updatedAt: new Date().toISOString() }, null, 2), "utf-8");
+  await rename(tmp, path);
 }

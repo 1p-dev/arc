@@ -15,7 +15,9 @@ import { resumeArtifactRun } from "./resumeRunner.js";
 import { listOpenWaits, markMatched, markTimedOut, findDueWakes } from "./runWaits.js";
 import {
   findDueTimeouts as findDueAskTimeouts,
+  findOpenAskAwaitingInboundFrom,
   listOpenAsksForMediator,
+  markCompleted as markAskCompleted,
   markTimedOut as markAskTimedOut,
   touchIdleDeadline,
 } from "./pendingAsks.js";
@@ -57,6 +59,28 @@ export function startDispatcher(api: OpenClawPluginApi): void {
     // is in the contacts directory) so flows/agents see "from Alice
     // (customer)" rather than just an opaque channel address.
     enrichInboundWithContact(e);
+
+    // FIRST: check whether this inbound is the reply to a pending ask.
+    // Per planning/flowdown-v5/SKELETON.md, `ask` is "send + await
+    // matching inbound on the destination conversation". If there's an
+    // open ask whose resolved destination matches this inbound's
+    // (channel, accountId, senderAddress), the inbound IS the reply —
+    // we complete the ask and DO NOT also fire normal channel.message
+    // triggers on the same message (that would double-process).
+    try {
+      const completed = tryCompletePendingAskFromInbound(e);
+      if (completed) {
+        api.logger?.info?.(
+          `[runtime-v4 ask_human] inbound completed ask correlationId=${completed.correlationId} ` +
+          `runId=${completed.ownerRunId} from=${(e.payload as { senderId?: string }).senderId}`,
+        );
+        // Publish ask.completed so the awaiting run's matcher fires.
+        return; // skip channel.message dispatch — this message was a reply.
+      }
+    } catch (err) {
+      api.logger?.warn?.(`[runtime-v4 ask-match] ${(err as Error).message}`);
+    }
+
     // Auto-touch any open asks bound to the session that owns this
     // inbound conversation. The host LLM hasn't acted on the ask yet
     // (it'll see the inbound on its next turn), but the operator IS
@@ -265,6 +289,61 @@ export function autoTouchForSession(sessionKey: string): number {
 }
 
 /**
+ * If this inbound channel message is the reply to a pending ask, mark
+ * the ask completed with the inbound text as the result payload and
+ * publish `ask.completed` so the awaiting flow run resumes.
+ *
+ * Match shape: (channel, accountId, senderAddress) on the inbound must
+ * equal the (channel, accountId, address) of the ask's RESOLVED
+ * destination. The ask was sent TO that conversation; the next inbound
+ * FROM that conversation is the reply.
+ *
+ * Returns the completed ask or null if no match.
+ *
+ * Why this lives in the runtime (not in the artifact or a mediator
+ * subagent): the runtime owns the contract that "complete_ask only
+ * fires for a real inbound on the asked-to conversation". Putting it
+ * here means there is no code path that fabricates consent from
+ * context — the only thing that can complete an ask is a message that
+ * actually arrived on the channel.
+ */
+function tryCompletePendingAskFromInbound(event: FlowEvent): { correlationId: string; ownerRunId: string } | null {
+  if (event.type !== "channel.message") return null;
+  const payload = (event.payload ?? {}) as Record<string, unknown>;
+  const channel = typeof payload.channel === "string" ? payload.channel : "";
+  const senderId = typeof payload.senderId === "string" ? payload.senderId : "";
+  const accountId = typeof payload.accountId === "string" ? payload.accountId : null;
+  if (!channel || !senderId) return null;
+
+  const ask = findOpenAskAwaitingInboundFrom({ channel, accountId, address: senderId });
+  if (!ask) return null;
+
+  // Reply payload: pass the inbound message through verbatim so the
+  // artifact (and its schema, if it cares) sees the original text /
+  // subject / etc. The flow author can call `call_agent` later to parse
+  // a structured shape out of this text if they want; the runtime does
+  // NOT do automatic LLM parsing.
+  const replyPayload: Record<string, unknown> = {
+    text: typeof payload.text === "string" ? payload.text : "",
+    subject: typeof payload.subject === "string" ? payload.subject : undefined,
+    senderId,
+    channel,
+    accountId: accountId ?? undefined,
+    receivedAt: typeof payload.ts === "number" ? new Date(payload.ts).toISOString() : new Date().toISOString(),
+    raw: payload, // full inbound for advanced flows that want it
+  };
+
+  markAskCompleted(ask.correlationId, replyPayload);
+  publishEvent({
+    type: "ask.completed",
+    source: "internal:channel-dispatcher",
+    correlationId: ask.correlationId,
+    payload: replyPayload,
+  });
+  return { correlationId: ask.correlationId, ownerRunId: ask.ownerRunId };
+}
+
+/**
  * Reset the idle timer on every open ask whose mediatorSessionKey
  * matches the session that owns this inbound channel message.
  *
@@ -324,9 +403,22 @@ function normaliseChannelMessage(rawEvent: unknown, rawContext: unknown): FlowEv
 
   const accountId = firstString(e.accountId, c.accountId, m.accountId);
   const conversationId = firstString(e.conversationId, c.conversationId, m.conversationId, m.chatId);
-  const senderId = firstString(e.senderId, m.senderId, e.from);
-  const messageId = firstString(e.messageId, m.messageId);
-  const text = firstString(e.content, e.text, e.body, e.transcript);
+  const senderId = firstString(e.senderId, m.senderId, e.from, c.SenderId, c.From);
+  const messageId = firstString(e.messageId, m.messageId, c.MessageSid, c.MessageSidFull);
+  const text = firstString(e.content, e.text, e.body, e.transcript, c.BodyForAgent, c.Body, c.RawBody);
+
+  // Structured envelope fields that openclaw's dispatchReplyFromConfig
+  // accepts on the MsgContext but doesn't currently project into the
+  // top-level event payload. Email needs subject + from + auth at runtime;
+  // telegram has reply-to and forwarded markers; web sessions carry user
+  // metadata. Lift whatever the channel adapter put on the context so
+  // flows can read structured fields rather than parsing them out of text.
+  const subject = firstString(e.subject, m.subject, c.Subject);
+  const fromName = firstString(c.SenderName);
+  const fromAddress = firstString(c.From, c.SenderId);
+  const inReplyTo = firstString(e.inReplyTo, m.inReplyTo, c.ReplyToId);
+  const rawBody = firstString(c.RawBody);
+  const ts = typeof c.Timestamp === "number" ? c.Timestamp : (typeof e.ts === "number" ? e.ts : Date.now());
 
   return {
     id: `evt_${randomEvtId()}`,
@@ -341,6 +433,13 @@ function normaliseChannelMessage(rawEvent: unknown, rawContext: unknown): FlowEv
       messageId,
       messageType: text ? "text" : "unknown",
       text,
+      ...(subject ? { subject } : {}),
+      ...(fromAddress || fromName
+        ? { from: { ...(fromAddress ? { address: fromAddress } : {}), ...(fromName ? { name: fromName } : {}) } }
+        : {}),
+      ...(inReplyTo ? { inReplyTo } : {}),
+      ...(rawBody && rawBody !== text ? { rawBody } : {}),
+      ts,
     },
     when: new Date().toISOString(),
   };

@@ -713,8 +713,13 @@ templates implement them all; check yours has them after editing.
    `{kind:"operator"}` and smoke tries to resolve a real channel —
    which fails with no contacts directory entry.
 
-5. **Schemas are mandatory on `ask_*`.** The mediator validates
-   payloads against the schema before publishing `ask.completed`.
+5. **Schemas are mandatory on `ask_*`.** For `ask_human`, the schema
+   is recorded with the pending ask and the artifact reads the inbound
+   reply payload (verbatim text + envelope) on resume — the artifact
+   itself decides how strictly to enforce the schema (or call
+   `rt.callAgentJson` to parse free-text into a structured shape). For
+   `ask_agent`/`call_agent*`, the runtime validates the agent's reply
+   against the schema (with retry up to 2x) before returning.
    Free-text answers use `{type: "string"}`; multi-outcome answers
    use `oneOf` discriminated by a `const` outcome field. Derive the
    schema from the FLOW.md outcome clauses — every variant the source
@@ -751,29 +756,25 @@ templates implement them all; check yours has them after editing.
    }
    ```
 
-9. **`rt.ask_agent` is currently broken and will hang the run.** The
-   plugin's runtime-side bridge calls `flow.runtime.callAgent` via
-   `api.invokeGatewayMethod` / `api.callGatewayMethod`, but those
-   helpers are not exposed on the OpenClaw plugin api in the current
-   build. Result: every `rt.ask_agent` call returns a `correlationId`,
-   then the actual agent dispatch fails with `system_error` ("gateway
-   internal dispatch not available; cannot reach
-   flow.runtime.callAgent"); the publish-ask.failed event isn't
-   matched against the wait, so the run suspends forever.
+9. **Calling an LLM from inside a flow.** Four verbs, by use case:
+   - `rt.callAgentJson({agentId, prompt, schema, timeoutMs})` —
+     synchronous, returns the validated JSON. Best for "ask the LLM to
+     decide / classify / extract" inside one wake.
+   - `rt.callAgentText(prompt, opts?)` — synchronous, returns text.
+     Best for "ask the LLM to draft a sentence" you'll then post.
+   - `rt.callAgent(opts)` — synchronous, lower-level (lets you set
+     `responseFormat` etc.). Same shape, more knobs.
+   - `rt.askAgent({agentId, prompt, schema, hardTimeoutMs})` —
+     fire-and-forget, returns `{correlationId}` immediately; the
+     agent's structured reply arrives as `ask.completed` on the bus.
+     Pair with `rt.awaitMatch({match: {kind: "correlation", id}})` to
+     suspend the artifact and resume on the agent's reply. Best for
+     long-running agent work where you don't want to block the wake.
 
-   Until the gateway gap is closed, **do not use `rt.ask_agent`** for
-   LLM work inside an artifact. Workarounds:
-   - For deterministic/templated replies: write the reply directly in
-     the artifact, no ask needed.
-   - For genuine open-ended LLM judgement: route the ask through a
-     `kind: "session"` `ask_human` to a session that already has an
-     LLM bound (operator main session via Pattern A; a fresh mediator
-     subagent via Pattern B/C). The mediator binding will produce the
-     reply.
-
-   Re-evaluate this gotcha when the gateway exposes
-   `api.invokeGatewayMethod` (track in
-   `plugin/src/runtime-v4/asks.ts:208` — the throw site).
+   The agent's reply is validated against the schema (with retry).
+   For human replies (channel-based, no LLM), use `rt.askHuman`
+   instead — that completes only on a real inbound on the resolved
+   conversation.
 
 10. **Don't `tools_load` from artifacts.** That's an LLM-only
     affordance and risks the auto-bump deadlock (artifacts that have

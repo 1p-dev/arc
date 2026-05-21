@@ -170,6 +170,52 @@ export function listOpenAsksForMediator(mediatorSessionKey: string): PendingAsk[
   return rows.map(rowToAsk);
 }
 
+/**
+ * Find an open `human` ask whose RESOLVED destination matches the
+ * (channel, accountId, address) of an inbound message. Used by the
+ * dispatcher to route an inbound channel.message into the awaiting
+ * ask before firing any normal trigger flow on the same message.
+ *
+ * Returns the oldest open match (FIFO) so the first ask asked is the
+ * first one resolved when a reply arrives — important when multiple
+ * flows have asked the same person at the same time.
+ *
+ * Cardinality of open asks is low (tens, not thousands) so we scan
+ * in JS rather than denormalising the resolved fields into columns.
+ * If it becomes a hot path, add (channel, accountId, address) columns.
+ */
+export function findOpenAskAwaitingInboundFrom(params: {
+  channel: string;
+  accountId?: string | null;
+  address: string;
+}): PendingAsk | null {
+  const channel = params.channel.trim().toLowerCase();
+  const address = params.address.trim().toLowerCase();
+  if (!channel || !address) return null;
+  const accountId = params.accountId?.trim() ?? null;
+  const rows = getDb()
+    .prepare(
+      `SELECT * FROM pending_asks
+         WHERE kind = 'human'
+           AND status NOT IN ('completed','timed_out','cancelled','failed')
+         ORDER BY createdAt ASC
+         LIMIT 200`,
+    )
+    .all() as Row[];
+  for (const row of rows) {
+    const ask = rowToAsk(row);
+    const resolved = (ask.target as { resolved?: { channel?: string; accountId?: string; address?: string } })?.resolved;
+    if (!resolved?.channel || !resolved.address) continue;
+    if (resolved.channel.toLowerCase() !== channel) continue;
+    if (resolved.address.toLowerCase() !== address) continue;
+    // accountId mismatch is OK if either side is null (some channels don't
+    // multiplex accounts) but if both sides specify, they must match.
+    if (accountId && resolved.accountId && resolved.accountId !== accountId) continue;
+    return ask;
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // Touch / extend
 // ---------------------------------------------------------------------------

@@ -59,6 +59,195 @@ async function buildPlanContext(job: Job): Promise<
   }
 }
 
+/**
+ * Result shape from {@link claimTaskInternal}. Discriminated union: callers
+ * branch on `ok` then either build a success response from `task` + `plan`
+ * or surface the error code/message/(optional blocked dependencies).
+ */
+export type ClaimTaskResult =
+  | {
+      ok: true;
+      task: import("../types.js").Task;
+      plan: Awaited<ReturnType<typeof buildPlanContext>>;
+      delegated: boolean;
+    }
+  | {
+      ok: false;
+      error: string;
+      message: string;
+      blocked?: { waitingOn: string[] };
+    };
+
+/**
+ * Core task-claim logic, factored out of the tool wrapper so other tools
+ * (e.g. `task_spawn_worker`) can reuse the same rules without round-tripping
+ * through the tool registry. Identical behaviour to `createTaskClaimTool`'s
+ * `execute()` body -- dependency check, status check, plan-approval gate,
+ * delegated-vs-worker session-stamping, agent auto-registration, activity
+ * log entry, task_sessions row, and plan-context probe.
+ *
+ * `callerAgentId` is the agent that invoked the tool (worker self-claiming
+ * passes its own id; coordinator delegating passes the coordinator's id).
+ * `callerSessionKey` is the session that invoked it. `explicitAgentId` is
+ * the optional `agentId` parameter on the tool call -- when present and
+ * different from `callerAgentId`, this is a delegated claim.
+ */
+export async function claimTaskInternal(input: {
+  jobId: string;
+  taskId: string;
+  callerAgentId?: string;
+  callerSessionKey?: string;
+  explicitAgentId?: string;
+}): Promise<ClaimTaskResult> {
+  const { jobId, taskId, callerAgentId, callerSessionKey, explicitAgentId } = input;
+
+  const job = await getJob(jobId);
+  if (!job) {
+    return { ok: false, error: "not_found", message: `Job ${jobId} not found.` };
+  }
+
+  const tasks = await listTasks(jobId);
+  const task = tasks.find((candidate) => candidate.id === taskId);
+  if (!task) {
+    return { ok: false, error: "not_found", message: `Task ${taskId} not found.` };
+  }
+
+  if (job.team.config.planApproval && task.status === "pending") {
+    return {
+      ok: false,
+      error: "plan_required",
+      message: "This job requires a plan submission before claiming. Use task_submit_plan first.",
+    };
+  }
+
+  if (task.status !== "pending" && task.status !== "approved") {
+    return {
+      ok: false,
+      error: "invalid_status",
+      message: `Task is in "${task.status}" status; only pending or approved tasks can be claimed.`,
+    };
+  }
+
+  if (task.dependsOn.length > 0) {
+    const waiting = task.dependsOn.filter((depId) => {
+      const dep = tasks.find((candidate) => candidate.id === depId);
+      return !dep || dep.status !== "done";
+    });
+    if (waiting.length > 0) {
+      return {
+        ok: false,
+        error: "blocked",
+        message: `Task is blocked on ${waiting.length} unfinished dependency task(s).`,
+        blocked: { waitingOn: waiting },
+      };
+    }
+  }
+
+  task.status = "claimed";
+  const resolvedAgentId = explicitAgentId || callerAgentId || "unknown";
+  // `main` is the operator chat agent. Worker tasks claimed by `main`
+  // typically result in the agent loading tools and chatting instead
+  // of producing the deliverable (observed job 2bcf587a). Warn loudly
+  // so the source becomes visible in journald; the skill enforces the
+  // soft rule, this server-side log catches drift.
+  if (resolvedAgentId === "main" && resolvedAgentId !== job.team.coordinator.agentId) {
+    console.warn(
+      `[team-orchestration] main agent claimed worker task ${taskId} (${task.title}) in job ${jobId}. ` +
+      `main should only handle operator dialogue; coordinator should route worker tasks to general or a specialist.`,
+    );
+  }
+  task.assignedTo = resolvedAgentId;
+  task.claimedAt = new Date().toISOString();
+  // Only stamp the caller's session onto the task when the caller is
+  // actually the worker. Coordinators routinely call task_claim with
+  // an explicit agentId to delegate -- in that case ctxSessionKey is
+  // the COORDINATOR's session and assigning it would mis-point the
+  // UI "Open session" link until a follow-up task_link_session call
+  // overwrites it. Leave sessionKey null until the worker links its
+  // own session.
+  const delegated = Boolean(explicitAgentId) && explicitAgentId !== callerAgentId;
+  if (callerSessionKey && !delegated) task.sessionKey = callerSessionKey;
+
+  // Always bump job.updatedAt when a task is claimed
+  job.updatedAt = new Date().toISOString();
+
+  // Auto-register the agent as a team member if not already present
+  if (
+    resolvedAgentId !== "unknown" &&
+    resolvedAgentId !== job.team.coordinator.agentId &&
+    !job.team.members.some((m) => m.agentId === resolvedAgentId)
+  ) {
+    const profile = getAgentProfile(resolvedAgentId);
+    job.team.members.push({
+      agentId: resolvedAgentId,
+      role: "worker",
+      capabilities: profile?.capabilities,
+    });
+  }
+  await saveJob(job);
+
+  await saveTasks(jobId, tasks);
+  await appendActivity(jobId, buildActivity(jobId, taskId, "claimed", resolvedAgentId, task.title, callerSessionKey));
+  recordTaskSession({
+    jobId,
+    taskId,
+    sessionKey: callerSessionKey,
+    role: "claim",
+    // The session that called task_claim isn't always the worker -- for
+    // delegated claims (coordinator delegating to a specialist), this
+    // records the COORDINATOR's session under role=claim. The worker's
+    // own session arrives later via task_link_session (role=link).
+    agentId: callerAgentId,
+  });
+  log.info(
+    { evt: "task-claimed", job: jobId, task: taskId, session: callerSessionKey, assignedTo: resolvedAgentId, delegated: String(delegated) },
+    task.title,
+  );
+
+  // Surface plan context so the worker has it in scope. If the job has
+  // no plan.md (trivial job, skipped planning phase), the response says
+  // so explicitly -- prevents workers from ending the session looking
+  // for a plan that was never written (observed job 5619d0b3, the
+  // worker died after loading tools without writing the deliverable).
+  const plan = await buildPlanContext(job);
+
+  return { ok: true, task, plan, delegated };
+}
+
+/**
+ * Roll back a claim that was made via {@link claimTaskInternal}. Used by
+ * `task_spawn_worker` when the spawn step fails after the claim succeeded
+ * -- without this the task would be stuck "claimed" with no worker on it
+ * and the orchestrator's stuck-task scan would only reset it after 15 min.
+ *
+ * Returns to "pending" (or "approved" if an approved plan exists). Does
+ * NOT bump recoveryAttempts -- this is a clean rollback, not a recovery.
+ */
+export async function rollbackClaim(input: {
+  jobId: string;
+  taskId: string;
+  callerAgentId?: string;
+  callerSessionKey?: string;
+  reason: string;
+}): Promise<void> {
+  const { jobId, taskId, callerAgentId, callerSessionKey, reason } = input;
+  const tasks = await listTasks(jobId);
+  const task = tasks.find((t) => t.id === taskId);
+  if (!task || task.status !== "claimed") return;
+
+  const hadApprovedPlan = task.plan && task.planApprovedBy;
+  task.status = hadApprovedPlan ? "approved" : "pending";
+  task.assignedTo = undefined;
+  task.claimedAt = undefined;
+  task.sessionKey = undefined;
+  await saveTasks(jobId, tasks);
+  await appendActivity(jobId, buildActivity(jobId, taskId, "escalated", callerAgentId ?? "coordinator", `claim rolled back: ${reason}`, callerSessionKey));
+  log.warn(
+    { evt: "task-claim-rolled-back", job: jobId, task: taskId, session: callerSessionKey },
+    reason,
+  );
+}
+
 export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
   return {
     name: "task_claim",
@@ -68,126 +257,27 @@ export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
     parameters: TaskClaimInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { taskId, jobId, agentId: explicitAgentId } = params as { taskId: string; jobId: string; agentId?: string };
-
-      const job = await getJob(jobId);
-      if (!job) {
-        return {
-          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Job ${jobId} not found.` }) }],
-        };
-      }
-
-      const tasks = await listTasks(jobId);
-      const task = tasks.find((candidate) => candidate.id === taskId);
-      if (!task) {
-        return {
-          content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Task ${taskId} not found.` }) }],
-        };
-      }
-
-      if (job.team.config.planApproval && task.status === "pending") {
-        return {
-          content: [{
-            type: "text",
-            text: JSON.stringify({
-              error: "plan_required",
-              message: "This job requires a plan submission before claiming. Use task_submit_plan first.",
-              taskId,
-            }),
-          }],
-        };
-      }
-
-      if (task.status !== "pending" && task.status !== "approved") {
-        return {
-          content: [{ type: "text", text: JSON.stringify({ error: "invalid_status", message: `Task is in "${task.status}" status; only pending or approved tasks can be claimed.` }) }],
-        };
-      }
-
-      if (task.dependsOn.length > 0) {
-        const waiting = task.dependsOn.filter((depId) => {
-          const dep = tasks.find((candidate) => candidate.id === depId);
-          return !dep || dep.status !== "done";
-        });
-
-        if (waiting.length > 0) {
-          return {
-            content: [{ type: "text", text: JSON.stringify({ blocked: true, waitingOn: waiting }) }],
-          };
-        }
-      }
-
-      task.status = "claimed";
-      const resolvedAgentId = explicitAgentId || agentId || "unknown";
-      // `main` is the operator chat agent. Worker tasks claimed by `main`
-      // typically result in the agent loading tools and chatting instead
-      // of producing the deliverable (observed job 2bcf587a). Warn loudly
-      // so the source becomes visible in journald; the skill enforces the
-      // soft rule, this server-side log catches drift.
-      if (resolvedAgentId === "main" && resolvedAgentId !== job.team.coordinator.agentId) {
-        console.warn(
-          `[team-orchestration] main agent claimed worker task ${taskId} (${task.title}) in job ${jobId}. ` +
-          `main should only handle operator dialogue; coordinator should route worker tasks to general or a specialist.`,
-        );
-      }
-      task.assignedTo = resolvedAgentId;
-      task.claimedAt = new Date().toISOString();
-      // Only stamp the caller's session onto the task when the caller is
-      // actually the worker. Coordinators routinely call task_claim with
-      // an explicit agentId to delegate -- in that case ctxSessionKey is
-      // the COORDINATOR's session and assigning it would mis-point the
-      // UI "Open session" link until a follow-up task_link_session call
-      // overwrites it. Leave sessionKey null until the worker links its
-      // own session.
-      const delegated = Boolean(explicitAgentId) && explicitAgentId !== agentId;
-      if (ctxSessionKey && !delegated) task.sessionKey = ctxSessionKey;
-
-      // Always bump job.updatedAt when a task is claimed
-      job.updatedAt = new Date().toISOString();
-
-      // Auto-register the agent as a team member if not already present
-      if (
-        resolvedAgentId !== "unknown" &&
-        resolvedAgentId !== job.team.coordinator.agentId &&
-        !job.team.members.some((m) => m.agentId === resolvedAgentId)
-      ) {
-        const profile = getAgentProfile(resolvedAgentId);
-        job.team.members.push({
-          agentId: resolvedAgentId,
-          role: "worker",
-          capabilities: profile?.capabilities,
-        });
-      }
-      await saveJob(job);
-
-      await saveTasks(jobId, tasks);
-      await appendActivity(jobId, buildActivity(jobId, taskId, "claimed", resolvedAgentId, task.title, ctxSessionKey));
-      recordTaskSession({
+      const result = await claimTaskInternal({
         jobId,
         taskId,
-        sessionKey: ctxSessionKey,
-        role: "claim",
-        // The session that called task_claim isn't always the worker -- for
-        // delegated claims (coordinator delegating to a specialist), this
-        // records the COORDINATOR's session under role=claim. The worker's
-        // own session arrives later via task_link_session (role=link).
-        agentId: agentId,
+        callerAgentId: agentId,
+        callerSessionKey: ctxSessionKey,
+        explicitAgentId,
       });
-      log.info(
-        { evt: "task-claimed", job: jobId, task: taskId, session: ctxSessionKey, assignedTo: resolvedAgentId, delegated: String(delegated) },
-        task.title,
-      );
-
-      // Surface plan context so the worker has it in scope. If the job has
-      // no plan.md (trivial job, skipped planning phase), the response says
-      // so explicitly -- prevents workers from ending the session looking
-      // for a plan that was never written (observed job 5619d0b3, the
-      // worker died after loading tools without writing the deliverable).
-      const planContext = await buildPlanContext(job);
-
+      if (!result.ok) {
+        if (result.blocked) {
+          return {
+            content: [{ type: "text", text: JSON.stringify({ blocked: true, waitingOn: result.blocked.waitingOn }) }],
+          };
+        }
+        return {
+          content: [{ type: "text", text: JSON.stringify({ error: result.error, message: result.message, taskId }) }],
+        };
+      }
       return {
         content: [{
           type: "text",
-          text: JSON.stringify({ task, plan: planContext }, null, 2),
+          text: JSON.stringify({ task: result.task, plan: result.plan }, null, 2),
         }],
       };
     },
