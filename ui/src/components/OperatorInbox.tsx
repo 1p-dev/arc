@@ -102,7 +102,18 @@ const runPriority: Record<Run["status"], number> = {
   failed: 1,
 };
 
-export default function OperatorInbox() {
+export default function OperatorInbox({
+  tasksFailedSinceAck = 0,
+  tasksDoneSinceAck = 0,
+}: {
+  /** Cumulative task-failed count since the last ack — turns the bell red.
+   *  Mirrors the existing unread-alerts red so the operator only watches
+   *  one widget for "something needs me" signals. */
+  tasksFailedSinceAck?: number;
+  /** Cumulative task-done count since the last ack — turns the bell green
+   *  when there are no unread alerts and no failures. */
+  tasksDoneSinceAck?: number;
+} = {}) {
   const navigate = useNavigate();
   const api = useJobsApi();
   const { messages, markRead: rawMarkRead, markAllRead: rawMarkAllRead } = useOperatorInbox({
@@ -363,26 +374,80 @@ export default function OperatorInbox() {
   );
 
   const shouldFlash = hasFreshUnread && effectiveUnread > 0;
+  // Bell state precedence: red (any failure or unread) > green (all clean,
+  // recent completions) > neutral. Failed tasks fold into the existing red
+  // shell so the operator has one "needs me" colour to watch.
+  const showFailed = effectiveUnread > 0 || tasksFailedSinceAck > 0;
+  const showDone = !showFailed && tasksDoneSinceAck > 0;
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        // Opening the popover acks the task-completion colour state — the
+        // operator has now "seen" the green/red signal, so the next jobs
+        // poll will surface a clean bell. We only ack on OPEN (not close)
+        // because a re-open without a poll in between would otherwise keep
+        // re-acking and racing the localStorage timestamp.
+        if (next && typeof window !== "undefined" && (tasksFailedSinceAck > 0 || tasksDoneSinceAck > 0)) {
+          window.localStorage.setItem("aa:taskBadgeAckAt", String(Date.now()));
+        }
+        setOpen(next);
+      }}
+    >
       <PopoverTrigger asChild>
         <button
           className={cn(
             "relative h-10 w-10 rounded-xl border flex items-center justify-center transition-all",
-            effectiveUnread > 0
+            showFailed
               ? "border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
+              : showDone
+              ? "border-[hsl(var(--status-done))] bg-[hsl(var(--status-done))] text-white shadow-sm hover:bg-[hsl(var(--status-done))]/90"
               : "border-border bg-card text-muted-foreground hover:bg-accent",
             shouldFlash && "alert-bell-flash",
           )}
-          aria-label={`Operator alerts${effectiveUnread > 0 ? ` (${effectiveUnread} unread)` : ""}`}
-          title="Operator alerts"
+          aria-label={
+            effectiveUnread > 0
+              ? `Operator alerts (${effectiveUnread} unread)`
+              : tasksFailedSinceAck > 0
+              ? `Tasks failed (${tasksFailedSinceAck})`
+              : tasksDoneSinceAck > 0
+              ? `Tasks complete (${tasksDoneSinceAck})`
+              : "Operator alerts"
+          }
+          title={
+            effectiveUnread > 0
+              ? "Operator alerts"
+              : tasksFailedSinceAck > 0
+              ? "Tasks failed — click to review"
+              : tasksDoneSinceAck > 0
+              ? "Tasks complete"
+              : "Operator alerts"
+          }
         >
-          <Bell className={cn("w-5 h-5", effectiveUnread > 0 ? "text-destructive-foreground" : "text-muted-foreground", shouldFlash && "alert-bell-icon-flash")} />
-          {effectiveUnread > 0 && (
+          <Bell
+            className={cn(
+              "w-5 h-5",
+              showFailed
+                ? "text-destructive-foreground"
+                : showDone
+                ? "text-white"
+                : "text-muted-foreground",
+              shouldFlash && "alert-bell-icon-flash",
+            )}
+          />
+          {effectiveUnread > 0 ? (
             <span className="absolute -top-1 -right-1 min-w-[1.2rem] h-5 px-1 rounded-full bg-destructive-foreground text-destructive text-[11px] font-bold flex items-center justify-center ring-2 ring-destructive">
               {effectiveUnread > 9 ? "9+" : effectiveUnread}
             </span>
-          )}
+          ) : showFailed ? (
+            <span className="absolute -top-1 -right-1 min-w-[1.2rem] h-5 px-1 rounded-full bg-destructive-foreground text-destructive text-[11px] font-bold flex items-center justify-center ring-2 ring-destructive">
+              {tasksFailedSinceAck > 9 ? "9+" : tasksFailedSinceAck}
+            </span>
+          ) : showDone ? (
+            <span className="absolute -top-1 -right-1 min-w-[1.2rem] h-5 px-1 rounded-full bg-white text-[hsl(var(--status-done))] text-[11px] font-bold flex items-center justify-center ring-2 ring-[hsl(var(--status-done))]">
+              {tasksDoneSinceAck > 9 ? "9+" : tasksDoneSinceAck}
+            </span>
+          ) : null}
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[24rem] p-0">
