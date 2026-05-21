@@ -38,6 +38,10 @@ Any `SMOKE`-prefixed id, default fixture, or hard-coded sample value is reachabl
 
 `agentId: "passthrough"` calls return in seconds. `agentId: "main"` (or any tool-having agent) running a skill that does real work (calendar query, API call, shell command) takes longer — give those calls 180000-300000ms (3-5 min). A 30s timeout on `agentId:"main"` calls will fail intermittently and crash the artifact mid-resume.
 
+## Run the smoke tape against your artifact before `flow_build`
+
+Drive `claw` to actually execute the artifact (`node artifact.mjs` with the smoke env vars + smoke input) and inspect the post-run state file. Assert the fields the Coverage Contract rows imply: the operator's confirmation populated `title` / `invitees` / `requiredInvitees`; no SMOKE-prefixed id appears in production code paths; agent calls returned without timing out; resume continued past every ask. If any assertion fails, claw fixes the code and re-runs. Only call `flow_build` when the smoke runs end-to-end and the state looks correct. Coverage Contract proves shape; running the smoke proves behaviour.
+
 The meat of writing the `.mjs` for **Node-kind** flows (the only
 compile kind today; future kinds — Python, n8n, etc. — will own
 sibling skills like `flowdown-compiler-python-artifact`). Manifest
