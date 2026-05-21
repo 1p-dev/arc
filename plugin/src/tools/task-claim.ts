@@ -1,6 +1,63 @@
+import * as fs from "fs/promises";
+import * as nodePath from "path";
 import { TaskClaimInput } from "../tool-schemas.js";
-import { appendActivity, buildActivity, getJob, saveJob, listTasks, saveTasks } from "../registry.js";
+import { appendActivity, buildActivity, getJob, recordTaskSession, saveJob, listTasks, saveTasks } from "../registry.js";
 import { getAgentProfile } from "../agent-registry.js";
+import { getTaggedLogger } from "../log.js";
+import type { Job } from "../types.js";
+
+const log = getTaggedLogger("task-claim");
+
+/**
+ * Probe for the job's plan.md and tell the worker either where to read
+ * it OR that none exists. We deliberately do NOT inline the content --
+ * surfacing an excerpt invites the worker to skim it from the claim
+ * response and skip the actual file read. Forcing a `workspace_read_file`
+ * call makes them engage with the full plan, which matters when the
+ * plan has multiple phases and the worker is responsible for one of
+ * them.
+ *
+ * Trivial jobs intentionally skip the planning phase (see job-coordinator
+ * Step 0.5), so absence of plan.md is normal. The "missing" branch tells
+ * the worker not to hunt -- absence is intentional.
+ */
+async function buildPlanContext(job: Job): Promise<
+  | { exists: true; path: string; link: string; instruction: string }
+  | { exists: false; note: string }
+> {
+  const ws = job.workspaces?.[0];
+  if (!ws || ws.provider !== "local" || !ws.uri) {
+    return { exists: false, note: "Job has no local workspace; proceed from the task description." };
+  }
+  const basePath = ws.path ?? "";
+  const planAbsPath = basePath
+    ? nodePath.join(ws.uri, basePath, "plan.md")
+    : nodePath.join(ws.uri, "plan.md");
+  try {
+    await fs.stat(planAbsPath);
+    const linkPath = basePath ? `${basePath}/plan.md` : "plan.md";
+    const link = ws.workspaceId
+      ? `workspace://${ws.workspaceId}/${linkPath}`
+      : planAbsPath;
+    return {
+      exists: true,
+      path: linkPath,
+      link,
+      instruction:
+        `BEFORE working on this task you MUST read the plan in full via ` +
+        `workspace_read_file(workspaceId: "${ws.workspaceId ?? ""}", basePath: "${basePath}", path: "plan.md"). ` +
+        `Do not skip this step. Your task is one phase of a larger plan; ` +
+        `acting without reading the plan risks duplicating or contradicting other phases.`,
+    };
+  } catch {
+    return {
+      exists: false,
+      note:
+        "No plan.md was written for this job (likely a trivial job that skipped the planning phase). " +
+        "Proceed from the task description above. Do NOT wait for or hunt for a plan file -- absence is intentional.",
+    };
+  }
+}
 
 export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
   return {
@@ -74,7 +131,15 @@ export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
       }
       task.assignedTo = resolvedAgentId;
       task.claimedAt = new Date().toISOString();
-      if (ctxSessionKey) task.sessionKey = ctxSessionKey;
+      // Only stamp the caller's session onto the task when the caller is
+      // actually the worker. Coordinators routinely call task_claim with
+      // an explicit agentId to delegate -- in that case ctxSessionKey is
+      // the COORDINATOR's session and assigning it would mis-point the
+      // UI "Open session" link until a follow-up task_link_session call
+      // overwrites it. Leave sessionKey null until the worker links its
+      // own session.
+      const delegated = Boolean(explicitAgentId) && explicitAgentId !== agentId;
+      if (ctxSessionKey && !delegated) task.sessionKey = ctxSessionKey;
 
       // Always bump job.updatedAt when a task is claimed
       job.updatedAt = new Date().toISOString();
@@ -96,9 +161,34 @@ export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
 
       await saveTasks(jobId, tasks);
       await appendActivity(jobId, buildActivity(jobId, taskId, "claimed", resolvedAgentId, task.title, ctxSessionKey));
+      recordTaskSession({
+        jobId,
+        taskId,
+        sessionKey: ctxSessionKey,
+        role: "claim",
+        // The session that called task_claim isn't always the worker -- for
+        // delegated claims (coordinator delegating to a specialist), this
+        // records the COORDINATOR's session under role=claim. The worker's
+        // own session arrives later via task_link_session (role=link).
+        agentId: agentId,
+      });
+      log.info(
+        { evt: "task-claimed", job: jobId, task: taskId, session: ctxSessionKey, assignedTo: resolvedAgentId, delegated: String(delegated) },
+        task.title,
+      );
+
+      // Surface plan context so the worker has it in scope. If the job has
+      // no plan.md (trivial job, skipped planning phase), the response says
+      // so explicitly -- prevents workers from ending the session looking
+      // for a plan that was never written (observed job 5619d0b3, the
+      // worker died after loading tools without writing the deliverable).
+      const planContext = await buildPlanContext(job);
 
       return {
-        content: [{ type: "text", text: JSON.stringify(task, null, 2) }],
+        content: [{
+          type: "text",
+          text: JSON.stringify({ task, plan: planContext }, null, 2),
+        }],
       };
     },
   };

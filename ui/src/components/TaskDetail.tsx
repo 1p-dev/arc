@@ -75,25 +75,25 @@ export default function TaskDetail({ task, jobId, onClose }: Props) {
               {task.status !== "done" && task.status !== "failed" && (
                 <span className={`text-[11px] px-1.5 py-0.5 rounded font-medium ${status.cls}`}>{status.text}</span>
               )}
-              {task.sessionKey && (() => {
-                const parts = task.sessionKey!.split(":");
-                const agentName = parts.length >= 2 ? parts[1] : null;
-                return (
-                  <button
-                    onClick={() => {
-                      if (agentName) {
-                        navigate(`/agents/${encodeURIComponent(agentName)}?tab=Chats&session=${encodeURIComponent(task.sessionKey!)}`);
-                      } else {
-                        navigate(`/?session=${encodeURIComponent(task.sessionKey!)}`);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1 text-xs text-info underline hover:text-info/80 cursor-pointer"
-                  >
-                    <ExternalLink className="w-3 h-3" />
-                    Open session
-                  </button>
-                );
-              })()}
+              {task.sessionKey && (
+                <button
+                  onClick={() => {
+                    // Open this task's worker session in the Team tab on
+                    // the job page. The Team panel reads the task id from
+                    // the path and auto-selects the matching sidebar row,
+                    // landing you on the right conversation with the rest
+                    // of the run's sessions still in the sidebar. Close
+                    // the modal first so the user lands on the new view
+                    // rather than the same task card overlay.
+                    onClose();
+                    navigate(`/jobs/${jobId}/team/${encodeURIComponent(task.id)}`);
+                  }}
+                  className="inline-flex items-center gap-1 text-xs text-info underline hover:text-info/80 cursor-pointer"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  Open session
+                </button>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-2 ml-3 shrink-0 self-center">

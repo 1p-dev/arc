@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ListChecks } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import PageShell from "@/components/PageShell";
@@ -10,6 +10,7 @@ import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import JobTaskBoard from "@/components/JobTaskBoard";
 import JobDotsMenu from "@/components/JobDotsMenu";
 import JobWorkspacePanel from "@/components/JobWorkspacePanel";
+import JobTeamPanel from "@/components/JobTeamPanel";
 import PlanReview from "@/components/PlanReview";
 import TaskDetail from "@/components/TaskDetail";
 import MessageFeed from "@/components/MessageFeed";
@@ -20,8 +21,21 @@ import { useSetPageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 
-const tabs = ["Tasks", "Plan", "Coordinator", "Files", "Messages", "Activity"] as const;
+const tabs = ["Team", "Tasks", "Plan", "Files", "Messages", "Activity"] as const;
 type Tab = (typeof tabs)[number];
+
+/** URL slug per tab. Lowercase, web convention. Team is the implicit default. */
+const TAB_SLUG: Record<Tab, string> = {
+  Team: "team",
+  Tasks: "tasks",
+  Plan: "plan",
+  Files: "files",
+  Messages: "messages",
+  Activity: "activity",
+};
+const SLUG_TO_TAB: Record<string, Tab> = Object.fromEntries(
+  (Object.entries(TAB_SLUG) as [Tab, string][]).map(([tab, slug]) => [slug, tab]),
+);
 
 const runPriority: Record<"planned" | "pending" | "active" | "done" | "failed", number> = {
   active: 5,
@@ -35,11 +49,30 @@ const runPriority: Record<"planned" | "pending" | "active" | "done" | "failed", 
 export default function Jobs() {
   const { jobId: routeJobId } = useParams<{ jobId: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const api = useJobsApi();
 
+  // Tab + optional Team-task deep-link come from the path:
+  //   /jobs/<jobId>            -> Team (default)
+  //   /jobs/<jobId>/team       -> Team
+  //   /jobs/<jobId>/team/<id>  -> Team with worker session auto-selected
+  //   /jobs/<jobId>/tasks      -> Tasks  (also: plan, files, messages, activity)
+  // Legacy ?tab=<name> URLs still work -- a redirect effect below
+  // normalises them into the path form on first load.
+  const pathSegments = useMemo(() => {
+    if (!routeJobId) return [] as string[];
+    const marker = `/jobs/${routeJobId}`;
+    const idx = location.pathname.indexOf(marker);
+    if (idx < 0) return [];
+    const rest = location.pathname.slice(idx + marker.length).replace(/^\/+|\/+$/g, "");
+    return rest === "" ? [] : rest.split("/");
+  }, [routeJobId, location.pathname]);
+  const pathTab: Tab = (pathSegments[0] && SLUG_TO_TAB[pathSegments[0].toLowerCase()]) || "Team";
+  const pathTaskId = pathTab === "Team" ? (pathSegments[1] ?? null) : null;
+
   const tabParam = searchParams.get("tab");
-  const [activeTab, setActiveTab] = useState<Tab>("Tasks");
+  const [activeTab, setActiveTab] = useState<Tab>(pathTab);
   const [reviewTask, setReviewTask] = useState<Task | null>(null);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [selectedCoordinatorSourceKey, setSelectedCoordinatorSourceKey] = useState<string | null>(null);
@@ -104,48 +137,59 @@ export default function Jobs() {
     if (!routeJobId) navigate("/jobs", { replace: true });
   }, [routeJobId, navigate]);
 
-  // Tab persistence: URL param > localStorage > default "Tasks"
+  // Legacy ?tab=<name> redirect: rewrite querystring-form URLs into the
+  // path-form (`/jobs/<jobId>/<tab>`) once on mount. "coordinator" -> "team"
+  // covers old links from before the Coordinator -> Team rename.
   useEffect(() => {
-    if (tabParam) {
-      const requestedTab = tabs.find((tab) => tab.toLowerCase() === tabParam.toLowerCase());
-      if (requestedTab) {
-        setActiveTab(requestedTab);
-        return;
-      }
-    }
-
-    if (routeJobId) {
-      const stored = localStorage.getItem(`oc:jobs:tab:${routeJobId}`);
-      if (stored) {
-        const match = tabs.find((tab) => tab === stored);
-        if (match) {
-          setActiveTab(match);
-          return;
-        }
-      }
-    }
-
-    setActiveTab("Tasks");
-    if (tabParam) {
+    if (!tabParam || !routeJobId) return;
+    const lower = tabParam.toLowerCase();
+    const normalised = lower === "coordinator" ? "team" : lower;
+    const targetTab = SLUG_TO_TAB[normalised];
+    if (!targetTab) {
+      // Unknown ?tab=... -- strip it and stay on default (Team).
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
         next.delete("tab");
         return next;
       }, { replace: true });
+      return;
     }
-  }, [tabParam, routeJobId, setSearchParams]);
+    navigate(`/jobs/${routeJobId}/${TAB_SLUG[targetTab]}`, { replace: true });
+  }, [tabParam, routeJobId, navigate, setSearchParams]);
+
+  // Mirror the URL tab into local state. Also persists the user's last
+  // choice per-job so a fresh `/jobs/<id>` landing restores their pick.
+  useEffect(() => {
+    if (activeTab !== pathTab) setActiveTab(pathTab);
+  }, [pathTab, activeTab]);
+  useEffect(() => {
+    if (!routeJobId) return;
+    localStorage.setItem(`oc:jobs:tab:${routeJobId}`, pathTab);
+  }, [routeJobId, pathTab]);
+
+  // Restore the last-visited tab on a bare `/jobs/<id>` landing. Skipped
+  // if the URL already names a tab (path has segments) or has a legacy
+  // ?tab= param (handled by the redirect above).
+  useEffect(() => {
+    if (!routeJobId) return;
+    if (pathSegments.length > 0 || tabParam) return;
+    const stored = localStorage.getItem(`oc:jobs:tab:${routeJobId}`);
+    if (!stored) return;
+    const normalized = stored === "Coordinator" ? "Team" : stored;
+    const match = tabs.find((tab) => tab === normalized);
+    if (match && match !== "Team") {
+      navigate(`/jobs/${routeJobId}/${TAB_SLUG[match]}`, { replace: true });
+    }
+  }, [routeJobId, pathSegments.length, tabParam, navigate]);
 
   const selectTab = (nextTab: Tab) => {
+    if (!routeJobId) return;
     setActiveTab(nextTab);
-    if (routeJobId) {
-      localStorage.setItem(`oc:jobs:tab:${routeJobId}`, nextTab);
-    }
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      if (nextTab === "Tasks") next.delete("tab");
-      else next.set("tab", nextTab);
-      return next;
-    }, { replace: true });
+    localStorage.setItem(`oc:jobs:tab:${routeJobId}`, nextTab);
+    // Team has the bare /jobs/<id>/team form; the path with no segment
+    // (just /jobs/<id>) also resolves to Team but feels less explicit
+    // for tab clicks, so we use the explicit form here.
+    navigate(`/jobs/${routeJobId}/${TAB_SLUG[nextTab]}`, { replace: true });
   };
 
   const runCounts = runs.reduce(
@@ -549,17 +593,26 @@ export default function Jobs() {
     );
   })();
 
-  // Coordinator tab: full-height chat layout (no PageShell scroll wrapper)
-  if (activeTab === "Coordinator") {
+  // Team tab: full-height two-pane layout (sidebar + selected session chat).
+  // Replaces the old Coordinator tab; the coordinator is now the pinned
+  // first row in the sidebar alongside every worker session that's touched
+  // this job. See JobTeamPanel for sidebar/status-dot rendering.
+  if (activeTab === "Team") {
     return (
       <div className="absolute inset-0 flex flex-col">
-        {/* Tab bar */}
         <div className="shrink-0 bg-background">
           {stickyHeader}
         </div>
-        {/* Chat fills remaining height */}
         <div className="flex-1 min-h-0">
-          {coordinatorContent}
+          <JobTeamPanel
+            jobId={job.id}
+            workspaces={job.workspaces}
+            agentMap={agentMap}
+            coordinatorAgentId={job.team.coordinator.agentId}
+            runs={runs}
+            tasks={tasks}
+            initialTaskId={pathTaskId}
+          />
         </div>
 
         {reviewTask && (

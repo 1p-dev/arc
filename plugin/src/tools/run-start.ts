@@ -86,31 +86,13 @@ export function createRunStartTool(maxSpawnDepth?: number) {
         }
 
         const sessionKey = coordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
-
-        // Pre-create the Setup & Plan task so it's immediately visible
         const now = new Date().toISOString();
-        const existingTasks = await listTasks(jobId);
-        const hasSetupTask = existingTasks.some((t) => t.runId === run.id && t.title === "Setup & Plan");
-        const newTaskIds = [...run.tasks];
 
-        if (!hasSetupTask) {
-          const setupTask: Task = {
-            id: randomUUID(),
-            jobId,
-            runId: run.id,
-            title: "Setup & Plan",
-            description: "Analyse the job objective, explore the workspace, and produce a phased plan in plan.md at the job's basePath (e.g. jobs/<YYYY>/<Month>/<job-slug>/plan.md). NEVER write plan.md at the workspace root -- that file is shared across jobs and would leak into unrelated coordinators' prompts.",
-            status: "pending",
-            dependsOn: [],
-            createdBy: COORDINATOR_AGENT_ID,
-            createdAt: now,
-            workspaceIndexes: [0],
-          };
-          newTaskIds.push(setupTask.id);
-          existingTasks.push(setupTask);
-          await saveTasks(jobId, existingTasks);
-          await appendActivity(jobId, buildActivity(jobId, setupTask.id, "created", COORDINATOR_AGENT_ID, setupTask.title));
-        }
+        // Don't pre-create a Setup & Plan task. The coordinator decides
+        // on wake whether this job needs a planning phase. See companion
+        // change in job_create.ts and the job-coordinator skill's
+        // triviality gate (Step 0.5).
+        const newTaskIds = [...run.tasks];
 
         // Atomic update -- no delete-all/re-insert
         await updateRun(run.id, {

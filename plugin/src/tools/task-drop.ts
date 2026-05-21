@@ -1,5 +1,8 @@
 import { TaskDropInput } from "../tool-schemas.js";
-import { appendActivity, buildActivity, getJob, listTasks, saveJob, saveTasks } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listTasks, recordTaskSession, saveJob, saveTasks } from "../registry.js";
+import { getTaggedLogger } from "../log.js";
+
+const log = getTaggedLogger("task-drop");
 
 /**
  * Drop a task that is no longer needed. Distinct from `task_fail` because:
@@ -18,7 +21,7 @@ import { appendActivity, buildActivity, getJob, listTasks, saveJob, saveTasks } 
  * Unlike task_fail, this does NOT send an operator alert -- a dropped
  * task is an intentional orchestration decision, not an error condition.
  */
-export function createTaskDropTool(agentId?: string) {
+export function createTaskDropTool(agentId?: string, ctxSessionKey?: string) {
   return {
     name: "task_drop",
     label: "Drop Task",
@@ -55,7 +58,12 @@ export function createTaskDropTool(agentId?: string) {
       task.result = reason;
       await saveTasks(jobId, tasks);
       const reporter = agentId ?? task.assignedTo ?? "unknown";
-      await appendActivity(jobId, buildActivity(jobId, taskId, "dropped", reporter, reason.slice(0, 120)));
+      await appendActivity(jobId, buildActivity(jobId, taskId, "dropped", reporter, reason.slice(0, 120), ctxSessionKey));
+      recordTaskSession({ jobId, taskId, sessionKey: ctxSessionKey, role: "drop", agentId: reporter, message: reason.slice(0, 200) });
+      log.info(
+        { evt: "task-dropped", job: jobId, task: taskId, session: ctxSessionKey, reporter, title: task.title },
+        reason.slice(0, 200),
+      );
 
       const job = await getJob(jobId);
       if (job) {

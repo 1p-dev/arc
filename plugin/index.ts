@@ -7,12 +7,14 @@ import { emptyPluginConfigSchema } from "openclaw/plugin-sdk";
 // Boot + glue: each helper owns its block end-to-end. The slim register()
 // below is just a top-to-bottom orchestration of these calls.
 import { runBootSequence } from "./src/boot/init.js";
+import { setGlobalPluginLogger } from "./src/log.js";
 import { registerAgentTools } from "./src/register-agent-tools.js";
 import { registerTraceCommand } from "./src/register/trace-command.js";
 import { registerHttpRoutes } from "./src/register/http-routes.js";
 
 // Hooks
 import { installAgentBootstrapHook } from "./src/hooks/agent-bootstrap.js";
+import { installSilentExitReminderHook } from "./src/silent-exit-reminder.js";
 import { installLlmCaptureHooks } from "./src/hooks/llm-capture.js";
 import { installPassthroughHook } from "./src/hooks/passthrough.js";
 import { installSessionIndexHooks } from "./src/hooks/session-index-hooks.js";
@@ -100,6 +102,11 @@ const teamOrchestration = {
 
   register(api: OpenClawPluginApi) {
     const { stateDir } = runBootSequence(api);
+    // Wire the global tagged-logger sink so tools executed via the tool
+    // registry (which don't receive `api` per call) can emit structured
+    // [orch]/[task-claim]/etc. log lines without threading the logger
+    // through every helper. See plugin/src/log.ts.
+    setGlobalPluginLogger(api.logger);
     registerAgentTools(api);
 
     // --- /trace hidden command ---
@@ -113,6 +120,11 @@ const teamOrchestration = {
 
     // agent:bootstrap hook moved to src/hooks/agent-bootstrap.ts.
     installAgentBootstrapHook(api);
+
+    // subagent_ended hook: nudge a worker that ended its run without
+    // closing a claimed task (silent-exit recovery). Reuses the
+    // auto-bump marker to suppress the false completion announce.
+    installSilentExitReminderHook(api);
 
     // after_tool_call + llm_input + llm_output (prompt capture) moved to src/hooks/llm-capture.ts.
     installLlmCaptureHooks(api);

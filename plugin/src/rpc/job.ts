@@ -12,6 +12,7 @@ import {
   insertRun,
   listActivities,
   listJobs,
+  listJobSessions,
   listJobsPaged,
   listMessages,
   listRuns,
@@ -422,6 +423,21 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
     let activities = await listActivities(jobId);
     if (taskId) activities = activities.filter((activity) => activity.taskId === taskId);
     respond(true, activities.slice(-(limit ?? 100)));
+  });
+
+  // Sessions for a single run within a job: coordinator pinned first, then
+  // one row per (workerSessionKey, taskId) pair for tasks belonging to that
+  // run. Backs the Team tab in the job UI (left rail + chat). Scoped to a
+  // run so a job with retries / re-runs doesn't mix sessions from
+  // different runs in one sidebar.
+  api.registerGatewayMethod("job.sessions", async ({ params, respond }: any) => {
+    const { jobId, runId } = params as { jobId: string; runId: string };
+    if (!runId) {
+      respond(false, { error: "missing_param", message: "runId required" });
+      return;
+    }
+    const sessions = await listJobSessions(jobId, runId);
+    respond(true, sessions);
   });
 
   api.registerGatewayMethod("job.taskDetail", async ({ params, respond }: any) => {

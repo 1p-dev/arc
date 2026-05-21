@@ -44,6 +44,33 @@ Your one big tool is `flow_build` — force-loaded for this agent so
 you can call it as a normal tool. If the tool isn't visible in your
 catalog, run `tools_load({names: ["flow_build"]})` first.
 
+**`flow_build` is fire-once-per-real-artifact-attempt.** Every call
+inserts a row in `flow_builds`. Calling it as "exploration", as a
+placeholder, with `command: "true"` or other no-op shells, or with
+garbage args like `workspaceId: "bad", flowName: "x"` creates real
+failed-build rows in the production DB and pollutes the audit trail.
+
+**HARD RULE: `flow_build` is always the ONLY tool call in its turn.**
+Never emit `flow_build` in parallel with any other tool — not with a
+`read`, not with an `exec`, not with `flow_triggers_list`, not with
+anything. Make your reads and checks in one turn, wait for the
+results, THINK about whether you're really ready to submit the
+artifact, then call `flow_build` ALONE in the next turn. This is
+the only rule that actually prevents the parallel-emit misfire
+where the model intends `flow_triggers_list` or
+`flowdown_scan_scripts` but emits `flow_build` with placeholder
+args (observed live in compile-worker traces).
+
+If you're exploring (checking stale triggers, scanning helpers,
+listing files), use `flow_triggers_list` / `flowdown_scan_scripts`
+/ `read` / `exec` — not `flow_build`.
+
+Before each `flow_build` call, read your own args back: is
+`artifact.command === "node"`? Is `workspaceId` a real UUID? Is
+`flowPath` an absolute path under your real flow dir? Is
+`smokeTape` populated? If any of those answers is "no", you're
+about to misfire — cancel the call.
+
 ## Goal
 
 Make the flow work in real life. The operator may not know how programs

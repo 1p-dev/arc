@@ -104,7 +104,10 @@ const App = () => (
                     <Route path="/agents/:name/*" element={<AgentDetail />} />
                     <Route path="/activity" element={<Activity />} />
                     <Route path="/jobs" element={<JobSelector />} />
-                    <Route path="/jobs/:jobId" element={<Jobs />} />
+                    {/* Splat so Jobs.tsx can parse the active tab + optional task id
+                        from the path: /jobs/<jobId>/{tab}/{taskId?}.
+                        Tabs: team (default), tasks, plan, files, messages, activity. */}
+                    <Route path="/jobs/:jobId/*" element={<Jobs />} />
                     <Route path="/skills" element={<Skills />} />
                     <Route path="/usage" element={<Usage />} />
                     <Route path="/voice" element={<Voice />} />

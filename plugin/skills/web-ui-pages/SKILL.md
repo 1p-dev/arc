@@ -36,8 +36,9 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/agents/<name>` | Agent detail (default tab: Info) | Profile, settings, history for one agent. |
 | `/agents/<name>/<tab>` | Agent detail tab | Tabs are: `info`, `skills`, `workspace`, `task`, `chat`, `advance`. |
 | `/jobs` | Jobs list | Browse all jobs. Filters (All / Active / Completed / Archived) and search. |
-| `/jobs/<jobId>` | Job detail | Plan, team, runs, tasks, messages, activity for one job. Default tab: Tasks. |
-| `/jobs/<jobId>?tab=<tab>` | Job detail tab | Tabs are: `tasks`, `plan`, `coordinator`, `files`, `messages`, `activity`. |
+| `/jobs/<jobId>` | Job detail | Team, tasks, plan, files, messages, activity for one job. Default tab: Team. |
+| `/jobs/<jobId>/<tab>` | Job detail tab | Tab segment is one of `team` (default), `tasks`, `plan`, `files`, `messages`, `activity`. Lowercase path segments, not querystring. |
+| `/jobs/<jobId>/team/<taskId>` | Team tab deep link | Land on the Team tab with the worker session for `<taskId>` auto-selected in the sidebar. The panel switches to the run that owns the task. Use this to drop the operator straight into a specific worker's conversation. |
 | `/activity` | Messages | Cross-job activity feed — operator inbox and agent-to-agent traffic. |
 | `/skills` | Skills | Skill catalogue. Browse, search, enable / configure. To reference one skill, name it in `code` and link this catalogue. |
 | `/search` | Search | Cross-index search (jobs, agents, sessions, files). |

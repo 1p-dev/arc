@@ -1157,7 +1157,12 @@ const TOOL_DISPLAY_NAMES: Record<string, string> = {
 };
 
 function friendlyToolName(raw: string): string {
-  return TOOL_DISPLAY_NAMES[raw] ?? raw.replace(/_/g, " ");
+  const display = TOOL_DISPLAY_NAMES[raw] ?? raw.replace(/_/g, " ");
+  // Title Case every word so dictionary entries and unknown-tool fallbacks
+  // render uniformly (e.g. "flow runs get" -> "Flow Runs Get",
+  // "Complete run" -> "Complete Run"). Only touches the first letter of each
+  // word, so existing acronyms like "PDF" stay uppercase.
+  return display.replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 /** Small copy-to-clipboard button overlay for pre blocks. */

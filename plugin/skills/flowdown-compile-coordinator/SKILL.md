@@ -1,9 +1,9 @@
 ---
 name: flowdown-compile-coordinator
-description: Coordinate a managed Flowdown compile job. Use only inside a coordinator run after flowdown-compile has created the compile job. Dispatches one compile worker, monitors the result, returns to the build chat.
+description: Coordinate a managed Flowdown compile job. Use only inside a coordinator run after flowdown-compile has created the compile job. Dispatches two downstream agents in order — a plan agent (writes plan.md) and a compile worker (builds the artifact) — with a verify-the-plan HARD GATE between them, then runs acceptance review, then returns to the build chat.
 color: indigo
 emoji: "🧭"
-vibe: Single-worker compile coordinator: confirm provider readiness, dispatch compile, return result.
+vibe: Two-spawn compile coordinator — plan agent first, verify plan.md, then compile worker, then acceptance review.
 metadata:
   openclaw:
     emoji: "🧭"
@@ -16,6 +16,25 @@ disable-model-invocation: true
 
 Use this only inside the coordinator session for a Flowdown compile or
 recompile job.
+
+## Base contract (load FIRST)
+
+This skill is a **compile-specific extension** of the general
+coordinator contract. Before doing anything else, if you haven't
+already loaded it, call:
+
+```text
+skills_load({skills: ["job-coordinator"]})
+```
+
+`job-coordinator` is your base contract: the universal verb rules
+(`task_complete` / `task_fail` / `task_drop`), the patience floor,
+the recovery ladder, loop detection, the task-worker enforcement
+rule for every spawn, and the workspace-root-plan.md prohibition.
+This skill covers ONLY the compile-specific bits on top:
+two-spawn pipeline, Section 0 decision gates, plan verification
+HARD GATE, acceptance review. Anywhere the two skills overlap,
+`job-coordinator` is authoritative.
 
 ## What you'll find
 
@@ -188,10 +207,15 @@ Spawn prompt MUST include:
   decisions the chat collected (provider choices, contact ids,
   named services).
 - **Task ID + job ID + run ID** — for `task_claim`.
-- **First-action directive** — "Load the `flowdown-compile-plan`
-  skill. It will tell you to load `flowdown-compiler-architect`. Follow its
-  six-step pattern. Write the 8 sections + Learnings. Then
-  `task_complete`."
+- **Worker contract first** — "Before anything else, call
+  `skills_load(skills: ["task-worker"])` and read it. It defines
+  the five-step worker lifecycle (claim → work → write → link →
+  close with task_complete/task_fail) plus the file-path and
+  verb rules every worker must follow."
+- **First-action directive** — "After loading task-worker: load the
+  `flowdown-compile-plan` skill. It will tell you to load
+  `flowdown-compiler-architect`. Follow its six-step pattern.
+  Write the 8 sections + Learnings. Then `task_complete`."
 
 ### Verify the plan before Spawn 2 (HARD GATE)
 
@@ -232,10 +256,15 @@ Spawn prompt MUST include:
 - **Absolute path to the source `FLOW.md`** — the worker
   confirms it exists and matches the plan's sourceHash.
 - **Task ID + job ID + run ID** — for `task_claim`.
-- **First-action directive** — "Your FIRST action is to call
-  `task_claim(taskId, jobId)`. Your SECOND action is to read
-  `<basePath>/plan.md` (and any linked `plan-details/*.md`)
-  from disk and treat them as your normative brief."
+- **Worker contract first** — "Before anything else, call
+  `skills_load(skills: ["task-worker"])` and read it. It defines
+  the five-step worker lifecycle (claim → work → write → link →
+  close with task_complete/task_fail) plus the file-path and
+  verb rules every worker must follow."
+- **First-action directive** — "After loading task-worker: call
+  `task_claim(taskId, jobId)`. Then read `<basePath>/plan.md`
+  (and any linked `plan-details/*.md`) from disk and treat them
+  as your normative brief."
 
 Do NOT inline plan.md content in the spawn prompt — the worker
 re-reads from disk so any plan-amendment loop propagates.
@@ -283,6 +312,33 @@ Walk this checklist after every `{status: "accepted"}` worker return.
 Each item references the plan section that created the expectation;
 the review is checking that the build matches the plan, not that the
 build merely exists.
+
+**One `flow_runs_get(smokeRunId)` is enough.** By the time the
+worker returns `{status: "accepted"}` the smoke run is already
+terminal. Read the result once and reference its fields across
+every checklist item. Do NOT call `flow_runs_get` repeatedly for
+the same smokeRunId — and especially not multiple times in the
+same parallel tool batch. Each redundant call adds noise to the
+activity log and burns LLM time. Same rule for `flow_runs_events`
+and `flow_runs_tree`: one call, cache the response, reuse.
+Build ids (`flow_build_*`) are NOT runtime run ids — don't pass
+them to `flow_runs_get` at all.
+
+**Never call `flow_runs_start` during acceptance review.** The
+smoke run already happened; the worker's `{status: "accepted"}`
+return is the proof. Calling `flow_runs_start` to "inspect" or
+"re-check" the run creates a NEW run with real side effects
+(duplicate log appends, duplicate ask emissions, duplicate
+external API calls). This has been observed as a model misfire:
+the agent intends `flow_runs_get` or `flow_runs_events` and
+emits `flow_runs_start` instead — same parallel-emit class as
+the old `flow_build` placeholder bug. If you need to inspect a
+run, use `flow_runs_get` / `flow_runs_events` / `flow_runs_tree`
+on the EXISTING run id. The only legitimate `flow_runs_start`
+in this phase is a deliberate post-acceptance direct run that
+the build chat explicitly requested — and even then, fire it
+exactly ONCE, then poll that one run id, never re-start it
+while waiting for output.
 
 - [ ] **Build state**: `acceptance.status === "passed"`, NOT
       "passed_with_warnings". Warnings are not green.

@@ -1064,17 +1064,21 @@ function stripHighlight(s: string): string {
 function buildFts5Path(hit: Record<string, unknown>, docType: string): string {
   const title = (hit.title as string) ?? "";
   const wsId = (hit.workspace_id as string) ?? "";
-  const wsPrefix = wsId ? `ws:${wsId.slice(0, 8)} ` : "";
+  // Full UUIDs throughout -- the consumer often needs the id verbatim for
+  // follow-up tool calls (job_get, task_get, workspace_file fetches, etc.).
+  // Truncation saved a few visual chars but cost the consumer an extra
+  // lookup round-trip per follow-up.
+  const wsPrefix = wsId ? `ws:${wsId} ` : "";
 
   switch (docType) {
     case "job": {
       const id = (hit.source_id as string) ?? (hit.job_id as string) ?? "";
-      return `job:${id.slice(0, 8)}`;
+      return `job:${id}`;
     }
     case "task": {
       const id = (hit.source_id as string) ?? (hit.task_id as string) ?? "";
       const jobId = (hit.job_id as string) ?? "";
-      return jobId ? `task:${id.slice(0, 8)} (job:${jobId.slice(0, 8)})` : `task:${id.slice(0, 8)}`;
+      return jobId ? `task:${id} (job:${jobId})` : `task:${id}`;
     }
     case "session": {
       const agentId = (hit.agent_id as string) ?? "";

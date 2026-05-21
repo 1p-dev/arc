@@ -5,6 +5,7 @@ import { subscribeDomainEvents } from "./bus.js";
 import { emitWorkspaceFilesUpdated } from "./publishers.js";
 import { workspaceGet, workspaceList } from "../tools/workspace-manager.js";
 import { resolveWorkspaceBase } from "../workspace.js";
+import { updatePlanTimestampForWorkspace } from "../registry.js";
 import { createFoldChangeNotifier, type FoldChangeNotifier, type FoldChangeNotifierStats } from "./fold-change-notifier.js";
 
 const DEBOUNCE_MS = 3000;
@@ -70,6 +71,24 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
         const ws = matchWorkspace(changed, allEntries);
         if (!ws) return;
         scheduleDebounce(ws.id);
+
+        // plan.md detection: any plan.md write under a job's basePath fires
+        // the per-job planUpdatedAt update so the UI Plan tab gates open.
+        // The workspace_write_file tool hook covers most paths, but agents
+        // can also write via `write` / `edit` / shell redirects -- those
+        // bypass the tool but the watcher sees the fs change. Path keyed
+        // by (workspace localPath + the file's path within it).
+        if (nodePath.basename(changed) === "plan.md") {
+          const relFromWs = nodePath.relative(ws.localPath, changed).replace(/\\/g, "/");
+          const basePath = nodePath.posix.dirname(relFromWs);
+          // basePath === "." means plan.md is at the workspace root; the
+          // job-scoped match in updatePlanTimestampForWorkspace expects
+          // an empty string for that case.
+          const planBasePath = basePath === "." ? "" : basePath;
+          updatePlanTimestampForWorkspace(ws.localPath, planBasePath).catch((err) => {
+            logger?.warn?.(`[workspace-watcher] plan.md trigger failed for ws=${ws.id} basePath=${planBasePath}: ${err instanceof Error ? err.message : String(err)}`);
+          });
+        }
 
         // Only notify Fold for workspaces that have a Fold project attached,
         // and skip changes inside jobs/ directories (job data should not be indexed).

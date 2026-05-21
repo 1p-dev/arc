@@ -399,8 +399,20 @@ Coordinator instructions:
       `rt.callAgentText` / `rt.ask_agent` / `rt.ask_human` via the
       `skills:` option; the gateway auto-prepends the SKILL.md bodies.
       No hand-rolled `skillPreamble` (deprecated).
-- Plan has exactly one downstream task: compile and accept the build,
-  delegated to agentId "flowdown-compiler".
+- Spawn two downstream agents in order, per
+  `flowdown-compile-coordinator` § "Spawn 1" and § "Spawn 2":
+    1. **Plan agent** — agentId "flowdown-compiler", loads
+       `flowdown-compile-plan` (which loads `flowdown-compiler-architect`),
+       does full discovery, writes `<basePath>/plan.md`, `task_complete`.
+    2. **Compile worker** — agentId "flowdown-compiler", loads
+       `flowdown-compiler-node`, reads `plan.md`, writes the
+       artifact + manifest + bindings, calls `flow_build`,
+       `task_complete`.
+  Between the two, run the verify-the-plan HARD GATE (plan.md
+  exists, all sections present, no `awaiting_operator`). Do NOT
+  collapse the two spawns into one — the plan agent runs in wide
+  context for discovery, the compile worker runs in fresh narrow
+  context for execution.
 - If a remaining operator-choice gap surfaces, stop and report it
   back to the chat as a plain-English question. Don't invent
   multiple-choice technical pickers.

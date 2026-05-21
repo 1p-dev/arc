@@ -4,6 +4,7 @@ import { JobCreateInput, COORDINATOR_AGENT_ID } from "../tool-schemas.js";
 import { listJobs, saveJob, insertRun, saveTasks, appendActivity, buildActivity } from "../registry.js";
 import { initLocalWorkspace, jobDirInWorkspace } from "../workspace.js";
 import { ensureDefaultWorkspace } from "./workspace-manager.js";
+import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
 import type { Job, Run, Task, SandboxConfig, WorkspaceRef } from "../types.js";
 
 function normalizeWhitespace(value: string): string {
@@ -121,23 +122,55 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
           const explicitUri = typeof item.uri === "string" && item.uri.trim().length > 0;
 
           if (explicitUri) {
-            // Caller specified an absolute path -- use it directly
-            await initLocalWorkspace(id, item.uri);
+            // Caller specified an absolute path. Two sub-cases:
+            //   (a) URI matches a known workspace root (default, main, or
+            //       any other registered workspace). The job lives inside
+            //       that workspace; compute the convention basePath
+            //       (jobs/<YYYY>/<Month>/<slug>) so the UI Plan tab and
+            //       file links resolve correctly. Resolve the matching
+            //       workspaceId too.
+            //   (b) URI is something else entirely -- treat as a
+            //       free-standing location, no scoped subdir, no
+            //       workspaceId (caller is asserting the URI is the
+            //       job's root).
+            const matchedWorkspaceId = item.workspaceId ?? resolveWorkspaceIdForLocalPathSync(item.uri);
+            // When the URI matches a registered workspace, compute the
+            // convention basePath AND mkdir it. The empty-URI branch
+            // creates the subdir via initLocalWorkspace(jobAbsPath); the
+            // explicit-URI branch used to only init the workspace root,
+            // leaving the scoped subdir missing -- which then ENOENT'd
+            // any UI tab that tried to stat it.
+            const jobAbsPath = matchedWorkspaceId
+              ? jobDirInWorkspace(item.uri, metadata.slug)
+              : undefined;
+            const jobRelPath = jobAbsPath
+              ? path.relative(item.uri, jobAbsPath).replace(/\\/g, "/")
+              : undefined;
+            await initLocalWorkspace(id, jobAbsPath ?? item.uri);
             workspaces.push({
               provider: "local",
               uri: item.uri,
               mountPath: item.mountPath,
               label: item.label,
-              workspaceId: item.workspaceId,
+              ...(matchedWorkspaceId ? { workspaceId: matchedWorkspaceId } : {}),
+              ...(jobRelPath ? { path: jobRelPath } : {}),
             });
           } else {
-            // Default: create a subdirectory under the default workspace's jobs/ tree
+            // Default: create a subdirectory under the default workspace's
+            // jobs/ tree. Storage shape MUST match the explicit-URI branch
+            // above: uri = workspace ROOT, path = relative job subdir.
+            // Historically this branch set uri = jobAbsPath (the full
+            // job-scoped path) AND path = jobRelPath, with the subdir
+            // duplicated between them; that broke URI-keyed matching in
+            // updatePlanTimestampForWorkspace (and any other consumer that
+            // expects `uri` to mean "workspace root"). See engram inbox
+            // 2026-05-20-workspace-scoping-four-pieces.md.
             const jobAbsPath = jobDirInWorkspace(defaultWs.localPath, metadata.slug);
             const jobRelPath = path.relative(defaultWs.localPath, jobAbsPath).replace(/\\/g, "/");
             await initLocalWorkspace(id, jobAbsPath);
             workspaces.push({
               provider: "local",
-              uri: jobAbsPath,
+              uri: defaultWs.localPath,
               mountPath: item.mountPath,
               label: item.label,
               workspaceId: defaultWs.id,
@@ -226,27 +259,17 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
       const runSessionKey = `agent:${COORDINATOR_AGENT_ID}:subagent:job-${id}-${run.id}`;
       run.coordinatorSessionKey = runSessionKey;
 
-      // Pre-create the Setup & Plan task so it's immediately visible in the UI
-      const setupTask: Task = {
-        id: randomUUID(),
-        jobId: id,
-        runId: run.id,
-        title: "Setup & Plan",
-        description: "Analyse the job objective, explore the workspace, and produce a phased plan in plan.md at the job's basePath (e.g. jobs/<YYYY>/<Month>/<job-slug>/plan.md). NEVER write plan.md at the workspace root -- that file is shared across jobs and would leak into unrelated coordinators' prompts.",
-        status: "pending",
-        dependsOn: [],
-        createdBy: COORDINATOR_AGENT_ID,
-        createdAt: now,
-        workspaceIndexes: [0],
-      };
-
-      run.tasks.push(setupTask.id);
+      // Don't pre-create a Setup & Plan task. The coordinator decides on
+      // wake whether the job actually needs a planning phase (see
+      // job-coordinator skill, Step 0.5 triviality gate). Pre-spawning
+      // forces every trivial job through a drop-then-create dance and
+      // adds an unhandled-failure alert vector for no benefit. The
+      // coordinator's first turn calls job_status, classifies the job,
+      // and creates the right tasks itself.
       job.runs.push(run.id);
       job.updatedAt = now;
 
       await insertRun(run);
-      await saveTasks(id, [setupTask]);
-      await appendActivity(id, buildActivity(id, setupTask.id, "created", COORDINATOR_AGENT_ID, setupTask.title));
       await saveJob(job);
 
       // The full coordinator protocol is injected server-side via the

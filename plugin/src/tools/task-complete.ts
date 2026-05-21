@@ -1,7 +1,10 @@
 import { TaskCompleteInput } from "../tool-schemas.js";
-import { getJob, listRuns, listTasks, saveJob, saveTasks, appendActivity, buildActivity } from "../registry.js";
+import { getJob, listRuns, listTasks, recordTaskSession, saveJob, saveTasks, appendActivity, buildActivity } from "../registry.js";
+import { getTaggedLogger } from "../log.js";
 
-export function createTaskCompleteTool() {
+const log = getTaggedLogger("task-complete");
+
+export function createTaskCompleteTool(ctxSessionKey?: string) {
   return {
     name: "task_complete",
     label: "Complete Task",
@@ -33,7 +36,12 @@ export function createTaskCompleteTool() {
       task.completedAt = new Date().toISOString();
       task.result = result;
       await saveTasks(jobId, tasks);
-      await appendActivity(jobId, buildActivity(jobId, taskId, "completed", task.assignedTo ?? "unknown", result.slice(0, 120)));
+      await appendActivity(jobId, buildActivity(jobId, taskId, "completed", task.assignedTo ?? "unknown", result.slice(0, 120), ctxSessionKey));
+      recordTaskSession({ jobId, taskId, sessionKey: ctxSessionKey, role: "complete", agentId: task.assignedTo });
+      log.info(
+        { evt: "task-completed", job: jobId, task: taskId, session: ctxSessionKey, agent: task.assignedTo ?? "unknown" },
+        task.title,
+      );
 
       // Find newly unblocked tasks
       const unblocked = tasks.filter(

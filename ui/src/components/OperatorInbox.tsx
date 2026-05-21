@@ -330,7 +330,7 @@ export default function OperatorInbox() {
         }
 
         if (req.source.kind === "job" && typeof req.source.jobId === "string") {
-          navigate(`/jobs/${encodeURIComponent(req.source.jobId)}?tab=coordinator`);
+          navigate(`/jobs/${encodeURIComponent(req.source.jobId)}/team`);
         } else {
           navigate("/activity");
         }
@@ -353,7 +353,7 @@ export default function OperatorInbox() {
         if (sessionKey) {
           navigate(`/chat/${sessionKey.replaceAll(":", "/")}`);
         } else {
-          navigate(`/jobs/${encodeURIComponent(msg.jobId)}?tab=coordinator`);
+          navigate(`/jobs/${encodeURIComponent(msg.jobId)}/team`);
         }
       } finally {
         setOpeningMessageId(null);
