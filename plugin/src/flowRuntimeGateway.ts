@@ -802,6 +802,44 @@ function validateBuildAcceptanceInputs(params: {
     errors.push("artifact.args is required and must be an array.");
   }
 
+  // v4 smoke shape check. Each channel-message tape entry MUST have
+  // envelope fields inside payload.message — that's the canonical
+  // shape buildChannelMessageTriggerInput emits at fire time. Fixtures
+  // that put envelope at payload.* top-level (and skip payload.message
+  // envelope) match the artifact validator at compile time but fail at
+  // run time. Reject those at compile-acceptance to surface drift.
+  if (hasV4Tape) {
+    const tape = params.smokeTape as unknown[];
+    for (let i = 0; i < tape.length; i++) {
+      const entry = tape[i];
+      if (!isPlainObject(entry)) continue;
+      const forStr = typeof entry.for === "string" ? entry.for : "";
+      if (!forStr.startsWith("trigger:channel.message:")) continue;
+      const payload = isPlainObject(entry.payload) ? entry.payload : null;
+      const message = payload && isPlainObject(payload.message) ? payload.message : null;
+      if (!message) {
+        errors.push(
+          `smokeTape[${i}] (${forStr}) is missing payload.message — channel-message triggers receive the inbound at payload.message.{channel,accountId,senderId,messageType,text,...}.`,
+        );
+        continue;
+      }
+      const missing = ["channel", "accountId", "senderId", "messageType"].filter(
+        (key) => typeof (message as Record<string, unknown>)[key] !== "string",
+      );
+      if (missing.length > 0) {
+        const topLevelHas = missing.filter(
+          (key) => typeof (payload as Record<string, unknown>)[key] === "string",
+        );
+        const hint = topLevelHas.length > 0
+          ? ` — those fields exist at payload.* top-level but the artifact's validator reads payload.message.*. The runtime canonicalises real inbound via buildChannelMessageTriggerInput which puts them at payload.message.*.`
+          : "";
+        errors.push(
+          `smokeTape[${i}] (${forStr}) payload.message is missing envelope fields: ${missing.join(", ")}${hint}`,
+        );
+      }
+    }
+  }
+
   if (errors.length > 0) {
     throw new Error(`Flowdown build acceptance failed:\n- ${errors.join("\n- ")}`);
   }

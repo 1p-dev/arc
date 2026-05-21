@@ -11,6 +11,20 @@ metadata:
 
 # Flowdown Compiler — Writing the Node artifact (manifest, smoke, runtime, gotchas)
 
+> **You are building this piece of software. Read the FLOW.md description in full,
+> then read the plan, then write the artifact. When you finish, read the FLOW.md
+> ONE more time and check: will the software you wrote actually do what the user
+> described? If the FLOW.md mentions sending, asking, approving, creating things,
+> waiting for replies, or driving a conversation — does your artifact actually do
+> those? Missing a verb the FLOW.md uses means you're not done. Rewrite.**
+>
+> **You will be ranked on how completely the artifact covers every aspect of the
+> user's flow.** A build that compiles and validates but skips capabilities the
+> FLOW.md describes is a failed build — not a partial success. The smoke tape
+> proves the artifact doesn't crash; it does not prove the artifact does what
+> was asked. That second proof is your responsibility before you call
+> `flow_build`.
+
 The meat of writing the `.mjs` for **Node-kind** flows (the only
 compile kind today; future kinds — Python, n8n, etc. — will own
 sibling skills like `flowdown-compiler-python-artifact`). Manifest
@@ -547,7 +561,42 @@ operator staring at silence.
 For each `rt.reason` the flow accepts, validate at the top of
 `main()` against a declared schema BEFORE any business logic.
 Missing required fields → exit cleanly with a structured failure
-result and a non-zero exit code:
+result and a non-zero exit code.
+
+**What "required input" means — envelope vs business state.**
+
+The trigger validator MUST only check what the CHANNEL ADAPTER
+guarantees on every inbound. Concretely, for `channel.message`:
+`payload.message.channel`, `payload.message.accountId`,
+`payload.message.senderId`, `payload.message.messageType`, and
+text-or-rawText (one of these will be present). That's the
+envelope contract — the runtime delivers those fields every time.
+
+The trigger validator MUST NOT require business state — campaign
+references, conversation ids the flow tracks itself, in-flight
+session keys, ticket numbers, expected senders for a particular
+campaign. These are derived AFTER the trigger fires by reading
+the inbound and consulting flow-side persistent state. A trigger
+that requires `payload.campaignRef` rejects the FIRST inbound
+that's supposed to START a campaign — every kick-off is a
+"missing_input" failure. Wrong layer.
+
+The shape is:
+
+1. **Trigger validator (at main entry)**: envelope only. Reject
+   if the channel adapter somehow didn't include senderId, text,
+   etc. That should never happen in practice but is the right
+   contract boundary.
+2. **Business-state branching (inside handleTrigger)**: parse the
+   inbound, look it up against flow state (campaign id from
+   subject prefix, contact id from sender, etc.), branch into
+   "start new campaign" / "reply on existing campaign" /
+   "unmatched, ask operator". No validator rejection — branching.
+
+Treat the trigger validator like an HTTP framework's body-shape
+check, and business-state matching like the route handler's
+"does this user exist" lookup. Two different layers, two
+different responses.
 
 ```js
 async function main() {

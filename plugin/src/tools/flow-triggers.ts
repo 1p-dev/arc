@@ -28,6 +28,7 @@ import {
 import {
   getAllFlowTriggerSubscriptions,
   fireCompiledTrigger,
+  buildChannelMessageTriggerInput,
 } from "../flowTriggerRuntime.js";
 import { listFlows } from "../flowList.js";
 
@@ -166,33 +167,44 @@ export function createFlowTriggersTestFireTool(_workspaceDir: string) {
     description:
       "Fire a trigger immediately without waiting for its natural condition " +
       "(cron tick, inbound webhook, channel message). Useful for smoke-testing " +
-      "after a compile or after pausing/resuming. Optional `payload` is passed " +
-      "to the artifact as the trigger event body.",
+      "after a compile or after pausing/resuming. For channel.message triggers " +
+      "pass `message: {channel, accountId, senderId, messageType, text, ...}` — " +
+      "the raw inbound shape — and the runtime canonicalises it the same way " +
+      "real inbound is canonicalised. `payload` is the lower-level form for " +
+      "non-channel triggers (cron, webhook); for channel triggers, payloads " +
+      "in legacy shapes are auto-normalised.",
     parameters: {
       type: "object",
       required: ["id"],
       properties: {
         id:      { type: "string", description: "Trigger subscription id." },
-        payload: { type: "object", description: "Optional payload to deliver to the artifact." },
+        message: { type: "object", description: "Raw channel-message inbound (preferred for channel.message triggers). Shape: {channel, accountId, senderId, messageType, text, subject?, from?, ...}." },
+        payload: { type: "object", description: "Pre-built payload (for non-channel triggers, or legacy callers). Channel-shaped payloads are auto-normalised." },
         agentId: { type: "string", description: "Optional agent id to attribute the fire to." },
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
-      // Tools registered with createFlowTriggersTestFireTool need the plugin
-      // api passed in via context -- fireCompiledTrigger takes the api. We
-      // close over it via a factory wrapper in index.ts (see registration
-      // block); here we expose the api through the workspaceDir context.
+      // fireCompiledTrigger needs the plugin api -- bound at registration time
+      // via FIRE_API_REF (see bindFireApi below).
       try {
         const id = typeof params.id === "string" ? params.id : "";
         if (!id) return err("id is required");
         const subscription = await requireSubscription(id);
-        // fireCompiledTrigger needs the OpenClawPluginApi; we get it via the
-        // closure set up at registration time (see makeFireFactory below).
         const api = FIRE_API_REF.current;
         if (!api) return err("fire_api_unbound -- plugin api not set; cannot fire triggers from this context");
+        // For channel triggers, pass `message: <raw inbound>` — the runtime
+        // canonicalises via buildChannelMessageTriggerInput so the artifact
+        // sees the same shape it sees on real inbound. For non-channel
+        // triggers (cron, webhook), pass `payload` directly.
+        let payload: Record<string, unknown> = {};
+        if (params.message && typeof params.message === "object") {
+          payload = buildChannelMessageTriggerInput(params.message as Record<string, unknown>);
+        } else if (params.payload && typeof params.payload === "object") {
+          payload = params.payload as Record<string, unknown>;
+        }
         const outcome = await fireCompiledTrigger(api, subscription, {
           reason: "test_fire",
-          payload: (params.payload && typeof params.payload === "object") ? params.payload as Record<string, unknown> : {},
+          payload,
           agentId: typeof params.agentId === "string" ? params.agentId : undefined,
         });
         return ok({ ok: true, outcome });

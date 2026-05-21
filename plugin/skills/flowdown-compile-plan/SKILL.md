@@ -1,6 +1,6 @@
 ---
 name: flowdown-compile-plan
-description: Write the comprehensive `plan.md` spec for a Flowdown Node compile. Spawned by the coordinator as a dedicated session BEFORE the compile worker — burn tokens on full discovery here, output a clean spec, then `task_complete` so the coordinator can spawn the compile worker against a fresh context. Loads the `flowdown-compiler-architect` skill for the discover-then-spec pattern; this skill defines the 8 spec sections specific to Flowdown compile (decision gates, template choice, config inventory, smoke overrides, ask_* schemas, smoke tape entries, gotchas, pre-flight ladder, files to write) + a per-section checklist.
+description: Write the comprehensive `plan.md` spec for a Flowdown Node compile. Spawned by the coordinator as a dedicated session BEFORE the compile worker — burn tokens on full discovery here, output a clean spec, then `task_complete` so the coordinator can spawn the compile worker against a fresh context. Loads the `flowdown-compiler-architect` skill for the discover-then-spec pattern; this skill defines the 9 spec sections specific to Flowdown compile (decision gates, template choice, config inventory, smoke overrides, ask_* schemas, smoke tape entries, gotchas, pre-flight ladder, FLOW.md coverage confirmation, files to write) + a per-section checklist.
 color: indigo
 emoji: "📋"
 disable-model-invocation: true
@@ -12,6 +12,16 @@ tags: [flowdown, compile, plan, architect, coordinator]
 ---
 
 # Flowdown Compile — Plan task (write `plan.md`)
+
+> **Before you write the plan: read the FLOW.md description in full,
+> then ask yourself — what would the software need to actually do for
+> the user to get what they described? List every verb in the FLOW.md
+> ("sends", "asks", "approves", "creates", "waits for", "proposes",
+> "confirms") and make sure the plan calls for an artifact that
+> implements every one of them. The compile worker will be ranked on
+> coverage of every aspect of the user's flow; your plan is the
+> contract that worker is graded against. If the plan is vague about
+> a verb, the worker will skip it.**
 
 You're a compiler agent spawned by the coordinator with one job:
 **write the comprehensive `plan.md` spec for this Flowdown compile**.
@@ -124,7 +134,7 @@ action tool. Those belong to the compile worker (Spawn 2).
 If you find yourself wanting one of those, write the requirement
 into `plan.md` and let the worker do it.
 
-## Step 3 — Write `plan.md` with these 8 sections
+## Step 3 — Write `plan.md` with these 9 sections
 
 Save to `<basePath>/plan.md` (the absolute basePath is in your
 spawn brief — NEVER write a bare `plan.md` at the workspace
@@ -350,7 +360,47 @@ each will check for THIS flow:
   helpers that already honour it; the worker must add the
   branch to any that don't.
 
-### 8. Files to write
+### 8. Final coverage confirmation — worker MUST execute this before `flow_build`
+
+This section is the contract clause between the plan and the worker.
+The compile worker MUST run this step explicitly and document the
+result in `compilation-notes.md` BEFORE calling `flow_build`. A
+build that ships without this confirmation is rejected at acceptance
+review.
+
+Pre-populate the plan with a table the worker fills in:
+
+| FLOW.md verb / capability | Where in artifact it's implemented | Code reference |
+|---|---|---|
+| (one row per verb the FLOW.md uses) | (function/branch name) | (file:line) |
+
+Verbs to walk include — but are not limited to — the ones the FLOW.md
+prose actually uses. Examples:
+
+- "sends … message" / "delivers" / "invites" → expect `rt.send` or
+  channel send primitive
+- "asks Frank" / "approve" / "confirm" → expect `rt.askHuman`
+- "waits for replies" / "collects responses" → expect `rt.awaitMatch`
+  or equivalent
+- "creates calendar event" / "books the meeting" → expect calendar
+  primitive call (per the wired skill, e.g. `frank-calendars`)
+- "notify the operator" / "alerts" → expect `rt.notifyHuman`
+- "checks availability" / "reads calendars" → expect read primitive
+  from the relevant skill
+
+After filling the table, the worker writes one sentence in
+`compilation-notes.md` under a `coverage:` heading: *"Confirmed every
+verb in the FLOW.md prose maps to a code path in the artifact. See
+table above."* If any row's "Where in artifact" column is empty, the
+artifact is incomplete — DO NOT call `flow_build`. Add the missing
+capability first.
+
+This is independent of the pre-flight ladder (which checks
+infrastructure) and the smoke tape (which checks the validator
+doesn't crash). This check is the one that asks: *did this artifact
+actually do what the user described?*
+
+### 9. Files to write
 
 The compile worker writes:
 
@@ -360,7 +410,8 @@ The compile worker writes:
 - `bindings.json` (production defaults from the inventory)
 - `bindings.smoke.json` (smoke overrides)
 - `bindings.schema.json` (JSON Schema describing config keys)
-- `compilation-notes.md` (via `flow_compilation_notes` tool)
+- `compilation-notes.md` (via `flow_compilation_notes` tool — MUST
+  include the `coverage:` section from Section 8)
 
 ### Learnings (from the architect pattern)
 
@@ -409,8 +460,14 @@ architect-pattern checklist (in `flowdown-compiler-architect` skill) ALSO applie
 - [ ] **Section 7 lists what each preflight check will inspect**
   — not just "run preflight", actual file paths / env vars /
   credential paths.
-- [ ] **Section 8 lists every file the worker will write** —
-  including `compilation-notes.md` updates.
+- [ ] **Section 8 has a coverage table seeded with every FLOW.md
+  verb** — one row per "sends / asks / approves / creates / waits
+  for / proposes / confirms" that appears in the FLOW.md prose,
+  with the "Where in artifact" column blank for the worker to fill.
+  If the FLOW.md prose uses a verb that isn't in the table, the
+  plan is missing a row.
+- [ ] **Section 9 lists every file the worker will write** —
+  including `compilation-notes.md` with its `coverage:` section.
 - [ ] **Learnings section present** — discoveries, defaults,
   rejected alternatives.
 - [ ] **Architect checklist passes** — I walked the architect
@@ -429,7 +486,7 @@ architect-pattern checklist (in `flowdown-compiler-architect` skill) ALSO applie
   runs them.
 - You don't write the production `artifact.mjs` / `manifest.json` /
   `bindings.json` / `bindings.smoke.json` / `bindings.schema.json`
-  — Section 8 lists them; the compile worker writes them.
+  — Section 9 lists them; the compile worker writes them.
 - You don't fire any trigger or call any external API.
   Discovery reads (WebSearch / context7 / workspace files) are
   fine; production-side actions belong to the compile worker.

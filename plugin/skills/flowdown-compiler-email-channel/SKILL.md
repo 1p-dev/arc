@@ -63,30 +63,46 @@ filters use the account id.
 }
 ```
 
-## Inbound shape (what `rt.input.payload` looks like)
+## Inbound shape (what `rt.input.payload.message` looks like)
 
 ```jsonc
 {
-  "message": {
-    "channel": "email",
-    "accountId": "operator-slug",
-    "senderId": "alice@example.com",        // From address
-    "chatId": "alice@example.com",          // = senderId for email; threading uses Message-ID separately
-    "messageType": "text",
-    "text": "...message body, quote-stripped...",
-    "subject": "Weather: London",            // present for email
-    "ts": 1779360123456,                     // epoch ms
-    "messageId": "<full-rfc822-id@host>",    // for In-Reply-To threading
-    "inReplyTo": "<original-id@host>"        // present on replies
-  },
-  "contactId": "operator-test"                // if sender resolves to a contact
+  "channel": "email",
+  "accountId": "operator-slug",
+  "senderId": "alice@example.com",         // = the From address
+  "chatId": "alice@example.com",           // = senderId for email; threading uses Message-ID separately
+  "conversationId": "alice@example.com",   // same
+  "messageType": "text",
+  "messageId": "<full-rfc822-id@host>",    // for In-Reply-To threading
+  "text": "Body of the email, clean.",     // body only — subject/from/auth are separate
+  "rawText": "Subject: ...\nFrom: ...\n\nBody...",  // original including header block
+  "subject": "Weather: London",
+  "from": { "name": "Alice Example", "address": "alice@example.com" },
+  "auth": { "dmarc": "none", "spf": "pass", "dkim": "pass" },
+  "inReplyTo": "<original-id@host>",       // present on replies
+  "timestamp": 1779360123456
 }
 ```
 
-Read `payload.message.subject`, `payload.message.text`, `payload.message.senderId`
-in the artifact's main(). Don't write code that assumes `text` is always
-present — for HTML-only emails it may be empty; surface that as
+Read `payload.message.subject` / `.text` / `.senderId` / `.from.address`
+in the artifact's main(). `text` is the clean body — quote-stripped
+and with the header block removed; `rawText` keeps the original if you
+need it. For HTML-only emails `text` may be empty — surface as
 `{ok: false, code: "no_text_body"}` rather than crashing.
+
+## What to validate at trigger entry (envelope only)
+
+The trigger validator MUST only check fields the email channel
+guarantees on every inbound: `channel`, `accountId`, `senderId`,
+`messageType`, and `text || rawText`. That's the envelope contract.
+
+Do NOT require business-domain fields at trigger entry. The first
+inbound of any campaign / conversation / ticket-style flow can't
+carry an identifier the flow hasn't issued yet — rejecting
+"`payload.campaignRef` missing" at entry makes the kick-off case
+impossible. Parse business state INSIDE the handler from the
+inbound + flow state; branch into "new" / "reply on existing" /
+"unmatched"; that's not a validation failure, it's routing.
 
 ## Failure modes the compiler MUST handle
 
@@ -226,6 +242,34 @@ Before `flow_build`, the worker confirms:
   this as a build-chat gap, don't silently compile.
 - [ ] **Subject filter (if any) doesn't match own outbound** — avoid
   the subject-prefix self-loop.
+- [ ] **Operator kick-off reachable** — if the FLOW.md says the
+  operator triggers the flow via this email account (e.g. "When Frank
+  starts a new campaign…"), check the operator contact has at least
+  one email channel address that is NOT the account's own listening
+  address. The self-loop guard rejects inbound from `From == account
+  address` — so an operator whose only email is the listening address
+  CANNOT kick off via email. Two ways to satisfy this:
+
+    1. Operator has a second email address (e.g. `<operator-email>`
+       as an alternate channel for contact `frank` whose primary is
+       `<operator-email>`). Verify it's in `contact_channels` for
+       the operator contact AND in `allowFrom`.
+    2. Operator kicks off via a different channel entirely (telegram,
+       direct API). Confirm with build chat that this is intended;
+       generated `isLikelyOperator` should reflect the chosen channel.
+
+  If neither holds, surface as a build-chat gap. Don't silently compile
+  a flow whose operator can't reach it — that's an invisible deadlock.
+
+## Why the self-loop guard makes operator kick-off subtle
+
+The same guard that prevents a flow from re-triggering itself on its
+own outbound also blocks the operator from triggering it via their own
+account address. This is correct adapter behaviour — there's no way for
+the adapter to distinguish "human at this mailbox typed a new
+instruction" from "automated send from this mailbox bouncing back". The
+solution is always at the contacts layer: register a different operator
+address, or kick off via a different channel.
 
 ## When the adapter is misbehaving — debug ladder
 

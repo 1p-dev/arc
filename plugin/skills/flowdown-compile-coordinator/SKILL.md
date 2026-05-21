@@ -399,6 +399,23 @@ the build chat explicitly requested — and even then, fire it
 exactly ONCE, then poll that one run id, never re-start it
 while waiting for output.
 
+- [ ] **FLOW.md coverage** (read the FLOW.md and the artifact, ask
+      yourself the question): does the artifact actually do what the
+      FLOW.md describes? Walk every verb in the FLOW.md prose — "sends",
+      "asks", "approves", "creates", "waits for", "proposes",
+      "confirms" — and confirm the artifact has a code path that
+      implements each. A FLOW.md that says "the flow sends invitations
+      to invitees and waits for their replies" requires `rt.send` (or
+      a runtime send primitive) AND `rt.askHuman` / `rt.awaitMatch` (or
+      equivalent) in the artifact. Grep is the cheapest first pass:
+      if the verb is in the FLOW.md and the corresponding runtime call
+      is missing from the artifact, the worker shipped a state-recorder
+      where the spec asked for a coordinator. Send back as an
+      amendment — do NOT accept the build. A compiled build that
+      passes smoke but skips capabilities the FLOW.md describes is a
+      failed build. This check is independent of and stricter than the
+      worker's own self-review; the worker is biased toward declaring
+      itself done.
 - [ ] **Build state**: `acceptance.status === "passed"`, NOT
       "passed_with_warnings". Warnings are not green.
 - [ ] **Trigger registration**: `triggers.registered` count matches
