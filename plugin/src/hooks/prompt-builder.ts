@@ -107,19 +107,12 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         // tools_load + auto-bump failed because the LLM would yield,
         // the bump message would arrive, the LLM would yield again,
         // forever. Force-attaching the schemas the moment an ask is
-        // pending bypasses that whole dance. The tools' execute()
-        // already scope-checks against pending_asks.mediatorSessionKey
-        // so granting them universally when an ask is open is safe.
-        if (sessionKey) {
-          try {
-            const { listOpenAsksForMediator } = await import("../runtime-v4/pendingAsks.js");
-            if (listOpenAsksForMediator(sessionKey).length > 0) {
-              for (const t of ["complete_ask", "fail_ask", "touch", "extend"]) {
-                if (!allow.includes(t)) allow.push(t);
-              }
-            }
-          } catch { /* runtime-v4 not loaded; skip */ }
-        }
+        // The complete_ask / fail_ask / touch / extend dynamic grant is
+        // gone — those tools no longer exist. Ask completion is owned by
+        // the dispatcher (which matches real inbound channel messages
+        // against pending asks) rather than by the host LLM acting on a
+        // PENDING_FLOW_ASKS prompt injection. See
+        // planning/flowdown-v5/SKELETON.md § 10.
 
         if (allow.length === 0) return {};
         return { tools: { allow } };
@@ -281,12 +274,11 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         console.warn(`[channel-skill] auto-load failed: ${(err as Error).message}`);
       }
 
-      // Flow Runtime v4 — the `flow-ask-mediator` skill used to be force-
-      // loaded for every active agent (12K chars / ~3K tokens injected
-      // into every system prompt). 99% of turns have no PENDING_FLOW_ASKS,
-      // so the instructions were dead weight. Replaced with a one-line
-      // pointer in `nano-misc` that tells the agent to `skills_load` the
-      // full mediator skill when PENDING_FLOW_ASKS actually appears.
+      // The flow-ask-mediator skill is deleted. ask completion no longer
+      // routes through a host-LLM PENDING_FLOW_ASKS prompt injection at
+      // all — the dispatcher matches real inbound channel messages
+      // against pending asks and completes them directly. See
+      // planning/flowdown-v5/SKELETON.md § 3c.
 
       console.log(`[skills-visibility] agent=${agentId} force=${skillsVisibility.forceLoaded.map(s => s.name).join(",")} hinted=${skillsVisibility.hinted.map(s => s.name).join(",")} discoverable=${skillsVisibility.discoverable.length}`);
       skillsPrompt = [
