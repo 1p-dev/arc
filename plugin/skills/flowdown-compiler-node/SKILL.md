@@ -188,6 +188,7 @@ skills_load({names: [
 |---|---|
 | `flowdown-compiler-credentials` | The flow needs external-service credentials (`process.env.<X>_TOKEN`, etc.) OR references skills via `**RUN SKILL:**` |
 | `flowdown-compiler-triggers` | The flow connects to an external service (Zendesk, Stripe, GitHub, etc.) — decides webhook vs polling and offers programmatic webhook registration |
+| `flowdown-compiler-email-channel` | The flow triggers on inbound email OR sends email — self-loop guard, allowFrom allowlist, UID cursor (not \\Seen), subject-prefix loop protection, inbound payload shape |
 | `flowdown-compiler-contacts` | The flow talks to people (`**ASK OPERATOR:**`, named-person sends, `channel:operator`, contact ids) — verifies contacts before emitting `target:{kind:"contact"}` |
 | `flowdown-compiler-providers` | Source is a `PROVIDER.md` (different mode entirely) OR the flow targets a specific channel kind (email/telegram/etc. — per-channel reference docs) |
 

@@ -82,6 +82,7 @@ skills_load({names: [
   "flowdown-compiler-logging",        // log/event/progress contract
   "flowdown-compiler-credentials",    // any external API / token / env var
   "flowdown-compiler-triggers",       // any `## Trigger` shape
+  "flowdown-compiler-email-channel",  // load if any email trigger or send
   "flowdown-compiler-contacts",       // named people / `**ASK OPERATOR**` / `channel:operator`
   "flowdown-compiler-providers",      // service / channel adapter the workspace needs
 ]})
