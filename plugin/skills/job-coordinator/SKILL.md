@@ -248,6 +248,38 @@ Operator-confirmed precedent (job df80a3df, 2026-05-17): a planner was failed
 at 3m 53s but the worker session kept streaming for another 3 min. Match the
 orchestrator's 15-minute server-side window.
 
+### Operator-engaged tasks: hands off
+
+`job_status` annotates each claimed task with two fields:
+
+- `operatorEngaged: true` -- the operator has been chatting with this
+  worker directly within the last ~10 minutes.
+- `operatorEngagedAt: <iso>` -- timestamp of the latest operator message
+  in the worker's session.
+
+When `operatorEngaged` is `true` on a task, the operator owns that
+conversation. Rules:
+
+1. **Do not** call `task_fail`, `task_retry`, or `task_drop` on it. The
+   worker is responding to the operator, not silently dying.
+2. **Do not** raise it as stuck or escalate to operator -- they already
+   know; they're driving.
+3. **Do not** spawn a replacement worker or reassign the task.
+4. Wait. Engagement releases automatically when `operatorEngagedAt`
+   ages out (no operator messages for the window). On the next
+   `job_status` read, `operatorEngaged` will be `false` and the
+   standard recovery ladder applies.
+
+The orchestrator's server-side gates also skip engaged tasks, so you
+won't get a `[Job complete]` nudge about them. Other tasks on the
+same job are unaffected -- handle them normally.
+
+If the operator messages you (the coordinator) about an engaged task,
+acknowledge but do not act on the worker. The operator can release
+the worker by stopping the conversation, or close the task via the
+worker itself (the worker calls `task_complete` / `task_fail` after
+the operator tells it to).
+
 ### Failure classification + recovery ladder
 
 | Type | Signal | Action |

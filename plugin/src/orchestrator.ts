@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { PluginLogger } from "openclaw/plugin-sdk";
@@ -22,6 +22,11 @@ import { ensureJobWorkspace, makeCoordinationSessionKey } from "./coordination-c
 import { buildJobResumePrompt } from "./job-prompt.js";
 import { pollRunningSyncOperations } from "./tools/workspace-sync.js";
 import { createTaggedLogger, type TaggedLogger } from "./log.js";
+import {
+  ENGAGEMENT_WINDOW_MS,
+  isOperatorEngaged,
+  lastOperatorMessageMs,
+} from "./operator-engagement.js";
 import type { CompletionDelivery, Job, Task, TaskResumeNudge } from "./types.js";
 
 const POLL_INTERVAL_MS = 30_000;
@@ -189,40 +194,11 @@ function resolveTranscriptPathForSession(sessionKey: string): string | null {
  * than that timestamp is relevant.
  */
 function userSpokeAfter(sessionKey: string, since: string): boolean {
-  const transcriptPath = resolveTranscriptPathForSession(sessionKey);
-  if (!transcriptPath) return false;
-  let raw: string;
-  try {
-    raw = readFileSync(transcriptPath, "utf-8");
-  } catch {
-    return false;
-  }
+  const latest = lastOperatorMessageMs(sessionKey);
+  if (latest === null) return false;
   const sinceMs = new Date(since).getTime();
-  const lines = raw.split("\n");
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = lines[i];
-    if (!line) continue;
-    let msg: any;
-    try { msg = JSON.parse(line); } catch { continue; }
-    const ts = msg.timestamp ?? msg.createdAt;
-    if (!ts) continue;
-    const tsMs = typeof ts === "number" ? ts : new Date(ts).getTime();
-    if (Number.isNaN(tsMs)) continue;
-    if (tsMs <= sinceMs) break; // older than the last nudge; nothing earlier is fresher
-    if (msg.role !== "user") continue;
-    // Extract message text -- shape varies (string | array of parts | nested content)
-    let text = "";
-    if (typeof msg.content === "string") text = msg.content;
-    else if (Array.isArray(msg.content)) {
-      for (const part of msg.content) {
-        if (typeof part === "string") text += part;
-        else if (part && typeof part.text === "string") text += part.text;
-      }
-    }
-    if (text.trim().startsWith(NUDGE_PREFIX)) continue; // our own injected nudge -- skip
-    return true; // genuine user message
-  }
-  return false;
+  if (Number.isNaN(sinceMs)) return false;
+  return latest > sinceMs;
 }
 
 /**
@@ -489,6 +465,20 @@ export async function checkJob(job: Job, log: TaggedLogger): Promise<void> {
     const latest = taskActivities[taskActivities.length - 1];
     if (latest && now - new Date(latest.timestamp).getTime() < RECENT_ACTIVITY_MS) continue;
 
+    // Operator-engaged gate: if a real user message is fresh in the
+    // worker's transcript, the operator is driving this task directly.
+    // Skip the auto-recovery -- the operator owns the conversation
+    // until they pause for the full engagement window. The orchestrator's
+    // max-attempt + operator-alert safety net still triggers if this
+    // engagement gate keeps the task pinned past reasonable limits.
+    if (task.sessionKey && isOperatorEngaged(task.sessionKey)) {
+      log.infoDedup(
+        { evt: "task-operator-engaged", job: job.id, task: task.id, sig: task.id },
+        "task under operator control; deferring stuck-claimed recovery",
+      );
+      continue;
+    }
+
     const mins = Math.round(age / 60_000);
     const reason = `Task stuck in claimed for ${mins}m (agent likely died)`;
     log.info(
@@ -506,6 +496,16 @@ export async function checkJob(job: Job, log: TaggedLogger): Promise<void> {
     const latest = taskActivities[taskActivities.length - 1];
     const lastTime = latest ? new Date(latest.timestamp).getTime() : new Date(task.createdAt).getTime();
     if (now - lastTime < PLANNING_TIMEOUT_MS) continue;
+
+    // Same engagement gate as for claimed tasks -- a planner the
+    // operator is talking to should not be reset under them.
+    if (task.sessionKey && isOperatorEngaged(task.sessionKey)) {
+      log.infoDedup(
+        { evt: "task-operator-engaged", job: job.id, task: task.id, sig: task.id },
+        "task under operator control; deferring stuck-planning recovery",
+      );
+      continue;
+    }
 
     const reason = "Task stuck in planning (no activity for 10m)";
     log.info({ evt: "task-stuck-planning", job: job.id, task: task.id }, reason);

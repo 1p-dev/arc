@@ -26,6 +26,7 @@ import { randomUUID } from "node:crypto";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
 import { findClaimedTasksForSession } from "./registry.js";
+import { isOperatorEngaged } from "./operator-engagement.js";
 import { extractGatewayChannelFromSessionKey } from "./session-key-channel.js";
 import {
   clearAutoBumpPending,
@@ -87,6 +88,19 @@ async function handleSubagentEnded(
   // fires moments later still sees the marker. If we consumed it here,
   // the false "tools_load completed" announce would fire to the parent.
   if (peekAutoBumpPending(sessionKey)) return;
+
+  // Skip when the operator is driving the worker directly. A real user
+  // message in the session's transcript means the worker's run-end is
+  // a response to the operator, not a silent exit. The operator owns
+  // the conversation -- don't nag the worker on top of them. Recovery
+  // re-arms automatically when the engagement window expires (~10min
+  // of no operator messages).
+  if (isOperatorEngaged(sessionKey)) {
+    deps.logger.info(
+      `silent-exit-reminder: skipping ${sessionKey} -- operator engaged`,
+    );
+    return;
+  }
 
   let claimed;
   try {
