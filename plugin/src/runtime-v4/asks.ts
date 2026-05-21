@@ -136,7 +136,12 @@ async function runAgentCall(
   },
 ): Promise<void> {
   // callAgent runs the prompt against the requested agent via the
-  // shared subagent backend (the same one spawnFreshMediator uses).
+  // shared subagent backend. (Earlier this comment referenced
+  // spawnFreshMediator — that scaffolding is now deleted; ask_human
+  // goes via channel-send + dispatcher inbound match, see
+  // planning/flowdown-v5/SKELETON.md § 3c. ask_agent / call_agent
+  // are unaffected — they were always a separate primitive for
+  // flows that genuinely want LLM judgement.)
   // Signature: { runId, agentId, prompt, responseFormat,
   // maxValidationAttempts, timeoutMs, skills? }. Returns { status, text,
   // data, timedOut, validation? }. When `skills` is non-empty the
