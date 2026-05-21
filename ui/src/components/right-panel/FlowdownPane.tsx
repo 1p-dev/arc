@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronUp, Info, Loader2, Play, X } from "lucide-react";
+import { ChevronDown, ChevronUp, FolderOpen, Loader2, Pencil, Play, X } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
@@ -45,6 +46,82 @@ interface FlowdownPaneProps {
   onClose: () => void;
 }
 
+type InfoTab = "about" | "triggers" | "lint" | "requires";
+
+const INFO_TAB_LABELS: Record<InfoTab, string> = {
+  about: "About",
+  triggers: "Triggers",
+  lint: "Lint",
+  requires: "Requires",
+};
+
+function FlowInfoTabs({
+  active,
+  onSelect,
+  triggerCount,
+  aggregateTriggerState,
+  lintErrorCount,
+  lintWarningCount,
+  requiresMissing,
+}: {
+  active: InfoTab | null;
+  onSelect: (tab: InfoTab) => void;
+  triggerCount: number;
+  aggregateTriggerState: "active" | "draft" | "disabled" | null;
+  lintErrorCount: number;
+  lintWarningCount: number;
+  requiresMissing: number;
+}) {
+  const tabs: InfoTab[] = ["about", "triggers", "lint", "requires"];
+  const badgeFor = (tab: InfoTab): { text: string; severity: "info" | "warn" | "error" } | null => {
+    if (tab === "triggers") {
+      if (triggerCount === 0) return null;
+      const severity = aggregateTriggerState === "disabled"
+        ? "warn"
+        : aggregateTriggerState === "active"
+          ? "info"
+          : "info";
+      return { text: String(triggerCount), severity };
+    }
+    if (tab === "lint") {
+      const total = lintErrorCount + lintWarningCount;
+      if (total === 0) return null;
+      return { text: String(total), severity: lintErrorCount > 0 ? "error" : "warn" };
+    }
+    if (tab === "requires") {
+      if (requiresMissing === 0) return null;
+      return { text: String(requiresMissing), severity: "warn" };
+    }
+    return null;
+  };
+  return (
+    <>
+      {tabs.map((tab) => {
+        const badge = badgeFor(tab);
+        const isActive = active === tab;
+        return (
+          <button
+            key={tab}
+            type="button"
+            className="fd-tb-tab"
+            data-active={isActive ? "true" : "false"}
+            onClick={() => onSelect(tab)}
+            aria-pressed={isActive}
+            title={INFO_TAB_LABELS[tab]}
+          >
+            {INFO_TAB_LABELS[tab]}
+            {badge && (
+              <span className="fd-tb-tab-badge" data-severity={badge.severity}>
+                {badge.text}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
 // Short description for a live trigger subscription. Shown in the
 // structured trigger list inside the info panel -- prefers concrete
 // details (schedule / channel) over the raw type string.
@@ -73,6 +150,22 @@ function stripFencedJson(text: string): string {
     .replace(/```json[^`]*```/gi, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+// Workspace explorer URL helpers used by the info panel.
+// `workspaceFolderHref` opens the explorer at the file's containing folder
+// (no preview). `workspaceFileHref` also passes `?file=<path>` so the
+// explorer auto-opens the file in its preview pane on load.
+function workspaceFolderHref(workspaceId: string, relPath: string): string {
+  const norm = relPath.replace(/\\/g, "/");
+  const i = norm.lastIndexOf("/");
+  const dir = i > 0 ? norm.slice(0, i) : "";
+  const params = dir ? `?path=${encodeURIComponent(dir)}` : "";
+  return `/workspaces/${encodeURIComponent(workspaceId)}${params}`;
+}
+function workspaceFileHref(workspaceId: string, relPath: string): string {
+  const norm = relPath.replace(/\\/g, "/");
+  return `/workspaces/${encodeURIComponent(workspaceId)}?file=${encodeURIComponent(norm)}`;
 }
 
 function formatRel(ms: number | undefined | null): string {
@@ -106,13 +199,14 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
     setFlowdownFlowName,
   } = useRightPanel();
 
+  const navigate = useNavigate();
   const gateway = useGateway();
   const jobsApi = useJobsApi();
   const canvasRef = useRef<FlowCanvasHandle>(null);
   const [zoom, setZoom] = useState(1);
   const [assumptionsOpen, setAssumptionsOpen] = useState(false);
   const [questionsOpen, setQuestionsOpen] = useState(true);
-  const [flowInfoOpen, setFlowInfoOpen] = useState(false);
+  const [activeInfoTab, setActiveInfoTab] = useState<InfoTab | null>(null);
   const [fileRevision, setFileRevision] = useState(0);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
 
@@ -519,6 +613,17 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
         onClose={onClose}
         zoomPercent={Math.round(zoom * 100)}
         isWide={mode === "wide"}
+        tabs={flowGraph && parsedFlow ? (
+          <FlowInfoTabs
+            active={activeInfoTab}
+            onSelect={(tab) => setActiveInfoTab((cur) => (cur === tab ? null : tab))}
+            triggerCount={flowTriggers.length}
+            aggregateTriggerState={aggregateTriggerState}
+            lintErrorCount={lintErrorCount}
+            lintWarningCount={lintWarningCount}
+            requiresMissing={capabilities ? capabilities.missing : 0}
+          />
+        ) : undefined}
       />
 
       {loading && !flowGraph && (
@@ -539,241 +644,246 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
 
       {flowGraph && parsedFlow && (
         <>
-          {!flowInfoOpen && (() => {
-            const capsBroken = !!(capabilities && !capabilities.ready);
-            const lintBroken = lintErrorCount > 0;
-            const warn = capsBroken || lintBroken;
-            const titleParts: string[] = [];
-            if (capsBroken) titleParts.push(
-              `${capabilities!.missing} ${capabilities!.missing === 1 ? "capability" : "capabilities"} missing`,
-            );
-            if (lintBroken) titleParts.push(
-              `${lintErrorCount} lint error${lintErrorCount === 1 ? "" : "s"}`,
-            );
-            if (titleParts.length === 0 && aggregateTriggerState) {
-              titleParts.push(`triggers ${aggregateTriggerState}`);
-            }
-            const title = titleParts.length > 0
-              ? `${parsedFlow.name} · ${titleParts.join(" · ")}`
-              : parsedFlow.name;
-            return (
+          {activeInfoTab && (
+          <div className="fd-flow-info" data-tab={activeInfoTab}>
             <button
               type="button"
-              className="fd-flow-info-toggle"
-              data-state={warn ? "warn" : "info"}
-              onClick={() => setFlowInfoOpen(true)}
-              aria-label="Show flow info"
-              title={title}
+              className="fd-flow-info-folder"
+              onClick={() => navigate(workspaceFolderHref(frame.workspaceId, frame.path))}
+              aria-label="Open in workspace files"
+              title="Open containing folder in workspace files"
             >
-              {warn
-                ? <AlertTriangle className="h-4 w-4" />
-                : <Info className="h-4 w-4" />}
-              {/* Disabled aggregate: big red X through the whole icon so
-                  the operator sees at a glance that no triggers are
-                  firing. Active/draft: small coloured corner dot. */}
-              {aggregateTriggerState === "disabled" && (
-                <X className="fd-flow-info-disabled-cross" aria-hidden="true" />
-              )}
-              {(aggregateTriggerState === "active" || aggregateTriggerState === "draft") && (
-                <span
-                  className="fd-flow-info-state-dot"
-                  data-state={aggregateTriggerState}
-                  aria-hidden="true"
-                />
-              )}
+              <FolderOpen className="h-3.5 w-3.5" />
             </button>
-            );
-          })()}
-          {flowInfoOpen && (
-          <div className="fd-flow-info">
+            <button
+              type="button"
+              className="fd-flow-info-edit"
+              onClick={() => navigate(workspaceFileHref(frame.workspaceId, frame.path))}
+              aria-label="Edit flow source"
+              title="Open FLOW.md in workspace viewer"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
             <button
               type="button"
               className="fd-flow-info-close"
-              onClick={() => setFlowInfoOpen(false)}
+              onClick={() => setActiveInfoTab(null)}
               aria-label="Collapse flow info"
             >
               <X className="h-4 w-4" />
             </button>
-            <h2>{parsedFlow.name}</h2>
-            {parsedFlow.description && <p>{parsedFlow.description}</p>}
-            {lintIssues.length > 0 && (
-              <div className="fd-flow-info-lint" data-severity={lintErrorCount > 0 ? "error" : "warning"}>
-                <div className="fd-flow-info-lint-head">
-                  {lintErrorCount > 0 && (
-                    <span className="fd-flow-info-lint-count fd-flow-info-lint-count--error">
-                      {lintErrorCount} error{lintErrorCount === 1 ? "" : "s"}
-                    </span>
-                  )}
-                  {lintWarningCount > 0 && (
-                    <span className="fd-flow-info-lint-count fd-flow-info-lint-count--warning">
-                      {lintWarningCount} warning{lintWarningCount === 1 ? "" : "s"}
-                    </span>
-                  )}
-                </div>
-                <ul className="fd-flow-info-lint-list">
-                  {lintIssues.slice(0, 6).map((i, idx) => (
-                    <li
-                      key={`${i.rule}:${i.step ?? ""}:${i.line ?? idx}`}
-                      className="fd-flow-info-lint-item"
-                      data-status={i.status}
-                    >
-                      <span className="fd-flow-info-lint-rule">{i.rule}</span>
-                      <span className="fd-flow-info-lint-msg">
-                        {i.message}
-                        {i.step ? ` (${i.step})` : ""}
-                        {i.line ? ` · line ${i.line}` : ""}
-                      </span>
-                    </li>
-                  ))}
-                  {lintIssues.length > 6 && (
-                    <li className="fd-flow-info-lint-more">
-                      …and {lintIssues.length - 6} more
-                    </li>
-                  )}
-                </ul>
-              </div>
-            )}
-            {flowTriggers.length > 0 && (
-              <div className="fd-flow-info-trigger-list">
-                {flowTriggers.map((t) => {
-                  const busy = triggerBusyIds.has(t.subscriptionId);
-                  const active = t.state === "active";
-                  return (
-                    <div
-                      key={t.subscriptionId}
-                      className="fd-flow-info-trigger-row"
-                      data-state={t.state}
-                    >
-                      <span
-                        className="fd-flow-info-trigger-dot"
-                        data-state={t.state}
-                        title={t.state}
-                        aria-label={t.state}
-                      />
-                      <div className="fd-flow-info-trigger-body">
-                        <div className="fd-flow-info-trigger-kind">
-                          {describeTrigger(t)}
-                          {t.lastError && (
-                            <span
-                              className="fd-flow-info-trigger-err"
-                              title={t.lastError}
-                            >
-                              !
-                            </span>
-                          )}
-                        </div>
-                        <div className="fd-flow-info-trigger-meta">
-                          {t.fireCount} fire{t.fireCount === 1 ? "" : "s"}
-                          {t.lastFiredAt ? ` · last ${formatRel(t.lastFiredAt)}` : ""}
-                          {t.nextFireAt ? ` · next ${formatRel(t.nextFireAt)}` : ""}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="fd-flow-info-trigger-action"
-                        disabled={busy}
-                        onClick={() => void onTestFireTrigger(t)}
-                        title="Test fire"
-                        aria-label="Test fire trigger"
-                      >
-                        <Play className="h-3 w-3" />
-                      </button>
-                      <Switch
-                        checked={active}
-                        disabled={busy}
-                        onCheckedChange={() => void onToggleTrigger(t)}
-                        aria-label={active ? "Disable trigger" : "Enable trigger"}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-            {(() => {
-              // Strip the fenced JSON when the structured list is
-              // already rendering it. Skip the whole block if nothing
-              // meaningful remains.
-              const prose = parsedFlow.trigger
-                ? (flowTriggers.length > 0
-                    ? stripFencedJson(parsedFlow.trigger)
-                    : parsedFlow.trigger)
-                : "";
-              if (!prose) return null;
-              return (
-                <div className="fd-flow-info-trigger">
-                  <b>Trigger:</b>
-                  <div className="fd-flow-info-trigger-md">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{prose}</ReactMarkdown>
-                  </div>
-                </div>
-              );
-            })()}
-
-            {capabilities && (
-              <div
-                className="fd-ready"
-                data-ready={capabilities.ready}
-                title={
-                  capabilities.ready
-                    ? "All declared and implicit capabilities are available."
-                    : `${capabilities.missing} ${capabilities.missing === 1 ? "capability" : "capabilities"} missing`
-                }
-              >
-                {capabilities.ready ? "✓ Ready" : `⚠ ${capabilities.missing} missing`}
-              </div>
-            )}
-
-            {parsedFlow.requires.length > 0 && (
-              <div className="fd-requires">
-                <div className="fd-requires-label">Requires</div>
-                <div className="fd-requires-list">
-                  {parsedFlow.requires.map((req) => {
-                    const available = requireAvailability.get(req.id);
-                    const unused = unusedRequires.has(req.id);
-                    return (
-                      <span
-                        key={req.id}
-                        className="fd-req"
-                        data-kind={req.kind}
-                        data-available={available === undefined ? "unknown" : String(available)}
-                        data-unused={unused ? "true" : "false"}
-                        title={[
-                          req.description,
-                          available === true ? "Available" : available === false ? "Not available" : "Availability unknown",
-                          unused ? "Declared but never used (C1)" : null,
-                        ].filter(Boolean).join("\n")}
-                      >
-                        <span className="fd-req-kind">{req.kind}:</span>
-                        {req.name}
-                        {available === true && <span className="fd-req-state">✓</span>}
-                        {available === false && <span className="fd-req-state">✗</span>}
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {parsedFlow.assumptions.length > 0 && (
-              <div className="fd-assumptions">
-                <div
-                  className="fd-assumptions-header"
-                  onClick={() => setAssumptionsOpen((o) => !o)}
-                >
-                  {assumptionsOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
-                  Assumptions ({parsedFlow.assumptions.length})
-                </div>
-                {assumptionsOpen && (
-                  <div className="fd-assumptions-list">
-                    {parsedFlow.assumptions.map((a: FlowAssumption) => (
-                      <div key={a.term} className="fd-assumption">
-                        <span className="fd-assumption-term">{a.term}</span>
-                        <span className="fd-assumption-meaning">→ {a.meaning}</span>
-                      </div>
-                    ))}
+            {activeInfoTab === "about" && (
+              <>
+                <h2>{parsedFlow.name}</h2>
+                {parsedFlow.description && <p>{parsedFlow.description}</p>}
+                {parsedFlow.descriptionLong && (
+                  <div className="fd-flow-info-long">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{parsedFlow.descriptionLong}</ReactMarkdown>
                   </div>
                 )}
-              </div>
+                {!parsedFlow.description && !parsedFlow.descriptionLong && (
+                  <p className="fd-flow-info-empty">No description on this flow yet.</p>
+                )}
+              </>
+            )}
+            {activeInfoTab === "lint" && (
+              <>
+                <h2>Lint</h2>
+                {lintIssues.length > 0 ? (
+                  <div className="fd-flow-info-lint" data-severity={lintErrorCount > 0 ? "error" : "warning"}>
+                    <div className="fd-flow-info-lint-head">
+                      {lintErrorCount > 0 && (
+                        <span className="fd-flow-info-lint-count fd-flow-info-lint-count--error">
+                          {lintErrorCount} error{lintErrorCount === 1 ? "" : "s"}
+                        </span>
+                      )}
+                      {lintWarningCount > 0 && (
+                        <span className="fd-flow-info-lint-count fd-flow-info-lint-count--warning">
+                          {lintWarningCount} warning{lintWarningCount === 1 ? "" : "s"}
+                        </span>
+                      )}
+                    </div>
+                    <ul className="fd-flow-info-lint-list">
+                      {lintIssues.slice(0, 6).map((i, idx) => (
+                        <li
+                          key={`${i.rule}:${i.step ?? ""}:${i.line ?? idx}`}
+                          className="fd-flow-info-lint-item"
+                          data-status={i.status}
+                        >
+                          <span className="fd-flow-info-lint-rule">{i.rule}</span>
+                          <span className="fd-flow-info-lint-msg">
+                            {i.message}
+                            {i.step ? ` (${i.step})` : ""}
+                            {i.line ? ` · line ${i.line}` : ""}
+                          </span>
+                        </li>
+                      ))}
+                      {lintIssues.length > 6 && (
+                        <li className="fd-flow-info-lint-more">
+                          …and {lintIssues.length - 6} more
+                        </li>
+                      )}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="fd-flow-info-empty">No lint issues.</p>
+                )}
+              </>
+            )}
+            {activeInfoTab === "triggers" && (
+              <>
+                <h2>Triggers</h2>
+                {flowTriggers.length > 0 && (
+                  <div className="fd-flow-info-trigger-list">
+                    {flowTriggers.map((t) => {
+                      const busy = triggerBusyIds.has(t.subscriptionId);
+                      const active = t.state === "active";
+                      return (
+                        <div
+                          key={t.subscriptionId}
+                          className="fd-flow-info-trigger-row"
+                          data-state={t.state}
+                        >
+                          <span
+                            className="fd-flow-info-trigger-dot"
+                            data-state={t.state}
+                            title={t.state}
+                            aria-label={t.state}
+                          />
+                          <div className="fd-flow-info-trigger-body">
+                            <div className="fd-flow-info-trigger-kind">
+                              {describeTrigger(t)}
+                              {t.lastError && (
+                                <span
+                                  className="fd-flow-info-trigger-err"
+                                  title={t.lastError}
+                                >
+                                  !
+                                </span>
+                              )}
+                            </div>
+                            <div className="fd-flow-info-trigger-meta">
+                              {t.fireCount} fire{t.fireCount === 1 ? "" : "s"}
+                              {t.lastFiredAt ? ` · last ${formatRel(t.lastFiredAt)}` : ""}
+                              {t.nextFireAt ? ` · next ${formatRel(t.nextFireAt)}` : ""}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="fd-flow-info-trigger-action"
+                            disabled={busy}
+                            onClick={() => void onTestFireTrigger(t)}
+                            title="Test fire"
+                            aria-label="Test fire trigger"
+                          >
+                            <Play className="h-3 w-3" />
+                          </button>
+                          <Switch
+                            checked={active}
+                            disabled={busy}
+                            onCheckedChange={() => void onToggleTrigger(t)}
+                            aria-label={active ? "Disable trigger" : "Enable trigger"}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {(() => {
+                  // Strip the fenced JSON when the structured list is
+                  // already rendering it. Skip the whole block if nothing
+                  // meaningful remains.
+                  const prose = parsedFlow.trigger
+                    ? (flowTriggers.length > 0
+                        ? stripFencedJson(parsedFlow.trigger)
+                        : parsedFlow.trigger)
+                    : "";
+                  if (!prose) return null;
+                  return (
+                    <div className="fd-flow-info-trigger">
+                      <b>Trigger:</b>
+                      <div className="fd-flow-info-trigger-md">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{prose}</ReactMarkdown>
+                      </div>
+                    </div>
+                  );
+                })()}
+                {flowTriggers.length === 0 && !parsedFlow.trigger && (
+                  <p className="fd-flow-info-empty">No triggers declared on this flow.</p>
+                )}
+              </>
+            )}
+            {activeInfoTab === "requires" && (
+              <>
+                <h2>Requires</h2>
+                {capabilities && (
+                  <div
+                    className="fd-ready"
+                    data-ready={capabilities.ready}
+                    title={
+                      capabilities.ready
+                        ? "All declared and implicit capabilities are available."
+                        : `${capabilities.missing} ${capabilities.missing === 1 ? "capability" : "capabilities"} missing`
+                    }
+                  >
+                    {capabilities.ready ? "✓ Ready" : `⚠ ${capabilities.missing} missing`}
+                  </div>
+                )}
+                {parsedFlow.requires.length > 0 && (
+                  <div className="fd-requires">
+                    <div className="fd-requires-label">Requires</div>
+                    <div className="fd-requires-list">
+                      {parsedFlow.requires.map((req) => {
+                        const available = requireAvailability.get(req.id);
+                        const unused = unusedRequires.has(req.id);
+                        return (
+                          <span
+                            key={req.id}
+                            className="fd-req"
+                            data-kind={req.kind}
+                            data-available={available === undefined ? "unknown" : String(available)}
+                            data-unused={unused ? "true" : "false"}
+                            title={[
+                              req.description,
+                              available === true ? "Available" : available === false ? "Not available" : "Availability unknown",
+                              unused ? "Declared but never used (C1)" : null,
+                            ].filter(Boolean).join("\n")}
+                          >
+                            <span className="fd-req-kind">{req.kind}:</span>
+                            {req.name}
+                            {available === true && <span className="fd-req-state">✓</span>}
+                            {available === false && <span className="fd-req-state">✗</span>}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                {parsedFlow.assumptions.length > 0 && (
+                  <div className="fd-assumptions">
+                    <div
+                      className="fd-assumptions-header"
+                      onClick={() => setAssumptionsOpen((o) => !o)}
+                    >
+                      {assumptionsOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronUp className="h-3 w-3" />}
+                      Assumptions ({parsedFlow.assumptions.length})
+                    </div>
+                    {assumptionsOpen && (
+                      <div className="fd-assumptions-list">
+                        {parsedFlow.assumptions.map((a: FlowAssumption) => (
+                          <div key={a.term} className="fd-assumption">
+                            <span className="fd-assumption-term">{a.term}</span>
+                            <span className="fd-assumption-meaning">→ {a.meaning}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+                {!capabilities && parsedFlow.requires.length === 0 && parsedFlow.assumptions.length === 0 && (
+                  <p className="fd-flow-info-empty">No requirements declared.</p>
+                )}
+              </>
             )}
           </div>
           )}

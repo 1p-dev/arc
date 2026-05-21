@@ -22,9 +22,13 @@ export default function WorkspaceFiles() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
   const navigate = useNavigate();
   // Deep-link: `/workspaces/<id>?path=<dir>` opens the explorer at that
-  // sub-directory. Used by the Flow Library to link to a flow's folder.
+  // sub-directory. `?file=<path>` (full workspace-relative path including
+  // filename) additionally auto-opens that file in the preview pane via
+  // the explorer's `navigateTo` imperative method.
   const [searchParams] = useSearchParams();
   const initialPath = searchParams.get("path") ?? undefined;
+  const initialFile = searchParams.get("file") ?? undefined;
+  const initialFileOpenedRef = useRef(false);
   const api = useJobsApi();
   const { status } = useGatewayStatus();
   const { query: searchQuery, setQuery: setSearchQuery } = useHeaderSearch();
@@ -65,6 +69,15 @@ export default function WorkspaceFiles() {
   useEffect(() => {
     if (status === "connected") void loadDetail();
   }, [status, loadDetail]);
+
+  // Auto-open the deep-linked `?file=<path>` once the workspace is loaded
+  // and the explorer is mounted. navigateTo handles file paths (detects an
+  // extension, navigates to the parent dir, and queues a preview open).
+  useEffect(() => {
+    if (!initialFile || !detail || initialFileOpenedRef.current) return;
+    initialFileOpenedRef.current = true;
+    explorerRef.current?.navigateTo(initialFile);
+  }, [initialFile, detail]);
 
   // Push workspace name into Layout header subtitle
   useEffect(() => {

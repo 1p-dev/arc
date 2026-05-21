@@ -432,6 +432,50 @@
 .fd-tb-btn:hover { background: hsl(var(--muted)); color: hsl(var(--foreground)); }
 .fd-tb-zoom { font-size: 10px; color: hsl(var(--muted-foreground)); min-width: 32px; text-align: center; }
 
+/* ─────── Info tab strip (lives in the toolbar) ─────── */
+.fd-tb-tabs { display: inline-flex; align-items: center; gap: 2px; }
+.fd-tb-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  height: 22px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: hsl(var(--muted-foreground));
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fd-tb-tab:hover { background: hsl(var(--muted)); color: hsl(var(--foreground)); }
+.fd-tb-tab[data-active="true"] {
+  background: hsl(var(--primary) / 0.12);
+  color: hsl(var(--primary));
+}
+.fd-tb-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 14px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  background: hsl(var(--muted));
+  color: hsl(var(--muted-foreground));
+}
+.fd-tb-tab[data-active="true"] .fd-tb-tab-badge {
+  background: hsl(var(--primary) / 0.18);
+  color: hsl(var(--primary));
+}
+.fd-tb-tab-badge[data-severity="warn"]  { background: rgba(232, 160, 50, 0.22); color: #b45309; }
+.fd-tb-tab-badge[data-severity="error"] { background: hsl(var(--destructive) / 0.18); color: hsl(var(--destructive)); }
+
 /* ─────── Flow info overlay (top-left) ─────── */
 
 .fd-flow-info-toggle {
@@ -462,8 +506,9 @@
 
 .fd-flow-info {
   position: absolute;
-  top: 52px;
-  left: 12px;
+  top: 48px;
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 20;
   max-height: calc(100% - 80px);
   overflow-y: auto;
@@ -475,10 +520,16 @@
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
   backdrop-filter: blur(8px);
 }
-.fd-flow-info-close {
+/* About is the long-form tab (description + descriptionLong markdown);
+   triggers/lint/requires fit cleanly in the standard width. */
+.fd-flow-info[data-tab="about"] {
+  width: min(560px, calc(100vw - 48px));
+}
+.fd-flow-info-close,
+.fd-flow-info-edit,
+.fd-flow-info-folder {
   position: absolute;
   top: 8px;
-  right: 8px;
   width: 22px;
   height: 22px;
   border-radius: 5px;
@@ -490,7 +541,12 @@
   justify-content: center;
   cursor: pointer;
 }
-.fd-flow-info-close:hover {
+.fd-flow-info-close  { right: 8px; }
+.fd-flow-info-edit   { right: 34px; }
+.fd-flow-info-folder { right: 60px; }
+.fd-flow-info-close:hover,
+.fd-flow-info-edit:hover,
+.fd-flow-info-folder:hover {
   background: hsl(var(--muted));
   color: hsl(var(--foreground));
   border-color: hsl(var(--border));
@@ -500,9 +556,44 @@
   font-weight: 700;
   margin-bottom: 6px;
   color: hsl(var(--foreground));
-  padding-right: 22px;
+  padding-right: 82px;
 }
 .fd-flow-info p  { font-size: 13px; color: hsl(var(--muted-foreground)); line-height: 1.5; }
+.fd-flow-info-empty {
+  font-size: 12px;
+  color: hsl(var(--muted-foreground));
+  font-style: italic;
+  margin: 4px 0 0;
+}
+.fd-flow-info-long {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid hsl(var(--border) / 0.6);
+  font-size: 12.5px;
+  color: hsl(var(--foreground));
+  line-height: 1.5;
+}
+.fd-flow-info-long h3 {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: hsl(var(--muted-foreground));
+  margin: 10px 0 4px;
+}
+.fd-flow-info-long h3:first-child { margin-top: 0; }
+.fd-flow-info-long p { font-size: 12.5px; color: hsl(var(--foreground)); margin-bottom: 6px; }
+.fd-flow-info-long p:last-child { margin-bottom: 0; }
+.fd-flow-info-long ul,
+.fd-flow-info-long ol { margin: 4px 0 6px; padding-left: 18px; }
+.fd-flow-info-long li { margin-bottom: 2px; }
+.fd-flow-info-long code {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 11.5px;
+  background: hsl(var(--muted));
+  padding: 1px 4px;
+  border-radius: 3px;
+}
 .fd-flow-info-trigger {
   margin-top: 10px;
   padding-top: 8px;
