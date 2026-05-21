@@ -11,19 +11,26 @@ metadata:
 
 # Flowdown Compiler — Writing the Node artifact (manifest, smoke, runtime, gotchas)
 
-> **You are building this piece of software. Read the FLOW.md description in full,
-> then read the plan, then write the artifact. When you finish, read the FLOW.md
-> ONE more time and check: will the software you wrote actually do what the user
-> described? If the FLOW.md mentions sending, asking, approving, creating things,
-> waiting for replies, or driving a conversation — does your artifact actually do
-> those? Missing a verb the FLOW.md uses means you're not done. Rewrite.**
+> **The plan you were given has a `## REQUIRED BY COMPILER — Coverage Contract`
+> table at the top. THAT is the contract you're graded against.** Every row is a
+> verb the FLOW.md uses. Every row needs you to:
 >
-> **You will be ranked on how completely the artifact covers every aspect of the
-> user's flow.** A build that compiles and validates but skips capabilities the
-> FLOW.md describes is a failed build — not a partial success. The smoke tape
-> proves the artifact doesn't crash; it does not prove the artifact does what
-> was asked. That second proof is your responsibility before you call
-> `flow_build`.
+> 1. Write the implementation — call the runtime primitive named in the row,
+>    with arguments derived from the FLOW.md context. A log line (`rt.info`) is
+>    NEVER the right implementation for an action verb.
+> 2. Fill the "Implementation reference" cell with the real `<file>:<line>`.
+> 3. Fill the "Function name" cell.
+> 4. Flip the "Confirmed by worker" box from `☐` to `☑`.
+>
+> When every row is filled and checked, copy the FINAL table verbatim into
+> `compilation-notes.md` under a `coverage:` heading. Only THEN call `flow_build`.
+>
+> **`flow_build` rejects builds whose coverage block is missing, has empty cells,
+> or has unchecked boxes.** The coordinator's acceptance review opens every cited
+> file:line and verifies the code at that location actually performs the verb
+> — placeholders (log lines, comments, flag flips, TODOs) get rejected per row
+> and you're sent back to rewrite just that function. Build is not accepted until
+> every row passes verification. There is no "I shipped most of it" outcome.
 
 The meat of writing the `.mjs` for **Node-kind** flows (the only
 compile kind today; future kinds — Python, n8n, etc. — will own
