@@ -1,9 +1,39 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PageShell from "@/components/PageShell";
 import { useGateway } from "@/gateway/hooks";
-import { Plus, Trash2, Pencil, Check, X, Star, Contact2 } from "lucide-react";
+import { Plus, Trash2, Star, Contact2, Mail, MessageCircle, Phone, AtSign, Globe, BadgeCheck, X, GripVertical } from "lucide-react";
+import { DragDropContext, Droppable, Draggable, type DropResult, type DraggableProvidedDragHandleProps } from "@hello-pangea/dnd";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 // ---------------------------------------------------------------------------
 // Types matching plugin/src/runtime-v4/types.ts
@@ -45,6 +75,7 @@ type Contact = {
 };
 
 const KIND_OPTIONS: ContactKind[] = ["operator", "team", "customer", "external"];
+
 const KIND_BADGE: Record<ContactKind, string> = {
   operator: "bg-blue-100 text-blue-700 border-blue-200",
   team:     "bg-emerald-100 text-emerald-700 border-emerald-200",
@@ -53,6 +84,15 @@ const KIND_BADGE: Record<ContactKind, string> = {
 };
 
 const COMMON_CHANNELS = ["email", "telegram", "whatsapp", "slack", "sms", "web"];
+
+const CHANNEL_ICON: Record<string, typeof Mail> = {
+  email: Mail,
+  telegram: MessageCircle,
+  whatsapp: MessageCircle,
+  slack: AtSign,
+  sms: Phone,
+  web: Globe,
+};
 
 // ---------------------------------------------------------------------------
 // Gateway-call helper
@@ -94,7 +134,7 @@ export default function Contacts() {
 
   const [showNewList, setShowNewList] = useState(false);
   const [showNewContact, setShowNewContact] = useState(false);
-  const [editingChannelOnContact, setEditingChannelOnContact] = useState<string | null>(null);
+  const [editingContactId, setEditingContactId] = useState<string | null>(null);
 
   const refreshLists = useCallback(async () => {
     try {
@@ -132,6 +172,11 @@ export default function Contacts() {
   const activeList = useMemo(
     () => (Array.isArray(lists) ? lists.find((l) => l.id === activeListId) : undefined) ?? null,
     [lists, activeListId],
+  );
+
+  const editingContact = useMemo(
+    () => contacts.find((c) => c.id === editingContactId) ?? null,
+    [contacts, editingContactId],
   );
 
   return (
@@ -191,8 +236,6 @@ export default function Contacts() {
           </button>
         </div>
 
-        {showNewList && <NewListForm onClose={() => setShowNewList(false)} onCreated={(id) => { setShowNewList(false); refreshLists().then(() => setActiveListId(id)); }} gw={gw} />}
-
         {/* List header */}
         {activeList && (
           <div className="flex items-baseline justify-between gap-3">
@@ -202,15 +245,15 @@ export default function Contacts() {
               <p className="text-xs text-muted-foreground mt-0.5">id: <code className="text-xs">{activeList.id}</code></p>
             </div>
             <div className="flex gap-2">
-              <button
-                onClick={() => setShowNewContact(true)}
-                className="px-3 py-1.5 rounded-md text-sm bg-primary text-primary-foreground hover:opacity-90"
-              >
-                <Plus className="inline w-4 h-4 mr-1" />
+              <Button onClick={() => setShowNewContact(true)} size="sm">
+                <Plus className="w-4 h-4 mr-1" />
                 Add contact
-              </button>
+              </Button>
               {activeList.id !== "list_main" && (
-                <button
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
                   onClick={async () => {
                     if (!confirm(`Delete list '${activeList.name}'? Only works if empty.`)) return;
                     try {
@@ -221,11 +264,10 @@ export default function Contacts() {
                       setError((e as Error).message);
                     }
                   }}
-                  className="px-3 py-1.5 rounded-md text-sm border border-destructive/30 text-destructive hover:bg-destructive/10"
                 >
-                  <Trash2 className="inline w-4 h-4 mr-1" />
+                  <Trash2 className="w-4 h-4 mr-1" />
                   Delete list
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -233,347 +275,544 @@ export default function Contacts() {
 
         {/* Filters */}
         <div className="flex gap-2">
-          <input
+          <Input
             placeholder="Search by name…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="flex-1 px-3 py-1.5 rounded-md text-sm border border-border bg-background"
+            className="flex-1"
           />
-          <input
+          <Input
             placeholder="Filter tags (comma separated)…"
             value={filterTags}
             onChange={(e) => setFilterTags(e.target.value)}
-            className="flex-1 px-3 py-1.5 rounded-md text-sm border border-border bg-background"
+            className="flex-1"
           />
         </div>
 
-        {/* New contact form */}
-        {showNewContact && activeList && (
-          <NewContactForm
-            listId={activeList.id}
-            onClose={() => setShowNewContact(false)}
-            onCreated={() => { setShowNewContact(false); refreshContacts(); }}
-            gw={gw}
+        {/* Contacts grid */}
+        {loading && <div className="text-sm text-muted-foreground">Loading…</div>}
+        {!loading && contacts.length === 0 && (
+          <EmptyState
+            icon={Contact2}
+            title={<>No contacts in &ldquo;{activeList?.name ?? "this list"}&rdquo;</>}
+            description={<>Click <strong className="font-semibold text-foreground">Add contact</strong> to get started.</>}
           />
         )}
+        {!loading && contacts.length > 0 && (
+          <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {contacts.map((c) => (
+              <ContactCard
+                key={c.id}
+                contact={c}
+                onClick={() => setEditingContactId(c.id)}
+              />
+            ))}
+          </div>
+        )}
+      </div>
 
-        {/* Contacts list */}
-        <div className="border border-border rounded-lg overflow-hidden shadow-sm bg-card">
-          {loading && <div className="p-4 text-sm text-muted-foreground">Loading…</div>}
-          {!loading && contacts.length === 0 && (
-            <EmptyState
-              icon={Contact2}
-              title={<>No contacts in &ldquo;{activeList?.name ?? "this list"}&rdquo;</>}
-              description={<>Click <strong className="font-semibold text-foreground">Add contact</strong> to get started.</>}
+      {/* Editor sheet */}
+      <Sheet
+        open={!!editingContact}
+        onOpenChange={(open) => { if (!open) setEditingContactId(null); }}
+      >
+        <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto">
+          {editingContact && (
+            <ContactEditor
+              contact={editingContact}
+              gw={gw}
+              onClose={() => setEditingContactId(null)}
+              onSaved={() => { setEditingContactId(null); refreshContacts(); }}
+              onDeleted={() => { setEditingContactId(null); refreshContacts(); }}
             />
           )}
-          {!loading && contacts.map((c) => (
-            <ContactRow
-              key={c.id}
-              contact={c}
-              isEditingChannels={editingChannelOnContact === c.id}
-              onToggleChannelEdit={() => setEditingChannelOnContact(editingChannelOnContact === c.id ? null : c.id)}
-              onChanged={refreshContacts}
+        </SheetContent>
+      </Sheet>
+
+      {/* New contact dialog */}
+      <Dialog
+        open={showNewContact && !!activeList}
+        onOpenChange={(open) => { if (!open) setShowNewContact(false); }}
+      >
+        <DialogContent>
+          {activeList && (
+            <NewContactDialog
+              listId={activeList.id}
               gw={gw}
+              onClose={() => setShowNewContact(false)}
+              onCreated={(id) => {
+                setShowNewContact(false);
+                refreshContacts().then(() => setEditingContactId(id));
+              }}
             />
-          ))}
-        </div>
-      </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* New list dialog */}
+      <Dialog open={showNewList} onOpenChange={(open) => { if (!open) setShowNewList(false); }}>
+        <DialogContent>
+          <NewListDialog
+            gw={gw}
+            onClose={() => setShowNewList(false)}
+            onCreated={(id) => { setShowNewList(false); refreshLists().then(() => setActiveListId(id)); }}
+          />
+        </DialogContent>
+      </Dialog>
     </PageShell>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Sub-components
+// Contact card
 // ---------------------------------------------------------------------------
 
-function NewListForm({ onClose, onCreated, gw }: { onClose: () => void; onCreated: (id: string) => void; gw: GwClient }) {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+function ContactCard({ contact, onClick }: { contact: Contact; onClick: () => void }) {
+  const channels = contact.channels ?? [];
+  const visible = channels.slice(0, 2);
+  const more = channels.length - visible.length;
 
   return (
-    <div className="border border-border rounded-md p-3 bg-card">
-      <h3 className="font-medium text-sm mb-2">New contact list</h3>
-      <div className="grid gap-2">
-        <input
-          autoFocus
-          placeholder="Name (e.g. Conference 2026 attendees)"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          className="px-3 py-1.5 rounded-md text-sm border border-border bg-background"
-        />
-        <input
-          placeholder="Optional description"
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          className="px-3 py-1.5 rounded-md text-sm border border-border bg-background"
-        />
-        {err && <div className="text-xs text-red-600">{err}</div>}
-        <div className="flex gap-2 justify-end">
-          <button onClick={onClose} className="px-3 py-1.5 text-sm rounded-md border">Cancel</button>
-          <button
-            disabled={busy || !name.trim()}
-            onClick={async () => {
-              setBusy(true); setErr(null);
-              try {
-                const data = await gwCall<{ list: ContactList }>(gw, "contacts.lists.create", { name: name.trim(), description: description.trim() || null });
-                onCreated(data.list.id);
-              } catch (e) {
-                setErr((e as Error).message);
-              } finally {
-                setBusy(false);
-              }
-            }}
-            className="px-3 py-1.5 text-sm rounded-md bg-primary text-primary-foreground disabled:opacity-50"
-          >
-            {busy ? "Creating…" : "Create list"}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function NewContactForm({ listId, onClose, onCreated, gw }: { listId: string; onClose: () => void; onCreated: () => void; gw: GwClient }) {
-  const [displayName, setDisplayName] = useState("");
-  const [kind, setKind] = useState<ContactKind>("external");
-  const [tagsInput, setTagsInput] = useState("");
-  const [isPrimary, setIsPrimary] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  return (
-    <div className="border border-border rounded-md p-3 bg-card">
-      <h3 className="font-medium text-sm mb-2">New contact in this list</h3>
-      <div className="grid gap-2 md:grid-cols-2">
-        <input autoFocus placeholder="Display name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} className="px-3 py-1.5 rounded-md text-sm border border-border bg-background" />
-        <select value={kind} onChange={(e) => setKind(e.target.value as ContactKind)} className="px-3 py-1.5 rounded-md text-sm border border-border bg-background">
-          {KIND_OPTIONS.map((k) => <option key={k} value={k}>{k}</option>)}
-        </select>
-        <input placeholder="Tags (comma separated, e.g. admin,vip)" value={tagsInput} onChange={(e) => setTagsInput(e.target.value)} className="px-3 py-1.5 rounded-md text-sm border border-border bg-background md:col-span-2" />
-        <label className="flex items-center gap-2 text-sm md:col-span-2">
-          <input type="checkbox" checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} />
-          Mark as the primary {kind} for this list
-        </label>
-      </div>
-      {err && <div className="text-xs text-red-600 mt-2">{err}</div>}
-      <div className="flex gap-2 justify-end mt-2">
-        <button onClick={onClose} className="px-3 py-1.5 text-sm rounded-md border">Cancel</button>
-        <button
-          disabled={busy || !displayName.trim()}
-          onClick={async () => {
-            setBusy(true); setErr(null);
-            try {
-              const tags = tagsInput.split(",").map((t) => t.trim()).filter(Boolean);
-              await gwCall(gw, "contacts.create", { listId, displayName: displayName.trim(), kind, isPrimary, tags });
-              onCreated();
-            } catch (e) {
-              setErr((e as Error).message);
-            } finally {
-              setBusy(false);
-            }
-          }}
-          className="px-3 py-1.5 text-sm rounded-md bg-primary text-primary-foreground disabled:opacity-50"
-        >
-          {busy ? "Creating…" : "Create contact"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function ContactRow({ contact, isEditingChannels, onToggleChannelEdit, onChanged, gw }: {
-  contact: Contact;
-  isEditingChannels: boolean;
-  onToggleChannelEdit: () => void;
-  onChanged: () => void;
-  gw: GwClient;
-}) {
-  const [editing, setEditing] = useState(false);
-
-  return (
-    <div className="border-b border-border last:border-b-0">
-      <div className="flex items-center justify-between gap-3 p-3 hover:bg-muted/30">
-        <div className="flex items-center gap-3 flex-1 min-w-0">
-          <span className={`text-xs px-2 py-0.5 rounded-full border ${KIND_BADGE[contact.kind]}`}>{contact.kind}</span>
-          <span className="font-medium text-sm">{contact.displayName}</span>
-          {contact.isPrimary && <Star className="w-3.5 h-3.5 text-amber-500" aria-label="Primary" />}
-          <div className="flex gap-1 flex-wrap">
-            {(contact.tags ?? []).map((t) => (
-              <span key={t} className="text-xs px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded">{t}</span>
-            ))}
-          </div>
-        </div>
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span>{(contact.channels ?? []).length} channel{(contact.channels ?? []).length === 1 ? "" : "s"}</span>
-          <button onClick={onToggleChannelEdit} className="px-2 py-1 rounded border hover:bg-muted">
-            {isEditingChannels ? "Hide" : "Channels"}
-          </button>
-          <button onClick={() => setEditing(!editing)} className="px-2 py-1 rounded border hover:bg-muted">
-            <Pencil className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={async () => {
-              if (!confirm(`Delete contact '${contact.displayName}' and all their channels?`)) return;
-              try {
-                await gwCall(gw, "contacts.delete", { id: contact.id });
-                onChanged();
-              } catch (e) {
-                alert((e as Error).message);
-              }
-            }}
-            className="px-2 py-1 rounded border border-destructive/30 text-destructive hover:bg-destructive/10"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
+    <Card
+      onClick={onClick}
+      className="p-4 cursor-pointer hover:border-primary/50 hover:shadow-sm transition-all"
+    >
+      <div className="flex items-start justify-between gap-2 mb-2">
+        <span className={`text-xs px-2 py-0.5 rounded-full border ${KIND_BADGE[contact.kind]}`}>
+          {contact.kind}
+        </span>
+        {contact.isPrimary && (
+          <Star className="w-4 h-4 text-amber-500 fill-amber-500" aria-label="Primary" />
+        )}
       </div>
 
-      {editing && <ContactEditor contact={contact} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); onChanged(); }} gw={gw} />}
+      <div className="font-medium text-sm truncate" title={contact.displayName}>
+        {contact.displayName}
+      </div>
 
-      {isEditingChannels && (
-        <div className="bg-muted/20 border-t border-border p-3 space-y-2">
-          {(contact.channels ?? []).length === 0 && <div className="text-xs text-muted-foreground">No channels yet. Add one below.</div>}
-          {(contact.channels ?? []).map((ch) => (
-            <ChannelRow key={ch.id} channel={ch} onChanged={onChanged} gw={gw} />
+      {(contact.tags ?? []).length > 0 && (
+        <div className="flex gap-1 flex-wrap mt-2">
+          {(contact.tags ?? []).map((t) => (
+            <Badge key={t} variant="secondary" className="text-[10px] font-normal">{t}</Badge>
           ))}
-          <NewChannelForm contactId={contact.id} onSaved={onChanged} gw={gw} />
         </div>
       )}
-    </div>
+
+      <div className="mt-3 space-y-1 min-h-[2rem]">
+        {channels.length === 0 && (
+          <div className="text-xs text-muted-foreground italic">No channels</div>
+        )}
+        {visible.map((ch) => {
+          const Icon = CHANNEL_ICON[ch.channel] ?? Globe;
+          return (
+            <div key={ch.id} className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Icon className="w-3 h-3 shrink-0" />
+              <span className="truncate" title={ch.address}>{ch.address}</span>
+              {ch.verified && <BadgeCheck className="w-3 h-3 text-emerald-600 shrink-0" />}
+            </div>
+          );
+        })}
+        {more > 0 && (
+          <div className="text-xs text-muted-foreground">+{more} more</div>
+        )}
+      </div>
+    </Card>
   );
 }
 
-function ContactEditor({ contact, onClose, onSaved, gw }: { contact: Contact; onClose: () => void; onSaved: () => void; gw: GwClient }) {
+// ---------------------------------------------------------------------------
+// Contact editor (sheet content)
+// ---------------------------------------------------------------------------
+
+type DraftChannel = ContactChannel & { _state?: "new" | "dirty" };
+
+let draftCounter = 0;
+function newDraftId() { return `tmp-${++draftCounter}`; }
+
+function ContactEditor({
+  contact,
+  gw,
+  onClose,
+  onSaved,
+  onDeleted,
+}: {
+  contact: Contact;
+  gw: GwClient;
+  onClose: () => void;
+  onSaved: () => void;
+  onDeleted: () => void;
+}) {
   const [displayName, setDisplayName] = useState(contact.displayName);
   const [kind, setKind] = useState<ContactKind>(contact.kind);
-  const [tagsInput, setTagsInput] = useState((contact.tags ?? []).join(", "));
   const [isPrimary, setIsPrimary] = useState(contact.isPrimary);
+  const [tagsInput, setTagsInput] = useState((contact.tags ?? []).join(", "));
+
+  const [channels, setChannels] = useState<DraftChannel[]>(
+    () => (contact.channels ?? []).map((c) => ({ ...c })),
+  );
+  const [deletedIds, setDeletedIds] = useState<string[]>([]);
+
+  const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  return (
-    <div className="bg-muted/30 border-t border-border p-3 grid gap-2 md:grid-cols-2">
-      <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} className="px-2 py-1 rounded border border-border bg-background text-sm" />
-      <select value={kind} onChange={(e) => setKind(e.target.value as ContactKind)} className="px-2 py-1 rounded border border-border bg-background text-sm">
-        {KIND_OPTIONS.map((k) => <option key={k} value={k}>{k}</option>)}
-      </select>
-      <input placeholder="Tags (comma separated)" value={tagsInput} onChange={(e) => setTagsInput(e.target.value)} className="px-2 py-1 rounded border border-border bg-background text-sm md:col-span-2" />
-      <label className="flex items-center gap-2 text-sm md:col-span-2">
-        <input type="checkbox" checked={isPrimary} onChange={(e) => setIsPrimary(e.target.checked)} />
-        Primary {kind} for this list
-      </label>
-      {err && <div className="text-xs text-red-600 md:col-span-2">{err}</div>}
-      <div className="md:col-span-2 flex gap-2 justify-end">
-        <button onClick={onClose} className="px-3 py-1.5 text-sm rounded-md border">Cancel</button>
-        <button
-          onClick={async () => {
-            try {
-              const tags = tagsInput.split(",").map((t) => t.trim()).filter(Boolean);
-              await gwCall(gw, "contacts.update", { id: contact.id, displayName, kind, isPrimary, tags });
-              onSaved();
-            } catch (e) {
-              setErr((e as Error).message);
-            }
-          }}
-          className="px-3 py-1.5 text-sm rounded-md bg-primary text-primary-foreground"
-        >Save</button>
-      </div>
-    </div>
-  );
-}
+  // After a new channel is added, scroll it into view and focus the address input.
+  const [pendingScrollId, setPendingScrollId] = useState<string | null>(null);
+  const channelsListRef = useRef<HTMLDivElement | null>(null);
 
-function ChannelRow({ channel, onChanged, gw }: { channel: ContactChannel; onChanged: () => void; gw: GwClient }) {
-  const [editing, setEditing] = useState(false);
-  const [address, setAddress] = useState(channel.address);
-  const [priority, setPriority] = useState(channel.priority);
-  const [urgencies, setUrgencies] = useState((channel.urgencies ?? []).join(", "));
-  const [account, setAccount] = useState(channel.account ?? "");
+  useEffect(() => {
+    if (!pendingScrollId) return;
+    const root = channelsListRef.current;
+    if (!root) return;
+    const el = root.querySelector<HTMLElement>(`[data-channel-id="${pendingScrollId}"]`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      const input = el.querySelector<HTMLInputElement>('input[data-channel-address="1"]');
+      if (input) input.focus();
+    }
+    setPendingScrollId(null);
+  }, [pendingScrollId, channels.length]);
 
-  const save = async () => {
-    try {
-      const u = urgencies.split(",").map((s) => s.trim()).filter(Boolean);
-      await gwCall(gw, "contacts.channels.update", {
-        id: channel.id,
-        address,
-        priority: Number(priority),
-        urgencies: u,
-        account: account || null,
-      });
-      setEditing(false);
-      onChanged();
-    } catch (e) {
-      alert((e as Error).message);
+  const metaDirty =
+    displayName !== contact.displayName ||
+    kind !== contact.kind ||
+    isPrimary !== contact.isPrimary ||
+    tagsInput !== (contact.tags ?? []).join(", ");
+
+  const markChannelDirty = (id: string, patch: Partial<DraftChannel>) => {
+    setChannels((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, ...patch, _state: c._state === "new" ? "new" : "dirty" } : c)),
+    );
+  };
+
+  const addDraftChannel = () => {
+    const id = newDraftId();
+    setChannels((prev) => [
+      ...prev,
+      {
+        id,
+        contactId: contact.id,
+        listId: contact.listId,
+        channel: "email",
+        account: null,
+        address: "",
+        urgencies: [],
+        priority: 0, // recomputed from position on save
+        verified: false,
+        notifyVia: null,
+        _state: "new",
+      },
+    ]);
+    setPendingScrollId(id);
+  };
+
+  const onChannelDragEnd = (result: DropResult) => {
+    const { source, destination } = result;
+    if (!destination) return;
+    if (source.index === destination.index) return;
+    setChannels((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(source.index, 1);
+      next.splice(destination.index, 0, moved);
+      return next;
+    });
+  };
+
+  const removeChannel = (id: string) => {
+    const target = channels.find((c) => c.id === id);
+    if (!target) return;
+    if (target._state === "new") {
+      setChannels((prev) => prev.filter((c) => c.id !== id));
+    } else {
+      setChannels((prev) => prev.filter((c) => c.id !== id));
+      setDeletedIds((prev) => [...prev, id]);
     }
   };
 
-  if (!editing) {
-    return (
-      <div className="flex items-center justify-between gap-2 text-sm py-1">
-        <div className="flex-1 min-w-0">
-          <span className="font-mono text-xs px-1.5 py-0.5 bg-slate-100 rounded">{channel.channel}</span>
-          <span className="ml-2">{channel.address}</span>
-          {channel.account && <span className="text-xs text-muted-foreground ml-2">via {channel.account}</span>}
-          <span className="text-xs text-muted-foreground ml-2">priority {channel.priority}</span>
-          {(channel.urgencies ?? []).length > 0 && <span className="text-xs text-muted-foreground ml-2">[{(channel.urgencies ?? []).join(", ")}]</span>}
-          {channel.verified && <Check className="inline w-3.5 h-3.5 text-emerald-600 ml-1" />}
-        </div>
-        <div className="flex gap-1">
-          <button onClick={() => setEditing(true)} className="px-2 py-0.5 text-xs rounded border hover:bg-muted"><Pencil className="w-3 h-3" /></button>
-          <button
-            onClick={async () => {
-              if (!confirm(`Remove ${channel.channel} ${channel.address}?`)) return;
-              try {
-                await gwCall(gw, "contacts.channels.delete", { id: channel.id });
-                onChanged();
-              } catch (e) {
-                alert((e as Error).message);
-              }
-            }}
-            className="px-2 py-0.5 text-xs rounded border border-destructive/30 text-destructive hover:bg-destructive/10"
-          ><Trash2 className="w-3 h-3" /></button>
-        </div>
-      </div>
-    );
-  }
+  const save = async () => {
+    setSaving(true);
+    setErr(null);
+    const tasks: Array<{ label: string; run: () => Promise<unknown> }> = [];
+
+    if (metaDirty) {
+      const tags = tagsInput.split(",").map((t) => t.trim()).filter(Boolean);
+      tasks.push({
+        label: "contact details",
+        run: () => gwCall(gw, "contacts.update", {
+          id: contact.id,
+          displayName: displayName.trim(),
+          kind,
+          isPrimary,
+          tags,
+        }),
+      });
+    }
+
+    for (const id of deletedIds) {
+      tasks.push({
+        label: `delete channel ${id}`,
+        run: () => gwCall(gw, "contacts.channels.delete", { id }),
+      });
+    }
+
+    // Priority is derived from position. Top of the list = highest priority
+    // (server orders channels by priority DESC).
+    const total = channels.length;
+    const originalById = new Map((contact.channels ?? []).map((c) => [c.id, c]));
+
+    for (let i = 0; i < channels.length; i++) {
+      const ch = channels[i];
+      const desiredPriority = total - i;
+      const original = originalById.get(ch.id);
+      const priorityChanged = original ? original.priority !== desiredPriority : false;
+
+      if (ch._state === "new") {
+        const addr = ch.address.trim();
+        if (!addr) continue; // skip empty drafts
+        tasks.push({
+          label: `add channel ${ch.channel}`,
+          run: () => gwCall(gw, "contacts.channels.add", {
+            contactId: contact.id,
+            channel: ch.channel,
+            address: addr,
+            account: (ch.account ?? "").trim() || null,
+            priority: desiredPriority,
+            urgencies: ch.urgencies ?? [],
+          }),
+        });
+      } else if (ch._state === "dirty" || priorityChanged) {
+        tasks.push({
+          label: `update channel ${ch.channel}`,
+          run: () => gwCall(gw, "contacts.channels.update", {
+            id: ch.id,
+            address: ch.address.trim(),
+            account: (ch.account ?? "").trim() || null,
+            priority: desiredPriority,
+            urgencies: ch.urgencies ?? [],
+          }),
+        });
+      }
+    }
+
+    if (tasks.length === 0) {
+      setSaving(false);
+      onClose();
+      return;
+    }
+
+    const results = await Promise.allSettled(tasks.map((t) => t.run()));
+    const failures = results
+      .map((r, i) => (r.status === "rejected" ? { label: tasks[i].label, reason: (r.reason as Error).message } : null))
+      .filter((x): x is { label: string; reason: string } => x !== null);
+
+    setSaving(false);
+    if (failures.length > 0) {
+      setErr(`${failures.length} change(s) failed: ${failures.map((f) => `${f.label} (${f.reason})`).join("; ")}`);
+      // Still refresh so the user sees the partial success
+      onSaved();
+      return;
+    }
+    onSaved();
+  };
+
+  const deleteContact = async () => {
+    if (!confirm(`Delete contact '${contact.displayName}' and all their channels?`)) return;
+    try {
+      await gwCall(gw, "contacts.delete", { id: contact.id });
+      onDeleted();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
 
   return (
-    <div className="grid gap-1 md:grid-cols-5 items-center text-sm py-1">
-      <span className="font-mono text-xs px-1.5 py-0.5 bg-slate-100 rounded text-center">{channel.channel}</span>
-      <input value={address} onChange={(e) => setAddress(e.target.value)} className="px-2 py-1 rounded border bg-background text-sm md:col-span-2" />
-      <input value={account} onChange={(e) => setAccount(e.target.value)} placeholder="account (optional)" className="px-2 py-1 rounded border bg-background text-sm" />
-      <input type="number" value={priority} onChange={(e) => setPriority(Number(e.target.value))} placeholder="priority" className="px-2 py-1 rounded border bg-background text-sm" />
-      <input value={urgencies} onChange={(e) => setUrgencies(e.target.value)} placeholder="urgencies (comma)" className="px-2 py-1 rounded border bg-background text-sm md:col-span-3" />
-      <div className="md:col-span-2 flex gap-1 justify-end">
-        <button onClick={() => setEditing(false)} className="px-2 py-0.5 rounded border text-xs"><X className="w-3 h-3" /></button>
-        <button onClick={save} className="px-2 py-0.5 rounded bg-primary text-primary-foreground text-xs"><Check className="w-3 h-3" /></button>
+    <>
+      <SheetHeader className="pr-8">
+        <SheetTitle className="flex items-center gap-2">
+          <span className={`text-xs px-2 py-0.5 rounded-full border ${KIND_BADGE[kind]}`}>{kind}</span>
+          <span>{displayName || "Untitled contact"}</span>
+          {isPrimary && <Star className="w-4 h-4 text-amber-500 fill-amber-500" />}
+        </SheetTitle>
+        <SheetDescription>
+          Edit details and channels. Changes are applied when you click <strong>Save</strong>.
+        </SheetDescription>
+      </SheetHeader>
+
+      <div className="mt-6 space-y-6">
+        {/* Details */}
+        <section className="space-y-3">
+          <h3 className="text-sm font-semibold text-foreground">Details</h3>
+          <div className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label htmlFor="contact-name">Display name</Label>
+              <Input
+                id="contact-name"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-1.5">
+                <Label htmlFor="contact-kind">Kind</Label>
+                <Select value={kind} onValueChange={(v) => setKind(v as ContactKind)}>
+                  <SelectTrigger id="contact-kind">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {KIND_OPTIONS.map((k) => (
+                      <SelectItem key={k} value={k}>{k}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid gap-1.5">
+                <Label className="invisible">Primary</Label>
+                <div className="h-10 flex items-center gap-2 px-3 rounded-md border border-input bg-background">
+                  <Switch
+                    id="contact-primary"
+                    checked={isPrimary}
+                    onCheckedChange={setIsPrimary}
+                  />
+                  <Label htmlFor="contact-primary" className="cursor-pointer text-sm font-normal">
+                    Primary {kind} for this list
+                  </Label>
+                </div>
+              </div>
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="contact-tags">Tags</Label>
+              <Input
+                id="contact-tags"
+                placeholder="Comma separated, e.g. admin, vip"
+                value={tagsInput}
+                onChange={(e) => setTagsInput(e.target.value)}
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Channels */}
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-foreground">
+              Channels <span className="text-muted-foreground font-normal">({channels.length})</span>
+            </h3>
+            <Button variant="outline" size="sm" onClick={addDraftChannel}>
+              <Plus className="w-4 h-4 mr-1" />
+              Add channel
+            </Button>
+          </div>
+
+          {channels.length === 0 && (
+            <p className="text-sm text-muted-foreground italic">
+              No channels yet. Add one to let agents reach this contact.
+            </p>
+          )}
+
+          {channels.length > 1 && (
+            <p className="text-xs text-muted-foreground">
+              Drag to reorder. Higher in the list = higher priority.
+            </p>
+          )}
+
+          <DragDropContext onDragEnd={onChannelDragEnd}>
+            <Droppable droppableId="channels">
+              {(provided) => (
+                <div
+                  ref={(el) => {
+                    provided.innerRef(el);
+                    channelsListRef.current = el;
+                  }}
+                  {...provided.droppableProps}
+                  className="space-y-2"
+                >
+                  {channels.map((ch, index) => (
+                    <Draggable key={ch.id} draggableId={ch.id} index={index}>
+                      {(dragProvided, snapshot) => (
+                        <div
+                          ref={dragProvided.innerRef}
+                          {...dragProvided.draggableProps}
+                          data-channel-id={ch.id}
+                          className={snapshot.isDragging ? "opacity-90" : ""}
+                        >
+                          <ChannelEditor
+                            draft={ch}
+                            index={index}
+                            gw={gw}
+                            dragHandleProps={dragProvided.dragHandleProps}
+                            onChange={(patch) => markChannelDirty(ch.id, patch)}
+                            onRemove={() => removeChannel(ch.id)}
+                          />
+                        </div>
+                      )}
+                    </Draggable>
+                  ))}
+                  {provided.placeholder}
+                </div>
+              )}
+            </Droppable>
+          </DragDropContext>
+        </section>
+
+        {err && (
+          <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            {err}
+          </div>
+        )}
       </div>
-    </div>
+
+      <SheetFooter className="mt-6 pt-4 border-t border-border gap-2 sm:gap-2">
+        <Button
+          variant="outline"
+          className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive sm:mr-auto"
+          onClick={deleteContact}
+        >
+          <Trash2 className="w-4 h-4 mr-1" />
+          Delete contact
+        </Button>
+        <Button variant="outline" onClick={onClose}>Cancel</Button>
+        <Button onClick={save} disabled={saving}>
+          {saving ? "Saving…" : "Save"}
+        </Button>
+      </SheetFooter>
+    </>
   );
 }
 
-function NewChannelForm({ contactId, onSaved, gw }: { contactId: string; onSaved: () => void; gw: GwClient }) {
-  const [channel, setChannel] = useState("email");
-  const [address, setAddress] = useState("");
-  const [account, setAccount] = useState("");
-  const [priority, setPriority] = useState(5);
-  const [urgencies, setUrgencies] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+// ---------------------------------------------------------------------------
+// Channel editor row
+// ---------------------------------------------------------------------------
+
+function ChannelEditor({
+  draft,
+  index,
+  gw,
+  dragHandleProps,
+  onChange,
+  onRemove,
+}: {
+  draft: DraftChannel;
+  index: number;
+  gw: GwClient;
+  dragHandleProps: DraggableProvidedDragHandleProps | null | undefined;
+  onChange: (patch: Partial<DraftChannel>) => void;
+  onRemove: () => void;
+}) {
+  const isNew = draft._state === "new";
+  const Icon = CHANNEL_ICON[draft.channel] ?? Globe;
+
+  // Provider suggestion (hint when address matches a known provider).
+  // Only meaningful when a new channel is being drafted.
   const [suggestion, setSuggestion] = useState<{ providerName: string; accountId: string | null } | null>(null);
 
-  // When the address+channel combo matches an existing provider,
-  // suggest setting `account` to the provider's accountId. Hint
-  // only — never auto-writes.
   useEffect(() => {
-    const addr = address.trim();
-    if (!addr || !channel) { setSuggestion(null); return; }
+    if (!isNew) { setSuggestion(null); return; }
+    const addr = draft.address.trim();
+    if (!addr || !draft.channel) { setSuggestion(null); return; }
     const cancelToken = { cancelled: false };
     const t = setTimeout(async () => {
       try {
         const data = await gwCall<{ providers: Array<{ providerName: string; accountId: string | null }> }>(
-          gw, "contacts.findProviderForAddress", { channel, address: addr },
+          gw, "contacts.findProviderForAddress", { channel: draft.channel, address: addr },
         );
         if (cancelToken.cancelled) return;
         if (data.providers && data.providers.length > 0) {
@@ -584,57 +823,277 @@ function NewChannelForm({ contactId, onSaved, gw }: { contactId: string; onSaved
       } catch { /* ignore */ }
     }, 300);
     return () => { cancelToken.cancelled = true; clearTimeout(t); };
-  }, [gw, channel, address]);
+  }, [gw, draft.channel, draft.address, isNew]);
 
   return (
-    <div className="border border-dashed border-border rounded p-2 grid gap-1 md:grid-cols-6 items-center">
-      <select value={channel} onChange={(e) => setChannel(e.target.value)} className="px-2 py-1 rounded border bg-background text-sm">
-        {COMMON_CHANNELS.map((c) => <option key={c} value={c}>{c}</option>)}
-      </select>
-      <input placeholder="address (chat id, email, etc.)" value={address} onChange={(e) => setAddress(e.target.value)} className="px-2 py-1 rounded border bg-background text-sm md:col-span-2" />
-      <input placeholder="account (optional)" value={account} onChange={(e) => setAccount(e.target.value)} className="px-2 py-1 rounded border bg-background text-sm" />
-      <input type="number" placeholder="priority" value={priority} onChange={(e) => setPriority(Number(e.target.value))} className="px-2 py-1 rounded border bg-background text-sm" />
-      <input placeholder="urgencies (comma)" value={urgencies} onChange={(e) => setUrgencies(e.target.value)} className="px-2 py-1 rounded border bg-background text-sm md:col-span-2" />
-      <button
-        disabled={busy || !address.trim()}
-        onClick={async () => {
-          setBusy(true); setErr(null);
-          try {
-            const u = urgencies.split(",").map((s) => s.trim()).filter(Boolean);
-            await gwCall(gw, "contacts.channels.add", {
-              contactId,
-              channel,
-              address: address.trim(),
-              account: account.trim() || null,
-              priority: Number(priority),
-              urgencies: u,
-            });
-            setAddress(""); setAccount(""); setUrgencies(""); setPriority(5); setSuggestion(null);
-            onSaved();
-          } catch (e) {
-            setErr((e as Error).message);
-          } finally {
-            setBusy(false);
-          }
-        }}
-        className="px-3 py-1 rounded bg-primary text-primary-foreground text-sm disabled:opacity-50 md:col-span-2"
-      >
-        <Plus className="inline w-3.5 h-3.5 mr-1" />
-        {busy ? "Adding…" : "Add channel"}
-      </button>
-      {suggestion && suggestion.accountId && account.trim() !== suggestion.accountId && (
-        <div className="text-xs text-brand-icon bg-brand-icon/10 border border-brand-icon/30 rounded px-2 py-1 md:col-span-6 flex items-center justify-between gap-2">
+    <div className={`rounded-md border p-3 space-y-2 ${
+      isNew ? "border-dashed border-primary/40 bg-primary/5" : "border-border bg-card"
+    }`}>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          {...(dragHandleProps ?? {})}
+          className="p-1 -ml-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted cursor-grab active:cursor-grabbing"
+          aria-label="Drag to reorder"
+        >
+          <GripVertical className="w-4 h-4" />
+        </button>
+
+        <span
+          className="text-[10px] font-mono w-5 text-center rounded bg-muted text-muted-foreground"
+          title="Priority rank"
+        >
+          #{index + 1}
+        </span>
+
+        {isNew ? (
+          <Select value={draft.channel} onValueChange={(v) => onChange({ channel: v })}>
+            <SelectTrigger className="h-8 w-32 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {COMMON_CHANNELS.map((c) => (
+                <SelectItem key={c} value={c}>{c}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2 py-1 rounded bg-muted">
+            <Icon className="w-3.5 h-3.5" />
+            {draft.channel}
+          </span>
+        )}
+
+        {draft.verified && !isNew && (
+          <Badge variant="outline" className="text-[10px] gap-1 border-emerald-200 text-emerald-700 bg-emerald-50">
+            <BadgeCheck className="w-3 h-3" /> verified
+          </Badge>
+        )}
+        {isNew && (
+          <Badge variant="outline" className="text-[10px] border-primary/30 text-primary bg-primary/5">
+            new
+          </Badge>
+        )}
+        {draft._state === "dirty" && (
+          <Badge variant="outline" className="text-[10px] border-amber-300 text-amber-700 bg-amber-50">
+            unsaved
+          </Badge>
+        )}
+
+        <button
+          onClick={onRemove}
+          className="ml-auto p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
+          aria-label="Remove channel"
+          type="button"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid gap-1 sm:col-span-2">
+          <Label className="text-xs">Address</Label>
+          <Input
+            data-channel-address="1"
+            value={draft.address}
+            onChange={(e) => onChange({ address: e.target.value })}
+            placeholder={draft.channel === "email" ? "alice@example.com" : "chat id / handle / number"}
+          />
+        </div>
+        <div className="grid gap-1 sm:col-span-2">
+          <Label className="text-xs">Account (optional)</Label>
+          <Input
+            value={draft.account ?? ""}
+            onChange={(e) => onChange({ account: e.target.value })}
+            placeholder="provider account id"
+          />
+        </div>
+        <div className="grid gap-1 sm:col-span-2">
+          <Label className="text-xs">Urgencies</Label>
+          <Input
+            value={(draft.urgencies ?? []).join(", ")}
+            onChange={(e) =>
+              onChange({ urgencies: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })
+            }
+            placeholder="Comma separated (e.g. high, urgent)"
+          />
+        </div>
+      </div>
+
+      {suggestion && suggestion.accountId && (draft.account ?? "").trim() !== suggestion.accountId && (
+        <div className="text-xs text-brand-icon bg-brand-icon/10 border border-brand-icon/30 rounded px-2 py-1 flex items-center justify-between gap-2">
           <span>
             Provider <strong>{suggestion.providerName}</strong> already serves this address. Set <code>account</code> to <code>{suggestion.accountId}</code>?
           </span>
           <button
             type="button"
-            onClick={() => suggestion.accountId && setAccount(suggestion.accountId)}
+            onClick={() => suggestion.accountId && onChange({ account: suggestion.accountId })}
             className="px-2 py-0.5 rounded bg-primary text-primary-foreground text-xs"
           >Use it</button>
         </div>
       )}
-      {err && <div className="text-xs text-red-600 md:col-span-6">{err}</div>}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// New contact dialog
+// ---------------------------------------------------------------------------
+
+function NewContactDialog({
+  listId,
+  gw,
+  onClose,
+  onCreated,
+}: {
+  listId: string;
+  gw: GwClient;
+  onClose: () => void;
+  onCreated: (id: string) => void;
+}) {
+  const [displayName, setDisplayName] = useState("");
+  const [kind, setKind] = useState<ContactKind>("external");
+  const [tagsInput, setTagsInput] = useState("");
+  const [isPrimary, setIsPrimary] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const submit = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const tags = tagsInput.split(",").map((t) => t.trim()).filter(Boolean);
+      const data = await gwCall<{ contact: Contact }>(gw, "contacts.create", {
+        listId, displayName: displayName.trim(), kind, isPrimary, tags,
+      });
+      onCreated(data.contact.id);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>New contact</DialogTitle>
+        <DialogDescription>Create a contact, then add channels in the editor.</DialogDescription>
+      </DialogHeader>
+      <div className="grid gap-3 py-2">
+        <div className="grid gap-1.5">
+          <Label htmlFor="new-contact-name">Display name</Label>
+          <Input
+            id="new-contact-name"
+            autoFocus
+            placeholder="e.g. Alice Smith"
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+          />
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="new-contact-kind">Kind</Label>
+          <Select value={kind} onValueChange={(v) => setKind(v as ContactKind)}>
+            <SelectTrigger id="new-contact-kind">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {KIND_OPTIONS.map((k) => (
+                <SelectItem key={k} value={k}>{k}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="new-contact-tags">Tags</Label>
+          <Input
+            id="new-contact-tags"
+            placeholder="Comma separated, e.g. admin, vip"
+            value={tagsInput}
+            onChange={(e) => setTagsInput(e.target.value)}
+          />
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <Switch checked={isPrimary} onCheckedChange={setIsPrimary} />
+          <span>Primary {kind} for this list</span>
+        </label>
+        {err && <div className="text-xs text-destructive">{err}</div>}
+      </div>
+      <DialogFooter>
+        <Button variant="outline" onClick={onClose}>Cancel</Button>
+        <Button onClick={submit} disabled={busy || !displayName.trim()}>
+          {busy ? "Creating…" : "Create contact"}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// New list dialog
+// ---------------------------------------------------------------------------
+
+function NewListDialog({
+  gw,
+  onClose,
+  onCreated,
+}: {
+  gw: GwClient;
+  onClose: () => void;
+  onCreated: (id: string) => void;
+}) {
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const submit = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const data = await gwCall<{ list: ContactList }>(gw, "contacts.lists.create", {
+        name: name.trim(),
+        description: description.trim() || null,
+      });
+      onCreated(data.list.id);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>New contact list</DialogTitle>
+        <DialogDescription>Organise contacts into named groups.</DialogDescription>
+      </DialogHeader>
+      <div className="grid gap-3 py-2">
+        <div className="grid gap-1.5">
+          <Label htmlFor="new-list-name">Name</Label>
+          <Input
+            id="new-list-name"
+            autoFocus
+            placeholder="e.g. Conference 2026 attendees"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="new-list-desc">Description (optional)</Label>
+          <Input
+            id="new-list-desc"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </div>
+        {err && <div className="text-xs text-destructive">{err}</div>}
+      </div>
+      <DialogFooter>
+        <Button variant="outline" onClick={onClose}>Cancel</Button>
+        <Button onClick={submit} disabled={busy || !name.trim()}>
+          {busy ? "Creating…" : "Create list"}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }
