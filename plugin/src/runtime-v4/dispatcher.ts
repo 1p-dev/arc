@@ -403,9 +403,22 @@ function normaliseChannelMessage(rawEvent: unknown, rawContext: unknown): FlowEv
 
   const accountId = firstString(e.accountId, c.accountId, m.accountId);
   const conversationId = firstString(e.conversationId, c.conversationId, m.conversationId, m.chatId);
-  const senderId = firstString(e.senderId, m.senderId, e.from);
-  const messageId = firstString(e.messageId, m.messageId);
-  const text = firstString(e.content, e.text, e.body, e.transcript);
+  const senderId = firstString(e.senderId, m.senderId, e.from, c.SenderId, c.From);
+  const messageId = firstString(e.messageId, m.messageId, c.MessageSid, c.MessageSidFull);
+  const text = firstString(e.content, e.text, e.body, e.transcript, c.BodyForAgent, c.Body, c.RawBody);
+
+  // Structured envelope fields that openclaw's dispatchReplyFromConfig
+  // accepts on the MsgContext but doesn't currently project into the
+  // top-level event payload. Email needs subject + from + auth at runtime;
+  // telegram has reply-to and forwarded markers; web sessions carry user
+  // metadata. Lift whatever the channel adapter put on the context so
+  // flows can read structured fields rather than parsing them out of text.
+  const subject = firstString(e.subject, m.subject, c.Subject);
+  const fromName = firstString(c.SenderName);
+  const fromAddress = firstString(c.From, c.SenderId);
+  const inReplyTo = firstString(e.inReplyTo, m.inReplyTo, c.ReplyToId);
+  const rawBody = firstString(c.RawBody);
+  const ts = typeof c.Timestamp === "number" ? c.Timestamp : (typeof e.ts === "number" ? e.ts : Date.now());
 
   return {
     id: `evt_${randomEvtId()}`,
@@ -420,6 +433,13 @@ function normaliseChannelMessage(rawEvent: unknown, rawContext: unknown): FlowEv
       messageId,
       messageType: text ? "text" : "unknown",
       text,
+      ...(subject ? { subject } : {}),
+      ...(fromAddress || fromName
+        ? { from: { ...(fromAddress ? { address: fromAddress } : {}), ...(fromName ? { name: fromName } : {}) } }
+        : {}),
+      ...(inReplyTo ? { inReplyTo } : {}),
+      ...(rawBody && rawBody !== text ? { rawBody } : {}),
+      ts,
     },
     when: new Date().toISOString(),
   };
