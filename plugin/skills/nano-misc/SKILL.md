@@ -27,3 +27,9 @@ Skills to load when a specific trigger appears in your prompt. Don't load them a
   and drive the `claw` CLI through it. Don't hand-roll the work with raw
   `exec` edits when claw can do it; don't probe for a `clawcode` binary
   (it's named `claw`).
+
+- `printf: --: invalid option` failure → first arg to `printf` started
+  with `--` and got parsed as an option. Fix: `printf '%s\n' "$value"`
+  (fixed format) or `printf -- "$value"` (explicit end-of-options).
+  Same shape bites any builtin/coreutil with options when the first
+  positional is user-supplied or argv-derived.
