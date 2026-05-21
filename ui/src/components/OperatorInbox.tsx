@@ -203,6 +203,24 @@ export default function OperatorInbox({
     }
   }, [pendingRequests.length, open, soundEnabled]);
 
+  // Also ring when a task transitions from running → done/failed. The
+  // counters are aggregates from job.list polls, so we detect a "ring"
+  // event by watching for the count climbing (a new completion landed
+  // since the previous poll). Tracked in refs so we don't double-ring on
+  // re-renders that don't represent new transitions.
+  const prevTasksFailedRef = useRef(tasksFailedSinceAck);
+  const prevTasksDoneRef = useRef(tasksDoneSinceAck);
+  useEffect(() => {
+    const failedClimbed = tasksFailedSinceAck > prevTasksFailedRef.current;
+    const doneClimbed = tasksDoneSinceAck > prevTasksDoneRef.current;
+    prevTasksFailedRef.current = tasksFailedSinceAck;
+    prevTasksDoneRef.current = tasksDoneSinceAck;
+    if (failedClimbed || doneClimbed) {
+      if (!open) setHasFreshUnread(true);
+      if (soundEnabled) void playAlertSound();
+    }
+  }, [tasksFailedSinceAck, tasksDoneSinceAck, open, soundEnabled]);
+
   const submitReply = useCallback(
     async (request: OperatorRequest) => {
       const draft = (replyDrafts[request.id] ?? "").trim();
