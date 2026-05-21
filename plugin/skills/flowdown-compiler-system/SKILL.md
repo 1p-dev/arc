@@ -98,8 +98,8 @@ skill, no architecture change.
 - The runtime owns: run records, logs, events, stop requests, the run
   state store (`rt.state.*`), `pending_asks` + `flow_run_waits` for
   suspension/resume, the contacts directory (per-workspace primary
-  operator + named contacts), and the auto-provisioned `mediator`
-  agent that drives ask_human / ask_agent / ask_flow. Compiled
+  operator + named contacts), and the channel adapters that deliver
+  outbound messages + match inbound replies against open asks. Compiled
   artifacts reach the runtime through the in-process
   `FlowdownRuntime` SDK (the `flowdown` CLI and gateway RPC live
   underneath); see `flowdown-tools`.
@@ -116,19 +116,17 @@ skill, no architecture change.
 
 - **At compile time**: read the source, choose libraries, write code,
   design the smoke tape, fix smoke failures.
-- **At runtime, as the mediator**: when an artifact fires
-  `rt.ask_human` / `rt.ask_agent`, an LLM drives the conversation
-  with the human or reasons about the structured payload. Pattern A
-  injects `PENDING_FLOW_ASKS` into the operator's existing main
-  session via the auto-loaded `flow-ask-mediator` skill +
-  `before_prompt_build` hook (no fresh agent). Patterns B/C spawn a
-  fresh mediator subagent for ephemeral channels. Either way the
-  mediator validates the response against the ask's schema and emits
-  `ask.completed` with a typed payload that lands as the resume
-  event.
-- **At runtime, inside the artifact, only via `rt.ask_agent`**:
-  classification, drafting, decisions that need judgement.
-  `ask_agent` returns a structured payload to the resume handler.
+- **At runtime, only when the artifact explicitly asks for LLM judgement**
+  via `rt.callAgent` / `rt.callAgentJson` / `rt.callAgentText` /
+  `rt.askAgent`: classification, drafting, decisions that need
+  judgement. The artifact passes a prompt + JSON Schema; the runtime
+  validates the reply (with retry) before returning.
+- **NEVER as a hidden interlocutor for `rt.askHuman`**. ask_human is
+  "send a question on the resolved channel and wait for a real inbound
+  reply on that conversation." The runtime never spawns an LLM that
+  pretends to be the human — that would be fabricated consent. The
+  only thing that completes a human ask is a real message from the
+  addressed human (or a timeout / cancel).
 - **CPU**: everything else. Don't ask an LLM to do mechanical work the
   artifact can do directly.
 
@@ -150,28 +148,28 @@ runtime handles it:
   `text`/`textRegex`. `chatId` is prefix-tolerant — `"12345678"`
   and `"telegram:12345678"` match each other, so the bare id from
   `openclaw.json` works fine.
-- **`ask_human` resolves the right channel and pings the operator
-  before suspending.** When the artifact calls
-  `rt.ask_human({target, goal, schema, greeting, urgency, ...})`,
-  the runtime resolves `target.kind:"operator"` through the contacts
-  directory + urgency to pick the right channel (Telegram, email,
-  in-app, …), sends `greeting` on that channel BEFORE suspending,
-  and binds the mediator (Pattern A: inject into the operator's
-  existing main session; Pattern B/C: spawn a fresh subagent for
-  ephemeral channels). The artifact only needs to call ask_human;
-  channel routing, greeting delivery, mediator binding, and schema
-  validation are the runtime's job. The conversation-lock semantics
-  the v3 `channel_send awaitReply: true` used to provide are now
-  handled by the mediator binding — no muzzling, no 4h TTLs to
-  worry about.
-- **`rt.await` suspends and resumes for you.** When the artifact
-  calls `rt.await({match})` and exits 0, the runtime registers the
-  wait in `flow_run_waits` and considers the run suspended. When a
-  matching event lands (mediator reply for a correlation; webhook
-  callback for a registered URL; timer fire; channel inbound;
-  any-of race), the dispatcher re-spawns the artifact with
-  `EASY_INVOCATION_REASON=resume` and `EASY_RESUME_EVENT_JSON` set.
-  The artifact does NOT poll, set timers, or block.
+- **`ask_human` sends the question on the resolved channel and waits
+  for a real reply.** When the artifact calls
+  `rt.ask_human({target, goal, schema, urgency, ...})`, the runtime
+  resolves the target through the contacts directory (operator: primary
+  contact in `list_main`; contact:`<id>`: that specific contact), picks
+  the contact's highest-priority verified channel that accepts the
+  urgency, and SENDS the goal text as a message on that channel
+  (email / telegram / etc.). It records a pending ask keyed by the
+  destination conversation. The artifact then `awaitMatch`'s on the
+  correlationId and suspends. The dispatcher matches the next inbound
+  on that conversation to the pending ask and resumes the artifact
+  with the reply text as the resume payload. No subagent is spawned;
+  no LLM acts as the human. See planning/flowdown-v5/SKELETON.md § 3c.
+- **`rt.awaitMatch` suspends and resumes for you.** When the artifact
+  calls `rt.awaitMatch({match})` and exits 0, the runtime registers
+  the wait in `flow_run_waits` and considers the run suspended. When
+  a matching event lands (`ask.completed` for a correlation — the
+  reply that came in via the channel; `webhook.fired` for a registered
+  URL; `timer.fired`; raw `channel.message`; any-of race), the
+  dispatcher re-spawns the artifact with `EASY_INVOCATION_REASON=resume`
+  and `EASY_RESUME_EVENT_JSON` set. The artifact does NOT poll, set
+  timers, or block.
 - **At-least-once with server-side dedup.** Resume events may be
   delivered more than once. The runtime dedups `rt.ask_*` calls by
   idempotency key (defaulted from `runId|step|attempt|paramsHash`)

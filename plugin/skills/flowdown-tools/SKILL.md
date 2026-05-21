@@ -1,6 +1,6 @@
 ---
 name: flowdown-tools
-description: The Flowdown tool surface — runtime verbs for artifacts (SDK / CLI / gateway RPC), mediator plugin tools, gateway management methods for the build chat and coordinator, provider lifecycle, build/run management, diagnostics. Reflects the Flow Runtime v4 contract.
+description: The Flowdown tool surface — runtime verbs for artifacts (SDK / CLI / gateway RPC), gateway management methods for the build chat and coordinator, provider lifecycle, build/run management, diagnostics.
 color: slate
 emoji: "🛠️"
 vibe: The control surface for Flowdown builds, runs, providers, and runtime diagnostics.
@@ -29,10 +29,6 @@ Three surfaces, deliberately separate:
     hand-shelled debugging)
   - `flow.runtime.<verb>` gateway RPC (the canonical wire protocol;
     SDK + CLI both speak this)
-- **Mediator plugin tools** — `complete_ask` / `fail_ask` / `touch` /
-  `extend`. The host LLM session that owns an `ask_human` calls
-  these via the OpenClaw plugin tool surface. NOT runtime verbs;
-  NOT for artifacts.
 - **Gateway management methods** — RPCs the build chat, coordinator,
   UI, and tests use to drive the lifecycle. NOT for use from inside
   an artifact.
@@ -52,7 +48,7 @@ Each invocation is a single OS process that does one of three jobs:
 | `EASY_INVOCATION_REASON` | What runs | How it ends |
 |---|---|---|
 | `trigger` | Read `EASY_FLOW_INPUT_JSON.payload`, fire one or more `rt.ask_*` calls, register a `rt.await({match})`, exit 0. | exit 0 with open waits → **suspended** |
-| `resume` | Read `EASY_RESUME_EVENT_JSON.event` (a `{type, payload}` produced by mediator reply / webhook callback / timer fire / channel inbound / any-of race), advance the state machine on `__rt.step`, fire more asks OR call `rt.result(...)`. | exit 0 with new open waits → suspended again; OR `rt.result(...)` then exit 0 → **completed** |
+| `resume` | Read `EASY_RESUME_EVENT_JSON.event` (a `{type, payload}` produced by `ask.completed` for a human-channel reply or an agent's structured response / `webhook.fired` / `timer.fired` / raw `channel.message` / any-of race), advance the state machine on `__rt.step`, fire more asks OR call `rt.result(...)`. | exit 0 with new open waits → suspended again; OR `rt.result(...)` then exit 0 → **completed** |
 | (final) | Just `rt.result({data})` and exit 0. After `rt.result` the runtime treats further `rt.*` calls as no-ops. | exit 0 with no waits + result → **completed** |
 
 The artifact holds nothing in memory between invocations. Per-run
@@ -87,7 +83,7 @@ stderr.
 - `{kind:"operator"}` — primary operator from the contacts directory
 - `{kind:"contact", id}` — named contact
 - `{kind:"channel", channel, to, account?}` — explicit recipient, bypasses directory
-- `{kind:"session", sessionKey}` — inject into an existing session (smoke / Pattern A pin)
+- `{kind:"session", sessionKey}` — inject into an existing session
 
 ### NOTIFY — one-way push, fire and forget
 
@@ -183,45 +179,43 @@ by the operator UI and the agent's `contacts.*` agent tools. A flow
 that wants a new contact added should `notify_human` and let the
 operator decide. See [CONTACTS.md](../../planning/runtime-v4/CONTACTS.md).
 
-### TIMER — mediator-only
+### TIMER — keep an open ask alive
 
 | SDK | CLI | Gateway RPC |
 |---|---|---|
 | `rt.touch({correlationId})` | `flowdown touch --correlation-id ID` | `flow.runtime.touch` |
 | `rt.extend({correlationId, addMs})` | `flowdown extend --correlation-id ID --add-ms N` | `flow.runtime.extend` |
 
-Only the mediator session that owns the ask may call these. Gateway
-verifies the calling session matches the ask's `mediatorSessionKey`;
-calls from other contexts return `unauthorized`. The runtime
-auto-touches `idleDeadline` on inbound/outbound activity on the bound
-channel — the mediator only needs `touch` manually before silent
-thinking, and `extend` when the conversation genuinely needs more time.
+Called from inside the artifact (or by an owning agent) to keep an
+open ask alive. The runtime auto-touches `idleDeadline` on any inbound
+on the bound channel, so manual `touch` is only needed before silent
+thinking; `extend` is for when the conversation genuinely needs more
+time than the original hard deadline allowed.
 
-## Mediator plugin tools
+## How `ask_human` completes
 
-These are NOT runtime verbs. They live on the OpenClaw plugin tool
-surface and are scoped to the session that holds an open ask. Call
-sites:
+The flow's artifact calls `rt.ask_human({target, goal, schema})` and
+gets back `{correlationId}`. It then `awaitMatch({match:{kind:
+"correlation", id: correlationId}})` and exits 0 — the run is
+suspended.
 
-- **Pattern A** — the operator's existing main session. The auto-loaded
-  `flow-ask-mediator` skill + a `before_prompt_build` hook injects
-  `PENDING_FLOW_ASKS` into the system prompt; the host LLM uses these
-  tools to complete or fail the ask.
-- **Pattern B/C** — a fresh mediator subagent spawned via
-  `subagent.run` for ephemeral channels (web one-shot, email one-shot,
-  etc.). Same tool surface, different session key.
+The runtime resolves the target to a channel + address (operator /
+contact → contacts directory; channel/session → direct), sends the
+goal text as a real message on that channel, and records a pending
+ask keyed by the destination conversation.
 
-| Tool | Purpose |
-|---|---|
-| `complete_ask({correlationId, payload})` | Submit the schema-validated typed payload; runtime publishes `ask.completed`. |
-| `fail_ask({correlationId, reason})` | Give up; runtime publishes `ask.failed` with the reason. |
-| `touch({correlationId})` | Reset the idle deadline (same as the mediator runtime verb above). |
-| `extend({correlationId, addMs})` | Push the hard deadline. |
+When the addressed human replies on that channel, the dispatcher
+matches the inbound to the pending ask and publishes `ask.completed`
+with the reply text (full inbound envelope: `text`, `subject`,
+`senderId`, `channel`, `accountId`, `receivedAt`, plus `raw` for
+flows that want everything). The artifact resumes via `EASY_RESUME_EVENT_JSON`.
 
-The runtime force-attaches `complete_ask` / `fail_ask` / `touch` /
-`extend` to a session's API tools field for any turn where
-`listOpenAsksForMediator(sessionKey).length > 0`. Compilers and
-artifacts NEVER call these directly; only the mediator session does.
+No LLM acts as the human. The only way an `ask_human` completes is a
+real inbound on the resolved conversation, a `cancel`, or one of the
+two timeouts (`idle` / `hard_deadline`). If the flow author wants
+LLM judgement (e.g. classify / extract / decide), they call
+`rt.callAgentJson` / `rt.callAgent` / `rt.askAgent` explicitly —
+those are separate verbs with their own contract.
 
 ## Smoke is the contract
 
@@ -493,9 +487,7 @@ time — detailed business filtering belongs in the artifact.
 | Build chat (main agent) | `flow.providers.list/register/setState`, `flow.compile.start`, `flow.runs.start/list`, `*.list` / `*.get` for status. Contacts CRUD via the `contacts.*` agent tools when the operator names a new contact. |
 | Compile coordinator session | `flow.providers.list` (preflight). Platform job APIs to dispatch the worker. Does NOT call `flow.build`. |
 | Compile worker | `flow.build` (with retry budget for smoke failures). Nothing else. |
-| Flow artifact | Runtime verbs only — `rt.*` via SDK (default) or `flowdown <verb>` CLI (language-agnostic). NEVER `complete_ask` / `fail_ask` / `touch` / `extend`. |
-| Pattern A mediator (host LLM in the operator's main session) | Mediator plugin tools: `complete_ask`, `fail_ask`, `touch`, `extend`. Force-attached to the API tools field for any turn with open asks. |
-| Pattern B/C mediator (spawn-fresh subagent) | Same mediator plugin tools as Pattern A, scoped to its own sessionKey. |
+| Flow artifact | Runtime verbs only — `rt.*` via SDK (default) or `flowdown <verb>` CLI (language-agnostic). |
 | Provider artifact | Runtime verbs (subset) + `flowdown rpc flow.events.emit` + `flow.providerState.{get,set,delete}`. |
 
 ## Local-only CLI commands
@@ -534,7 +526,7 @@ should NOT appear in v4 compiles:
 | `flowdown operator-ask --message X --timeout-ms Y` (blocking) | `rt.ask_human({target:{kind:"operator"}, goal, schema, ...})` + `rt.await({kind:"correlation", id})` |
 | `flowdown operator-notify --message X` | `rt.notify_human({target:{kind:"operator"}, message, urgency})` |
 | `flowdown call-agent --prompt X --schema Y` (blocking) | `rt.ask_agent({prompt, schema})` + `rt.await({kind:"correlation", id})` |
-| `tool channel_send {awaitReply: true}` (4h conversation lock) | `rt.ask_human(...)` — the mediator binding does the same job. No muzzling, no TTL. |
+| `tool channel_send {awaitReply: true}` (4h conversation lock) | `rt.ask_human(...)` — sends + waits for the next inbound on the conversation. No muzzling, no TTL. |
 | `tool operator_notify` / `tool operator_ask` aliases | `notify_human` / `ask_human` runtime verbs |
 | `manifest.smokeInput` | `manifest.smokeTape` (or `smokeRuns` for multi-branch) |
 

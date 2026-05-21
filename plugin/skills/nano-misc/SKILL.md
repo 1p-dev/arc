@@ -12,4 +12,11 @@ disable-model-invocation: true
 
 Skills to load when a specific trigger appears in your prompt. Don't load them ahead of time.
 
-- `PENDING_FLOW_ASKS` section in your prompt → load `flow-ask-mediator`
+- `PENDING_FLOW_ASKS` section in your prompt → informational only. A
+  Flowdown flow is currently waiting on the user for one or more typed
+  replies. The runtime completes those asks when the user's reply
+  arrives on the channel the ask was sent to. You don't action these
+  directly. You may mention the pending ask conversationally if it
+  helps the user, but don't fabricate an answer and don't try to call
+  `complete_ask` (the tool no longer exists). See
+  [[planning/flowdown-v5/SKELETON.md]] § 3c.
