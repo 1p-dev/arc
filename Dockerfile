@@ -10,6 +10,10 @@
 # Update OPENCLAW_COMMIT when upgrading the fork -- see SETUP.md.
 ARG OPENCLAW_COMMIT=b9d720f
 
+# Claw binary image. CI passes the claw-code submodule short-sha; local builds
+# default to :latest. Published by .github/workflows/claw-code-build.yml.
+ARG CLAW_SHA=latest
+
 # ============================================
 # Stage 0: Resolve git commit hash + version
 # ============================================
@@ -48,6 +52,9 @@ RUN dotnet publish -c Release -o /build/publish
 # G1 fork of openclaw -- patches baked into source, no runtime patching needed.
 # Built from: https://github.com/agency-agent/openclaw (g1 branch)
 FROM ghcr.io/agency-agent/openclaw:g1-${OPENCLAW_COMMIT}
+
+# Re-declare CLAW_SHA inside the final stage so it can be used in COPY --from below.
+ARG CLAW_SHA
 
 USER root
 
@@ -105,6 +112,12 @@ RUN npm install -g playwright-core \
 
 # Install Claude Code CLI (for setup-token auth flow)
 RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force
+
+# Install claw CLI from the claw-code submodule. Built and published by
+# .github/workflows/claw-code-build.yml as ghcr.io/agency-agent/claw-bin:<sha>.
+# Pinned via the CLAW_SHA build arg at the top of this file.
+COPY --from=ghcr.io/agency-agent/claw-bin:${CLAW_SHA} /claw /usr/local/bin/claw
+RUN chmod +x /usr/local/bin/claw
 
 # Copy built Sidecar
 COPY --from=sidecar-builder --chown=node:node /build/publish /app/sidecar
