@@ -55,6 +55,18 @@ const ANTHROPIC_MODEL_ID_MIGRATIONS: Record<string, string> = {
   "claude-haiku-4-5": "claude-haiku-4-5-20251001",
 };
 
+// OpenAI STT models that exist on the REST transcription API but are NOT
+// accepted by wss://api.openai.com/v1/realtime (which is the only endpoint
+// our voice-bot actually uses for STT). Picking one of these previously
+// caused a silent "unauthorized" handshake failure. Migrate them to the
+// closest realtime equivalent so the live mic stream actually works.
+const OPENAI_STT_REALTIME_FALLBACK = "gpt-4o-mini-realtime-preview";
+const OPENAI_BATCH_STT_MODELS = new Set([
+  "gpt-4o-mini-transcribe",
+  "gpt-4o-transcribe",
+  "whisper-1",
+]);
+
 function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
   const patched = { ...settings };
 
@@ -68,6 +80,17 @@ function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
   if (patched.voiceModelProvider === "anthropic") {
     const migrated = ANTHROPIC_MODEL_ID_MIGRATIONS[patched.voiceModel.trim()];
     if (migrated) patched.voiceModel = migrated;
+  }
+
+  // OpenAI STT runs on the /v1/realtime websocket — batch transcription
+  // models silently fail the handshake. Force-migrate the stored model
+  // when the provider is openai and the stored value is empty or a
+  // known batch-only id.
+  if (patched.sttProvider === "openai") {
+    const current = patched.sttModel.trim();
+    if (!current || OPENAI_BATCH_STT_MODELS.has(current)) {
+      patched.sttModel = OPENAI_STT_REALTIME_FALLBACK;
+    }
   }
 
   if (patched.ttsProvider === "elevenlabs" && !patched.ttsVoiceId.trim()) {
