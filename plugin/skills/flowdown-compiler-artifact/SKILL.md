@@ -26,6 +26,18 @@ A skill body in `skills:[...]` is guidance injected into the prompt — it does 
 
 Route through `rt.callAgentJson`. Pass the question the user was answering, the reply text, and a strong JSON schema for the return. Don't regex or split human text in code.
 
+## Persist reply payload before the next runtime call
+
+When an `askHuman` / `awaitMatch` resumes, the reply payload (or LLM-classified version of it) MUST be written to the originating record (campaign, ticket, conversation — whatever the flow tracks) before the next `rt.callAgent` / `rt.notifyHuman` / `rt.send`. Otherwise downstream steps run against stale state and the operator's answer is lost.
+
+## Smoke constants stay behind `isSmoke()`
+
+Any `SMOKE`-prefixed id, default fixture, or hard-coded sample value is reachable only via `if (isSmoke()) {...}`. Production code paths use the real record id from state. A `campaignId: "GMS-SMOKE"` showing up in a live `rt.callAgent` log means a SMOKE constant leaked — the artifact loaded the wrong record.
+
+## Timeouts scale with the agent
+
+`agentId: "passthrough"` calls return in seconds. `agentId: "main"` (or any tool-having agent) running a skill that does real work (calendar query, API call, shell command) takes longer — give those calls 180000-300000ms (3-5 min). A 30s timeout on `agentId:"main"` calls will fail intermittently and crash the artifact mid-resume.
+
 The meat of writing the `.mjs` for **Node-kind** flows (the only
 compile kind today; future kinds — Python, n8n, etc. — will own
 sibling skills like `flowdown-compiler-python-artifact`). Manifest
