@@ -1,0 +1,185 @@
+// Coordinator wake-on-task-event.
+//
+// Background: task_complete / task_fail / task_drop are tool calls that
+// update the DB synchronously, but the coordinator only learns about the
+// transition via OpenClaw's announce flow, which fires when the WORKER's
+// run ends -- not when the tool call is made. Workers routinely keep
+// running for tens of seconds (or minutes) after task_complete to update
+// plan.md, emit summary text, etc. The announce also retries on transient
+// failures (5s + 10s + 20s = up to 35s) before giving up; if it gives up
+// the coordinator only finds out via the orchestrator's stale-active
+// fallback (~90s grace + 30s tick = ~2min).
+//
+// Live measurement on job 168b573d (2026-05-21): task_complete at
+// 23:20:18, no coordinator action until the orchestrator's stale-active
+// nudge at 23:22:18 -- 2 minutes of dead time. With multiple sequential
+// tasks per job, this dead time stacks.
+//
+// Fix: when a task lifecycle tool is called, fire an IMMEDIATE
+// [[oc:task-event]] continuation into the coordinator's session.
+// Bypasses the worker's run-end timing and the announce retry budget.
+// Marks the worker's auto-bump pending too, so the eventual run-end
+// announce gets suppressed and the coordinator doesn't get double-
+// notified.
+//
+// Idempotency: each call schedules one nudge. Multiple tasks completing
+// close together each get their own nudge; the coordinator serialises
+// them as separate user turns on the session. No batching -- the cost
+// of a duplicate nudge is one extra turn, the cost of a missed nudge
+// is another 2-minute orchestrator timeout.
+
+import { randomUUID } from "node:crypto";
+
+import { listRuns, listTasks } from "./registry.js";
+import { markAutoBumpPending } from "./tools/auto-bump-pending.js";
+
+export const TASK_EVENT_MARKER = "[[oc:task-event]]";
+
+type TaskEventType = "completed" | "failed" | "dropped";
+
+interface Logger {
+  info: (msg: string) => void;
+  warn: (msg: string) => void;
+}
+
+export type SubagentRunFn = (params: {
+  sessionKey: string;
+  message: string;
+  deliver: boolean;
+  idempotencyKey?: string;
+}) => Promise<{ runId?: string }>;
+
+/**
+ * Find the coordinator session for the run that owns a task. Tasks carry
+ * `runId`; runs carry `coordinatorSessionKey`. Returns null when either
+ * lookup fails (orphan task, no coordinator session set yet, etc.) --
+ * the caller treats null as "no one to wake, skip".
+ */
+async function findCoordinatorSessionForTask(
+  jobId: string,
+  taskId: string,
+): Promise<string | null> {
+  const tasks = await listTasks(jobId);
+  const task = tasks.find((t) => t.id === taskId);
+  if (!task || !task.runId) return null;
+  const runs = await listRuns(jobId);
+  const run = runs.find((r) => r.id === task.runId);
+  return run?.coordinatorSessionKey ?? null;
+}
+
+function buildEventMessage(input: {
+  eventType: TaskEventType;
+  taskId: string;
+  jobId: string;
+  taskTitle: string;
+  reason?: string;
+}): string {
+  const { eventType, taskId, jobId, taskTitle, reason } = input;
+  const payload = JSON.stringify({
+    type: eventType,
+    taskId,
+    jobId,
+    taskTitle,
+    ...(reason ? { reason: reason.slice(0, 200) } : {}),
+  });
+
+  // Per-event guidance. Keep instructions terse -- the coordinator skill
+  // covers the recovery ladder in detail; this nudge just tells it the
+  // event happened and which direction to look.
+  const guidance = eventType === "completed"
+    ? `Task "${taskTitle}" completed. Read job_status, then either dispatch the next pending task with task_spawn_worker, or call run_complete if all tasks are terminal.`
+    : eventType === "failed"
+    ? `Task "${taskTitle}" failed. Follow the recovery ladder: 1st attempt = retry as-is, 2nd = force decomposition, 3rd = operator_ask. Check recoveryAttempts in job_status before re-dispatching.`
+    : `Task "${taskTitle}" was dropped (no longer needed). Check job_status to see what tasks remain and proceed normally.`;
+
+  return `${TASK_EVENT_MARKER} ${payload}\n\n${guidance}`;
+}
+
+/**
+ * Wake the coordinator immediately on a task lifecycle event. Fire-and-
+ * forget: schedules via setImmediate so the calling tool can return its
+ * own response without waiting for the nudge to land.
+ *
+ * `workerSessionKey` is optional. When provided, we mark auto-bump
+ * pending on it synchronously so the worker's run-end announce flow
+ * (which fires after the worker emits its final text) gets suppressed
+ * by the same G1 patch that handles tools_load. Net effect: the
+ * coordinator sees the task event once (this nudge), not twice (this
+ * nudge + a later announce).
+ */
+export function wakeCoordinatorForTaskEvent(input: {
+  jobId: string;
+  taskId: string;
+  taskTitle: string;
+  eventType: TaskEventType;
+  reason?: string;
+  workerSessionKey?: string | null;
+  subagentRun?: SubagentRunFn;
+  logger: Logger;
+}): void {
+  const {
+    jobId,
+    taskId,
+    taskTitle,
+    eventType,
+    reason,
+    workerSessionKey,
+    subagentRun,
+    logger,
+  } = input;
+
+  if (!subagentRun) {
+    // Some tool-factory contexts (tests, edge boot phases) don't get the
+    // subagent runtime. Falling back to the orchestrator's stale-active
+    // path is acceptable -- worst case the wake takes ~2min instead of
+    // ~5s. Log so the regression is visible if it starts happening in
+    // prod.
+    logger.warn(
+      `coordinator-wake: subagentRun unavailable for ${eventType} of task ${taskId}; falling back to orchestrator stale-active nudge`,
+    );
+    return;
+  }
+
+  // Synchronously mark auto-bump pending on the WORKER's session so the
+  // run-end announce that will fire shortly (when the worker emits its
+  // final text) gets suppressed. Must happen here, BEFORE setImmediate,
+  // because the worker may emit its final response any moment.
+  if (workerSessionKey) {
+    markAutoBumpPending(workerSessionKey);
+  }
+
+  setImmediate(async () => {
+    let coordinatorSessionKey: string | null = null;
+    try {
+      coordinatorSessionKey = await findCoordinatorSessionForTask(jobId, taskId);
+    } catch (err) {
+      logger.warn(
+        `coordinator-wake: coordinator lookup failed for ${eventType} of task ${taskId}: ${(err as Error)?.message ?? err}`,
+      );
+      return;
+    }
+    if (!coordinatorSessionKey) {
+      logger.info(
+        `coordinator-wake: no coordinator session for run owning task ${taskId}; skipping ${eventType} nudge`,
+      );
+      return;
+    }
+
+    const message = buildEventMessage({ eventType, taskId, jobId, taskTitle, reason });
+    try {
+      await subagentRun({
+        sessionKey: coordinatorSessionKey,
+        message,
+        deliver: false,
+        idempotencyKey: `task-event:${jobId}:${taskId}:${eventType}:${randomUUID()}`,
+      });
+      logger.info(
+        `coordinator-wake: ${eventType} nudge delivered to ${coordinatorSessionKey} for task ${taskId}`,
+      );
+    } catch (err) {
+      logger.warn(
+        `coordinator-wake: ${eventType} nudge deliver failed for task ${taskId}: ${(err as Error)?.message ?? err}`,
+      );
+    }
+  });
+}

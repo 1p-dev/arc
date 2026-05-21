@@ -149,10 +149,16 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createRunStartTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
   api.registerTool((_ctx: any) => createRunCompleteTool());
   api.registerTool((ctx: any) => createTaskAddTool(ctx.agentId));
+  // The subagent.run binding is the same one task_spawn_worker uses;
+  // task_complete / task_fail / task_drop use it to wake the coordinator
+  // immediately rather than waiting for the worker's run-end announce.
+  const subagentRunForWake = (params: { sessionKey: string; message: string; deliver: boolean; idempotencyKey?: string }) =>
+    api.runtime.subagent.run(params);
+
   api.registerTool((ctx: any) => createTaskClaimTool(ctx.agentId, ctx.sessionKey));
-  api.registerTool((ctx: any) => createTaskCompleteTool(ctx.sessionKey));
-  api.registerTool((ctx: any) => createTaskFailTool(ctx.agentId, ctx.sessionKey));
-  api.registerTool((ctx: any) => createTaskDropTool(ctx.agentId, ctx.sessionKey));
+  api.registerTool((ctx: any) => createTaskCompleteTool(ctx.sessionKey, subagentRunForWake));
+  api.registerTool((ctx: any) => createTaskFailTool(ctx.agentId, ctx.sessionKey, subagentRunForWake));
+  api.registerTool((ctx: any) => createTaskDropTool(ctx.agentId, ctx.sessionKey, subagentRunForWake));
   api.registerTool((ctx: any) =>
     createTaskSpawnWorkerTool(
       ctx.agentId,

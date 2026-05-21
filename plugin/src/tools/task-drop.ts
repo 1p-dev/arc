@@ -1,8 +1,7 @@
 import { TaskDropInput } from "../tool-schemas.js";
 import { appendActivity, buildActivity, getJob, listTasks, recordTaskSession, saveJob, saveTasks } from "../registry.js";
 import { getTaggedLogger } from "../log.js";
-
-const log = getTaggedLogger("task-drop");
+import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 
 /**
  * Drop a task that is no longer needed. Distinct from `task_fail` because:
@@ -21,7 +20,7 @@ const log = getTaggedLogger("task-drop");
  * Unlike task_fail, this does NOT send an operator alert -- a dropped
  * task is an intentional orchestration decision, not an error condition.
  */
-export function createTaskDropTool(agentId?: string, ctxSessionKey?: string) {
+export function createTaskDropTool(agentId?: string, ctxSessionKey?: string, subagentRun?: SubagentRunFn) {
   return {
     name: "task_drop",
     label: "Drop Task",
@@ -64,6 +63,23 @@ export function createTaskDropTool(agentId?: string, ctxSessionKey?: string) {
         { evt: "task-dropped", job: jobId, task: taskId, session: ctxSessionKey, reporter, title: task.title },
         reason.slice(0, 200),
       );
+
+      // Wake the coordinator if a worker session called task_drop
+      // (rare -- task_drop is mostly a coordinator-side decision). When
+      // the COORDINATOR itself drops a task it's already aware; the
+      // wake call's subsequent job_status read still works, just no
+      // new information surfaces. Keeping the call unconditional
+      // matches task_complete / task_fail and keeps the surface uniform.
+      wakeCoordinatorForTaskEvent({
+        jobId,
+        taskId,
+        taskTitle: task.title,
+        eventType: "dropped",
+        reason,
+        workerSessionKey: ctxSessionKey,
+        subagentRun,
+        logger: log,
+      });
 
       const job = await getJob(jobId);
       if (job) {

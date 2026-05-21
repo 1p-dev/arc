@@ -3,10 +3,11 @@ import { TaskFailInput } from "../tool-schemas.js";
 import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordTaskSession, saveJob, saveMessages, saveTasks } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
 import { getTaggedLogger } from "../log.js";
+import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 
 const log = getTaggedLogger("task-fail");
 
-export function createTaskFailTool(agentId?: string, ctxSessionKey?: string) {
+export function createTaskFailTool(agentId?: string, ctxSessionKey?: string, subagentRun?: SubagentRunFn) {
   return {
     name: "task_fail",
     label: "Fail Task",
@@ -38,6 +39,22 @@ export function createTaskFailTool(agentId?: string, ctxSessionKey?: string) {
         { evt: "task-failed", job: jobId, task: taskId, session: ctxSessionKey, reporter, title: task.title },
         reason.slice(0, 200),
       );
+
+      // Wake the coordinator immediately. task_fail typically needs a
+      // faster reaction than task_complete -- the recovery ladder (retry
+      // / decompose / escalate) has to fire before the orchestrator's
+      // 2-minute stale-active fallback. Suppresses the worker's later
+      // run-end announce so the coordinator sees the failure once.
+      wakeCoordinatorForTaskEvent({
+        jobId,
+        taskId,
+        taskTitle: task.title,
+        eventType: "failed",
+        reason,
+        workerSessionKey: ctxSessionKey,
+        subagentRun,
+        logger: log,
+      });
 
       const job = await getJob(jobId);
       if (job) {

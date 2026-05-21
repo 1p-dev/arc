@@ -1,10 +1,11 @@
 import { TaskCompleteInput } from "../tool-schemas.js";
 import { getJob, listRuns, listTasks, recordTaskSession, saveJob, saveTasks, appendActivity, buildActivity } from "../registry.js";
 import { getTaggedLogger } from "../log.js";
+import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 
 const log = getTaggedLogger("task-complete");
 
-export function createTaskCompleteTool(ctxSessionKey?: string) {
+export function createTaskCompleteTool(ctxSessionKey?: string, subagentRun?: SubagentRunFn) {
   return {
     name: "task_complete",
     label: "Complete Task",
@@ -42,6 +43,22 @@ export function createTaskCompleteTool(ctxSessionKey?: string) {
         { evt: "task-completed", job: jobId, task: taskId, session: ctxSessionKey, agent: task.assignedTo ?? "unknown" },
         task.title,
       );
+
+      // Wake the coordinator immediately rather than waiting for the
+      // worker's run-end announce (~tens of seconds to minutes from
+      // here, depending on how much narration the worker emits after
+      // task_complete). Marks auto-bump pending on the worker session
+      // so the subsequent run-end announce gets suppressed -- the
+      // coordinator should see ONE notification, not two.
+      wakeCoordinatorForTaskEvent({
+        jobId,
+        taskId,
+        taskTitle: task.title,
+        eventType: "completed",
+        workerSessionKey: ctxSessionKey,
+        subagentRun,
+        logger: log,
+      });
 
       // Find newly unblocked tasks
       const unblocked = tasks.filter(
