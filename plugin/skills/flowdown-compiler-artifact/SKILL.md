@@ -22,6 +22,10 @@ The plan's `## REQUIRED BY COMPILER — Coverage Contract` table is the contract
 
 A skill body in `skills:[...]` is guidance injected into the prompt — it does not give passthrough new tools. If the skill says "run `gog calendar list ...`" and you target passthrough, the result is a hallucinated answer.
 
+## Interpreting human-written content
+
+Route through `rt.callAgentJson`. Pass the question the user was answering, the reply text, and a strong JSON schema for the return. Don't regex or split human text in code.
+
 The meat of writing the `.mjs` for **Node-kind** flows (the only
 compile kind today; future kinds — Python, n8n, etc. — will own
 sibling skills like `flowdown-compiler-python-artifact`). Manifest
