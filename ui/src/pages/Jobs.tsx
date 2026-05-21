@@ -72,7 +72,12 @@ export default function Jobs() {
   const pathTaskId = pathTab === "Team" ? (pathSegments[1] ?? null) : null;
 
   const tabParam = searchParams.get("tab");
-  const [activeTab, setActiveTab] = useState<Tab>(pathTab);
+  // URL is the single source of truth for which tab is active. Don't
+  // mirror it into local state -- a mirror plus an effect-set-back loop
+  // caused the page to flash the previous tab for one frame on every
+  // switch, and the Plan content to remount (resetting scroll to the
+  // top) on every flash. Just read pathTab directly everywhere.
+  const activeTab: Tab = pathTab;
   const [reviewTask, setReviewTask] = useState<Task | null>(null);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [selectedCoordinatorSourceKey, setSelectedCoordinatorSourceKey] = useState<string | null>(null);
@@ -157,11 +162,8 @@ export default function Jobs() {
     navigate(`/jobs/${routeJobId}/${TAB_SLUG[targetTab]}`, { replace: true });
   }, [tabParam, routeJobId, navigate, setSearchParams]);
 
-  // Mirror the URL tab into local state. Also persists the user's last
-  // choice per-job so a fresh `/jobs/<id>` landing restores their pick.
-  useEffect(() => {
-    if (activeTab !== pathTab) setActiveTab(pathTab);
-  }, [pathTab, activeTab]);
+  // Persist the user's last tab choice so a bare `/jobs/<id>` landing
+  // restores it via the effect below.
   useEffect(() => {
     if (!routeJobId) return;
     localStorage.setItem(`oc:jobs:tab:${routeJobId}`, pathTab);
@@ -184,11 +186,8 @@ export default function Jobs() {
 
   const selectTab = (nextTab: Tab) => {
     if (!routeJobId) return;
-    setActiveTab(nextTab);
-    localStorage.setItem(`oc:jobs:tab:${routeJobId}`, nextTab);
-    // Team has the bare /jobs/<id>/team form; the path with no segment
-    // (just /jobs/<id>) also resolves to Team but feels less explicit
-    // for tab clicks, so we use the explicit form here.
+    // URL change does everything: pathTab recomputes from location, the
+    // persistence effect rewrites localStorage. No local state to bump.
     navigate(`/jobs/${routeJobId}/${TAB_SLUG[nextTab]}`, { replace: true });
   };
 
