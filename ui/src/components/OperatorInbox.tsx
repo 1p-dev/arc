@@ -507,7 +507,17 @@ export default function OperatorInbox({
           <span className="text-sm font-semibold text-foreground">Operator Alerts</span>
           {effectiveUnread > 0 && (
             <button
-              onClick={() => markAllRead()}
+              onClick={() => {
+                // "Mark all read" should map to the operator's mental model:
+                // clear EVERYTHING that's keeping the bell red. Mailbox
+                // markAllRead handles the messages; we also fire-and-forget
+                // cancel each pending operator_request so a stale unanswered
+                // ask doesn't leave the bell red indefinitely.
+                void markAllRead();
+                for (const req of pendingRequests) {
+                  void cancelRequest(req.id).catch(() => {});
+                }
+              }}
               className="text-xs text-muted-foreground hover:text-foreground transition-colors"
             >
               Mark all read
