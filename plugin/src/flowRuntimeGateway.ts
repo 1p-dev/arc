@@ -1,4 +1,6 @@
 import { randomUUID } from "crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { getDb } from "./db.js";
@@ -732,6 +734,7 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     const smokeInput = resolveSmokeInput(params);
     const smokeTape = resolveSmokeTape(params);
     validateBuildAcceptanceInputs({ artifact, smokeInput, smokeTape });
+    validateCoverageContract({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
     acceptanceSmoke = await runAcceptanceSmoke({
       workspaceId,
       flowName,
@@ -775,6 +778,161 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
   };
 }
 
+/**
+ * Server-side enforcement of the Coverage Contract — the load-bearing
+ * accept gate. The plan agent writes a `## REQUIRED BY COMPILER —
+ * Coverage Contract` table at the top of `plan.md` with one row per
+ * verb the FLOW.md prose uses. The worker MUST copy the FINAL
+ * filled-in table into `compilation-notes.md` under a `coverage:`
+ * heading, with every cell containing real values (not the
+ * `<artifact.mjs:LINE>` / `<function>` placeholders) and every
+ * `Confirmed by worker` box flipped to `☑`. Builds that ship without
+ * this contract fulfilled are rejected here — no LLM in the loop for
+ * this check; a placeholder cell or unchecked box is mechanical.
+ *
+ * This is the floor. Coordinator's acceptance review adds a semantic
+ * row-by-row verification on top: opens each cited file:line, asks
+ * if the code actually performs the verb. But the floor catches the
+ * easy failures (table missing, cells empty, boxes unchecked) at the
+ * server boundary so the worker can't even ship a build that
+ * obviously failed the contract.
+ */
+function validateCoverageContract(params: { flowPath: string; artifactCwd?: string }): void {
+  const notesPath = resolveCompilationNotesPath(params);
+  if (!notesPath) {
+    // No flow path to resolve — skip. The flow_build call's other
+    // validators will have already complained about missing flowPath.
+    return;
+  }
+  if (!existsSync(notesPath)) {
+    throw new Error(
+      `Flowdown build acceptance failed: compilation-notes.md not found at ${notesPath}. ` +
+      `The worker must call the flow_compilation_notes tool to write the file (including ` +
+      `the final filled-in Coverage Contract table) before calling flow_build. ` +
+      `See flowdown-compile-plan SKILL.md § REQUIRED BY COMPILER — Coverage Contract.`,
+    );
+  }
+  const content = readFileSync(notesPath, "utf8");
+  const coverage = extractCoverageBlock(content);
+  if (!coverage) {
+    throw new Error(
+      `Flowdown build acceptance failed: compilation-notes.md is missing a 'coverage:' section ` +
+      `with the filled-in Coverage Contract table. The worker must copy the final table from ` +
+      `plan.md's '## REQUIRED BY COMPILER — Coverage Contract' section into compilation-notes.md ` +
+      `under a 'coverage:' heading, with every cell filled and every 'Confirmed by worker' box ` +
+      `flipped to ☑. See flowdown-compile-plan SKILL.md.`,
+    );
+  }
+  const rows = parseCoverageRows(coverage);
+  if (rows.length === 0) {
+    throw new Error(
+      `Flowdown build acceptance failed: the coverage table in compilation-notes.md has no data rows. ` +
+      `Every verb the FLOW.md prose uses needs a row.`,
+    );
+  }
+  const failures: string[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (row.implementationRef.includes("<") || row.implementationRef.trim() === "" || /\bLINE\b/.test(row.implementationRef)) {
+      failures.push(`row ${i + 1} (${row.verb || "verb missing"}): 'Implementation reference' cell still has a placeholder ('${row.implementationRef}'). Fill in the real <file>:<line>.`);
+    }
+    if (row.functionName.includes("<") || row.functionName.trim() === "") {
+      failures.push(`row ${i + 1} (${row.verb || "verb missing"}): 'Function name' cell still has a placeholder ('${row.functionName}').`);
+    }
+    if (!row.confirmed) {
+      failures.push(`row ${i + 1} (${row.verb || "verb missing"}): 'Confirmed by worker' box is not ☑ (found '${row.confirmedRaw}').`);
+    }
+  }
+  if (failures.length > 0) {
+    throw new Error(
+      `Flowdown build acceptance failed: Coverage Contract has ${failures.length} incomplete row(s) ` +
+      `in compilation-notes.md:\n- ${failures.join("\n- ")}\n` +
+      `Rewrite the artifact, fill the table, and re-call flow_build.`,
+    );
+  }
+}
+
+function resolveCompilationNotesPath(params: { flowPath: string; artifactCwd?: string }): string | null {
+  if (!params.flowPath) return null;
+  const flowDir = dirname(params.flowPath);
+  const candidate = join(flowDir, "compilation-notes.md");
+  if (existsSync(candidate)) return candidate;
+  // Fallback: artifact.cwd from the manifest (in case the worker put
+  // compilation-notes.md alongside the artifact rather than the source).
+  if (params.artifactCwd && isAbsolute(params.artifactCwd)) {
+    const alt = join(params.artifactCwd, "compilation-notes.md");
+    if (existsSync(alt)) return alt;
+  }
+  return candidate; // return path so the missing-file error message is concrete
+}
+
+function extractCoverageBlock(content: string): string | null {
+  // Coverage block starts with a line containing `coverage:` (case-insensitive,
+  // either as a heading like `## coverage:` or `### coverage:` or a bare
+  // `coverage:` line) and runs to the next heading at the same or higher
+  // level, or to EOF.
+  const lines = content.split(/\r?\n/);
+  let startIdx = -1;
+  let startHeadingLevel = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^(#{1,6})\s*coverage\s*:?\s*$/i);
+    if (m) {
+      startIdx = i;
+      startHeadingLevel = m[1].length;
+      break;
+    }
+    if (/^\s*coverage\s*:\s*$/i.test(lines[i])) {
+      startIdx = i;
+      startHeadingLevel = 99; // any subsequent heading ends the block
+      break;
+    }
+  }
+  if (startIdx < 0) return null;
+  let endIdx = lines.length;
+  for (let i = startIdx + 1; i < lines.length; i++) {
+    const m = lines[i].match(/^(#{1,6})\s/);
+    if (m && m[1].length <= startHeadingLevel) {
+      endIdx = i;
+      break;
+    }
+  }
+  return lines.slice(startIdx + 1, endIdx).join("\n");
+}
+
+interface CoverageRow {
+  verb: string;
+  requiredCall: string;
+  implementationRef: string;
+  functionName: string;
+  confirmed: boolean;
+  confirmedRaw: string;
+}
+
+function parseCoverageRows(block: string): CoverageRow[] {
+  const rows: CoverageRow[] = [];
+  for (const line of block.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("|")) continue;
+    // Skip header row and the separator row (---|---|...).
+    if (/^\|[\s\-:|]+\|$/.test(trimmed)) continue;
+    const cells = trimmed.split("|").slice(1, -1).map((c) => c.trim());
+    if (cells.length < 6) continue;
+    // First cell is a row number ("1", "2", "#"). Skip the header row
+    // which has a non-numeric first cell that's also a label.
+    const firstCell = cells[0];
+    if (!/^\d+$/.test(firstCell)) continue;
+    rows.push({
+      verb: cells[1],
+      requiredCall: cells[2],
+      implementationRef: cells[3],
+      functionName: cells[4],
+      confirmed: /[☑✅✓x]/i.test(cells[5]),
+      confirmedRaw: cells[5],
+    });
+  }
+  return rows;
+}
+
 function validateBuildAcceptanceInputs(params: {
   artifact: FlowArtifactSpec;
   smokeInput: unknown;
@@ -800,6 +958,44 @@ function validateBuildAcceptanceInputs(params: {
   }
   if (!Array.isArray(params.artifact?.args)) {
     errors.push("artifact.args is required and must be an array.");
+  }
+
+  // v4 smoke shape check. Each channel-message tape entry MUST have
+  // envelope fields inside payload.message — that's the canonical
+  // shape buildChannelMessageTriggerInput emits at fire time. Fixtures
+  // that put envelope at payload.* top-level (and skip payload.message
+  // envelope) match the artifact validator at compile time but fail at
+  // run time. Reject those at compile-acceptance to surface drift.
+  if (hasV4Tape) {
+    const tape = params.smokeTape as unknown[];
+    for (let i = 0; i < tape.length; i++) {
+      const entry = tape[i];
+      if (!isPlainObject(entry)) continue;
+      const forStr = typeof entry.for === "string" ? entry.for : "";
+      if (!forStr.startsWith("trigger:channel.message:")) continue;
+      const payload = isPlainObject(entry.payload) ? entry.payload : null;
+      const message = payload && isPlainObject(payload.message) ? payload.message : null;
+      if (!message) {
+        errors.push(
+          `smokeTape[${i}] (${forStr}) is missing payload.message — channel-message triggers receive the inbound at payload.message.{channel,accountId,senderId,messageType,text,...}.`,
+        );
+        continue;
+      }
+      const missing = ["channel", "accountId", "senderId", "messageType"].filter(
+        (key) => typeof (message as Record<string, unknown>)[key] !== "string",
+      );
+      if (missing.length > 0) {
+        const topLevelHas = missing.filter(
+          (key) => typeof (payload as Record<string, unknown>)[key] === "string",
+        );
+        const hint = topLevelHas.length > 0
+          ? ` — those fields exist at payload.* top-level but the artifact's validator reads payload.message.*. The runtime canonicalises real inbound via buildChannelMessageTriggerInput which puts them at payload.message.*.`
+          : "";
+        errors.push(
+          `smokeTape[${i}] (${forStr}) payload.message is missing envelope fields: ${missing.join(", ")}${hint}`,
+        );
+      }
+    }
   }
 
   if (errors.length > 0) {

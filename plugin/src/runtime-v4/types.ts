@@ -64,6 +64,13 @@ export type ResolvedTarget = {
   displayName?: string;
   /** Contact kind if resolved via contact, so mediator can branch on customer vs operator vs team. */
   contactKind?: string;
+  /**
+   * Resolved contact id when the destination came from a contact lookup.
+   * Used by the dispatcher to match inbound replies from a contact's
+   * other channel addresses to a pending ask whose resolved address is
+   * a different channel-address on the same contact.
+   */
+  contactId?: string;
   /** True if this destination was minted on demand (web:new); the artifact may not have known the session id at ask time. */
   ephemeral?: boolean;
 };

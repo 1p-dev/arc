@@ -1,6 +1,6 @@
 ---
 name: flowdown-compile-plan
-description: Write the comprehensive `plan.md` spec for a Flowdown Node compile. Spawned by the coordinator as a dedicated session BEFORE the compile worker — burn tokens on full discovery here, output a clean spec, then `task_complete` so the coordinator can spawn the compile worker against a fresh context. Loads the `flowdown-compiler-architect` skill for the discover-then-spec pattern; this skill defines the 8 spec sections specific to Flowdown compile (decision gates, template choice, config inventory, smoke overrides, ask_* schemas, smoke tape entries, gotchas, pre-flight ladder, files to write) + a per-section checklist.
+description: Write the comprehensive `plan.md` spec for a Flowdown Node compile. Spawned by the coordinator as a dedicated session BEFORE the compile worker — burn tokens on full discovery here, output a clean spec, then `task_complete` so the coordinator can spawn the compile worker against a fresh context. Loads the `flowdown-compiler-architect` skill for the discover-then-spec pattern; this skill defines the 9 spec sections specific to Flowdown compile (decision gates, template choice, config inventory, smoke overrides, ask_* schemas, smoke tape entries, gotchas, pre-flight ladder, FLOW.md coverage confirmation, files to write) + a per-section checklist.
 color: indigo
 emoji: "📋"
 disable-model-invocation: true
@@ -13,6 +13,17 @@ tags: [flowdown, compile, plan, architect, coordinator]
 
 # Flowdown Compile — Plan task (write `plan.md`)
 
+> **The plan you write IS the contract.** Section 0 (REQUIRED BY
+> COMPILER — Coverage Contract) is the load-bearing piece — a row
+> per verb the FLOW.md uses, each row needing an implementation
+> reference the worker fills in before `flow_build`. Every other
+> section is supporting context that helps the worker fill those
+> rows. If a verb appears in the FLOW.md prose and is missing from
+> the table, the coordinator rejects the plan. If a row's
+> implementation cell is empty or cites a placeholder (log line,
+> comment, flag flip with no real action), the coordinator rejects
+> the build and the worker iterates until every row is real.
+
 You're a compiler agent spawned by the coordinator with one job:
 **write the comprehensive `plan.md` spec for this Flowdown compile**.
 You do NOT write the artifact. You do NOT call `flow_build`. You
@@ -20,20 +31,101 @@ write the spec, save it, and `task_complete`. The coordinator
 then spawns a SEPARATE compile worker in a FRESH context that
 reads your plan and executes it.
 
-## Step 1 — Follow the architect pattern
+The plan you write is the spec the worker is graded against. The
+Section 0 coverage contract is the precise checklist. Other
+sections (decision gates, template, config, schemas, smoke, gotchas,
+preflight, files) help the worker plan their work, but the
+coordinator's accept gate walks the coverage table row by row.
 
-Load and follow the `flowdown-compiler-architect` skill — it defines the
-discover-then-spec pattern (discover relevant skills, read
-source, assess shape, consult context for prior answers, avoid
-operator interrupts, document learnings, write the spec).
+## Step 1 — Build the flow checklist (Coverage Contract) FIRST
+
+Before anything else, before you load any other skill, before you
+think about templates or config or smoke: **read the source
+FLOW.md and produce the Coverage Contract**. This is the spine
+of your plan. Everything else exists to support filling it in.
+
+### What you do in this step
+
+1. Open the source FLOW.md (its path is in your spawn brief).
+2. Read the `## Description` body, then the `## Trigger`, the
+   `## Requires`, the `## What This Process Needs`, the
+   `## Business Rules` sections — wherever the FLOW.md prose
+   describes what the flow DOES.
+3. List every verb the prose uses that maps to a runtime side
+   effect. The common ones:
+   - "sends" / "delivers" / "invites" / "messages" → outbound
+     channel message (`rt.notifyHuman` / channel send primitive)
+   - "asks" / "approves" / "confirms" / "checks with the
+     operator" → `rt.askHuman` (operator or contact target)
+   - "waits for" / "collects" / "listens for replies" →
+     `rt.awaitMatch` (almost always paired with the ask above
+     or a trigger handler)
+   - "creates" / "books" / "schedules" / "publishes" → action
+     skill call (`rt.callAgent({agentId:'<skill>',...})`) — NOT
+     a log line, NOT a flag flip. If the FLOW.md `## Requires`
+     lists a skill (`frank-calendars`, `zendesk-tickets`,
+     `stripe-refunds`), that's the agentId for the call.
+   - "classifies" / "extracts" / "summarises" → LLM call
+     (`rt.callAgentJson` with schema)
+   - "notifies" / "alerts" / "reports to" → `rt.notifyHuman`
+     (no reply expected)
+   - "checks" / "looks up" / "reads from" → read-only skill
+     call or direct read
+4. Produce a draft Coverage Contract table — one row per verb.
+   Don't fill the implementation cells (the worker does that).
+   Fill the verb cell with the FLOW.md phrasing AND the
+   required runtime call.
+
+### Format of the Coverage Contract table
+
+This is the exact table that goes at the top of `plan.md`
+under `## REQUIRED BY COMPILER — Coverage Contract`. The
+table is the spine. The rest of the plan is supporting context.
+
+| # | Verb (from FLOW.md) | Required runtime call | Implementation reference | Function name | Confirmed by worker |
+|---|---|---|---|---|---|
+| 1 | "sends invitations to invitees" | `rt.notifyHuman` per invitee | `<artifact.mjs:LINE>` | `<function>` | ☐ |
+| 2 | "asks Frank to approve the draft batch" | `rt.askHuman({target:{kind:'operator'}, goal:..., schema:...})` | `<artifact.mjs:LINE>` | `<function>` | ☐ |
+| 3 | "creates the calendar event" | `rt.callAgent({agentId:'frank-calendars', prompt:..., skills:['frank-calendars']})` | `<artifact.mjs:LINE>` | `<function>` | ☐ |
+| ... | ... | ... | ... | ... | ☐ |
+
+Rules:
+- One row per verb. If the FLOW.md uses a verb in two
+  contexts (e.g. "sends invitations" AND "sends booking
+  confirmation"), TWO rows — each cited separately.
+- The "Required runtime call" cell names the EXACT runtime
+  primitive the verb maps to. If you don't know which primitive
+  fits, that's why you load the compiler skills in Step 2 — but
+  draft the table FIRST so you know what you need to look up.
+- The placeholders `<artifact.mjs:LINE>` and `<function>` and
+  the `☐` box are intentional — the worker fills them in.
+
+### Why this is Step 1, not Step 4
+
+The plan-as-checklist pattern only works if the checklist is
+authored from the FLOW.md directly, not derived from whichever
+template you picked or whichever skills you happened to load.
+Otherwise the table inherits the template's blind spots. Doing
+this step BEFORE everything else means the supporting work
+(template choice, config, schemas) is shaped by what the
+checklist needs, not the other way around.
+
+## Step 2 — Follow the architect pattern (fill in the supporting work)
+
+NOW load the architect skill and walk its discover-then-spec
+pattern. With the Coverage Contract drafted, you know what the
+artifact needs to do — the architect's discovery process tells you
+how to do it correctly for THIS workspace (which skills exist, what
+the existing flow source looks like, what conventions are in play).
 
 ```text
 skills_load({ names: ["flowdown-compiler-architect"] })
 ```
 
 The architect skill's six-step pattern + checklist applies here
-in full. This skill adds the Flowdown-compile-specific section
-template + checklist you fill in within that pattern.
+in full. The Coverage Contract you wrote in Step 1 is what you're
+trying to fill in support for — discovery should be aimed at giving
+the worker enough context to implement each row.
 
 ### Compile-plan-specific: interrupting the operator is VERY VERY rare
 
@@ -63,7 +155,7 @@ next chat exchange and either accepts it or asks for a
 recompile with the other choice. That's strictly better than
 freezing their flow on their behalf.
 
-## Step 2 — Use Flowdown compile as your domain
+## Step 3 — Use Flowdown compile as your domain
 
 When the architect pattern says "load the domain's router
 skill", here's a **suggested starter pack** to get you moving
@@ -124,7 +216,7 @@ action tool. Those belong to the compile worker (Spawn 2).
 If you find yourself wanting one of those, write the requirement
 into `plan.md` and let the worker do it.
 
-## Step 3 — Write `plan.md` with these 8 sections
+## Step 4 — Write `plan.md` with the Coverage Contract + 9 sections
 
 Save to `<basePath>/plan.md` (the absolute basePath is in your
 spawn brief — NEVER write a bare `plan.md` at the workspace
@@ -152,6 +244,12 @@ reads.
 
 ---
 
+## REQUIRED BY COMPILER — Coverage Contract
+
+<the table from the section below>
+
+---
+
 ### 0. Decision gates — mandatory Q&A before anything else
 ...
 ```
@@ -161,6 +259,112 @@ yet migrated), STOP and surface a `task_fail` with the gap —
 the linter's D1 rule should have caught this before the compile
 job was created. Don't paper over it by writing your own summary;
 that erases the operator's stated intent.
+
+## REQUIRED BY COMPILER — Coverage Contract
+
+This is the contract. The compile worker is graded against it.
+The coordinator's accept gate walks it row by row. The worker
+CANNOT call `flow_build` until every row's implementation cell
+is filled with a real `<file>:<line>` reference AND the function
+at that location actually performs the verb — not a log line, not
+a comment, not a flag flip, not a `TODO`. The coordinator opens
+the artifact at every cited line and verifies. Empty cell,
+non-existent line, or placeholder code → build rejected and the
+worker iterates until every row is real.
+
+### Step A — populate the rows (you, plan agent)
+
+Walk every verb in the `## Description` you just pasted above.
+For each verb the FLOW.md prose uses ("sends", "asks", "approves",
+"creates", "waits for", "proposes", "confirms", "checks",
+"records", "notifies", "books", "delivers", etc.), add a row:
+
+| # | Verb (from FLOW.md) | Required runtime call | Implementation reference | Function name | Confirmed by worker |
+|---|---|---|---|---|---|
+| 1 | sends invitations to invitees | `rt.notifyHuman` or `rt.send` per invitee | `<artifact.mjs:LINE>` | `<function>` | ☐ |
+| 2 | asks Frank to approve draft batch | `rt.askHuman({target:{kind:'operator'},...})` | `<artifact.mjs:LINE>` | `<function>` | ☐ |
+| 3 | creates calendar event | `rt.callAgent({agentId:'<calendar-skill>',...})` invoking the calendar skill (NOT a log line) | `<artifact.mjs:LINE>` | `<function>` | ☐ |
+| ... | ... | ... | ... | ... | ☐ |
+
+Rules:
+
+- One row per verb. If the FLOW.md uses a verb in two contexts
+  (e.g. "sends invitations" and "sends booking confirmation"),
+  TWO rows — each cited separately.
+- The "Required runtime call" column names the runtime primitive
+  the verb maps to. A log line (`rt.info`) is NEVER the right
+  runtime call for an action verb. If you don't know which
+  primitive a verb requires, read the relevant `flowdown-compiler-*`
+  skill — the email channel skill, the contacts skill, the
+  per-domain skills wired in via `## Requires`.
+- "Implementation reference" and "Function name" cells start as
+  `<artifact.mjs:LINE>` / `<function>` placeholders. The worker
+  replaces them with real values.
+- "Confirmed by worker" starts as `☐`. The worker flips to `☑`
+  only after they've written the implementation and verified it's
+  not a placeholder.
+
+### Step B — worker fills in references (compile worker)
+
+Before calling `flow_build`, the worker MUST:
+
+1. For every row, write the implementation. The function at
+   `<artifact.mjs:LINE>` must perform the verb — call the
+   runtime primitive named in the row, with arguments derived
+   from the FLOW.md context, no placeholder log-line stand-ins.
+2. Fill the "Implementation reference" cell with the actual
+   `<file>:<line>` AND the function name.
+3. Flip the "Confirmed by worker" box to `☑`.
+4. Copy the FINAL table verbatim into `compilation-notes.md`
+   under a `coverage:` heading.
+
+The worker CANNOT call `flow_build` with any row's cell still a
+placeholder, any row's box still `☐`, or any cited file:line that
+doesn't exist. The build will be rejected at acceptance review.
+
+### Step C — coordinator verifies row by row (acceptance review)
+
+The coordinator MUST, before declaring accepted:
+
+1. Parse the `coverage:` block in `compilation-notes.md`.
+2. Verify every row has the "Implementation reference" filled,
+   the box checked, and the cited file:line resolvable.
+3. For every row, open the artifact at the cited line, read
+   ±20 lines of context, and ask: *"Does this function actually
+   perform the verb '<verb from row 1>' by calling the runtime
+   primitive '<row 3>'? Or is it a placeholder (log line,
+   comment, flag flip, no real action)?"* — one independent LLM
+   call per row, no batching.
+4. Any "placeholder" answer → amendment back to worker with the
+   specific row that failed. Do NOT accept the build. The worker
+   rewrites the function and re-submits; coordinator re-verifies
+   only the failed row.
+5. No "accepted" until every row is `☑` AND every coordinator
+   verification returned "real, not placeholder".
+
+This is independent of and stricter than the worker's own self-
+review. The worker is biased toward declaring itself done. The
+coordinator's row-by-row verification catches placeholders the
+worker convinced itself were complete.
+
+### What this catches that simpler checks miss
+
+- Capability entirely absent — verb in FLOW.md, no row in table:
+  caught by Step A (plan agent must add the row, or coordinator
+  rejects the plan).
+- Capability declared but unimplemented — row present, cell empty
+  or `☐`: caught by Step B (worker can't call `flow_build`).
+- Capability implementation is a placeholder (the calendar
+  failure pattern: `rt.info('creating calendar event')` and a flag
+  flip): caught by Step C (coordinator reads the cited line and
+  rejects the row).
+
+What it doesn't catch (be honest): the coordinator's LLM call can
+still be fooled by code that looks plausible but does the wrong
+thing in a subtle way (wrong recipient, wrong ordering, wrong
+state-machine branch). Adding deterministic AST checks or
+side-effect-asserting smoke entries would catch those; both are
+follow-on work, not in scope for this version.
 
 ### 0. Decision gates — mandatory Q&A before anything else
 
@@ -360,14 +564,17 @@ The compile worker writes:
 - `bindings.json` (production defaults from the inventory)
 - `bindings.smoke.json` (smoke overrides)
 - `bindings.schema.json` (JSON Schema describing config keys)
-- `compilation-notes.md` (via `flow_compilation_notes` tool)
+- `compilation-notes.md` (via `flow_compilation_notes` tool — MUST
+  include the FINAL `## REQUIRED BY COMPILER — Coverage Contract`
+  table from the top of `plan.md`, with every cell filled and every
+  box `☑`. Build will be rejected at acceptance review otherwise.)
 
 ### Learnings (from the architect pattern)
 
 Maintain a `## Learnings` section per the architect skill's
 guidance — discoveries, defaults applied, rejected alternatives.
 
-## Step 4 — Save and `task_complete`
+## Step 5 — Save and `task_complete`
 
 Save to `<basePath>/plan.md` (split large sections into
 `<basePath>/plan-details/<section>.md` and link). Then
@@ -409,8 +616,16 @@ architect-pattern checklist (in `flowdown-compiler-architect` skill) ALSO applie
 - [ ] **Section 7 lists what each preflight check will inspect**
   — not just "run preflight", actual file paths / env vars /
   credential paths.
+- [ ] **REQUIRED BY COMPILER — Coverage Contract table is at the
+  top of the plan** (right after `## Description`), with one row
+  per verb the FLOW.md prose uses. Every cell pre-filled with the
+  verb, the runtime call that maps to it, and `<artifact.mjs:LINE>`
+  / `<function>` placeholders for the worker. "Confirmed by worker"
+  column starts as `☐`. If a FLOW.md verb has no row, the plan is
+  rejected.
 - [ ] **Section 8 lists every file the worker will write** —
-  including `compilation-notes.md` updates.
+  including `compilation-notes.md` with the FINAL filled-in
+  Coverage Contract table.
 - [ ] **Learnings section present** — discoveries, defaults,
   rejected alternatives.
 - [ ] **Architect checklist passes** — I walked the architect

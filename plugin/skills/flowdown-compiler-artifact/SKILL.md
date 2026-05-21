@@ -11,6 +11,27 @@ metadata:
 
 # Flowdown Compiler — Writing the Node artifact (manifest, smoke, runtime, gotchas)
 
+> **The plan you were given has a `## REQUIRED BY COMPILER — Coverage Contract`
+> table at the top. THAT is the contract you're graded against.** Every row is a
+> verb the FLOW.md uses. Every row needs you to:
+>
+> 1. Write the implementation — call the runtime primitive named in the row,
+>    with arguments derived from the FLOW.md context. A log line (`rt.info`) is
+>    NEVER the right implementation for an action verb.
+> 2. Fill the "Implementation reference" cell with the real `<file>:<line>`.
+> 3. Fill the "Function name" cell.
+> 4. Flip the "Confirmed by worker" box from `☐` to `☑`.
+>
+> When every row is filled and checked, copy the FINAL table verbatim into
+> `compilation-notes.md` under a `coverage:` heading. Only THEN call `flow_build`.
+>
+> **`flow_build` rejects builds whose coverage block is missing, has empty cells,
+> or has unchecked boxes.** The coordinator's acceptance review opens every cited
+> file:line and verifies the code at that location actually performs the verb
+> — placeholders (log lines, comments, flag flips, TODOs) get rejected per row
+> and you're sent back to rewrite just that function. Build is not accepted until
+> every row passes verification. There is no "I shipped most of it" outcome.
+
 The meat of writing the `.mjs` for **Node-kind** flows (the only
 compile kind today; future kinds — Python, n8n, etc. — will own
 sibling skills like `flowdown-compiler-python-artifact`). Manifest
@@ -547,7 +568,42 @@ operator staring at silence.
 For each `rt.reason` the flow accepts, validate at the top of
 `main()` against a declared schema BEFORE any business logic.
 Missing required fields → exit cleanly with a structured failure
-result and a non-zero exit code:
+result and a non-zero exit code.
+
+**What "required input" means — envelope vs business state.**
+
+The trigger validator MUST only check what the CHANNEL ADAPTER
+guarantees on every inbound. Concretely, for `channel.message`:
+`payload.message.channel`, `payload.message.accountId`,
+`payload.message.senderId`, `payload.message.messageType`, and
+text-or-rawText (one of these will be present). That's the
+envelope contract — the runtime delivers those fields every time.
+
+The trigger validator MUST NOT require business state — campaign
+references, conversation ids the flow tracks itself, in-flight
+session keys, ticket numbers, expected senders for a particular
+campaign. These are derived AFTER the trigger fires by reading
+the inbound and consulting flow-side persistent state. A trigger
+that requires `payload.campaignRef` rejects the FIRST inbound
+that's supposed to START a campaign — every kick-off is a
+"missing_input" failure. Wrong layer.
+
+The shape is:
+
+1. **Trigger validator (at main entry)**: envelope only. Reject
+   if the channel adapter somehow didn't include senderId, text,
+   etc. That should never happen in practice but is the right
+   contract boundary.
+2. **Business-state branching (inside handleTrigger)**: parse the
+   inbound, look it up against flow state (campaign id from
+   subject prefix, contact id from sender, etc.), branch into
+   "start new campaign" / "reply on existing campaign" /
+   "unmatched, ask operator". No validator rejection — branching.
+
+Treat the trigger validator like an HTTP framework's body-shape
+check, and business-state matching like the route handler's
+"does this user exist" lookup. Two different layers, two
+different responses.
 
 ```js
 async function main() {

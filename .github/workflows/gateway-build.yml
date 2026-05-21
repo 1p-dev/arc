@@ -26,6 +26,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Init claw-code submodule
+        run: git submodule update --init --depth=1 claw-code
+
+      - name: Resolve claw-code commit sha
+        id: claw
+        run: echo "sha=$(git -C claw-code rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -72,6 +79,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             BUILD_VERSION=${{ steps.version.outputs.version }}
+            CLAW_SHA=${{ steps.claw.outputs.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           platforms: linux/amd64

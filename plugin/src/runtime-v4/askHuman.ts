@@ -138,7 +138,7 @@ async function askHuman(
   //      reachable channel. We can't fire and forget; surface as an
   //      error so the flow can ask the operator to fix the contact.
   let resolvedPattern: "A" | "channel_send";
-  let dest: { channel: string; accountId?: string; address: string } | null = null;
+  let dest: { channel: string; accountId?: string; address: string; contactId?: string } | null = null;
   if (resolution.pattern === "A") {
     // Pre-existing live session bound to a channel destination. Send via
     // that channel (the existing session may also see the message via its
@@ -237,14 +237,15 @@ async function askHuman(
  * Skips pseudo-channels like "session" that aren't routable on their own.
  */
 function pickDest(
-  resolved: { channel?: string; accountId?: string; address?: string } | undefined | null,
-): { channel: string; accountId?: string; address: string } | null {
+  resolved: { channel?: string; accountId?: string; address?: string; contactId?: string } | undefined | null,
+): { channel: string; accountId?: string; address: string; contactId?: string } | null {
   if (!resolved || !resolved.channel || !resolved.address) return null;
   if (resolved.channel === "session") return null; // pseudo; not sendable
   return {
     channel: resolved.channel,
     accountId: resolved.accountId,
     address: resolved.address,
+    contactId: resolved.contactId,
   };
 }
 

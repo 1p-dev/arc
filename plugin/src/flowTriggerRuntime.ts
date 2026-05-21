@@ -13,6 +13,7 @@ import {
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { releaseConversationLock } from "./flowConversationLocks.js";
 import { publishEvent } from "./runtime-v4/eventBus.js";
+import { findChannelByAddress } from "./runtime-v4/contacts.js";
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
@@ -41,9 +42,19 @@ export function registerFlowTriggerGateway(api: OpenClawPluginApi): void {
 
   api.registerGatewayMethod("flowdown.triggers.testFire", withResponse(async (params) => {
     const subscription = await requireSubscription(requiredString(params.id, "id"));
+    // For channel triggers, pass `message: <raw inbound>` — the runtime
+    // canonicalises via buildChannelMessageTriggerInput so the artifact
+    // sees the same shape it sees on real inbound. For other trigger
+    // types (cron, webhook), pass `payload` directly.
+    let payload: Record<string, unknown> = {};
+    if (isPlainObject(params.message)) {
+      payload = buildChannelMessageTriggerInput(params.message);
+    } else if (isPlainObject(params.payload)) {
+      payload = params.payload;
+    }
     const outcome = await fireCompiledTrigger(api, subscription, {
       reason: "test_fire",
-      payload: isPlainObject(params.payload) ? params.payload : {},
+      payload,
       agentId: typeof params.agentId === "string" ? params.agentId : undefined,
     });
     return { outcome };
@@ -140,15 +151,12 @@ async function dispatchChannelEvent(
   message: Record<string, unknown>,
   reason: string,
 ): Promise<{ report: Record<string, unknown> }> {
-  // Enrich the inbound with structured envelope fields. The email channel
-  // adapter prepends a `Subject: ... / From: ... / Auth: ...` header block
-  // to the body so chat-style consumers can see it (the openclaw event
-  // shape was built for short-form chat channels and doesn't carry these
-  // as top-level fields). For flow triggers we lift those back into
-  // structured payload.message fields so flows can read subject / from /
-  // auth without parsing text — and we expose the original text under
-  // `rawText` for any flow that still wants it.
-  const enrichedMessage = enrichInboundEnvelope(message);
+  // Build the canonical trigger input. buildChannelMessageTriggerInput
+  // is the single source of truth — also used by testFire and
+  // dispatch_channel_event — so the artifact sees the same shape
+  // regardless of which path fired the trigger.
+  const triggerInput = buildChannelMessageTriggerInput(message);
+  const enrichedMessage = triggerInput.message;
 
   const subscriptions = (await getAllFlowTriggerSubscriptions())
     .filter((subscription) => subscription.state === "active" && subscription.type === "event");
@@ -166,7 +174,7 @@ async function dispatchChannelEvent(
     }
     const outcome = await fireCompiledTrigger(api, subscription, {
       reason,
-      payload: { message: enrichedMessage },
+      payload: triggerInput,
     });
     outcomes.push({
       subscriptionId: subscription.id,
@@ -551,6 +559,39 @@ function enrichInboundEnvelope(message: Record<string, unknown>): Record<string,
     if (Object.keys(auth).length > 0) enriched.auth = auth;
   }
   return enriched;
+}
+
+/**
+ * Single source of truth for building the trigger input payload from a
+ * raw channel-message inbound. Used by:
+ *   1. dispatchChannelEvent (real inbound via message_received hook)
+ *   2. flowdown.dispatch_channel_event RPC (synthetic dispatch)
+ *   3. flowdown.triggers.testFire RPC (agent-fired trigger)
+ *   4. flow_triggers_fire tool (agent-fired trigger via tool)
+ *
+ * Returns the canonical trigger payload: `{message, contactId}` where
+ * `message` carries the channel envelope + enriched headers, and
+ * `contactId` is the resolved contact for the sender (null if no
+ * registered contact matches).
+ */
+export function buildChannelMessageTriggerInput(
+  rawMessage: Record<string, unknown>,
+): { message: Record<string, unknown>; contactId: string | null } {
+  const message = enrichInboundEnvelope(rawMessage);
+  return { message, contactId: resolveContactId(message) };
+}
+
+function resolveContactId(message: Record<string, unknown>): string | null {
+  const channel = typeof message.channel === "string" ? message.channel : null;
+  const senderId = typeof message.senderId === "string" ? message.senderId : null;
+  if (!channel || !senderId) return null;
+  const account = typeof message.accountId === "string" ? message.accountId : undefined;
+  try {
+    const hit = findChannelByAddress({ channel, address: senderId, account });
+    return hit?.contact.id ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function firstFiniteNumber(...values: unknown[]): number | undefined {

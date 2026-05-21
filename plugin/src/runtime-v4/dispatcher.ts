@@ -315,7 +315,23 @@ function tryCompletePendingAskFromInbound(event: FlowEvent): { correlationId: st
   const accountId = typeof payload.accountId === "string" ? payload.accountId : null;
   if (!channel || !senderId) return null;
 
-  const ask = findOpenAskAwaitingInboundFrom({ channel, accountId, address: senderId });
+  // Resolve the inbound sender to a contactId so the matcher can also
+  // accept replies that came from a DIFFERENT channel-address than the
+  // one the ask was sent to — provided both addresses belong to the
+  // same contact (multi-channel contacts).
+  let contactId: string | null = null;
+  try {
+    const hit = findChannelByAddress({
+      channel,
+      address: senderId,
+      account: accountId ?? undefined,
+    });
+    contactId = hit?.contact.id ?? null;
+  } catch {
+    contactId = null;
+  }
+
+  const ask = findOpenAskAwaitingInboundFrom({ channel, accountId, address: senderId, contactId });
   if (!ask) return null;
 
   // Reply payload: pass the inbound message through verbatim so the
