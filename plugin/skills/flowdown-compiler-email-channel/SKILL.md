@@ -38,7 +38,7 @@ outbound (from artifact)  →  send/notify/ask verbs  →  SMTP adapter
                                                        recipient inbox
 ```
 
-There's one **account** per mailbox (e.g. `operator-slug` = `<operator-email>`).
+There's one **account** per mailbox (e.g. `acme` = `ops@example.com`).
 The account id is the openclaw config key — NOT the email address. Trigger
 filters use the account id.
 
@@ -52,7 +52,7 @@ filters use the account id.
       "eventType": "channel.message",
       "channel": "email",
       "filter": {
-        "accountId": "operator-slug",    // openclaw config key, not address
+        "accountId": "acme",    // openclaw config key, not address
         "messageType": "text"           // only kind email channel emits
         // Optional: from: ["sender@..."] to narrow further
         // Optional: subjectRegex: "^Re: " to narrow further
@@ -68,7 +68,7 @@ filters use the account id.
 ```jsonc
 {
   "channel": "email",
-  "accountId": "operator-slug",
+  "accountId": "acme",
   "senderId": "alice@example.com",         // = the From address
   "chatId": "alice@example.com",           // = senderId for email; threading uses Message-ID separately
   "conversationId": "alice@example.com",   // same
@@ -138,7 +138,7 @@ the flow author / build chat should know:
   flow looks broken when it's actually working.
 - For production: the operator manages `allowFrom` via the email config
   UI. Compile-time, the worker just trusts whatever's configured.
-- Common patterns: `"<operator-email>"`, `"<operator-email>"`,
+- Common patterns: `"ops@example.com"`, `"ops-alt@example.com"`,
   `"*@brevo.com"`, `"*@sendinblue.com"`.
 
 ### 3. UID cursor — independent of the user's reading state
@@ -184,7 +184,7 @@ that replies with `subject: "Re: Weather: <city>"` won't loop because
 
 When the artifact calls `send` / `notify_human` / `ask_human` against
 the email channel, the runtime's SMTP adapter sends FROM the account's
-configured `from` (e.g. `"Frank <operator-email>"`). The artifact
+configured `from` (e.g. `"Frank <ops@example.com>"`). The artifact
 should NOT try to override the `from` — that path doesn't exist in the
 runtime SDK by design (anti-spoofing).
 
@@ -208,7 +208,7 @@ Minimum fields:
   "payload": {
     "message": {
       "channel": "email",
-      "accountId": "operator-slug",
+      "accountId": "acme",
       "senderId": "alice@example.com",
       "chatId": "alice@example.com",
       "messageType": "text",
@@ -250,9 +250,9 @@ Before `flow_build`, the worker confirms:
   address` — so an operator whose only email is the listening address
   CANNOT kick off via email. Two ways to satisfy this:
 
-    1. Operator has a second email address (e.g. `<operator-email>`
+    1. Operator has a second email address (e.g. `ops-alt@example.com`
        as an alternate channel for contact `frank` whose primary is
-       `<operator-email>`). Verify it's in `contact_channels` for
+       `ops@example.com`). Verify it's in `contact_channels` for
        the operator contact AND in `allowFrom`.
     2. Operator kicks off via a different channel entirely (telegram,
        direct API). Confirm with build chat that this is intended;

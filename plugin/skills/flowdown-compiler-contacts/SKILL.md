@@ -60,8 +60,8 @@ backticked so the linter can resolve them.
 Good:
 
 ```markdown
-**ASK** `contact:frank` "Approve the proposed schedule?"
-**SEND** to `contact:dev` and `contact:operator-test` the draft schedule.
+**ASK** `contact:operator` "Approve the proposed schedule?"
+**SEND** to `contact:alice` and `contact:bob` the draft schedule.
 **NOTIFY** every `contact-list:list_main` member tagged `admin` of the booking.
 ```
 

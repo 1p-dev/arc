@@ -198,8 +198,8 @@ the **contacts directory**. Never as a bare name, never as a raw
 email or phone, never as an ad-hoc `{name, channel, address}` triple.
 
 ```markdown
-✓  **ASK** `contact:frank` "Approve the proposed schedule?"
-✓  **SEND** to `contact:dev` and `contact:operator-test` the draft schedule.
+✓  **ASK** `contact:operator` "Approve the proposed schedule?"
+✓  **SEND** to `contact:alice` and `contact:bob` the draft schedule.
 ✓  **NOTIFY** every `contact-list:list_main` member tagged `admin`.
 
 ✗  **ASK** "Frank" for approval.
