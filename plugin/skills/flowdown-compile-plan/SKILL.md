@@ -554,6 +554,35 @@ each will check for THIS flow:
   helpers that already honour it; the worker must add the
   branch to any that don't.
 
+### 7.5 Compile worker MUST use `claw-code` for the actual code writing
+
+The compile worker MUST load the `claw-code` skill at the start of the
+artifact-writing step and drive `claw` (via `exec` with `pty:true,
+yieldMs`) to write `artifact.mjs` and the supporting files. Hand-typing
+the artifact has caused recurring bugs the coverage contract caught (log-
+line placeholders, wrong target shapes, mis-branched trigger handling).
+`claw` iterates against feedback automatically.
+
+Pre-populate this plan section with:
+
+- The exact `exec` invocation the worker should use, with the gateway
+  env vars (`OPENAI_BASE_URL=http://127.0.0.1:18789/v1`,
+  `OPENAI_API_KEY=$OPENCLAW_GATEWAY_TOKEN`, model
+  `openai/agent:passthrough`). See `claw-code` SKILL.md § "Wire its LLM
+  through the gateway (mandatory)" and § "Pattern 2: long compile /
+  iterative fix".
+- The prompt to pass `claw`: it should reference (a) the FLOW.md path,
+  (b) this plan, (c) the Coverage Contract table with all rows to
+  implement, (d) the runtime primitives expected per row (`rt.askHuman`,
+  `rt.notifyHuman`, `rt.callAgentJson` with `skills:[...]`, etc.).
+- A short note that the worker reads `claw`'s async completion event,
+  fills in the Coverage Contract implementation references from the
+  resulting `artifact.mjs` line numbers, then calls `flow_build`.
+
+If `claw` isn't available (`doctor` says red), the worker falls back to
+hand-typed writing AND surfaces the gap in `compilation-notes.md` so
+the operator knows.
+
 ### 8. Files to write
 
 The compile worker writes:

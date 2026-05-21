@@ -345,6 +345,18 @@ export default function Dashboard() {
   // until the call ends.
   const [voiceFrozenRuntimeKey, setVoiceFrozenRuntimeKey] = useState<string | null>(null);
 
+  // Same trick for text chats started from this page mount: when the first
+  // user message fires, the URL flips from `/` -> `/chat/<key>` and the
+  // renderSessionKey transitions from undefined to the real session key. If
+  // `runtimeKey` followed that, CAW would remount mid-send, wipe the optimistic
+  // user message, show a ChatSkeleton until chat.history reloads, then surface
+  // the persisted user message above the assistant reply. We freeze the React
+  // key at its pre-navigate value until the user resets the chat, switches
+  // agent, or navigates to a different session.
+  const [startedSessionKey, setStartedSessionKey] = useState<string | null>(null);
+  const [frozenRuntimeKey, setFrozenRuntimeKey] = useState<string | null>(null);
+  const runtimeKeyRef = useRef<string>("");
+
   // Convert between session keys (colon-separated) and URL paths (slash-separated)
   // e.g. "agent:triage:aa:abc-123" <-> "agent/triage/aa/abc-123"
   const sessionKeyFromPath = chatPath ? chatPath.replaceAll("/", ":") : null;
@@ -380,6 +392,8 @@ export default function Dashboard() {
 
   // Helper: reset chat and clear session from URL
   const handleResetChat = useCallback(() => {
+    setStartedSessionKey(null);
+    setFrozenRuntimeKey(null);
     resetChat();
     navigate("/", { replace: true });
   }, [resetChat, navigate]);
@@ -387,8 +401,13 @@ export default function Dashboard() {
   // When the first message is sent (text or audio), update the URL immediately
   // so the system knows we're on a chat page. Pre-set sessionConsumedRef so the
   // deep-link effect doesn't fire continueSession (which would remount).
+  // Also freeze the React key on CAW at its pre-navigate value so the URL flip
+  // does not remount the chat subtree (which would wipe the optimistic user
+  // message and surface a ChatSkeleton until chat.history reloads).
   const handleChatStarted = useCallback((newSessionKey: string) => {
     sessionConsumedRef.current = newSessionKey;
+    setStartedSessionKey(newSessionKey);
+    setFrozenRuntimeKey(runtimeKeyRef.current);
     navigate(`/chat/${newSessionKey.replaceAll(":", "/")}`, { replace: true });
   }, [navigate]);
 
@@ -420,7 +439,22 @@ export default function Dashboard() {
   const baseRuntimeKey = `${selected?.id ?? "none"}:${chatNonce}`;
   // While voice is mid-call, hold the captured pre-voice runtimeKey so the
   // navigate to /chat/<voice-key> doesn't remount CAW and kill the orb.
-  const runtimeKey = voiceFrozenRuntimeKey ?? renderSessionKey ?? baseRuntimeKey;
+  // While a text chat is mid-send from this page mount, `frozenRuntimeKey`
+  // holds the pre-navigate value so the `/` -> `/chat/<key>` URL flip doesn't
+  // remount the chat subtree.
+  const runtimeKey = voiceFrozenRuntimeKey ?? frozenRuntimeKey ?? renderSessionKey ?? baseRuntimeKey;
+  runtimeKeyRef.current = runtimeKey;
+
+  // Release the text-chat freeze if the URL navigates to a different session
+  // than the one we just started (e.g. clicking a different chat in the
+  // sidebar). The new session needs a clean remount.
+  useEffect(() => {
+    if (!startedSessionKey) return;
+    if (sessionKeyFromPath && sessionKeyFromPath !== startedSessionKey) {
+      setStartedSessionKey(null);
+      setFrozenRuntimeKey(null);
+    }
+  }, [sessionKeyFromPath, startedSessionKey]);
   const [persistedSessionKind, setPersistedSessionKind] = useState<string | null>(null);
 
   useEffect(() => {
@@ -470,6 +504,8 @@ export default function Dashboard() {
 
   const handleAgentSelect = (index: number) => {
     setSelectedIndex(index);
+    setStartedSessionKey(null);
+    setFrozenRuntimeKey(null);
     resetChat();
     // Preserve flow-edit context: switching agent rewires the session
     // key to the new agent but keeps the flow params + deterministic

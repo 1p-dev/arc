@@ -11,6 +11,19 @@ metadata:
 
 # Flowdown Compiler — Writing the Node artifact (manifest, smoke, runtime, gotchas)
 
+> **Use `claw-code` to do the actual code writing — do NOT type the artifact
+> by hand.** `claw` is the platform's coding agent for bounded, mechanical code
+> work: it iterates against your feedback (the Coverage Contract rows, the
+> smoke tape, the FLOW.md verbs), fixes its own mistakes when it hits errors,
+> and is much less likely to ship the kind of artifact bug we've seen with
+> hand-typed compiles (state-recorder where coordinator was needed, log-line
+> placeholders where real skill calls were needed, mis-branching kick-off vs
+> reply, target shapes the resolver can't resolve). Load the `claw-code` skill
+> as your FIRST tool-load on the artifact-writing step, then drive `claw` via
+> `exec` (pattern 2 — yieldMs, async completion event) to produce
+> `artifact.mjs` and the supporting files. Read `claw-code` SKILL.md for the
+> exact invocation shape; don't paraphrase the env vars.
+
 > **The plan you were given has a `## REQUIRED BY COMPILER — Coverage Contract`
 > table at the top. THAT is the contract you're graded against.** Every row is a
 > verb the FLOW.md uses. Every row needs you to:
