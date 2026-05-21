@@ -117,8 +117,12 @@ function getGatewayToken(): string | undefined {
 }
 
 function getVoiceGatewayId(): string | undefined {
-  const token = (process.env.OPENCLAW_GATEWAY_TOKEN?.trim() || process.env.CLAWDBOT_GATEWAY_TOKEN?.trim());
-  if (!token || !process.env.VOICE_BOT_URL?.trim()) return undefined;
+  // Mirror getGatewayToken() — env wins, but fall back to the same
+  // openclaw.json config the voice tunnel now reads.
+  const token = getGatewayToken();
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { hasVoiceBotUrl } = require("./voice-config.js") as typeof import("./voice-config.js");
+  if (!token || !hasVoiceBotUrl()) return undefined;
   const { createHash } = require("crypto");
   return createHash("sha256").update(token).digest("hex").slice(0, 16);
 }

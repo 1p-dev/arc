@@ -11,6 +11,38 @@ import * as path from "path";
 
 const CONFIG_FILENAME = "voice-config.json";
 
+/**
+ * Resolve the shared voice-bot tunnel URL. Env var wins (production stays
+ * deterministic); local-dev falls back to `voice.botUrl` in
+ * ~/.openclaw/openclaw.json so `pnpm gateway:dev` — which doesn't export
+ * VOICE_BOT_URL — can still bring voice up after a supervisor restart.
+ * Cached after the first lookup; restart the gateway to pick up edits.
+ */
+let cachedVoiceBotUrl: string | null | undefined;
+
+function readVoiceBotUrlFromConfig(): string | undefined {
+  if (cachedVoiceBotUrl !== undefined) return cachedVoiceBotUrl ?? undefined;
+  try {
+    const configPath = path.join(os.homedir(), ".openclaw", "openclaw.json");
+    const parsed = JSON.parse(fs.readFileSync(configPath, "utf-8")) as {
+      voice?: { botUrl?: unknown };
+    };
+    const url = parsed?.voice?.botUrl;
+    cachedVoiceBotUrl = typeof url === "string" && url.trim() ? url.trim() : null;
+  } catch {
+    cachedVoiceBotUrl = null;
+  }
+  return cachedVoiceBotUrl ?? undefined;
+}
+
+export function getVoiceBotUrl(): string | undefined {
+  return process.env.VOICE_BOT_URL?.trim() || readVoiceBotUrlFromConfig() || undefined;
+}
+
+export function hasVoiceBotUrl(): boolean {
+  return Boolean(getVoiceBotUrl());
+}
+
 export type AgentVoiceConfig = {
   ttsProvider?: string;
   ttsModel?: string;
