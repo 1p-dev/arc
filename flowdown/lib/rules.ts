@@ -13,6 +13,14 @@ export const RULES: Rule[] = [
   { code: 'S9', severity: 'error', pass: 1, description: 'Flow body is FLOW.md' },
   { code: 'S10', severity: 'error', pass: 1, description: 'Flow name matches directory' },
 
+  // Description (multi-paragraph plain-English explanation of what the
+  // flow does). Sits between the `>` tagline and `## Trigger`. The
+  // plan agent pastes the body verbatim at the top of plan.md so the
+  // compile worker (and later reviewers) read the operator's stated
+  // intent first.
+  { code: 'D1', severity: 'error',   pass: 1, description: 'Description section present and non-empty' },
+  { code: 'D2', severity: 'warning', pass: 2, description: 'Description matches the flow body (no hallucinated behaviour, plain English)' },
+
   // Error coverage
   { code: 'E1', severity: 'error', pass: 1, description: 'Error coverage' },
   { code: 'E2', severity: 'error', pass: 1, description: 'WAIT/TIMEOUT pairing' },

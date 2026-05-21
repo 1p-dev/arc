@@ -134,6 +134,33 @@ for THIS flow. "TBD" / "the worker will figure out" / a section
 heading with no body counts as missing and the coordinator will
 reject your output.
 
+### Prelude — `## Description` verbatim from FLOW.md
+
+Before Section 0, paste the **entire body** of the source
+FLOW.md's `## Description` section at the top of `plan.md`,
+under a `## Description` heading of its own. Verbatim — same
+paragraphs, same sub-headings, same wording. Do NOT paraphrase,
+summarise, or "improve" it. The operator's stated intent must
+be the first thing the compile worker (and any later reviewer)
+reads.
+
+```markdown
+## Description
+
+<paste the entire body of FLOW.md's ## Description here, no edits>
+
+---
+
+### 0. Decision gates — mandatory Q&A before anything else
+...
+```
+
+If the source FLOW.md has no `## Description` (older flow, not
+yet migrated), STOP and surface a `task_fail` with the gap —
+the linter's D1 rule should have caught this before the compile
+job was created. Don't paper over it by writing your own summary;
+that erases the operator's stated intent.
+
 ### 0. Decision gates — mandatory Q&A before anything else
 
 Each answer goes into the plan as a verbatim line under the
@@ -349,6 +376,9 @@ Walk this checklist before finishing. Any "no" → loop back. The
 architect-pattern checklist (in `flowdown-compiler-architect` skill) ALSO applies
 — this one adds the Flowdown-specific items.
 
+- [ ] **Description prelude pasted verbatim** — `plan.md` opens
+  with a `## Description` heading whose body is byte-for-byte the
+  FLOW.md `## Description` body. No paraphrasing, no summarising.
 - [ ] **Section 0 complete** — every decision-gate question
   has a concrete verbatim answer; no "we'll see" / "TBD".
 - [ ] **Capability gate respected** — if any external service,

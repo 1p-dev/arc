@@ -88,6 +88,14 @@ Heading matches the directory name: `# Flow: daily-support-email-review`.
 
 > One-line description.
 
+## Description                    (required)
+Multi-paragraph plain-English explanation of what this flow does,
+who it serves, and what the main outcomes are. A non-technical
+colleague should be able to read this and explain back what the
+flow is for. No code, no jargon, no UPPERCASE keywords, no
+backticked ids. Sub-headings (`###`) are allowed for grouping
+("How it handles replies", "When it asks the operator", etc.).
+
 ## Trigger                        (required IF no ## Entry Point)
 When this process runs, in plain English. One activation mode only.
 
@@ -132,6 +140,55 @@ A flow needs at least ONE invocation source: a `## Trigger` (an
 external provider fires it — cron, webhook, channel message) OR an
 `## Entry Point` (an agent or operator calls it directly with
 arguments) OR both. A flow with neither cannot be invoked.
+
+## Description (the long one, not the tagline)
+
+The `## Description` section is read by humans (operators reviewing
+flows, anyone trying to figure out what an automation is for) AND
+fed verbatim into the compile plan, where it sits at the top of
+`plan.md` so the compile worker (and any later reviewer) reads the
+operator's stated intent FIRST.
+
+Aim for **two to six paragraphs**. Sub-headings (`###`) are
+encouraged when the flow has distinct facets ("How it handles
+replies", "When the operator gets pulled in", "Edge cases").
+
+Good description:
+
+```markdown
+## Description
+
+This flow coordinates booking a group meeting between an operator
+and several contacts. When the operator drafts a meeting request,
+the flow emails each invitee asking for their availability across
+the requested date range.
+
+### How it handles replies
+
+Replies are matched back to the original thread and the flow
+tracks which invitees have answered. Once everyone has replied (or
+the deadline passes), it picks the best mutually-free slot and
+sends a calendar invite to all attendees, plus a confirmation
+email to the operator.
+
+### When it asks the operator
+
+If a key invitee has not replied by the deadline and removing
+them would leave the meeting under the minimum attendance, the
+flow pauses and asks the operator whether to extend the deadline
+or proceed without them.
+```
+
+Bad descriptions (each rejected by D2):
+
+- *"This flow handles email scheduling."* — too short, no detail.
+- *"Triggered by `channel:email` on receipt of a message matching `subject:^Re:`, the artifact spawns a mediator with `ask_human`..."* — implementation language, backticked ids, jargon.
+- *"This flow does X."* where the FLOW.md body actually does Y — D2 catches the mismatch.
+
+The pass-2 linter (rule D2) is an LLM that compares your prose to
+the `## Trigger` / `## Steps` body and complains if they disagree,
+if you slipped in jargon, or if a non-technical reader couldn't
+follow the description.
 
 ## Entry Point
 

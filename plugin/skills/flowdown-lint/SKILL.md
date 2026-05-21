@@ -112,6 +112,41 @@ Q1: Ambiguous references. Scan each step for vague or under-specified
 Y2: Natural language uses normal sentence case (not a rule about
     keywords - those are already checked).
 
+D2: Description fidelity. The flow has a `## Description` section
+    immediately after the `>` tagline — multi-paragraph plain-English
+    explanation of what the flow does. Pass 1 (rule D1) already
+    confirmed it's present and non-empty. Your job is to check that
+    the prose actually MATCHES the rest of the FLOW.md, and is in the
+    right voice for a non-technical reader. Specifically:
+
+    1. **Coverage.** Read the `## Trigger` (or `## Entry Point`) and
+       `## Steps` sections. The description should mention the main
+       trigger ("an operator drafts a meeting request", "every
+       incoming support email"), at least one path through the
+       steps, and the main outcome ("a meeting is booked", "the
+       customer gets a reply"). If the description omits a major
+       branch the steps clearly take, flag it.
+    2. **No hallucination.** The description must NOT promise
+       behaviour the flow doesn't actually do. If the description
+       says "the flow sends a calendar invite to everyone" but no
+       step does that, flag it.
+    3. **Plain English.** No UPPERCASE keywords (WAIT, ASK OPERATOR,
+       GOTO, etc.), no backticked ids (`channel:email`, `skill:foo`),
+       no code fences, no JSON, no implementation jargon (no
+       "subscription", "trigger payload", "manifest", "runtime").
+       Sub-headings (###) are fine; sentence case in body.
+    4. **Audience.** A non-technical colleague should be able to read
+       it and explain back what the flow does and who it helps. If
+       it reads like a developer's commit message ("compiles event
+       payload into ask_human envelope, dispatches to mediator"), flag
+       it.
+
+    Report one line. Cite the specific gap if there is one:
+      PASS D2
+      WARN D2: description does not mention the operator-confirmation step
+      WARN D2: description claims the flow sends a calendar invite, no step does
+      WARN D2: description uses implementation jargon ("payload", "subscription")
+
 For each rule, respond with EXACTLY one line per rule in this format:
   PASS <code>
   FAIL <code> <step if applicable>: <explanation>

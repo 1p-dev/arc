@@ -114,6 +114,14 @@ export interface FlowStep {
 export interface ParsedFlow {
   name: string;
   description: string;
+  /**
+   * Body of the `## Description` section: a multi-paragraph
+   * plain-English explanation of what the flow does. May contain
+   * `###` sub-headings. Required by rule D1; verified against the
+   * flow body by pass-2 rule D2. The compile plan agent pastes this
+   * verbatim at the top of `plan.md`.
+   */
+  descriptionLong: string;
   trigger: string;
   /**
    * Structured triggers parsed from a fenced `json` block inside

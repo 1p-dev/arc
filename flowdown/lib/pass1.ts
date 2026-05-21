@@ -59,6 +59,34 @@ const CHECKERS: Record<string, Checker> = {};
 
 CHECKERS.S1 = (flow) => flow.name ? [] : [fail('S1', 'Missing # Flow: name header', undefined, undefined, 'Add "# Flow: flow-name" as the first line')];
 CHECKERS.S2 = (flow) => flow.description ? [] : [fail('S2', 'Missing > description line after header', undefined, undefined, 'Add "> One-line description" immediately after the # Flow: header')];
+CHECKERS.D1 = (flow) => {
+  // `## Description` is the multi-paragraph plain-English explanation
+  // that the plan agent pastes verbatim at the top of plan.md. The body
+  // must exist and not be a placeholder. Sub-headings (###) are fine
+  // and counted as content.
+  const body = (flow.descriptionLong || '').trim();
+  if (!body) {
+    return [fail(
+      'D1',
+      'Missing ## Description section — flow must include a multi-paragraph plain-English explanation of what it does',
+      undefined,
+      undefined,
+      'Add "## Description" between the > tagline and the next section. Use plain English, no jargon. Multi-paragraph; sub-headings allowed.',
+    )];
+  }
+  // Reject placeholders that pass the empty check but say nothing.
+  const looksPlaceholder = /^(tbd|todo|coming soon|fill (this )?in|description here|placeholder)$/i.test(body);
+  if (looksPlaceholder) {
+    return [fail(
+      'D1',
+      `## Description body is a placeholder ("${body}")`,
+      undefined,
+      undefined,
+      'Replace the placeholder with a real plain-English explanation of what this flow does, who it serves, and what the main outcomes are.',
+    )];
+  }
+  return [];
+};
 CHECKERS.S3 = (flow) => {
   // A flow needs at least one invocation source: ## Trigger (external
   // providers fire it) OR ## Entry Point (an agent / operator calls it
