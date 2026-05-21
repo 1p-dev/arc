@@ -9,7 +9,7 @@ import { workspaceGet } from "./tools/workspace-manager.js";
 import { getStateDir } from "./tools/debug-utils.js";
 import { listVoiceCredentials, removeVoiceCredential, resolveVoiceCredentials, upsertVoiceCredential } from "./voice-credentials.js";
 import { endVoiceSession, getVoiceSession, startVoiceSession } from "./voice-sessions.js";
-import { setAgentVoiceConfig } from "./voice-config.js";
+import { setAgentVoiceConfig, getVoiceBotPublicUrl } from "./voice-config.js";
 import { writeWorkspaceFileFromLocalPath } from "./workspace.js";
 import { vaultStore, vaultResolve, ttlForAgent } from "./vault.js";
 import { saveUserPromptCredential, InvalidCredentialNameError } from "./user-prompt-credentials.js";
@@ -440,7 +440,7 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
         callId: session.callId,
         runtime,
         gatewayId: getVoiceGatewayId(),
-        voiceBotUrl: process.env.VOICE_BOT_PUBLIC_URL?.trim() || undefined,
+        voiceBotUrl: getVoiceBotPublicUrl(),
       });
       return;
     }
