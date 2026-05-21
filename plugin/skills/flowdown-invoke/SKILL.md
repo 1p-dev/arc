@@ -115,23 +115,58 @@ before spawning. Possible errors:
 Returns `{ run: { id, flowName, status, ... } }`. Capture `run.id`
 for status polling.
 
-### Step 6 — Tell the operator what happened, then poll
+### Step 6 — WAIT for the run to terminate, then surface the structured result
 
-Plain-English summary first ("Started the scheduler for the Local
-strategy call, run id `00mp...`"). Don't show raw JSON.
+This step is non-negotiable. The operator asked you to start
+something. They will see ONLY what you tell them. If you "started
+it" and then walk away, a run that fails or exits "missing input"
+30 seconds later produces total silence — the worst UX failure
+mode in the platform. Wait, then report.
 
-Watch the run:
+**Wait pattern: poll `flow_runs_get` until terminal status.**
 
 ```
-flow_runs_events({ runId, limit: 50 })
+flow_runs_get({ runId })
+// → { run: { status: "active" | "completed" | "failed" | "cancelled" | "suspended", ... } }
 ```
 
-For long-running flows, the run will suspend on an `rt.await` —
-`flow_runs_get` shows `waitState` so you can tell the operator
-"waiting for replies from invitees" / "waiting for operator
-approval" / etc.
+Poll every 2–4 seconds until `status` is one of `completed`,
+`failed`, `cancelled`. `suspended` means the run is waiting on an
+ask/await — that's NOT terminal; keep polling (the runtime will
+flip it back to `active` when the wait resolves) and tell the
+operator what it's waiting for via `flow_runs_get`'s `waitState`
+field ("waiting for replies from invitees" / "waiting for operator
+approval"). Don't burn 50 polls in 5 seconds — 2–4s spacing is
+plenty.
 
-When the run completes, summarise the result in plain English.
+If the run is taking more than ~3 minutes with no progress and the
+operator is waiting, surface that proactively ("still running,
+been 3 min, last step: ..."). Don't go silent.
+
+**Surface the structured exit.** Every artifact under the new
+contract (see `flowdown-compiler-artifact` § "HARD CONTRACT")
+exits with a structured `flow_runs.output`. Read it. Map it to
+plain English:
+
+| `output.ok` | `output.code` | Surface to operator |
+|---|---|---|
+| `true` | — | *"Done — \<summary of `output.data`\>."* |
+| `false` | `missing_input` | *"Couldn't start: I need \<output.missing.join(', ')\> first. Can you give me those?"* |
+| `false` | `blocked` | *"Blocked on \<output.reason\>."* |
+| `false` | other | *"Failed: \<output.message\>."* |
+| `false` | (no code) | *"Failed: \<output.message ?? 'unknown error'\>"* — fall-through |
+
+`status: "failed"` with no `output` means the artifact crashed
+uncaught; check `terminalReason` and `flow_runs_events` for the
+error payload, surface the stack-relevant line.
+
+`status: "cancelled"` → *"Stopped: \<terminalReason\>."*
+
+Never tell the operator "started, waiting" and then never come
+back. If you literally cannot wait (e.g. context exhausted),
+surface that explicitly: *"Started run `00mp…`; I can't watch it
+to completion in this conversation — check `/manage/flows/\<runId\>`
+in a few minutes."*
 
 ## What this skill is NOT
 

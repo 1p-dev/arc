@@ -70,8 +70,11 @@ Use this lifecycle:
 
 1. Lint the `FLOW.md`.
 2. Create a compile job with `flowdown-compile`.
-3. Let the coordinator delegate to the `flowdown-compiler` agent (loading the per-kind worker skill, e.g. `flowdown-compiler-node`), extract/validate bindings, validate the output, and accept the build.
-4. Start the accepted artifact with `flow.runs.start`.
+3. The coordinator runs a two-stage pipeline: a plan agent does wide-context discovery and writes a normative `plan.md` spec, then a compile worker reads the plan and writes the artifact + manifest + bindings + smoke tape, calls `flow.build`, and the coordinator runs an acceptance review.
+4. Run the accepted artifact in one of three ways:
+   - **Trigger** — a natural event (cron tick, inbound webhook, channel message) fires its registered trigger; the runtime starts the artifact automatically. `flow_triggers_fire` can also fire a trigger manually.
+   - **Direct call** — flows with an `## Entry Point` section accept typed arguments. Invoke as `flow.runs.start("flow-name", {input: {arg1: "...", arg2: "..."}})`; the artifact branches on `rt.reason === "direct"` and runs against `validateEntryPointInput(rt.input)`.
+   - **Resume** — paused asks resume automatically when their answer arrives; not something you invoke directly.
 
 If no accepted build exists, create a compile job first. If required bindings
 are missing, the build can be draft/dry-run only until the operator supplies
@@ -135,7 +138,7 @@ The Triggers tab in `/manage/flows/providers` shows the same provider evidence a
 Compiled artifacts keep the operator in the loop from inside a flow:
 
 - **`**ASK OPERATOR:**`** in source tells the compiler where human approval is required.
-- The compiled artifact uses the runtime/API surface to notify or ask the operator.
+- The compiled artifact uses the runtime/API surface to notify or ask the operator. The runtime spawns a fresh mediator subagent on demand, so a flow can pause for operator input regardless of how it was started (cron, webhook, channel message, direct call, or manual trigger fire).
 - Provider activation is also operator-gated. The LLM may perform the final `flow.providers.setState` call only after the operator clearly approves activation.
 
 ## Authoring principles (encoded in the flowdown skill)
@@ -163,6 +166,7 @@ Use this map whenever a user mentions flows, Flowdown, `FLOW.md`, compiling, acc
 | Lint, review, or preview | "check this flow", "lint it", "does this read properly?", "safe to compile?" | `flowdown` | Run lint, fix code-like wording, and preview with the visualiser. |
 | Compile or recompile | "compile this", "make it runnable", "build the artifact", "test this for real" | `flowdown-compile` | Create a background compile job. One worker writes the artifact + manifest + notes and calls `flow.build` itself; smoke is the contract. |
 | Accept or run | "run this flow", "kick it off", "start the accepted build", "stop this run" | `flowdown-compile`, `flowdown-tools` | Use the compiled runtime. Compile first if no accepted build exists or source changed. |
+| Invoke directly with args | "run X with these inputs", "call this flow as a tool", `flow.runs.start("name", {input: {...}})` | `flowdown-invoke`, `flowdown-tools` | Flows with an `## Entry Point` accept typed args and validate them via `validateEntryPointInput`. Use direct invocation for app-shaped flows; use triggers for event-shaped ones. |
 | Manage tool surface | "what CLI should I use?", "which method lists providers?", "where is the SDK?", "check provider approval" | `flowdown-tools` | Use documented CLI/runtime paths and gateway methods. Do not invent commands or flags. |
 | Set up automatic starts | "run every weekday", "when an email arrives", "watch this API", "connect this webhook" | `provider-setup`, plus `flowdown-tools` | Tell the operator the steps; capture a real sample event; register; activate after explicit approval. |
 | Approve or activate provider | "approve this provider", "turn on this trigger", "is this provider ready?" | `provider-setup`, `flowdown-tools` | Inspect `flow.providers.approval`, explain evidence, activate only after explicit approval and no blockers. |
@@ -192,7 +196,9 @@ Use this map whenever a user mentions flows, Flowdown, `FLOW.md`, compiling, acc
 - `flowdown` — authoring, linting, and previewing readable Flowdown source
 - `flow-router` — chooses the correct Flowdown sub-workflow before acting
 - `flowdown-compile` — operator entry point: creates a managed compile job
-- `flowdown-compile-coordinator` — coordinator-session method (single worker per compile)
+- `flowdown-compile-coordinator` — coordinator-session method (two-spawn pipeline: plan agent writes `plan.md`, then compile worker writes the artifact)
+- `flowdown-compile-plan` — the plan agent's task: discover the compile-domain skill set, write the 9-section spec the worker executes
+- `flowdown-compiler-architect` — the reusable discover-then-spec pattern the plan agent follows
 - `flowdown-compiler-node` — the per-kind worker procedure for `kind: node` flows (writes artifact + manifest + notes, calls `flow_build`). Future kinds (Python, node-red, etc.) get sibling skills `flowdown-compiler-<kind>`.
 - `flowdown-compiler-system` — the compiler agent's persistent identity / mental model
 - `flowdown-tools` — concrete CLI and gateway method surface for Flowdown lifecycle operations

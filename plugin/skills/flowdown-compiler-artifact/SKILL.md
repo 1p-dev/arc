@@ -451,6 +451,89 @@ events; resume continues after awaits. `validateEntryPointInput`
 applies defaults from the schema for any optional fields the caller
 omitted — use its return value, not the raw `rt.input`.
 
+### HARD CONTRACT: strict input validation + structured exits
+
+Treat the artifact as a state machine with a contract at every
+entry boundary AND every exit boundary. Neither the runtime nor
+the calling agent can recover gracefully from a flow that runs on
+partial input and then "exits paused, missing X" — that's a
+broken contract that wastes minutes of LLM time and leaves the
+operator staring at silence.
+
+**Every entry validates first, fails fast on missing input.**
+
+For each `rt.reason` the flow accepts, validate at the top of
+`main()` against a declared schema BEFORE any business logic.
+Missing required fields → exit cleanly with a structured failure
+result and a non-zero exit code:
+
+```js
+async function main() {
+  const rt = FlowdownRuntime.fromEnv();
+
+  // Direct: validate rt.input against INPUT_SCHEMA (already covered above).
+  if (rt.reason === "direct") {
+    const input = validateEntryPointInput(rt.input, INPUT_SCHEMA);
+    return handleDirect(rt, input);
+  }
+
+  // Trigger: validate trigger.payload against TRIGGER_PAYLOAD_SCHEMA
+  // — the same shape principle. Don't silently run with whatever
+  // arrived; the flow needs the same fields regardless of how it
+  // was woken up.
+  if (rt.reason === "trigger") {
+    const payload = rt.trigger?.payload ?? {};
+    const check = validateAgainstSchema(payload, TRIGGER_PAYLOAD_SCHEMA);
+    if (!check.ok) {
+      await rt.error("missing required trigger payload fields", {
+        code: "missing_input",
+        missing: check.missing,
+      });
+      await rt.result({
+        data: {
+          ok: false,
+          code: "missing_input",
+          message: "Cannot start: missing required fields",
+          missing: check.missing,
+        },
+      });
+      process.exit(1);
+    }
+    return handleTrigger(rt, payload);
+  }
+
+  if (rt.reason === "resume") return handleResume(rt);
+}
+```
+
+**Every exit is structured.** Exactly one of:
+
+| Terminal shape | When | Result payload |
+|---|---|---|
+| **Success** | The business outcome was produced. | `await rt.result({data: {ok: true, ...businessResult}}); process.exit(0)` |
+| **Can't start** | Required input missing/invalid. | `await rt.result({data: {ok: false, code: "missing_input", missing: [...]}}); process.exit(1)` |
+| **Blocked** | External dependency unavailable / business rule failed. | `await rt.result({data: {ok: false, code: "blocked", reason: "..."}}); process.exit(1)` |
+| **Crashed** | Unhandled exception. | Runtime auto-finishes with `artifact_failed`; uncaught exception turns into exit-non-zero. Don't swallow these. |
+| **Suspended** | `rt.ask_*` / `rt.await` paused. | Not an exit; runtime resumes you when the ask/wait is satisfied. |
+
+**FORBIDDEN PATTERNS — do not ship these:**
+
+- `rt.result({data: {ok: true, paused: true, missing: [...]}})` — that's *"I gave up but I'm calling it success."* Use `{ok: false, code: "missing_input", missing: [...]}` + non-zero exit.
+- Running business logic, then asking the operator mid-flow for fields that should have been on the trigger payload. If the field is "required to start," validate at entry.
+- Catching an exception and returning `{ok: true}` — that's lying. Either recover and continue, or surface the error structurally.
+
+**Why this matters:** the calling agent (main, another flow, the
+coordinator) sees only `{flow_run.status, flow_run.output}` and
+surfaces it to the operator. A structured `ok: false, code:
+"missing_input", missing: [...]` becomes *"Couldn't start: I need
+X, Y, Z."* A loose `ok: true, paused: true, missing: [...]`
+becomes silence — the caller thinks the run succeeded.
+
+**Full logging at every transition.** Use `rt.info` / `rt.error`
+at each step boundary, around every `ask_*` / `await`, and on
+every validation pass/fail. The activity timeline is the operator's
+window into a flow they didn't write.
+
 ### Smoke guards on YOUR direct calls
 
 `rt.notify_*` and mediator-bound `rt.ask_*` paths already dry-run

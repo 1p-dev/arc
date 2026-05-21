@@ -9,7 +9,7 @@
  *   flow_triggers_list             enumerate triggers (filter by flow/ws)
  *   flow_triggers_unregister_flow  DELETE all triggers for a flow
  *   flow_triggers_set_state        pause / resume a trigger by id
- *   flow_triggers_test_fire        manually fire a trigger
+ *   flow_triggers_fire        manually fire a trigger
  *   flow_triggers_reregister_flow  re-register triggers for one flow
  *
  * Common use: an operator renames or retires a flow, the old trigger
@@ -156,12 +156,12 @@ export function createFlowTriggersSetStateTool(_workspaceDir: string) {
 }
 
 // ---------------------------------------------------------------------------
-// flow_triggers_test_fire
+// flow_triggers_fire
 // ---------------------------------------------------------------------------
 
 export function createFlowTriggersTestFireTool(_workspaceDir: string) {
   return {
-    name: "flow_triggers_test_fire",
+    name: "flow_triggers_fire",
     label: "Manually fire a flow trigger",
     description:
       "Fire a trigger immediately without waiting for its natural condition " +
