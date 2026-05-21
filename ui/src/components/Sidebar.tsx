@@ -588,6 +588,7 @@ const advancedNavItems: NavItem[] = [
 // at build time AND the per-user toggle in Settings > Site).
 const developmentNavItems: NavItem[] = [
   { to: "/manage/automations", label: "Automations", icon: Zap },
+  { to: "/manage/observe", label: "Observe", icon: Activity },
 ];
 
 const OPEN_MENU_KEY = "aa:openMenu";
