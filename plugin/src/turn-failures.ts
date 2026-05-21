@@ -72,6 +72,58 @@ export const TOOL_SUCCESS_AFTER_FAILURE_HINT =
   "\n---\n";
 
 /**
+ * Error codes that represent EXPECTED outcomes of exploratory tool use --
+ * the agent is probing for state and a negative answer is information, not
+ * a problem to learn from. Failures with these codes are still surfaced to
+ * the agent (the tool result body is unchanged) but the
+ * `TOOL_FAILURE_INLINE_HINT` "read agent-memory and save the lesson"
+ * prompt is suppressed and the failure is NOT recorded for the success-
+ * after-failure hint either.
+ *
+ * Rationale: the save-the-lesson ceremony was costing 3-5 LLM turns per
+ * failure (read agent-memory -> tools_load save_memory -> auto-bump ->
+ * call save_memory -> resume). For probe-shaped failures (look for X,
+ * X isn't there) there's nothing learnable -- the agent's next move is
+ * "OK, try Y" not "let me save that X-isn't-there is bad". Seen in the
+ * wild on job 4849a0b1 (2026-05-21): the plan worker hit five
+ * `workspace_read_file` / `flowdown_check_capabilities` not_found errors
+ * during normal discovery, each triggered the full ceremony, ~half the
+ * worker's turns were spent on rediscovery overhead rather than work.
+ *
+ * Add a code here only when the failure shape is truly exploratory --
+ * not for config bugs (`no_session`, `no_agent`), not for infra
+ * failures (`spawn_failed`), not for unexpected schema/data issues.
+ * Those are real lessons the agent should save.
+ */
+const EXPLORATORY_ERROR_CODES: ReadonlySet<string> = new Set([
+  // Resource probes: file/path doesn't exist, search returned nothing.
+  // workspace_read_file / workspace_search / context_search / agent_inspect
+  // / job_status (job-id probes) / flowdown_check_capabilities all return
+  // this for "checked, not there" which is a legitimate exploratory outcome.
+  "not_found",
+  // Task lifecycle idempotency: trying to claim an already-claimed task,
+  // complete an already-done task. The agent learns "OK someone else has
+  // it / it's already finished" and moves on -- nothing to save.
+  "invalid_status",
+  // Dependency check during planning: task A depends on B; B isn't done;
+  // claim is correctly blocked. Expected during multi-phase orchestration.
+  "blocked",
+]);
+
+export interface FailureDetection {
+  /** Short, prompt-friendly error summary. */
+  summary: string;
+  /**
+   * True when the failure is an expected-exploratory shape (resource
+   * probe returned not-found, idempotent retry, dependency wait). Callers
+   * skip the save-the-lesson hint AND skip recording into the per-session
+   * failure tracker, so no follow-on success-after-failure hint fires
+   * either. The error is still surfaced to the agent unchanged.
+   */
+  exploratory: boolean;
+}
+
+/**
  * Inspect a tool-result message body and decide whether it represents a
  * failure. Used by before_message_write to decide whether to append the
  * inline hint, and by after_tool_call to record into the failure tracker.
@@ -82,29 +134,43 @@ export const TOOL_SUCCESS_AFTER_FAILURE_HINT =
  *   - non-zero exitCode
  *   - text content starts with "error" or contains common shell failures
  *
- * Returns null if not a failure, or a short error summary if it is.
+ * Returns null if not a failure, otherwise a {summary, exploratory}
+ * record. Callers MUST check `exploratory` before injecting the
+ * "save the lesson" hint or recording into the failure tracker.
  */
 export function detectToolFailure(input: {
   isError?: unknown;
   result?: unknown;
   content?: unknown;
   error?: unknown;
-}): string | null {
+}): FailureDetection | null {
   if (input?.isError === true) {
     const r = input.result ?? input.content;
-    return summariseError(typeof r === "string" ? r : JSON.stringify(r ?? "isError flag"));
+    // isError flag bypasses the exploratory check -- runtime flagged
+    // this as an error; assume the agent should learn from it.
+    return { summary: summariseError(typeof r === "string" ? r : JSON.stringify(r ?? "isError flag")), exploratory: false };
   }
   if (input?.error) {
-    return summariseError(input.error);
+    return { summary: summariseError(input.error), exploratory: false };
   }
   const result = input?.result ?? input?.content;
   if (result && typeof result === "object" && !Array.isArray(result)) {
     const r = result as any;
     if (r.status === "error" || r.error || r.isError === true) {
-      return summariseError(r.error?.message ?? r.message ?? r.error ?? r);
+      const code = typeof r.error === "string"
+        ? r.error
+        : typeof r.error?.code === "string"
+          ? r.error.code
+          : typeof r.code === "string"
+            ? r.code
+            : "";
+      return {
+        summary: summariseError(r.error?.message ?? r.message ?? r.error ?? r),
+        exploratory: EXPLORATORY_ERROR_CODES.has(code),
+      };
     }
     if (typeof r.exitCode === "number" && r.exitCode !== 0) {
-      return summariseError(`exit ${r.exitCode}: ${r.stderr ?? r.stdout ?? "(no output)"}`);
+      return { summary: summariseError(`exit ${r.exitCode}: ${r.stderr ?? r.stdout ?? "(no output)"}`), exploratory: false };
     }
   }
   // Text-shaped results: scan for shell-style failure markers.
@@ -123,7 +189,7 @@ export function detectToolFailure(input: {
       .join("\n");
   }
   if (text && /^\s*error\b|unexpected EOF|command not found|permission denied|connection refused|HTTP\/[\d.]+\s+[45]\d\d|\(Command exited with code [^0]/i.test(text)) {
-    return summariseError(text);
+    return { summary: summariseError(text), exploratory: false };
   }
   return null;
 }

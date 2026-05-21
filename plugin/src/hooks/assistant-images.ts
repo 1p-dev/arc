@@ -124,15 +124,21 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
       //     (the "fix worked" moment where the agent is most likely to
       //     skip the save and deliver the answer)
       try {
-        const isFailure = detectToolFailure({
+        const failure = detectToolFailure({
           isError: (msg as any).isError,
           error: (msg as any).error,
           result: msg.content,
         });
         let prefix: string | null = null;
-        if (isFailure) {
+        // Skip the hint for exploratory failures (probes returning not_found,
+        // idempotent task lifecycle retries, dependency waits). The error
+        // body still surfaces to the agent unchanged; we just don't tack on
+        // "go read agent-memory and save the lesson" -- there's nothing
+        // learnable about "looked, wasn't there". See EXPLORATORY_ERROR_CODES
+        // in turn-failures.ts.
+        if (failure && !failure.exploratory) {
           prefix = TOOL_FAILURE_INLINE_HINT;
-        } else if (consumeSuccessHint(sessionKey)) {
+        } else if (!failure && consumeSuccessHint(sessionKey)) {
           // Fires ONCE per failure cluster: the first success after a
           // recorded failure. Subsequent successes stay quiet until the
           // next failure re-arms the hint.
