@@ -1053,12 +1053,63 @@ export async function sendRuntimeChannelMessage(
     to: string;
     text: string;
     accountId?: string;
+    subject?: string;
     idempotencyKey: string;
   },
 ): Promise<{ ok: true; channel: string; to: string; accountId: string | null } | { ok: false; error: string }> {
   const channel = params.channel.trim().toLowerCase();
   const to = params.to.trim();
   const text = params.text;
+
+  // Email is a separate plugin (@openclaw/email) whose runtime singleton
+  // is reachable via globalThis (the cross-plugin coordination pattern
+  // both plugins use to survive openclaw's multi-evaluation model). We
+  // can't directly import the email module from the main plugin without
+  // adding a package dependency that would break the independent
+  // build/deploy story; reading the globalThis singleton is the same
+  // thing without the coupling.
+  if (channel === "email") {
+    const accountId = params.accountId?.trim();
+    if (!accountId) {
+      return { ok: false, error: "email send requires accountId" };
+    }
+    const runtime = getEmailChannelRuntimeFromGlobal();
+    if (!runtime) {
+      return {
+        ok: false,
+        error:
+          "email channel runtime not initialised — is the @openclaw/email plugin loaded and an account configured?",
+      };
+    }
+    try {
+      // The email-channel sendEmail expects: to is an array of
+      // {address, name?} (not bare strings); the body is markdown
+      // (rendered to text+html before SMTP); a sessionKey scopes thread
+      // tracking (groups subsequent Re: replies onto the same outbound
+      // thread record). For a runtime-driven send like this we derive
+      // a stable sessionKey from the idempotencyKey so two send
+      // attempts for the same correlation share threading state.
+      const outcome = await runtime.send(accountId, {
+        sessionKey: `flow:${params.idempotencyKey}`,
+        to: [{ address: to }],
+        subject: params.subject?.trim() || "(no subject)",
+        body: text,
+      });
+      if (outcome && typeof outcome === "object" && (outcome as { ok?: unknown }).ok === false) {
+        return {
+          ok: false,
+          error: `email send failed: ${(outcome as { error?: string }).error ?? "unknown"}`,
+        };
+      }
+      return { ok: true, channel, to, accountId };
+    } catch (err) {
+      return {
+        ok: false,
+        error: `email send threw: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+  }
+
   const fnName = CHANNEL_SEND_FN[channel];
   if (!fnName) {
     return {
@@ -1101,6 +1152,35 @@ export async function sendRuntimeChannelMessage(
       error: err instanceof Error ? err.message : String(err),
     };
   }
+}
+
+/**
+ * Read the EmailChannelRuntime singleton off globalThis. The email
+ * plugin (@openclaw/email) stashes its runtime there to survive
+ * openclaw's multi-evaluation of plugin default exports; reading from
+ * the same key here is the cross-plugin coordination contract.
+ *
+ * If the key isn't set yet (the email plugin hasn't bootstrapped), this
+ * returns null and the caller surfaces a clear error. Returns `unknown`-
+ * typed to avoid having to import the email-channel types from a sibling
+ * package; the caller only uses the `.send(accountId, msg)` shape.
+ */
+type EmailSendInput = {
+  sessionKey: string;
+  to: Array<{ address: string; name?: string }>;
+  subject: string;
+  body: string;
+};
+
+function getEmailChannelRuntimeFromGlobal(): { send: (accountId: string, msg: EmailSendInput) => Promise<unknown> } | null {
+  const GKEY = "__openclawEmailChannelGlobals__";
+  const g = globalThis as unknown as Record<string, { runtimeSingleton?: unknown } | undefined>;
+  const holder = g[GKEY];
+  const rt = holder?.runtimeSingleton;
+  if (!rt || typeof rt !== "object") return null;
+  const send = (rt as { send?: unknown }).send;
+  if (typeof send !== "function") return null;
+  return rt as { send: (accountId: string, msg: EmailSendInput) => Promise<unknown> };
 }
 
 function parseUrgency(value: unknown): Urgency {
