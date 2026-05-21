@@ -161,6 +161,33 @@ set `mode` or `thread` for task workers.
 Never use placeholder dependency IDs. If task B depends on task A, create A
 first, capture its real ID, then use it in B's `dependsOn`.
 
+### `[Internal task completion event]` is a HINT — verify before reacting
+
+OpenClaw fires `[Internal task completion event] status: completed
+successfully` to you on EVERY child run-end, including intermediate
+ones that aren't real task completion (model finished a turn with no
+follow-up tool call, tools_load auto-bump that slipped past
+suppression, turn-budget end mid-thinking). **Never react to this
+announce without verifying actual task state.**
+
+Before re-spawning the same child, marking a task done, or telling the
+operator "the worker finished" — check the orchestration DB:
+
+```
+job_status({jobId})
+// → check tasks[].status for the task you dispatched.
+//   - 'claimed' / 'active' → announce is a false positive; keep waiting
+//   - 'done' / 'failed' → announce is real; act on the result
+```
+
+**Never re-spawn the same `childSessionKey`** based on a single
+announce. Same sessionKey just queues another run on top, which the
+LLM sees as an interrupting prompt and may treat as a brand-new task.
+Wait. The child will emit another announce when it actually closes
+the task. If the child has genuinely silently exited (claimed task,
+no further activity for 15 min), then `task_retry` is the right move
+— not respawn.
+
 ### Agent selection
 
 - **Default to `general`** when no specialist is a clear match.

@@ -313,6 +313,19 @@ Each item references the plan section that created the expectation;
 the review is checking that the build matches the plan, not that the
 build merely exists.
 
+**`[Internal task completion event]` from spawned children is a HINT
+— always verify before reacting.** OpenClaw fires this announce on
+EVERY run-end, not just on `task_complete`. Intermediate run-ends
+(plan agent's first turn done before its second, worker mid-flow
+pause, tools_load auto-bumps that slip past suppression) all look
+like the same "status: completed successfully" event to you. **Do
+NOT respawn the plan agent or worker based on a single announce.**
+Call `job_status({jobId})` first — if the task is still `claimed`
+or `active`, the announce is a false positive; keep waiting. Only
+react to announces backed by an actual `'done'` / `'failed'` task
+status. (Same rule applies wherever you spawn — see job-coordinator
+§ "Internal task completion event is a HINT".)
+
 **One `flow_runs_get(smokeRunId)` is enough.** By the time the
 worker returns `{status: "accepted"}` the smoke run is already
 terminal. Read the result once and reference its fields across
