@@ -269,6 +269,7 @@ function resolveContactToTarget(
           address: fallback.address,
           displayName: contact.displayName,
           contactKind: contact.kind,
+          contactId: contact.id,
         }
       : undefined,
     reason: fallback
@@ -305,6 +306,7 @@ function tryResolveChannelRow(row: ContactChannel, contact: Contact): PatternARe
       address: row.address,
       displayName: contact.displayName,
       contactKind: contact.kind,
+      contactId: contact.id,
     },
   };
 }

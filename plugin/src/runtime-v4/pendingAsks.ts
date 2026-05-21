@@ -188,11 +188,20 @@ export function findOpenAskAwaitingInboundFrom(params: {
   channel: string;
   accountId?: string | null;
   address: string;
+  /**
+   * Optional contactId the inbound's sender resolves to. When provided,
+   * the matcher also accepts open asks whose resolved target belongs to
+   * the same contact even if the channel address differs (multi-channel
+   * contact replying from a different address than the one the ask was
+   * sent to).
+   */
+  contactId?: string | null;
 }): PendingAsk | null {
   const channel = params.channel.trim().toLowerCase();
   const address = params.address.trim().toLowerCase();
   if (!channel || !address) return null;
   const accountId = params.accountId?.trim() ?? null;
+  const contactId = params.contactId?.trim() ?? null;
   const rows = getDb()
     .prepare(
       `SELECT * FROM pending_asks
@@ -204,14 +213,22 @@ export function findOpenAskAwaitingInboundFrom(params: {
     .all() as Row[];
   for (const row of rows) {
     const ask = rowToAsk(row);
-    const resolved = (ask.target as { resolved?: { channel?: string; accountId?: string; address?: string } })?.resolved;
-    if (!resolved?.channel || !resolved.address) continue;
+    const resolved = (ask.target as {
+      resolved?: { channel?: string; accountId?: string; address?: string; contactId?: string };
+    })?.resolved;
+    if (!resolved?.channel) continue;
     if (resolved.channel.toLowerCase() !== channel) continue;
-    if (resolved.address.toLowerCase() !== address) continue;
     // accountId mismatch is OK if either side is null (some channels don't
     // multiplex accounts) but if both sides specify, they must match.
     if (accountId && resolved.accountId && resolved.accountId !== accountId) continue;
-    return ask;
+    // Match path A — exact address. Works for asks sent to the same
+    // channel address the reply came from.
+    if (resolved.address && resolved.address.toLowerCase() === address) return ask;
+    // Match path B — same contact across channels. Multi-channel contacts
+    // can reply from a DIFFERENT address than the one the ask was sent to
+    // (e.g. ask went to <operator-email> but Frank replied from
+    // <operator-email> — both addresses are channels on contactId=frank).
+    if (contactId && resolved.contactId && resolved.contactId === contactId) return ask;
   }
   return null;
 }
