@@ -112,6 +112,47 @@ Q1: Ambiguous references. Scan each step for vague or under-specified
 Y2: Natural language uses normal sentence case (not a rule about
     keywords - those are already checked).
 
+C8: People are first-class contacts. Anyone the flow addresses (ASK
+    OPERATOR, named-person send, notify the team, draft to customer)
+    MUST be referenced through the contacts directory. Flag the
+    following anti-patterns as `WARN C8`:
+
+    1. **Raw email or phone in step prose.** Bare addresses like
+       `<operator-email>`, `+447712345678`, `dev@somewhere.com`
+       in step body or business rules. Should be `` `contact:<id>` ``.
+       Exception: example/illustrative addresses in code-fence prose
+       inside `> Hint:` blockquotes.
+
+    2. **Ad-hoc people shape in `## Entry Point`.** Arg with
+       description like `list of {name, channel, address}`,
+       `{name, email}`, `recipient object with email and phone`, etc.
+       Should be `array of contactId` (or `contactId` for a single
+       person). The flow caller is responsible for resolving names to
+       contact ids before invoking.
+
+    3. **Named person without a backticked contact ref.** "Send the
+       recap to Frank" / "Notify Sarah" / "Ask the team lead" without
+       `` `contact:<id>` `` or `` `contact-list:<id>` ``. Sentence-case
+       names in business rules count.
+
+    4. **Inline address in defaultConfig.** Plan or notes mention
+       baking `fallbackAddress: "..."`, `to: "frank@..."`,
+       `operatorEmail: "..."` into bindings. Channel addresses come
+       from contacts; only the contact id goes in config.
+
+    Skip the check for:
+    - `kind:operator` references (resolved via primary contact at run time)
+    - tag/list queries that already cite `` `contact-list:<id>` `` or
+      `tag:<name>` against a list
+    - placeholder example syntax in compiler/skill docs the flow links
+      to (use judgement: the line is documentation, not flow logic)
+
+    Report one line per finding:
+      WARN C8 <step>: <what was found and what it should be>
+      WARN C8 entry-point: `invitees` is `{name, channel, address}` — should be `array of contactId`
+
+    The full directive lives in the `flowdown-compiler-contacts` skill.
+
 D2: Description fidelity. The flow has a `## Description` section
     immediately after the `>` tagline — multi-paragraph plain-English
     explanation of what the flow does. Pass 1 (rule D1) already
@@ -152,7 +193,7 @@ For each rule, respond with EXACTLY one line per rule in this format:
   FAIL <code> <step if applicable>: <explanation>
   WARN <code> <step if applicable>: <explanation>
 
-You may produce multiple lines for C4, C5, K2, and Q1 if there are
+You may produce multiple lines for C4, C5, C8, K2, and Q1 if there are
 multiple distinct findings. For the other rules, produce exactly one
 line.
 

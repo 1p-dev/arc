@@ -190,6 +190,45 @@ the `## Trigger` / `## Steps` body and complains if they disagree,
 if you slipped in jargon, or if a non-technical reader couldn't
 follow the description.
 
+## Addressing people — always through contacts
+
+Every person the flow talks to (operator approvals, named-person
+sends, team notifications, drafts to customers) is referenced through
+the **contacts directory**. Never as a bare name, never as a raw
+email or phone, never as an ad-hoc `{name, channel, address}` triple.
+
+```markdown
+✓  **ASK** `contact:frank` "Approve the proposed schedule?"
+✓  **SEND** to `contact:dev` and `contact:operator-test` the draft schedule.
+✓  **NOTIFY** every `contact-list:list_main` member tagged `admin`.
+
+✗  **ASK** "Frank" for approval.
+✗  **SEND** the draft to <operator-email> and <operator-email>.
+✗  **NOTIFY** the team at <operator-email>.
+```
+
+For `## Entry Point` args, type them as contact ids (the caller
+resolves names to ids before invoking):
+
+```markdown
+✓  - `invitees` (array of contactId, required) — invitee contact ids
+
+✗  - `invitees` (array, required) — list of `{name, channel, address}`
+```
+
+This is enforced by lint rule C8 (pass 2 LLM check). The full
+directive — why it matters, how the artifact must emit it, what
+pre-flight has to verify — lives in `flowdown-compiler-contacts`.
+
+The runtime resolves channel + address through the directory at run
+time, honouring each contact's verified channels, urgency
+preferences, and quiet hours. The flow gets reply matching,
+verification, audit trail, and one-source-of-truth for free.
+
+If the caller asks for "send to Dev" and Dev isn't in contacts, the
+caller (chat agent) adds the contact via `contacts_manage` BEFORE
+firing the flow. The flow itself only sees verified contact ids.
+
 ## Entry Point
 
 Opt into direct invocation when the flow should be callable by an
@@ -205,9 +244,9 @@ Direct invocation arguments:
 
 - `meetingTitle` (string, required) — the meeting subject
 - `durationMins` (number, default 60) — how long the meeting is
-- `invitees` (array, required) — list of `{name, channel, address}`
+- `invitees` (array of contactId, required) — invitee contact ids
+- `requiredInvitees` (array of contactId, optional) — subset who must attend
 - `dateRange` (string, required) — e.g. "Mon-Fri next week"
-- `minimumAttendance` (string, optional) — rule for who must attend
 
 Example call:
 > Start the scheduler for a 60-min Local strategy call with Frank and
@@ -218,10 +257,16 @@ Bullet shape: `` - `argName` (type, modifier) — description ``
 
 - `argName` — camelCase identifier (letters, digits, `$`, `_`).
 - `type` — one of `string`, `number`, `integer`, `boolean`, `array`,
-  `object`. Defaults to `string` if omitted.
+  `object`, or `contactId` / `array of contactId` for human references
+  (resolved through the contacts directory at run time).
+  Defaults to `string` if omitted.
 - `modifier` — `required`, `optional` (default), or `default <value>`.
   `default` implies optional. Combine: `(number, default 60)`.
 - `description` — what the argument means, in plain English.
+
+For args that represent people, use `contactId` (or
+`array of contactId`) — never `{name, channel, address}` shapes
+or raw strings holding emails/phones. See "Addressing people" above.
 
 The example call (optional `> Example call:` blockquote) is shown to
 consuming agents via `flow_describe` so they can build inputs from
