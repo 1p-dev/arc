@@ -112,12 +112,88 @@ Q1: Ambiguous references. Scan each step for vague or under-specified
 Y2: Natural language uses normal sentence case (not a rule about
     keywords - those are already checked).
 
+C8: People are first-class contacts. Anyone the flow addresses (ASK
+    OPERATOR, named-person send, notify the team, draft to customer)
+    MUST be referenced through the contacts directory. Flag the
+    following anti-patterns as `WARN C8`:
+
+    1. **Raw email or phone in step prose.** Bare addresses like
+       `alice@example.com`, `+15550100123`, `bob@example.org`
+       in step body or business rules. Should be `` `contact:<id>` ``.
+       Exception: example/illustrative addresses in code-fence prose
+       inside `> Hint:` blockquotes.
+
+    2. **Ad-hoc people shape in `## Entry Point`.** Arg with
+       description like `list of {name, channel, address}`,
+       `{name, email}`, `recipient object with email and phone`, etc.
+       Should be `array of contactId` (or `contactId` for a single
+       person). The flow caller is responsible for resolving names to
+       contact ids before invoking.
+
+    3. **Named person without a backticked contact ref.** "Send the
+       recap to Frank" / "Notify Sarah" / "Ask the team lead" without
+       `` `contact:<id>` `` or `` `contact-list:<id>` ``. Sentence-case
+       names in business rules count.
+
+    4. **Inline address in defaultConfig.** Plan or notes mention
+       baking `fallbackAddress: "..."`, `to: "someone@..."`,
+       `operatorEmail: "..."` into bindings. Channel addresses come
+       from contacts; only the contact id goes in config.
+
+    Skip the check for:
+    - `kind:operator` references (resolved via primary contact at run time)
+    - tag/list queries that already cite `` `contact-list:<id>` `` or
+      `tag:<name>` against a list
+    - placeholder example syntax in compiler/skill docs the flow links
+      to (use judgement: the line is documentation, not flow logic)
+
+    Report one line per finding:
+      WARN C8 <step>: <what was found and what it should be>
+      WARN C8 entry-point: `invitees` is `{name, channel, address}` — should be `array of contactId`
+
+    The full directive lives in the `flowdown-compiler-contacts` skill.
+
+D2: Description fidelity. The flow has a `## Description` section
+    immediately after the `>` tagline — multi-paragraph plain-English
+    explanation of what the flow does. Pass 1 (rule D1) already
+    confirmed it's present and non-empty. Your job is to check that
+    the prose actually MATCHES the rest of the FLOW.md, and is in the
+    right voice for a non-technical reader. Specifically:
+
+    1. **Coverage.** Read the `## Trigger` (or `## Entry Point`) and
+       `## Steps` sections. The description should mention the main
+       trigger ("an operator drafts a meeting request", "every
+       incoming support email"), at least one path through the
+       steps, and the main outcome ("a meeting is booked", "the
+       customer gets a reply"). If the description omits a major
+       branch the steps clearly take, flag it.
+    2. **No hallucination.** The description must NOT promise
+       behaviour the flow doesn't actually do. If the description
+       says "the flow sends a calendar invite to everyone" but no
+       step does that, flag it.
+    3. **Plain English.** No UPPERCASE keywords (WAIT, ASK OPERATOR,
+       GOTO, etc.), no backticked ids (`channel:email`, `skill:foo`),
+       no code fences, no JSON, no implementation jargon (no
+       "subscription", "trigger payload", "manifest", "runtime").
+       Sub-headings (###) are fine; sentence case in body.
+    4. **Audience.** A non-technical colleague should be able to read
+       it and explain back what the flow does and who it helps. If
+       it reads like a developer's commit message ("compiles event
+       payload into ask_human envelope, dispatches to mediator"), flag
+       it.
+
+    Report one line. Cite the specific gap if there is one:
+      PASS D2
+      WARN D2: description does not mention the operator-confirmation step
+      WARN D2: description claims the flow sends a calendar invite, no step does
+      WARN D2: description uses implementation jargon ("payload", "subscription")
+
 For each rule, respond with EXACTLY one line per rule in this format:
   PASS <code>
   FAIL <code> <step if applicable>: <explanation>
   WARN <code> <step if applicable>: <explanation>
 
-You may produce multiple lines for C4, C5, K2, and Q1 if there are
+You may produce multiple lines for C4, C5, C8, K2, and Q1 if there are
 multiple distinct findings. For the other rules, produce exactly one
 line.
 

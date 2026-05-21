@@ -120,7 +120,13 @@ For each dependency from step 3, check in order:
 3. credential files at `<workspace>/config/credentials/<service>.json`
 4. contacts directory via `flow.runtime.contacts.primary` /
    `flow.runtime.contacts.find` — primary operator in `list_main`,
-   named contacts the FLOW.md mentions
+   named contacts the FLOW.md mentions, plus any list the flow is
+   wired to (`bindings.listId` or a `contactListId` Entry Point
+   arg). For contact CRUD load the
+   [[contacts-manage]] skill — it has the batch-paste-and-add
+   recipe (dedup, cohort-list suggestion, channel attachment) that
+   handles the common "operator pastes a list of attendees" case.
+   Read [[contacts-system]] first for the mental model.
 5. skills the FLOW.md references via `**RUN SKILL:**` — present in
    the workspace skills dir or global catalogue?
 6. existing flow config / accepted build manifest in this workspace
@@ -134,7 +140,7 @@ show the operator).
 | Gap | Action |
 |---|---|
 | **Missing connection** — provider/credential not set up | Run the `provider-setup` ritual IN THIS CHAT. The setup is the action; do not defer it to the coordinator. |
-| **Missing contact** — primary operator absent, or a named contact missing | Use `contacts_manage` IN THIS CHAT. One short question per missing channel, then add. |
+| **Missing contact** — primary operator absent, or a named contact missing | Load [[contacts-manage]] and use `contacts_manage` / `contact_lists_manage` IN THIS CHAT. For a single missing contact, one short question per missing channel then add. For a batch ("here are the 12 attendees"), follow the "Batch add" recipe in `contacts-manage` — parse, dedup against the chosen list, surface collisions, confirm summary, write. If the cohort is bounded (event / project / customer / campaign), suggest a new list per the "Recommending a new list" section rather than dumping into `list_main`. |
 | **Missing skill** — `RUN SKILL:` target not in catalogue | `skills_refresh`. If still missing, install the skill (workspace skills dir) before continuing. |
 | **Operator choice** — business decision (which Gmail, what schedule, what threshold) | One `user_prompt` question per gap. Plain English. Persist answer to `compilation-notes.md` BEFORE moving on. |
 
@@ -357,6 +363,43 @@ comfortably outlast the slowest leg. The previous 180s default
 stranded the job whenever the worker LLM took longer than 3 min on
 a single turn (which happens regularly with the new comprehensive
 skill set loaded). Tiny timeouts strand the job.
+
+### `[Internal task completion event]` is a HINT — verify before reacting
+
+OpenClaw fires a `[Internal task completion event] source: subagent
+... status: completed successfully` message to you EVERY time a
+subagent's run ends — including intermediate run-ends that aren't
+real task completion (the model finished a turn with no follow-up
+tool call, a tools_load auto-bump that the suppression patch missed,
+a turn-budget end mid-thinking, etc.). **Do NOT treat this announce
+as authoritative.** It is at best a hint that the child session
+emitted a run-end event.
+
+Before reacting (re-spawning, marking the job done, telling the
+operator "coordinator finished"), verify the actual job state:
+
+```
+job_status({jobId})
+// → check tasks[].status
+//   - if any task is still 'claimed' or 'active', the announce is a
+//     false positive — keep waiting, do NOT respawn
+//   - if all tasks are 'done'/'failed', the announce reflects reality
+//     — surface the result to the operator
+```
+
+**Never re-spawn the same `childSessionKey` based on a single
+announce.** The child's session is the same; oc_sessions_spawn with
+the same sessionKey just queues another run on top, which the LLM
+sees as an interrupting prompt. If verification shows the task is
+still claimed, wait — the announce is noise. The child is mid-flow
+and will fire another announce when it actually completes.
+
+This bites every spawning agent (main, coordinator, specialist
+coordinators), not just compile chats. The same rule applies in
+`job-coordinator` and `flowdown-compile-coordinator` when they
+spawn workers. Source-side suppression of intermediate announces
+is risky (impacts the rest of the platform), so the agent-side
+verify-then-act rule is the durable fix.
 
 ### Job brief
 

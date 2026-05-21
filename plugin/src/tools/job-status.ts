@@ -2,6 +2,10 @@ import { JobIdInput } from "../tool-schemas.js";
 import { getJob, listMessages, listRuns, listTasks } from "../registry.js";
 import type { Run, Task } from "../types.js";
 import { getAllAgentProfiles, getAgentProfile } from "../agent-registry.js";
+import {
+  ENGAGEMENT_WINDOW_MS,
+  lastOperatorMessageMs,
+} from "../operator-engagement.js";
 
 function deriveRunStatus(run: Run, tasks: Task[]): Run["status"] {
   if (run.status === "planned") return "planned";
@@ -66,6 +70,24 @@ export function createJobStatusTool() {
         team: { ...job.team, members: enrichedMembers },
       };
 
+      // Enrich claimed tasks with operator-engagement state so the
+      // coordinator can see when the operator is driving a worker
+      // directly. While `operatorEngaged` is true the coordinator must
+      // NOT call task_fail / task_retry on that task -- the operator
+      // owns the conversation until the window expires (~10min of no
+      // operator messages). Coordinator skill prose covers this branch.
+      const now = Date.now();
+      const enrichedTasks = tasks.map((task) => {
+        if (task.status !== "claimed" || !task.sessionKey) return task;
+        const lastMs = lastOperatorMessageMs(task.sessionKey);
+        if (lastMs === null) return task;
+        return {
+          ...task,
+          operatorEngagedAt: new Date(lastMs).toISOString(),
+          operatorEngaged: now - lastMs < ENGAGEMENT_WINDOW_MS,
+        };
+      });
+
       return {
         content: [{
           type: "text",
@@ -73,7 +95,7 @@ export function createJobStatusTool() {
             job: enrichedJob,
             runs: orderedRuns,
             tasks: tasksByStatus,
-            taskList: tasks,
+            taskList: enrichedTasks,
             recentMessages: messages.slice(-10),
             availableAgents: getAllAgentProfiles(),
           }, null, 2),

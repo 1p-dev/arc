@@ -1,0 +1,206 @@
+// Operator engagement detection.
+//
+// "Engaged" means: a real human posted a message into this session's
+// transcript recently. Used by the orchestrator's recovery paths and
+// the silent-exit reminder to back off while the operator is driving a
+// worker session directly.
+//
+// Signal source: the worker session's transcript file (.jsonl). We scan
+// backwards looking for user-role messages, filtering out our own
+// server-side injections (which carry one of the prefixes in
+// `SYNTHETIC_USER_MESSAGE_PREFIXES`). The newest non-synthetic user
+// message wins.
+//
+// Why "implicit" rather than a stored flag: the operator's signal of
+// engagement is the act of typing into the worker session. No extra
+// click required. The transcript is the source of truth; we derive
+// engagement from it on demand. Failure modes are fail-open (returning
+// false on any error -> the gate doesn't block normal recovery).
+//
+// The UI side (team-panel "Talk to worker" button) is purely cosmetic:
+// it gates the input field but the engagement signal lands when the
+// operator's message actually hits the transcript. So a malformed UI
+// or stale browser state never desync from the backend's view.
+
+import { readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+/**
+ * Whitelist of prefixes that mark a user-role transcript entry as a
+ * SYNTHETIC server injection (not a real operator message). Anything
+ * starting with one of these is treated as "the system talking to the
+ * agent on the operator's behalf", not as engagement.
+ *
+ * Maintenance rule: every new server-injected user-role message must
+ * either reuse one of these prefixes or add itself to this list.
+ * Forgetting will cause the engagement detector to misclassify the
+ * injection as a real operator message, falsely engaging the gate.
+ *
+ * The deliver-site assertion `assertSyntheticUserMessagePrefix` exists
+ * to catch this at write time rather than waiting for a confused
+ * engagement signal at read time.
+ */
+export const SYNTHETIC_USER_MESSAGE_PREFIXES: readonly string[] = [
+  "[Job complete]",            // orchestrator.ts completion nudges
+  "[[oc:tools-loaded]]",       // tools_load auto-bump continuation
+  "[[oc:silent-exit-reminder]]", // silent-exit-reminder hook
+  // Add new prefixes here when new self-injections land.
+];
+
+/**
+ * Does this text look like a server-side synthetic message? Used to
+ * filter the transcript scan so we only count REAL operator typing.
+ */
+export function isSyntheticUserMessage(text: string): boolean {
+  const trimmed = text.trim();
+  for (const prefix of SYNTHETIC_USER_MESSAGE_PREFIXES) {
+    if (trimmed.startsWith(prefix)) return true;
+  }
+  return false;
+}
+
+/**
+ * Deliver-site guard: call this before posting a synthetic user-role
+ * message so we catch any new injection that forgot to use a known
+ * prefix. Logs a warning rather than throwing so a missed update
+ * doesn't break delivery -- but the engagement detector will then
+ * misclassify it, so the log is the trail to follow.
+ */
+export function assertSyntheticUserMessagePrefix(text: string, source: string): void {
+  if (!isSyntheticUserMessage(text)) {
+    console.warn(
+      `[operator-engagement] synthetic message from ${source} does not start with a known prefix; engagement detection will misfire. Add the prefix to SYNTHETIC_USER_MESSAGE_PREFIXES in operator-engagement.ts. First 80 chars: ${text.slice(0, 80)}`,
+    );
+  }
+}
+
+/**
+ * Default engagement window. An operator who hasn't posted within this
+ * window is treated as no longer driving. Sliding (each new message
+ * resets the clock), so a back-and-forth conversation keeps the
+ * window fresh for as long as the operator keeps typing.
+ */
+export const ENGAGEMENT_WINDOW_MS = 10 * 60_000;
+
+function resolveTranscriptPathForSession(sessionKey: string): string | null {
+  // sessionKey shape: "agent:<agentId>:..." or bare "<agentId>"
+  const m = sessionKey.match(/^agent:([^:]+)/);
+  const agentId = m ? m[1] : (sessionKey.includes(":") ? null : sessionKey);
+  if (!agentId) return null;
+  const storePath = join(homedir(), ".openclaw", "agents", agentId, "sessions", "sessions.json");
+  try {
+    const raw = readFileSync(storePath, "utf-8");
+    const store: Record<string, { sessionFile?: string; sessionId?: string }> = JSON.parse(raw);
+    const entry = store[sessionKey];
+    if (!entry) return null;
+    const sessionFile = entry.sessionFile
+      ?? (entry.sessionId ? join(homedir(), ".openclaw", "agents", agentId, "sessions", `${entry.sessionId}.jsonl`) : undefined);
+    if (!sessionFile) return null;
+    return sessionFile.startsWith("/") ? sessionFile : join(homedir(), ".openclaw", sessionFile);
+  } catch {
+    return null;
+  }
+}
+
+function extractUserText(msg: { role?: unknown; content?: unknown }): string | null {
+  if (msg.role !== "user") return null;
+  const c = msg.content;
+  if (typeof c === "string") return c;
+  if (Array.isArray(c)) {
+    let text = "";
+    for (const part of c) {
+      if (typeof part === "string") text += part;
+      else if (part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string") {
+        text += (part as { text: string }).text;
+      }
+    }
+    return text;
+  }
+  return null;
+}
+
+interface CachedScan {
+  mtimeMs: number;
+  size: number;
+  lastOperatorMessageMs: number | null;
+}
+
+const SCAN_CACHE: Map<string, CachedScan> =
+  ((globalThis as Record<string, unknown>).__g1_operatorEngagementCache ??=
+    new Map<string, CachedScan>()) as Map<string, CachedScan>;
+
+/**
+ * Timestamp (ms) of the most recent non-synthetic user message in the
+ * session's transcript, or null if none / unreadable. Cached per
+ * transcript file by mtime+size so the orchestrator's 30s tick doesn't
+ * re-parse the whole file every poll on busy sessions.
+ *
+ * Fail-open: any error path returns null. The caller's gate then
+ * treats the session as "not engaged" and falls back to default
+ * recovery behaviour. We never block recovery on a scan failure.
+ */
+export function lastOperatorMessageMs(sessionKey: string): number | null {
+  if (!sessionKey) return null;
+  const transcriptPath = resolveTranscriptPathForSession(sessionKey);
+  if (!transcriptPath) return null;
+
+  let stats;
+  try {
+    stats = statSync(transcriptPath);
+  } catch {
+    return null;
+  }
+
+  const cached = SCAN_CACHE.get(transcriptPath);
+  if (cached && cached.mtimeMs === stats.mtimeMs && cached.size === stats.size) {
+    return cached.lastOperatorMessageMs;
+  }
+
+  let raw: string;
+  try {
+    raw = readFileSync(transcriptPath, "utf-8");
+  } catch {
+    return null;
+  }
+
+  const lines = raw.split("\n");
+  let latest: number | null = null;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (!line) continue;
+    let msg: { role?: unknown; content?: unknown; timestamp?: unknown; createdAt?: unknown };
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const text = extractUserText(msg);
+    if (text === null) continue;
+    if (isSyntheticUserMessage(text)) continue;
+    const ts = msg.timestamp ?? msg.createdAt;
+    const tsMs = typeof ts === "number" ? ts : ts ? new Date(String(ts)).getTime() : NaN;
+    if (Number.isNaN(tsMs)) continue;
+    latest = tsMs;
+    break;
+  }
+
+  SCAN_CACHE.set(transcriptPath, {
+    mtimeMs: stats.mtimeMs,
+    size: stats.size,
+    lastOperatorMessageMs: latest,
+  });
+  return latest;
+}
+
+/**
+ * Is the operator actively driving this session? True when a genuine
+ * (non-synthetic) user message has landed within `windowMs`. Defaults
+ * to {@link ENGAGEMENT_WINDOW_MS}. Sliding window: each fresh operator
+ * message extends the deadline.
+ */
+export function isOperatorEngaged(sessionKey: string, windowMs: number = ENGAGEMENT_WINDOW_MS): boolean {
+  const latest = lastOperatorMessageMs(sessionKey);
+  if (latest === null) return false;
+  return Date.now() - latest < windowMs;
+}

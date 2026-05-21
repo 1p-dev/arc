@@ -42,13 +42,13 @@ Three things, in order:
 ## Address uniqueness
 
 The DB enforces `UNIQUE(listId, channel, address)`. Trying to add
-Frank's `<operator-email>` email to two contacts in the same list
+the address `alice@example.com` to two contacts in the same list
 returns the error `address_in_use` with the existing contact id
 attached. The rule exists so target resolution is deterministic — if
 an inbound email arrives, exactly one contact in the list owns it.
 
-The same address CAN appear in a different list (Frank in `main` and
-Frank in `guest-team-internal`). Choose deliberately: same person in
+The same address CAN appear in a different list (Alice in `main` and
+Alice in `guest-team-internal`). Choose deliberately: same person in
 two lists means two separate contact rows and the `notes` /
 `metadata` don't sync between them.
 

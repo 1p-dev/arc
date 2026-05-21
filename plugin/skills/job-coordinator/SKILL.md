@@ -161,6 +161,33 @@ set `mode` or `thread` for task workers.
 Never use placeholder dependency IDs. If task B depends on task A, create A
 first, capture its real ID, then use it in B's `dependsOn`.
 
+### `[Internal task completion event]` is a HINT — verify before reacting
+
+OpenClaw fires `[Internal task completion event] status: completed
+successfully` to you on EVERY child run-end, including intermediate
+ones that aren't real task completion (model finished a turn with no
+follow-up tool call, tools_load auto-bump that slipped past
+suppression, turn-budget end mid-thinking). **Never react to this
+announce without verifying actual task state.**
+
+Before re-spawning the same child, marking a task done, or telling the
+operator "the worker finished" — check the orchestration DB:
+
+```
+job_status({jobId})
+// → check tasks[].status for the task you dispatched.
+//   - 'claimed' / 'active' → announce is a false positive; keep waiting
+//   - 'done' / 'failed' → announce is real; act on the result
+```
+
+**Never re-spawn the same `childSessionKey`** based on a single
+announce. Same sessionKey just queues another run on top, which the
+LLM sees as an interrupting prompt and may treat as a brand-new task.
+Wait. The child will emit another announce when it actually closes
+the task. If the child has genuinely silently exited (claimed task,
+no further activity for 15 min), then `task_retry` is the right move
+— not respawn.
+
 ### Agent selection
 
 - **Default to `general`** when no specialist is a clear match.
@@ -220,6 +247,38 @@ is not death. Before any `task_fail(reason: "timed out")`:
 Operator-confirmed precedent (job df80a3df, 2026-05-17): a planner was failed
 at 3m 53s but the worker session kept streaming for another 3 min. Match the
 orchestrator's 15-minute server-side window.
+
+### Operator-engaged tasks: hands off
+
+`job_status` annotates each claimed task with two fields:
+
+- `operatorEngaged: true` -- the operator has been chatting with this
+  worker directly within the last ~10 minutes.
+- `operatorEngagedAt: <iso>` -- timestamp of the latest operator message
+  in the worker's session.
+
+When `operatorEngaged` is `true` on a task, the operator owns that
+conversation. Rules:
+
+1. **Do not** call `task_fail`, `task_retry`, or `task_drop` on it. The
+   worker is responding to the operator, not silently dying.
+2. **Do not** raise it as stuck or escalate to operator -- they already
+   know; they're driving.
+3. **Do not** spawn a replacement worker or reassign the task.
+4. Wait. Engagement releases automatically when `operatorEngagedAt`
+   ages out (no operator messages for the window). On the next
+   `job_status` read, `operatorEngaged` will be `false` and the
+   standard recovery ladder applies.
+
+The orchestrator's server-side gates also skip engaged tasks, so you
+won't get a `[Job complete]` nudge about them. Other tasks on the
+same job are unaffected -- handle them normally.
+
+If the operator messages you (the coordinator) about an engaged task,
+acknowledge but do not act on the worker. The operator can release
+the worker by stopping the conversation, or close the task via the
+worker itself (the worker calls `task_complete` / `task_fail` after
+the operator tells it to).
 
 ### Failure classification + recovery ladder
 

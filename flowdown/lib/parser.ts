@@ -41,6 +41,14 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
   const sectionBody = (sec?: { start: number; end: number }) =>
     sec ? lines.slice(sec.start + 1, sec.end + 1).join('\n').trim() : '';
 
+  // --- Description (long form): body of the `## Description` section ---
+  // Multi-paragraph plain-English explanation. Separate from the `>`
+  // tagline above. Sub-headings (###) are allowed and preserved verbatim
+  // — the plan agent pastes this whole block at the top of plan.md, so
+  // any structure the author chose stays intact.
+  const descriptionSec = findSection(/^Description$/i);
+  const descriptionLong = sectionBody(descriptionSec);
+
   // --- Trigger ---
   const triggerSec = findSection(/^Trigger$/i);
   const trigger = sectionBody(triggerSec);
@@ -264,7 +272,7 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
   }
 
   return {
-    name, description, trigger, triggers, triggerParseError,
+    name, description, descriptionLong, trigger, triggers, triggerParseError,
     inputs, requires, assumptions, healing, steps, onFlowError,
     filename: filename || '', lineCount: lines.length,
     ...(entryPoint ? { entryPoint } : {}),

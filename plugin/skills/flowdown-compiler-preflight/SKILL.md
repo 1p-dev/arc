@@ -149,6 +149,29 @@ fixture. It's also the most invasive — it requires every helper to
 have a dry-run branch. For new flows the worker authors, add it
 from day one. For migrated flows, add it as part of the migration.
 
+## Contacts pre-flight (when the flow addresses people)
+
+For flows that target humans (`ASK OPERATOR`, named-person sends,
+notify the team, draft to customer), the build chat owns the
+contacts pre-flight BEFORE the compile job starts:
+
+- Every named contact / contact list the FLOW.md references must
+  exist in the directory.
+- Operator-led batch additions ("here are the 20 attendees") use
+  the **"Batch add" recipe in [[contacts-manage]]** — parse, dedup
+  against the chosen list, surface collisions, confirm summary,
+  write. Don't add contacts one at a time from a paste-block.
+- Cohort lists (event / project / customer / campaign) get their
+  own list — see "Recommending a new list" in `contacts-manage`,
+  rather than dumping into `list_main`.
+- The directive that compiled artifacts MUST address humans via
+  `target:{kind:"contact", id}` (no ad-hoc `{name, channel,
+  address}` triples) lives in [[flowdown-compiler-contacts]]. The
+  worker reads that skill when authoring the artifact.
+
+If a referenced contact / list is missing at compile time, return
+to the build chat — same rule as the gates below.
+
 ## What to do when a check fails
 
 Same rule as missing contacts / credentials: **stop and return to

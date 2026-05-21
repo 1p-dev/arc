@@ -451,6 +451,88 @@ events; resume continues after awaits. `validateEntryPointInput`
 applies defaults from the schema for any optional fields the caller
 omitted — use its return value, not the raw `rt.input`.
 
+### Canonical runtime envelope — what `rt.input` looks like for a trigger
+
+This is the actual shape the runtime delivers to `rt.input` when
+`rt.reason === "trigger"`. Hand-grown lookups guessing the path
+(`rt.trigger.eventType`, `rt.input.event.eventType`, etc.) silently
+miss because the canonical location is fixed and shallower lookups
+return `undefined`. Encode the canonical paths in the artifact and
+nothing else.
+
+```jsonc
+// rt.input when reason === "trigger"
+{
+  "trigger": {
+    "id": "flow_trigger_<hash>",
+    "type": "event",                  // matches subscription kind
+    "reason": "natural" | "test_fire" | "replay",
+    "declaration": {
+      "type": "event",
+      "eventType": "flow.control",    // ← THIS is the canonical eventType
+      "filter": { ... },              // the subscription's filter clause
+      "description": "..."
+    }
+  },
+  "payload": { ... }                  // the trigger event's payload body
+}
+```
+
+The canonical readers — use these EXACTLY, not creative variants:
+
+```js
+// In handleTrigger(rt):
+const eventType = rt.input?.trigger?.declaration?.eventType;
+const triggerPayload = rt.input?.payload ?? {};
+const triggerReason = rt.input?.trigger?.reason; // "natural" / "test_fire"
+```
+
+For `channel.message` triggers specifically, the `payload` is the
+channel event:
+
+```jsonc
+// rt.input.payload when declaration.eventType === "channel.message"
+{
+  "message": {
+    "channel": "email" | "telegram" | "...",
+    "accountId": "primary",
+    "senderId": "<address-or-id>",
+    "chatId": "<thread-id>",
+    "messageType": "text",
+    "text": "<body>",
+    "subject": "<email subject if applicable>",
+    "ts": <epoch ms>
+  },
+  "contactId": "<resolved contact id, if any>",   // ← from contacts directory
+  "contact": { ... }                              // full contact row, if resolved
+}
+```
+
+`payload.contactId` is the runtime's contacts-directory match against
+the inbound sender. Use this to associate the message back to the
+campaign / known invitee. If `contactId` is null, the sender is
+not in the directory — the flow MUST decide whether to add them
+(via operator ask) or reject; see [[flowdown-compiler-contacts]].
+
+For `webhook.fired`:
+
+```jsonc
+{
+  "webhook": {
+    "name": "<registered name>",
+    "method": "POST",
+    "headers": { ... },
+    "body": <parsed or raw>,
+    "url": "...",
+    "receivedAt": <epoch ms>
+  }
+}
+```
+
+For `flow.control` (operator-initiated): `payload` is the entire
+control body — typed by the flow author. Validate it against
+`TRIGGER_PAYLOAD_SCHEMA` like any other input.
+
 ### HARD CONTRACT: strict input validation + structured exits
 
 Treat the artifact as a state machine with a contract at every
@@ -480,9 +562,11 @@ async function main() {
   // Trigger: validate trigger.payload against TRIGGER_PAYLOAD_SCHEMA
   // — the same shape principle. Don't silently run with whatever
   // arrived; the flow needs the same fields regardless of how it
-  // was woken up.
+  // was woken up. Read from the canonical envelope paths (see
+  // "Canonical runtime envelope" above) — no creative variants.
   if (rt.reason === "trigger") {
-    const payload = rt.trigger?.payload ?? {};
+    const eventType = rt.input?.trigger?.declaration?.eventType;
+    const payload = rt.input?.payload ?? {};
     const check = validateAgainstSchema(payload, TRIGGER_PAYLOAD_SCHEMA);
     if (!check.ok) {
       await rt.error("missing required trigger payload fields", {

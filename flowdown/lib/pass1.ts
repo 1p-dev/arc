@@ -59,6 +59,34 @@ const CHECKERS: Record<string, Checker> = {};
 
 CHECKERS.S1 = (flow) => flow.name ? [] : [fail('S1', 'Missing # Flow: name header', undefined, undefined, 'Add "# Flow: flow-name" as the first line')];
 CHECKERS.S2 = (flow) => flow.description ? [] : [fail('S2', 'Missing > description line after header', undefined, undefined, 'Add "> One-line description" immediately after the # Flow: header')];
+CHECKERS.D1 = (flow) => {
+  // `## Description` is the multi-paragraph plain-English explanation
+  // that the plan agent pastes verbatim at the top of plan.md. The body
+  // must exist and not be a placeholder. Sub-headings (###) are fine
+  // and counted as content.
+  const body = (flow.descriptionLong || '').trim();
+  if (!body) {
+    return [fail(
+      'D1',
+      'Missing ## Description section — flow must include a multi-paragraph plain-English explanation of what it does',
+      undefined,
+      undefined,
+      'Add "## Description" between the > tagline and the next section. Use plain English, no jargon. Multi-paragraph; sub-headings allowed.',
+    )];
+  }
+  // Reject placeholders that pass the empty check but say nothing.
+  const looksPlaceholder = /^(tbd|todo|coming soon|fill (this )?in|description here|placeholder)$/i.test(body);
+  if (looksPlaceholder) {
+    return [fail(
+      'D1',
+      `## Description body is a placeholder ("${body}")`,
+      undefined,
+      undefined,
+      'Replace the placeholder with a real plain-English explanation of what this flow does, who it serves, and what the main outcomes are.',
+    )];
+  }
+  return [];
+};
 CHECKERS.S3 = (flow) => {
   // A flow needs at least one invocation source: ## Trigger (external
   // providers fire it) OR ## Entry Point (an agent / operator calls it
@@ -1479,7 +1507,13 @@ function fileExistsRecursive(dir: string, filename: string): boolean {
 // default to (string, optional). At least the argName backtick is needed.
 const EP_BULLET = /^-\s+`([^`]+)`\s*(?:\(([^)]*)\))?\s*(?:[-–—]\s*(.*))?$/;
 const EP_IDENT  = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/;
-const EP_TYPES  = new Set(['string', 'number', 'integer', 'boolean', 'array', 'object']);
+// Native JSON-Schema scalar/container types plus `contactId` — a flow-
+// specific semantic type that the runtime resolves through the
+// contacts directory. Emitted as `{ type: "string", format: "contactId" }`
+// in the input schema. The contacts-aware system layer validates contact
+// existence before the flow runs.
+const EP_TYPES  = new Set(['string', 'number', 'integer', 'boolean', 'array', 'object', 'contactid']);
+const EP_ARRAY_OF = /^array\s+of\s+([a-z][a-z0-9]*)$/i;
 
 interface ParsedEpArg {
   name: string;
@@ -1512,6 +1546,14 @@ function parseEpBullets(rawBullets: string[], startLine: number): { args: Parsed
     const parts = modsRaw.split(',').map((p) => p.trim()).filter(Boolean);
     for (const p of parts) {
       if (EP_TYPES.has(p.toLowerCase())) { type = p.toLowerCase(); continue; }
+      // `array of <subtype>` — typed array (currently only contactId is a
+      // semantically-recognised non-native subtype; others are accepted as
+      // generic JSON Schema items but the linter doesn't enforce them).
+      const am = p.match(EP_ARRAY_OF);
+      if (am && EP_TYPES.has(am[1].toLowerCase())) {
+        type = `array<${am[1].toLowerCase()}>`;
+        continue;
+      }
       if (/^required$/i.test(p)) { required = true; continue; }
       if (/^optional$/i.test(p)) { required = false; continue; }
       const dm = p.match(/^default\s+(.+)$/i);
@@ -1535,14 +1577,27 @@ function parseEpBullets(rawBullets: string[], startLine: number): { args: Parsed
   return { args, errors };
 }
 
+// Map a parsed arg type to the JSON-Schema property shape.
+// Native types pass through unchanged; `contactid` becomes a tagged
+// string; `array<subtype>` becomes an array with the subtype mapped
+// the same way for `items`.
+function typeToJsonSchema(type: string): Record<string, unknown> {
+  if (type === 'contactid') return { type: 'string', format: 'contactId' };
+  const arrayMatch = type.match(/^array<(\w+)>$/);
+  if (arrayMatch) {
+    return { type: 'array', items: typeToJsonSchema(arrayMatch[1]) };
+  }
+  if (type === 'array') return { type: 'array', items: {} };
+  return { type };
+}
+
 function epArgsToSchema(args: ParsedEpArg[]): Record<string, unknown> {
   const properties: Record<string, unknown> = {};
   const required: string[] = [];
   for (const a of args) {
-    const prop: Record<string, unknown> = { type: a.type };
+    const prop: Record<string, unknown> = { ...typeToJsonSchema(a.type) };
     if (a.description) prop.description = a.description;
     if (a.defaultValue !== undefined) prop.default = a.defaultValue;
-    if (a.type === 'array') prop.items = {};
     properties[a.name] = prop;
     if (a.required) required.push(a.name);
   }

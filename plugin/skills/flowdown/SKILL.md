@@ -88,6 +88,14 @@ Heading matches the directory name: `# Flow: daily-support-email-review`.
 
 > One-line description.
 
+## Description                    (required)
+Multi-paragraph plain-English explanation of what this flow does,
+who it serves, and what the main outcomes are. A non-technical
+colleague should be able to read this and explain back what the
+flow is for. No code, no jargon, no UPPERCASE keywords, no
+backticked ids. Sub-headings (`###`) are allowed for grouping
+("How it handles replies", "When it asks the operator", etc.).
+
 ## Trigger                        (required IF no ## Entry Point)
 When this process runs, in plain English. One activation mode only.
 
@@ -133,6 +141,94 @@ external provider fires it — cron, webhook, channel message) OR an
 `## Entry Point` (an agent or operator calls it directly with
 arguments) OR both. A flow with neither cannot be invoked.
 
+## Description (the long one, not the tagline)
+
+The `## Description` section is read by humans (operators reviewing
+flows, anyone trying to figure out what an automation is for) AND
+fed verbatim into the compile plan, where it sits at the top of
+`plan.md` so the compile worker (and any later reviewer) reads the
+operator's stated intent FIRST.
+
+Aim for **two to six paragraphs**. Sub-headings (`###`) are
+encouraged when the flow has distinct facets ("How it handles
+replies", "When the operator gets pulled in", "Edge cases").
+
+Good description:
+
+```markdown
+## Description
+
+This flow coordinates booking a group meeting between an operator
+and several contacts. When the operator drafts a meeting request,
+the flow emails each invitee asking for their availability across
+the requested date range.
+
+### How it handles replies
+
+Replies are matched back to the original thread and the flow
+tracks which invitees have answered. Once everyone has replied (or
+the deadline passes), it picks the best mutually-free slot and
+sends a calendar invite to all attendees, plus a confirmation
+email to the operator.
+
+### When it asks the operator
+
+If a key invitee has not replied by the deadline and removing
+them would leave the meeting under the minimum attendance, the
+flow pauses and asks the operator whether to extend the deadline
+or proceed without them.
+```
+
+Bad descriptions (each rejected by D2):
+
+- *"This flow handles email scheduling."* — too short, no detail.
+- *"Triggered by `channel:email` on receipt of a message matching `subject:^Re:`, the artifact spawns a mediator with `ask_human`..."* — implementation language, backticked ids, jargon.
+- *"This flow does X."* where the FLOW.md body actually does Y — D2 catches the mismatch.
+
+The pass-2 linter (rule D2) is an LLM that compares your prose to
+the `## Trigger` / `## Steps` body and complains if they disagree,
+if you slipped in jargon, or if a non-technical reader couldn't
+follow the description.
+
+## Addressing people — always through contacts
+
+Every person the flow talks to (operator approvals, named-person
+sends, team notifications, drafts to customers) is referenced through
+the **contacts directory**. Never as a bare name, never as a raw
+email or phone, never as an ad-hoc `{name, channel, address}` triple.
+
+```markdown
+✓  **ASK** `contact:frank` "Approve the proposed schedule?"
+✓  **SEND** to `contact:dev` and `contact:operator-test` the draft schedule.
+✓  **NOTIFY** every `contact-list:list_main` member tagged `admin`.
+
+✗  **ASK** "Frank" for approval.
+✗  **SEND** the draft to alice@example.com and bob@example.org.
+✗  **NOTIFY** the team at admins@example.com.
+```
+
+For `## Entry Point` args, type them as contact ids (the caller
+resolves names to ids before invoking):
+
+```markdown
+✓  - `invitees` (array of contactId, required) — invitee contact ids
+
+✗  - `invitees` (array, required) — list of `{name, channel, address}`
+```
+
+This is enforced by lint rule C8 (pass 2 LLM check). The full
+directive — why it matters, how the artifact must emit it, what
+pre-flight has to verify — lives in `flowdown-compiler-contacts`.
+
+The runtime resolves channel + address through the directory at run
+time, honouring each contact's verified channels, urgency
+preferences, and quiet hours. The flow gets reply matching,
+verification, audit trail, and one-source-of-truth for free.
+
+If the caller asks for "send to Dev" and Dev isn't in contacts, the
+caller (chat agent) adds the contact via `contacts_manage` BEFORE
+firing the flow. The flow itself only sees verified contact ids.
+
 ## Entry Point
 
 Opt into direct invocation when the flow should be callable by an
@@ -148,9 +244,9 @@ Direct invocation arguments:
 
 - `meetingTitle` (string, required) — the meeting subject
 - `durationMins` (number, default 60) — how long the meeting is
-- `invitees` (array, required) — list of `{name, channel, address}`
+- `invitees` (array of contactId, required) — invitee contact ids
+- `requiredInvitees` (array of contactId, optional) — subset who must attend
 - `dateRange` (string, required) — e.g. "Mon-Fri next week"
-- `minimumAttendance` (string, optional) — rule for who must attend
 
 Example call:
 > Start the scheduler for a 60-min Local strategy call with Frank and
@@ -161,10 +257,16 @@ Bullet shape: `` - `argName` (type, modifier) — description ``
 
 - `argName` — camelCase identifier (letters, digits, `$`, `_`).
 - `type` — one of `string`, `number`, `integer`, `boolean`, `array`,
-  `object`. Defaults to `string` if omitted.
+  `object`, or `contactId` / `array of contactId` for human references
+  (resolved through the contacts directory at run time).
+  Defaults to `string` if omitted.
 - `modifier` — `required`, `optional` (default), or `default <value>`.
   `default` implies optional. Combine: `(number, default 60)`.
 - `description` — what the argument means, in plain English.
+
+For args that represent people, use `contactId` (or
+`array of contactId`) — never `{name, channel, address}` shapes
+or raw strings holding emails/phones. See "Addressing people" above.
 
 The example call (optional `> Example call:` blockquote) is shown to
 consuming agents via `flow_describe` so they can build inputs from
