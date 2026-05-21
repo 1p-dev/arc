@@ -39,6 +39,22 @@ function formatHit(name: string, source: string, filePath: string, content: stri
   return `${head}${sep}\n## Skill Notes\n\n${notes.trim()}\n`;
 }
 
+function formatPreview(name: string, source: string, filePath: string, content: string): string {
+  // Frontmatter (everything up to and including the closing `---`) + first ~10 body lines.
+  const lines = content.split("\n");
+  let bodyStart = 0;
+  if (lines[0]?.trim() === "---") {
+    for (let i = 1; i < lines.length; i++) {
+      if (lines[i].trim() === "---") { bodyStart = i + 1; break; }
+    }
+  }
+  const frontmatter = lines.slice(0, bodyStart).join("\n");
+  const bodyLines = lines.slice(bodyStart).filter((l, i, arr) => l.trim() !== "" || (i > 0 && arr[i-1].trim() !== ""));
+  const previewBody = bodyLines.slice(0, 12).join("\n");
+  const truncatedMarker = bodyLines.length > 12 ? `\n\n_… preview truncated (${bodyLines.length - 12} more body lines; call skills_load without preview to see full). Skill is ${content.length.toLocaleString()} chars._` : "";
+  return `# Skill: ${name} (preview)\nSource: ${source} (\`${filePath}\`)\n\n${frontmatter}\n\n${previewBody}${truncatedMarker}`;
+}
+
 function collectNames(params: Record<string, unknown>): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
@@ -97,35 +113,43 @@ export function createSkillsLoadTool(workspaceDir?: string, agentId?: string, re
     name: "skills_load",
     label: "Load Skill",
     description:
-      "Load one or more skills by exact name. Whenever you know you need more than one skill, pass them together in `skills` (array) -- a single call returns every skill's SKILL.md plus its NOTES.md (accumulated lessons from prior sessions) in one merged result, separated by `---`. Do NOT make sequential `skills_load` calls when you already know the names. A single `skill` (string) is still accepted for the one-skill case. Misses fall back to fuzzy-match suggestions so you can retry with the exact names. Workspace-local skills take precedence over global skills.\n\n" +
-      "Pass `persistent: true` to also pin each successfully-loaded skill into the session's force-loaded set -- the SKILL.md content will be rebuilt into the system prompt on every future turn (and survives compaction). Use this when you'll keep referencing the skill across multiple turns. Default is one-shot: the content is in this turn's tool result only and may be compacted away later.",
+      "Load one or more skills by exact name. Max 3 skills per call (load more in follow-up calls). Returns each skill's SKILL.md plus its NOTES.md in one merged result.\n\n" +
+      "Pass `preview: true` to get only the frontmatter + first ~10 body lines of each skill — cheap scan to decide whether to load the full skill. Use this when you're not sure a skill is the right one.\n\n" +
+      "Pass `persistent: true` to pin each loaded skill into the session's force-loaded set (rebuilt into the system prompt every turn, survives compaction).\n\n" +
+      "Workspace-local skills take precedence over global. Misses fall back to fuzzy-match suggestions.",
     parameters: {
       type: "object",
       properties: {
         skill: {
           type: "string",
-          description:
-            "Exact name of a single skill to load (e.g. 'frontend-design'). For multiple skills, prefer `skills`.",
+          description: "Exact name of a single skill to load. For multiple, prefer `skills` (max 3).",
         },
         skills: {
           type: "array",
           items: { type: "string" },
-          description:
-            "Array of exact skill names to load in one call (e.g. ['frontend-design', 'refero-styles']). Each hit is concatenated into one response with its own header and merged NOTES.md. Use this whenever you know you need more than one skill -- it saves a round trip.",
+          maxItems: 3,
+          description: "Array of exact skill names to load in one call (max 3). For 4+ skills, make multiple calls.",
+        },
+        preview: {
+          type: "boolean",
+          description: "When true, return only frontmatter + first ~10 body lines per skill. Cheap scan before committing to a full load.",
         },
         persistent: {
           type: "boolean",
-          description:
-            "When true, also pins every successfully-loaded skill into the system prompt for the rest of this session (rebuilt every turn, survives compaction). Default false: one-shot inline only.",
+          description: "When true, pins every loaded skill into the system prompt for the rest of this session. Ignored when preview:true.",
         },
       },
     },
     async execute(_id: string, params: Record<string, unknown>, ctx?: any) {
       const sessionKey = ctx?.sessionKey || registrationSessionKey || "";
-      const persistent = params.persistent === true;
+      const preview = params.preview === true;
+      const persistent = params.persistent === true && !preview;
       const names = collectNames(params);
       if (names.length === 0) {
         return "skills_load: error | provide `skill` (string) or `skills` (non-empty array of strings)";
+      }
+      if (names.length > 3) {
+        return `skills_load: error | max 3 skills per call (got ${names.length}: ${names.join(", ")}). Split into multiple calls.`;
       }
 
       const resolved = await Promise.all(
@@ -161,7 +185,10 @@ export function createSkillsLoadTool(workspaceDir?: string, agentId?: string, re
       if (names.length === 1) {
         const only = resolved[0];
         if (only.hit) {
-          return formatHit(only.name, only.hit.source, only.hit.skillFile, only.hit.content, only.notes ?? null) + persistFooter;
+          const body = preview
+            ? formatPreview(only.name, only.hit.source, only.hit.skillFile, only.hit.content)
+            : formatHit(only.name, only.hit.source, only.hit.skillFile, only.hit.content, only.notes ?? null);
+          return body + persistFooter;
         }
         const hintedSkills = await hintedSkillsPromise;
         const suggestions = await searchSkills(only.name, 8, workspaceDir, agentRole, hintedSkills);
@@ -172,13 +199,16 @@ export function createSkillsLoadTool(workspaceDir?: string, agentId?: string, re
 
       const sections: string[] = [];
       if (hits.length > 0) {
+        const modeTag = preview ? " (preview)" : "";
         const summary =
           hits.length === names.length
-            ? `Loaded ${hits.length} skill(s): ${hits.map((h) => h.name).join(", ")}`
-            : `Loaded ${hits.length}/${names.length} skill(s): ${hits.map((h) => h.name).join(", ")} (missed: ${misses.join(", ")})`;
+            ? `Loaded ${hits.length} skill(s)${modeTag}: ${hits.map((h) => h.name).join(", ")}`
+            : `Loaded ${hits.length}/${names.length} skill(s)${modeTag}: ${hits.map((h) => h.name).join(", ")} (missed: ${misses.join(", ")})`;
         sections.push(`> ${summary}`);
         for (const h of hits) {
-          sections.push(formatHit(h.name, h.hit.source, h.hit.skillFile, h.hit.content, h.notes ?? null));
+          sections.push(preview
+            ? formatPreview(h.name, h.hit.source, h.hit.skillFile, h.hit.content)
+            : formatHit(h.name, h.hit.source, h.hit.skillFile, h.hit.content, h.notes ?? null));
         }
       }
 
