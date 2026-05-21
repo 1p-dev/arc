@@ -266,8 +266,9 @@ worker, verify in this session:
 
 1. `workspace_read_file(workspaceId, basePath, "plan.md")`
    returns non-empty content.
-2. Every section header `### 0.` through `### 8.` appears
-   (the plan agent's checklist enforces this on its end too).
+2. The `## REQUIRED BY COMPILER — Coverage Contract` table is
+   present (one row per FLOW.md verb, placeholder cells for the
+   worker to fill).
 3. Section 0 (Decision Gates) has a written answer to every
    mandatory question.
 4. A `## Learnings` section is present.
