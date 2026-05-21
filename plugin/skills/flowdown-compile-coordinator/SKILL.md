@@ -222,7 +222,7 @@ Spawn prompt MUST include:
   > You are the PLAN agent. Your job is to WRITE `plan.md`, not
   > to build anything. The `flowdown-compile-plan` skill will
   > `tools_load` what you need (`flow_triggers_list`,
-  > `flow_runtime_capabilities`, `workspace_read_file`,
+  > `flowdown_check_capabilities`, `workspace_read_file`,
   > `workspace_list_files`, `context_search`,
   > `flow_compilation_notes`).
   >

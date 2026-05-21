@@ -107,12 +107,12 @@ spurious misfire that the tool layer then has to reject.
 
 ```text
 tools_load({names: [
-  "flow_triggers_list",        // Section 0 — existing trigger rows
-  "flow_runtime_capabilities", // Section 0 — webhook capability gate
-  "workspace_read_file",       // discovery — read FLOW.md / siblings
-  "workspace_list_files",      // discovery — scripts/, config/
-  "context_search",            // discovery — find skills / patterns
-  "flow_compilation_notes"     // optional — read prior notes if recompile
+  "flow_triggers_list",           // Section 0 — existing trigger rows
+  "flowdown_check_capabilities",  // Section 0 — webhook capability gate
+  "workspace_read_file",          // discovery — read FLOW.md / siblings
+  "workspace_list_files",         // discovery — scripts/, config/
+  "context_search",               // discovery — find skills / patterns
+  "flow_compilation_notes"        // optional — read prior notes if recompile
 ]})
 ```
 
