@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Brain, ChevronLeft, Eye, FileText, FolderOpen, Loader2, Lock, Plus, RefreshCw, Trash2, Archive, Search as SearchIcon } from "lucide-react";
+import { Brain, ChevronLeft, Copy, Eye, FileText, FolderOpen, Loader2, Lock, Pencil, Plus, RefreshCw, Trash2, Archive, Search as SearchIcon } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import PageShell from "@/components/PageShell";
 import { useSession } from "@/contexts/SessionContext";
@@ -319,7 +319,7 @@ function TrashView({ onBack }: { onBack: () => void }) {
 
   return (
     <PageShell maxWidth="full">
-      <div className="max-w-5xl mx-auto">
+      <div className="w-full">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-3">
             <Button variant="ghost" size="sm" onClick={onBack}>
@@ -534,13 +534,14 @@ function AttachFoldProjectPanel({ slug }: { slug: string }) {
   }
 
   return (
-    <Card className="p-6 mt-3 border-dashed space-y-4">
+    <Card className="rounded-2xl border-border shadow-sm p-6 mt-3 space-y-4">
       <div>
-        <p className="text-sm font-medium mb-1">No Fold project attached</p>
-        <p className="text-sm text-muted-foreground">
-          Search in this tab uses Fold semantic search, scoped to this memory&apos;s own project. Pick a Fold
-          project to attach to <code className="text-foreground/70">{slug}</code>. Agents will then use that
-          project when they query this memory.
+        <p className="text-base font-semibold mb-2">No Fold project attached</p>
+        <p className="text-sm text-muted-foreground leading-relaxed">
+          <span className="font-semibold text-foreground/80">Message:</span> Search in this tab uses Fold semantic
+          search, scoped to this memory&apos;s own project. Pick a Fold project to attach to{" "}
+          <code className="text-foreground/70">{slug}</code>. Agents will then use that project when they query
+          this memory.
         </p>
       </div>
 
@@ -551,7 +552,9 @@ function AttachFoldProjectPanel({ slug }: { slug: string }) {
       )}
 
       {error && (
-        <div className="text-sm text-destructive">{error}</div>
+        <span className="inline-flex items-center px-3 py-1.5 rounded-full bg-destructive/10 text-destructive text-xs font-semibold border border-destructive/30">
+          Error Code: {error}
+        </span>
       )}
 
       {!loading && projects !== null && projects.length === 0 && (
@@ -629,8 +632,8 @@ function SearchTab({ detail }: { detail: MemorySystemDetail }) {
   }
 
   return (
-    <Card className="p-4 mt-3 space-y-4">
-      <p className="text-sm text-muted-foreground">
+    <Card className="rounded-2xl border-border shadow-sm p-6 mt-3 space-y-4">
+      <p className="text-sm text-muted-foreground leading-relaxed">
         Semantic search against the Fold project attached to this memory
         (<code className="text-foreground/70">{detail.fold_project}</code>). FTS5 / skills / flows are off here
         on purpose — this is a test of <em>recall from this bank only</em>, the way an agent would experience it.
@@ -722,7 +725,7 @@ function MemoryDetail({ slug, onBack }: { slug: string; onBack: () => void }) {
 
   return (
     <PageShell maxWidth="full">
-      <div className="max-w-5xl mx-auto">
+      <div className="w-full">
         <button
           onClick={onBack}
           className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors"
@@ -803,17 +806,48 @@ function MemoryDetailContent({
 
   return (
     <>
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-3">
-          <Brain className="w-7 h-7 text-brand-icon" strokeWidth={2} />
-          <h1 className="text-2xl font-semibold">{detail.slug}</h1>
-          <AudienceBadge audience={detail.audience} />
-          {detail.is_legacy_engram && <Badge variant="outline" className="text-xs">legacy engram layout</Badge>}
+      <Card className="rounded-2xl border-border shadow-sm p-5 mb-5">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex items-start gap-4 min-w-0 flex-1">
+            <div className="w-10 h-10 rounded-lg bg-sidebar-accent flex items-center justify-center shrink-0">
+              <Brain className="w-5 h-5 text-brand-icon" strokeWidth={2} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-xl font-semibold leading-tight">{detail.slug}</h1>
+                <AudienceBadge audience={detail.audience} />
+                {detail.is_legacy_engram && (
+                  <Badge variant="outline" className="text-xs">legacy engram layout</Badge>
+                )}
+              </div>
+              {detail.purpose && (
+                <p className="text-sm text-muted-foreground mt-1.5 leading-relaxed">{detail.purpose}</p>
+              )}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 mt-3 text-xs">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted">
+                  <span className="font-semibold text-foreground/80">Path:</span>
+                  <code className="text-foreground/80">{detail.system_root}</code>
+                </span>
+                {detail.fold_project && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted">
+                    <span className="font-semibold text-foreground/80">Fold project:</span>
+                    <code className="text-foreground/80">{detail.fold_project}</code>
+                  </span>
+                )}
+                {detail.categories.length > 0 && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted">
+                    <span className="font-semibold text-foreground/80">Categories:</span>
+                    <span className="text-muted-foreground">{detail.categories.join(", ")}</span>
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+          <Button variant="destructive" size="sm" onClick={openRemoveDialog} className="shrink-0">
+            <Trash2 className="w-4 h-4 mr-2" /> Remove
+          </Button>
         </div>
-        <Button variant="destructive" size="sm" onClick={openRemoveDialog}>
-          <Trash2 className="w-4 h-4 mr-2" /> Remove…
-        </Button>
-      </div>
+      </Card>
 
       <Dialog open={removeOpen} onOpenChange={(o) => { if (!removing) setRemoveOpen(o); }}>
         <DialogContent>
@@ -877,36 +911,24 @@ function MemoryDetailContent({
         </DialogContent>
       </Dialog>
 
-      {detail.purpose && (
-        <p className="text-sm text-muted-foreground mb-5">{detail.purpose}</p>
-      )}
-
-      <div className="text-xs text-muted-foreground mb-5 flex flex-wrap gap-x-4 gap-y-1">
-        <span><span className="font-medium text-foreground/80">Path:</span> <code>{detail.system_root}</code></span>
-        {detail.fold_project && (
-          <span><span className="font-medium text-foreground/80">Fold project:</span> <code>{detail.fold_project}</code></span>
-        )}
-        <span><span className="font-medium text-foreground/80">Categories:</span> {detail.categories.length === 0 ? "—" : detail.categories.join(", ")}</span>
-      </div>
-
       <Tabs defaultValue="readme">
         <TabsList>
-          <TabsTrigger value="readme"><FileText className="w-3.5 h-3.5 mr-1.5" />README</TabsTrigger>
-          <TabsTrigger value="read"><Eye className="w-3.5 h-3.5 mr-1.5" />READ</TabsTrigger>
-          <TabsTrigger value="write"><FileText className="w-3.5 h-3.5 mr-1.5" />WRITE</TabsTrigger>
+          <TabsTrigger value="readme"><FileText className="w-3.5 h-3.5 mr-1.5" />Readme</TabsTrigger>
+          <TabsTrigger value="read"><Eye className="w-3.5 h-3.5 mr-1.5" />Read</TabsTrigger>
+          <TabsTrigger value="write"><FileText className="w-3.5 h-3.5 mr-1.5" />Write</TabsTrigger>
           <TabsTrigger value="files"><FolderOpen className="w-3.5 h-3.5 mr-1.5" />Files</TabsTrigger>
           <TabsTrigger value="search"><SearchIcon className="w-3.5 h-3.5 mr-1.5" />Search</TabsTrigger>
           <TabsTrigger value="access"><Lock className="w-3.5 h-3.5 mr-1.5" />Access</TabsTrigger>
           <TabsTrigger value="sleep"><RefreshCw className="w-3.5 h-3.5 mr-1.5" />Sleep</TabsTrigger>
         </TabsList>
         <TabsContent value="readme">
-          <MarkdownCard text={detail.readme_md} placeholder="README.md missing" />
+          <MarkdownCard label="Readme" lastEdit={detail.updated_at} text={detail.readme_md} placeholder="README.md missing" />
         </TabsContent>
         <TabsContent value="read">
-          <MarkdownCard text={detail.read_md} placeholder="READ.md missing" />
+          <MarkdownCard label="Read" lastEdit={detail.updated_at} text={detail.read_md} placeholder="READ.md missing" />
         </TabsContent>
         <TabsContent value="write">
-          <MarkdownCard text={detail.write_md} placeholder="WRITE.md missing" />
+          <MarkdownCard label="Write" lastEdit={detail.updated_at} text={detail.write_md} placeholder="WRITE.md missing" />
         </TabsContent>
         <TabsContent value="files">
           <FilesTab detail={detail} />
@@ -1002,8 +1024,8 @@ function SleepEditor({
   }
 
   return (
-    <Card className="p-5 mt-3">
-      <blockquote className="border-l-4 border-primary bg-primary/5 px-4 py-3 mb-5 text-sm text-foreground/80">
+    <Card className="rounded-2xl border-border shadow-sm p-6 mt-3">
+      <blockquote className="border-l-4 border-primary bg-primary/5 px-4 py-3 mb-5 text-sm text-foreground/80 rounded-r-lg">
         Sleep tidies this memory. It reads new entries from the inbox and files them into the right places.{" "}
         <span className="text-foreground/60">Ask your agent for more info!</span>
       </blockquote>
@@ -1111,16 +1133,52 @@ function SleepEditor({
   );
 }
 
-function MarkdownCard({ text, placeholder }: { text: string | null; placeholder: string }) {
+function MarkdownCard({
+  label,
+  lastEdit,
+  text,
+  placeholder,
+}: {
+  label: string;
+  lastEdit?: string | null;
+  text: string | null;
+  placeholder: string;
+}) {
+  const formattedEdit = lastEdit ? formatDate(lastEdit) : null;
   if (!text) {
     return (
-      <Card className="p-6 mt-3 border-dashed">
+      <Card className="rounded-2xl border-dashed border-border p-6 mt-3 bg-card/40">
         <p className="text-sm text-muted-foreground italic">{placeholder}</p>
       </Card>
     );
   }
+  const copyText = () => {
+    void navigator.clipboard.writeText(text).then(
+      () => toast.success(`${label} copied`),
+      () => toast.error("Copy failed"),
+    );
+  };
   return (
-    <Card className="p-6 mt-3">
+    <Card className="rounded-2xl border-border shadow-sm p-6 mt-3">
+      <div className="flex items-start justify-between gap-3 mb-4">
+        <div>
+          <div className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-600">
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            {label}
+          </div>
+          {formattedEdit && (
+            <div className="text-xs text-muted-foreground mt-0.5">Last edit {formattedEdit}</div>
+          )}
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button size="sm">
+            <Pencil className="w-3.5 h-3.5 mr-1.5" /> Edit
+          </Button>
+          <Button size="sm" variant="default" onClick={copyText}>
+            <Copy className="w-3.5 h-3.5 mr-1.5" /> Copy
+          </Button>
+        </div>
+      </div>
       <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-pre:bg-muted prose-code:before:content-none prose-code:after:content-none">
         <ReactMarkdown>{text}</ReactMarkdown>
       </div>
@@ -1196,14 +1254,14 @@ function FilesTab({ detail }: { detail: MemorySystemDetail }) {
 
   if (loading) {
     return (
-      <Card className="p-6 mt-3 flex items-center gap-2 text-sm text-muted-foreground">
+      <Card className="rounded-2xl border-border shadow-sm p-6 mt-3 flex items-center gap-2 text-sm text-muted-foreground">
         <Loader2 className="w-4 h-4 animate-spin" /> Loading files…
       </Card>
     );
   }
   if (error) {
     return (
-      <Card className="p-6 mt-3 border-destructive/40">
+      <Card className="rounded-2xl border-destructive/40 shadow-sm p-6 mt-3">
         <p className="text-sm text-destructive">{error}</p>
         <p className="text-xs text-muted-foreground mt-2">
           The memory system root is <code>{detail.system_root}</code>. You can still browse it from your file
@@ -1214,7 +1272,7 @@ function FilesTab({ detail }: { detail: MemorySystemDetail }) {
   }
   if (!resolved) return null;
   return (
-    <Card className="p-3 mt-3">
+    <Card className="rounded-2xl border-border shadow-sm p-4 mt-3">
       <p className="text-xs text-muted-foreground px-1 pb-2">
         Browsing <code>{detail.system_root}</code>. Changes here affect the memory system directly — useful for
         spot-checking inbox entries, reviewing what the engram sleep pass produced, or fixing a misfiled entry by
@@ -1304,9 +1362,9 @@ function AccessEditor({
   }, [draft.agents]);
 
   return (
-    <Card className="p-5 mt-3">
+    <Card className="rounded-2xl border-border shadow-sm p-6 mt-3">
       {audience === "public" && (
-        <div className="rounded-md bg-destructive/10 text-destructive border border-destructive/30 px-3 py-2 mb-4 text-sm">
+        <div className="rounded-xl bg-destructive/10 text-destructive border border-destructive/30 px-3 py-2 mb-4 text-sm">
           <span className="font-medium">PUBLIC system</span> — content here exits the trust boundary. Be deliberate
           about who writes.
         </div>

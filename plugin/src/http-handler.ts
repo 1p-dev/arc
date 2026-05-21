@@ -1,10 +1,10 @@
-import { createReadStream } from "fs";
+import { createReadStream, readFileSync } from "fs";
 import { appendFile, mkdir, readFile, readdir, rm, stat, writeFile } from "fs/promises";
 import type { IncomingMessage, ServerResponse } from "http";
 import * as path from "path";
 import { timingSafeEqual, createHmac } from "crypto";
 import { randomUUID } from "crypto";
-import { tmpdir } from "os";
+import { homedir, tmpdir } from "os";
 import { workspaceGet } from "./tools/workspace-manager.js";
 import { getStateDir } from "./tools/debug-utils.js";
 import { listVoiceCredentials, removeVoiceCredential, resolveVoiceCredentials, upsertVoiceCredential } from "./voice-credentials.js";
@@ -83,17 +83,46 @@ const WORKSPACE_MIME: Record<string, string> = {
   ".csv": "text/csv",
 };
 
+// Cache the token discovered from openclaw.json so we don't hit the disk on
+// every HTTP request. `null` = checked and absent; `undefined` = not yet
+// checked. Cleared lazily — restart the gateway after rotating the file.
+let cachedConfigToken: string | null | undefined;
+
+function readGatewayTokenFromConfig(): string | undefined {
+  if (cachedConfigToken !== undefined) return cachedConfigToken ?? undefined;
+  try {
+    const configPath = join(homedir(), ".openclaw", "openclaw.json");
+    const parsed = JSON.parse(readFileSync(configPath, "utf-8")) as {
+      gateway?: { auth?: { token?: unknown } };
+    };
+    const token = parsed?.gateway?.auth?.token;
+    cachedConfigToken = typeof token === "string" && token.trim() ? token.trim() : null;
+  } catch {
+    cachedConfigToken = null;
+  }
+  return cachedConfigToken ?? undefined;
+}
+
 function getGatewayToken(): string | undefined {
+  // Env vars win when present so production deployments stay deterministic;
+  // local dev falls back to gateway.auth.token in ~/.openclaw/openclaw.json
+  // so the supervisor's `pnpm gateway:dev` (which doesn't export the token
+  // env var) can still serve /__jobs__/* uploads without manual env setup.
   return (
     process.env.OPENCLAW_GATEWAY_TOKEN?.trim() ||
     process.env.CLAWDBOT_GATEWAY_TOKEN?.trim() ||
+    readGatewayTokenFromConfig() ||
     undefined
   );
 }
 
 function getVoiceGatewayId(): string | undefined {
-  const token = (process.env.OPENCLAW_GATEWAY_TOKEN?.trim() || process.env.CLAWDBOT_GATEWAY_TOKEN?.trim());
-  if (!token || !process.env.VOICE_BOT_URL?.trim()) return undefined;
+  // Mirror getGatewayToken() — env wins, but fall back to the same
+  // openclaw.json config the voice tunnel now reads.
+  const token = getGatewayToken();
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { hasVoiceBotUrl } = require("./voice-config.js") as typeof import("./voice-config.js");
+  if (!token || !hasVoiceBotUrl()) return undefined;
   const { createHash } = require("crypto");
   return createHash("sha256").update(token).digest("hex").slice(0, 16);
 }

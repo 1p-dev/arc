@@ -438,6 +438,14 @@ export function describeChatAttachmentUploadError(error: unknown): string {
   if (message === "payload_too_large") {
     return "Upload chunk was rejected by the server.";
   }
+  // The AgentRuntimeProvider funnels both upload AND sendMessage errors
+  // through this function. A bare "unauthorized" / 401 here almost always
+  // means the upstream LLM provider rejected the chat call (rotated key,
+  // quota, model retired), not that the local upload failed. Surface
+  // something the operator can act on instead of the raw token.
+  if (/^\s*(unauthorized|401|forbidden|403)\s*$/i.test(message) || /\b(401|403)\b\s*[:-]/.test(message)) {
+    return "The model provider rejected the request (auth failed). Check your provider credentials in Settings → Providers, or try a different model.";
+  }
   return message || "Failed to upload attachment.";
 }
 
