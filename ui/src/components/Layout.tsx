@@ -890,10 +890,7 @@ export default function Layout() {
             <Search className="w-4 h-4" />
           </button>
           <NotesButton />
-          <OperatorInbox
-            tasksFailedSinceAck={stats.tasksFailedSinceAck}
-            tasksDoneSinceAck={stats.tasksDoneSinceAck}
-          />
+          <OperatorInbox />
           {/*
            * Active-tasks button: circular icon button matching NotesButton +
            * OperatorInbox so all three sit on the same visual baseline.
