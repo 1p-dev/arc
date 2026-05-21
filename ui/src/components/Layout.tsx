@@ -1,4 +1,4 @@
-import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2 } from "lucide-react";
+import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2, Briefcase } from "lucide-react";
 import { useMemo, useState, useEffect, useRef, useCallback, useContext } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAgentList, usePinnedSessions, renameSession } from "@/monitors/hooks";
@@ -890,26 +890,38 @@ export default function Layout() {
             <Search className="w-4 h-4" />
           </button>
           <NotesButton />
-          <OperatorInbox />
+          <OperatorInbox
+            tasksFailedSinceAck={stats.tasksFailedSinceAck}
+            tasksDoneSinceAck={stats.tasksDoneSinceAck}
+          />
           {/*
-           * Right cluster — mirrors the Figma topbar exactly:
-           *   TASK 1   (Anthropic burst) 61-9   (OpenAI swirl) 3-41
-           * The Tasks chip stacks "TASK" label over the active-run count,
-           * matching the typography of the provider usage chips next to
-           * it. The provider chips come from `HeaderUsageIndicator`, which
-           * renders one stacked icon-over-numbers entry per active provider
-           * using the brand mark SVGs from `icons/ProviderIcons`.
+           * Active-tasks button: circular icon button matching NotesButton +
+           * OperatorInbox so all three sit on the same visual baseline.
+           * Stays neutral — task success/failure colour lives on the bell
+           * (OperatorInbox) so the operator has one place to look for
+           * "something needs me" signals.
+           */}
+          <button
+            type="button"
+            onClick={() => navigate("/jobs")}
+            className="hidden md:flex relative h-10 w-10 rounded-xl border border-border bg-card text-muted-foreground hover:bg-accent items-center justify-center transition-all"
+            aria-label={`Active tasks${stats.runsActive > 0 ? ` (${stats.runsActive})` : ""}`}
+            title="Open Jobs"
+          >
+            <Briefcase className="w-5 h-5" />
+            {stats.runsActive > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[1.2rem] h-5 px-1 rounded-full bg-primary text-primary-foreground text-[11px] font-bold flex items-center justify-center ring-2 ring-background">
+                {stats.runsActive > 9 ? "9+" : stats.runsActive}
+              </span>
+            )}
+          </button>
+          {/*
+           * Provider-usage cluster — stacked icon-over-numbers chips per
+           * active provider (Claude burst, ChatGPT swirl, Ollama). Stays as
+           * stacked text since the numbers themselves are the content, not
+           * a badge on an icon button.
            */}
           <div className="hidden md:flex items-start gap-5 text-sm">
-            <button
-              type="button"
-              onClick={() => navigate("/jobs")}
-              className="flex flex-col items-center gap-1 cursor-pointer hover:opacity-80 transition-opacity select-none"
-              title="Open Jobs"
-            >
-              <div className="text-[11px] uppercase tracking-wider opacity-70">Task</div>
-              <div className="text-sm font-bold tabular-nums text-foreground">{stats.runsActive}</div>
-            </button>
             <HeaderUsageIndicator />
           </div>
         </header>

@@ -102,7 +102,18 @@ const runPriority: Record<Run["status"], number> = {
   failed: 1,
 };
 
-export default function OperatorInbox() {
+export default function OperatorInbox({
+  tasksFailedSinceAck = 0,
+  tasksDoneSinceAck = 0,
+}: {
+  /** Cumulative task-failed count since the last ack — turns the bell red.
+   *  Mirrors the existing unread-alerts red so the operator only watches
+   *  one widget for "something needs me" signals. */
+  tasksFailedSinceAck?: number;
+  /** Cumulative task-done count since the last ack — turns the bell green
+   *  when there are no unread alerts and no failures. */
+  tasksDoneSinceAck?: number;
+} = {}) {
   const navigate = useNavigate();
   const api = useJobsApi();
   const { messages, markRead: rawMarkRead, markAllRead: rawMarkAllRead } = useOperatorInbox({
@@ -160,6 +171,29 @@ export default function OperatorInbox() {
   );
   const effectiveUnread = activeMessages.length + pendingRequests.length;
 
+  // Classify each unread message as "needs attention" (negative) vs
+  // "positive notification" (success/info). The bell shell colour is
+  // driven by the negative count only -- a green "Job complete" alert
+  // shouldn't drag the bell red just because it's also unread. Total
+  // unread count on the badge stays the same so the operator sees a
+  // truthful number, only the colour changes meaning.
+  //
+  // Negative if: explicit task_failure alertKind, input is needed,
+  //   or the subject starts with a clearly-negative keyword
+  //   (failure / alert / error).
+  // Positive otherwise (Job complete, Job closed, generic info).
+  const NEGATIVE_SUBJECT_RE = /^(task\s*failed|orchestrator\s*alert|job\s*failed|run\s*failed|error)/i;
+  const isNegativeMessage = (msg: MailboxMessage): boolean => {
+    if (msg.alertKind === "task_failure") return true;
+    if (msg.inputNeeded) return true;
+    if (NEGATIVE_SUBJECT_RE.test(msg.subject ?? "")) return true;
+    return false;
+  };
+  const negativeUnreadMessages = activeMessages.filter(isNegativeMessage);
+  const positiveUnreadCount = activeMessages.length - negativeUnreadMessages.length;
+  // Pending operator_requests are always "needs operator action" -> negative.
+  const negativeUnread = negativeUnreadMessages.length + pendingRequests.length;
+
   useEffect(() => {
     const nextKnown = new Set(activeMessages.map((msg) => msg.id));
 
@@ -191,6 +225,24 @@ export default function OperatorInbox() {
       if (soundEnabled) void playAlertSound();
     }
   }, [pendingRequests.length, open, soundEnabled]);
+
+  // Also ring when a task transitions from running → done/failed. The
+  // counters are aggregates from job.list polls, so we detect a "ring"
+  // event by watching for the count climbing (a new completion landed
+  // since the previous poll). Tracked in refs so we don't double-ring on
+  // re-renders that don't represent new transitions.
+  const prevTasksFailedRef = useRef(tasksFailedSinceAck);
+  const prevTasksDoneRef = useRef(tasksDoneSinceAck);
+  useEffect(() => {
+    const failedClimbed = tasksFailedSinceAck > prevTasksFailedRef.current;
+    const doneClimbed = tasksDoneSinceAck > prevTasksDoneRef.current;
+    prevTasksFailedRef.current = tasksFailedSinceAck;
+    prevTasksDoneRef.current = tasksDoneSinceAck;
+    if (failedClimbed || doneClimbed) {
+      if (!open) setHasFreshUnread(true);
+      if (soundEnabled) void playAlertSound();
+    }
+  }, [tasksFailedSinceAck, tasksDoneSinceAck, open, soundEnabled]);
 
   const submitReply = useCallback(
     async (request: OperatorRequest) => {
@@ -363,26 +415,91 @@ export default function OperatorInbox() {
   );
 
   const shouldFlash = hasFreshUnread && effectiveUnread > 0;
+  // Bell state precedence: red (negative unread or any task failed) >
+  // green (positive unread or task done, with no negatives) > neutral.
+  // The old logic treated EVERY unread message as red, which meant a
+  // clean "Job complete" alert was indistinguishable from a real
+  // failure -- the bell stayed red regardless. Splitting by sign lets
+  // green win when only positive events are pending.
+  const showFailed = negativeUnread > 0 || tasksFailedSinceAck > 0;
+  const showDone =
+    !showFailed && (tasksDoneSinceAck > 0 || positiveUnreadCount > 0);
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        // Opening the popover acks the task-completion colour state — the
+        // operator has now "seen" the green/red signal, so the next jobs
+        // poll will surface a clean bell. We only ack on OPEN (not close)
+        // because a re-open without a poll in between would otherwise keep
+        // re-acking and racing the localStorage timestamp.
+        if (next && typeof window !== "undefined" && (tasksFailedSinceAck > 0 || tasksDoneSinceAck > 0)) {
+          window.localStorage.setItem("aa:taskBadgeAckAt", String(Date.now()));
+        }
+        setOpen(next);
+      }}
+    >
       <PopoverTrigger asChild>
         <button
           className={cn(
             "relative h-10 w-10 rounded-xl border flex items-center justify-center transition-all",
-            effectiveUnread > 0
+            showFailed
               ? "border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
+              : showDone
+              ? "border-[hsl(var(--status-done))] bg-[hsl(var(--status-done))] text-white shadow-sm hover:bg-[hsl(var(--status-done))]/90"
               : "border-border bg-card text-muted-foreground hover:bg-accent",
             shouldFlash && "alert-bell-flash",
           )}
-          aria-label={`Operator alerts${effectiveUnread > 0 ? ` (${effectiveUnread} unread)` : ""}`}
-          title="Operator alerts"
+          aria-label={
+            showFailed
+              ? `Needs attention (${negativeUnread || tasksFailedSinceAck} alerts)`
+              : showDone
+              ? `Tasks complete (${positiveUnreadCount || tasksDoneSinceAck})`
+              : "Operator alerts"
+          }
+          title={
+            showFailed
+              ? "Needs attention — click to review"
+              : showDone
+              ? "Tasks complete — click to dismiss"
+              : "Operator alerts"
+          }
         >
-          <Bell className={cn("w-5 h-5", effectiveUnread > 0 ? "text-destructive-foreground" : "text-muted-foreground", shouldFlash && "alert-bell-icon-flash")} />
-          {effectiveUnread > 0 && (
+          <Bell
+            className={cn(
+              "w-5 h-5",
+              showFailed
+                ? "text-destructive-foreground"
+                : showDone
+                ? "text-white"
+                : "text-muted-foreground",
+              shouldFlash && "alert-bell-icon-flash",
+            )}
+          />
+          {/*
+           * Badge picks the count that matches the shell colour:
+           *   red   -> negative unread (or task failures if no mailbox)
+           *   green -> positive unread (or task completions if no mailbox)
+           * Falls through to no badge when both buckets are empty.
+           * We intentionally don't sum mailbox + job counts because a
+           * "Job complete" message and a tasksDone tick can double-count
+           * the same event from different sources.
+           */}
+          {showFailed ? (
             <span className="absolute -top-1 -right-1 min-w-[1.2rem] h-5 px-1 rounded-full bg-destructive-foreground text-destructive text-[11px] font-bold flex items-center justify-center ring-2 ring-destructive">
-              {effectiveUnread > 9 ? "9+" : effectiveUnread}
+              {(() => {
+                const n = negativeUnread || tasksFailedSinceAck;
+                return n > 9 ? "9+" : n;
+              })()}
             </span>
-          )}
+          ) : showDone ? (
+            <span className="absolute -top-1 -right-1 min-w-[1.2rem] h-5 px-1 rounded-full bg-white text-[hsl(var(--status-done))] text-[11px] font-bold flex items-center justify-center ring-2 ring-[hsl(var(--status-done))]">
+              {(() => {
+                const n = positiveUnreadCount || tasksDoneSinceAck;
+                return n > 9 ? "9+" : n;
+              })()}
+            </span>
+          ) : null}
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[24rem] p-0">
@@ -390,7 +507,17 @@ export default function OperatorInbox() {
           <span className="text-sm font-semibold text-foreground">Operator Alerts</span>
           {effectiveUnread > 0 && (
             <button
-              onClick={() => markAllRead()}
+              onClick={() => {
+                // "Mark all read" should map to the operator's mental model:
+                // clear EVERYTHING that's keeping the bell red. Mailbox
+                // markAllRead handles the messages; we also fire-and-forget
+                // cancel each pending operator_request so a stale unanswered
+                // ask doesn't leave the bell red indefinitely.
+                void markAllRead();
+                for (const req of pendingRequests) {
+                  void cancelRequest(req.id).catch(() => {});
+                }
+              }}
               className="text-xs text-muted-foreground hover:text-foreground transition-colors"
             >
               Mark all read
