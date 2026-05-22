@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import {
   FlowdownRuntime,
   FlowStopRequestedError,
+  CliGatewayTransport,
 } from "../../flowdown/runtime/js/flowdown-runtime.mjs";
 
 const ORIGINAL_ENV = { ...process.env };
@@ -157,5 +158,65 @@ describe("FlowdownRuntime JavaScript SDK", () => {
 
     await expect(flow.throwIfStopRequested()).rejects.toBeInstanceOf(FlowStopRequestedError);
     await expect(flow.shouldStop()).resolves.toBe(true);
+  });
+
+  it("widens the CLI transport timeout for callAgent and propagates it to the child", async () => {
+    // Regression: config.agentTimeoutMs must govern agent calls end to end.
+    // A tool-using agent can run far longer than the 30s base transport timeout;
+    // the transport timer must track the per-call timeoutMs and the spawned CLI
+    // child must inherit it via FLOWDOWN_RUNTIME_TIMEOUT_MS, or the child is
+    // killed before the gateway can answer ("flowdown CLI timed out").
+    const spawned: Array<{ args: string[]; env: Record<string, string | undefined> }> = [];
+    const spawnImpl = ((_cmd: string, args: string[], opts: { env: Record<string, string | undefined> }) => {
+      spawned.push({ args, env: opts.env });
+      const out: Array<(c: Buffer) => void> = [];
+      const closes: Array<(code: number) => void> = [];
+      return {
+        stdout: { on: (e: string, cb: (c: Buffer) => void) => { if (e === "data") out.push(cb); } },
+        stderr: { on: () => {} },
+        on: (e: string, cb: (code: number) => void) => { if (e === "close") closes.push(cb); },
+        kill: () => {},
+        stdin: {
+          end: () => {
+            setImmediate(() => {
+              for (const cb of out) cb(Buffer.from(JSON.stringify({ ok: true, payload: { status: "completed", data: { ok: true } } })));
+              for (const cb of closes) cb(0);
+            });
+          },
+        },
+      };
+    }) as unknown as undefined;
+
+    const transport = new CliGatewayTransport({ command: "node", timeoutMs: 30_000, spawnImpl });
+    const flow = new FlowdownRuntime({ runId: "run_1", transport });
+
+    await flow.callAgent({ prompt: "do long tool-using work", timeoutMs: 180_000 });
+
+    expect(spawned[0].args).toContain("flow.runtime.callAgent");
+    // 180000 (per-call) + 30000 (margin) = 210000
+    expect(spawned[0].env.FLOWDOWN_RUNTIME_TIMEOUT_MS).toBe("210000");
+  });
+
+  it("leaves the CLI transport timeout at the base for non-callAgent RPCs", async () => {
+    const spawned: Array<{ env: Record<string, string | undefined> }> = [];
+    const spawnImpl = ((_cmd: string, _args: string[], opts: { env: Record<string, string | undefined> }) => {
+      spawned.push({ env: opts.env });
+      const out: Array<(c: Buffer) => void> = [];
+      const closes: Array<(code: number) => void> = [];
+      return {
+        stdout: { on: (e: string, cb: (c: Buffer) => void) => { if (e === "data") out.push(cb); } },
+        stderr: { on: () => {} },
+        on: (e: string, cb: (code: number) => void) => { if (e === "close") closes.push(cb); },
+        kill: () => {},
+        stdin: { end: () => { setImmediate(() => { for (const cb of out) cb(Buffer.from(JSON.stringify({ ok: true, payload: {} }))); for (const cb of closes) cb(0); }); } },
+      };
+    }) as unknown as undefined;
+
+    const transport = new CliGatewayTransport({ command: "node", timeoutMs: 30_000, spawnImpl });
+    const flow = new FlowdownRuntime({ runId: "run_1", transport });
+
+    await flow.log("info", "hello");
+
+    expect(spawned[0].env.FLOWDOWN_RUNTIME_TIMEOUT_MS).toBe("30000");
   });
 });
