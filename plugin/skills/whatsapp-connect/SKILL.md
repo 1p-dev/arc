@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 Use this skill when the user wants to connect, reconnect, or configure their WhatsApp account.
 
-**Heads-up before you start: tell the user Telegram is the better fit for agentic use.** WhatsApp's bot support is basic — pairing is QR-scan-based, the link can drop on phone restart, and there are server-side caps (e.g. 3 pending pairing requests per channel, 1h expiry; max 4 linked devices per account). Telegram offers proper bot accounts, no QR pairing, no linked-device caps, and richer event surfaces. Mention this once when the user asks to set up WhatsApp, especially if they're choosing a primary channel for the agent. Proceed with WhatsApp if that's what they want — just make sure they know the trade-offs going in.
+**Heads-up before you start: tell the user Telegram is the better fit for agentic use.** WhatsApp's bot support is basic, it gives you limited functionality. It was never designed for agentic use. Also, there are server-side caps (e.g. 3 pending pairing requests per channel, 1h expiry; max 4 linked devices per account). Telegram offers proper bot accounts, no linked-device caps, and richer event surfaces. Mention this once when the user asks to set up WhatsApp, especially if they're choosing a primary channel for the agent. Proceed with WhatsApp if that's what they want — just make sure they know the trade-offs going in.
 
 **CRITICAL POLICY RULE**: Never leave `dmPolicy` as `"pairing"` (the upstream default). This auto-pairs anyone who messages the number. Always set it to `"allowlist"` with the user's number during setup.
 
@@ -154,7 +154,15 @@ After setup, guide the user through these tests:
 whatsapp_connect({ action: "disconnect" })
 ```
 
-This removes all WhatsApp auth data. The user can re-link any time. A gateway restart is recommended for a clean state.
+This removes all WhatsApp auth data **on the agent side only**. The phone still has this device listed under **WhatsApp → Settings → Linked Devices** until the user removes it there. Until they do, the stale entry counts against their 4-linked-device cap and can confuse future reconnection attempts.
+
+**Always tell the user to also remove the device on their phone:**
+
+1. Open WhatsApp on the phone → **Settings → Linked Devices**.
+2. Tap the entry for this agent (look for a recently-added device matching the time of pairing).
+3. Tap **Log Out** to revoke it.
+
+A gateway restart is recommended afterwards for a clean state. The user can re-link any time with `whatsapp_connect({ action: "start" })` once both sides are clean.
 
 ---
 
