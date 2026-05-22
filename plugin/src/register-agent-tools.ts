@@ -78,7 +78,6 @@ import {
   createFlowTriggersUnregisterFlowTool,
   createFlowTriggersSetStateTool,
   createFlowTriggersTestFireTool,
-  createFlowTriggersReregisterFlowTool,
   bindFireApi as bindFlowTriggersFireApi,
 } from "./tools/flow-triggers.js";
 import { createListFlowsTool } from "./tools/flow-admin.js";
@@ -149,10 +148,16 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createRunStartTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
   api.registerTool((_ctx: any) => createRunCompleteTool());
   api.registerTool((ctx: any) => createTaskAddTool(ctx.agentId));
+  // The subagent.run binding is the same one task_spawn_worker uses;
+  // task_complete / task_fail / task_drop use it to wake the coordinator
+  // immediately rather than waiting for the worker's run-end announce.
+  const subagentRunForWake = (params: { sessionKey: string; message: string; deliver: boolean; idempotencyKey?: string }) =>
+    api.runtime.subagent.run(params);
+
   api.registerTool((ctx: any) => createTaskClaimTool(ctx.agentId, ctx.sessionKey));
-  api.registerTool((ctx: any) => createTaskCompleteTool(ctx.sessionKey));
-  api.registerTool((ctx: any) => createTaskFailTool(ctx.agentId, ctx.sessionKey));
-  api.registerTool((ctx: any) => createTaskDropTool(ctx.agentId, ctx.sessionKey));
+  api.registerTool((ctx: any) => createTaskCompleteTool(ctx.sessionKey, subagentRunForWake));
+  api.registerTool((ctx: any) => createTaskFailTool(ctx.agentId, ctx.sessionKey, subagentRunForWake));
+  api.registerTool((ctx: any) => createTaskDropTool(ctx.agentId, ctx.sessionKey, subagentRunForWake));
   api.registerTool((ctx: any) =>
     createTaskSpawnWorkerTool(
       ctx.agentId,
@@ -297,7 +302,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   // session context for plugin tools. tools_load also receives the
   // runtime delivery function so it can auto-bump the next turn after a
   // successful load (max 5 bumps per session).
-  api.registerTool((_ctx: any) => createToolsSearchTool());
+  api.registerTool((ctx: any) => createToolsSearchTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => {
     const deliverToSession = async (params: { sessionKey: string; message: string; deliver: boolean; idempotencyKey?: string }) => {
       return await api.runtime.subagent.run(params);
@@ -335,7 +340,6 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createFlowTriggersUnregisterFlowTool(ctx.workspaceDir));
   api.registerTool((ctx: any) => createFlowTriggersSetStateTool(ctx.workspaceDir));
   api.registerTool((ctx: any) => createFlowTriggersTestFireTool(ctx.workspaceDir));
-  api.registerTool((ctx: any) => createFlowTriggersReregisterFlowTool(ctx.workspaceDir));
 
   // --- Flowdown compilation notes (structured writer) ---
   api.registerTool((ctx: any) => createFlowCompilationNotesTool(ctx.workspaceDir));

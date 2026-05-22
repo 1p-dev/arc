@@ -138,7 +138,8 @@ export function createFlowBuildTool() {
           "rejected_placeholder_artifact",
           `flow_build rejected: artifact.command="${command}" is a no-op shell, which indicates an accidental call. ` +
           `If you meant to list triggers, call flow_triggers_list. If you meant to scan helper scripts, call ` +
-          `flowdown_scan_scripts. Re-check your tool name and arguments before retrying. No flow_builds row was written.`,
+          `flowdown_scan_scripts. Note: stale trigger rows clean themselves on the next accepted flow_build — you do NOT ` +
+          `need a pre-build cleanup. Re-check your tool name and arguments before retrying. No flow_builds row was written.`,
         );
       }
       const ws = typeof params.workspaceId === "string" ? params.workspaceId : "";

@@ -6,7 +6,7 @@ import type {
 } from "@assistant-ui/react";
 import type { Element as HastElement } from "hast";
 import { useAui, useAuiState } from "@assistant-ui/store";
-import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Clipboard, ClipboardList, Clock, Copy, Download, FileText, Folder, GitFork, GripVertical, Image, Loader2, Mic, MoreHorizontal, Paperclip, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
+import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Clipboard, ClipboardList, Clock, Copy, Download, FileText, Folder, GitFork, GripVertical, Image, ImageOff, Loader2, Mic, MoreHorizontal, Paperclip, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -70,6 +70,9 @@ import { UserPromptCard, type UserPromptArgs, type UserPromptResult } from "@/co
 import { HandoffCard, HandoffArrivalCard, SubagentInlineToggle, SubagentInlineTranscript } from "@/components/chat/HandoffCard";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
+import { WorkerTaskInitCard, parseWorkerTaskInitMarker } from "@/components/chat/WorkerTaskInitCard";
+import { TaskEventCard, parseTaskEventMarker } from "@/components/chat/TaskEventCard";
+import { GatewayRestartCard, parseGatewayRestartMarker } from "@/components/chat/GatewayRestartCard";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import ReactMarkdown from "react-markdown";
@@ -716,6 +719,47 @@ function InlineWorkspaceMedia({ src, mediaType }: { src: string; mediaType: "vid
   );
 }
 
+/** Resolves relative gateway paths (`/__files__/`, `/__jobs__/`) against the
+ *  gateway origin so markdown images work outside same-origin deployments
+ *  (e.g. local Vite at :3248 talking to a gateway on another port). Renders an
+ *  inline expiry/error notice on load failure — serve-file URLs are
+ *  short-lived, so a broken image otherwise becomes a permanent dead pixel in
+ *  chat history. */
+function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: string }) {
+  const gateway = useGateway();
+  const [errored, setErrored] = useState(false);
+
+  const resolvedSrc = useMemo(() => {
+    if (!src) return "";
+    if (src.startsWith("/") && gateway.httpBaseUrl) {
+      try {
+        return new URL(src, gateway.httpBaseUrl).toString();
+      } catch {
+        return src;
+      }
+    }
+    return src;
+  }, [src, gateway.httpBaseUrl]);
+
+  if (!resolvedSrc) return null;
+
+  if (errored) {
+    const isQr = (alt ?? "").toLowerCase().includes("qr") || (src ?? "").toLowerCase().includes("qr");
+    return (
+      <span className="not-prose my-2 inline-flex items-center gap-2 rounded-md border border-border bg-muted/50 px-3 py-1.5 text-sm text-muted-foreground">
+        <ImageOff className="h-4 w-4 shrink-0" />
+        <span>
+          {isQr
+            ? "QR code expired or failed to load — ask the agent to generate a fresh one."
+            : "Image failed to load."}
+        </span>
+      </span>
+    );
+  }
+
+  return <img src={resolvedSrc} alt={alt} title={title} onError={() => setErrored(true)} />;
+}
+
 interface MarkdownTextProps {
   text: string;
   onArtifactOpen?: (artifactId: string) => void;
@@ -887,6 +931,13 @@ const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTe
           }
           return <InlineWorkspaceMedia src={mediaSrc} mediaType="audio" />;
         },
+        img: ({ node: _node, src, alt, title }: ComponentPropsWithoutRef<"img"> & { node?: unknown }) => (
+          <InlineImage
+            src={typeof src === "string" ? src : undefined}
+            alt={typeof alt === "string" ? alt : undefined}
+            title={typeof title === "string" ? title : undefined}
+          />
+        ),
         iframe: ({ node: _node, ...props }: ComponentPropsWithoutRef<"iframe"> & { node?: unknown }) => (
           <iframe
             {...props}
@@ -1206,12 +1257,113 @@ function maskSecrets(text: string): string {
   let masked = text;
   for (const pattern of SECRET_PATTERNS) {
     pattern.lastIndex = 0;
-    masked = masked.replace(pattern, "******");
+    masked = masked.replace(pattern, (match) => (match.length < 20 ? "******" : match));
   }
   return masked;
 }
 
 /** Inline tool call detail (shown inside the expanded activity group). */
+/**
+ * Carbon-style console panel for claw-code (clawcode) runs. Rendered in place
+ * of the generic tool result when an `exec` call runs `claw-stream` / `claw`
+ * via the proxy model. Shows the milestone lines the wrapper emits
+ * (`claw → <tool>`, `claw ✓ <tool>`, `claw: ...`) and the final envelope,
+ * colour-coded, in a scrolling console that sticks to the bottom (smart-scroll)
+ * unless the operator scrolls up. Populates as the tool result arrives.
+ */
+// Carbon charcoal — matches the operator's requested console colour. Single
+// source of truth so it's a one-line change to retint.
+const CLAW_CONSOLE_BG = "#22272e";
+const CLAW_CONSOLE_HEADER_BG = "#2d333b";
+
+function extractClawPrompt(command: string): string {
+  const m = command.match(/prompt\s+(['"])([\s\S]*?)\1/);
+  return m ? m[2] : "";
+}
+
+/** Heuristic: is this exec call running the claw CLI? */
+function isClawExec(toolName: string, command: string): boolean {
+  if (!command) return false;
+  const isExec = toolName === "exec" || toolName === "oc_exec" || toolName.endsWith("exec");
+  if (!isExec) return false;
+  return command.includes("claw-stream") || /\bclaw\b[^\n|&;]*--model/.test(command);
+}
+
+function clawLineClass(line: string): string {
+  if (line.startsWith("claw →")) return "text-cyan-300";
+  if (line.startsWith("claw ✓")) return "text-emerald-400";
+  if (line.startsWith("claw ✗")) return "text-red-400";
+  if (line.startsWith("=== claw exited")) return "text-amber-300";
+  if (line.startsWith("claw:")) return "text-gray-100";
+  if (line.startsWith("===")) return "text-gray-500";
+  return "text-gray-400";
+}
+
+const ClawConsole = ({ command, result, isRunning }: {
+  command: string;
+  result?: unknown;
+  isRunning?: boolean;
+}) => {
+  const prompt = extractClawPrompt(command);
+  const text = result == null
+    ? ""
+    : typeof result === "string"
+      ? result
+      : JSON.stringify(result, null, 2);
+  const lines = useMemo(() => maskSecrets(text).split(/\r?\n/), [text]);
+
+  // Smart scroll: stick to the bottom unless the operator has scrolled up.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true);
+  const onScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+  }, []);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !stickRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [lines.length, isRunning]);
+
+  return (
+    <div
+      className="my-2 rounded-lg overflow-hidden border border-black/40 shadow-sm"
+      style={{ background: CLAW_CONSOLE_BG }}
+    >
+      <div
+        className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium border-b border-white/10"
+        style={{ background: CLAW_CONSOLE_HEADER_BG }}
+      >
+        <Terminal className="w-3.5 h-3.5 text-gray-300 shrink-0" />
+        <span className="text-gray-100">clawcode</span>
+        {prompt && (
+          <>
+            <span className="text-gray-500 shrink-0">on</span>
+            <span className="text-gray-300 truncate" title={prompt}>{prompt}</span>
+          </>
+        )}
+        {isRunning && <Loader2 className="w-3 h-3 animate-spin text-gray-400 ml-auto shrink-0" />}
+      </div>
+      <div
+        ref={scrollRef}
+        onScroll={onScroll}
+        className="px-3 py-2 font-mono text-[12px] leading-relaxed overflow-y-auto overflow-x-auto"
+        style={{ maxHeight: 400 }}
+      >
+        {lines.map((line, i) => (
+          <div key={i} className={`whitespace-pre-wrap break-words ${clawLineClass(line)}`}>
+            {line || " "}
+          </div>
+        ))}
+        {isRunning && lines.length === 0 && (
+          <div className="text-gray-500">claw starting…</div>
+        )}
+      </div>
+    </div>
+  );
+};
+
 const ToolCallDetail = ({ toolName, args, result, isRunning, isError }: {
   toolName: string;
   args?: Record<string, unknown>;
@@ -1219,6 +1371,13 @@ const ToolCallDetail = ({ toolName, args, result, isRunning, isError }: {
   isRunning?: boolean;
   isError?: boolean;
 }) => {
+  // claw-code runs get the carbon console panel instead of the generic
+  // args/result disclosure.
+  const command = typeof args?.command === "string" ? args.command : "";
+  if (isClawExec(toolName, command)) {
+    return <ClawConsole command={command} result={result} isRunning={isRunning} />;
+  }
+
   const argsText = args && Object.keys(args).length > 0
     ? maskSecrets(JSON.stringify(args, null, 2))
     : "";
@@ -3456,6 +3615,61 @@ const UserMessage = memo(function UserMessage() {
           toolsets={toolsLoaded.toolsets}
           tools={toolsLoaded.tools}
           bumpsRemaining={toolsLoaded.bumpsRemaining}
+        />
+      </MessagePrimitive.Root>
+    );
+  }
+
+  // Worker boot marker emitted by task_spawn_worker: render the brief in
+  // a clean card with a link back to the task, hiding the
+  // "IMPORTANT FIRST STEP: call task_link_session" boilerplate that's
+  // meant for the LLM, not the operator reading the session.
+  const workerInit = parseWorkerTaskInitMarker(rawText);
+  if (workerInit) {
+    return (
+      <MessagePrimitive.Root>
+        <WorkerTaskInitCard
+          taskId={workerInit.taskId}
+          jobId={workerInit.jobId}
+          brief={workerInit.brief}
+        />
+      </MessagePrimitive.Root>
+    );
+  }
+
+  // Coordinator wake-nudge emitted when a worker reaches a terminal
+  // verb (task_complete / task_fail / task_drop). Render as a compact
+  // status pill with a deep-link back to the task. The guidance text
+  // that follows the JSON line is intentionally hidden -- that's the
+  // coordinator's own recovery-ladder reminder, not operator content.
+  const taskEvent = parseTaskEventMarker(rawText);
+  if (taskEvent) {
+    return (
+      <MessagePrimitive.Root>
+        <TaskEventCard
+          type={taskEvent.type}
+          taskId={taskEvent.taskId}
+          jobId={taskEvent.jobId}
+          taskTitle={taskEvent.taskTitle}
+          reason={taskEvent.reason}
+        />
+      </MessagePrimitive.Root>
+    );
+  }
+
+  // Gateway-restart resume nudge injected by the webchat client after a
+  // mid-task gateway restart. Render a compact "Gateway restarted" pill
+  // with a link back to the task; the human-readable instruction after
+  // the marker is the LLM's copy, not operator content.
+  const gatewayRestart = parseGatewayRestartMarker(rawText);
+  if (gatewayRestart) {
+    return (
+      <MessagePrimitive.Root>
+        <GatewayRestartCard
+          taskId={gatewayRestart.taskId}
+          jobId={gatewayRestart.jobId}
+          taskTitle={gatewayRestart.taskTitle}
+          jobTitle={gatewayRestart.jobTitle}
         />
       </MessagePrimitive.Root>
     );

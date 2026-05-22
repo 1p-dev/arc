@@ -1,0 +1,87 @@
+# Flow primitives catalogue
+
+The shared plumbing every artifact composes instead of reinventing. Read
+this index first; then read the source of the primitives you'll use (each
+file's header + JSDoc is the full reference).
+
+**Start by reading the reference flow: [`examples/approval-request/`](examples/approval-request/).**
+It is a complete, tested example showing every pattern below — copy its
+shape. `examples/approval-request/README.md` maps each file to what it
+teaches (orchestration vs pure business logic vs external IO, the wake-loop,
+webhooks + waits, config, logging, scenarios + unit tests).
+
+Import via the runtime-resolved absolute path, same as the SDK:
+
+```js
+import { HumanConversation, AgentConversation } from "<runtime>/lib/conversation.mjs";
+import { normaliseInbound, normaliseWebhook, matchToConversation } from "<runtime>/lib/inbound.mjs";
+import { useState } from "<runtime>/lib/state.mjs";
+import { Fanout } from "<runtime>/lib/fanout.mjs";
+import { Pipeline } from "<runtime>/lib/pipeline.mjs";
+```
+
+(Resolve `<runtime>` the same way the artifact resolves `flowdown-runtime.mjs` —
+absolute path on the install, e.g.
+`/home/<user>/.openclaw/extensions/team-orchestration/flowdown/runtime/js`.)
+
+## The primitives
+
+| File | Export | Use for | Don't use when |
+|---|---|---|---|
+| `conversation.mjs` | `HumanConversation` | One human party, multi-turn (`ask` suspends + resumes, `send` is fire-and-forget). Owns smoke-key + target swap + history. | Pure batch with no human |
+| `conversation.mjs` | `AgentConversation` | One LLM party — `ask(step, prompt, schema)` returns a parsed structured answer in-process (no suspend). The routing primitive: classify inbound, then dispatch. | You need a real human's reply (use HumanConversation) |
+| `inbound.mjs` | `normaliseInbound(rt)` | Flatten a `channel.message` trigger/resume payload to `{ok, channel, accountId, senderId, text, subject, raw}`. The ONLY way to read inbound. | webhook trigger (use normaliseWebhook) |
+| `inbound.mjs` | `normaliseWebhook(rt, {idPaths, idRegex, eventTypePath})` | Flatten a `webhook.fired` payload, extract an id by dotted path or regex. | channel.message (use normaliseInbound) |
+| `inbound.mjs` | `matchToConversation(inbound, conversations)` | Find which open conversation an inbound belongs to, by sender (NOT by regex on text). | single-party flows |
+| `state.mjs` | `useState(rt, namespace)` | Per-flow JSON state: `load`/`save`, `append` (timestamped history), `ledger(key)` → `has`/`get`/`mark` (idempotency). | run is one-shot, no state to persist |
+| `fanout.mjs` | `Fanout` | N parties on (maybe different) channels, replies any order, advance on a declarative rule. Built on HumanConversation. | single party (use HumanConversation) |
+| `fanout.mjs` | `evaluateRule(rule, ctx)` | Pure declarative rule eval (used internally; exported for tests). | — |
+| `pipeline.mjs` | `Pipeline` | In-process batch: N items × M steps + summary. No human in loop. | batch must span invocations with a durable cursor (not yet supported) |
+
+## The routing rule, made structural
+
+The recurring compile bug is routing inbound by regex / payload shape.
+The fix is built into the primitives, not a skill rule:
+
+```js
+// FIRST move on any human-written inbound:
+const inbound = normaliseInbound(rt);                       // address bits only
+const router = new AgentConversation(rt, { id: "router", agentId: "main" });
+const route = await router.ask("route", `Given this message and state, what action is the user taking?\n\n${inbound.text}`, {
+  type: "object",
+  required: ["kind"],
+  properties: { kind: { enum: ["start_campaign", "reply", "cancel", "question", "unclear"] } },
+});
+// dispatch on route.kind -- NEVER on inbound.text shape
+```
+
+`normaliseInbound` gives you who+where; `AgentConversation` gives you
+*what they mean*. No `if (text.match(...))` anywhere.
+
+## Fanout rule kinds (declarative)
+
+```js
+{ kind: "all" }                     // everyone responded
+{ kind: "any" }                     // ≥1 responded
+{ kind: "quorum", n: 3 }            // ≥3 responded
+{ kind: "quorum", fraction: 0.5 }   // ≥half (rounds up)
+{ kind: "required", ids: ["alice"] }// these specific parties responded
+{ kind: "and", rules: [...] }       // all sub-rules
+{ kind: "or", rules: [...] }        // any sub-rule
+```
+
+## Test mode (every primitive)
+
+When `FLOWDOWN_TEST_MODE=1`, primitives short-circuit external I/O into a
+test buffer. The scenario runner uses the static `__test` hook:
+
+```js
+HumanConversation.__test.feed(conversationId, step, reply);  // script a reply
+HumanConversation.__test.observe({ kind: "ask" });           // read what happened
+HumanConversation.__test.pendingAsks();                       // asks awaiting reply
+resetConversationTestState();                                  // between scenarios
+```
+
+Production and test paths share byte-identical primitive code; only the
+I/O leaf swaps. See `planning/flowdown-v5/PLAN.md` §5 for the full testing
+pattern (hook / recorder / replayer).

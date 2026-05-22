@@ -189,6 +189,35 @@ it for worker dispatch.
 Never use placeholder dependency IDs. If task B depends on task A, create A
 first, capture its real ID, then use it in B's `dependsOn`.
 
+### `[[oc:task-event]]` is the FAST notification path
+
+When a worker calls `task_complete` / `task_fail` / `task_drop`, the
+server delivers an immediate `[[oc:task-event]]` continuation to your
+session. Shape:
+
+```
+[[oc:task-event]] {"type":"completed","taskId":"...","jobId":"...","taskTitle":"..."}
+
+Task "<title>" completed. Read job_status, then either dispatch the
+next pending task with task_spawn_worker, or call run_complete if
+all tasks are terminal.
+```
+
+This fires within ~5-15 seconds of the worker's tool call -- much
+faster than the worker's run-end announce (which can be tens of
+seconds to minutes later, after post-completion narration / plan
+updates) and the orchestrator's stale-active fallback (~2 minutes).
+**React to this event by reading `job_status` first**, then doing
+what its guidance says.
+
+When you see `[[oc:task-event]]` with `type: "completed"`, the worker's
+later run-end announce for the SAME task gets suppressed (the same
+auto-bump marker the tools_load path uses, applied to the worker
+session). You will NOT get a duplicate `[Internal task completion
+event]` for this task. If you do see one, treat it as the legacy
+fallback (something failed to suppress); reconcile via `job_status`
+either way.
+
 ### `[Internal task completion event]` is a HINT — verify before reacting
 
 OpenClaw fires `[Internal task completion event] status: completed

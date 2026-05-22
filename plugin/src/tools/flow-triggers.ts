@@ -1,21 +1,21 @@
 /**
  * Agent-side trigger management tools (the `flow-triggers` toolset).
  *
- * Until this file existed, the LLM had no way to manage flow trigger
- * subscriptions -- the gateway methods were UI-only. The five tools
- * below mirror the gateway methods in `flowTriggerRuntime.ts`, minus
- * `killAll` (deliberately UI-only; too dangerous to automate).
+ * Four tools — list, delete-flow, set-state, fire. The previous
+ * `flow_triggers_reregister_flow` was removed because accepting a new
+ * build does the same thing better (and the delete-then-insert sweep
+ * inside registerFlowTriggerStatesForFlow now keeps trigger rows in
+ * sync with the accepted manifest automatically). The remaining four
+ * tools have distinct verbs that don't collapse to flow_build.
+ *
+ * `flow_triggers_unregister_flow` is for the operator-driven "delete /
+ * retire this flow" case (UI / main agent) — NOT for compile-worker
+ * pre-build cleanup, which is now automatic.
  *
  *   flow_triggers_list             enumerate triggers (filter by flow/ws)
- *   flow_triggers_unregister_flow  DELETE all triggers for a flow
+ *   flow_triggers_unregister_flow  DELETE all triggers for a flow (retire)
  *   flow_triggers_set_state        pause / resume a trigger by id
- *   flow_triggers_fire        manually fire a trigger
- *   flow_triggers_reregister_flow  re-register triggers for one flow
- *
- * Common use: an operator renames or retires a flow, the old trigger
- * rows linger in `flow_trigger_state` with "recompile and accept the
- * latest source" errors; the agent now has a tool to clean them up
- * without falling back to raw SQLite or the slow tools/invoke path.
+ *   flow_triggers_fire             manually fire a trigger
  */
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
@@ -30,7 +30,6 @@ import {
   fireCompiledTrigger,
   buildChannelMessageTriggerInput,
 } from "../flowTriggerRuntime.js";
-import { listFlows } from "../flowList.js";
 
 function parseState(value: unknown): FlowTriggerRuntimeState {
   if (value === "active" || value === "disabled") return value;
@@ -85,7 +84,7 @@ export function createFlowTriggersListTool(_workspaceDir: string) {
 }
 
 // ---------------------------------------------------------------------------
-// flow_triggers_unregister_flow  (the DELETE)
+// flow_triggers_unregister_flow  (DELETE — operator retires a flow)
 // ---------------------------------------------------------------------------
 
 export function createFlowTriggersUnregisterFlowTool(_workspaceDir: string) {
@@ -93,12 +92,10 @@ export function createFlowTriggersUnregisterFlowTool(_workspaceDir: string) {
     name: "flow_triggers_unregister_flow",
     label: "Unregister all triggers for a flow",
     description:
-      "DELETE every trigger subscription row for the named flow. Useful when a " +
-      "flow has been renamed or retired and the old `flow_trigger_state` rows " +
-      "linger with 'recompile and accept' errors. Removes all rows matching " +
-      "`flowName` (optionally scoped to a `workspaceId`). Returns the count " +
-      "removed. The next compile of the flow will register fresh triggers " +
-      "from the manifest -- this tool ONLY removes the existing rows.",
+      "DELETE every trigger subscription row for the named flow. Use this when the operator " +
+      "RETIRES or DELETES a flow and no future flow_build will accept it (an accepted build " +
+      "auto-cleans stale rows for its own flow, so you do not need this tool before a recompile). " +
+      "Returns the count removed.",
     parameters: {
       type: "object",
       required: ["flowName"],
@@ -223,50 +220,3 @@ export function bindFireApi(api: OpenClawPluginApi) {
   FIRE_API_REF.current = api;
 }
 
-// ---------------------------------------------------------------------------
-// flow_triggers_reregister_flow
-// ---------------------------------------------------------------------------
-
-export function createFlowTriggersReregisterFlowTool(_workspaceDir: string) {
-  return {
-    name: "flow_triggers_reregister_flow",
-    label: "Re-register triggers for a flow",
-    description:
-      "Re-register all triggers for the named flow against the current source. " +
-      "Use after editing a flow's `## Trigger` block or fixing a stale trigger " +
-      "that says 'The flow source has changed since the accepted build'. " +
-      "The new rows reflect the latest source; old rows are replaced.",
-    parameters: {
-      type: "object",
-      required: ["workspaceId", "flowName"],
-      properties: {
-        workspaceId: { type: "string", description: "Workspace UUID where the flow lives." },
-        flowName:    { type: "string", description: "Flow name (kebab-case directory)." },
-        state:       { type: "string", enum: ["active", "disabled"], description: "State for the new rows; defaults to 'active'." },
-      },
-    },
-    async execute(_id: string, params: Record<string, unknown>) {
-      try {
-        const workspaceId = typeof params.workspaceId === "string" ? params.workspaceId : "";
-        const flowName    = typeof params.flowName    === "string" ? params.flowName    : "";
-        if (!workspaceId) return err("workspaceId is required");
-        if (!flowName)    return err("flowName is required");
-        const state: FlowTriggerRuntimeState = params.state == null ? "active" : parseState(params.state);
-        const flows = await listFlows({ workspaceId });
-        const flow = flows.find((entry) => entry.name === flowName);
-        if (!flow) return err("flow_not_found", { workspaceId, flowName });
-        const subscriptions = (flow.triggers ?? []).map((subscription) => setFlowTriggerState({ subscription, state }));
-        return ok({
-          ok: true,
-          flowName,
-          workspaceId,
-          registered: subscriptions.length,
-          subscriptions,
-          parseError: flow.parseError ?? null,
-        });
-      } catch (e) {
-        return err(e instanceof Error ? e.message : String(e));
-      }
-    },
-  };
-}

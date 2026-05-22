@@ -100,7 +100,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 
 Common ID-bearing routes the agent will want to build on the fly. Substitute the placeholder with a real ID returned from a tool call (don't invent IDs):
 
-- **Job** — `/jobs/<jobId>` · with tab `/jobs/<jobId>?tab=plan`
+- **Job** — `/jobs/<jobId>` · with tab `/jobs/<jobId>/plan` · worker session `/jobs/<jobId>/team/<taskId>`
 - **Agent** — `/agents/<name>` · with tab `/agents/<name>/skills`
 - **Workspace** — `/workspaces/<workspaceId>` (browser); files inside use `workspace://<workspaceId>/<path>` instead
 - **Flow run** — `/manage/flows/<runId>`
@@ -113,5 +113,5 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **Always link, never bare paths.** `[Memories](/manage/memories)` not `/manage/memories`.
 - **Relative paths only.** No absolute URLs, no host names — the UI handles routing.
 - **Use real IDs.** If you don't have the jobId / workspaceId / runId from a tool call, describe the page in words (e.g. "open the Jobs page and pick the one called 'X'") instead of inventing an ID.
-- **Tabs and query params are case-sensitive** in practice — use the lowercase values shown in the tables above.
+- **Job tabs are path segments, not query params** — `/jobs/<id>/team`, not `/jobs/<id>?tab=team`. Use the lowercase tab values shown in the tables above. (Other query params like `/search?scope=…` are still case-sensitive.)
 - **If a page isn't listed**, it isn't part of the maintained directory. Tell the operator and offer to add it rather than guessing.

@@ -65,12 +65,17 @@ export function installLlmCaptureHooks(api: OpenClawPluginApi): void {
       const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
       if (sessionKey && tn) {
         const rawResult = event?.result ?? event?.output ?? event?.toolResult;
-        const failureMessage = detectToolFailure({
+        const failure = detectToolFailure({
           isError: event?.isError,
           error: event?.error,
           result: rawResult,
         });
-        if (failureMessage) recordToolFailure(sessionKey, tn, failureMessage);
+        // Skip recording exploratory failures (resource probes returning
+        // not_found, idempotent task lifecycle retries, dependency waits).
+        // They're expected outcomes -- recording them would arm the
+        // success-after-failure hint and trigger an unwanted save-the-lesson
+        // ceremony on the next successful call. See EXPLORATORY_ERROR_CODES.
+        if (failure && !failure.exploratory) recordToolFailure(sessionKey, tn, failure.summary);
         // Track consecutive "Tool X not found" failures so the next prompt
         // build can break the agent out of a retry loop with a strong
         // warning. Catches the long-tail case where the in-memory promotion

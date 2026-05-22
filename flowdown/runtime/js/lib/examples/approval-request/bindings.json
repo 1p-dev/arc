@@ -1,0 +1,15 @@
+{
+  "logLevel": "info",
+  "skills": [],
+  "reasoningAgentId": "main",
+  "operatorUrgency": "normal",
+  "escalationThreshold": 1000,
+  "accountingBaseUrl": "https://accounting.example.com/api",
+  "accountingCredsEnvVar": "ACCOUNTING_CREDENTIALS_PATH",
+  "paymentWebhookExpiryMs": 604800000,
+  "approvalPromptTemplate": "Approve this request from {requester}?\n\n{summary}\nAmount: {amount}{escalationNote}",
+  "noActionNote": "A non-request message arrived from {requester}: \"{text}\". No action taken.",
+  "paidMessageTemplate": "Your reimbursement for \"{summary}\" has been paid. Ref: {reimbursementId}.",
+  "agentTimeoutMs": 180000,
+  "operatorTimeoutMs": 7200000
+}

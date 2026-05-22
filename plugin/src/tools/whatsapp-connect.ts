@@ -196,7 +196,7 @@ export function createWhatsAppConnectTool(_sessionKey?: string) {
               if (!wa || !wa.enabled) {
                 return fail(
                   "not_configured",
-                  "WhatsApp channel is not enabled. Configure it first with gateway({ action: 'config.patch', path: 'channels.whatsapp', raw: JSON.stringify({ enabled: true, dmPolicy: 'allowlist', allowFrom: ['+<phone>'], groupPolicy: 'off' }) }). Ask the user for their phone number first.",
+                  "WhatsApp channel is not enabled. Configure it first with gateway({ action: 'config.patch', path: 'channels.whatsapp', raw: JSON.stringify({ enabled: true, dmPolicy: 'allowlist', allowFrom: ['+<phone>'], groupPolicy: 'disabled' }) }). Ask the user for their phone number first.",
                 );
               }
 

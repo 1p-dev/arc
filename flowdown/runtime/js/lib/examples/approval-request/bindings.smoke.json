@@ -1,0 +1,10 @@
+{
+  "logLevel": "debug",
+  "skills": [],
+  "reasoningAgentId": "main",
+  "escalationThreshold": 1000,
+  "accountingBaseUrl": "https://accounting.smoke.local/api",
+  "agentTimeoutMs": 5000,
+  "operatorTimeoutMs": 5000,
+  "paymentWebhookExpiryMs": 60000
+}

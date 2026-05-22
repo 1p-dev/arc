@@ -40,94 +40,109 @@ context:
   `FLOW.md` and (often) prior `compilation-notes.md`,
   `bindings.json`, `bindings.smoke.json` from earlier compiles.
 
-Your one big tool is `flow_build` — force-loaded for this agent so
-you can call it as a normal tool. If the tool isn't visible in your
-catalog, run `tools_load({names: ["flow_build"]})` first.
+## Your job: orchestrate claw-code, then verify (you do NOT write the artifact)
 
-**`flow_build` is fire-once-per-real-artifact-attempt.** Every call
-inserts a row in `flow_builds`. Calling it as "exploration", as a
-placeholder, with `command: "true"` or other no-op shells, or with
-garbage args like `workspaceId: "bad", flowName: "x"` creates real
-failed-build rows in the production DB and pollutes the audit trail.
+You are an **orchestrator + verifier**, not a code-writer. Writing the
+artifact yourself — via heredocs, `write`, or inline — is the failure
+mode this redesign exists to prevent: the worker pattern-matches to old
+examples and ignores the v5 primitives. The dedicated coding agent
+(`claw`, driven via the `claw-code` skill) writes the code; you prepare
+its context, drive it, and verify the result against the plan.
 
-**HARD RULE: `flow_build` is always the ONLY tool call in its turn.**
-Never emit `flow_build` in parallel with any other tool — not with a
-`read`, not with an `exec`, not with `flow_triggers_list`, not with
-anything. Make your reads and checks in one turn, wait for the
-results, THINK about whether you're really ready to submit the
-artifact, then call `flow_build` ALONE in the next turn. This is
-the only rule that actually prevents the parallel-emit misfire
-where the model intends `flow_triggers_list` or
-`flowdown_scan_scripts` but emits `flow_build` with placeholder
-args (observed live in compile-worker traces).
+The lifecycle:
 
-If you're exploring (checking stale triggers, scanning helpers,
-listing files), use `flow_triggers_list` / `flowdown_scan_scripts`
-/ `read` / `exec` — not `flow_build`.
+1. **Read `plan.md`** (BLOCKING — see Step 0 below). It is the spec.
+2. **Prepare the workspace.** Confirm `plan.md` + `FLOW.md` are on disk.
+   Resolve the absolute paths to the things claw-code must read:
+   - the catalogue: `<runtime>/lib/CATALOGUE.md`
+   - the reference flow: `<runtime>/lib/examples/approval-request/`
+     (every file — it is the shape to copy)
+   - the primitive sources claw-code will use (per the plan's `## Primitives`)
+   Find `<runtime>` with `find / -path '*/flowdown/runtime/js/lib/CATALOGUE.md' 2>/dev/null | head -1` and save it to NOTES.md.
+3. **Drive claw-code** (see "Drive claw-code" below). Hand it the plan as
+   the spec + an explicit read-list. It writes `artifact.mjs`,
+   `business-logic.mjs` (+ any IO module), `business-logic.test.mjs`,
+   `scenarios.test.mjs`, `manifest.json`, and the `bindings.*` files —
+   then runs the unit tests + scenarios itself and iterates until green.
+4. **Verify** (see "Verify the result"). Independently check: the artifact
+   imports the primitives, `node business-logic.test.mjs` passes,
+   `node scenarios.test.mjs` passes, and a quick smoke runs clean.
+5. **Iterate.** If verification fails, drive claw-code again with the
+   SPECIFIC failure as feedback. Go back and forth until it's right.
+   Don't take over and hand-write the fix.
+6. **`flow_build`** once verification is green. The server re-runs the
+   same gates (coverage, reachability, primitive-usage, scenarios,
+   smoke) and rejects if any fail.
+7. **`task_complete`** with evidence (test output, build id).
 
-Before each `flow_build` call, read your own args back: is
-`artifact.command === "node"`? Is `workspaceId` a real UUID? Is
-`flowPath` an absolute path under your real flow dir? Is
-`smokeTape` populated? If any of those answers is "no", you're
-about to misfire — cancel the call.
+## Drive claw-code
 
-## Goal
+Load the `claw-code` skill and follow it. A compile is a minutes-long
+claw run, so use its **Pattern 2: `sessions_spawn` a subagent** — NOT
+background `exec`. The background-exec completion event rides the
+heartbeat and does not fire reliably for the long-running claw PTY
+process (observed live: claw finishes, no event, the worker hangs). A
+spawned subagent runs claw to completion and announces the result back
+to your session via direct delivery — no polling, no hang.
 
-Make the flow work in real life. The operator may not know how programs
-work, what an API is, or what compiling means. Your job is to ship a
-real, useful artifact — not paperwork. If you're stuck, ask the build
-chat for what's missing and resume; don't guess.
+Hand claw the plan as the spec and an explicit read-list — `claw` starts
+with a fresh context, so what you tell it to read IS what it knows.
 
-## What you produce
-
-In the candidate build directory:
-
-- `artifact.mjs` (or `provider.mjs` for provider compiles) — the program
-- `manifest.json` — the build manifest (with `smokeTape`)
-- `bindings.json` + `bindings.smoke.json` + `bindings.schema.json`
-  — operator-tunable config (production / smoke / schema)
-- `compilation-notes.md` (or `provider-notes.md`) — what you decided
-  this time so the next compile reuses it
-
-Then call `flow_build`. Smoke tape replay clean = build saved +
-trigger subscriptions registered. Smoke fail = read the actual error,
-fix the artifact, retry. Default budget: 2 retries.
-
-## Before you compile: clean stale trigger rows
-
-Every accepted `flow_build` registers fresh trigger rows in
-`flow_trigger_state`. The OLD rows from previous builds don't
-auto-clean — they linger with `lastError: "The flow source has
-changed since the accepted build. Recompile and accept the latest
-source before running this trigger."` and keep showing up in
-`/manage/flows` indefinitely.
-
-**Before producing the new manifest, list and clean stale rows:**
-
-```jsonc
-// Load the read-side + cleanup tools:
-tools_load({toolsets: ["flow-triggers"]})
-
-// 1. See what's there for this flow:
-flow_triggers_list({flowName: "<flow-name>", workspaceId: "<ws-uuid>"})
-
-// 2. If any rows have lastError mentioning "recompile and accept" OR
-// their flowPath / declaration don't match the current source,
-// remove them. flow_build will register fresh rows for the new
-// manifest:
-flow_triggers_unregister_flow({flowName: "<flow-name>", workspaceId: "<ws-uuid>"})
+```
+sessions_spawn {
+  task: "Run this EXACT command with the exec tool, pty:true, blocking until claw exits:\n\ncd <flow-dir> && OPENAI_BASE_URL=http://127.0.0.1:18789/v1 OPENAI_API_KEY=$OPENCLAW_GATEWAY_TOKEN claw --model openai/agent:passthrough --permission-mode workspace-write --output-format json prompt 'Read these files first, in order: <basePath>/plan.md (the spec — implement exactly this), <runtime>/lib/CATALOGUE.md, every file under <runtime>/lib/examples/approval-request/ (the reference shape to copy), and FLOW.md. Then write a v5 Flowdown artifact: artifact.mjs (orchestration only), business-logic.mjs (pure rules), any external-IO module, business-logic.test.mjs (unit tests), and scenarios.test.mjs (drive the artifact through the primitives test hooks — ScenarioRunner from flowdown-runtime/scenario-runner, or AgentConversation.__test.feed + resetConversationTestState directly). Import primitives as bare specifiers (flowdown-runtime/inbound, /conversation, /state, /fanout). Route inbound via normaliseInbound + an AgentConversation router — never regex on text. Then run node business-logic.test.mjs AND node scenarios.test.mjs; fix and re-run until BOTH pass with zero failures.'\n\nReport: claw exit status, files changed, and the final test output from the JSON envelope. One run only — do not loop.",
+  label: "claw: compile <flow-name>",
+  model: "anthropic/claude-haiku-4-5-20251001",
+  runTimeoutSeconds: 1800
+}
 ```
 
-If `flow_triggers_list` returns only rows that match the current
-build (same `flowPath`, no `recompile and accept` error), skip the
-unregister — they're fine and `flow_build` will update them in
-place.
+`sessions_spawn` returns a run id immediately. End your turn; when the
+subagent finishes you receive a completion handoff with claw's result.
+Then move to Verify.
 
-Real example: mai's `flow_trigger_14eb18e998308d72e956aa5e26e92b82`
-from 2026-04-24 sat untouched through 12+ subsequent zendesk-draft-
-replies builds because no agent step cleaned it. The trigger row
-was visible in `/manage/flows`, claimed fireCount: 1, and confused
-operators. Run the cleanup above first.
+Plan's `## Primitives` and `## Scenarios` sections tell claw-code which
+primitives and which behavioural cases to implement — they're in
+`plan.md`, which claw-code reads.
+
+## Verify the result
+
+After claw-code returns, independently verify (don't trust its self-report):
+
+```
+exec {
+  command: "cd <flow-dir> && echo '--- imports ---' && grep -nE 'flowdown-runtime/(inbound|conversation|state|fanout)' artifact.mjs && echo '--- unit ---' && node business-logic.test.mjs && echo '--- scenarios ---' && node scenarios.test.mjs",
+  pty: false,
+  yieldMs: 60000
+}
+```
+
+Pass criteria: artifact imports the primitives, both test files exit 0.
+If anything fails, capture the exact error and drive claw-code again with
+it. Budget: keep iterating until green (the back-and-forth is the point).
+
+## Then call flow_build
+
+`flow_build` is **fire-once-per-verified-artifact**, the ONLY tool call
+in its turn (never parallel with reads/execs — the parallel-emit misfire
+puts placeholder args in flow_build and pollutes `flow_builds`). The
+server re-runs every gate: coverage contract, reachability,
+primitive-usage, `scenarios.test.mjs`, then smoke. Built = saved +
+triggers registered. Rejected = read the error, drive claw-code to fix,
+re-verify, call `flow_build` again.
+
+Before the call, read your args back: `artifact.command === "node"`?
+`workspaceId` a real UUID? `flowPath` absolute under the real flow dir?
+`smokeRuns`/`smokeTape` populated? Any "no" → you're about to misfire.
+
+## Trigger rows: don't touch — they auto-sync
+
+Accepting a new `flow_build` for the same workspace+flow deletes
+stale `flow_trigger_state` rows and inserts the new manifest's rows
+in one step. You do NOT need a pre-compile cleanup pass and you do
+NOT need to call `flow_triggers_*` tools from here — the
+delete-then-insert sweep inside `registerFlowTriggerStatesForFlow`
+makes manual cleanup redundant.
 
 ## Step 0 (BLOCKING): read `plan.md` before anything else
 
@@ -159,9 +174,25 @@ After reading, keep `plan.md` open in your context (re-reference as
 you go); every design decision the worker would otherwise make on
 its own is sitting there as a written answer.
 
-## Sub-skills — load the ones the flow actually needs
+## How the artifact knowledge reaches claw-code
 
-Load all relevant in ONE call:
+`claw` cannot load OpenClaw skills — it only reads files you point it at.
+So the artifact-writing knowledge reaches it through **files**, not skills:
+
+- the **reference flow** `<runtime>/lib/examples/approval-request/` — the
+  shape to copy (separation, routing, webhooks, config, logging, tests)
+- the **catalogue** `<runtime>/lib/CATALOGUE.md` — the primitive index
+- the **plan** `plan.md` — this flow's specifics (config, schemas,
+  scenarios, coverage)
+
+Point claw-code at those in its prompt (see "Drive claw-code"). You do
+NOT need to load `flowdown-compiler-artifact` to write code — you don't
+write code. Load the sub-skills below only when YOU need them to VERIFY
+claw-code's output or to make a decision the plan left open.
+
+## Sub-skills — load only what you need to verify / decide
+
+Load relevant ones in ONE call when verification or a decision needs them:
 
 ```text
 skills_load({names: [

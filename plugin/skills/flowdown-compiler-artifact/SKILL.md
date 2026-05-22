@@ -11,40 +11,101 @@ metadata:
 
 # Flowdown Compiler — Writing the Node artifact (manifest, smoke, runtime, gotchas)
 
-> **The plan you were given has a `## REQUIRED BY COMPILER — Coverage Contract`
-> table at the top. THAT is the contract you're graded against.** Every row is a
-> verb the FLOW.md uses. Every row needs you to:
->
-> 1. Write the implementation — call the runtime primitive named in the row,
->    with arguments derived from the FLOW.md context. A log line (`rt.info`) is
->    NEVER the right implementation for an action verb.
-> 2. Fill the "Implementation reference" cell with the real `<file>:<line>`.
-> 3. Fill the "Function name" cell.
-> 4. Flip the "Confirmed by worker" box from `☐` to `☑`.
->
-> When every row is filled and checked, copy the FINAL table verbatim into
-> `compilation-notes.md` under a `coverage:` heading. Only THEN call `flow_build`.
->
-> **`flow_build` rejects builds whose coverage block is missing, has empty cells,
-> or has unchecked boxes.** The coordinator's acceptance review opens every cited
-> file:line and verifies the code at that location actually performs the verb
-> — placeholders (log lines, comments, flag flips, TODOs) get rejected per row
-> and you're sent back to rewrite just that function. Build is not accepted until
-> every row passes verification. There is no "I shipped most of it" outcome.
+Use `claw-code` to write `artifact.mjs` (its `exec` pattern 2).
 
-The meat of writing the `.mjs` for **Node-kind** flows (the only
-compile kind today; future kinds — Python, n8n, etc. — will own
-sibling skills like `flowdown-compiler-python-artifact`). Manifest
-shape + smoke tape + runtime contract + the worker-context
-anti-patterns that have actually burned compile sessions + the
-gotchas the templates implement for you. Loaded by the
-`flowdown-compiler-node` router on every Node compile.
+The plan's `## REQUIRED BY COMPILER — Coverage Contract` table is the contract. Fill every row's `<file>:<line>`, function name, and `☑`. Copy the final table into `compilation-notes.md` under a `coverage:` heading before calling `flow_build`. `flow_build` rejects placeholders/unchecked rows. The coordinator's acceptance review opens every cited line and rejects placeholders (log lines, flag flips, TODOs).
+
+## Build on primitives, not raw rt.* (v5)
+
+The plumbing layer is shared. The plan's `## Primitives` section names which to use. Import them; do NOT reinvent inbound parsing, ask wrappers, smoke guards, state, or fanout.
+
+```js
+import { HumanConversation, AgentConversation } from "<runtime>/lib/conversation.mjs";
+import { normaliseInbound, matchToConversation } from "<runtime>/lib/inbound.mjs";
+import { useState } from "<runtime>/lib/state.mjs";
+import { Fanout } from "<runtime>/lib/fanout.mjs";
+```
+
+Read `flowdown/runtime/js/lib/CATALOGUE.md` and the source of each primitive before writing. The primitives own: smoke-target swap, the `FLOWDOWN_TEST_MODE` short-circuit, smoke-key naming, history, idempotency ledger. You stop hand-rolling all of it.
+
+**The routing rule is now structural.** First move on any human-written inbound:
+
+```js
+const inbound = normaliseInbound(rt);            // address bits only
+const router = new AgentConversation(rt, { id: "router", agentId: "main" });
+const route = await router.ask("route", `What action is the user taking?\n\n${inbound.text}`, ROUTE_SCHEMA);
+// dispatch on route.kind — NEVER on inbound.text shape or a regex
+```
+
+Match a reply to a party with `matchToConversation(inbound, openConversations)` — by sender, never by parsing a ref out of text.
+
+## Write scenarios.test.mjs (REQUIRED when the plan has a `## Scenarios` section)
+
+Turn each plan scenario into a runner case. `flow_build` runs `scenarios.test.mjs` before smoke and rejects the build on any failure. This is the load-bearing gate — it proves the artifact does the RIGHT thing, not just that it runs.
+
+```js
+import { ScenarioRunner } from "<runtime>/lib/scenario-runner.mjs";
+import { main } from "./artifact.mjs";
+
+const runner = new ScenarioRunner({ main });
+
+runner.scenario("operator kicks off a campaign", (t) => {
+  t.feedAgent("router", "route", { kind: "start_campaign" });
+  t.feedHuman("operator", "confirm_details", { outcome: "confirmed" });
+  return {
+    trigger: { channel: "email", senderId: "ops@example.com", text: "schedule a meeting" },
+    expect: (x) => {
+      x.usedLlmRouter("router");
+      x.asked("operator", "confirm_details");
+      x.notSent(/.*/);          // nothing sent before the operator confirms
+      x.routedVia("start_campaign");
+    },
+  };
+});
+
+await runner.run();
+```
+
+`main` must return its route decision (`{ routeKind }` or `{ kind }`) so `x.routedVia(...)` can assert it. Run `node scenarios.test.mjs` yourself in the TDD loop; iterate the artifact until every scenario passes, THEN call `flow_build`.
+
+## Agent selection on `rt.callAgent*`
+
+- `agentId:"passthrough"` — text-only LLM. Classification, summarisation, prose drafting against a schema. No tools, no shell.
+- `agentId:"main"` (or other tool-having agent) — required for shell commands, API calls, file reads, calendar/CRM/DB queries.
+
+A skill body in `skills:[...]` is prompt guidance — it does not give passthrough new tools. Targeting passthrough for a skill that says "run `gog calendar list`" gets you a hallucinated answer.
+
+## Interpreting human-written content
+
+Route through `rt.callAgentJson`. Pass the question, the reply text, and a strong JSON schema. Don't regex or split human text in code.
+
+## Routing inbound is interpretation
+
+On any human-written trigger, the first move is `normaliseInbound(rt)` (address bits) then an `AgentConversation` ask with a discriminated schema of every action kind the flow handles. Dispatch on the LLM's answer. No if/else on payload fields, no regex on text. (See "Build on primitives" above — the `AgentConversation` router IS this rule, made structural.)
+
+## Persist reply payload before the next runtime call
+
+When `askHuman` / `awaitMatch` resumes, write the reply (or LLM-classified version) to the originating record (campaign, ticket, conversation) BEFORE the next `rt.callAgent` / `rt.notifyHuman` / `rt.send`. Otherwise downstream steps run against stale state.
+
+## Smoke constants stay behind `isSmoke()`
+
+Any `SMOKE`-prefixed id, default fixture, or hard-coded sample is reachable only via `if (isSmoke()) {...}`. Production paths use the real record id from state. A `campaignId: "GMS-SMOKE"` in a live `rt.callAgent` log means a SMOKE constant leaked.
+
+## Timeouts scale with the agent
+
+`passthrough` returns in seconds. `main` (or any tool-having agent) running real work takes longer — give those calls 180000-300000ms (3-5 min). A 30s timeout on `agentId:"main"` calls intermittently and crashes mid-resume.
+
+## Run the smoke tape against your artifact before `flow_build`
+
+Drive `claw` to actually execute the artifact (`node artifact.mjs` with smoke env vars + smoke input) and inspect the post-run state file. Assert the Coverage Contract rows: operator confirmation populated the right fields; no SMOKE-prefixed id appears in production paths; agent calls didn't time out; resume continued past every ask. Fix and re-run on failure. Only call `flow_build` when the smoke runs clean.
+
+## Each scenario must exercise its Coverage Contract row's function
+
+For every Coverage Contract row, the smoke tape MUST include an entry that fires the scenario the row describes (e.g. operator kickoff with no campaignRef → row whose function is `runOperatorCampaign`; invitee Yes/Maybe/No reply → row whose function is `interpretReply`). When you run that smoke entry in the TDD loop above, the row's named function MUST have been called — verify via its `rt.info` log line, its state-file write, or its return value. **A scenario where the artifact returns `ok:true` without calling the row's function is a routing bug.** That is the failure mode where `runOperatorCampaign` gets defined but `handleChannelMessageTrigger` never dispatches to it; static reachability shows the function as called from `main()`, but the dispatch condition (`if (payload?.message)`) routes every real trigger to the wrong branch. The only way to catch this is per-scenario log assertion.
 
 ## Manifest
 
-Required: `flowName`, `flowPath`, `sourceHash`, `artifact`, `smokeTape`
-(or `smokeRuns`). Optional: `triggerSubscriptions`, `bindings`,
-`entryPoint`.
+Required: `flowName`, `flowPath`, `sourceHash`, `artifact`, `smokeTape` (or `smokeRuns`). Optional: `triggerSubscriptions`, `bindings`, `entryPoint`.
 
 ```json
 {
@@ -56,10 +117,7 @@ Required: `flowName`, `flowPath`, `sourceHash`, `artifact`, `smokeTape`
     { "providerName": "zendesk-webhook-default", "eventType": "zendesk.ticket.created" }
   ],
   "smokeTape": [
-    {
-      "for":     "ask_human:step=decide_refund",
-      "payload": { "outcome": "approved", "amount": 25.00 }
-    }
+    { "for": "ask_human:step=decide_refund", "payload": { "outcome": "approved", "amount": 25.00 } }
   ],
   "bindings": {
     "credentials": [{ "envVar": "ZENDESK_CREDENTIALS_PATH", "name": "zendesk" }]
@@ -68,9 +126,9 @@ Required: `flowName`, `flowPath`, `sourceHash`, `artifact`, `smokeTape`
     "inputSchema": {
       "type": "object",
       "properties": {
-        "ticketId":   { "type": "string", "description": "Zendesk ticket id" },
-        "amount":     { "type": "number", "description": "Refund amount", "default": 25 },
-        "reason":     { "type": "string", "description": "Why we're refunding" }
+        "ticketId": { "type": "string" },
+        "amount":   { "type": "number", "default": 25 },
+        "reason":   { "type": "string" }
       },
       "required": ["ticketId", "reason"],
       "additionalProperties": false
@@ -80,21 +138,13 @@ Required: `flowName`, `flowPath`, `sourceHash`, `artifact`, `smokeTape`
 }
 ```
 
-### Entry Point (direct-invocation manifest field)
+### Entry Point
 
-Emit `entryPoint` when the source FLOW.md has a `## Entry Point`
-section (parsed by the linter into a JSON Schema, available on
-`parsedFlow.entryPoint.inputSchema`). The gateway persists this
-schema on the build row; `flow_runs_start` validates `input`
-against it before spawning. The artifact MUST re-validate at the
-top of `main()` (see "Runtime contract" below).
+Emit `entryPoint` when FLOW.md has `## Entry Point` (linter parses it onto `parsedFlow.entryPoint.inputSchema`). The gateway persists this on the build row and `flow_runs_start` validates `input` against it. The artifact MUST re-validate at the top of `main()`.
 
-If the source has both `## Trigger` and `## Entry Point`, emit
-BOTH `triggerSubscriptions` AND `entryPoint` — the artifact handles
-both invocation reasons.
+If the source has both `## Trigger` and `## Entry Point`, emit BOTH `triggerSubscriptions` AND `entryPoint`.
 
-For multi-branch coverage (e.g. testing the approve path AND the
-decline path separately):
+Multi-branch coverage:
 
 ```json
 "smokeRuns": [
@@ -103,24 +153,15 @@ decline path separately):
 ]
 ```
 
-The platform plays each tape in turn for acceptance.
-
 ### Trigger subscription shapes
 
-The `triggerSubscriptions` array carries one row per inbound source the flow listens to. The shape that ends up in the manifest depends on what kind of trigger the FLOW.md `## Trigger` section described.
-
-**Channel message** (covered by the per-channel reference docs — see `flowdown-compiler-providers`):
+Channel message (see `flowdown-compiler-providers` for per-channel reference):
 
 ```json
-{
-  "type": "event",
-  "eventType": "channel.message",
-  "channel": "email",
-  "filter": { "accountId": "support" }
-}
+{ "type": "event", "eventType": "channel.message", "channel": "email", "filter": { "accountId": "support" } }
 ```
 
-**Webhook trigger** (persistent URL that starts a new flow run on every POST). Use this when FLOW.md says "Run when GitHub pushes to my deploy branch" / "Whenever Stripe Connect sends an account.updated event" / etc. The path is `${OPENCLAW_PUBLIC_URL}/webhooks/<name>`. Pair with the `webhook-triggered.mjs` template:
+Webhook trigger (persistent URL — `${OPENCLAW_PUBLIC_URL}/webhooks/<name>`, paired with `webhook-triggered.mjs` template):
 
 ```json
 {
@@ -135,182 +176,91 @@ The `triggerSubscriptions` array carries one row per inbound source the flow lis
 }
 ```
 
-The `name` is the path segment after `/webhooks/`. Two flows registering the same name both fire on each delivery; that's intentional (parallel handlers). HMAC verification at the gateway is optional — when `signingSecretEnv` is set, a request must carry a matching signature in `signingHeader` (default `x-webhook-signature`, common alternatives `x-hub-signature-256` for GitHub) computed as `${signingAlgorithm}(secret, body)`. Provider-specific signing schemes (Stripe's prefix-and-timestamp form, etc.) still need verification IN the artifact — the gateway only does plain HMAC. Without `signingSecretEnv`, the URL is path-as-secret only; safe for fully internal services, NOT for anything you'd hand to a public service.
+`name` is the path segment after `/webhooks/`. Two flows with the same name both fire on each delivery (intentional). When `signingSecretEnv` is set the gateway verifies `${signingAlgorithm}(secret, body)` against `signingHeader` (default `x-webhook-signature`). Provider-specific signing schemes (Stripe's prefix-and-timestamp etc.) need verification IN the artifact — the gateway only does plain HMAC. Without `signingSecretEnv` the URL is path-as-secret only.
 
-**Capability gate**: BEFORE emitting any `eventType:"webhook.fired"` subscription, query `flow.runtime.capabilities`. If `webhooks.available === false`, refuse the compile and tell the operator to set `OPENCLAW_PUBLIC_URL` (see `OPERATIONS.md` → Public URL configuration). Without it, the trigger row gets created but the URL is unreachable so it's a silent broken state.
+**Capability gate**: BEFORE emitting any `eventType:"webhook.fired"`, query `flow.runtime.capabilities`. If `webhooks.available === false`, refuse the compile and tell the operator to set `OPENCLAW_PUBLIC_URL` (see OPERATIONS.md → Public URL configuration). Otherwise the trigger row gets created but the URL is unreachable.
 
-**Cron** + provider triggers: see `flowdown-compiler-providers` for per-channel reference docs.
+Cron + provider triggers: `flowdown-compiler-providers`.
 
 ## Smoke tape — the compiler's responsibilities
 
-Full smoke contract (one-process replay, env vars, `for` ↔ `smokeKey`
-matching, `smokeRuns` shape) lives in `flowdown-tools`. Your
-side of the contract:
+Full smoke contract (one-process replay, env vars, `for` ↔ `smokeKey` matching, `smokeRuns` shape) is in `flowdown-tools`. Your side:
 
-- **Emit at least one tape entry per `rt.ask_*` / `rt.await` call.** A
-  missing entry causes `smoke_tape_exhausted` and the build is
-  rejected.
-- **Attach a stable `metadata.__rt.smokeKey` to each ask / await call**
-  in the artifact, and set the tape entry's `for` field to the same
-  value. Pick a deterministic scheme — step name
-  (`"ask_human:step=decide_refund"`), source position, hash — as long
-  as the keys match on both sides.
-- **Tape payloads must validate against the ask's schema.** Happy-path
-  payload for the default tape; multi-branch coverage via
-  `smokeRuns: [{tape:[...]}, {tape:[...]}]`.
-- **Source-level `> **Smoke:**` hints in FLOW.md pin a specific
-  outcome.** Otherwise pick the happy-path branch.
+- One tape entry per `rt.ask_*` / `rt.await` call. Missing entry → `smoke_tape_exhausted` rejects the build.
+- Attach a stable `metadata.__rt.smokeKey` to each ask/await; set the tape entry's `for` to the same key. Any deterministic scheme (step name, source position, hash).
+- Tape payloads must validate against the ask's schema.
+- Source-level `> **Smoke:**` hints pin an outcome; otherwise pick happy-path.
 
 ## Calling `flow_build`
 
-The worker calls `flow_build` directly. It's a plugin tool wired into
-the v4 runtime allowlist, so it's there by default with no env-var
-setup, no WebSocket dance, no sqlite3 hackery. Body shape matches the
-underlying `flow.build` RPC; the tool just wraps it.
+The worker calls `flow_build` directly (plugin tool, v4 runtime allowlist, no env-var setup). It wraps `flow.build` RPC.
 
-**`flow_build` is force-loaded for the flowdown-compiler agent — but
-if it isn't in your tool catalog yet, run
-`tools_load({names: ["flow_build"]})` first to attach the schema.
-Don't fall back to `exec curl /tools/invoke`; that's the slow path
-the tool exists to replace.**
+`flow_build` is force-loaded for `flowdown-compiler`. If it isn't in your tool catalog, run `tools_load({names: ["flow_build"]})`. Don't fall back to `exec curl /tools/invoke`.
 
 ```jsonc
 flow_build({
   workspaceId: "<workspace-uuid>",
   flowName: "<flow-name>",
-  flowPath: "/abs/path/to/flows/<flow-name>/FLOW.md",   // ABSOLUTE — see below
+  flowPath: "/abs/path/to/flows/<flow-name>/FLOW.md",   // ABSOLUTE
   artifact: { command: "node", args: ["artifact.mjs"], cwd: "/abs/path/to/flow-dir" },
   smokeTape: [
-    { for: "ask_human:step=<step-name>", payload: { /* matches the ask's schema */ } },
-    // ... one entry per ask_*/await call in the artifact
+    { for: "ask_human:step=<step-name>", payload: { /* matches schema */ } },
   ],
-  bindings: { credentials: [] },          // optional
-  sourceText: "<FLOW.md content>",        // optional, audit-only
-  triggerSubscriptions: [ /* ... */ ],    // optional, registered atomically on accept
+  bindings: { credentials: [] },
+  sourceText: "<FLOW.md content>",
+  triggerSubscriptions: [ /* ... */ ],
 })
 ```
 
-Returns `{ build, acceptance, triggers }` — `build.id` is the
-accepted build id, `acceptance.status === "passed"` means smoke ran
-clean, `triggers.registered` is the count of subscriptions wired up.
+Returns `{ build, acceptance, triggers }`.
 
-**Always pass an absolute `flowPath`.** Relative paths cause empty
-trigger registration because the gateway can't re-read the source
-during trigger setup. Observed regression: relative path → zero
-triggers, manual rebuild with absolute path → triggers register.
+**Always pass absolute `flowPath`.** Relative paths register zero triggers (the gateway can't re-read the source for trigger setup).
 
-**Always pass `workspaceId` set to the workspace where the FLOW.md
-actually lives** — the UUID, not a slug, and not omitted. Without it,
-`resolveWorkspaceId` falls through to the system-default workspace
-("Default", a different UUID from "main"); the build registers
-under that workspace; the flow listing finds the FLOW.md under the
-correct workspace, sees no build with the matching `workspaceId`,
-and falls back to the prose-inferred trigger declaration (typed as
-`"webhook"` instead of `"event"`, missing the manifest-side filter).
-Net result: the trigger row exists in `flow_trigger_state` but the
-ingress lookup misses it and inbound POSTs return 404. The compile
-session always knows the operator's workspace UUID via the chat
-context — pass it explicitly.
+**Always pass `workspaceId` set to the workspace where FLOW.md lives** — the UUID, not a slug. Without it `resolveWorkspaceId` falls through to the system-default workspace ("Default"); the build registers there; the flow listing under the correct workspace falls back to prose-inferred declaration (typed `"webhook"` instead of `"event"`, no manifest filter). Net effect: the trigger row exists but the ingress lookup misses it and inbound POSTs 404. The compile session knows the workspace UUID via chat context — pass it explicitly.
 
 ## Worker-context anti-patterns
 
-The patterns below are easy to slip into and waste worker time.
-Skip them.
-
-### Don't hand-roll a WebSocket gateway client
-
-Reinventing `/tmp/easy-rpc.mjs` or `/tmp/gateway-rpc.mjs` to call
-`flow.build` directly does not work. Worker subagents don't have
-device pairing; every attempt fails with `origin not allowed` /
-`Tool not available` / `pairing required`. Call `flow_build`
-directly — it's the plugin tool that exists to avoid this.
-
-### Don't use `flowdown rpc flow.build`
-
-The CLI's auto-discovery of `EASY_GATEWAY_URL` +
-`OPENCLAW_GATEWAY_TOKEN` doesn't fire from worker context. Even
-after manually setting both, the call fails for unrelated handshake
-reasons. Use `flow_build` directly.
-
-### Don't `tools/invoke` HTTP for `flow_runs_start` + sqlite3 write into `flow_builds`
-
-That bypasses validation, smoke gate, and trigger registration. The
-build row appears but it's not actually a smoke-validated build.
+- **Don't hand-roll a WebSocket gateway client** for `flow.build`. Workers have no device pairing — every attempt fails (`origin not allowed` / `pairing required`). Call `flow_build` directly.
+- **Don't use `flowdown rpc flow.build`** — CLI auto-discovery of `EASY_GATEWAY_URL` / `OPENCLAW_GATEWAY_TOKEN` doesn't fire from worker context.
+- **Don't `tools/invoke` HTTP for `flow_runs_start` + sqlite3 write into `flow_builds`** — bypasses validation, smoke gate, trigger registration.
 
 ### Artifact imports MUST be bare specifiers — symlink the runtime dir
 
-Generated `artifact.mjs` files import the SDK + helpers via bare
-specifiers:
-
 ```js
 import { FlowdownRuntime } from "flowdown-runtime";
-import { loadFlowConfig, runArtifact, setStep, smokeOverrideTarget }
-  from "flowdown-runtime/helpers";
+import { loadFlowConfig, runArtifact, setStep, smokeOverrideTarget } from "flowdown-runtime/helpers";
 ```
 
-The `flowdown-runtime` package isn't installed via npm — the runtime
-ships with the platform under `~/.openclaw/extensions/team-orchestration/flowdown/runtime/js/`.
-That directory carries its own `package.json` with an `exports` map
-(`.` → `flowdown-runtime.mjs`, `./helpers` → `helpers.mjs`), so a
-plain symlink into the flow's `node_modules` is enough to make the
-bare imports resolve:
+`flowdown-runtime` ships with the platform at `~/.openclaw/extensions/team-orchestration/flowdown/runtime/js/` and has its own `package.json` exports map. Symlink it:
 
 ```bash
-FLOW_DIR=/home/operator/.openclaw/workspaces/main/flows/<name>
-RUNTIME_DIR=/home/operator/.openclaw/extensions/team-orchestration/flowdown/runtime/js
+FLOW_DIR=/home/<operator>/.openclaw/workspaces/main/flows/<name>
+RUNTIME_DIR=/home/<operator>/.openclaw/extensions/team-orchestration/flowdown/runtime/js
 mkdir -p "$FLOW_DIR/node_modules"
 ln -snf "$RUNTIME_DIR" "$FLOW_DIR/node_modules/flowdown-runtime"
 ```
 
-Verify by running `node --input-type=module -e "import('flowdown-runtime')"`
-from `$FLOW_DIR` — should resolve without error.
+Verify: `node --input-type=module -e "import('flowdown-runtime')"` from `$FLOW_DIR`.
 
-**Do NOT fall back to absolute filesystem paths** like
-`/home/.../flowdown-runtime.mjs` in the import statement — that
-breaks portability and ties the build to one machine.
+Do NOT use absolute filesystem paths in imports — breaks portability. Do NOT hand-craft a wrapper `node_modules/flowdown-runtime/` dir with its own package.json — a dir-symlink is all you need. If a previous worker created such a wrapper, delete it before re-symlinking.
 
-**Do NOT hand-craft a wrapper `node_modules/flowdown-runtime/`
-directory with its own package.json + symlinked .mjs files.** The
-runtime's own package.json + a single dir-symlink is all you need.
-If a previous worker created such a wrapper, delete it before
-re-symlinking:
+### Use `smokeOverrideTarget` for smoke branching
 
-```bash
-rm -rf "$FLOW_DIR/node_modules/flowdown-runtime"
-ln -snf "$RUNTIME_DIR" "$FLOW_DIR/node_modules/flowdown-runtime"
+```js
+import { smokeOverrideTarget } from "flowdown-runtime/helpers";
+const target = smokeOverrideTarget(rt, { kind: "operator" });
 ```
 
-### Use `smokeOverrideTarget` for smoke branching, don't invent your own
+Returns the production target unless `input.mediatorSessionKey` is set, in which case it pins to that synthetic session — what the smoke tape replay relies on. Don't invent `isSmoke()` env checks + `smokeClassification()` shortcuts — they bypass tape replay and create two parallel paths to keep in sync.
 
-If your artifact needs different behaviour under
-`FLOWDOWN_ACCEPTANCE_SMOKE=1`, use `smokeOverrideTarget(rt,
-productionTarget)` from `flowdown-runtime/helpers`. It returns the
-production target unless `input.mediatorSessionKey` is set, in which
-case it pins to that synthetic session — which is exactly what the
-smoke tape replay relies on.
+### orchestration DB schema gotchas
 
-**Don't** invent `isSmoke()` env checks + `smokeClassification()`
-shortcuts that bypass the ask altogether. Two problems with the
-shortcut path:
-- The smoke tape entry never gets matched (the helper uses tape
-  replay; your env-check skips it entirely).
-- Your artifact ends up with two parallel paths (smoke shortcut +
-  production await→resume) that have to be kept in sync forever.
+- `flow_run_events` does NOT exist. Events table is `flow_events` (column `runId`).
+- `flow_trigger_state` has NO `type` column. Columns: `id`, `workspaceId`, `flowName`, `flowPath`, `state`, `declaration`, `registeredAt`, `fireCount`, `lastError`. The trigger declaration is in `declaration` (JSON).
 
-### Don't probe the orchestration DB schema by guessing column names
+Run-key columns per table:
 
-Two tables that look obvious but aren't:
-- **`flow_run_events` does NOT exist.** The events table for a flow
-  run is `flow_events` (column `runId`, not `flow_run_id`).
-- **`flow_trigger_state` exists but DOES NOT have a `type` column.**
-  It stores state fields (`id`, `workspaceId`, `flowName`,
-  `flowPath`, `state`, `declaration`, `registeredAt`, `fireCount`,
-  `lastError`). The full trigger declaration is in `declaration`
-  (JSON), not in a `type` column.
-
-Each `flow_*` table uses a different key column for "this run":
-
-| Table | Key column for the run |
+| Table | Key column for "this run" |
 |---|---|
 | `flow_runs` | `id` |
 | `flow_events` | `runId` |
@@ -319,200 +269,116 @@ Each `flow_*` table uses a different key column for "this run":
 | `pending_asks` | `ownerRunId` |
 | `flow_builds` | `id` (build id, NOT a run id) |
 
-A generic "WHERE runId OR id OR ownerRunId" query across multiple
-tables fails on whichever table doesn't have the column. Run
-`.schema <table>` for each table you intend to query before writing
-the SQL.
+### Misc
 
-### Don't `find | xargs grep` over `dist/` or binary assets
+- Searches over `~/.openclaw/extensions/team-orchestration/` hit minified JS + binary assets (fonts, PNGs). Restrict to `skills/*.md` or `plugin/src/*.ts`.
+- Heredoc with backticks: use single-quoted EOF (`<<'EOF'`) or write via Python — otherwise bash command-substitutes backtick content.
 
-Searching the team-orchestration extension dir or any bundled-JS
-location for an answer (`flow.build` definitions, etc.) hits
-minified output + binary assets (TTF fonts, PNGs). The grep dumps
-binary noise into the trace. Restrict to source dirs:
+## Use the shared helpers
 
-```bash
-find ~/.openclaw/extensions/team-orchestration/skills -name "*.md" -print | xargs grep -l ...
-find plugin/src -name "*.ts" -print | xargs grep -l ...
-```
-
-### Heredoc + content with backticks blows up bash
-
-Writing artifact.mjs via:
-
-```bash
-cat > artifact.mjs <<EOF
-... `bindings.json` ...
-EOF
-```
-
-…will command-substitute `bindings.json` before the file gets written.
-Use single-quoted EOF:
-
-```bash
-cat > artifact.mjs <<'EOF'
-... `bindings.json` ...
-EOF
-```
-
-…or generate via Python:
-
-```bash
-python3 -c "from pathlib import Path; Path('artifact.mjs').write_text('''...''')"
-```
-
-## Use the shared helpers — don't copy-paste
-
-Common artifact patterns live in `flowdown-runtime/helpers`. Use them.
-Don't reimplement `loadFlowConfig`, smoke-override targets, `__rt.step`
-reads/writes, or the `main().catch(...)` shutdown block — the helpers
-ARE the canonical implementations. A bug fixed in a helper fixes
-every flow at once; a bug copy-pasted across 7 templates has to be
-patched 7 times.
+Common artifact patterns live in `flowdown-runtime/helpers`. Bug fixed in a helper fixes every flow at once.
 
 ```js
 import { FlowdownRuntime } from "flowdown-runtime";
 import {
   currentStep,        // read __rt.step
-  interpolate,        // {placeholder} substitution in goal/greeting templates
+  interpolate,        // {placeholder} substitution
   loadFlowConfig,     // read FLOWDOWN_FLOW_CONFIG_PATH + merge over defaults
-  runArtifact,        // bottom-of-file shutdown handler — call with main
+  runArtifact,        // bottom-of-file shutdown handler
   setStep,            // write __rt.step
-  smokeOverrideTarget,// production target unless input.mediatorSessionKey is set
+  smokeOverrideTarget,
 } from "flowdown-runtime/helpers";
 ```
 
-See `flowdown/runtime/js/helpers.mjs` for the source +
-`tests/unit/helpers.test.ts` for the contract. Six helpers cover all
-the boilerplate the v4 templates used to duplicate. If you find yourself
-writing one of those patterns from scratch in a new template or compiled
-flow, reach for the helper instead.
+Source: `flowdown/runtime/js/helpers.mjs`. Contract: `tests/unit/helpers.test.ts`.
 
 ## What the artifact must honour
 
-`flowdown-tools` § "How a v4 artifact actually runs" describes the
-trigger/resume/final invocation model and exit-code semantics —
-read it once.
+`flowdown-tools` § "How a v4 artifact actually runs" has the trigger/resume/final invocation model and exit codes.
 
-`rt.reason` reads `EASY_INVOCATION_REASON` and is one of three values:
+`rt.reason` reads `EASY_INVOCATION_REASON`:
 
-- `"trigger"` — external provider fired the flow (cron / webhook /
-  channel message). `rt.input` is the normalised provider payload.
-- `"resume"` — subsequent invocation after `rt.await` matched. Read
-  `rt.resumeEvent` for the matched event.
-- `"direct"` — agent or operator started the run via
-  `flow_runs_start`. `rt.input` is the validated entry-point input.
-  Only fires when the source FLOW.md declared `## Entry Point` —
-  `flow_runs_start` refuses with `not_direct_callable` otherwise,
-  so the artifact never sees `"direct"` without a schema.
+- `"trigger"` — provider fired (cron/webhook/channel message). `rt.input` = normalised provider payload.
+- `"resume"` — after `rt.await` matched. Read `rt.resumeEvent`.
+- `"direct"` — agent or operator invoked via `flow_runs_start`. `rt.input` = validated entry-point input. Only fires when source declared `## Entry Point`.
 
-The shape of `main()` for a trigger-only flow:
+Trigger-only `main()`:
 
 ```js
 import { FlowdownRuntime } from "flowdown-runtime";
-import { runArtifact, currentStep, setStep } from "flowdown-runtime/helpers";
+import { runArtifact, currentStep } from "flowdown-runtime/helpers";
 
 async function main() {
   const rt = FlowdownRuntime.fromEnv();
-
   if (rt.reason === "trigger") return handleTrigger(rt);
 
-  // reason === "resume"
   const step = await currentStep(rt);
   switch (step) {
-    case STEP.AWAITING_DECISION:
-      return handleDecision(rt, rt.resumeEvent.event);
-    default:
-      return rt.result({ data: { ok: false, error: "unknown_resume_step", step } });
+    case STEP.AWAITING_DECISION: return handleDecision(rt, rt.resumeEvent.event);
+    default: return rt.result({ data: { ok: false, error: "unknown_resume_step", step } });
   }
 }
 
 runArtifact(main);
 ```
 
-For a direct-callable flow (source has `## Entry Point`), validate
-input at the top of `main()` and branch on `reason`:
+Direct-callable (source has `## Entry Point`) — validate at top, branch on `reason`:
 
 ```js
-import { FlowdownRuntime } from "flowdown-runtime";
 import { runArtifact, currentStep, validateEntryPointInput } from "flowdown-runtime/helpers";
 
-// Embedded by the compiler from the source's parsed ## Entry Point.
-const INPUT_SCHEMA = {
-  type: "object",
-  properties: {
-    meetingTitle: { type: "string" },
-    durationMins: { type: "number", default: 60 },
-    invitees:     { type: "array" },
-  },
-  required: ["meetingTitle", "invitees"],
-  additionalProperties: false,
-};
+const INPUT_SCHEMA = { /* embedded by compiler from parsed ## Entry Point */ };
 
 async function main() {
   const rt = FlowdownRuntime.fromEnv();
-
   if (rt.reason === "direct") {
     const input = validateEntryPointInput(rt.input, INPUT_SCHEMA);
     return handleDirect(rt, input);
   }
   if (rt.reason === "trigger") return handleTrigger(rt);
-
-  // reason === "resume"
+  // resume:
   const step = await currentStep(rt);
-  // ... resume dispatch
+  // ... dispatch
 }
 
 runArtifact(main);
 ```
 
-For a flow with BOTH `## Trigger` AND `## Entry Point`, handle all
-three reasons. Direct starts the campaign; trigger handles inbound
-events; resume continues after awaits. `validateEntryPointInput`
-applies defaults from the schema for any optional fields the caller
-omitted — use its return value, not the raw `rt.input`.
+For BOTH `## Trigger` AND `## Entry Point`, handle all three reasons. `validateEntryPointInput` applies defaults — use its return value, not the raw `rt.input`.
 
-### Canonical runtime envelope — what `rt.input` looks like for a trigger
+### Canonical runtime envelope — `rt.input` for triggers
 
-This is the actual shape the runtime delivers to `rt.input` when
-`rt.reason === "trigger"`. Hand-grown lookups guessing the path
-(`rt.trigger.eventType`, `rt.input.event.eventType`, etc.) silently
-miss because the canonical location is fixed and shallower lookups
-return `undefined`. Encode the canonical paths in the artifact and
-nothing else.
+The runtime delivers this exact shape. Hand-grown lookups guessing paths (`rt.trigger.eventType`, `rt.input.event.eventType`) silently return `undefined`. Encode these canonical paths and nothing else.
 
 ```jsonc
 // rt.input when reason === "trigger"
 {
   "trigger": {
     "id": "flow_trigger_<hash>",
-    "type": "event",                  // matches subscription kind
+    "type": "event",
     "reason": "natural" | "test_fire" | "replay",
     "declaration": {
       "type": "event",
-      "eventType": "flow.control",    // ← THIS is the canonical eventType
-      "filter": { ... },              // the subscription's filter clause
+      "eventType": "flow.control",    // ← canonical eventType
+      "filter": { ... },
       "description": "..."
     }
   },
-  "payload": { ... }                  // the trigger event's payload body
+  "payload": { ... }                  // trigger event payload body
 }
 ```
 
-The canonical readers — use these EXACTLY, not creative variants:
+Canonical readers — use EXACTLY:
 
 ```js
-// In handleTrigger(rt):
 const eventType = rt.input?.trigger?.declaration?.eventType;
 const triggerPayload = rt.input?.payload ?? {};
-const triggerReason = rt.input?.trigger?.reason; // "natural" / "test_fire"
+const triggerReason = rt.input?.trigger?.reason;
 ```
 
-For `channel.message` triggers specifically, the `payload` is the
-channel event:
+For `channel.message`, `payload` is the channel event:
 
 ```jsonc
-// rt.input.payload when declaration.eventType === "channel.message"
 {
   "message": {
     "channel": "email" | "telegram" | "...",
@@ -521,122 +387,51 @@ channel event:
     "chatId": "<thread-id>",
     "messageType": "text",
     "text": "<body>",
-    "subject": "<email subject if applicable>",
+    "subject": "<subject if email>",
     "ts": <epoch ms>
   },
-  "contactId": "<resolved contact id, if any>",   // ← from contacts directory
-  "contact": { ... }                              // full contact row, if resolved
+  "contactId": "<resolved contact id, if any>",
+  "contact": { ... }
 }
 ```
 
-`payload.contactId` is the runtime's contacts-directory match against
-the inbound sender. Use this to associate the message back to the
-campaign / known invitee. If `contactId` is null, the sender is
-not in the directory — the flow MUST decide whether to add them
-(via operator ask) or reject; see [[flowdown-compiler-contacts]].
+`payload.contactId` is the runtime's contacts-directory match against the inbound sender. If null, the sender isn't in the directory — the flow MUST decide (operator ask to add, or reject). See `flowdown-compiler-contacts`.
 
 For `webhook.fired`:
 
 ```jsonc
-{
-  "webhook": {
-    "name": "<registered name>",
-    "method": "POST",
-    "headers": { ... },
-    "body": <parsed or raw>,
-    "url": "...",
-    "receivedAt": <epoch ms>
-  }
-}
+{ "webhook": { "name": "...", "method": "POST", "headers": {...}, "body": <parsed or raw>, "url": "...", "receivedAt": <epoch ms> } }
 ```
 
-For `flow.control` (operator-initiated): `payload` is the entire
-control body — typed by the flow author. Validate it against
-`TRIGGER_PAYLOAD_SCHEMA` like any other input.
+For `flow.control` (operator-initiated): `payload` is the entire control body — typed by the flow author. Validate against `TRIGGER_PAYLOAD_SCHEMA` like any input.
 
 ### HARD CONTRACT: strict input validation + structured exits
 
-Treat the artifact as a state machine with a contract at every
-entry boundary AND every exit boundary. Neither the runtime nor
-the calling agent can recover gracefully from a flow that runs on
-partial input and then "exits paused, missing X" — that's a
-broken contract that wastes minutes of LLM time and leaves the
-operator staring at silence.
+Treat the artifact as a state machine with a contract at every entry AND every exit. The runtime can't recover from a flow that runs on partial input and "exits paused, missing X".
 
-**Every entry validates first, fails fast on missing input.**
+**Every entry validates first, fails fast.** For each `rt.reason`, validate `rt.input` against a declared schema at the top of `main()`. Missing required fields → exit cleanly with a structured failure result + non-zero exit code.
 
-For each `rt.reason` the flow accepts, validate at the top of
-`main()` against a declared schema BEFORE any business logic.
-Missing required fields → exit cleanly with a structured failure
-result and a non-zero exit code.
+**Envelope vs business state.** The trigger validator MUST check only what the channel adapter guarantees (`payload.message.channel`, `accountId`, `senderId`, `messageType`, and text-or-rawText for `channel.message`). It MUST NOT require business state — campaign refs, conversation ids, ticket numbers. Those are derived AFTER the trigger fires by looking up flow state. A trigger validator requiring `payload.campaignRef` rejects the inbound that's supposed to START the campaign — wrong layer.
 
-**What "required input" means — envelope vs business state.**
-
-The trigger validator MUST only check what the CHANNEL ADAPTER
-guarantees on every inbound. Concretely, for `channel.message`:
-`payload.message.channel`, `payload.message.accountId`,
-`payload.message.senderId`, `payload.message.messageType`, and
-text-or-rawText (one of these will be present). That's the
-envelope contract — the runtime delivers those fields every time.
-
-The trigger validator MUST NOT require business state — campaign
-references, conversation ids the flow tracks itself, in-flight
-session keys, ticket numbers, expected senders for a particular
-campaign. These are derived AFTER the trigger fires by reading
-the inbound and consulting flow-side persistent state. A trigger
-that requires `payload.campaignRef` rejects the FIRST inbound
-that's supposed to START a campaign — every kick-off is a
-"missing_input" failure. Wrong layer.
-
-The shape is:
-
-1. **Trigger validator (at main entry)**: envelope only. Reject
-   if the channel adapter somehow didn't include senderId, text,
-   etc. That should never happen in practice but is the right
-   contract boundary.
-2. **Business-state branching (inside handleTrigger)**: parse the
-   inbound, look it up against flow state (campaign id from
-   subject prefix, contact id from sender, etc.), branch into
-   "start new campaign" / "reply on existing campaign" /
-   "unmatched, ask operator". No validator rejection — branching.
-
-Treat the trigger validator like an HTTP framework's body-shape
-check, and business-state matching like the route handler's
-"does this user exist" lookup. Two different layers, two
-different responses.
+Two layers:
+1. **Trigger validator** (entry): envelope only.
+2. **Business-state branching** (`handleTrigger`): parse inbound, look up against flow state, branch into "start campaign" / "reply on existing" / "unmatched, ask operator". No validator rejection — branching.
 
 ```js
 async function main() {
   const rt = FlowdownRuntime.fromEnv();
 
-  // Direct: validate rt.input against INPUT_SCHEMA (already covered above).
   if (rt.reason === "direct") {
     const input = validateEntryPointInput(rt.input, INPUT_SCHEMA);
     return handleDirect(rt, input);
   }
 
-  // Trigger: validate trigger.payload against TRIGGER_PAYLOAD_SCHEMA
-  // — the same shape principle. Don't silently run with whatever
-  // arrived; the flow needs the same fields regardless of how it
-  // was woken up. Read from the canonical envelope paths (see
-  // "Canonical runtime envelope" above) — no creative variants.
   if (rt.reason === "trigger") {
-    const eventType = rt.input?.trigger?.declaration?.eventType;
     const payload = rt.input?.payload ?? {};
     const check = validateAgainstSchema(payload, TRIGGER_PAYLOAD_SCHEMA);
     if (!check.ok) {
-      await rt.error("missing required trigger payload fields", {
-        code: "missing_input",
-        missing: check.missing,
-      });
-      await rt.result({
-        data: {
-          ok: false,
-          code: "missing_input",
-          message: "Cannot start: missing required fields",
-          missing: check.missing,
-        },
-      });
+      await rt.error("missing required trigger payload fields", { code: "missing_input", missing: check.missing });
+      await rt.result({ data: { ok: false, code: "missing_input", missing: check.missing } });
       process.exit(1);
     }
     return handleTrigger(rt, payload);
@@ -650,36 +445,25 @@ async function main() {
 
 | Terminal shape | When | Result payload |
 |---|---|---|
-| **Success** | The business outcome was produced. | `await rt.result({data: {ok: true, ...businessResult}}); process.exit(0)` |
-| **Can't start** | Required input missing/invalid. | `await rt.result({data: {ok: false, code: "missing_input", missing: [...]}}); process.exit(1)` |
-| **Blocked** | External dependency unavailable / business rule failed. | `await rt.result({data: {ok: false, code: "blocked", reason: "..."}}); process.exit(1)` |
-| **Crashed** | Unhandled exception. | Runtime auto-finishes with `artifact_failed`; uncaught exception turns into exit-non-zero. Don't swallow these. |
-| **Suspended** | `rt.ask_*` / `rt.await` paused. | Not an exit; runtime resumes you when the ask/wait is satisfied. |
+| **Success** | Business outcome produced. | `rt.result({data: {ok: true, ...}}); exit 0` |
+| **Can't start** | Required input missing. | `rt.result({data: {ok: false, code: "missing_input", missing: [...]}}); exit 1` |
+| **Blocked** | External dep unavailable / business rule failed. | `rt.result({data: {ok: false, code: "blocked", reason: "..."}}); exit 1` |
+| **Crashed** | Unhandled exception. | Runtime auto-finishes with `artifact_failed`. Don't swallow. |
+| **Suspended** | `rt.ask_*` / `rt.await` paused. | Not an exit; runtime resumes on match. |
 
-**FORBIDDEN PATTERNS — do not ship these:**
+**Forbidden:**
 
-- `rt.result({data: {ok: true, paused: true, missing: [...]}})` — that's *"I gave up but I'm calling it success."* Use `{ok: false, code: "missing_input", missing: [...]}` + non-zero exit.
-- Running business logic, then asking the operator mid-flow for fields that should have been on the trigger payload. If the field is "required to start," validate at entry.
-- Catching an exception and returning `{ok: true}` — that's lying. Either recover and continue, or surface the error structurally.
+- `rt.result({data: {ok: true, paused: true, missing: [...]}})` — "I gave up but I'm calling it success." Use `{ok: false, code: "missing_input", missing: [...]}` + non-zero exit.
+- Running business logic then asking mid-flow for fields that should have been on the trigger payload. If "required to start", validate at entry.
+- Catching an exception and returning `{ok: true}` — lying. Recover and continue, or surface the error structurally.
 
-**Why this matters:** the calling agent (main, another flow, the
-coordinator) sees only `{flow_run.status, flow_run.output}` and
-surfaces it to the operator. A structured `ok: false, code:
-"missing_input", missing: [...]` becomes *"Couldn't start: I need
-X, Y, Z."* A loose `ok: true, paused: true, missing: [...]`
-becomes silence — the caller thinks the run succeeded.
+The calling agent sees only `{flow_run.status, flow_run.output}`. Structured `{ok: false, code: "missing_input", missing}` → *"Couldn't start: I need X, Y, Z."* Loose `{ok: true, paused: true}` → silence (caller thinks it succeeded).
 
-**Full logging at every transition.** Use `rt.info` / `rt.error`
-at each step boundary, around every `ask_*` / `await`, and on
-every validation pass/fail. The activity timeline is the operator's
-window into a flow they didn't write.
+**Full logging at every transition.** `rt.info` / `rt.error` at each step, around every `ask_*` / `await`, on every validation pass/fail.
 
 ### Smoke guards on YOUR direct calls
 
-`rt.notify_*` and mediator-bound `rt.ask_*` paths already dry-run
-under `FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1`. Your direct npm
-calls (Stripe, IMAP, raw `fetch`, file writes outside
-`FLOWDOWN_APP_DATA_DIR`) are NOT covered — guard them yourself:
+`rt.notify_*` and mediator-bound `rt.ask_*` already dry-run under `FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1`. Direct npm calls (Stripe, IMAP, raw `fetch`, file writes outside `FLOWDOWN_APP_DATA_DIR`) are NOT — guard them:
 
 ```javascript
 const SMOKE = process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1";
@@ -688,119 +472,57 @@ if (!SMOKE) await stripe.charges.create({ ... });
 
 ### Long loops INSIDE one invocation
 
-For batch work that genuinely belongs in one process invocation (no
-ask, no suspension), use `rt.heartbeat` periodically and honour
-`stopRequested === true`. Use `rt.progress` for visible progress and
-`rt.status` at phase boundaries.
+For batch work in one process (no ask, no suspension): `rt.heartbeat` periodically, honour `stopRequested === true`. Use `rt.progress` for visibility, `rt.status` at phase boundaries.
 
-For batch work that should yield between items (better
-crash-resumability + lets the platform schedule other work), suspend
-on a self-rearming timer:
+For work that should yield between items (better crash-resumability): suspend on a self-rearming timer.
 
 ```javascript
 return rt.await({ match: { kind: "timer", at: nowPlusMs(1000) } });
 ```
 
-The artifact resumes on the next tick, processes the next chunk,
-either suspends again or finishes. `batch-pipeline.mjs` is the
-reference.
+Resume on next tick, process next chunk, suspend or finish. Reference: `batch-pipeline.mjs`.
 
 ## Gotchas this system has actually hit
 
-These are the failures that burn retry budget if you forget them. The
-templates implement them all; check yours has them after editing.
-
 ### Things every artifact must do
 
-1. **Three-branch resume dispatch.** Every `ask_*` produces exactly
-   one of `ask.completed | ask.timeout | ask.failed`. The artifact
-   MUST handle all three. Emitting only the happy path means timeouts
-   and validation failures crash the run instead of degrading
-   cleanly.
+1. **Three-branch resume dispatch.** Every `ask_*` produces one of `ask.completed | ask.timeout | ask.failed`. Handle all three — happy-path-only crashes on timeouts/validation failures.
 
-2. **`target: {kind: "operator"}` in production.** The runtime
-   resolves it via the contacts directory + urgency to pick the right
-   channel. Hard-coded sessionKeys in production are smoke-test
-   affordances only. If a compiled flow ever uses `kind: "session"`
-   without the smoke-override pattern below, that's a smell.
+2. **`target: {kind: "operator"}` in production.** Runtime resolves via contacts directory + urgency. Hard-coded sessionKeys are smoke-only. `kind:"session"` without the smoke-override pattern is a smell.
 
-3. **Pass `greeting:` on every `ask_human`.** The runtime sends the
-   greeting on the resolved channel BEFORE suspending so the operator
-   gets pinged on Telegram / email / etc. instead of waiting silently.
-   Suppressed for `target.kind:"session"` (the bound LLM sees
-   PENDING_FLOW_ASKS on its next turn naturally). Default to a
-   sensible greeting derived from the goal:
+3. **Pass `greeting:` on every `ask_human`.** Runtime sends the greeting on the resolved channel BEFORE suspending so the operator gets pinged. Suppressed for `target.kind:"session"`. Default to a sensible greeting derived from the goal:
    ```js
    greeting: `Quick approval needed — ${summary}.`
    ```
 
-4. **`ask_human({target:{kind:"operator"}})` REQUIRES the smoke
-   override AND a smoke input mediatorSessionKey.** Without both,
-   smoke can't resolve the operator destination — the ask returns
-   without a `correlationId`, and the next `rt.await({match:{kind:
-   "correlation", id: undefined}})` fails with `match.id is required`.
-   This is the most-bitten smoke failure (3 of 4 r12 smoke runs).
+4. **`ask_human({target:{kind:"operator"}})` REQUIRES the smoke override AND a smoke input `mediatorSessionKey`.** Without both, smoke can't resolve the operator destination — the ask returns without `correlationId`, the next `rt.await({match:{kind:"correlation", id: undefined}})` fails. Most-bitten smoke failure.
 
-   Two changes the artifact MUST make together:
-
-   **(a)** Wrap the target with `smokeOverrideTarget` from helpers:
+   **(a)** Wrap target with `smokeOverrideTarget`:
    ```js
    import { smokeOverrideTarget } from "flowdown-runtime/helpers";
    const target = smokeOverrideTarget(rt, { kind: "operator" });
    const ask = await rt.ask_human({ target, goal, schema, greeting });
    ```
 
-   **(b)** The smoke tape's run input MUST include
-   `mediatorSessionKey`. In `manifest.smokeTape` (or each
-   `smokeRuns[].tape`), set the run-level `input` (NOT the per-tape
-   payload):
+   **(b)** Smoke tape's run input MUST include `mediatorSessionKey` (at the run level, NOT per-tape payload):
    ```jsonc
    {
      "smokeRuns": [{
        "input": { "mediatorSessionKey": "smoke:<flow-name>" },
-       "tape": [
-         { "for": "ask_human:step=decide", "payload": { "outcome": "approved" } }
-       ]
+       "tape": [{ "for": "ask_human:step=decide", "payload": { "outcome": "approved" } }]
      }]
    }
    ```
 
-   Without **(b)**, `smokeOverrideTarget` falls through to
-   `{kind:"operator"}` and smoke tries to resolve a real channel —
-   which fails with no contacts directory entry.
+5. **Schemas mandatory on `ask_*`.** For `ask_human`, schema is recorded with the pending ask; the artifact reads verbatim reply text + envelope on resume and decides enforcement (or calls `rt.callAgentJson` to parse free-text). For `ask_agent`/`call_agent*`, runtime validates the agent's reply (retry 2x) before returning. Free-text → `{type: "string"}`; multi-outcome → `oneOf` discriminated by a `const` outcome field. Derive from FLOW.md outcome clauses — every variant the source mentions appears in the schema.
 
-5. **Schemas are mandatory on `ask_*`.** For `ask_human`, the schema
-   is recorded with the pending ask and the artifact reads the inbound
-   reply payload (verbatim text + envelope) on resume — the artifact
-   itself decides how strictly to enforce the schema (or call
-   `rt.callAgentJson` to parse free-text into a structured shape). For
-   `ask_agent`/`call_agent*`, the runtime validates the agent's reply
-   against the schema (with retry up to 2x) before returning.
-   Free-text answers use `{type: "string"}`; multi-outcome answers
-   use `oneOf` discriminated by a `const` outcome field. Derive the
-   schema from the FLOW.md outcome clauses — every variant the source
-   mentions MUST appear in the schema.
+6. **Checkpoint `__rt.step` before suspending.** `__rt.*` is the compiler's private state-machine namespace. Resume handler reads `__rt.step` to dispatch — if you don't write before `rt.await`, resume lands in default and looks broken.
 
-6. **Checkpoint `__rt.step` before suspending.** `__rt.*` is the
-   compiler's private state-machine namespace; the runtime no longer
-   blocks artifact-side writes there. The resume handler reads
-   `__rt.step` to dispatch to the right branch — if you don't write
-   it before `rt.await`, the resume lands in the default case and
-   the run looks broken.
-
-7. **Keep action paths idempotent.** At-least-once delivery means the
-   artifact can be re-spawned for the same resume event. Action paths
-   (issue the refund, send the email, mark fulfilled) must be safe
-   to replay — guard with state checks or external dedup keys.
+7. **Idempotent action paths.** At-least-once delivery means the artifact can be re-spawned for the same resume event. Action paths (issue refund, send email, mark fulfilled) must be safe to replay — guard with state checks or external dedup keys.
 
 ### Things you'll be tempted to do but shouldn't
 
-8. **Guard `rt.notify_human` against smoke even though the docs say
-   it auto-dryruns.** Auto-dryrun works when the runtime can
-   resolve the target. For `target.kind:"operator"` in a smoke
-   workspace with no contacts directory entry, `notify_human`
-   still returns an error and your trigger handler crashes before
-   reaching `ask_human`. Always guard:
+8. **Guard `rt.notify_human` against smoke even though docs say it auto-dryruns.** Auto-dryrun works only when the runtime can resolve the target. For `kind:"operator"` in a smoke workspace with no contacts entry, `notify_human` returns an error and the trigger handler crashes before reaching `ask_human`. Always guard:
    ```js
    const SMOKE = process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1"
               || process.env.FLOWDOWN_TEST_MODE === "1"
@@ -812,70 +534,31 @@ templates implement them all; check yours has them after editing.
    }
    ```
 
-9. **Calling an LLM from inside a flow.** Four verbs, by use case:
-   - `rt.callAgentJson({agentId, prompt, schema, timeoutMs})` —
-     synchronous, returns the validated JSON. Best for "ask the LLM to
-     decide / classify / extract" inside one wake.
-   - `rt.callAgentText(prompt, opts?)` — synchronous, returns text.
-     Best for "ask the LLM to draft a sentence" you'll then post.
-   - `rt.callAgent(opts)` — synchronous, lower-level (lets you set
-     `responseFormat` etc.). Same shape, more knobs.
-   - `rt.askAgent({agentId, prompt, schema, hardTimeoutMs})` —
-     fire-and-forget, returns `{correlationId}` immediately; the
-     agent's structured reply arrives as `ask.completed` on the bus.
-     Pair with `rt.awaitMatch({match: {kind: "correlation", id}})` to
-     suspend the artifact and resume on the agent's reply. Best for
-     long-running agent work where you don't want to block the wake.
+9. **Calling an LLM from inside a flow.** Four verbs:
+   - `rt.callAgentJson({agentId, prompt, schema, timeoutMs})` — synchronous, validated JSON. Decide/classify/extract inside one wake.
+   - `rt.callAgentText(prompt, opts?)` — synchronous text.
+   - `rt.callAgent(opts)` — synchronous, lower-level (sets `responseFormat` etc.).
+   - `rt.askAgent({agentId, prompt, schema, hardTimeoutMs})` — fire-and-forget, returns `{correlationId}`; reply arrives as `ask.completed`. Pair with `rt.awaitMatch({match: {kind: "correlation", id}})` to suspend.
 
-   The agent's reply is validated against the schema (with retry).
-   For human replies (channel-based, no LLM), use `rt.askHuman`
-   instead — that completes only on a real inbound on the resolved
-   conversation.
+   Agent reply validated against schema (with retry). For human replies (channel-based, no LLM), use `rt.askHuman`.
 
-10. **Don't `tools_load` from artifacts.** That's an LLM-only
-    affordance and risks the auto-bump deadlock (artifacts that have
-    tried it have seen 100+ yield loops). Artifacts that need tool
-    execution use `flow.runtime.tools.call` directly via the CLI /
-    RPC surface.
+10. **Don't `tools_load` from artifacts.** LLM-only affordance; risks auto-bump deadlock (artifacts that tried have hit 100+ yield loops). Artifacts needing tool execution use `flow.runtime.tools.call` directly via CLI/RPC.
 
-11. **Don't pass `value: undefined` to `rt.state.set`.** The gateway
-    validator throws "value is required" because `JSON.stringify`
-    drops the field. Pass `null` for explicitly-empty state, or skip
-    the call.
+11. **Don't pass `value: undefined` to `rt.state.set`.** Gateway validator throws "value is required" because `JSON.stringify` drops the field. Pass `null` or skip the call.
 
-12. **Don't poll. Use `rt.await` with a timer matcher.** "Wait 5
-    minutes then check" is
-    `rt.await({match: {kind:"timer", at: nowPlusMs(5*60_000)}, timeoutMs: ...})`,
-    not a `setTimeout` loop. The dispatcher's sweep handles it.
+12. **Don't poll. Use `rt.await` with a timer matcher.** "Wait 5 min then check" is `rt.await({match: {kind:"timer", at: nowPlusMs(5*60_000)}, timeoutMs: ...})`, not `setTimeout`. The dispatcher's sweep handles it.
 
-13. **`rt.callAgentText` output that reaches a human MUST be
-    sanitised, and skills MUST be passed via the `skills` option, not
-    a hand-rolled `skills_load` directive in the prompt.**
-
-    Right shape:
+13. **`rt.callAgentText` output reaching a human MUST be sanitised, and skills MUST be passed via the `skills` option** — not a hand-rolled `skills_load` directive in the prompt. Right:
 
     ```js
     const response = await rt.callAgentText(prompt, {
       agentId, timeoutMs,
-      skills: config.skills,           // ← gateway resolves + prepends
+      skills: config.skills,           // gateway resolves + prepends
       metadata: { step, skills: config.skills ?? [] },
     });
     const clean = sanitiseAgentText(response.text ?? "");
     ```
 
-    Wrong — prepending an instruction telling the bound LLM to call
-    `skills_load` itself. Models echo the directive back as literal
-    text into customer-facing surfaces (the shape of bug this catches
-    is a posted reply containing literal markup like
-    `<skills_load names="..." />` followed by a JSON envelope).
+    Wrong: prepending an instruction telling the bound LLM to call `skills_load` itself — models echo it back as literal text into customer-facing surfaces (`<skills_load names="..." />` in posted replies). Also wrong: inlining skill body into a hand-rolled prompt template — drifts on the next skill edit. The `skills` option resolves the body fresh on every call.
 
-    Also wrong — inlining the skill body into a hand-rolled prompt
-    template. That keeps the body in two places and drifts on the
-    next skill edit. The `skills` option resolves the body fresh on
-    every call, no recompile needed.
-
-    See `flowdown-compiler-credentials` §§ 2-6 for the full pattern.
-    Pure programmatic consumers (a `callAgentJson` whose JSON schema
-    validation guards the shape) still don't need `sanitiseAgentText`
-    — the schema is the guard — but they SHOULD still pass `skills`
-    if the call benefits from skill guidance.
+    Full pattern: `flowdown-compiler-credentials` §§ 2-6. Pure programmatic consumers (`callAgentJson` with schema validation) don't need `sanitiseAgentText` but SHOULD still pass `skills` if the call benefits from guidance.

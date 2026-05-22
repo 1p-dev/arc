@@ -13,7 +13,13 @@
     "./helpers": {
       "types": "./helpers.d.ts",
       "default": "./helpers.mjs"
-    }
+    },
+    "./conversation": { "default": "./lib/conversation.mjs" },
+    "./inbound": { "default": "./lib/inbound.mjs" },
+    "./state": { "default": "./lib/state.mjs" },
+    "./fanout": { "default": "./lib/fanout.mjs" },
+    "./pipeline": { "default": "./lib/pipeline.mjs" },
+    "./scenario-runner": { "default": "./lib/scenario-runner.mjs" }
   },
   "private": true
 }

@@ -1,0 +1,18 @@
+{
+  "flowName": "approval-request",
+  "flowPath": "flows/approval-request/FLOW.md",
+  "sourceHash": "reference-example-not-a-real-source-hash",
+  "artifact": { "command": "node", "args": ["artifact.mjs"] },
+  "triggerSubscriptions": [
+    { "providerName": "email-default", "eventType": "channel.message", "filter": { "messageType": "email" } }
+  ],
+  "bindings": { "credentials": ["accounting.json"] },
+  "smokeRuns": [
+    { "tape": [
+      { "for": "ask_human:step=approve", "payload": { "outcome": "approved", "reason": "within budget" } }
+    ] },
+    { "tape": [
+      { "for": "ask_human:step=approve", "payload": { "outcome": "rejected", "reason": "not justified" } }
+    ] }
+  ]
+}

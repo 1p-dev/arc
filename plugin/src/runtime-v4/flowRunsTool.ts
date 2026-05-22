@@ -35,6 +35,26 @@ function err(code: string, message: string): ToolResult {
   return { status: "error", error: code, message };
 }
 
+const PLACEHOLDER_RUN_IDS = new Set([
+  "do_not_use",
+  "placeholder",
+  "test",
+  "x",
+  "xx",
+  "xxx",
+  "todo",
+  "fixme",
+  "null",
+  "undefined",
+  "none",
+  "fake",
+  "dummy",
+  "example",
+  "your_run_id_here",
+  "<run_id>",
+  "{runid}",
+]);
+
 export function createFlowRunsStartTool() {
   return {
     name: "flow_runs_start",
@@ -302,17 +322,35 @@ export function createFlowRunsGetTool() {
     label: "Get Flow Run",
     description:
       "Look up a flow run by id. Returns status, terminalReason, output, and pause/wait state. Use to poll " +
-      "after flow_runs_start, or to inspect why a run is suspended/failed.",
+      "after flow_runs_start, or to inspect why a run is suspended/failed. The runId comes from " +
+      "flow_runs_start, flow_runs_list, or flow_build.acceptance.smokeRunId — NOT a flow_build_* id.",
     parameters: {
       type: "object",
       required: ["runId"],
       properties: {
-        runId: { type: "string", description: "Run id from flow_runs_start." },
+        runId: {
+          type: "string",
+          description:
+            "Run id from flow_runs_start / flow_runs_list / flow_build.acceptance.smokeRunId. " +
+            "Not a flow_build_* id (those are build ids).",
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
       const runId = optString(params.runId);
       if (!runId) return err("missing_field", "runId is required");
+      if (runId.startsWith("flow_build_")) {
+        return err(
+          "wrong_id_kind",
+          `'${runId}' is a build id, not a run id. Get the smoke run id from flow_build.acceptance.smokeRunId, or use flow_runs_list to find run ids.`,
+        );
+      }
+      if (PLACEHOLDER_RUN_IDS.has(runId.toLowerCase())) {
+        return err(
+          "placeholder_id",
+          `'${runId}' is a placeholder, not a real run id. To check whether a tool is loaded, use tools_search({name:"flow_runs_get"}); don't invoke the tool with a fake id.`,
+        );
+      }
       const run = getRun(runId);
       if (!run) return err("not_found", `Run ${runId} not found`);
       return ok({

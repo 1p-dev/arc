@@ -21,6 +21,14 @@ import { useSetPageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 
+// Module-level stable reference: passing a fresh `[remarkGfm]` array
+// literal to ReactMarkdown every render defeats its internal memoisation
+// and causes the whole markdown DOM subtree to rebuild on each parent
+// re-render (every job poll = every 10s), which throws away the user's
+// scroll position. Hoisting the array out fixes the Plan tab "jumps to
+// top every few seconds" bug.
+const REACT_MARKDOWN_PLUGINS = [remarkGfm];
+
 const tabs = ["Team", "Tasks", "Plan", "Files", "Messages", "Activity"] as const;
 type Tab = (typeof tabs)[number];
 
@@ -107,13 +115,27 @@ export default function Jobs() {
     if (job) setPageSubtitle(job.title);
   }, [job, setPageSubtitle]);
 
-  // Fetch plan.md from workspace when Plan tab is active
+  // Fetch plan.md from workspace when the Plan tab is active. The deps
+  // intentionally narrow to the fields that actually change plan content
+  // (job id, planUpdatedAt, workspace identifiers). Depending on the
+  // whole `job` object would re-fire on every poll/event refresh from
+  // useJobDetail -- `job` is a fresh reference every time even when the
+  // plan hasn't changed -- which made the panel "blink" through its
+  // loading state while a run was streaming updates.
+  const planWorkspaceId = job?.workspaces?.[0]?.workspaceId;
+  const planWorkspacePath = job?.workspaces?.[0]?.path;
+  const planUpdatedAt = job?.planUpdatedAt;
+  // Tracks whether we have any plan content to show. Background refreshes
+  // skip the loading state when content is already on screen so the
+  // rendered markdown doesn't flash.
+  const planContentRef = useRef<string | null>(null);
+  useEffect(() => { planContentRef.current = planContent; }, [planContent]);
   useEffect(() => {
     if (activeTab !== "Plan" || !job) return;
     const ws = job.workspaces?.[0];
     if (!ws) { setPlanContent(null); return; }
 
-    setPlanLoading(true);
+    if (planContentRef.current === null) setPlanLoading(true);
 
     const download = ws.workspaceId
       ? api.downloadNamedWorkspaceFile(ws.workspaceId, ws.path ? `${ws.path}/plan.md` : "plan.md")
@@ -122,11 +144,15 @@ export default function Jobs() {
     download
       .then((result) => {
         const bytes = Uint8Array.from(atob(result.contentBase64), (c) => c.charCodeAt(0));
-        setPlanContent(new TextDecoder().decode(bytes));
+        const next = new TextDecoder().decode(bytes);
+        // Skip the state update if the content is identical -- avoids a
+        // pointless re-render of the markdown tree on every poll cycle.
+        setPlanContent((prev) => (prev === next ? prev : next));
       })
       .catch(() => setPlanContent(null))
       .finally(() => setPlanLoading(false));
-  }, [activeTab, api, job]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, api, job?.id, planUpdatedAt, planWorkspaceId, planWorkspacePath]);
 
   // Reset coordinator state when switching jobs so stale messages don't linger
   useEffect(() => {
@@ -198,6 +224,19 @@ export default function Jobs() {
     },
     { planned: 0, pending: 0, active: 0, done: 0, failed: 0 },
   );
+
+  // Memoise the rendered markdown so the subtree element is reference-
+  // stable when planContent is unchanged. Even with REACT_MARKDOWN_PLUGINS
+  // pulled out, ReactMarkdown can still rebuild its tree if React decides
+  // to re-render the parent JSX -- and the Plan tab's parent re-renders
+  // every job poll (every ~10s) when fresh runs / agents arrive. Keying
+  // on the string content keeps the DOM stable so the user's scroll
+  // position survives polls.
+  const planMarkdown = useMemo(() => (
+    planContent === null ? null : (
+      <ReactMarkdown remarkPlugins={REACT_MARKDOWN_PLUGINS}>{planContent}</ReactMarkdown>
+    )
+  ), [planContent]);
 
   type CoordinatorSessionEntry = {
     key: string;
@@ -667,7 +706,7 @@ export default function Jobs() {
             <p className="text-sm text-muted-foreground">Loading plan...</p>
           ) : planContent ? (
             <div className="prose prose-base dark:prose-invert max-w-none text-foreground prose-headings:text-foreground prose-strong:text-foreground prose-p:my-1 prose-ul:my-1 prose-ol:my-1">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{planContent}</ReactMarkdown>
+              {planMarkdown}
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">

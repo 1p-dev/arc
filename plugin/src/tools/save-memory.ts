@@ -32,7 +32,6 @@ import {
   readSettings,
   type MemorySystemRow,
 } from "../memory-systems.js";
-import { isAgentSandboxed } from "../agent-sandbox.js";
 
 function err(code: string, message: string) {
   return { status: "error", error: code, message };
@@ -66,15 +65,62 @@ function formatFriendlyDate(d: Date): string {
  * single `## Skill Notes` heading when it surfaces the file. Newest entry
  * goes at the top.
  */
-async function appendToSkillNotes(notesPath: string, entry: string): Promise<void> {
+async function appendToSkillNotes(notesPath: string, entry: string): Promise<{ written: boolean; reason?: string }> {
   let existing = "";
   try {
     existing = await fs.readFile(notesPath, "utf-8");
   } catch { /* missing -- seed it */ }
 
+  // Dedup: if a near-identical lesson is already in NOTES.md, skip the write.
+  // Without this, agents that hit the same mistake repeatedly fill NOTES.md
+  // with 20+ paraphrases of the same lesson (observed live: a single
+  // coordinator wrote 5+ entries about "don't call flow_runs_get with
+  // placeholder ids" in one session, polluting future skill loads for
+  // every other coordinator). The agent's lesson is the same; only the
+  // wording differs slightly.
+  const lessonBody = extractLessonBody(entry);
+  if (lessonBody && existing) {
+    for (const line of existing.split("\n")) {
+      const lineBody = extractLessonBody(line);
+      if (!lineBody) continue;
+      if (lessonOverlap(lessonBody, lineBody) >= 0.6) {
+        return { written: false, reason: "duplicate_lesson_recent" };
+      }
+    }
+  }
+
   const body = existing.trimStart();
   const next = body ? `${entry}\n${body}` : `${entry}\n`;
   await fs.writeFile(notesPath, next, "utf-8");
+  return { written: true };
+}
+
+/** Strip the leading `- <date> [<kind>]` boilerplate so dedup compares the lesson text only. */
+function extractLessonBody(line: string): string | null {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith("-")) return null;
+  // Remove leading "- ", optional date, optional [kind]
+  return trimmed
+    .replace(/^-\s*/, "")
+    .replace(/^[A-Za-z]+\s+\d+(?:st|nd|rd|th)?\s+\d{4}\s*/, "")
+    .replace(/^\d{4}-\d{2}-\d{2}\s*/, "")
+    .replace(/^\[[^\]]+\]\s*/, "")
+    .toLowerCase()
+    .replace(/[`*_~]/g, "")
+    .trim();
+}
+
+/** Rough Jaccard similarity over tokens. 1.0 = identical, 0.0 = no overlap. */
+function lessonOverlap(a: string, b: string): number {
+  const tokenise = (s: string) =>
+    new Set(s.split(/[^a-z0-9_]+/i).filter((t) => t.length >= 3));
+  const setA = tokenise(a);
+  const setB = tokenise(b);
+  if (setA.size === 0 || setB.size === 0) return 0;
+  let intersect = 0;
+  for (const t of setA) if (setB.has(t)) intersect++;
+  const union = setA.size + setB.size - intersect;
+  return union === 0 ? 0 : intersect / union;
 }
 
 export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string, agentId?: string) {
@@ -82,12 +128,11 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
     name: "save_memory",
     label: "Save Memory",
     description:
-      "Routing guide for memory writes. Two valid destinations: a registered memory system (via target_slug), or a skill's NOTES.md (via skill). For memory systems this tool DOES NOT write — it returns the target's READ.md (layout) and WRITE.md (filing rules) so you can write the file yourself with `write` / `workspace_write_file`. For skill notes the tool DOES write directly. Read both READ.md and WRITE.md before saving to a memory system; ignoring them destabilises the system.\n\n" +
-      "Call patterns:\n" +
-      "- `save_memory({ target_slug: '<slug>' })` — get the full READ.md + WRITE.md + root path for that system.\n" +
-      "- `save_memory({})` — list all memory systems you can write to. If only one exists, returns its full guide. If many, returns a short list so you can pick.\n" +
-      "- `save_memory({ skill: '<name>', lesson: '<one sentence>' })` — appends to that skill's NOTES.md immediately.\n" +
-      "- `save_memory({ lesson: '<one sentence>' })` alone — refused. The legacy v1 engram-core fallback was removed; there is no third destination. Pick target_slug or skill.",
+      "Save a learning. Two destinations:\n" +
+      "- `{ skill, lesson }` — appends one line to that skill's NOTES.md. Writes directly.\n" +
+      "- `{ target_slug }` — returns that memory system's READ.md + WRITE.md + root path. You then write the file yourself with `write` / `workspace_write_file` following WRITE.md's filing rules.\n" +
+      "- `{}` — list memory systems you can write to.\n\n" +
+      "`{ lesson }` alone is refused — pick `skill` or `target_slug`.",
     parameters: {
       type: "object",
       properties: {
@@ -115,18 +160,11 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
     },
     async execute(_id: string, params: Record<string, unknown>) {
       try {
-        // Sandbox guard: customer-facing sandboxed agents must never write
-        // into operator engram or per-skill notes. Passthrough agents have
-        // no force-loaded tools and can't `tools_load`, so they're already
-        // unable to reach this code path -- but we don't gate them here
-        // because there's no per-agent "isPassthrough" check that's as
-        // cheap as isAgentSandboxed. The natural unreachability is enough.
-        if (agentId && isAgentSandboxed(agentId)) {
-          return err(
-            "sandbox_blocked",
-            "save_memory is not available to sandboxed agents. Memory writes are an operator-only action.",
-          );
-        }
+        // save_memory is available to every agent except passthrough.
+        // Sandboxed agents can write into the memory systems they have
+        // `w` access to in the system's access.json -- the per-system
+        // access check below handles the security boundary, not a
+        // blanket sandbox refusal.
         const targetSlug = typeof params.target_slug === "string" ? params.target_slug.trim() : "";
         const lessonRaw = typeof params.lesson === "string" ? params.lesson.trim() : "";
         const skillName = typeof params.skill === "string" ? params.skill.trim() : "";
@@ -153,8 +191,20 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
           }
           const skillEntry = `- ${formatFriendlyDate(now)} [${kind}] ${lessonRaw}`;
           const notesPath = path.join(resolved.dir, "NOTES.md");
-          await appendToSkillNotes(notesPath, skillEntry);
+          const result = await appendToSkillNotes(notesPath, skillEntry);
           if (sessionKey) clearFailures(sessionKey);
+          if (!result.written) {
+            console.log(`[memory-systems] save_memory agent=${agentId} skill=${skillName} skipped=${result.reason}`);
+            return {
+              saved: false,
+              target: "skill_notes",
+              skill: skillName,
+              source: resolved.source,
+              path: notesPath,
+              entry: skillEntry,
+              message: `Skipped: a near-identical lesson is already in ${skillName}/NOTES.md. If you really meant to record a distinct lesson, phrase it differently (the dedup compares lesson tokens, not exact strings).`,
+            };
+          }
           console.log(`[memory-systems] save_memory agent=${agentId} skill=${skillName} bytes=${skillEntry.length}`);
           return {
             saved: true,

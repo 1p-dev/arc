@@ -46,6 +46,7 @@ export const SYNTHETIC_USER_MESSAGE_PREFIXES: readonly string[] = [
   "[[oc:tools-loaded]]",       // tools_load auto-bump continuation
   "[[oc:silent-exit-reminder]]", // silent-exit-reminder hook
   "[[oc:worker-task-init]]",   // task_spawn_worker boot header
+  "[[oc:task-event]]",         // task_complete/fail/drop wake nudge
   // Add new prefixes here when new self-injections land.
 ];
 

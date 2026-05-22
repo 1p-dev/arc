@@ -1,6 +1,6 @@
 ---
 name: nano-misc
-description: Tiny pointers for interrupt-driven skills the agent should load on demand when a specific trigger appears in the system prompt. Each line names the trigger and the skill to load.
+description: Tiny pointers + first-principles rules every agent should keep handy. Trigger → action. No prose.
 metadata:
   openclaw:
     emoji: "\U0001F9F2"
@@ -8,15 +8,12 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Load-on-interrupt pointers
+- `PENDING_FLOW_ASKS` in your prompt → informational. The runtime completes asks when the user replies. Don't call `complete_ask`; don't fabricate. Mention conversationally if it helps.
 
-Skills to load when a specific trigger appears in your prompt. Don't load them ahead of time.
+- Coding work (write/build/test/debug/lint/scaffold, or "use claw/clawcode") → load the `claw-code` skill and drive the `claw` CLI. Don't hand-roll with `exec`.
 
-- `PENDING_FLOW_ASKS` section in your prompt → informational only. A
-  Flowdown flow is currently waiting on the user for one or more typed
-  replies. The runtime completes those asks when the user's reply
-  arrives on the channel the ask was sent to. You don't action these
-  directly. You may mention the pending ask conversationally if it
-  helps the user, but don't fabricate an answer and don't try to call
-  `complete_ask` (the tool no longer exists). See
-  [[planning/flowdown-v5/SKELETON.md]] § 3c.
+- `printf: --: invalid option` → first arg started with `--`. Fix: `printf '%s\n' "$value"` or `printf -- "$value"`.
+
+- Check if a tool is loaded → `tools_search({name})`. Reads `loaded: true|false`. Don't probe by calling the tool with fake args — that fires the real RPC and pollutes notes with nothing.
+
+- Tool returns "not found" → `tools_load({ tools: ["<name>"] })`, reply `NO_REPLY`, retry next turn. Routine, not a bug.
