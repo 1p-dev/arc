@@ -72,6 +72,7 @@ import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
 import { WorkerTaskInitCard, parseWorkerTaskInitMarker } from "@/components/chat/WorkerTaskInitCard";
 import { TaskEventCard, parseTaskEventMarker } from "@/components/chat/TaskEventCard";
+import { GatewayRestartCard, parseGatewayRestartMarker } from "@/components/chat/GatewayRestartCard";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import ReactMarkdown from "react-markdown";
@@ -3543,6 +3544,24 @@ const UserMessage = memo(function UserMessage() {
           jobId={taskEvent.jobId}
           taskTitle={taskEvent.taskTitle}
           reason={taskEvent.reason}
+        />
+      </MessagePrimitive.Root>
+    );
+  }
+
+  // Gateway-restart resume nudge injected by the webchat client after a
+  // mid-task gateway restart. Render a compact "Gateway restarted" pill
+  // with a link back to the task; the human-readable instruction after
+  // the marker is the LLM's copy, not operator content.
+  const gatewayRestart = parseGatewayRestartMarker(rawText);
+  if (gatewayRestart) {
+    return (
+      <MessagePrimitive.Root>
+        <GatewayRestartCard
+          taskId={gatewayRestart.taskId}
+          jobId={gatewayRestart.jobId}
+          taskTitle={gatewayRestart.taskTitle}
+          jobTitle={gatewayRestart.jobTitle}
         />
       </MessagePrimitive.Root>
     );

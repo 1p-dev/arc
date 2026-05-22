@@ -2258,8 +2258,20 @@ export function useJobHealthCheck() {
         }
 
         for (const t of taskResumeAlerts ?? []) {
+          // Lead with an [[oc:gateway-restart]] marker so the webchat UI can
+          // render this as a card (see GatewayRestartCard) instead of the raw
+          // text. The human-readable instruction still follows the marker so
+          // the LLM gets clear guidance and the message degrades gracefully on
+          // any surface that doesn't special-case the marker.
+          const markerPayload = JSON.stringify({
+            taskId: t.taskId,
+            jobId: t.jobId,
+            taskTitle: t.taskTitle,
+            jobTitle: t.jobTitle,
+          });
           gw.request("agent", {
             message:
+              `[[oc:gateway-restart]] ${markerPayload}\n\n` +
               `[Gateway restart] The gateway restarted while you were working on ` +
               `task "${t.taskTitle}" (${t.taskId}) in job "${t.jobTitle}". ` +
               `Your prior context is still in this session -- pick up where you left off. ` +
