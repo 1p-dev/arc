@@ -77,36 +77,33 @@ The lifecycle:
 
 ## Drive claw-code
 
-Load the `claw-code` skill. Invoke `claw` via `exec` with `pty: true`,
-routed through the gateway passthrough agent. Hand it the plan as the spec
-and an explicit read-list — `claw` starts with a fresh context, so what
-you tell it to read IS what it knows.
+Load the `claw-code` skill and follow it. A compile is a minutes-long
+claw run, so use its **Pattern 2: `sessions_spawn` a subagent** — NOT
+background `exec`. The background-exec completion event rides the
+heartbeat and does not fire reliably for the long-running claw PTY
+process (observed live: claw finishes, no event, the worker hangs). A
+spawned subagent runs claw to completion and announces the result back
+to your session via direct delivery — no polling, no hang.
+
+Hand claw the plan as the spec and an explicit read-list — `claw` starts
+with a fresh context, so what you tell it to read IS what it knows.
 
 ```
-exec {
-  command: "cd <flow-dir> && OPENAI_BASE_URL=http://127.0.0.1:18789/v1 OPENAI_API_KEY=$OPENCLAW_GATEWAY_TOKEN claw --model openai/agent:passthrough --permission-mode workspace-write --output-format json prompt 'Read these files first, in order: <basePath>/plan.md (the spec — implement exactly this), <runtime>/lib/CATALOGUE.md, every file under <runtime>/lib/examples/approval-request/ (the reference shape to copy), and FLOW.md. Then write a v5 Flowdown artifact for this flow: artifact.mjs (orchestration only), business-logic.mjs (pure rules), any external-IO module, business-logic.test.mjs (unit tests), and scenarios.test.mjs (using ScenarioRunner from flowdown-runtime/scenario-runner). Import the primitives as bare specifiers (flowdown-runtime/inbound, /conversation, /state, /fanout). Route inbound via normaliseInbound + an AgentConversation router — never regex on text. Then run: node business-logic.test.mjs AND node scenarios.test.mjs. Fix and re-run until BOTH pass with zero failures. Report the final test output.'",
-  pty: true,
-  yieldMs: 5000,
-  timeout: 1800000
+sessions_spawn {
+  task: "Run this EXACT command with the exec tool, pty:true, blocking until claw exits:\n\ncd <flow-dir> && OPENAI_BASE_URL=http://127.0.0.1:18789/v1 OPENAI_API_KEY=$OPENCLAW_GATEWAY_TOKEN claw --model openai/agent:passthrough --permission-mode workspace-write --output-format json prompt 'Read these files first, in order: <basePath>/plan.md (the spec — implement exactly this), <runtime>/lib/CATALOGUE.md, every file under <runtime>/lib/examples/approval-request/ (the reference shape to copy), and FLOW.md. Then write a v5 Flowdown artifact: artifact.mjs (orchestration only), business-logic.mjs (pure rules), any external-IO module, business-logic.test.mjs (unit tests), and scenarios.test.mjs (drive the artifact through the primitives test hooks — ScenarioRunner from flowdown-runtime/scenario-runner, or AgentConversation.__test.feed + resetConversationTestState directly). Import primitives as bare specifiers (flowdown-runtime/inbound, /conversation, /state, /fanout). Route inbound via normaliseInbound + an AgentConversation router — never regex on text. Then run node business-logic.test.mjs AND node scenarios.test.mjs; fix and re-run until BOTH pass with zero failures.'\n\nReport: claw exit status, files changed, and the final test output from the JSON envelope. One run only — do not loop.",
+  label: "claw: compile <flow-name>",
+  model: "anthropic/claude-haiku-4-5-20251001",
+  runTimeoutSeconds: 1800
 }
 ```
 
-claw-code auto-backgrounds and returns `{status:"running", sessionId}`.
-**Do NOT wait for the auto-completion event — for the claw PTY process it
-is unreliable and may never fire** (observed live: the run finishes, no
-event arrives, the worker hangs). Instead **poll to completion**:
-
-```
-process({ action: "poll", sessionId: "<from the exec result>", timeout: 1000 })
-```
-
-Repeat on a cadence until the session reports the process has exited, then
-read claw's JSON envelope. Polling claw is correct here, not a smell (see
-the `claw-code` skill § "How completion is delivered" caveat).
+`sessions_spawn` returns a run id immediately. End your turn; when the
+subagent finishes you receive a completion handoff with claw's result.
+Then move to Verify.
 
 Plan's `## Primitives` and `## Scenarios` sections tell claw-code which
-primitives and which behavioural cases to implement — make sure the
-prompt points at them (they're in `plan.md`, which claw-code reads).
+primitives and which behavioural cases to implement — they're in
+`plan.md`, which claw-code reads.
 
 ## Verify the result
 
