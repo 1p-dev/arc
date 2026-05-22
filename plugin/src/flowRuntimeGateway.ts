@@ -735,6 +735,7 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     const smokeTape = resolveSmokeTape(params);
     validateBuildAcceptanceInputs({ artifact, smokeInput, smokeTape });
     validateCoverageContract({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
+    validateCoverageReachability({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
     acceptanceSmoke = await runAcceptanceSmoke({
       workspaceId,
       flowName,
@@ -931,6 +932,227 @@ function parseCoverageRows(block: string): CoverageRow[] {
     });
   }
   return rows;
+}
+
+/**
+ * Reachability check — every Coverage Contract row's cited function must be
+ * reachable from `main()` via the artifact's call graph. Catches the failure
+ * pattern where the worker writes a function (so the row's coverage check
+ * passes) but never wires it into the entry-point dispatch (so it never runs
+ * in production).
+ *
+ * Approach: parse artifact.mjs via regex (the compiled artifact follows
+ * predictable JS shape). Build caller→callee map for every named function.
+ * BFS from `main`. Every row's `Function name` cell must be in the reachable
+ * set. Reject the build with row-specific errors if not.
+ *
+ * Method calls (`obj.method()`) and dynamically-dispatched calls
+ * (`dispatch[step](args)`) are not traced — those false negatives are
+ * acceptable because the compiler skill discourages those patterns for
+ * action verbs. False positives (a function reachable only via dynamic
+ * dispatch) get reported and the worker can either rewire to a direct
+ * call or split the row.
+ */
+function validateCoverageReachability(params: { flowPath: string; artifactCwd?: string }): void {
+  const notesPath = resolveCompilationNotesPath(params);
+  if (!notesPath || !existsSync(notesPath)) return; // coverage check above already errored
+  const artifactPath = resolveArtifactPath(params);
+  if (!artifactPath || !existsSync(artifactPath)) {
+    throw new Error(
+      `Flowdown build acceptance failed: artifact.mjs not found at ${artifactPath} for reachability check.`,
+    );
+  }
+  const notes = readFileSync(notesPath, "utf8");
+  const coverage = extractCoverageBlock(notes);
+  if (!coverage) return;
+  const rows = parseCoverageRows(coverage);
+  if (rows.length === 0) return;
+
+  const source = readFileSync(artifactPath, "utf8");
+  const reachable = computeReachableFunctions(source, "main");
+  if (reachable.size === 0) {
+    throw new Error(
+      `Flowdown build acceptance failed: artifact.mjs has no \`main\` function entry point. ` +
+      `Every compiled artifact must export or define \`async function main()\` as the runtime entry.`,
+    );
+  }
+
+  const unreachable: string[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const fnName = extractPrimaryFunctionName(row.functionName);
+    if (!fnName) continue; // empty / placeholder cells handled by validateCoverageContract
+    if (!reachable.has(fnName)) {
+      unreachable.push(`row ${i + 1} (${row.verb || "verb missing"}): function \`${fnName}\` is defined but not reached from \`main()\`. The Coverage Contract row's coverage is structural only — the function never runs at trigger time. Wire it into the dispatch from main() (or a function main() reaches).`);
+    }
+  }
+
+  if (unreachable.length > 0) {
+    throw new Error(
+      `Flowdown build acceptance failed: Coverage Contract has ${unreachable.length} unreachable function(s):\n- ${unreachable.join("\n- ")}\n` +
+      `Reachable from main(): ${[...reachable].sort().join(", ")}`,
+    );
+  }
+}
+
+function resolveArtifactPath(params: { flowPath: string; artifactCwd?: string }): string | null {
+  if (!params.flowPath) return null;
+  const flowDir = dirname(params.flowPath);
+  const candidate = join(flowDir, "artifact.mjs");
+  if (existsSync(candidate)) return candidate;
+  if (params.artifactCwd && isAbsolute(params.artifactCwd)) {
+    const alt = join(params.artifactCwd, "artifact.mjs");
+    if (existsSync(alt)) return alt;
+  }
+  return candidate;
+}
+
+/**
+ * If the worker put a method-style or qualified reference in the Function name
+ * cell (e.g. `Module.runOperatorCampaign`, `obj.method`, `runOperatorCampaign / handleResume`),
+ * use only the leaf identifier for the reachability lookup. Worker-friendly:
+ * the cell can be a primary symbol with parenthetical context.
+ */
+function extractPrimaryFunctionName(raw: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.replace(/`/g, "").trim();
+  if (!trimmed || trimmed.includes("<")) return null;
+  // Take the first identifier-looking token (drop method-qualifier prefix).
+  const match = trimmed.match(/[A-Za-z_$][\w$]*/g);
+  if (!match || match.length === 0) return null;
+  // For `Module.foo` style, the leaf is more discriminating; for `foo / bar`
+  // (multi-row), prefer the first.
+  const tokens = match.filter((t) => !RESERVED_JS_KEYWORDS.has(t));
+  return tokens[tokens.length - 1] ?? tokens[0] ?? null;
+}
+
+const RESERVED_JS_KEYWORDS = new Set([
+  "async", "await", "function", "const", "let", "var", "return", "if", "else",
+  "for", "while", "do", "switch", "case", "break", "continue", "throw", "try",
+  "catch", "finally", "new", "this", "class", "extends", "static", "import",
+  "export", "from", "default", "true", "false", "null", "undefined",
+]);
+
+/**
+ * Build a forward call graph and BFS from `entry`. Returns the set of all
+ * function names reachable from `entry` (including `entry` itself).
+ *
+ * Function definitions matched:
+ *   async function foo(...)
+ *   function foo(...)
+ *   const foo = async function ...
+ *   const foo = function ...
+ *   const foo = async (...) => ...
+ *   const foo = (...) => ...
+ *
+ * Calls matched: bare-identifier call sites `foo(` where `foo` is one of the
+ * defined names. Method calls (`obj.foo(`) are NOT traced — the LHS is what
+ * matters, not the rightmost identifier.
+ */
+function computeReachableFunctions(source: string, entry: string): Set<string> {
+  const defs = extractFunctionDefinitions(source);
+  if (!defs.has(entry)) return new Set();
+
+  // Build caller -> callees
+  const callees = new Map<string, Set<string>>();
+  for (const [name, body] of defs.entries()) {
+    callees.set(name, extractCalledIdentifiers(body, defs));
+  }
+
+  const reachable = new Set<string>([entry]);
+  const queue: string[] = [entry];
+  while (queue.length > 0) {
+    const next = queue.shift()!;
+    const out = callees.get(next);
+    if (!out) continue;
+    for (const target of out) {
+      if (!reachable.has(target)) {
+        reachable.add(target);
+        queue.push(target);
+      }
+    }
+  }
+  return reachable;
+}
+
+function extractFunctionDefinitions(source: string): Map<string, string> {
+  const defs = new Map<string, string>();
+  // function decl: optional `async`, then `function name(` then body until matching `}`.
+  // We use a regex to locate the start, then bracket-match the body.
+  const declRe = /(?:^|[\n;{])\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g;
+  let m: RegExpExecArray | null;
+  while ((m = declRe.exec(source)) !== null) {
+    const name = m[1];
+    const body = sliceBalancedBody(source, m.index + m[0].length);
+    if (body !== null) defs.set(name, body);
+  }
+  // const|let|var assigned: `(?:export\s+)?(?:const|let|var)\s+name\s*=\s*(?:async\s+)?(?:function|\()...`
+  const assignRe = /(?:^|[\n;{])\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:function\b|\()/g;
+  while ((m = assignRe.exec(source)) !== null) {
+    const name = m[1];
+    if (defs.has(name)) continue;
+    // Move past `=` then capture from the function start
+    const startAfterEq = m.index + m[0].length;
+    const body = sliceBalancedBody(source, source.indexOf("{", startAfterEq) + 1);
+    if (body !== null) defs.set(name, body);
+  }
+  return defs;
+}
+
+/**
+ * Starting just inside a `{` (caller passes the index AFTER the opening brace),
+ * walk forward respecting brace nesting and string/regex/comment context, and
+ * return the body content up to the matching `}` (exclusive).
+ *
+ * Approximate — handles the common JS shapes the compiled artifacts use.
+ * Edge cases (regex containing `{`, templates with nested expressions) may
+ * undercount nesting but won't crash; worst case: a function body is slightly
+ * truncated and a call inside it gets missed, producing a false-negative
+ * (the row gets reported as unreachable when it actually is). Worker amends
+ * with a different wiring or splits the row.
+ */
+function sliceBalancedBody(source: string, openIdx: number): string | null {
+  if (openIdx < 0 || openIdx >= source.length) return null;
+  let depth = 1;
+  let i = openIdx;
+  let inString: '"' | "'" | "`" | null = null;
+  let inLineComment = false;
+  let inBlockComment = false;
+  while (i < source.length && depth > 0) {
+    const c = source[i];
+    const next = source[i + 1];
+    if (inLineComment) {
+      if (c === "\n") inLineComment = false;
+    } else if (inBlockComment) {
+      if (c === "*" && next === "/") { inBlockComment = false; i++; }
+    } else if (inString) {
+      if (c === "\\") { i++; }
+      else if (c === inString) inString = null;
+    } else {
+      if (c === "/" && next === "/") inLineComment = true;
+      else if (c === "/" && next === "*") inBlockComment = true;
+      else if (c === '"' || c === "'" || c === "`") inString = c as '"' | "'" | "`";
+      else if (c === "{") depth++;
+      else if (c === "}") depth--;
+    }
+    i++;
+  }
+  if (depth !== 0) return null;
+  return source.slice(openIdx, i - 1);
+}
+
+function extractCalledIdentifiers(body: string, defs: Map<string, string>): Set<string> {
+  const out = new Set<string>();
+  // Match `name(` not preceded by `.` (i.e. not a method call).
+  const callRe = /(^|[^.\w$])([A-Za-z_$][\w$]*)\s*\(/g;
+  let m: RegExpExecArray | null;
+  while ((m = callRe.exec(body)) !== null) {
+    const name = m[2];
+    if (!defs.has(name)) continue; // only count calls to functions defined in this file
+    if (RESERVED_JS_KEYWORDS.has(name)) continue;
+    out.add(name);
+  }
+  return out;
 }
 
 function validateBuildAcceptanceInputs(params: {

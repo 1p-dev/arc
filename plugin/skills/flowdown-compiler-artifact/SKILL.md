@@ -42,6 +42,10 @@ Any `SMOKE`-prefixed id, default fixture, or hard-coded sample is reachable only
 
 Drive `claw` to actually execute the artifact (`node artifact.mjs` with smoke env vars + smoke input) and inspect the post-run state file. Assert the Coverage Contract rows: operator confirmation populated the right fields; no SMOKE-prefixed id appears in production paths; agent calls didn't time out; resume continued past every ask. Fix and re-run on failure. Only call `flow_build` when the smoke runs clean.
 
+## Each scenario must exercise its Coverage Contract row's function
+
+For every Coverage Contract row, the smoke tape MUST include an entry that fires the scenario the row describes (e.g. operator kickoff with no campaignRef → row whose function is `runOperatorCampaign`; invitee Yes/Maybe/No reply → row whose function is `interpretReply`). When you run that smoke entry in the TDD loop above, the row's named function MUST have been called — verify via its `rt.info` log line, its state-file write, or its return value. **A scenario where the artifact returns `ok:true` without calling the row's function is a routing bug.** That is the failure mode where `runOperatorCampaign` gets defined but `handleChannelMessageTrigger` never dispatches to it; static reachability shows the function as called from `main()`, but the dispatch condition (`if (payload?.message)`) routes every real trigger to the wrong branch. The only way to catch this is per-scenario log assertion.
+
 ## Manifest
 
 Required: `flowName`, `flowPath`, `sourceHash`, `artifact`, `smokeTape` (or `smokeRuns`). Optional: `triggerSubscriptions`, `bindings`, `entryPoint`.
