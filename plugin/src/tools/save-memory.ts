@@ -128,12 +128,11 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
     name: "save_memory",
     label: "Save Memory",
     description:
-      "Routing guide for memory writes. Two valid destinations: a registered memory system (via target_slug), or a skill's NOTES.md (via skill). For memory systems this tool DOES NOT write — it returns the target's READ.md (layout) and WRITE.md (filing rules) so you can write the file yourself with `write` / `workspace_write_file`. For skill notes the tool DOES write directly. Read both READ.md and WRITE.md before saving to a memory system; ignoring them destabilises the system.\n\n" +
-      "Call patterns:\n" +
-      "- `save_memory({ target_slug: '<slug>' })` — get the full READ.md + WRITE.md + root path for that system.\n" +
-      "- `save_memory({})` — list all memory systems you can write to. If only one exists, returns its full guide. If many, returns a short list so you can pick.\n" +
-      "- `save_memory({ skill: '<name>', lesson: '<one sentence>' })` — appends to that skill's NOTES.md immediately.\n" +
-      "- `save_memory({ lesson: '<one sentence>' })` alone — refused. The legacy v1 engram-core fallback was removed; there is no third destination. Pick target_slug or skill.",
+      "Save a learning. Two destinations:\n" +
+      "- `{ skill, lesson }` — appends one line to that skill's NOTES.md. Writes directly.\n" +
+      "- `{ target_slug }` — returns that memory system's READ.md + WRITE.md + root path. You then write the file yourself with `write` / `workspace_write_file` following WRITE.md's filing rules.\n" +
+      "- `{}` — list memory systems you can write to.\n\n" +
+      "`{ lesson }` alone is refused — pick `skill` or `target_slug`.",
     parameters: {
       type: "object",
       properties: {

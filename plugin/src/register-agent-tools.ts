@@ -303,7 +303,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   // session context for plugin tools. tools_load also receives the
   // runtime delivery function so it can auto-bump the next turn after a
   // successful load (max 5 bumps per session).
-  api.registerTool((_ctx: any) => createToolsSearchTool());
+  api.registerTool((ctx: any) => createToolsSearchTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => {
     const deliverToSession = async (params: { sessionKey: string; message: string; deliver: boolean; idempotencyKey?: string }) => {
       return await api.runtime.subagent.run(params);

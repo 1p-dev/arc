@@ -375,15 +375,14 @@ const TOOLS_DISCOVERY_KERNEL = [
   "skills_load",
   "tools_search",
   "tools_load",
+  // save_memory is force-loaded for every non-passthrough agent. Earlier
+  // it was kernel-excluded for schema-weight reasons, but Frank's
+  // directive: the save step of search/work/save is universal and
+  // must not require a tools_load round-trip. Per-system access checks
+  // (memory_systems.access_json) still gate WHICH systems an agent can
+  // write into.
+  "save_memory",
 ];
-
-// save_memory is no longer force-loaded -- the schema was bloating every
-// turn's API tools payload. It remains REGISTERED for every non-sandbox /
-// non-passthrough agent (see register-agent-tools.ts), so any agent can
-// load it on demand via `tools_load({ tools: ["save_memory"] })`. Sandbox
-// and passthrough agents do not get it registered at all (security
-// boundary -- sandboxed customer-facing agents must not write to operator
-// engram / per-skill notes).
 
 /**
  * Worker / general kernel, extracted so the two roles can share it.
@@ -464,6 +463,7 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
     "user_prompt",
     "operator_notify",
     "tools_search",
+    "save_memory",
   ],
   passthrough: [],
 };
