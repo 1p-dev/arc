@@ -1,0 +1,15 @@
+{
+  "flowName": "race-asks",
+  "flowPath": "flows/race-asks/FLOW.md",
+  "sourceHash": "reference-example-not-a-real-source-hash",
+  "artifact": { "command": "node", "args": ["artifact.mjs"] },
+  "triggerSubscriptions": [
+    { "providerName": "email-default", "eventType": "channel.message", "filter": { "messageType": "email" } }
+  ],
+  "bindings": {},
+  "smokeRuns": [
+    { "tape": [
+      { "for": "ask_human:step=triage", "payload": { "severity": "high", "action": "roll back the last deploy" } }
+    ] }
+  ]
+}

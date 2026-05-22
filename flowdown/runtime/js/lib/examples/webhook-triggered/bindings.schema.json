@@ -1,0 +1,16 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"], "default": "info", "description": "Verbosity. Crank to debug for a noisy run without recompiling." },
+    "skills": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Skill names threaded into every LLM call." },
+    "reasoningAgentId": { "type": "string", "default": "main", "description": "Agent that classifies actionable events. Needs tools, so 'main' not 'passthrough'." },
+    "operatorUrgency": { "type": "string", "enum": ["low", "normal", "high"], "default": "normal", "description": "Urgency stamped on the operator notification." },
+    "webhookName": { "type": "string", "default": "form-events", "description": "Path segment after /webhooks/ this flow listens on. MUST match the manifest triggerSubscriptions filter.name; the gateway routes by that, the artifact only sanity-checks it." },
+    "eventIdPaths": { "type": "array", "items": { "type": "string" }, "default": ["event_id", "id", "data.id"], "description": "Dotted paths normaliseWebhook tries (in order) to pull a stable event id off the parsed body." },
+    "eventTypePath": { "type": "string", "default": "event_type", "description": "Dotted path to the event type field on the parsed body." },
+    "operatorNoticeTemplate": { "type": "string", "default": "[{priority}] {summary}", "description": "Operator notification line. {priority} {summary}." },
+    "agentTimeoutMs": { "type": "number", "default": 180000, "description": "Timeout for the priority-classify agent call (3 min)." }
+  }
+}

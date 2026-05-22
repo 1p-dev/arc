@@ -1,0 +1,17 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"], "default": "info", "description": "Verbosity. Crank to debug for a noisy run without recompiling." },
+    "skills": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Skill names threaded into every LLM call." },
+    "reasoningAgentId": { "type": "string", "default": "main", "description": "Agent that classifies + extracts. Needs tools, so 'main' not 'passthrough'." },
+    "operatorUrgency": { "type": "string", "enum": ["low", "normal", "high"], "default": "normal" },
+    "childFlowName": { "type": "string", "default": "sub-flow-compose-child", "description": "The child flow this parent calls via askFlow." },
+    "childTimeoutMs": { "type": "number", "default": 300000, "description": "How long the child run may take before the askFlow hard-times-out (5 min)." },
+    "agentTimeoutMs": { "type": "number", "default": 180000, "description": "Timeout for tool-having agent calls (3 min)." },
+    "outcomeNote": { "type": "string", "description": "Operator notification template for the combined outcome. {summary}." },
+    "noActionNote": { "type": "string", "description": "FYI sent to the operator for non-quote messages. {requester} {text}." },
+    "invalidNote": { "type": "string", "description": "Sent to the operator when an extraction is invalid. {requester} {errors}." }
+  }
+}

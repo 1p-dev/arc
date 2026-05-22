@@ -14,7 +14,7 @@ metadata:
 When the flow connects to an external service (Zendesk, Stripe,
 GitHub, Slack, Calendly, anything with an API), **always check
 whether webhooks are available BEFORE picking a polling-shaped
-template like `batch-pipeline.mjs`**. Webhooks are cheaper, lower-
+template like the `batch-report` reference flow**. Webhooks are cheaper, lower-
 latency, and don't drift behind real-time state the way a cron-poll
 does.
 
@@ -62,7 +62,7 @@ decision or just defaulted.
    hourly polling. The Zendesk API token in your workspace credentials
    can register the webhook automatically — fire URL would be
    `${OPENCLAW_PUBLIC_URL}/webhooks/<name>`. Want me to set it up?"*
-   Operator says yes → compile against `webhook-triggered.mjs`, register
+   Operator says yes → compile against the `webhook-triggered` reference flow, register
    the webhook as a one-time action during compile (or include the
    registration call in the artifact's first-run path). Document in
    `compilation-notes.md`.
@@ -71,7 +71,7 @@ decision or just defaulted.
    expose a webhook-registration endpoint, OR the credentials we have
    don't have the scope to call it): ask the operator to set it up
    manually. Give them the URL, signing-secret env var name (if
-   `webhook-triggered.mjs` uses HMAC), and the events to subscribe to.
+   the `webhook-triggered` reference flow uses HMAC), and the events to subscribe to.
    Surface the URL via `flow.runtime.capabilities` if it includes a
    `webhookPublicUrl` field; otherwise `${OPENCLAW_PUBLIC_URL}/webhooks/<name>`.
 
@@ -176,7 +176,7 @@ curl -sS -u "$TOKEN:" \
   -d "enabled_events[]=charge.failed" \
   https://api.stripe.com/v1/webhook_endpoints
 # Returns {"id":"we_...","secret":"whsec_..."} -- save the secret to
-# the credentials file (used by webhook-triggered.mjs for HMAC verify).
+# the credentials file (used by the webhook-triggered reference flow for HMAC verify).
 ```
 
 **GitHub** — `POST /repos/:owner/:repo/hooks`:

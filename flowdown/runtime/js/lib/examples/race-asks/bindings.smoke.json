@@ -1,0 +1,8 @@
+{
+  "logLevel": "debug",
+  "skills": [],
+  "reasoningAgentId": "main",
+  "triageAgentId": "main",
+  "agentTimeoutMs": 5000,
+  "operatorTimeoutMs": 5000
+}

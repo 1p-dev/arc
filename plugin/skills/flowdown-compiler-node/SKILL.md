@@ -223,53 +223,37 @@ skills_load({names: [
 | `flowdown-compiler-contacts` | The flow talks to people (`**ASK OPERATOR:**`, named-person sends, `channel:operator`, contact ids) — verifies contacts before emitting `target:{kind:"contact"}` |
 | `flowdown-compiler-providers` | Source is a `PROVIDER.md` (different mode entirely) OR the flow targets a specific channel kind (email/telegram/etc. — per-channel reference docs) |
 
-## Start from a template
+## Start from the closest reference flow
 
-Every artifact starts as a copy of the closest template. Templates
-live under `references/templates/` **inside this skill's directory**
-— wherever this skill is installed. NOT under `flowdown/references/`
-(that's the runtime, not the skill); NOT a hard-coded absolute path.
+claw-code starts each artifact by copying the closest **v5 reference
+flow** under the runtime's `lib/examples/` directory (the same place as
+`approval-request`). Each reference is complete + tested (artifact +
+business-logic + scenarios + manifest + bindings) and uses the primitives
+correctly. Read `<runtime>/lib/CATALOGUE.md` for the shape→reference table,
+then read the chosen flow's `README.md` + source.
 
-To discover the install-local path, search by filename — works on
-any install (different user, different OS, different OpenClaw layout):
-
-```bash
-# Find any template by name (e.g. operator-approval.mjs):
-find / -path '*/flowdown-compiler-node/references/templates/operator-approval.mjs' 2>/dev/null | head -1
-# Or list all templates:
-find / -path '*/flowdown-compiler-node/references/templates/*.mjs' 2>/dev/null
-```
-
-**Once you've resolved the path on this install, save it to your
-`NOTES.md`** so the next worker doesn't re-discover it:
+Resolve the install-local path by filename (works on any install):
 
 ```bash
-TEMPLATES_DIR=$(find / -path '*/flowdown-compiler-node/references/templates' -type d 2>/dev/null | head -1)
-# save it via the skill-memory tool:
-#   save_memory({skill: "flowdown-compiler-node", kind: "fact",
-#     content: "Templates dir on this install: $TEMPLATES_DIR"})
+find / -path '*/flowdown/runtime/js/lib/examples/approval-request/README.md' 2>/dev/null | head -1
 ```
 
-Do not write from scratch — the templates encode the gotchas. Edit
-the constants and the marked adapt-these blocks; leave the
-boilerplate.
-
-| Template | When |
+| Reference flow | Shape |
 |---|---|
-| `operator-approval.mjs` | Trigger → ask the operator yes/no on a specific action → branch on outcome → done. Two invocations. |
-| `customer-conversation.mjs` | Trigger → ask a customer via WhatsApp / email / etc. → mediator handles multi-turn → branch on typed result. |
-| `agent-classify.mjs` | Trigger → ask an agent with a discriminated schema → branch on category. Low-confidence paths fall through to operator for tiebreaker. Covers the email-triage / email-draft-reply pattern. |
-| `webhook-then-approve.mjs` | Trigger → register webhook → fire external API → suspend on webhook → ask operator → suspend → act. **One-shot, per-run** — the URL dies after one POST. **Requires `OPENCLAW_PUBLIC_URL` set** — query `flow.runtime.capabilities` BEFORE picking. |
-| `webhook-triggered.mjs` | **Persistent webhook trigger.** Each inbound POST to a stable URL starts a NEW flow run. Use when FLOW.md's `## Trigger` reads as "run when an HTTP request arrives at this URL." Same `OPENCLAW_PUBLIC_URL` capability gate. |
-| `batch-pipeline.mjs` | Trigger → stage items into SQLite → process N at a time, suspend on a 1-second timer, resume, repeat. Covers cron reports and multi-step pipelines. **Before reaching for this for external-service polling, load `flowdown-compiler-triggers` and check whether webhooks are available — they almost always are.** |
-| `sub-flow-compose.mjs` | Trigger → call a sub-flow with input via `ask_flow`, await its typed result → branch. |
-| `race-asks.mjs` | Trigger → fire two asks (operator + agent) → `await({any_of})` → branch on whichever wins. |
+| `approval-request` | Read a human message → LLM-classify → ask a human to approve → act (external API + webhook-wait). Default for human-facing flows. Covers operator-approval, agent-classify, and customer-conversation shapes. |
+| `batch-report` | Cron/timer → process N items with no human → digest. Also the monitoring-a-feed shape (poll + `useState` diff). |
+| `webhook-triggered` | Persistent webhook trigger — each inbound POST starts a new run. |
+| `sub-flow-compose` (+ `-child`) | Call another flow via `rt.askFlow`, act on its typed result; child is direct-callable. |
+| `race-asks` | Fire a human ask AND an agent ask in parallel, proceed with whichever answers first (`awaitMatch` any_of). |
+| `cli-inspect` | Run whitelisted local CLI tools (allowlist + `execFile`, no shell) and funnel output to an LLM. |
 
-Read the template you pick in full before editing. The README beside
-the templates lists the verbs each one exercises and the use case it
-maps to.
+Do not write from scratch — the reference encodes the gotchas. Copy it,
+then adapt the schemas, business-logic, config, and scenarios to THIS
+flow's spec (the plan). The webhook-then-approve one-shot pattern lives
+inside `approval-request` (register + awaitMatch); the persistent-trigger
+variant is `webhook-triggered`.
 
-### Templates are a shortcut, not the boundary
+### References are a shortcut, not the boundary
 
 If the closest template still doesn't match what the flow needs, write
 the artifact as ordinary Node code. The runtime verb surface (the 12
@@ -286,8 +270,8 @@ endpoints, arbitrary HTTP APIs — is normal language code:
 - Call the service's API and translate to whatever the flow needs
 
 There will never be a platform tool for every integration — that's why
-templates cover the common cases and the pattern above covers the long
-tail. The build chat captured a real sample event during provider
+the reference flows cover the common shapes and the pattern above covers
+the long tail. The build chat captured a real sample event during provider
 setup; use that to know the inbound shape, write the artifact, smoke
 it. No probing live services from the compiler.
 

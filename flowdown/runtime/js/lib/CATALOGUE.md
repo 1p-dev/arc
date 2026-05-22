@@ -4,11 +4,22 @@ The shared plumbing every artifact composes instead of reinventing. Read
 this index first; then read the source of the primitives you'll use (each
 file's header + JSDoc is the full reference).
 
-**Start by reading the reference flow: [`examples/approval-request/`](examples/approval-request/).**
-It is a complete, tested example showing every pattern below — copy its
-shape. `examples/approval-request/README.md` maps each file to what it
-teaches (orchestration vs pure business logic vs external IO, the wake-loop,
-webhooks + waits, config, logging, scenarios + unit tests).
+**Start from the closest reference flow under [`examples/`](examples/) and
+copy its shape.** Each is complete + tested (artifact + business-logic +
+scenarios + manifest + bindings). Pick by the flow's shape, not keywords:
+
+| Reference flow | Shape — use when the flow… | Key primitives |
+|---|---|---|
+| `approval-request` | …reads a human message, classifies it, asks a human to approve, then acts (with an external API call + webhook-wait). The default starting point for human-facing flows. | normaliseInbound, AgentConversation (router), HumanConversation, useState, webhook register+await |
+| `batch-report` | …runs on a cron/timer, processes N items with no human in the loop, sends a digest. (Also the **monitoring-a-feed** shape — poll + `useState` diff; see its README.) | Pipeline, AgentConversation, useState |
+| `webhook-triggered` | …runs once per inbound HTTP POST to a stable URL (persistent webhook trigger). | normaliseWebhook, AgentConversation |
+| `sub-flow-compose` (+ `-child`) | …calls another flow via `rt.askFlow` and acts on its typed result; the child is direct-callable. | AgentConversation, rt.askFlow, validateEntryPointInput (child) |
+| `race-asks` | …fires a human ask AND an agent ask in parallel and proceeds with whichever answers first. | HumanConversation + AgentConversation + awaitMatch any_of |
+| `cli-inspect` | …runs whitelisted local CLI tools and funnels their output to an LLM. Safety pattern: allowlist + execFile (no shell). | normaliseInbound, AgentConversation, child_process via execFile |
+
+Read the chosen flow's `README.md` first — it maps each file to what it
+teaches. The patterns below (routing, fanout rules, test mode) apply across
+all of them.
 
 Import via the runtime-resolved absolute path, same as the SDK:
 

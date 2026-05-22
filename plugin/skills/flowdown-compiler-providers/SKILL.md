@@ -41,6 +41,6 @@ and a known-good manifest skeleton for that channel.
 | Email    | `references/channels/email.md` (inside `flowdown-compiler-node`'s install dir) |
 
 (More channel docs land here as they're documented. If the operator's
-flow targets a channel not listed, fall back to the template that most
-closely matches and the per-channel notes in
-`references/templates/<template>.mjs`.)
+flow targets a channel not listed, fall back to the closest v5 reference
+flow under the runtime's `lib/examples/` — see `flowdown/runtime/js/lib/
+CATALOGUE.md` — and adapt the channel specifics.)

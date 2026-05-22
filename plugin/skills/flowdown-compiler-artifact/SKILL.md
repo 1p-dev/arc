@@ -161,7 +161,7 @@ Channel message (see `flowdown-compiler-providers` for per-channel reference):
 { "type": "event", "eventType": "channel.message", "channel": "email", "filter": { "accountId": "support" } }
 ```
 
-Webhook trigger (persistent URL — `${OPENCLAW_PUBLIC_URL}/webhooks/<name>`, paired with `webhook-triggered.mjs` template):
+Webhook trigger (persistent URL — `${OPENCLAW_PUBLIC_URL}/webhooks/<name>`, paired with the `webhook-triggered` reference flow template):
 
 ```json
 {
@@ -480,7 +480,7 @@ For work that should yield between items (better crash-resumability): suspend on
 return rt.await({ match: { kind: "timer", at: nowPlusMs(1000) } });
 ```
 
-Resume on next tick, process next chunk, suspend or finish. Reference: `batch-pipeline.mjs`.
+Resume on next tick, process next chunk, suspend or finish. Reference: the `batch-report` reference flow.
 
 ## Gotchas this system has actually hit
 

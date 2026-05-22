@@ -1,0 +1,12 @@
+{
+  "logLevel": "info",
+  "skills": [],
+  "reasoningAgentId": "main",
+  "operatorUrgency": "normal",
+  "ticketsBaseUrl": "https://tickets.example.com/api",
+  "ticketsCredsEnvVar": "TICKETS_CREDENTIALS_PATH",
+  "classifyPromptTemplate": "Classify this support ticket.\n\nSubject: {subject}\n\n{body}",
+  "digestEmptyNote": "Support ticket digest — {date}\n\nNo tickets to process today.",
+  "agentTimeoutMs": 180000,
+  "continueOnError": true
+}

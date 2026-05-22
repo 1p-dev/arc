@@ -1,0 +1,14 @@
+{
+  "flowName": "batch-report",
+  "flowPath": "flows/batch-report/FLOW.md",
+  "sourceHash": "reference-example-not-a-real-source-hash",
+  "artifact": { "command": "node", "args": ["artifact.mjs"] },
+  "triggerSubscriptions": [
+    { "providerName": "cron-default", "eventType": "schedule.fired", "filter": { "cron": "0 7 * * *" } }
+  ],
+  "bindings": { "credentials": ["tickets.json"] },
+  "smokeRuns": [
+    { "tape": [] },
+    { "input": { "payload": { "message": { "date": "2026-05-22", "items": [] } } }, "tape": [] }
+  ]
+}

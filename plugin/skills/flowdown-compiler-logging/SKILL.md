@@ -71,7 +71,7 @@ const SHOULD_DEBUG = ["debug"].includes(config.logLevel);
 if (SHOULD_DEBUG) await rt.debug("classified as support", { item, confidence });
 ```
 
-For batch flows with high per-iteration log volume (`batch-pipeline.mjs`),
+For batch flows with high per-iteration log volume (the `batch-report` reference flow),
 add a `logEvery` config knob: log first + last + every Nth item by
 default, but log every iteration when level is `debug`. Always log
 warns and errors regardless of level.

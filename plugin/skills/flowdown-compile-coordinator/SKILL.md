@@ -68,7 +68,7 @@ Before dispatching:
    - Direct email outbound from artifact → `smtp.json`
    - Other services (Zendesk, Stripe, GitHub, Notion, ...) → `<service>.json`
 
-   If the flow drafts replies in the operator's Drafts folder (template `agent-classify.mjs` with IMAP APPEND), the artifact needs `imap.json` even if inbound is covered by the email channel-message provider. Operator-bound outbound through `rt.notify_human` / `rt.ask_human` does NOT need a credential file — runtime resolves via contacts directory. Missing file → return service name to build chat.
+   If the flow drafts replies in the operator's Drafts folder (template the `approval-request` reference (agent-classify shape) with IMAP APPEND), the artifact needs `imap.json` even if inbound is covered by the email channel-message provider. Operator-bound outbound through `rt.notify_human` / `rt.ask_human` does NOT need a credential file — runtime resolves via contacts directory. Missing file → return service name to build chat.
 5. **Contacts directory primary operator.** If FLOW.md uses generic operator refs (an `**ASK OPERATOR:**` without naming a contact), confirm directory has a `primary` contact for kind `operator` via `flow.runtime.contacts.primary`. Without one, `target:{kind:"operator"}` fails at runtime.
 6. **Plan task list.** Two downstream tasks in order: "write the compile plan" → "compile and accept the build". No setup/validate/accept split.
 

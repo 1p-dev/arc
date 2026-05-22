@@ -1,0 +1,17 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"], "default": "info", "description": "Verbosity. Crank to debug for a noisy run without recompiling." },
+    "skills": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Skill names threaded into every LLM call." },
+    "reasoningAgentId": { "type": "string", "default": "main", "description": "Agent that classifies each ticket. Needs tools, so 'main' not 'passthrough'." },
+    "operatorUrgency": { "type": "string", "enum": ["low", "normal", "high"], "default": "normal", "description": "Urgency of the digest notification." },
+    "ticketsBaseUrl": { "type": "string", "default": "https://tickets.example.com/api", "description": "Support tickets API base URL." },
+    "ticketsCredsEnvVar": { "type": "string", "default": "TICKETS_CREDENTIALS_PATH", "description": "Env var naming the credentials file. The secret is NEVER in bindings." },
+    "classifyPromptTemplate": { "type": "string", "description": "Per-ticket LLM classification prompt. {subject} {body}." },
+    "digestEmptyNote": { "type": "string", "description": "Sent to the operator when the batch is empty. {date}." },
+    "agentTimeoutMs": { "type": "number", "default": 180000, "description": "Timeout for each per-ticket classify call (3 min)." },
+    "continueOnError": { "type": "boolean", "default": true, "description": "If true, a failing ticket is recorded and the batch continues; if false, the batch aborts on first failure." }
+  }
+}

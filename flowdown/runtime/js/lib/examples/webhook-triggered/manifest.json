@@ -1,0 +1,48 @@
+{
+  "flowName": "webhook-triggered",
+  "flowPath": "flows/webhook-triggered/FLOW.md",
+  "sourceHash": "reference-example-not-a-real-source-hash",
+  "artifact": { "command": "node", "args": ["artifact.mjs"] },
+  "triggerSubscriptions": [
+    {
+      "type": "event",
+      "eventType": "webhook.fired",
+      "name": "form-events",
+      "filter": { "name": "form-events" },
+      "maxBytes": 1000000
+    }
+  ],
+  "bindings": { "credentials": [] },
+  "smokeRuns": [
+    {
+      "tape": [],
+      "trigger": {
+        "payload": {
+          "webhook": {
+            "name": "form-events",
+            "headers": { "content-type": "application/json" },
+            "bodyParsed": { "event_id": "evt_smoke_1", "event_type": "form.submitted", "form_id": "contact_alice", "list_id": "list_main" },
+            "bodyRaw": "{\"event_id\":\"evt_smoke_1\",\"event_type\":\"form.submitted\",\"form_id\":\"contact_alice\",\"list_id\":\"list_main\"}",
+            "sourceIp": "203.0.113.5",
+            "receivedAt": "2026-05-22T10:00:00.000Z"
+          }
+        }
+      }
+    },
+    {
+      "tape": [],
+      "trigger": {
+        "payload": {
+          "webhook": {
+            "name": "form-events",
+            "headers": { "content-type": "application/json" },
+            "bodyParsed": { "event_id": "evt_smoke_2", "event_type": "form.viewed", "form_id": "contact_bob" },
+            "bodyRaw": "{\"event_id\":\"evt_smoke_2\",\"event_type\":\"form.viewed\",\"form_id\":\"contact_bob\"}",
+            "sourceIp": "203.0.113.5",
+            "receivedAt": "2026-05-22T10:00:00.000Z"
+          }
+        }
+      }
+    }
+  ]
+}

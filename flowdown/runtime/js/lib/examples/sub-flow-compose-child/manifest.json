@@ -1,0 +1,25 @@
+{
+  "flowName": "sub-flow-compose-child",
+  "flowPath": "flows/sub-flow-compose-child/FLOW.md",
+  "sourceHash": "reference-example-not-a-real-source-hash",
+  "artifact": { "command": "node", "args": ["artifact.mjs"] },
+  "directCallable": true,
+  "entryPoint": {
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["weightKg", "distanceKm"],
+      "properties": {
+        "weightKg": { "type": "number", "description": "Parcel weight in kg (> 0)." },
+        "distanceKm": { "type": "number", "description": "Shipping distance in km (> 0)." },
+        "priority": { "type": "string", "enum": ["standard", "express"], "default": "standard" }
+      }
+    }
+  },
+  "triggerSubscriptions": [],
+  "bindings": {},
+  "smokeRuns": [
+    { "input": { "weightKg": 5, "distanceKm": 200, "priority": "standard" } },
+    { "input": { "weightKg": 12, "distanceKm": 540, "priority": "express" } }
+  ]
+}
