@@ -102,26 +102,27 @@ changed since the accepted build. Recompile and accept the latest
 source before running this trigger."` and keep showing up in
 `/manage/flows` indefinitely.
 
-**Before producing the new manifest, list and clean stale rows:**
+**Before producing the new manifest, clean stale rows via SQLite —
+NOT the `flow_triggers_*` tools.** On this surface the model's
+tool-name selection often collapses `flow_triggers_list` /
+`flow_triggers_unregister_flow` down to `flow_build`, which then
+either misfires with placeholder args (caught by
+`rejected_placeholder_artifact`) or burns a real flow_build attempt
+before the artifact is ready. SQLite has none of that ambiguity:
 
-```jsonc
-// Load the read-side + cleanup tools:
-tools_load({toolsets: ["flow-triggers"]})
+```bash
+# Inspect what's there for this flow:
+exec({command: "sqlite3 ~/.openclaw/jobs/orchestration.db \"SELECT id, flowPath, lastError FROM flow_trigger_state WHERE flowName='<flow-name>' AND workspaceId='<ws-uuid>'\""})
 
-// 1. See what's there for this flow:
-flow_triggers_list({flowName: "<flow-name>", workspaceId: "<ws-uuid>"})
-
-// 2. If any rows have lastError mentioning "recompile and accept" OR
-// their flowPath / declaration don't match the current source,
-// remove them. flow_build will register fresh rows for the new
-// manifest:
-flow_triggers_unregister_flow({flowName: "<flow-name>", workspaceId: "<ws-uuid>"})
+# If any rows match a stale flowPath or carry a 'recompile and accept'
+# error, delete them. flow_build will register fresh rows for the new
+# manifest:
+exec({command: "sqlite3 ~/.openclaw/jobs/orchestration.db \"DELETE FROM flow_trigger_state WHERE flowName='<flow-name>' AND workspaceId='<ws-uuid>'\""})
 ```
 
-If `flow_triggers_list` returns only rows that match the current
-build (same `flowPath`, no `recompile and accept` error), skip the
-unregister — they're fine and `flow_build` will update them in
-place.
+If the inspection shows only rows that match the current build (same
+`flowPath`, no `recompile and accept` error), skip the delete —
+they're fine and `flow_build` will update them in place.
 
 Real example: mai's `flow_trigger_14eb18e998308d72e956aa5e26e92b82`
 from 2026-04-24 sat untouched through 12+ subsequent zendesk-draft-
