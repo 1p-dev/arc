@@ -77,20 +77,26 @@ The lifecycle:
 
 ## Drive claw-code
 
-Load the `claw-code` skill and follow it. A compile is a minutes-long
-claw run, so use its **Pattern 2: `sessions_spawn` a subagent** — NOT
-background `exec`. The background-exec completion event rides the
-heartbeat and does not fire reliably for the long-running claw PTY
-process (observed live: claw finishes, no event, the worker hangs). A
-spawned subagent runs claw to completion and announces the result back
-to your session via direct delivery — no polling, no hang.
+Drive claw through the **`claw-code` skill — its Pattern 2
+(`sessions_spawn` + `cli_mirror`)** for this minutes-long run. That skill
+owns *how* to invoke claw (the `OPENAI_*` env vars, `--model openai/proxy`,
+`--dangerously-skip-permissions`, live streaming, the no-poll completion
+handoff). Don't restate any of that here — load it and follow it.
 
-Hand claw the plan as the spec and an explicit read-list — `claw` starts
-with a fresh context, so what you tell it to read IS what it knows.
+What's compile-specific is the **prompt** and the **read-list**. `claw`
+cannot load OpenClaw skills; it only reads files you point it at, in a
+fresh context, so the read-list IS its entire knowledge:
+
+- `<basePath>/plan.md` — the spec; implement exactly this
+- `<runtime>/lib/CATALOGUE.md` — primitive index + shape→reference table
+- every file under the closest `<runtime>/lib/examples/<ref>/` — the shape to copy
+- `FLOW.md` — the source
+
+Resolve `<runtime>` once: `find / -path '*/flowdown/runtime/js/lib/CATALOGUE.md' 2>/dev/null | head -1`. Hand claw this prompt, wrapped in the claw-code Pattern 2 invocation:
 
 ```
 sessions_spawn {
-  task: "Run this EXACT command with the exec tool, pty:true, blocking until claw exits:\n\ncd <flow-dir> && OPENAI_BASE_URL=http://127.0.0.1:18789/v1 OPENAI_API_KEY=$OPENCLAW_GATEWAY_TOKEN claw --model openai/proxy --dangerously-skip-permissions --output-format json prompt 'Read these files first, in order: <basePath>/plan.md (the spec — implement exactly this), <runtime>/lib/CATALOGUE.md, every file under <runtime>/lib/examples/approval-request/ (the reference shape to copy), and FLOW.md. Then write a v5 Flowdown artifact: artifact.mjs (orchestration only), business-logic.mjs (pure rules), any external-IO module, business-logic.test.mjs (unit tests), and scenarios.test.mjs (drive the artifact through the primitives test hooks — ScenarioRunner from flowdown-runtime/scenario-runner, or AgentConversation.__test.feed + resetConversationTestState directly). Import primitives as bare specifiers (flowdown-runtime/inbound, /conversation, /state, /fanout). Route inbound via normaliseInbound + an AgentConversation router — never regex on text. Then run node business-logic.test.mjs AND node scenarios.test.mjs; fix and re-run until BOTH pass with zero failures.'\n\nReport: claw exit status, files changed, and the final test output from the JSON envelope. One run only — do not loop.",
+  task: "Run claw via the claw-code Pattern 2 cli_mirror invocation (it owns the env vars, --model openai/proxy, --dangerously-skip-permissions, --output-format json), cd'd into <flow-dir>, with this prompt:\n\n'Read these files first, in order: <basePath>/plan.md (the spec — implement exactly this), <runtime>/lib/CATALOGUE.md, every file under <runtime>/lib/examples/approval-request/ (the reference shape to copy), and FLOW.md. Then write a v5 Flowdown artifact as SEPARATE files, mirroring the reference layout — NOT one monolithic file, and do NOT collapse artifact.mjs into a thin shim that re-exports one big module: artifact.mjs (orchestration / wake-loop ONLY — the dispatch and primitive wiring live here directly), business-logic.mjs (pure rules — validation, formatting, decisions), a dedicated module per external IO surface (e.g. accounting-api.mjs / tickets-api.mjs / email-io is NOT allowed — use HumanConversation for email), business-logic.test.mjs (unit tests for the pure rules), and scenarios.test.mjs (drive the artifact through the primitives test hooks — ScenarioRunner from flowdown-runtime/scenario-runner, or AgentConversation.__test.feed + resetConversationTestState directly). Import primitives as bare specifiers (flowdown-runtime/inbound, /conversation, /state, /fanout). Route inbound via normaliseInbound + an AgentConversation router — never regex on text. Then run node business-logic.test.mjs AND node scenarios.test.mjs; fix and re-run until BOTH pass with zero failures. IMPORTANT: the bash tool timeout is in MILLISECONDS — for node test runs omit the timeout (it then runs unbounded) or pass at least 120000; NEVER pass a small number like 10 or 30 (that means 10ms/30ms and the command is killed instantly, which makes you loop and hang). Once both test files report zero failures, you are done — exit; do not keep re-running.'\n\nReport: claw exit status, files changed, and the final test output from the JSON envelope. One run only — do not loop.",
   label: "claw: compile <flow-name>",
   model: "anthropic/claude-haiku-4-5-20251001",
   runTimeoutSeconds: 1800
@@ -174,23 +180,11 @@ After reading, keep `plan.md` open in your context (re-reference as
 you go); every design decision the worker would otherwise make on
 its own is sitting there as a written answer.
 
-## How the artifact knowledge reaches claw-code
-
-`claw` cannot load OpenClaw skills — it only reads files you point it at.
-So the artifact-writing knowledge reaches it through **files**, not skills:
-
-- the **reference flow** `<runtime>/lib/examples/approval-request/` — the
-  shape to copy (separation, routing, webhooks, config, logging, tests)
-- the **catalogue** `<runtime>/lib/CATALOGUE.md` — the primitive index
-- the **plan** `plan.md` — this flow's specifics (config, schemas,
-  scenarios, coverage)
-
-Point claw-code at those in its prompt (see "Drive claw-code"). You do
-NOT need to load `flowdown-compiler-artifact` to write code — you don't
-write code. Load the sub-skills below only when YOU need them to VERIFY
-claw-code's output or to make a decision the plan left open.
-
 ## Sub-skills — load only what you need to verify / decide
+
+You do NOT write the artifact, so you do NOT need `flowdown-compiler-artifact`
+to write code. Load a sub-skill only when YOU need it to VERIFY claw's output
+or to make a decision the plan left open.
 
 Load relevant ones in ONE call when verification or a decision needs them:
 
