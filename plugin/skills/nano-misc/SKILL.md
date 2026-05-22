@@ -33,3 +33,12 @@ Skills to load when a specific trigger appears in your prompt. Don't load them a
   (fixed format) or `printf -- "$value"` (explicit end-of-options).
   Same shape bites any builtin/coreutil with options when the first
   positional is user-supplied or argv-derived.
+
+- You want to confirm a tool is loaded / exists → use
+  `tools_search({name:"<tool-name>"})`. **Never invoke the tool itself
+  with placeholder arguments** like `{runId:"DO_NOT_USE"}` or
+  `{id:"x"}` — that fires the real RPC, fails loudly, wastes a turn,
+  and (if you then `save_memory` about it) pollutes the skill's
+  NOTES.md with a useless lesson. `tools_search` is a read-only
+  catalogue lookup; the tool surface is what you wanted to know,
+  not the tool behaviour.
