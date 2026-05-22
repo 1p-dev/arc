@@ -264,7 +264,7 @@ Each answer is a verbatim line under the question. If you can't answer, apply th
 
 **Skills (RUN SKILL refs)?** Grep FLOW.md for `**RUN SKILL:**`. Verify each skill installed (workspace + global catalog). List them; they go into `config.skills` and pass via `skills:` option on every LLM-bound `ask_*` / `callAgent*`. Gateway auto-prepends bodies. No hand-rolled `skillPreamble`. Per `flowdown-compiler-credentials` § 2.
 
-**People (ASK OPERATOR / named contacts / `channel:operator`)?** Grep FLOW.md for `**ASK OPERATOR**`, named-person mentions, `channel:operator`. For each named contact id, verify via contacts directory. For `kind:"operator"`, verify `list_main` has a primary operator. Missing → plan requests coordinator add one.
+**People (ASK OPERATOR / named contacts / `channel:operator`)?** Grep FLOW.md for `**ASK OPERATOR**`, named-person mentions, `channel:operator`. Verify via the **contacts tool**, not raw SQLite — `contacts_manage({action:"list", listId:"list_main"})` (load `tools_load({toolsets:["contacts"]})` if needed). For each named contact id, confirm it's listed; for `kind:"operator"`, confirm `list_main` has a primary operator. Missing → plan requests coordinator add one. (If you ever fall back to SQLite, the `contacts` columns are `id`, `displayName`, `kind`, `isPrimary`, `listId` — there is NO `name` column; querying `name` throws a false "not found".)
 
 **Logging level?** State `defaultConfig.logLevel` (default `"info"`), and whether `logEvery` makes sense for a batch-pipeline.
 
