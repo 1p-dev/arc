@@ -90,11 +90,15 @@ The `note` is delivered to the user automatically once the gateway comes back (a
 
 1. Ask the user if you can send a WhatsApp message **to their own number**, this is the cleanest end-to-end test.
 
-If the self-message doesn't appear ~30s:
+**Broken-connect is a known WhatsApp failure mode, not an edge case.** The phone's "Linking…" spinner can run for a long time then quietly time out without surfacing an error, while the gateway's pairing handshake has already returned `connected: true`. Status will keep reporting "connected" but no messages flow in either direction. **The only fix is a full disconnect and retry — the partially-connected state cannot be repaired in place.** Always validate the link with the self-message before treating the pairing as done.
 
-- Run `whatsapp_connect({ action: "status" })` to confirm the link is still active.
-- Ask the user to open WhatsApp → Settings → Linked Devices and confirm the device is listed (not pending).
-- Re-check the config: `dmPolicy` must be `"allowlist"` and the user's number must be in `allowFrom`.
+If the self-message doesn't appear within ~30s:
+
+1. Ask the user to open **WhatsApp → Settings → Linked Devices** on the phone and look for the device entry that matches the time of pairing.
+2. **If the device is NOT listed**: pairing timed out on the phone side; this is the broken-connect state. Call `whatsapp_connect({ action: "disconnect" })` to clear the bogus credentials gateway-side, then start over from Step 2. Warn the user this consumes one of the 3-per-hour pairing slots, so they may need to wait if they've already burned through several attempts.
+3. **If the device IS listed**: the pairing actually took on both sides. Re-check the config (`dmPolicy` must be `"allowlist"`, the user's number must be in `allowFrom`) and run `whatsapp_connect({ action: "status" })`. If status is healthy and config is right but inbound still doesn't arrive, this is a routing problem — surface to the operator.
+
+Do **not** try to "wait a bit longer" or call `wait` again — once the phone has timed out, no amount of patience brings the link back. Disconnect, then retry.
 
 Once the self-message succeeds, move to group setup (if needed).
 
