@@ -71,6 +71,7 @@ import { HandoffCard, HandoffArrivalCard, SubagentInlineToggle, SubagentInlineTr
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
 import { WorkerTaskInitCard, parseWorkerTaskInitMarker } from "@/components/chat/WorkerTaskInitCard";
+import { TaskEventCard, parseTaskEventMarker } from "@/components/chat/TaskEventCard";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import ReactMarkdown from "react-markdown";
@@ -3474,6 +3475,26 @@ const UserMessage = memo(function UserMessage() {
           taskId={workerInit.taskId}
           jobId={workerInit.jobId}
           brief={workerInit.brief}
+        />
+      </MessagePrimitive.Root>
+    );
+  }
+
+  // Coordinator wake-nudge emitted when a worker reaches a terminal
+  // verb (task_complete / task_fail / task_drop). Render as a compact
+  // status pill with a deep-link back to the task. The guidance text
+  // that follows the JSON line is intentionally hidden -- that's the
+  // coordinator's own recovery-ladder reminder, not operator content.
+  const taskEvent = parseTaskEventMarker(rawText);
+  if (taskEvent) {
+    return (
+      <MessagePrimitive.Root>
+        <TaskEventCard
+          type={taskEvent.type}
+          taskId={taskEvent.taskId}
+          jobId={taskEvent.jobId}
+          taskTitle={taskEvent.taskTitle}
+          reason={taskEvent.reason}
         />
       </MessagePrimitive.Root>
     );
