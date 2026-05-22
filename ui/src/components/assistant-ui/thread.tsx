@@ -1522,11 +1522,28 @@ const ActivityGroup = ({ parts, isActive, model, usage }: {
     }
   }, [stableKey]);
 
-  const tools = parts.filter((p) => p.type === "tool-call");
-  const reasoning = parts.filter((p) => p.type === "reasoning");
+  // cli_mirror (and claw-via-exec) runs are lifted OUT of the collapsible
+  // activity panel and rendered as standalone, always-open carbon consoles
+  // (below) so the operator sees them immediately — not buried inside the
+  // tools disclosure. Everything else stays in the activity box.
+  const isCliMirrorPart = (p: ActivityPart): boolean => {
+    if (p.type !== "tool-call") return false;
+    const cmd = typeof p.args?.command === "string" ? p.args.command : "";
+    const tn = p.toolName ?? "";
+    return tn === "cli_mirror" || tn.endsWith("cli_mirror") || isClawExec(tn, cmd);
+  };
+  const cliMirrorParts = parts.filter(isCliMirrorPart);
+  const boxParts = parts.filter((p) => !isCliMirrorPart(p));
+
+  const tools = boxParts.filter((p) => p.type === "tool-call");
+  const reasoning = boxParts.filter((p) => p.type === "reasoning");
   const runningTools = tools.filter((t) => t.isRunning);
   const failedTools = tools.filter((t) => t.isError);
   const doneTools = tools.filter((t) => !t.isRunning && !t.isError);
+  // If the group held only cli_mirror runs, drop the activity box entirely.
+  const showBox = boxParts.some(
+    (p) => p.type === "tool-call" || (p.type === "reasoning" && p.text),
+  );
 
   // Build summary line -- collapse all tools into one deduped list
   const summaryParts: string[] = [];
@@ -1552,6 +1569,20 @@ const ActivityGroup = ({ parts, isActive, model, usage }: {
 
   return (
     <div className="contents">
+    {/* Standalone, always-open carbon consoles for cli_mirror / claw runs --
+        outside the collapsible tools panel so they're immediately visible. */}
+    {cliMirrorParts.map((part, i) => (
+      <ClawConsole
+        key={part.toolCallId ?? `cli-${i}`}
+        command={
+          (typeof part.args?.command === "string" ? part.args.command : "") ||
+          (typeof part.args?.tailFile === "string" ? part.args.tailFile : "")
+        }
+        result={part.result}
+        isRunning={part.isRunning}
+      />
+    ))}
+    {showBox && (
     <div className={`my-2 rounded-lg overflow-hidden ${isActive ? "border-pulse" : "border border-border"}`}>
       <button
         type="button"
@@ -1578,7 +1609,7 @@ const ActivityGroup = ({ parts, isActive, model, usage }: {
       </button>
       {expanded && (
         <div className="relative z-[1] px-3 pb-2 space-y-0.5">
-          {parts.map((part, i) => {
+          {boxParts.map((part, i) => {
             if (part.type === "tool-call") {
               return (
                 <ToolCallDetail
@@ -1611,6 +1642,7 @@ const ActivityGroup = ({ parts, isActive, model, usage }: {
         </div>
       )}
     </div>
+    )}
     {showInline && spawned && (
       <SubagentInlineTranscript
         sessionKey={spawned.sessionKey}
