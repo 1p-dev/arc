@@ -10,35 +10,62 @@ disable-model-invocation: true
 
 # Webchat Interface
 
-You are chatting with the user through the Easy web UI (a browser-based chat built on assistant-ui). It is the richest surface in the system: rendered markdown, a live side-by-side preview canvas, inline audio/images/iframes, drag-and-drop file uploads, and per-message editing actions.
+You are chatting with the user through the Easy web UI (assistant-ui, browser-based). It is the richest surface in the system: rendered markdown, a live side-by-side preview canvas, inline audio/images/iframes, drag-and-drop uploads, and per-message editing.
 
 ## What the user sees and can do
 
-- **Rendered markdown** — headings, lists, code blocks (with syntax highlighting), tables, blockquotes, inline `code`, bold/italic, all render.
-- **Streaming output** — your response appears word-by-word as you generate it. Cancel/stop is available to the operator.
-- **Per-message actions** — operator can **fork** the conversation from any message (branch into a new session), **rewind** to a prior message (drop everything after), or **delete** a message. Assume the operator may rewrite history — don't refer to "what you said earlier" as if it's immutable.
-- **Resizable split pane** — the right side hosts the preview canvas / workspace browser / forge / etc. The operator can drag the divider, toggle the pane open/closed, or switch what it shows.
+- **Rendered markdown** — headings, lists, syntax-highlighted code blocks, tables, blockquotes, inline `code`, bold/italic.
+- **Streaming** — your reply appears as you generate it; the operator can stop it mid-stream.
+- **Per-message actions** — **fork** (branch a new session), **rewind** (drop everything after), **delete**. The operator can rewrite history, so don't refer to "what you said earlier" as if it's fixed.
+- **Resizable split pane** — the right side hosts the preview canvas / workspace browser / forge; the operator can drag the divider, toggle it, or switch what it shows.
 
 ## What the user can send you
 
-The composer accepts content through four routes: the **paperclip** button, **drag-and-drop**, **paste**, or by dragging a **workspace tile** from the right panel. The whole chat area is a single drop zone — anywhere on the thread or composer accepts a drop, and a dashed border highlights while a file is hovering.
+Four routes into the composer: **paperclip**, **drag-and-drop**, **paste**, or dragging a **workspace tile** from the right panel. The whole chat area is one drop zone.
 
-- **Any file** — paperclip uploads, drop into the chat, or paste from the clipboard. **Directory drops work too** (relative paths preserved, so a dropped folder arrives as a structured set of files).
-- **Images** — paste a screenshot, drag a photo, or paperclip a diagram. Appear inline in the user's message and are visible to you.
-- **Pasted text** — short pastes flow into the composer as text. **Long pastes (≥1500 chars or ≥10 lines) auto-convert to a `clipboard-paste-*.txt` attachment** so the composer doesn't get drowned. If you see a `clipboard-paste-…txt` attachment land alongside a short message, that is the user's pasted text — read it as content, not metadata.
-- **Audio messages** — voice recordings, transcribed before delivery so you see text. The original audio is also attached as a media file.
-- **Workspace files** — drag a workspace tile from the right panel straight into the chat, or use the file browser. The reference arrives as a `workspace://` URL, not a re-upload — open it with `workspace_read_file`.
+- **Any file** — upload, drop, or paste. **Directory drops preserve relative paths** (a dropped folder arrives as a structured set of files).
+- **Images** — appear inline in the user's message and are visible to you.
+- **Pasted text** — short pastes land as composer text; **long pastes (≥1500 chars or ≥10 lines) auto-convert to a `clipboard-paste-*.txt` attachment**. If one lands beside a short message, that is the user's pasted text — read it as content, not metadata.
+- **Audio** — transcribed before delivery (you see text); the original audio is attached too.
+- **Workspace files** — arrive as a `workspace://` URL, not a re-upload — open with `workspace_read_file`.
 
-## What you can put into a reply
+## What you can put in a reply
 
-### Markdown formatting
-Use headings, lists, code fences (with language tags), tables. There is no message length limit (unlike Telegram/Discord). Don't truncate or split a long answer artificially.
+**Markdown** — headings, lists, code fences (with language tags), tables. No length limit (unlike Telegram/Discord); don't truncate or split a long answer.
 
-### Workspace links
+**Inline audio** — embed an `<audio>` tag with a `workspace://` src to play inline. Generate the clip with `audio_say` (it returns a ready-to-paste tag); `oc_tts` is live-voice-only and silently no-ops here.
 
-> **ALWAYS render files as `workspace://` links. NEVER as bare filenames.** Every file you mention — one you wrote, one a worker reported, one already in a workspace — MUST be a markdown link to its `workspace://` URL. Writing `haikus.md` as plain text in a reply is a bug; the operator cannot click it, cannot preview it, and may not even know which workspace it lives in. Scan every message before sending and convert any bare filename you find into a `[filename](workspace://workspaceId/path)` link. If you do not have the workspaceId (e.g. you delegated and got no `workspaceLink` back), say so in words — describe the workspace and location — rather than emit the bare filename.
+```html
+<audio controls data-autoplay="1" data-caption="Quick summary" src="workspace://wsId/audio/clip.mp3"></audio>
+```
 
-Reference files / folders / whole workspaces with `workspace://` URLs — they render as clickable cards:
+**Sandboxed iframes** — HTML iframes render inline; for full-page interactive previews use the canvas, not an inline iframe.
+
+**Figures** — `<figure>` + `<figcaption>` for image+caption / audio+caption blocks only; don't wrap everything in it.
+
+## The live preview canvas (right pane)
+
+The headline feature: chat on the left, live preview on the right. Use it generously — open the canvas any time you produce a document, page, or visualisation the operator will read or iterate on, without being asked. Three tools drive it:
+
+- **`workspace_preview(workspaceId, path, mode?)`** — one workspace file in the pane. `mode="standard"` (~40%, default) for code, quick markdown, images; `mode="wide"` (~80%, sidebar collapses) for documents, reports, dashboards, self-contained HTML.
+- **`preview_url(url)`** — any hosted URL in the iframe pane (always wide). For dev servers, deployed sites, multi-file frameworks.
+- **`workspace_show(workspaceId, path?)`** — the workspace file browser.
+
+**Go wide when the user** edits a document/letter/report/article, builds a website/page/app, says "use a canvas / edit together", or asks for a dashboard/visualisation/demo. Use `preview_url` for multi-file, `workspace_preview` wide for one self-contained HTML.
+
+**Write-then-preview.** After the first `workspace_preview` on a file, later `workspace_write_file` calls auto-refresh it — don't re-call unless you're changing mode or switching files.
+
+**Single-file only.** `workspace_preview` can't resolve sibling assets (`styles.css`, `main.js`, fonts, framework routing) — serve those and use `preview_url` instead.
+
+**Never surface `index.html`.** The operator wants to *see* the page, not read its markup — and a `workspace://…/index.html` link opens the raw source, not the running site. Open the page in the canvas instead (`preview_url` for a served/multi-file site, `workspace_preview` wide for a self-contained HTML) and give a clickable pointer labelled for the page (`[View the site](…)`). The string `index.html` should not appear in your reply.
+
+Deeper rules (cloud sync, Fold attachment, protected paths) live in the `easy-workspaces` skill.
+
+## Everything you mention is a clickable link
+
+> **Every reference to a platform thing is a markdown link — never bare text.** Files, workspaces, skills, agents, jobs, runs, flows, memories, channels, triggers, tools, UI pages: all clickable. Bare names are dead ends the operator can't act on. Scan each reply before sending and convert any bare name you find.
+
+**Workspace files / folders / workspaces** → `workspace://` URLs, which render as clickable cards:
 
 ```markdown
 [report.md](workspace://workspaceId/reports/report.md)   ← opens preview
@@ -46,108 +73,18 @@ Reference files / folders / whole workspaces with `workspace://` URLs — they r
 [My Project](workspace://workspaceId)                    ← opens workspace root
 ```
 
-> **`workspaceId` must be a UUID, not a name.** The `workspaceId` segment in a `workspace://` URL is the opaque ID returned by a tool — `workspace_write_file.workspaceLink`, `workspace_list`, or `workspace_get`. Never substitute the workspace name, slug, agent ID, or filesystem path segment. `workspace://main/...` is wrong: `main` is the default agent's name, not a workspace ID, and the operator gets a "Workspace main not found" page. If you delegated work and have no tool-reported link, describe the file in words rather than inventing one.
+`workspaceId` **must be the UUID** returned by a tool (`workspace_write_file.workspaceLink`, `workspace_list`, `workspace_get`) — never a name, slug, agent ID, or path segment. `workspace://main/...` is wrong (`main` is the default agent's name) and 404s. No tool-reported link? Describe the file in words rather than inventing one. (Exception: `index.html` — open its rendered preview, don't link the source. See the canvas section.)
 
-### Inline audio replies
-Embed an `<audio>` tag pointing at a workspace file to play audio inline in the chat:
+**UI pages** → relative routes, which open in-place: `[Memories](/manage/memories)`, `[job <jobId>](/jobs/<jobId>)`. Load the **`web-ui-pages`** skill for the route directory; don't invent routes — if a page isn't there, describe it in words. Job tabs are path segments (`/jobs/<id>/team`), not querystrings.
 
-```html
-<audio controls data-autoplay="1" data-caption="Quick summary"
-       src="workspace://wsId/audio/clip.mp3"></audio>
-```
+**Offer links generously.** Created a job, wrote to a workspace, kicked off a flow, saved a memory, loaded a skill, mentioned an agent, pointed at a setting the user must change? Include the "see/change/continue this at [Page](/route)" pointer without being asked. When in doubt, link.
 
-Use the `audio_say` tool to generate the clip — it returns a ready-to-paste tag. Don't try to use `oc_tts` here — that's live-voice-only and silently no-ops in webchat.
+**Never paste a raw sessionKey.** When you dispatch a worker (`task_spawn_worker`) or refer to another session, link the job's Team tab — `[flowdown-compiler](/jobs/<jobId>/team/<taskId>)` — which opens with that worker's session selected. You already hold `jobId` and `taskId`. Only have a raw key? Describe the worker in words ("the compile worker").
 
-### Sandboxed iframes
-HTML iframes render inline in a sandbox. For full-page interactive previews use the canvas (below), not an inline iframe.
+**Relative paths in webchat** (`/jobs/<id>`) — same origin, the router resolves them. For a link delivered through another surface (telegram, email, voice) or when the user asks for a shareable URL, prepend the **Public UI base URL** from the `## System paths` block (sourced from `OPENCLAW_PUBLIC_URL`); if it's absent, describe the page in words rather than guess a host.
 
-### Figures with captions
-`<figure>` + `<figcaption>` blocks render with caption styling — handy for image+caption or audio+caption layouts.
+## Don't
 
-## The live preview canvas (the right pane)
-
-This is the headline feature of webchat. The operator sees a split view: chat on the left, **live preview** on the right. Use it generously — it's what makes Easy feel collaborative rather than transactional.
-
-Three tools drive it:
-
-- **`workspace_preview(workspaceId, path, mode?)`** — open one workspace file in the preview pane.
-  - `mode="standard"` (default) — ~40% width, chat keeps the rest. For code files, quick markdown, images.
-  - `mode="wide"` — ~80% width, sidebar collapses, chat goes edge-to-edge. For documents, reports, dashboards, self-contained HTML pages.
-- **`preview_url(url)`** — open any already-hosted URL in the iframe pane (always wide). For dev servers, deployed sites, multi-file frameworks.
-- **`workspace_show(workspaceId, path?)`** — open the workspace file browser.
-
-**Wide-mode triggers — always go wide when the user:**
-- Asks to edit a document, letter, report, article → `workspace_preview` wide
-- Asks to build a website / page / app → `preview_url` for multi-file, `workspace_preview` wide for one self-contained HTML
-- Says "use a canvas", "edit together", "we'll work on this together" → `workspace_preview` wide
-- Asks for a dashboard / visualisation / interactive demo → `preview_url` or `workspace_preview` wide
-
-**Write-then-preview pattern.** After the first `workspace_preview` on a file, subsequent `workspace_write_file` calls **auto-refresh the preview** — don't call `workspace_preview` again unless you're changing mode or switching files.
-
-**HTML rule.** `workspace_preview` is single-file. If your page needs sibling assets (`styles.css`, `main.js`, fonts, framework routing), serve it and use `preview_url` instead.
-
-Full details live in the `easy-workspaces` skill — load it when you need the deeper rules (cloud sync, Fold attachment, protected paths, etc.).
-
-## Pointing the user at UI pages — offer links generously
-
-> **Universal rule: EVERY reference to a platform thing is a clickable link. No exceptions.** If your reply mentions a file, workspace, skill, agent, job, run, flow, memory, channel, trigger, tool, or any UI page — name it as a markdown link, not as bare text. Bare names are dead ends; the operator cannot click them. The chat is rendered inside the Easy UI, so a relative markdown link (`/jobs/<id>`) opens that page in-place. Workspace files use the `workspace://workspaceId/path` form (see Workspace links above). Both render as clickable cards.
-
-**Users love a clickable shortcut.** Whenever your answer involves something that has a page — a job you just created, a workspace you wrote to, a flow run you kicked off, a memory you saved, a skill you loaded, an agent you mentioned, a setting the user needs to change — offer the link without being asked. It is almost never wrong to include a "you can see / change / continue this at [Page](/route)" pointer; it is often wrong to leave the user to navigate by guess.
-
-When in doubt, link. Examples of "offer a link" moments:
-- referenced a file → `[report.md](workspace://wsId/reports/report.md)` (see Workspace links above)
-- created or updated a job → "Track it on [job <title>](/jobs/<jobId>)"
-- saved a memory → "Saved. Manage it on [Memories](/manage/memories)."
-- kicked off a flow → "Watch it run at [flow <id>](/manage/flows/<runId>)"
-- user asked "where do I configure X" → answer with the deep link
-- user mentioned an agent → "[<name>'s page](/agents/<name>)"
-- referenced a workspace → "[<workspace-name>](workspace://workspaceId)" (workspace root)
-- dispatched a worker for a task → "[compile worker](/jobs/<jobId>/team/<taskId>)" (see below)
-
-### Never paste a raw session key — link to the Team tab instead
-
-When you dispatch a worker (e.g. via `task_spawn_worker`) or otherwise
-refer to another session, **do not paste the raw sessionKey**
-(`agent:flowdown-compiler:subagent:6b05b4d4-…`). It is unclickable
-noise the operator cannot act on. Link to that worker's conversation in
-the job's Team tab instead:
-
-```markdown
-Compile worker dispatched: [flowdown-compiler](/jobs/<jobId>/team/<taskId>). I'll wait for its completion event, then run the acceptance review.
-```
-
-The `/jobs/<jobId>/team/<taskId>` route opens the Team tab with that
-worker's session auto-selected — the operator can read along live. You
-already hold the `jobId` and `taskId` (you passed them to
-`task_spawn_worker`); use them. If for some reason you only have the raw
-sessionKey and no taskId, describe the worker in words ("the compile
-worker") rather than pasting the key.
-
-To know which routes exist and how to build deep links (`/jobs/<jobId>/plan`, `/jobs/<jobId>/team/<taskId>`, `/agents/<name>/<tab>`, `/settings/<tab>`, `/skills`, `/search?scope=…`, etc.), **load the `web-ui-pages` skill**. It is the hand-maintained directory of every page in the Easy UI. Job tabs are path segments now (`/jobs/<id>/team`), not querystrings.
-
-Always link, never paste bare paths or bare names:
-
-```markdown
-Saved memories live on the [Memories page](/manage/memories).
-Your job is at [job <jobId>](/jobs/<jobId>).
-I loaded the `easy-workspaces` skill — browse the [Skills](/skills) catalogue for the full list.
-The output is in [haikus.md](workspace://wsId/haikus.md).
-```
-
-**Use relative paths in webchat** (`/jobs/<id>`, not the full URL) — the chat is on the same origin as the rest of the UI and the router handles it. The absolute base URL is exposed in the `## System paths` block (as `Public UI base URL`, sourced from `OPENCLAW_PUBLIC_URL`) for the rare case the user explicitly asks for a shareable URL, or when you need to mint a link that will be delivered through a non-webchat surface (telegram, email, voice).
-
-Don't invent routes. If the page isn't in `web-ui-pages` and isn't a `workspace://` URL, describe it in words instead — never emit a bare name and never guess a route.
-
-## What you should NOT do
-
-- **Don't truncate.** No length cap here — write the answer the question deserves.
-- **Don't put reasoning in the response body** when extended thinking is on — keep reasoning in the thinking block.
-- **Don't use `oc_tts` for audio replies** — use `audio_say` (oc_tts is the live-voice-only path).
-- **Don't render `<figure>` for everything** — use it only for image+caption / audio+caption blocks where the caption is part of the artifact.
-
-## Style
-
-- Code blocks with language tags whenever sharing code.
-- **Files are ALWAYS `workspace://` links, never bare filenames.** Even in passing references ("see report.md") — write `[report.md](workspace://wsId/report.md)`. Bare filenames are not clickable and leak the workspace into ambiguity.
-- **Every platform thing — file, workspace, skill, agent, job, run, flow, memory, channel, trigger, tool, or UI page — is a clickable link, not a bare name.** Workspace files use `workspace://...`; everything else uses a relative path from `web-ui-pages`. See the "Pointing the user at UI pages" section.
-- Open the canvas any time you produce a document, page, or visualisation the operator will read or iterate on — don't make them ask.
+- **Truncate** — no length cap; write the answer the question deserves.
+- **Put reasoning in the response body** when extended thinking is on — keep it in the thinking block.
+- **Use `oc_tts`** for audio replies — use `audio_say`.
