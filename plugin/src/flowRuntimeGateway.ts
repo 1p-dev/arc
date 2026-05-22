@@ -1215,7 +1215,13 @@ function extractFunctionDefinitions(source: string): Map<string, string> {
   let m: RegExpExecArray | null;
   while ((m = declRe.exec(source)) !== null) {
     const name = m[1];
-    const body = sliceBalancedBody(source, m.index + m[0].length);
+    // declRe ends at the params `(`; sliceBalancedBody must start just INSIDE
+    // the body `{` (it counts braces, not parens). Find the body brace after
+    // the param list — matching the const/arrow path below. Starting at the
+    // post-paren index made it count from mid-signature and over-consume past
+    // the body, intermittently returning null so the function (even `main`)
+    // dropped out of the call graph.
+    const body = sliceBalancedBody(source, source.indexOf("{", m.index + m[0].length) + 1);
     if (body !== null) defs.set(name, body);
   }
   // const|let|var assigned: `(?:export\s+)?(?:const|let|var)\s+name\s*=\s*(?:async\s+)?(?:function|\()...`
