@@ -188,7 +188,56 @@ The worker is biased toward declaring itself done; the coordinator's row-by-row 
 - **Capability declared but unimplemented** — row present, cell empty or `☐`: caught by Step B.
 - **Capability implementation is a placeholder** (e.g. `rt.info('creating calendar event')` and a flag flip): caught by Step C.
 
-Honest gap: the coordinator's LLM call can still be fooled by code that looks plausible but does the wrong thing subtly (wrong recipient, wrong ordering, wrong state-machine branch). Deterministic AST checks or side-effect-asserting smoke entries would catch those; both are follow-on work.
+Honest gap: the coordinator's LLM call can still be fooled by code that looks plausible but does the wrong thing subtly (wrong recipient, wrong ordering, wrong state-machine branch). The v5 scenarios (below) close most of this gap — they assert behaviour, not just presence.
+
+## REQUIRED BY COMPILER — Primitives + Scenarios (v5)
+
+Two more sections the plan MUST contain. They turn "the artifact runs" into "the artifact does the right thing."
+
+### Primitives — read the catalogue, pick, name them
+
+The plumbing layer is shared. The worker MUST import primitives, not reinvent inbound parsing / ask wrappers / state / fanout. Your job: pick which.
+
+1. Read `flowdown/runtime/js/lib/CATALOGUE.md` (the brief index). Then `read` the source of each primitive you'll use — its JSDoc is the full API.
+2. Write a `## Primitives` section in `plan.md` listing, per primitive: which one, what for, the import line.
+
+```markdown
+## Primitives
+
+- `normaliseInbound` (inbound.mjs) — read the channel.message trigger. NO regex on text.
+- `AgentConversation` id `router` (conversation.mjs) — FIRST move on inbound: classify into {start_campaign, reply, cancel, question, unclear}. Dispatch on the result.
+- `Fanout` (fanout.mjs) — N invitees, rule `{kind:"quorum", n:3}`.
+- `useState` namespace `campaigns` (state.mjs) — per-campaign state + ledger for idempotent sends.
+```
+
+**Routing is non-negotiable:** the FIRST move on any human-written inbound is `normaliseInbound` (address bits) then an `AgentConversation` ask (what they MEAN). NEVER a regex / payload-shape branch to decide intent. The plan must spell out the router's discriminated schema.
+
+### Scenarios — the behavioural contract
+
+Write a `## Scenarios` section: 8-15 plain-English behavioural facts. The worker turns these into `scenarios.test.mjs`; `flow_build` rejects the build if any fails. Operator-readable — they ARE the spec.
+
+```markdown
+## Scenarios
+
+### SCENARIO: Operator kicks off a new campaign
+GIVEN inbound email from operator, body "schedule a 60-min meeting with Alice and Bob next week"
+  AND no campaign in state
+WHEN trigger fires
+THEN router classifies as start_campaign
+  AND operator is asked to confirm details
+  AND NOT: any regex match on the email body
+  AND NOT: any invitee notified before the operator confirms
+
+### SCENARIO: An invitee replies with availability
+GIVEN an open campaign with Alice and Bob invited
+  AND inbound from Alice "Tuesday works, Wednesday doesn't"
+WHEN trigger fires
+THEN router classifies as reply
+  AND the reply is matched to Alice by sender (not by parsing a ref out of text)
+  AND Alice's availability is recorded in state
+```
+
+Generate a first draft from FLOW.md ("read this flow, list the situations it must handle correctly"), then tighten. Every Coverage Contract row should have at least one scenario exercising it. Cover the kick-off, each reply kind, each branch, and the unhappy paths (cancel, timeout, unclear).
 
 ### 0. Decision gates — mandatory Q&A
 

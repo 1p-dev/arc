@@ -15,6 +15,59 @@ Use `claw-code` to write `artifact.mjs` (its `exec` pattern 2).
 
 The plan's `## REQUIRED BY COMPILER — Coverage Contract` table is the contract. Fill every row's `<file>:<line>`, function name, and `☑`. Copy the final table into `compilation-notes.md` under a `coverage:` heading before calling `flow_build`. `flow_build` rejects placeholders/unchecked rows. The coordinator's acceptance review opens every cited line and rejects placeholders (log lines, flag flips, TODOs).
 
+## Build on primitives, not raw rt.* (v5)
+
+The plumbing layer is shared. The plan's `## Primitives` section names which to use. Import them; do NOT reinvent inbound parsing, ask wrappers, smoke guards, state, or fanout.
+
+```js
+import { HumanConversation, AgentConversation } from "<runtime>/lib/conversation.mjs";
+import { normaliseInbound, matchToConversation } from "<runtime>/lib/inbound.mjs";
+import { useState } from "<runtime>/lib/state.mjs";
+import { Fanout } from "<runtime>/lib/fanout.mjs";
+```
+
+Read `flowdown/runtime/js/lib/CATALOGUE.md` and the source of each primitive before writing. The primitives own: smoke-target swap, the `FLOWDOWN_TEST_MODE` short-circuit, smoke-key naming, history, idempotency ledger. You stop hand-rolling all of it.
+
+**The routing rule is now structural.** First move on any human-written inbound:
+
+```js
+const inbound = normaliseInbound(rt);            // address bits only
+const router = new AgentConversation(rt, { id: "router", agentId: "main" });
+const route = await router.ask("route", `What action is the user taking?\n\n${inbound.text}`, ROUTE_SCHEMA);
+// dispatch on route.kind — NEVER on inbound.text shape or a regex
+```
+
+Match a reply to a party with `matchToConversation(inbound, openConversations)` — by sender, never by parsing a ref out of text.
+
+## Write scenarios.test.mjs (REQUIRED when the plan has a `## Scenarios` section)
+
+Turn each plan scenario into a runner case. `flow_build` runs `scenarios.test.mjs` before smoke and rejects the build on any failure. This is the load-bearing gate — it proves the artifact does the RIGHT thing, not just that it runs.
+
+```js
+import { ScenarioRunner } from "<runtime>/lib/scenario-runner.mjs";
+import { main } from "./artifact.mjs";
+
+const runner = new ScenarioRunner({ main });
+
+runner.scenario("operator kicks off a campaign", (t) => {
+  t.feedAgent("router", "route", { kind: "start_campaign" });
+  t.feedHuman("operator", "confirm_details", { outcome: "confirmed" });
+  return {
+    trigger: { channel: "email", senderId: "ops@example.com", text: "schedule a meeting" },
+    expect: (x) => {
+      x.usedLlmRouter("router");
+      x.asked("operator", "confirm_details");
+      x.notSent(/.*/);          // nothing sent before the operator confirms
+      x.routedVia("start_campaign");
+    },
+  };
+});
+
+await runner.run();
+```
+
+`main` must return its route decision (`{ routeKind }` or `{ kind }`) so `x.routedVia(...)` can assert it. Run `node scenarios.test.mjs` yourself in the TDD loop; iterate the artifact until every scenario passes, THEN call `flow_build`.
+
 ## Agent selection on `rt.callAgent*`
 
 - `agentId:"passthrough"` — text-only LLM. Classification, summarisation, prose drafting against a schema. No tools, no shell.
@@ -28,7 +81,7 @@ Route through `rt.callAgentJson`. Pass the question, the reply text, and a stron
 
 ## Routing inbound is interpretation
 
-On any human-written trigger (channel.message etc.), the first call is `rt.callAgentJson` with the inbound text, the current flow state, and a discriminated schema of every action kind the flow handles. Dispatch on the LLM's answer. No if/else on payload fields.
+On any human-written trigger, the first move is `normaliseInbound(rt)` (address bits) then an `AgentConversation` ask with a discriminated schema of every action kind the flow handles. Dispatch on the LLM's answer. No if/else on payload fields, no regex on text. (See "Build on primitives" above — the `AgentConversation` router IS this rule, made structural.)
 
 ## Persist reply payload before the next runtime call
 
