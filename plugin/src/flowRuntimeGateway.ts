@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { dirname, isAbsolute, join } from "node:path";
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
@@ -736,6 +737,7 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     validateBuildAcceptanceInputs({ artifact, smokeInput, smokeTape });
     validateCoverageContract({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
     validateCoverageReachability({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
+    validateScenarios({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined, credentialEnv: resolveCredentialEnv(params) });
     acceptanceSmoke = await runAcceptanceSmoke({
       workspaceId,
       flowName,
@@ -1005,6 +1007,53 @@ function resolveArtifactPath(params: { flowPath: string; artifactCwd?: string })
     if (existsSync(alt)) return alt;
   }
   return candidate;
+}
+
+/**
+ * Scenario gate (v5 testing pattern, PLAN §5d). If the flow ships a
+ * `scenarios.test.mjs`, run it BEFORE smoke. Zero scenario failures is a
+ * prerequisite for accepting the build.
+ *
+ * scenarios.test.mjs uses ScenarioRunner (flowdown/runtime/js/lib/
+ * scenario-runner.mjs); it drives the artifact in FLOWDOWN_TEST_MODE=1,
+ * reads the primitives' __test hooks, and exits non-zero on any failed
+ * scenario. We just run `node scenarios.test.mjs` and reject the build if
+ * it fails.
+ *
+ * Absence of scenarios.test.mjs is allowed (older flows, pipeline-only
+ * flows that rely on smoke). When present, it is load-bearing.
+ */
+function validateScenarios(params: { flowPath: string; artifactCwd?: string; credentialEnv?: Record<string, string> }): void {
+  const flowDir = dirname(params.flowPath);
+  let scenariosPath = join(flowDir, "scenarios.test.mjs");
+  if (!existsSync(scenariosPath) && params.artifactCwd && isAbsolute(params.artifactCwd)) {
+    const alt = join(params.artifactCwd, "scenarios.test.mjs");
+    if (existsSync(alt)) scenariosPath = alt;
+  }
+  if (!existsSync(scenariosPath)) return; // no scenarios -> smoke is the only gate
+
+  const cwd = params.artifactCwd && isAbsolute(params.artifactCwd) ? params.artifactCwd : flowDir;
+  const result = spawnSync(process.execPath, [scenariosPath], {
+    cwd,
+    env: {
+      ...process.env,
+      ...(params.credentialEnv ?? {}),
+      FLOWDOWN_TEST_MODE: "1",
+      FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS: "1",
+    },
+    encoding: "utf8",
+    timeout: 120_000,
+  });
+
+  if (result.error) {
+    throw new Error(`Flowdown build acceptance failed: could not run scenarios.test.mjs: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    const out = `${result.stdout ?? ""}\n${result.stderr ?? ""}`.trim();
+    throw new Error(
+      `Flowdown build acceptance failed: scenarios.test.mjs reported failures (exit ${result.status}).\n${out.slice(-2000)}`,
+    );
+  }
 }
 
 /**
