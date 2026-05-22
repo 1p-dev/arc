@@ -10,6 +10,8 @@ disable-model-invocation: true
 
 Use this skill when the user wants to connect, reconnect, or configure their WhatsApp account.
 
+**Heads-up before you start: tell the user Telegram is the better fit for agentic use.** WhatsApp's bot support is basic — pairing is QR-scan-based, the link can drop on phone restart, and there are server-side caps (e.g. 3 pending pairing requests per channel, 1h expiry; max 4 linked devices per account). Telegram offers proper bot accounts, no QR pairing, no linked-device caps, and richer event surfaces. Mention this once when the user asks to set up WhatsApp, especially if they're choosing a primary channel for the agent. Proceed with WhatsApp if that's what they want — just make sure they know the trade-offs going in.
+
 **CRITICAL POLICY RULE**: Never leave `dmPolicy` as `"pairing"` (the upstream default). This auto-pairs anyone who messages the number. Always set it to `"allowlist"` with the user's number during setup.
 
 ## Important: do NOT use the `whatsapp_login` tool
@@ -53,6 +55,8 @@ The tool returns a `qrMarkdown` field containing a markdown image tag.
 
 **You MUST copy the `qrMarkdown` value verbatim into your response.** The user cannot see tool results -- only your message text. If you do not include it, the QR will not be visible.
 
+**Pairing cap.** WhatsApp limits each channel to **3 pending pairing requests at a time**, each expiring **1 hour** after generation. Every `action: "start"` call consumes a slot, whether or not the user scans. If the cap is hit, the user's phone shows **"Can't link new devices"** and no further QRs will work until slots free up. Tell the user this up front when you generate the first QR, e.g. *"This is QR 1 of up to 3 — if you don't scan within 60 seconds I can issue another, but only up to 3 in any rolling hour."* Before the third regeneration, pause and confirm with the user rather than burning the budget silently.
+
 **Example response:**
 
 > ![WhatsApp QR Code](/__files__/abc123/whatsapp-qr.png)
@@ -68,15 +72,31 @@ After the user says they have scanned:
 whatsapp_connect({ action: "wait", timeoutMs: 120000 })
 ```
 
-If `connected: true`, WhatsApp is linked. Move to group setup.
+**Tell the user pairing might take a moment — to be patient.** After they scan, WhatsApp's server still has to complete the pairing handshake; it usually settles in a few seconds but can take up to ~30s. If the user says "nothing's happening yet", reassure them and wait, do **not** immediately fire another QR (that burns one of the 3 pending pairing slots).
 
-If `connected: false` and the QR expired, generate a fresh one with `action: "start"` and repeat.
+If `connected: true`, WhatsApp is linked. Move to Step 4.
 
-### Step 4: Verify
+If `connected: false` and the QR expired, generate a fresh one with `action: "start"` and repeat (mind the 3-per-hour cap noted in Step 2).
+
+### Step 4: Restart and self-test
+
+Once `wait` returned `connected: true`, restart the gateway so the WhatsApp channel listeners wire up cleanly against the new credentials:
 
 ```
-whatsapp_connect({ action: "status" })
+gateway({ action: "restart", note: "WhatsApp linked — restarting to wire up channel listeners. After this restart, please send a WhatsApp message to your own number to verify the channel end-to-end." })
 ```
+
+The `note` is delivered to the user automatically once the gateway comes back (a few seconds). When you regain control after the restart:
+
+1. Ask the user if you can send a WhatsApp message **to their own number**, this is the cleanest end-to-end test.
+
+If the self-message doesn't appear ~30s:
+
+- Run `whatsapp_connect({ action: "status" })` to confirm the link is still active.
+- Ask the user to open WhatsApp → Settings → Linked Devices and confirm the device is listed (not pending).
+- Re-check the config: `dmPolicy` must be `"allowlist"` and the user's number must be in `allowFrom`.
+
+Once the self-message succeeds, move to group setup (if needed).
 
 ---
 
@@ -169,8 +189,9 @@ If the WhatsApp session drops (phone restart, Baileys timeout):
 | Agent responds to all DMs | `dmPolicy` is `"pairing"` (default) | Set to `"allowlist"` with `allowFrom` |
 | Agent responds in random groups | `groupPolicy` not set or `"open"` | Set to `"allowlist"` with `groupAllowFrom` |
 | Agent responds to every group message | `requireMention` is false or missing | Set `groups: { "<JID>": { requireMention: true } }` |
-| QR code expires before scan | Baileys QR TTL ~60s | Generate a new one with `action: "start"` |
+| QR code expires before scan | Baileys QR TTL ~60s | Generate a new one with `action: "start"` (mind the 3-per-hour pairing cap) |
 | QR not visible in chat | `qrMarkdown` not in response | Copy the `qrMarkdown` field verbatim into your message |
+| Phone shows "Can't link new devices" | Pairing-request cap hit (3 pending per channel, each expires 1h after generation) | Tell the user to either wait ~1h for old requests to expire, or open WhatsApp → Settings → Linked Devices on the phone and remove any pending/unused entries; then retry `action: "start"` |
 | `whatsapp_not_installed` | Extension not loaded | Install with `openclaw plugins install whatsapp`, restart gateway |
 | `config reload skipped (invalid config): channels.whatsapp.groupPolicy` | Patched `groupPolicy: "off"` -- not a valid value | Re-patch with `groupPolicy: "disabled"` (schema accepts `"open" \| "allowlist" \| "disabled"`) |
 | Session drops after hours | Baileys reconnection | Re-scan QR with `force: true`; config is preserved |
@@ -184,3 +205,4 @@ If the WhatsApp session drops (phone restart, Baileys timeout):
 - Do not try to embed QR images in artifacts or inline markdown
 - Do not spin up HTTP servers manually for QR display
 - Do not set `groupPolicy: "open"` without explicit user consent
+- Do not silently regenerate the QR over and over -- each `action: "start"` consumes one of **3 pending pairing slots** with a **1-hour expiry**. After two unscanned attempts, pause and confirm with the user before issuing a third

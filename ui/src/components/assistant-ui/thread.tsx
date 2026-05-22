@@ -6,7 +6,7 @@ import type {
 } from "@assistant-ui/react";
 import type { Element as HastElement } from "hast";
 import { useAui, useAuiState } from "@assistant-ui/store";
-import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Clipboard, ClipboardList, Clock, Copy, Download, FileText, Folder, GitFork, GripVertical, Image, Loader2, Mic, MoreHorizontal, Paperclip, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
+import { Activity, ArrowUp, AudioLines, Bell, Brain, Check, CheckCircle, ChevronDown, ChevronRight, Clipboard, ClipboardList, Clock, Copy, Download, FileText, Folder, GitFork, GripVertical, Image, ImageOff, Loader2, Mic, MoreHorizontal, Paperclip, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Square, Terminal, Trash2, Wrench, X } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -718,6 +718,47 @@ function InlineWorkspaceMedia({ src, mediaType }: { src: string; mediaType: "vid
   );
 }
 
+/** Resolves relative gateway paths (`/__files__/`, `/__jobs__/`) against the
+ *  gateway origin so markdown images work outside same-origin deployments
+ *  (e.g. local Vite at :3248 talking to a gateway on another port). Renders an
+ *  inline expiry/error notice on load failure — serve-file URLs are
+ *  short-lived, so a broken image otherwise becomes a permanent dead pixel in
+ *  chat history. */
+function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: string }) {
+  const gateway = useGateway();
+  const [errored, setErrored] = useState(false);
+
+  const resolvedSrc = useMemo(() => {
+    if (!src) return "";
+    if (src.startsWith("/") && gateway.httpBaseUrl) {
+      try {
+        return new URL(src, gateway.httpBaseUrl).toString();
+      } catch {
+        return src;
+      }
+    }
+    return src;
+  }, [src, gateway.httpBaseUrl]);
+
+  if (!resolvedSrc) return null;
+
+  if (errored) {
+    const isQr = (alt ?? "").toLowerCase().includes("qr") || (src ?? "").toLowerCase().includes("qr");
+    return (
+      <span className="not-prose my-2 inline-flex items-center gap-2 rounded-md border border-border bg-muted/50 px-3 py-1.5 text-sm text-muted-foreground">
+        <ImageOff className="h-4 w-4 shrink-0" />
+        <span>
+          {isQr
+            ? "QR code expired or failed to load — ask the agent to generate a fresh one."
+            : "Image failed to load."}
+        </span>
+      </span>
+    );
+  }
+
+  return <img src={resolvedSrc} alt={alt} title={title} onError={() => setErrored(true)} />;
+}
+
 interface MarkdownTextProps {
   text: string;
   onArtifactOpen?: (artifactId: string) => void;
@@ -889,6 +930,13 @@ const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTe
           }
           return <InlineWorkspaceMedia src={mediaSrc} mediaType="audio" />;
         },
+        img: ({ node: _node, src, alt, title }: ComponentPropsWithoutRef<"img"> & { node?: unknown }) => (
+          <InlineImage
+            src={typeof src === "string" ? src : undefined}
+            alt={typeof alt === "string" ? alt : undefined}
+            title={typeof title === "string" ? title : undefined}
+          />
+        ),
         iframe: ({ node: _node, ...props }: ComponentPropsWithoutRef<"iframe"> & { node?: unknown }) => (
           <iframe
             {...props}
@@ -1208,7 +1256,7 @@ function maskSecrets(text: string): string {
   let masked = text;
   for (const pattern of SECRET_PATTERNS) {
     pattern.lastIndex = 0;
-    masked = masked.replace(pattern, "******");
+    masked = masked.replace(pattern, (match) => (match.length < 20 ? "******" : match));
   }
   return masked;
 }
