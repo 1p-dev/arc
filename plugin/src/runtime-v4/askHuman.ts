@@ -30,11 +30,7 @@ import { getRun } from "../flowRegistry.js";
 import { DEFAULT_CONTACTS_WORKSPACE_ID } from "./contacts.js";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 import type { AskHumanTarget } from "./types.js";
-import {
-  parseSkillNames,
-  resolveSkillsForRun,
-  buildSkillsPreamble,
-} from "./skills-injection.js";
+import { parseSkillNames } from "./skills-injection.js";
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
@@ -89,17 +85,17 @@ async function askHuman(
     return { error: "run_not_found", message: `Owner run ${ownerRunId} not found` };
   }
 
-  // Resolve skill bodies + prepend to goal, so the mediator (and
-  // Pattern A's bound session, via the PENDING_FLOW_ASKS prompt hook)
-  // sees the skill guidance ahead of the task framing. The mediator
-  // does NOT need to call skills_load -- the body is already in the
-  // goal text it reads.
-  const resolvedSkills = skillNames.length > 0
-    ? await resolveSkillsForRun(run, skillNames)
-    : [];
-  const goal = resolvedSkills.length > 0
-    ? `${buildSkillsPreamble(resolvedSkills)}${goalText}`
-    : goalText;
+  // A human ask sends its goal STRAIGHT to a person's channel, so it must not
+  // carry the agent skills preamble. That preamble existed for a mediator
+  // subagent that read the goal and drafted the operator's reply; the mediator
+  // was removed (asks now send-and-await on the channel, see below), so
+  // prepending skill bodies just dumped the whole skill into the operator's
+  // email -- as both the body and, via subject derivation, the subject line.
+  // Skills are a no-op for a human ask: a person does not follow
+  // british-writing-style. Agent prompts still inject skills via callAgent.
+  // `skills` is still parsed for API compatibility but intentionally not applied.
+  void skillNames;
+  const goal = goalText;
 
   // Contacts directory is single-tenant in v1 (see
   // DEFAULT_CONTACTS_WORKSPACE_ID). The run's workspaceId carries the
