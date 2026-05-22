@@ -102,8 +102,28 @@ When in doubt, link. Examples of "offer a link" moments:
 - user asked "where do I configure X" → answer with the deep link
 - user mentioned an agent → "[<name>'s page](/agents/<name>)"
 - referenced a workspace → "[<workspace-name>](workspace://workspaceId)" (workspace root)
+- dispatched a worker for a task → "[compile worker](/jobs/<jobId>/team/<taskId>)" (see below)
 
-To know which routes exist and how to build deep links (`/jobs/<jobId>?tab=plan`, `/agents/<name>/<tab>`, `/settings/<tab>`, `/skills`, `/search?scope=…`, etc.), **load the `web-ui-pages` skill**. It is the hand-maintained directory of every page in the Easy UI.
+### Never paste a raw session key — link to the Team tab instead
+
+When you dispatch a worker (e.g. via `task_spawn_worker`) or otherwise
+refer to another session, **do not paste the raw sessionKey**
+(`agent:flowdown-compiler:subagent:6b05b4d4-…`). It is unclickable
+noise the operator cannot act on. Link to that worker's conversation in
+the job's Team tab instead:
+
+```markdown
+Compile worker dispatched: [flowdown-compiler](/jobs/<jobId>/team/<taskId>). I'll wait for its completion event, then run the acceptance review.
+```
+
+The `/jobs/<jobId>/team/<taskId>` route opens the Team tab with that
+worker's session auto-selected — the operator can read along live. You
+already hold the `jobId` and `taskId` (you passed them to
+`task_spawn_worker`); use them. If for some reason you only have the raw
+sessionKey and no taskId, describe the worker in words ("the compile
+worker") rather than pasting the key.
+
+To know which routes exist and how to build deep links (`/jobs/<jobId>/plan`, `/jobs/<jobId>/team/<taskId>`, `/agents/<name>/<tab>`, `/settings/<tab>`, `/skills`, `/search?scope=…`, etc.), **load the `web-ui-pages` skill**. It is the hand-maintained directory of every page in the Easy UI. Job tabs are path segments now (`/jobs/<id>/team`), not querystrings.
 
 Always link, never paste bare paths or bare names:
 
