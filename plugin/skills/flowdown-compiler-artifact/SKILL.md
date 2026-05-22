@@ -26,6 +26,10 @@ A skill body in `skills:[...]` is prompt guidance — it does not give passthrou
 
 Route through `rt.callAgentJson`. Pass the question, the reply text, and a strong JSON schema. Don't regex or split human text in code.
 
+## Routing inbound is interpretation
+
+On any human-written trigger (channel.message etc.), the first call is `rt.callAgentJson` with the inbound text, the current flow state, and a discriminated schema of every action kind the flow handles. Dispatch on the LLM's answer. No if/else on payload fields.
+
 ## Persist reply payload before the next runtime call
 
 When `askHuman` / `awaitMatch` resumes, write the reply (or LLM-classified version) to the originating record (campaign, ticket, conversation) BEFORE the next `rt.callAgent` / `rt.notifyHuman` / `rt.send`. Otherwise downstream steps run against stale state.
