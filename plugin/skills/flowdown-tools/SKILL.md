@@ -300,7 +300,7 @@ Load via `tools_load({toolsets: ["flow-runs"]})`.
 | Tool | Purpose |
 |---|---|
 | `flow_runs_list` | Recent runs, most recent first. Filter by `workspaceId` / `flowName` / `status`. Default limit 50, max 500. |
-| `flow_runs_get` | One run's full record: status, terminalReason, output, waitState, timestamps. |
+| `flow_runs_get` | One run's full record: status, terminalReason, output, waitState, timestamps. `runId` is from `flow_runs_start` / `flow_runs_list` / `flow_build.acceptance.smokeRunId` — **never a `flow_build_*` id** (that's a build id, not a run id). |
 | `flow_runs_events` | Event timeline for a single run. Optional `since` (ms), `kinds` filter, `limit` (default 1000, max 10000). For `runtime_log`, level is in `payload.level`. |
 | `flow_runs_tree` | Walk parent + child runs from a root id. |
 | `flow_runs_start` | **Invoke a compiled direct-callable flow.** Requires `## Entry Point` — others return `not_direct_callable`. Always run `flow_describe` first; this tool validates before spawning. Hand-written artifacts skip the gate: pass `artifact:{command,args,cwd}`. |
