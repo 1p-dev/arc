@@ -40,14 +40,22 @@ context:
   `FLOW.md` and (often) prior `compilation-notes.md`,
   `bindings.json`, `bindings.smoke.json` from earlier compiles.
 
-## Your job: orchestrate claw-code, then verify (you do NOT write the artifact)
+## Your job: write the artifact (default), then verify
 
-You are an **orchestrator + verifier**, not a code-writer. Writing the
-artifact yourself — via heredocs, `write`, or inline — is the failure
-mode this redesign exists to prevent: the worker pattern-matches to old
-examples and ignores the v5 primitives. The dedicated coding agent
-(`claw`, driven via the `claw-code` skill) writes the code; you prepare
-its context, drive it, and verify the result against the plan.
+**DEFAULT: write the artifact yourself, per the `flowdown-compile-direct`
+skill** — copy the closest reference flow, adapt it in chunks with
+`edit`, run the tests, register with `flow_build`, then E2E. Load
+`flowdown-compile-direct` and follow it; the rest of this skill (sub-skills,
+verify, flow_build, references) supports that path.
+
+Why not claw-code: claw produces correct code but its process-exit →
+`flow_build` handoff is unreliable — it hangs alive without exiting, so the
+build never registers (observed 3/3). It is now an OPTIONAL drafting helper
+(see "Drive claw-code" below), never the critical path. The risk the old
+claw-first design guarded against — the worker pattern-matching to old
+examples instead of the v5 primitives — is now held off by copying the
+reference flow verbatim first and by the `flow_build` gates, not by
+isolating code-writing in claw.
 
 The lifecycle:
 
