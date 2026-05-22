@@ -73,16 +73,27 @@ export class ScenarioRunner {
         continue;
       }
 
-      const rt = this.makeRt(spec.trigger ?? {});
+      // A scenario is one or more WAKES against the SAME rt (state persists
+      // across them, like a real flow). `wakes: [...]` is the general form;
+      // `trigger: {...}` is sugar for a single wake.
+      const wakes = Array.isArray(spec.wakes) && spec.wakes.length > 0
+        ? spec.wakes
+        : [spec.trigger ?? {}];
+      const rt = this.makeRt();
       let route = null;
-      try {
-        // The artifact may return its route decision; capture it if so.
-        route = await this.main(rt);
-      } catch (err) {
-        if (!spec.expectThrow) {
-          failures.push({ name: sc.name, error: `artifact threw: ${err?.message ?? err}` });
-          continue;
+      let threw = null;
+      for (const wake of wakes) {
+        applyEvent(rt, wake);
+        try {
+          route = await this.main(rt);
+        } catch (err) {
+          threw = err;
+          break;
         }
+      }
+      if (threw && !spec.expectThrow) {
+        failures.push({ name: sc.name, error: `artifact threw: ${threw?.message ?? threw}` });
+        continue;
       }
 
       const x = new ScenarioAssertions({ route, rt });
@@ -207,12 +218,12 @@ class ScenarioAssertions {
 // the trigger spec into the shape normaliseInbound expects.
 // ---------------------------------------------------------------------------
 
-function defaultMakeRt(trigger) {
+function defaultMakeRt() {
   const rt = {
-    reason: trigger.reason ?? "trigger",
-    input: { payload: { message: { ...trigger } } },
-    trigger: { payload: { message: { ...trigger } } },
-    resumeEvent: trigger.resumeEvent ?? null,
+    reason: "trigger",
+    input: {},
+    trigger: null,
+    resumeEvent: null,
     __result: null,
     state: {
       _s: new Map(),
@@ -222,8 +233,34 @@ function defaultMakeRt(trigger) {
     },
     async log() {},
     async result(data) { this.__result = data; return data; },
+    // webhook + suspend are no-ops in test mode; the next wake delivers the
+    // webhook.fired event the artifact awaits.
+    webhook: {
+      async register({ correlationId } = {}) {
+        return { ok: true, name: `wh_${correlationId ?? "test"}`, url: `https://test.local/webhooks/${correlationId ?? "test"}`, correlationId };
+      },
+      async revoke() { return { ok: true }; },
+    },
+    async awaitMatch() { return { ok: true, registered: true }; },
   };
   return rt;
+}
+
+// Mutate rt for a single wake. `wake` is either a channel-message trigger
+// spec ({channel, senderId, text, ...}) or a resume spec
+// ({reason:"resume", resumeEvent:{event:{kind, payload}}}).
+function applyEvent(rt, wake) {
+  if (wake && wake.reason === "resume") {
+    rt.reason = "resume";
+    rt.resumeEvent = wake.resumeEvent ?? null;
+    rt.input = { event: wake.resumeEvent?.event ?? null };
+    rt.trigger = null;
+    return;
+  }
+  rt.reason = "trigger";
+  rt.input = { payload: { message: { ...(wake ?? {}) } } };
+  rt.trigger = { payload: { message: { ...(wake ?? {}) } } };
+  rt.resumeEvent = null;
 }
 
 function _matches(value, matcher) {

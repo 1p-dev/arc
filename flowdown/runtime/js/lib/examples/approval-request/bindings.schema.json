@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"], "default": "info", "description": "Verbosity. Crank to debug for a noisy run without recompiling." },
+    "skills": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Skill names threaded into every LLM call." },
+    "reasoningAgentId": { "type": "string", "default": "main", "description": "Agent that classifies + extracts. Needs tools, so 'main' not 'passthrough'." },
+    "operatorUrgency": { "type": "string", "enum": ["low", "normal", "high"], "default": "normal" },
+    "escalationThreshold": { "type": "number", "default": 1000, "description": "Amounts above this are flagged for senior sign-off." },
+    "accountingBaseUrl": { "type": "string", "default": "https://accounting.example.com/api", "description": "Accounting API base URL." },
+    "accountingCredsEnvVar": { "type": "string", "default": "ACCOUNTING_CREDENTIALS_PATH", "description": "Env var naming the credentials file. The secret is NEVER in bindings." },
+    "paymentWebhookExpiryMs": { "type": "number", "default": 604800000, "description": "How long the payment-confirmation webhook stays live (7 days)." },
+    "approvalPromptTemplate": { "type": "string", "description": "Operator approval prompt. {requester} {summary} {amount} {escalationNote}." },
+    "noActionNote": { "type": "string", "description": "FYI sent to the operator for non-request messages. {requester} {text}." },
+    "paidMessageTemplate": { "type": "string", "description": "Sent to the requester once paid. {summary} {reimbursementId}." },
+    "agentTimeoutMs": { "type": "number", "default": 180000, "description": "Timeout for tool-having agent calls (3 min)." },
+    "operatorTimeoutMs": { "type": "number", "default": 7200000, "description": "How long the operator has to reply (2 hours)." }
+  }
+}

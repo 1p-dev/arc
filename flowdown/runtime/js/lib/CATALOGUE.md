@@ -4,6 +4,12 @@ The shared plumbing every artifact composes instead of reinventing. Read
 this index first; then read the source of the primitives you'll use (each
 file's header + JSDoc is the full reference).
 
+**Start by reading the reference flow: [`examples/approval-request/`](examples/approval-request/).**
+It is a complete, tested example showing every pattern below — copy its
+shape. `examples/approval-request/README.md` maps each file to what it
+teaches (orchestration vs pure business logic vs external IO, the wake-loop,
+webhooks + waits, config, logging, scenarios + unit tests).
+
 Import via the runtime-resolved absolute path, same as the SDK:
 
 ```js
