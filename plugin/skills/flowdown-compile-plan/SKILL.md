@@ -114,7 +114,7 @@ tools_load({names: [
 ]})
 ```
 
-You are the PLAN agent. You do NOT have — and MUST NOT call — `flow_build`, `flow_runs_start`, `flow_triggers_register`, `flow_triggers_unregister_flow`, or any production-side action. Those belong to the compile worker. Write requirements into `plan.md`; let the worker execute.
+You are the PLAN agent. You do NOT have — and MUST NOT call — `flow_build`, `flow_runs_start`, `flow_triggers_unregister_flow`, or any production-side action. Those belong to the compile worker (or to operator-driven flows). Write requirements into `plan.md`; let the worker execute.
 
 ## Step 4 — Write `plan.md`
 
@@ -209,10 +209,7 @@ Each answer is a verbatim line under the question. If you can't answer, apply th
 - Yes — plan requires worker to embed parsed input schema, emit `manifest.entryPoint`, wire `main()` for `rt.reason === "direct"`, call `validateEntryPointInput` at top. If FLOW.md also has `## Trigger`, both reasons.
 - No — trigger-only; no `entryPoint`; `main()` handles `"trigger"` + `"resume"`.
 
-**Existing trigger rows?** `flow_triggers_list({flowName, workspaceId})`.
-
-- Empty / all match → "N/A, clean".
-- Any `lastError: "recompile and accept"` or mismatched `flowPath`/`declaration` → list each id and include `flow_triggers_unregister_flow` as a step.
+**Existing trigger rows?** Skip the check. Accepting a new build auto-syncs trigger rows for the same workspace+flow (delete-then-insert sweep inside `registerFlowTriggerStatesForFlow`); no manual cleanup step is required and stale `recompile and accept` rows clear themselves on the next accepted build.
 
 **Credentials?** Grep FLOW.md + sibling `scripts/` for `<NAME>_TOKEN`, `<NAME>_API_KEY`, `<NAME>_PASSWORD`, `<NAME>_CREDENTIALS_PATH`. For each, verify `<workspace>/config/credentials/<service>.json` exists. Missing → plan requests the coordinator collect it before dispatching worker.
 

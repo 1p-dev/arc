@@ -98,11 +98,11 @@ The brief MUST include:
 - **First-action directive** — "After task-worker: load `flowdown-compile-plan`. It will tell you to load `flowdown-compiler-architect`. Follow its six-step pattern. Write the 8 sections + Learnings. Then `task_complete`."
 - **Tool surface — explicit allow + deny**:
 
-  > You are the PLAN agent. Your job is to WRITE `plan.md`. `flowdown-compile-plan` will `tools_load` what you need (`flow_triggers_list`, `flowdown_check_capabilities`, `workspace_read_file`, `workspace_list_files`, `context_search`, `flow_compilation_notes`).
+  > You are the PLAN agent. Your job is to WRITE `plan.md`. `flowdown-compile-plan` will `tools_load` what you need (`flowdown_check_capabilities`, `workspace_read_file`, `workspace_list_files`, `context_search`, `flow_compilation_notes`).
   >
-  > **DO NOT CALL** `flow_build`, `flow_runs_start`, `flow_triggers_register`, `flow_triggers_unregister_flow`, or any other production-side action tool. Those belong to the compile worker. Write requirements into `plan.md`; let the worker execute them.
+  > **DO NOT CALL** `flow_build`, `flow_runs_start`, `flow_triggers_unregister_flow`, or any other production-side action tool. Those belong to the compile worker. Write requirements into `plan.md`; let the worker execute them.
   >
-  > Historical misfire: model wanted `flow_triggers_list`, the static namespace selected the closest available tool (`flow_build`), tool layer rejected a placeholder. Loading the right tools (in `flowdown-compile-plan`) is the fix; this explicit deny is defence-in-depth.
+  > Historical misfire: model wanted a `flow_triggers_*` tool, the static namespace selected the closest available tool (`flow_build`), tool layer rejected a placeholder. Loading the right tools (in `flowdown-compile-plan`) is the fix; this explicit deny is defence-in-depth. Note: stale trigger rows now auto-clean on accepted build, so the plan agent does NOT need to inspect them.
 
 `task_spawn_worker` prepends a header telling the worker to `task_link_session(taskId, jobId)`. You do NOT include "call task_claim" or task/job IDs in the brief.
 

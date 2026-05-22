@@ -142,6 +142,23 @@ export function registerFlowTriggerStatesForFlow(params: {
     triggerText: "",
     modifiedAt: Date.now(),
   });
+  // Stale-row sweep: delete every existing row for this flow before
+  // inserting the new manifest's rows. Without this, a build that
+  // removes or renames a trigger leaves orphan rows behind that show
+  // up in the UI with "recompile and accept" errors forever, and
+  // workers learn to clean them by hand (which goes wrong on the
+  // compile-worker surface where flow_triggers_* collapses to
+  // flow_build). Accepting a new build IS the cleanup signal.
+  const db = getDb();
+  const newIds = new Set(subscriptions.map((s) => s.id));
+  const stale = db
+    .prepare("SELECT id FROM flow_trigger_state WHERE workspaceId = ? AND flowName = ?")
+    .all(params.workspaceId, params.flowName) as Array<{ id: string }>;
+  for (const row of stale) {
+    if (!newIds.has(row.id)) {
+      db.prepare("DELETE FROM flow_trigger_state WHERE id = ?").run(row.id);
+    }
+  }
   return subscriptions.map((subscription) => setFlowTriggerState({
     subscription,
     state: params.state ?? subscription.state ?? "active",

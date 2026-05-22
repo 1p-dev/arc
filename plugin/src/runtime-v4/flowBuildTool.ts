@@ -137,9 +137,9 @@ export function createFlowBuildTool() {
         return err(
           "rejected_placeholder_artifact",
           `flow_build rejected: artifact.command="${command}" is a no-op shell, which indicates an accidental call. ` +
-          `If you meant to clean stale triggers, run sqlite3 ~/.openclaw/jobs/orchestration.db directly (the flow_triggers_* ` +
-          `tools collapse to flow_build on this surface — known model misfire). If you meant to scan helper scripts, call ` +
-          `flowdown_scan_scripts. Re-check your tool name and arguments before retrying. No flow_builds row was written.`,
+          `If you meant to list triggers, call flow_triggers_list. If you meant to scan helper scripts, call ` +
+          `flowdown_scan_scripts. Note: stale trigger rows clean themselves on the next accepted flow_build — you do NOT ` +
+          `need a pre-build cleanup. Re-check your tool name and arguments before retrying. No flow_builds row was written.`,
         );
       }
       const ws = typeof params.workspaceId === "string" ? params.workspaceId : "";

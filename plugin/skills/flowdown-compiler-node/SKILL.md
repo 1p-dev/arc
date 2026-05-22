@@ -93,42 +93,14 @@ Then call `flow_build`. Smoke tape replay clean = build saved +
 trigger subscriptions registered. Smoke fail = read the actual error,
 fix the artifact, retry. Default budget: 2 retries.
 
-## Before you compile: clean stale trigger rows
+## Trigger rows: don't touch — they auto-sync
 
-Every accepted `flow_build` registers fresh trigger rows in
-`flow_trigger_state`. The OLD rows from previous builds don't
-auto-clean — they linger with `lastError: "The flow source has
-changed since the accepted build. Recompile and accept the latest
-source before running this trigger."` and keep showing up in
-`/manage/flows` indefinitely.
-
-**Before producing the new manifest, clean stale rows via SQLite —
-NOT the `flow_triggers_*` tools.** On this surface the model's
-tool-name selection often collapses `flow_triggers_list` /
-`flow_triggers_unregister_flow` down to `flow_build`, which then
-either misfires with placeholder args (caught by
-`rejected_placeholder_artifact`) or burns a real flow_build attempt
-before the artifact is ready. SQLite has none of that ambiguity:
-
-```bash
-# Inspect what's there for this flow:
-exec({command: "sqlite3 ~/.openclaw/jobs/orchestration.db \"SELECT id, flowPath, lastError FROM flow_trigger_state WHERE flowName='<flow-name>' AND workspaceId='<ws-uuid>'\""})
-
-# If any rows match a stale flowPath or carry a 'recompile and accept'
-# error, delete them. flow_build will register fresh rows for the new
-# manifest:
-exec({command: "sqlite3 ~/.openclaw/jobs/orchestration.db \"DELETE FROM flow_trigger_state WHERE flowName='<flow-name>' AND workspaceId='<ws-uuid>'\""})
-```
-
-If the inspection shows only rows that match the current build (same
-`flowPath`, no `recompile and accept` error), skip the delete —
-they're fine and `flow_build` will update them in place.
-
-Real example: mai's `flow_trigger_14eb18e998308d72e956aa5e26e92b82`
-from 2026-04-24 sat untouched through 12+ subsequent zendesk-draft-
-replies builds because no agent step cleaned it. The trigger row
-was visible in `/manage/flows`, claimed fireCount: 1, and confused
-operators. Run the cleanup above first.
+Accepting a new `flow_build` for the same workspace+flow deletes
+stale `flow_trigger_state` rows and inserts the new manifest's rows
+in one step. You do NOT need a pre-compile cleanup pass and you do
+NOT need to call `flow_triggers_*` tools from here — the
+delete-then-insert sweep inside `registerFlowTriggerStatesForFlow`
+makes manual cleanup redundant.
 
 ## Step 0 (BLOCKING): read `plan.md` before anything else
 

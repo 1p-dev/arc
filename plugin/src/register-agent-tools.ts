@@ -78,7 +78,6 @@ import {
   createFlowTriggersUnregisterFlowTool,
   createFlowTriggersSetStateTool,
   createFlowTriggersTestFireTool,
-  createFlowTriggersReregisterFlowTool,
   bindFireApi as bindFlowTriggersFireApi,
 } from "./tools/flow-triggers.js";
 import { createListFlowsTool } from "./tools/flow-admin.js";
@@ -341,7 +340,6 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createFlowTriggersUnregisterFlowTool(ctx.workspaceDir));
   api.registerTool((ctx: any) => createFlowTriggersSetStateTool(ctx.workspaceDir));
   api.registerTool((ctx: any) => createFlowTriggersTestFireTool(ctx.workspaceDir));
-  api.registerTool((ctx: any) => createFlowTriggersReregisterFlowTool(ctx.workspaceDir));
 
   // --- Flowdown compilation notes (structured writer) ---
   api.registerTool((ctx: any) => createFlowCompilationNotesTool(ctx.workspaceDir));

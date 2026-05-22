@@ -246,7 +246,7 @@ Chat pre-flight findings (INPUTS to coordinator's Section 0 — NOT a free pass 
 Coordinator instructions:
 - Follow `flowdown-compile-coordinator`. Run § "Decision gates" (Section 0) IN FULL — it is your job, not the chat's. Chat findings are inputs; they DO NOT replace the Q&A. In particular:
     * Webhook vs polling decision is yours to make and write verbatim.
-    * Existing-trigger-rows check is yours via `flow_triggers_list` + `flow_triggers_unregister_flow` for stale rows.
+    * Stale trigger rows clean themselves: accepted builds auto-sync `flow_trigger_state` rows for the same workspace+flow, so the coordinator does NOT need to inspect or pre-clean them.
     * RUN SKILL refs → `config.skills` wiring is yours to specify. Artifact passes `config.skills` to `rt.callAgentText` / `rt.ask_agent` / `rt.ask_human` via `skills:` option; gateway auto-prepends SKILL.md bodies. No hand-rolled `skillPreamble` (deprecated).
 - Spawn two downstream agents in order per `flowdown-compile-coordinator` § "Spawn 1" and § "Spawn 2":
     1. **Plan agent** — agentId "flowdown-compiler", loads `flowdown-compile-plan` (loads `flowdown-compiler-architect`), full discovery, writes `<basePath>/plan.md`, `task_complete`.

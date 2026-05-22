@@ -313,12 +313,13 @@ Load via `tools_load({toolsets: ["flow-triggers"]})`.
 | Tool | Purpose |
 |---|---|
 | `flow_triggers_list` | Enumerate all triggers, optional `workspaceId` / `flowName` filter. |
-| `flow_triggers_unregister_flow` | DELETE every trigger row for the named flow. Use when a flow is renamed/retired and old rows linger with "recompile and accept" errors. |
+| `flow_triggers_unregister_flow` | DELETE every trigger row for the named flow. Use when an operator RETIRES or DELETES a flow and no future `flow_build` will accept it. **NOT needed before a recompile** — accepted builds auto-sync rows for their own workspace+flow. |
 | `flow_triggers_set_state` | Pause (`disabled`) or resume (`active`) by id, without deleting. |
 | `flow_triggers_fire` | Fire immediately, bypassing natural condition. Optional `payload`. |
-| `flow_triggers_reregister_flow` | Re-register all triggers from current source. |
 
 `killAll` is UI-only. `flow_triggers_fire` calls `fireCompiledTrigger` which needs the plugin api (bound once at plugin load via `bindFireApi` in `plugin/src/tools/flow-triggers.ts`); `fire_api_unbound` means the plugin isn't in a callable state.
+
+There is no `flow_triggers_reregister_flow`: re-registering triggers from current source is what an accepted `flow_build` already does, so it would be a redundant duplicate.
 
 ## Subscriptions
 
