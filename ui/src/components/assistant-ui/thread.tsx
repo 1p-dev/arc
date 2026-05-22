@@ -1263,6 +1263,107 @@ function maskSecrets(text: string): string {
 }
 
 /** Inline tool call detail (shown inside the expanded activity group). */
+/**
+ * Carbon-style console panel for claw-code (clawcode) runs. Rendered in place
+ * of the generic tool result when an `exec` call runs `claw-stream` / `claw`
+ * via the proxy model. Shows the milestone lines the wrapper emits
+ * (`claw → <tool>`, `claw ✓ <tool>`, `claw: ...`) and the final envelope,
+ * colour-coded, in a scrolling console that sticks to the bottom (smart-scroll)
+ * unless the operator scrolls up. Populates as the tool result arrives.
+ */
+// Carbon charcoal — matches the operator's requested console colour. Single
+// source of truth so it's a one-line change to retint.
+const CLAW_CONSOLE_BG = "#22272e";
+const CLAW_CONSOLE_HEADER_BG = "#2d333b";
+
+function extractClawPrompt(command: string): string {
+  const m = command.match(/prompt\s+(['"])([\s\S]*?)\1/);
+  return m ? m[2] : "";
+}
+
+/** Heuristic: is this exec call running the claw CLI? */
+function isClawExec(toolName: string, command: string): boolean {
+  if (!command) return false;
+  const isExec = toolName === "exec" || toolName === "oc_exec" || toolName.endsWith("exec");
+  if (!isExec) return false;
+  return command.includes("claw-stream") || /\bclaw\b[^\n|&;]*--model/.test(command);
+}
+
+function clawLineClass(line: string): string {
+  if (line.startsWith("claw →")) return "text-cyan-300";
+  if (line.startsWith("claw ✓")) return "text-emerald-400";
+  if (line.startsWith("claw ✗")) return "text-red-400";
+  if (line.startsWith("=== claw exited")) return "text-amber-300";
+  if (line.startsWith("claw:")) return "text-gray-100";
+  if (line.startsWith("===")) return "text-gray-500";
+  return "text-gray-400";
+}
+
+const ClawConsole = ({ command, result, isRunning }: {
+  command: string;
+  result?: unknown;
+  isRunning?: boolean;
+}) => {
+  const prompt = extractClawPrompt(command);
+  const text = result == null
+    ? ""
+    : typeof result === "string"
+      ? result
+      : JSON.stringify(result, null, 2);
+  const lines = useMemo(() => maskSecrets(text).split(/\r?\n/), [text]);
+
+  // Smart scroll: stick to the bottom unless the operator has scrolled up.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true);
+  const onScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+  }, []);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !stickRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [lines.length, isRunning]);
+
+  return (
+    <div
+      className="my-2 rounded-lg overflow-hidden border border-black/40 shadow-sm"
+      style={{ background: CLAW_CONSOLE_BG }}
+    >
+      <div
+        className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium border-b border-white/10"
+        style={{ background: CLAW_CONSOLE_HEADER_BG }}
+      >
+        <Terminal className="w-3.5 h-3.5 text-gray-300 shrink-0" />
+        <span className="text-gray-100">clawcode</span>
+        {prompt && (
+          <>
+            <span className="text-gray-500 shrink-0">on</span>
+            <span className="text-gray-300 truncate" title={prompt}>{prompt}</span>
+          </>
+        )}
+        {isRunning && <Loader2 className="w-3 h-3 animate-spin text-gray-400 ml-auto shrink-0" />}
+      </div>
+      <div
+        ref={scrollRef}
+        onScroll={onScroll}
+        className="px-3 py-2 font-mono text-[12px] leading-relaxed overflow-y-auto overflow-x-auto"
+        style={{ maxHeight: 400 }}
+      >
+        {lines.map((line, i) => (
+          <div key={i} className={`whitespace-pre-wrap break-words ${clawLineClass(line)}`}>
+            {line || " "}
+          </div>
+        ))}
+        {isRunning && lines.length === 0 && (
+          <div className="text-gray-500">claw starting…</div>
+        )}
+      </div>
+    </div>
+  );
+};
+
 const ToolCallDetail = ({ toolName, args, result, isRunning, isError }: {
   toolName: string;
   args?: Record<string, unknown>;
@@ -1270,6 +1371,13 @@ const ToolCallDetail = ({ toolName, args, result, isRunning, isError }: {
   isRunning?: boolean;
   isError?: boolean;
 }) => {
+  // claw-code runs get the carbon console panel instead of the generic
+  // args/result disclosure.
+  const command = typeof args?.command === "string" ? args.command : "";
+  if (isClawExec(toolName, command)) {
+    return <ClawConsole command={command} result={result} isRunning={isRunning} />;
+  }
+
   const argsText = args && Object.keys(args).length > 0
     ? maskSecrets(JSON.stringify(args, null, 2))
     : "";
