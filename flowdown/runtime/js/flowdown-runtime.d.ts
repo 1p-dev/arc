@@ -114,6 +114,8 @@ export interface AskFlowOptions {
 export interface NotifyHumanOptions {
   target: AskHumanTarget;
   message: string;
+  /** Email subject line. Ignored by non-email channels. */
+  subject?: string;
   urgency?: "fyi" | "normal" | "critical";
   idempotencyKey?: string;
 }

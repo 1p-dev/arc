@@ -322,6 +322,7 @@ export class FlowdownRuntime {
       target: options.target,
       message: requiredString(options.message, "message"),
       urgency: options.urgency ?? undefined,
+      subject: optionalString(options.subject) ?? undefined,
       idempotencyKey: optionalString(options.idempotencyKey) ?? undefined,
     });
   }

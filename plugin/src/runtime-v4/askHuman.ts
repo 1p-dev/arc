@@ -277,6 +277,13 @@ async function notifyHuman(
   const message = requiredString(params.message, "message");
   const target = requireTarget(params.target);
   const urgency = parseUrgency(params.urgency);
+  // Email subject line (ignored by non-email channels). Flows pass this via
+  // notify_human({subject}); without it the email send falls back to a
+  // body-derived subject rather than an empty one.
+  const subject =
+    typeof params.subject === "string" && params.subject.trim()
+      ? params.subject.trim()
+      : undefined;
 
   // Single-tenant v1: use the shared contacts partition.
   // (params.workspaceId / params.runId are accepted by callers for
@@ -312,6 +319,7 @@ async function notifyHuman(
       to: dest.address,
       text: message,
       accountId: dest.accountId,
+      ...(subject ? { subject } : {}),
       idempotencyKey: typeof params.idempotencyKey === "string" && params.idempotencyKey
         ? params.idempotencyKey
         : `notify_${randomUUID().replace(/-/g, "")}`,

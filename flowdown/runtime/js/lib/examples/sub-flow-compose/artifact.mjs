@@ -59,6 +59,11 @@ export const defaultConfig = {
   outcomeNote: "{summary}",
   noActionNote: 'A non-quote message arrived from {requester}: "{text}". No action taken.',
   invalidNote: "Could not read a valid shipping request from {requester}: {errors}.",
+  // Email subject lines for the operator notices. Every send sets one — an
+  // empty subject is bad practice and trips spam filters.
+  noActionSubjectTemplate: "No action needed: message from {requester}",
+  invalidSubjectTemplate: "Could not read quote request from {requester}",
+  outcomeSubjectTemplate: "Shipping quote {ref}",
 };
 
 // --- schemas (structure stays in code) -----------------------------------
@@ -139,7 +144,10 @@ async function handleInbound(rt, config, store, debug) {
   if (route.kind !== "quote_request") {
     await rt.log("info", "branch_non_request", { kind: route.kind });
     const operator = new HumanConversation(rt, { id: "operator", target: { kind: "operator" }, skills: config.skills });
-    await operator.send(fill(config.noActionNote, { requester: inbound.senderId, text: inbound.text }), { urgency: config.operatorUrgency });
+    await operator.send(
+      fill(config.noActionNote, { requester: inbound.senderId, text: inbound.text }),
+      { urgency: config.operatorUrgency, subject: fill(config.noActionSubjectTemplate, { requester: inbound.senderId }) },
+    );
     return rt.result({ ok: true, routeKind: route.kind, note: "no quote to process" });
   }
 
@@ -154,7 +162,10 @@ async function handleInbound(rt, config, store, debug) {
   if (!check.valid) {
     await rt.log("warn", "extraction_invalid", { errors: check.errors });
     const operator = new HumanConversation(rt, { id: "operator", target: { kind: "operator" }, skills: config.skills });
-    await operator.send(fill(config.invalidNote, { requester: inbound.senderId, errors: check.errors.join(", ") }));
+    await operator.send(
+      fill(config.invalidNote, { requester: inbound.senderId, errors: check.errors.join(", ") }),
+      { subject: fill(config.invalidSubjectTemplate, { requester: inbound.senderId }) },
+    );
     return rt.result({ ok: false, code: "INVALID_REQUEST", reason: check.errors.join(", ") });
   }
 
@@ -227,7 +238,10 @@ async function handleChildResult(rt, config, store) {
   if (!led.has("operator_notified")) {
     const operator = new HumanConversation(rt, { id: "operator", target: { kind: "operator" }, skills: config.skills });
     const summary = summariseOutcome(request, interpreted);
-    await operator.send(fill(config.outcomeNote, { summary }), { urgency: config.operatorUrgency });
+    await operator.send(
+      fill(config.outcomeNote, { summary }),
+      { urgency: config.operatorUrgency, subject: fill(config.outcomeSubjectTemplate, { ref: request.ref }) },
+    );
     led.mark("operator_notified", { at: Date.now() });
     await rt.log("info", "operator_notified", { ref: request.ref, outcome: interpreted.outcome });
   }

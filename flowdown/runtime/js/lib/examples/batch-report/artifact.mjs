@@ -49,6 +49,9 @@ export const defaultConfig = {
   ticketsCredsEnvVar: "TICKETS_CREDENTIALS_PATH",
   classifyPromptTemplate: "Classify this support ticket.\n\nSubject: {subject}\n\n{body}",
   digestEmptyNote: "Support ticket digest — {date}\n\nNo tickets to process today.",
+  // Email subject for the operator digest (empty or full). Set once on the
+  // operator conversation so every notify carries it — never an empty subject.
+  digestSubjectTemplate: "Support ticket digest — {date}",
   agentTimeoutMs: 180000,
   continueOnError: true,            // a bad ticket is recorded; batch continues
 };
@@ -104,7 +107,12 @@ async function handleTrigger(rt, config, store, debug) {
   const tickets = await resolveTickets(rt, config, dateLabel);
   await rt.log("info", "batch_resolved", { ref: batchRef, count: tickets.length });
 
-  const operator = new HumanConversation(rt, { id: "operator", target: { kind: "operator" }, skills: config.skills });
+  const operator = new HumanConversation(rt, {
+    id: "operator",
+    target: { kind: "operator" },
+    skills: config.skills,
+    subject: fill(config.digestSubjectTemplate, { date: dateLabel }),
+  });
 
   // Empty batch: short-circuit with a neutral note. Still notify so the
   // operator knows the job ran and found nothing.

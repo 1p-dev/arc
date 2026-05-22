@@ -71,6 +71,12 @@ export class HumanConversation extends ConversationBase {
     if (!opts.target) throw new Error("HumanConversation requires opts.target");
     this.target = opts.target;
     this.skills = opts.skills;
+    // Conversation-level default subject. On email this becomes the message
+    // subject line; other channels ignore it. A per-call opts.subject on
+    // ask()/send() overrides this. Set it so outbound email always carries a
+    // meaningful subject (an empty subject is bad practice and some servers
+    // file it as spam). For replies, prefer a per-call `Re: <original>`.
+    this.subject = opts.subject;
   }
 
   get _kind() { return "human"; }
@@ -83,12 +89,18 @@ export class HumanConversation extends ConversationBase {
    *
    * The stepName is the smokeKey (auto-prefixed) AND the test-feed key.
    * Choose stable, distinct names per ask within a conversation.
+   *
+   * opts.subject sets the email subject line for this ask (falls back to
+   * the conversation's subject). Non-email channels ignore it. Always pass
+   * one when the party may be on email so the question doesn't arrive with
+   * an empty subject.
    */
   async ask(stepName, prompt, schema, opts = {}) {
     if (typeof stepName !== "string" || !stepName) {
       throw new Error("HumanConversation.ask requires a non-empty stepName");
     }
-    this._record("ask", { step: stepName, target: this.target, prompt, schema });
+    const subject = opts.subject ?? this.subject;
+    this._record("ask", { step: stepName, target: this.target, prompt, schema, subject });
 
     if (isTestMode()) {
       const key = `${this.id}::${stepName}`;
@@ -115,6 +127,10 @@ export class HumanConversation extends ConversationBase {
         __rt: { smokeKey: `ask_human:step=${stepName}` },
         conversationId: this.id,
         step: stepName,
+        // The gateway's ask_human delivery reads metadata.subject and uses
+        // it as the email subject line. Without it, email asks arrive with
+        // no subject.
+        ...(subject ? { subject } : {}),
       },
     });
     // Persist enough to find the reply on resume.
@@ -158,14 +174,20 @@ export class HumanConversation extends ConversationBase {
   /**
    * Fire-and-forget message to the conversation's party. Returns
    * immediately. Dry-run in test mode (recorded, not delivered).
+   *
+   * opts.subject sets the email subject line (falls back to the
+   * conversation's subject). Non-email channels ignore it. Pass one
+   * whenever the party may be on email — an empty subject is bad practice.
    */
   async send(message, opts = {}) {
-    this._record("send", { target: this.target, message });
+    const subject = opts.subject ?? this.subject;
+    this._record("send", { target: this.target, message, subject });
     if (isTestMode()) return { ok: true, dryRun: true };
     const target = this._resolveTarget();
     return this.rt.notifyHuman({
       target,
       message,
+      subject,
       urgency: opts.urgency,
       skills: this.skills,
     });

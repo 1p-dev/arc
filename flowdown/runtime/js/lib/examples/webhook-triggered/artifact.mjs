@@ -53,6 +53,8 @@ export const defaultConfig = {
   eventIdPaths: ["event_id", "id", "data.id"],
   eventTypePath: "event_type",
   operatorNoticeTemplate: "[{priority}] {summary}",
+  // Email subject for the operator notice. Always set — never an empty subject.
+  operatorNoticeSubjectTemplate: "Form submission [{priority}]: {formId}",
   agentTimeoutMs: 180000,
 };
 
@@ -172,7 +174,10 @@ async function handleWebhook(rt, config, store, debug) {
   // 7. Notify the operator. Fire-and-forget — no suspend; the run ends after.
   const operator = new HumanConversation(rt, { id: "operator", target: { kind: "operator" }, skills: config.skills });
   const notice = fill(config.operatorNoticeTemplate, { priority: priority.priority, summary: summariseSubmission(submission) });
-  await operator.send(notice, { urgency: config.operatorUrgency });
+  await operator.send(notice, {
+    urgency: config.operatorUrgency,
+    subject: fill(config.operatorNoticeSubjectTemplate, { priority: priority.priority, formId: submission.formId }),
+  });
   led.mark("processed", { outcome: "notified", priority: priority.priority });
   await rt.log("info", "operator_notified", { eventId: submission.eventId, priority: priority.priority });
 

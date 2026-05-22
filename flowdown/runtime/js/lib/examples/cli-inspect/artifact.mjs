@@ -63,7 +63,19 @@ export const defaultConfig = {
   cliMaxBytes: 65536,
   cliCwd: null,
   refusalNote: "",                 // reserved; formatRefusal builds the text
+  // Email subject for every reply to the operator. Replies thread on the
+  // operator's original request ("Re: <their subject>"); this is the fallback
+  // when their message had no subject. Never an empty subject.
+  replyFallbackSubject: "Your system check",
   agentTimeoutMs: 180000,
+};
+
+// Reply subject that threads on the operator's original email ("Re: <subject>",
+// no double-prefix), falling back when the original had no subject.
+const reSubject = (original, fallback) => {
+  const s = (original ?? "").trim();
+  if (!s) return fallback;
+  return /^re:/i.test(s) ? s : `Re: ${s}`;
 };
 
 // --- schemas (structure stays in code; the enum is filled from config) ----
@@ -123,7 +135,14 @@ async function handleInbound(rt, config, store, debug) {
   }
   await rt.log("info", "inbound_received", { channel: inbound.channel, sender: inbound.senderId });
 
-  const operator = new HumanConversation(rt, { id: "operator", target: { kind: "operator" }, skills: config.skills });
+  const operator = new HumanConversation(rt, {
+    id: "operator",
+    target: { kind: "operator" },
+    skills: config.skills,
+    // Every reply (refusal, error, empty, interpreted result) threads on the
+    // operator's original request subject. Set once so all sends carry it.
+    subject: reSubject(inbound.subject, config.replyFallbackSubject),
+  });
   const toolNames = allowedToolNames(config.allowedTools);
 
   // FIRST move is interpretation, NOT a regex / payload-shape branch. The

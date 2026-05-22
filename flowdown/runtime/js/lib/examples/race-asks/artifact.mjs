@@ -54,6 +54,13 @@ export const defaultConfig = {
   noActionNote: 'A non-incident message arrived from {reporter}: "{text}". No action taken.',
   triagePromptTemplate: "Triage this incident reported by {reporter}:\n\n{summary}\n\nReturn a severity and the first action to take.",
   triagedMessageTemplate: 'Your report "{summary}" was triaged ({decidedBy}): severity {severity}. Next: {action}.',
+  // Email subject lines. Every outbound sets one. Operator messages get a
+  // fresh descriptive subject; the reply to the reporter threads on their
+  // original report ("Re: <their subject>", see reporterConversation).
+  noActionSubjectTemplate: "No action needed: message from {reporter}",
+  invalidIncidentSubjectTemplate: "Could not read your incident report, {reporter}",
+  triageSubjectTemplate: "Incident triage needed: {summary} ({ref})",
+  reporterReplyFallbackSubject: "Your incident report",
   agentTimeoutMs: 180000,        // 3 min for the auto-triage agent to answer
   operatorTimeoutMs: 1800000,    // 30 min for the on-call human to answer
 };
@@ -75,6 +82,14 @@ const TRIAGE_SCHEMA = {
 };
 
 const fill = (tpl, vals) => String(tpl).replace(/\{(\w+)\}/g, (m, k) => (k in vals ? String(vals[k] ?? "") : m));
+
+// Reply subject that threads on the reporter's original email ("Re: <subject>",
+// no double-prefix), falling back when the original had no subject.
+const reSubject = (original, fallback) => {
+  const s = (original ?? "").trim();
+  if (!s) return fallback;
+  return /^re:/i.test(s) ? s : `Re: ${s}`;
+};
 
 const isTestMode = () =>
   process.env.FLOWDOWN_TEST_MODE === "1"
@@ -137,7 +152,10 @@ async function handleInbound(rt, config, store, debug) {
   if (route.kind !== "new_incident") {
     await rt.log("info", "branch_non_incident", { kind: route.kind });
     const operator = new HumanConversation(rt, { id: "operator", target: config.operatorTarget, skills: config.skills });
-    await operator.send(fill(config.noActionNote, { reporter: inbound.senderId, text: inbound.text }));
+    await operator.send(
+      fill(config.noActionNote, { reporter: inbound.senderId, text: inbound.text }),
+      { subject: fill(config.noActionSubjectTemplate, { reporter: inbound.senderId }) },
+    );
     return rt.result({ ok: true, routeKind: route.kind, note: "no incident to triage" });
   }
 
@@ -152,13 +170,17 @@ async function handleInbound(rt, config, store, debug) {
   if (!check.valid) {
     await rt.log("warn", "extraction_invalid", { errors: check.errors });
     const operator = new HumanConversation(rt, { id: "operator", target: config.operatorTarget, skills: config.skills });
-    await operator.send(`Could not read a valid incident from ${inbound.senderId}: ${check.errors.join(", ")}.`);
+    await operator.send(
+      `Could not read a valid incident from ${inbound.senderId}: ${check.errors.join(", ")}.`,
+      { subject: fill(config.invalidIncidentSubjectTemplate, { reporter: inbound.senderId }) },
+    );
     return rt.result({ ok: false, code: "INVALID_INCIDENT", reason: check.errors.join(", ") });
   }
 
   const incident = {
     ref: nextIncidentRef(inbound.senderId),
     reporterId: inbound.senderId, channel: inbound.channel,
+    reporterSubject: inbound.subject, // remembered so the triage reply threads "Re: <their subject>"
     summary: extracted.summary, status: "racing", winner: null,
   };
 
@@ -171,6 +193,7 @@ async function handleInbound(rt, config, store, debug) {
     incidentRef: incident.ref,
     operatorTarget: config.operatorTarget,
     operatorGoal: triageGoal,
+    operatorSubject: fill(config.triageSubjectTemplate, { summary: incident.summary, ref: incident.ref }),
     agentId: config.triageAgentId,
     agentGoal: triageGoal,
     schema: TRIAGE_SCHEMA,
@@ -253,6 +276,8 @@ function reporterConversation(rt, config, incident) {
     id: "reporter",
     target: { kind: "channel", channel: incident.channel, to: incident.reporterId },
     skills: config.skills,
+    // The triage reply threads on the reporter's original email subject.
+    subject: reSubject(incident.reporterSubject, `${config.reporterReplyFallbackSubject}: ${incident.summary}`),
   });
 }
 
