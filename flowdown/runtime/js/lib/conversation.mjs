@@ -271,7 +271,11 @@ export class AgentConversation extends ConversationBase {
       timeoutMs: opts.timeoutMs ?? this.defaultTimeoutMs,
       metadata: { step: stepName, conversationId: this.id },
     });
-    const value = response?.value ?? response;
+    // The runtime returns the schema-validated JSON under `data`
+    // ({status, text, data, ...}). Older shapes used `value`. Read `data`
+    // first so the artifact gets the parsed object, not the envelope —
+    // otherwise every field (e.g. route.kind) reads undefined.
+    const value = response?.data ?? response?.value ?? response;
     this._record("agentReply", { step: stepName, payload: value, source: "runtime" });
     return value;
   }
