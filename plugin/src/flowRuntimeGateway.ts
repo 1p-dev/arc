@@ -1072,10 +1072,20 @@ function validatePrimitiveUsage(params: {
   }
   if (existsSync(scenariosPath)) {
     const sc = readFileSync(scenariosPath, "utf8");
-    if (!/from\s+["']flowdown-runtime\/scenario-runner["']/.test(sc) && !/ScenarioRunner\b/.test(sc)) {
+    // The scenario test must exercise the artifact through the primitives'
+    // test hooks — either via the ScenarioRunner wrapper OR directly
+    // (AgentConversation.__test.feed / resetConversationTestState / etc.).
+    // What we reject is a trivial assert-only test that never touches the
+    // primitives. Both shapes are fine; a bare assert test is not.
+    const usesRunner = /ScenarioRunner\b/.test(sc);
+    const usesHooks = /__test\b/.test(sc) || /resetConversationTestState\b/.test(sc) || /resetStateTestStore\b/.test(sc);
+    const importsArtifact = /artifact\.mjs/.test(sc);
+    if (!usesRunner && !(usesHooks && importsArtifact)) {
       throw new Error(
-        `Flowdown build acceptance failed: scenarios.test.mjs must import ScenarioRunner from "flowdown-runtime/scenario-runner". ` +
-        `A hand-rolled assert test does not exercise the primitives' test hooks and defeats the scenario gate. ` +
+        `Flowdown build acceptance failed: scenarios.test.mjs must drive the artifact through the primitives' test hooks — ` +
+        `either ScenarioRunner (from "flowdown-runtime/scenario-runner") OR direct hooks ` +
+        `(AgentConversation.__test.feed / resetConversationTestState) while importing ./artifact.mjs. ` +
+        `A bare assert test that never touches the primitives defeats the scenario gate. ` +
         `See flowdown/runtime/js/lib/examples/approval-request/scenarios.test.mjs.`,
       );
     }

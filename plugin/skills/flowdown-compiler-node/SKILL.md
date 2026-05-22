@@ -91,8 +91,18 @@ exec {
 }
 ```
 
-claw-code auto-backgrounds; you get a completion event when it exits. Read
-its JSON envelope. Do NOT poll.
+claw-code auto-backgrounds and returns `{status:"running", sessionId}`.
+**Do NOT wait for the auto-completion event — for the claw PTY process it
+is unreliable and may never fire** (observed live: the run finishes, no
+event arrives, the worker hangs). Instead **poll to completion**:
+
+```
+process({ action: "poll", sessionId: "<from the exec result>", timeout: 1000 })
+```
+
+Repeat on a cadence until the session reports the process has exited, then
+read claw's JSON envelope. Polling claw is correct here, not a smell (see
+the `claw-code` skill § "How completion is delivered" caveat).
 
 Plan's `## Primitives` and `## Scenarios` sections tell claw-code which
 primitives and which behavioural cases to implement — make sure the
