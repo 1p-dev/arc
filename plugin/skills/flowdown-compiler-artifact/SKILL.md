@@ -461,6 +461,29 @@ The calling agent sees only `{flow_run.status, flow_run.output}`. Structured `{o
 
 **Full logging at every transition.** `rt.info` / `rt.error` at each step, around every `ask_*` / `await`, on every validation pass/fail.
 
+### Guard intermediate runtime-call args; never leak raw errors to humans
+
+Entry validation is not enough. A runtime call that requires an id or target
+THROWS when handed an empty one — `rt.contacts.get(id)` runs
+`requiredString(id, "id")` and throws `"id is required"` if `id` is undefined.
+That throw crashes the invocation, and a catch-all that emails the operator
+`err.message` then sends them a cryptic `"id is required"` with no context. This
+has reached a real operator inbox.
+
+Two rules:
+
+1. **Validate every value you pass to a runtime call that requires it.** Before
+   `rt.contacts.get(id)`, an ask `target: {kind:"contact", id}`, or any call
+   needing an id/ref, check the value is present and branch to a structured
+   `blocked` / `missing_input` result if not. The SDK's fail-fast throw is a
+   backstop, not your control flow.
+2. **An error handler must not put a raw error string on a human surface.** Log
+   the raw error with `rt.error` (operators read run events, not crash emails),
+   return a structured result, and exit. If you must notify a human on failure,
+   send a generic, actionable line — never `err.message` or stack text. An
+   operator receiving `"stopped external sends: id is required"` is this rule
+   being broken.
+
 ### Smoke guards on YOUR direct calls
 
 `rt.notify_*` and mediator-bound `rt.ask_*` already dry-run under `FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1`. Direct npm calls (Stripe, IMAP, raw `fetch`, file writes outside `FLOWDOWN_APP_DATA_DIR`) are NOT — guard them:
