@@ -737,6 +737,11 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     validateBuildAcceptanceInputs({ artifact, smokeInput, smokeTape });
     validateCoverageContract({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
     validateCoverageReachability({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
+    validatePrimitiveUsage({
+      flowPath,
+      artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
+      triggerSubscriptions: Array.isArray(params.triggerSubscriptions) ? params.triggerSubscriptions : [],
+    });
     validateScenarios({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined, credentialEnv: resolveCredentialEnv(params) });
     acceptanceSmoke = await runAcceptanceSmoke({
       workspaceId,
@@ -1007,6 +1012,74 @@ function resolveArtifactPath(params: { flowPath: string; artifactCwd?: string })
     if (existsSync(alt)) return alt;
   }
   return candidate;
+}
+
+/**
+ * Primitive-usage gate (v5, PLAN §7). Closes the adoption gap seen in
+ * round 11: the worker had the primitives described but wrote old-style
+ * `flowdown-runtime/helpers` plumbing anyway because nothing forced it.
+ *
+ * Two structural requirements, both deterministic:
+ *
+ * 1. If the flow has a `channel.message` trigger (human-facing), the
+ *    artifact MUST import the routing primitives — at least
+ *    `flowdown-runtime/inbound` (normaliseInbound) and
+ *    `flowdown-runtime/conversation` (the LLM router). This is what makes
+ *    "route via LLM, not regex" structural rather than advisory.
+ * 2. If a `scenarios.test.mjs` is present, it MUST import
+ *    `flowdown-runtime/scenario-runner` — otherwise a hand-rolled assert
+ *    test passes the scenario gate without exercising the primitives'
+ *    hooks (the hole that let round 11 through).
+ *
+ * Absence of a channel.message trigger relaxes (1) — pipeline/cron/webhook
+ * flows aren't required to use the conversation primitives.
+ */
+function validatePrimitiveUsage(params: {
+  flowPath: string;
+  artifactCwd?: string;
+  triggerSubscriptions: unknown[];
+}): void {
+  const artifactPath = resolveArtifactPath(params);
+  if (!artifactPath || !existsSync(artifactPath)) return; // other gates handle a missing artifact
+  const source = readFileSync(artifactPath, "utf8");
+
+  const hasChannelTrigger = params.triggerSubscriptions.some((sub) => {
+    const eventType = (sub as { eventType?: unknown })?.eventType;
+    return typeof eventType === "string" && eventType.includes("channel.message");
+  });
+
+  if (hasChannelTrigger) {
+    const importsInbound = /from\s+["']flowdown-runtime\/inbound["']/.test(source) || /normaliseInbound\s*\(/.test(source);
+    const importsConversation = /from\s+["']flowdown-runtime\/conversation["']/.test(source) || /AgentConversation\b/.test(source);
+    const missing: string[] = [];
+    if (!importsInbound) missing.push("flowdown-runtime/inbound (normaliseInbound)");
+    if (!importsConversation) missing.push("flowdown-runtime/conversation (AgentConversation router)");
+    if (missing.length > 0) {
+      throw new Error(
+        `Flowdown build acceptance failed: this flow has a channel.message trigger but artifact.mjs does not use the v5 routing primitives (${missing.join(", ")}). ` +
+        `Route inbound via normaliseInbound + an AgentConversation router — do NOT hand-roll payload parsing or regex routing. ` +
+        `See the reference flow at flowdown/runtime/js/lib/examples/approval-request/.`,
+      );
+    }
+  }
+
+  // Scenario gate integrity: a present scenarios.test.mjs must use the runner.
+  const flowDir = dirname(params.flowPath);
+  let scenariosPath = join(flowDir, "scenarios.test.mjs");
+  if (!existsSync(scenariosPath) && params.artifactCwd && isAbsolute(params.artifactCwd)) {
+    const alt = join(params.artifactCwd, "scenarios.test.mjs");
+    if (existsSync(alt)) scenariosPath = alt;
+  }
+  if (existsSync(scenariosPath)) {
+    const sc = readFileSync(scenariosPath, "utf8");
+    if (!/from\s+["']flowdown-runtime\/scenario-runner["']/.test(sc) && !/ScenarioRunner\b/.test(sc)) {
+      throw new Error(
+        `Flowdown build acceptance failed: scenarios.test.mjs must import ScenarioRunner from "flowdown-runtime/scenario-runner". ` +
+        `A hand-rolled assert test does not exercise the primitives' test hooks and defeats the scenario gate. ` +
+        `See flowdown/runtime/js/lib/examples/approval-request/scenarios.test.mjs.`,
+      );
+    }
+  }
 }
 
 /**
