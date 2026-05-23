@@ -8,7 +8,7 @@ import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/Tools
 import { WorkerTaskInitCard, parseWorkerTaskInitMarker } from "@/components/chat/WorkerTaskInitCard";
 import { TaskEventCard, parseTaskEventMarker } from "@/components/chat/TaskEventCard";
 import { GatewayRestartCard, parseGatewayRestartMarker } from "@/components/chat/GatewayRestartCard";
-import { InboundFlowMessageCard, parseInboundFlowMessageMarker } from "@/components/chat/InboundFlowMessageCard";
+import { InboundEmailCard, InboundFlowMessageCard, parseInboundFlowMessageMarker } from "@/components/chat/InboundFlowMessageCard";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
@@ -141,17 +141,22 @@ export const UserMessage = memo(function UserMessage() {
   // Concierge inbound: a partner reply caught by a flow and injected into
   // the operator's session. Render it like an inbound email/DM (sender
   // header + body) instead of the raw `[[e:inbound-flow-message ...]]`
-  // marker. Note the `[[e:*]]` external-event marker family uses
-  // HTML-style key=value attributes, not the `[[oc:*]]` JSON shape.
+  // marker. Email replies (channel=email) get the email-formatted card with
+  // subject + auth badges; everything else uses the generic inbound card.
+  // Note the `[[e:*]]` external-event marker family uses HTML-style key=value
+  // attributes, not the `[[oc:*]]` JSON shape.
   const inboundFlow = parseInboundFlowMessageMarker(rawText);
   if (inboundFlow) {
+    const Card = inboundFlow.channel === "email" ? InboundEmailCard : InboundFlowMessageCard;
     return (
       <MessagePrimitive.Root>
-        <InboundFlowMessageCard
+        <Card
           from={inboundFlow.from}
           contact={inboundFlow.contact}
           flow={inboundFlow.flow}
           id={inboundFlow.id}
+          subject={inboundFlow.subject}
+          auth={inboundFlow.auth}
           body={inboundFlow.body}
         />
       </MessagePrimitive.Root>

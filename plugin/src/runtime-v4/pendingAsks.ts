@@ -196,12 +196,24 @@ export function findOpenAskAwaitingInboundFrom(params: {
    * sent to).
    */
   contactId?: string | null;
+  /**
+   * Optional body + subject of the inbound. When the reply carries a thread code
+   * like `[FL2483]` (a flow tags its outbound BODY with one, and a reply that
+   * quotes the original brings it back), and more than one open ask matches the
+   * sender, we use the code to pick the RIGHT ask — so two campaigns to the same
+   * contact with the same subject don't cross-talk. The code is read from the
+   * body first, then the subject as a fallback. Without a code we keep the
+   * address-first, oldest-wins behaviour, so every existing caller is unaffected.
+   */
+  text?: string | null;
+  subject?: string | null;
 }): PendingAsk | null {
   const channel = params.channel.trim().toLowerCase();
   const address = params.address.trim().toLowerCase();
   if (!channel || !address) return null;
   const accountId = params.accountId?.trim() ?? null;
   const contactId = params.contactId?.trim() ?? null;
+  const inboundCode = subjectThreadCode(params.text) ?? subjectThreadCode(params.subject);
   const rows = getDb()
     .prepare(
       `SELECT * FROM pending_asks
@@ -211,6 +223,10 @@ export function findOpenAskAwaitingInboundFrom(params: {
          LIMIT 200`,
     )
     .all() as Row[];
+  // Collect every open ask whose resolved target matches the sender (by exact
+  // address — path A — or by shared contact across channels — path B), keeping
+  // createdAt-ASC order so "oldest wins" still holds when nothing disambiguates.
+  const candidates: PendingAsk[] = [];
   for (const row of rows) {
     const ask = rowToAsk(row);
     const resolved = (ask.target as {
@@ -221,16 +237,35 @@ export function findOpenAskAwaitingInboundFrom(params: {
     // accountId mismatch is OK if either side is null (some channels don't
     // multiplex accounts) but if both sides specify, they must match.
     if (accountId && resolved.accountId && resolved.accountId !== accountId) continue;
-    // Match path A — exact address. Works for asks sent to the same
-    // channel address the reply came from.
-    if (resolved.address && resolved.address.toLowerCase() === address) return ask;
-    // Match path B — same contact across channels. Multi-channel contacts
-    // can reply from a DIFFERENT address than the one the ask was sent to
-    // (e.g. ask went to <operator-email> but Frank replied from
-    // <operator-email> — both addresses are channels on contactId=frank).
-    if (contactId && resolved.contactId && resolved.contactId === contactId) return ask;
+    const addrMatch = !!resolved.address && resolved.address.toLowerCase() === address;
+    const contactMatch = !!contactId && !!resolved.contactId && resolved.contactId === contactId;
+    if (addrMatch || contactMatch) candidates.push(ask);
   }
-  return null;
+  if (candidates.length === 0) return null;
+  // Disambiguate by thread code when the reply carries one and an ask shares it.
+  // The ask's code lives in the outbound body it sent (ask.goal); fall back to a
+  // code in its subject for flows that put it there instead.
+  if (inboundCode && candidates.length > 1) {
+    const byCode = candidates.find((a) => {
+      const askCode = subjectThreadCode(a.goal) ?? subjectThreadCode((a.metadata as { subject?: unknown } | undefined)?.subject);
+      return !!askCode && askCode === inboundCode;
+    });
+    if (byCode) return byCode;
+  }
+  return candidates[0];
+}
+
+const THREAD_CODE_RE = /\[([A-Za-z]{2,5}\d{2,6})\]/;
+
+/**
+ * Pull a bracketed thread code (e.g. `[FL2483]`) out of text (a body or subject).
+ * Used to scope a reply to the campaign that sent it. Returns the code
+ * upper-cased, or null when the text carries none.
+ */
+function subjectThreadCode(text?: unknown): string | null {
+  if (typeof text !== "string") return null;
+  const m = text.match(THREAD_CODE_RE);
+  return m ? m[1].toUpperCase() : null;
 }
 
 // ---------------------------------------------------------------------------

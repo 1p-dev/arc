@@ -331,7 +331,19 @@ function tryCompletePendingAskFromInbound(event: FlowEvent): { correlationId: st
     contactId = null;
   }
 
-  const ask = findOpenAskAwaitingInboundFrom({ channel, accountId, address: senderId, contactId });
+  // Prefer the RAW body (it keeps the quoted original a reply carries) over the
+  // agent-facing text (which has the quote stripped), so a code tucked in the
+  // original body survives the round-trip when the channel surfaces it.
+  const rawBody = typeof payload.rawBody === "string" ? payload.rawBody : "";
+  const plainText = typeof payload.text === "string" ? payload.text : "";
+  const ask = findOpenAskAwaitingInboundFrom({
+    channel,
+    accountId,
+    address: senderId,
+    contactId,
+    text: (rawBody || plainText) || null,
+    subject: typeof payload.subject === "string" ? payload.subject : null,
+  });
   if (!ask) return null;
 
   // Reply payload: pass the inbound message through verbatim so the

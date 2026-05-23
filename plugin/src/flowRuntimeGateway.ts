@@ -689,15 +689,33 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
     const idempotencyKey = typeof params.idempotencyKey === "string" && params.idempotencyKey
       ? params.idempotencyKey
       : `inject_${run.id}_${newId()}`;
-    const subagent = (api as {
-      runtime?: { subagent?: { run?: (p: { sessionKey: string; message: string; idempotencyKey?: string }) => Promise<{ runId: string }> } };
-    }).runtime?.subagent?.run;
-    if (typeof subagent !== "function") {
-      throw new Error("session injection unavailable: api.runtime.subagent.run is not present");
-    }
     appendRuntimeEvent(run.id, "session_inject", { sessionKey, chars: message.length, idempotencyKey });
-    const result = await subagent({ sessionKey, message, idempotencyKey });
-    return { ok: true, deliveredRunId: result?.runId ?? null, sessionKey };
+    // Lands the message as a real turn in the target session AND wakes its agent
+    // (the Concierge auto-wake). deliver:false matches callAgent: the turn is
+    // recorded and the agent runs, but its reply is NOT pushed to an outbound
+    // channel — injecting a partner reply into the operator session must not try
+    // to route a channel send (and with multiple channels configured, deliver:true
+    // throws "Channel is required ..."). The agent decides what to send, via its
+    // own tools/flow actions. subagent.run is only request-scoped and this handler
+    // runs on the local runtime bridge (no scope), so mirror callAgent: try the
+    // in-process backend, then fall back to a loopback gateway connection that
+    // re-enters with a request scope. That "agent" call rides the same per-session
+    // lane the orchestrator nudges use, so concurrent injects serialise (no drop).
+    const runRequest = { sessionKey, message, deliver: false, idempotencyKey };
+    let backend = createPluginSubagentBackend(api as Parameters<typeof createPluginSubagentBackend>[0]);
+    try {
+      let started;
+      try {
+        started = await backend.run(runRequest);
+      } catch (err) {
+        if (!shouldFallbackToLoopbackSubagent(err)) throw err;
+        backend = await createLoopbackGatewaySubagentBackend();
+        started = await backend.run(runRequest);
+      }
+      return { ok: true, deliveredRunId: started?.runId ?? null, sessionKey };
+    } finally {
+      await backend.close().catch(() => undefined);
+    }
   });
 
   handlers.set("flow.runtime.skills.resolve", async (params) => {
