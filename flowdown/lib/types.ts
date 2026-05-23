@@ -122,6 +122,12 @@ export interface ParsedFlow {
    * verbatim at the top of `plan.md`.
    */
   descriptionLong: string;
+  /**
+   * v6 shape declared in the optional `## Shape` section (state-machine |
+   * agent | llm-stepped). Defaults to state-machine when absent, so every
+   * pre-v6 flow parses unchanged. See FlowShape.
+   */
+  shape: FlowShape;
   trigger: string;
   /**
    * Structured triggers parsed from a fenced `json` block inside
@@ -280,6 +286,19 @@ export type FlowRunStatus =
   | "stopped"        // terminal, deliberate (STOP)
   | "cancelled";     // terminal, external (cascade or user)
 
+/**
+ * v6 multi-shape flows. A flow declares a shape; the shape decides WHO OWNS
+ * THE CONTROL LOOP and therefore which executor runs it. All shapes share the
+ * same platform (triggers, catalogue, runs, viewer); only build + execution
+ * differ. See planning/flowdown-v6/PLAN.md.
+ *  - state-machine: a compiled artifact owns the loop (v5; the default).
+ *  - agent:         the LLM owns the loop over a durable backbone (concierge).
+ *  - llm-stepped:   the LLM does each step but a harness forces the order.
+ */
+export type FlowShape = "state-machine" | "agent" | "llm-stepped";
+
+export const DEFAULT_FLOW_SHAPE: FlowShape = "state-machine";
+
 export type FlowStepStatus =
   | "pending"
   | "running"
@@ -347,6 +366,16 @@ export interface FlowRun {
   sessionId: string;
   workspaceId: string;
   mode: "live" | "dry-run";
+  /** v6: which shape's executor runs this. Defaults to state-machine. */
+  shape: FlowShape;
+  /**
+   * v6 run identity. `runKey` is a private, api-key-like secret minted per run
+   * (authenticates callbacks / flow_response / webhooks; NEVER placed in a
+   * human channel). `runCode` is a short, human-quotable reference (e.g.
+   * "FL2483") safe to put in an email subject; correlation only, NOT auth.
+   */
+  runKey?: string | null;
+  runCode?: string | null;
   buildId?: string | null;
   sourceHash?: string | null;
   artifactSnapshot?: unknown;

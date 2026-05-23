@@ -143,6 +143,7 @@ export function createFlowRunsStartTool() {
           workspaceId,
           flowName,
           artifact: (explicitArtifact ?? build?.artifact) as any,
+          shape: build?.shape,
           input,
           agentId: optString(params.agentId) || undefined,
           flowPath: optString(params.flowPath) || build?.flowPath,
@@ -303,6 +304,7 @@ export function createFlowDescribeTool() {
           flowPath: build.flowPath,
           buildId: build.id,
           sourceHash: build.sourceHash,
+          shape: build.shape,
           description,
           triggers,
           ...(entryPoint ? { entryPoint } : {}),
@@ -358,6 +360,10 @@ export function createFlowRunsGetTool() {
           id: run.id,
           flowName: run.flowName,
           status: run.status,
+          shape: run.shape,
+          // runCode is the human-quotable reference (safe to surface). runKey
+          // is the private secret and is deliberately NOT returned here.
+          code: (run as { runCode?: string | null }).runCode ?? null,
           terminalReason: (run as { terminalReason?: string }).terminalReason ?? null,
           output: (run as { output?: unknown }).output ?? null,
           waitState: (run as { waitState?: unknown }).waitState ?? null,

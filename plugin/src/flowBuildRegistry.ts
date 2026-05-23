@@ -4,6 +4,7 @@ import * as nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { getDb } from "./db.js";
 import { newId } from "./flowRegistry.js";
+import { DEFAULT_FLOW_SHAPE, type FlowShape } from "../../flowdown/lib/types.js";
 import type { FlowArtifactSpec } from "./flowArtifactRunner.js";
 
 export type FlowBuildStatus = "built" | "failed";
@@ -13,6 +14,8 @@ export interface FlowBuild {
   workspaceId: string;
   flowName: string;
   flowPath: string;
+  /** v6: the canonical shape of this build, propagated to its runs. */
+  shape: FlowShape;
   sourceHash: string | null;
   artifact: FlowArtifactSpec;
   compileReport?: unknown;
@@ -34,6 +37,8 @@ export interface CreateFlowBuildParams {
   workspaceId: string;
   flowName: string;
   flowPath: string;
+  /** v6 shape; defaults to state-machine (the compiled-artifact shape). */
+  shape?: FlowShape;
   sourceHash?: string | null;
   sourceText?: string;
   artifact: FlowArtifactSpec;
@@ -92,6 +97,7 @@ function rowToBuild(row: Record<string, unknown>): FlowBuild {
     workspaceId: row.workspaceId as string,
     flowName: row.flowName as string,
     flowPath: row.flowPath as string,
+    shape: ((row.shape as string) || DEFAULT_FLOW_SHAPE) as FlowShape,
     sourceHash: (row.sourceHash as string) ?? null,
     artifact: JSON.parse((row.artifact as string) || "{}") as FlowArtifactSpec,
     compileReport: row.compileReport ? JSON.parse(row.compileReport as string) : undefined,
@@ -124,6 +130,7 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     workspaceId: requiredString(params.workspaceId, "workspaceId"),
     flowName: requiredString(params.flowName, "flowName"),
     flowPath: requiredString(params.flowPath, "flowPath"),
+    shape: params.shape ?? DEFAULT_FLOW_SHAPE,
     sourceHash: params.sourceHash === undefined ? computeFlowSourceHash(params.flowPath, params.sourceText) : params.sourceHash,
     artifact,
     compileReport: params.compileReport,
@@ -139,15 +146,16 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
   const db = getDb();
   db.prepare(
     `INSERT INTO flow_builds (
-      id, workspaceId, flowName, flowPath, sourceHash,
+      id, workspaceId, flowName, flowPath, shape, sourceHash,
       artifact, compileReport, specHashes, status, createdAt,
       acceptedAt, artifactAvailable, cleanedAt, entryPointInputSchema
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     sql(build.id),
     sql(build.workspaceId),
     sql(build.flowName),
     sql(build.flowPath),
+    sql(build.shape),
     sql(build.sourceHash),
     JSON.stringify(build.artifact),
     build.compileReport === undefined ? null : JSON.stringify(build.compileReport),

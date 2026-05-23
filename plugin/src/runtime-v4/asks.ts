@@ -15,6 +15,7 @@
 // rt.asks.list is also here as it's the read-side for the same table.
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import type { FlowShape } from "../../../flowdown/lib/types.js";
 import { randomUUID } from "node:crypto";
 import { createAsk, listAsks as listPendingAsks, markCompleted, markFailed, markTimedOut } from "./pendingAsks.js";
 import { publishEvent } from "./eventBus.js";
@@ -295,6 +296,7 @@ async function askFlow(api: OpenClawPluginApi, params: Record<string, unknown>):
     flowName,
     flowPath: build.flowPath,
     artifact: build.artifact as unknown as Record<string, unknown>,
+    shape: build.shape,
     buildId: build.id,
     sourceHash: build.sourceHash,
     input,
@@ -321,6 +323,7 @@ async function startSubFlow(params: {
   flowName: string;
   flowPath: string;
   artifact: Record<string, unknown>;
+  shape: FlowShape;
   buildId: string;
   sourceHash: string | null;
   input: Record<string, unknown>;
@@ -333,6 +336,7 @@ async function startSubFlow(params: {
     flowName: params.flowName,
     flowPath: params.flowPath,
     artifact: params.artifact as unknown as Parameters<typeof startArtifactRun>[0]["artifact"],
+    shape: params.shape,
     input: params.input,
     parentRunId: params.parentRunId,
     callerStep: params.callerStep,

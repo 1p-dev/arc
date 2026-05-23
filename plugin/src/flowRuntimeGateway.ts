@@ -193,6 +193,7 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       workspaceId,
       flowName,
       artifact: (params.artifact ?? build?.artifact) as any,
+      shape: build?.shape,
       input: isPlainObject(params.input) ? params.input : {},
       agentId: typeof params.agentId === "string" ? params.agentId : undefined,
       flowPath: typeof params.flowPath === "string" ? params.flowPath : build?.flowPath,

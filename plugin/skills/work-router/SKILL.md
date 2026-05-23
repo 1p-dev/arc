@@ -31,8 +31,8 @@ Use `context_search` with a description of the work. It fans out to flows, skill
 If this is an older session and previous tool results contain loaded skill text, treat those results as history. Reload `work-router` / `flow-router` before Flowdown decisions instead of trusting stale instructions from earlier in the chat.
 
 1. **Check for existing flows.** If `context_search` (or a `workspace_list_files` scan of `flows/`) surfaces a `FLOW.md` that matches the request:
-   - And the operator says "run it" / "execute it" / "kick it off" --> read `flow-router`, then use the Flowdown compile/accept/run lifecycle.
-   - And the operator wants to modify it --> read `flow-router`, then follow the authoring/editing path.
+   - And the operator says "run it" / "execute it" / "kick it off" --> read `flow-select` (it picks the shape, then routes you on; state-machine → `flow-router`), then use that shape's run path.
+   - And the operator wants to modify it --> read `flow-select`, then follow that shape's authoring/editing path.
    - And the flow is related but not an exact match --> mention it to the operator. They may want to reuse or extend it.
 
 2. **Check for relevant skills.** If `context_search` or `skills_search` surfaces a skill that covers this domain, read it before deciding on an execution mechanism. The skill may have its own routing logic (e.g. `google-workspace` routes to sub-skills).
@@ -82,9 +82,9 @@ The request is to change *how the agent platform works*, not to produce a delive
 | Skills (search / install / test / sync / package mechanics) | `universal-skills-manager` |
 | Skills (split a too-long skill, audit shape) | `refactor-skill` |
 | Agents | `agent-ops` (then `site_admin` tools) |
-| Flows (authoring / editing / compiling / running) | `flow-router` |
-| Triggers / cron / scheduling / providers | `flow-router`, then `provider-setup` if a new external source is needed |
-| Messaging — operator wants a flow that responds to Telegram / Slack / email / WhatsApp / etc. messages ("when I get X, do Y", "reply to Telegram with Z") | `flow-router` (this is a flow with a `channel.message` trigger; the channel adapter already exists, **don't** load `communication`) |
+| Flows (authoring / editing / compiling / running) | `flow-select` (picks the flow shape, then routes to that shape's router; state-machine → `flow-router`) |
+| Triggers / cron / scheduling / providers | `flow-select` → `flow-router`, then `provider-setup` if a new external source is needed |
+| Messaging — operator wants a flow that responds to Telegram / Slack / email / WhatsApp / etc. messages ("when I get X, do Y", "reply to Telegram with Z") | `flow-select` (this is a flow with a `channel.message` trigger; the channel adapter already exists, **don't** load `communication`) |
 | Messaging — operator wants the system to send THEM notifications on Telegram / Slack / etc. ("send my alerts here", "stop pinging me on Slack") | `communication` |
 | Memory (engram, save_memory, skill updates) | `agent-memory` |
 | Credentials / secrets / API keys | `agent-security` (collection via `user_prompt` `type: "secret"`) |
@@ -195,7 +195,11 @@ Operator wording can be misleading. If they say "quick job", "cron", "every 10 m
 
 **Action (execute an existing flow).** This tier covers running flows, not authoring them. If no matching flow exists, the operator wants a *new* flow -- that's authoring, route to META instead.
 
-Read `flow-router` next. It chooses between authoring, lint/review, compile, accept/run, trigger setup, provider approval, and debugging paths.
+Read `flow-select` next. It picks the flow's **shape** (state-machine, agent,
+or llm-stepped) and routes to that shape's router. For a state-machine flow
+(the deterministic, compiled default) that router is `flow-router`, which then
+chooses between authoring, lint/review, compile, accept/run, trigger setup,
+provider approval, and debugging paths.
 
 Flowdown runs compiled artifacts.
 
@@ -313,7 +317,7 @@ Operator says "do X"
   [Step 0] Search for existing flows, skills, preferences
          |
          v
-  Existing flow matches? ----yes----> flow-router -> compile/accept/run artifact --> done
+  Existing flow matches? ----yes----> flow-select -> shape router (state-machine: flow-router -> compile/accept/run) --> done
          |
          no
          v
@@ -342,14 +346,14 @@ Operator says "do X"
 |---|---|
 | META path (skills, overview/rules) | `skill-router` |
 | META path (skills, co-design / mechanics / refactor) | `skill-learning`, `universal-skills-manager`, `refactor-skill` |
-| META/FLOW path (any Flowdown work) | `flow-router` |
-| Flow authoring/editing | `flowdown` after `flow-router` chooses that path |
-| Trigger/provider setup | `provider-setup` after `flow-router` chooses that path |
+| META/FLOW path (any Flowdown work) | `flow-select` (shape selector) → that shape's router (state-machine → `flow-router`) |
+| Flow authoring/editing | `flowdown` after `flow-select` → `flow-router` chooses that path |
+| Trigger/provider setup | `provider-setup` after `flow-select` → `flow-router` chooses that path |
 | META path (agents) | `agent-ops` |
 | META path (memory) | `agent-memory` |
 | META path (credentials) | `agent-security` |
 | JOB path | `job-coordinator` (how the coordinator works), `job-worker` (how workers execute) |
-| FLOW path execution | `flow-router`, then `flowdown`; compile/recompile via `flowdown-compile`, then `flow.runs.start` for accepted builds |
+| FLOW path execution | `flow-select` → `flow-router`, then `flowdown`; compile/recompile via `flowdown-compile`, then `flow.runs.start` for accepted builds |
 | FLOW path (a trigger isn't behaving) | `flow-router`, then `trigger-debugging` |
 | Delegating to a specialist | `skill-catalogue` --> `skills_search` tool |
 | Operator interaction | `user-prompt` (structured input forms) |

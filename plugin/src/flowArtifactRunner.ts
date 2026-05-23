@@ -2,7 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import { homedir } from "node:os";
-import type { FlowRun, FlowRunStatus } from "../../flowdown/lib/types.js";
+import type { FlowRun, FlowRunStatus, FlowShape } from "../../flowdown/lib/types.js";
 import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "./flowRuntimeGrants.js";
 import { getFlowRuntimeLocalBridgeEndpoint } from "./flowRuntimeLocalBridge.js";
 import {
@@ -12,6 +12,11 @@ import {
   getRun,
   newId,
 } from "./flowRegistry.js";
+import {
+  getShapeExecutor,
+  registerShapeExecutor,
+  type FlowShapeExecutor,
+} from "./flowShapeExecutor.js";
 import { getDb } from "./db.js";
 
 export interface FlowArtifactSpec {
@@ -25,6 +30,11 @@ export interface StartArtifactRunParams {
   workspaceId: string;
   flowName: string;
   artifact: FlowArtifactSpec;
+  /**
+   * v6 shape (defaults to state-machine). The caller passes the build's shape
+   * so the runtime dispatches to that shape's executor. Recorded on the run.
+   */
+  shape?: FlowShape;
   input?: Record<string, unknown>;
   agentId?: string;
   flowPath?: string;
@@ -70,7 +80,36 @@ const TERMINAL_STATUSES = new Set<FlowRunStatus>(["completed", "failed", "stoppe
 const MAX_OUTPUT_CHUNK = 16_000;
 const DEFAULT_RAW_LLM_AGENT_ID = "passthrough";
 
+// ---------------------------------------------------------------------------
+// Public API — shape-dispatched.
+//
+// `startArtifactRun` / `resumeArtifactRun` are the runtime's entry points for
+// running a flow. They dispatch on `shape` to that shape's executor. The
+// state-machine executor (today's spawn-`artifact.mjs` path) is registered
+// below and is the default; agent + llm-stepped executors plug into the same
+// registry in later slices. See flowShapeExecutor.ts.
+// ---------------------------------------------------------------------------
+
 export async function startArtifactRun(params: StartArtifactRunParams): Promise<FlowRun> {
+  return getShapeExecutor(params.shape).start(params);
+}
+
+export async function resumeArtifactRun(params: ResumeArtifactRunParams): Promise<FlowRun> {
+  // The run already exists; its recorded shape decides which executor wakes it.
+  const run = getRun(params.runId);
+  if (!run) throw new Error(`flow run not found: ${params.runId}`);
+  return getShapeExecutor(run.shape).resume(params);
+}
+
+/** The state-machine shape: spawn a compiled `artifact.mjs` (the v5 path). */
+const stateMachineExecutor: FlowShapeExecutor = {
+  shape: "state-machine",
+  start: startStateMachineArtifactRun,
+  resume: resumeStateMachineArtifactRun,
+};
+registerShapeExecutor(stateMachineExecutor);
+
+async function startStateMachineArtifactRun(params: StartArtifactRunParams): Promise<FlowRun> {
   const artifact = normaliseArtifact(params.artifact);
   const agentId = params.agentId?.trim() || "main";
   const run = createRun({
@@ -84,6 +123,7 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
     agentId,
     sessionId: `flow-artifact:${agentId}:${newId()}`,
     workspaceId: requiredString(params.workspaceId, "workspaceId"),
+    shape: params.shape ?? "state-machine",
     buildId: params.buildId ?? null,
     sourceHash: params.sourceHash ?? null,
     artifactSnapshot: artifact,
@@ -244,7 +284,7 @@ export interface ResumeArtifactRunParams {
   gatewayUrl?: string;
 }
 
-export async function resumeArtifactRun(params: ResumeArtifactRunParams): Promise<FlowRun> {
+async function resumeStateMachineArtifactRun(params: ResumeArtifactRunParams): Promise<FlowRun> {
   const run = getRun(params.runId);
   if (!run) throw new Error(`flow run not found: ${params.runId}`);
   if (TERMINAL_STATUSES.has(run.status)) {

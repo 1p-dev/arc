@@ -317,6 +317,7 @@ export async function fireCompiledTrigger(
       flowName: subscription.flowName,
       flowPath: subscription.flowPath,
       artifact: build.artifact,
+      shape: build.shape,
       input: {
         trigger: {
           id: subscription.id,
