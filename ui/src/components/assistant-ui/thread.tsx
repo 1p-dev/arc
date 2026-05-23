@@ -61,6 +61,7 @@ import { AudioRecorder } from "@/components/chat/AudioRecorder";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { Progress } from "@/components/ui/progress";
 import { useAudioRecorder } from "@/hooks/useAudioRecorder";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { cn } from "@/lib/utils";
@@ -205,7 +206,7 @@ const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreEleme
       }}
       className="relative group/code cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
     >
-      <pre className={`${className ?? ""} overflow-x-auto`} {...rest}>{children}</pre>
+      <pre className={`${className ?? ""} max-w-full overflow-x-auto`} {...rest}>{children}</pre>
       <span
         aria-hidden="true"
         className="pointer-events-none absolute top-2 right-2 p-1.5 rounded-xl bg-background/80 border border-border text-muted-foreground opacity-0 group-hover/code:opacity-100 group-focus-visible/code:opacity-100 transition-opacity"
@@ -1226,7 +1227,7 @@ const CopyablePre = ({ text, className }: { text: string; className?: string }) 
   };
   return (
     <div className="relative group/copy">
-      <pre className={`overflow-x-auto m-0 ${className ?? ""}`}>{text}</pre>
+      <pre className={`max-w-full overflow-x-auto m-0 ${className ?? ""}`}>{text}</pre>
       <button
         type="button"
         onClick={handleCopy}
@@ -1896,6 +1897,7 @@ const Thread = ({
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
+  const isMobile = useIsMobile();
 
   // Memoise callbacks object so the context value is stable across renders.
   // The individual callbacks may change, but the context ref only updates
@@ -2000,14 +2002,29 @@ const Thread = ({
       <Composer extra={composerExtra} placeholder={placeholder} compact={compact} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} />
       {centered && !voiceMode && centerFooter}
 
-      {/* Voice orb -- absolute overlay, animates up from below */}
+      {/* Voice orb -- absolute overlay, animates up from below. On phones
+          the orb scales down to ~50vw (capped at 140px) so it doesn't
+          dominate the screen, and the lift above the bottom-tab nav is
+          larger so it isn't tucked under the tab icons. */}
       {voiceMode && (
         <div
           className="absolute left-0 right-0 flex items-center justify-center z-40 pointer-events-none animate-[voice-orb-in_400ms_ease-out_both]"
-          style={{ bottom: "calc(0.75rem + env(safe-area-inset-bottom, 0px))" }}
+          style={{
+            bottom: isMobile
+              ? "calc(80px + env(safe-area-inset-bottom, 0px))"
+              : "calc(0.75rem + env(safe-area-inset-bottom, 0px))",
+          }}
         >
           <div className="pointer-events-auto">
-            <VoiceOrb size={200} autoStart onDisconnected={onVoiceEnd} statusRight sessionKey={voiceSessionKey} agentId={agentName} onSessionCreated={onVoiceSessionCreated} />
+            <VoiceOrb
+              size={isMobile ? Math.min(140, Math.round(window.innerWidth * 0.5)) : 200}
+              autoStart
+              onDisconnected={onVoiceEnd}
+              statusRight
+              sessionKey={voiceSessionKey}
+              agentId={agentName}
+              onSessionCreated={onVoiceSessionCreated}
+            />
           </div>
         </div>
       )}
@@ -2402,8 +2419,9 @@ const SendOrCancel = memo(() => {
     <div className="flex items-center gap-1.5">
       {isRunning && (
         <ComposerPrimitive.Cancel
-          className="shrink-0 w-8 h-8 rounded-full border border-border bg-background text-foreground flex items-center justify-center hover:bg-accent transition-colors"
+          className="shrink-0 w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full border border-border bg-background text-foreground flex items-center justify-center hover:bg-accent transition-colors"
           title="Stop reply"
+          aria-label="Stop reply"
         >
           <Square className="w-3.5 h-3.5 fill-current" />
         </ComposerPrimitive.Cancel>
@@ -2414,12 +2432,13 @@ const SendOrCancel = memo(() => {
             type="button"
             onClick={queueComposerDraft}
             className={cn(
-              "relative z-[1] shrink-0 flex h-8 w-8 items-center justify-center rounded-full transition-colors",
+              "relative z-[1] shrink-0 flex h-8 w-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 items-center justify-center rounded-full transition-colors",
               queueMode
                 ? "border border-border bg-background text-foreground hover:bg-accent"
                 : "bg-foreground text-background hover:bg-foreground/80",
             )}
             title={queueMode ? "Add to queue" : "Send"}
+            aria-label={queueMode ? "Add to queue" : "Send"}
           >
             <ArrowUp className="w-4 h-4" />
           </button>
@@ -2470,8 +2489,9 @@ const ComposerAddAttachmentButton = memo(() => {
         type="button"
         onClick={handleClick}
         disabled={disabled}
-        className="w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
+        className="w-8 h-8 sm:w-8 sm:h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
         title="Attach files"
+        aria-label="Attach files"
       >
         <Paperclip className="w-4 h-4" />
       </button>
@@ -2505,7 +2525,8 @@ const VoiceCallButton = ({ onClick }: { onClick?: () => void }) => {
         type="button"
         onClick={handleClick}
         title="Voice call"
-        className="shrink-0 w-8 h-8 rounded-full bg-[hsl(var(--brand-icon))] text-white flex items-center justify-center hover:bg-[hsl(var(--brand-icon))]/90 transition-colors"
+        aria-label="Voice call"
+        className="shrink-0 w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full bg-[hsl(var(--brand-icon))] text-white flex items-center justify-center hover:bg-[hsl(var(--brand-icon))]/90 transition-colors"
       >
         <AudioLines className="w-4 h-4" />
       </button>
@@ -2818,7 +2839,8 @@ const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voice
                   onClick={handleStartRecording}
                   disabled={recorderState.phase === "warming"}
                   title="Record audio"
-                  className="shrink-0 w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
+                  aria-label="Record audio"
+                  className="shrink-0 w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
                 >
                   {recorderState.phase === "warming"
                     ? <Loader2 className="w-4 h-4 animate-spin" />
@@ -2977,7 +2999,7 @@ const MessageEditButton = ({ text }: { text: string }) => {
 
   if (editing) {
     return (
-      <div className="w-full max-w-[80%] ml-auto mt-1">
+      <div className="w-full max-w-[95vw] sm:max-w-[80%] ml-auto mt-1">
         <textarea
           ref={textareaRef}
           value={editText}
@@ -3875,12 +3897,12 @@ const UserMessage = memo(function UserMessage() {
           {operatorName}
         </div>
       {interruptedAt && (
-        <span className="text-[11px] text-muted-foreground/70 italic mr-2 mb-0.5 max-w-[80%] truncate">
+        <span className="text-[11px] text-muted-foreground/70 italic mr-2 mb-0.5 max-w-[95vw] sm:max-w-[80%] truncate">
           Interrupted at &ldquo;{interruptedAt}&rdquo;
         </span>
       )}
       <div
-        className="ai-message-glow mt-2 bg-card text-foreground rounded-lg px-4 py-2.5 text-base leading-relaxed max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-transparent"
+        className="ai-message-glow mt-2 bg-card text-foreground rounded-lg px-4 py-2.5 text-base leading-relaxed max-w-[95vw] sm:max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-transparent"
         style={{ "--glow-hue": glowHue } as CSSProperties}
       >
         {interruptedAt ? (

@@ -678,7 +678,17 @@ export default function Layout() {
 
   return (
     <SidebarCollapseProvider>
-    <div className="flex flex-col bg-background overflow-hidden" style={{ height: "calc(100dvh - var(--debug-panel-h, 0px))", marginTop: "var(--debug-panel-h, 0px)" }}>
+    <div
+      className="flex flex-col bg-background overflow-hidden"
+      style={{
+        height: "calc(100dvh - var(--debug-panel-h, 0px))",
+        marginTop: "var(--debug-panel-h, 0px)",
+        // CSS var consumed by floating UI (ChatWidget FAB, scroll-to-bottom,
+        // etc.) so they lift above the bottom-tab nav on mobile and sit
+        // flush with the page edge on desktop.
+        ["--mobile-fab-bottom" as string]: isMobile ? `${BOTTOM_TAB_BAR_HEIGHT_PX + 16}px` : "1.5rem",
+      }}
+    >
       {/*
        * Figma: the topbar spans the full viewport width with the Easy
        * wordmark on the far left, centered pill search, and the right
