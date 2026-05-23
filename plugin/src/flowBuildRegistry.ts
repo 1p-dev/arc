@@ -16,6 +16,9 @@ export interface FlowBuild {
   flowPath: string;
   /** v6: the canonical shape of this build, propagated to its runs. */
   shape: FlowShape;
+  /** v6: content hash of the flowdown-runtime vendored into the flow at build
+   *  time (null for pre-vendoring builds). Pins + identifies the runtime. */
+  runtimeVersion: string | null;
   sourceHash: string | null;
   artifact: FlowArtifactSpec;
   compileReport?: unknown;
@@ -39,6 +42,8 @@ export interface CreateFlowBuildParams {
   flowPath: string;
   /** v6 shape; defaults to state-machine (the compiled-artifact shape). */
   shape?: FlowShape;
+  /** v6: runtime content hash recorded after vendoring the runtime into the flow. */
+  runtimeVersion?: string | null;
   sourceHash?: string | null;
   sourceText?: string;
   artifact: FlowArtifactSpec;
@@ -98,6 +103,7 @@ function rowToBuild(row: Record<string, unknown>): FlowBuild {
     flowName: row.flowName as string,
     flowPath: row.flowPath as string,
     shape: ((row.shape as string) || DEFAULT_FLOW_SHAPE) as FlowShape,
+    runtimeVersion: (row.runtimeVersion as string) ?? null,
     sourceHash: (row.sourceHash as string) ?? null,
     artifact: JSON.parse((row.artifact as string) || "{}") as FlowArtifactSpec,
     compileReport: row.compileReport ? JSON.parse(row.compileReport as string) : undefined,
@@ -131,6 +137,7 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     flowName: requiredString(params.flowName, "flowName"),
     flowPath: requiredString(params.flowPath, "flowPath"),
     shape: params.shape ?? DEFAULT_FLOW_SHAPE,
+    runtimeVersion: params.runtimeVersion ?? null,
     sourceHash: params.sourceHash === undefined ? computeFlowSourceHash(params.flowPath, params.sourceText) : params.sourceHash,
     artifact,
     compileReport: params.compileReport,
@@ -146,16 +153,17 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
   const db = getDb();
   db.prepare(
     `INSERT INTO flow_builds (
-      id, workspaceId, flowName, flowPath, shape, sourceHash,
+      id, workspaceId, flowName, flowPath, shape, runtimeVersion, sourceHash,
       artifact, compileReport, specHashes, status, createdAt,
       acceptedAt, artifactAvailable, cleanedAt, entryPointInputSchema
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     sql(build.id),
     sql(build.workspaceId),
     sql(build.flowName),
     sql(build.flowPath),
     sql(build.shape),
+    sql(build.runtimeVersion),
     sql(build.sourceHash),
     JSON.stringify(build.artifact),
     build.compileReport === undefined ? null : JSON.stringify(build.compileReport),

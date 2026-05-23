@@ -10,7 +10,7 @@ import { parseFlow } from "../../flowdown/lib/parser.js";
 import { validateFlowRuntimeGrant } from "./flowRuntimeGrants.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { startFlowRuntimeLocalBridge, type FlowRuntimeMethodHandler } from "./flowRuntimeLocalBridge.js";
-import { startArtifactRun, stopArtifactRun, type FlowArtifactSpec } from "./flowArtifactRunner.js";
+import { startArtifactRun, stopArtifactRun, vendorRuntimeIntoFlow, instantiateAgentFlowArtifact, type FlowArtifactSpec } from "./flowArtifactRunner.js";
 import { askOperator, cancelOperatorRequest, type Urgency } from "./operatorChannel.js";
 import {
   claimConversationForRun,
@@ -729,11 +729,46 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
   const flowName = requiredString(params.flowName, "flowName");
   const flowPath = requiredString(params.flowPath ?? params.sourcePath, "flowPath");
   const status = params.status === "failed" ? "failed" : "built";
-  const artifact = params.artifact as FlowArtifactSpec;
+  const shape = resolveBuildShape(params, flowPath);
+  let artifact = params.artifact as FlowArtifactSpec;
   const effectiveCompileReport = mergeCompileReportFromManifest(params);
   let acceptanceSmoke: Awaited<ReturnType<typeof runAcceptanceSmoke>> | null = null;
+  // Pin the build: copy (vendor) the runtime into the flow dir so the accepted
+  // build runs against exactly the runtime it was smoke-tested with, instead of
+  // a shared symlink that could drift underneath it. Done BEFORE the smoke so
+  // the smoke spawn resolves `flowdown-runtime` from the copy.
+  let runtimeVersion: string | null = null;
+  let agentEntryPoint: Record<string, unknown> | null = null;
 
-  if (status === "built") {
+  // Agent shape: no compiler. When no artifact was supplied, instantiate the
+  // shared backbone (copy its artifact.mjs into the flow dir + read its
+  // entry-point schema) so the rest of the build is uniform across shapes.
+  let agentSmokeInput: Record<string, unknown> | null = null;
+  if (shape === "agent" && !artifact) {
+    const inst = instantiateAgentFlowArtifact({ workspaceId, flowName, flowPath });
+    artifact = inst.artifact;
+    agentEntryPoint = inst.entryPointInputSchema;
+    agentSmokeInput = inst.smokeInput;
+  }
+
+  if (status === "built" && shape === "agent") {
+    // Agent build: skip the state-machine acceptance validators (coverage
+    // contract / primitive usage / scenarios assume codegen and don't apply).
+    // Vendor the runtime, then smoke the backbone so it must start cleanly.
+    if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
+      runtimeVersion = vendorRuntimeIntoFlow(artifact.cwd).runtimeVersion;
+    }
+    acceptanceSmoke = await runAcceptanceSmoke({
+      workspaceId,
+      flowName,
+      flowPath,
+      artifact,
+      smokeInput: (agentSmokeInput ?? {}) as Record<string, unknown>,
+      smokeTape: [],
+      smokeTimeoutMs: resolveSmokeTimeoutMs(params),
+      credentialEnv: resolveCredentialEnv(params),
+    });
+  } else if (status === "built") {
     const smokeInput = resolveSmokeInput(params);
     const smokeTape = resolveSmokeTape(params);
     validateBuildAcceptanceInputs({ artifact, smokeInput, smokeTape });
@@ -745,6 +780,9 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
       triggerSubscriptions: Array.isArray(params.triggerSubscriptions) ? params.triggerSubscriptions : [],
     });
     validateScenarios({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined, credentialEnv: resolveCredentialEnv(params) });
+    if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
+      runtimeVersion = vendorRuntimeIntoFlow(artifact.cwd).runtimeVersion;
+    }
     acceptanceSmoke = await runAcceptanceSmoke({
       workspaceId,
       flowName,
@@ -761,13 +799,14 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     workspaceId,
     flowName,
     flowPath,
-    shape: resolveBuildShape(params, flowPath),
+    shape,
+    runtimeVersion,
     sourceText: typeof params.sourceText === "string" ? params.sourceText : undefined,
     artifact,
     compileReport: effectiveCompileReport,
     specHashes: isPlainObject(params.specHashes) ? params.specHashes as Record<string, string> : undefined,
     status,
-    entryPointInputSchema: resolveEntryPointInputSchema(params),
+    entryPointInputSchema: agentEntryPoint ?? resolveEntryPointInputSchema(params),
   });
 
   const triggers = status === "built"

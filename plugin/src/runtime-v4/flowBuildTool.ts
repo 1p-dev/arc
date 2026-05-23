@@ -51,10 +51,11 @@ export function createFlowBuildTool() {
       "Pass `workspaceId`, `flowName`, an absolute `flowPath` (relative paths break trigger registration), " +
       "the `artifact` spec ({command, args, cwd}), and `smokeTape` (v4 array of {for, payload} entries) " +
       "or `smokeInput` (legacy v3 object). Returns {build, acceptance, triggers}. Use this in compile " +
-      "workers — never hand-roll a WebSocket gateway client.",
+      "workers — never hand-roll a WebSocket gateway client. For an AGENT-shape flow (`shape: agent` in " +
+      "the FLOW.md) OMIT `artifact`: the build instantiates the shared concierge backbone for you (no codegen).",
     parameters: {
       type: "object",
-      required: ["workspaceId", "flowName", "flowPath", "artifact"],
+      required: ["workspaceId", "flowName", "flowPath"],
       properties: {
         workspaceId: { type: "string", description: "Target workspace id." },
         flowName: { type: "string", description: "Flow name (matches the directory under flows/)." },
@@ -66,7 +67,7 @@ export function createFlowBuildTool() {
         },
         artifact: {
           type: "object",
-          description: "Artifact spec: {command: string, args?: string[], cwd?: string, env?: Record<string,string>}.",
+          description: "Artifact spec: {command, args?, cwd?, env?}. Required for state-machine flows; OMIT for agent flows (auto-instantiated from the backbone).",
           properties: {
             command: { type: "string" },
             args: { type: "array", items: { type: "string" } },

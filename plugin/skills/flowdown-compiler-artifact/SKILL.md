@@ -224,25 +224,26 @@ Returns `{ build, acceptance, triggers }`.
 - **Don't use `flowdown rpc flow.build`** — CLI auto-discovery of `EASY_GATEWAY_URL` / `OPENCLAW_GATEWAY_TOKEN` doesn't fire from worker context.
 - **Don't `tools/invoke` HTTP for `flow_runs_start` + sqlite3 write into `flow_builds`** — bypasses validation, smoke gate, trigger registration.
 
-### Artifact imports MUST be bare specifiers — symlink the runtime dir
+### Artifact imports MUST be bare specifiers — the runtime is vendored for you
 
 ```js
 import { FlowdownRuntime } from "flowdown-runtime";
 import { loadFlowConfig, runArtifact, setStep, smokeOverrideTarget } from "flowdown-runtime/helpers";
 ```
 
-`flowdown-runtime` ships with the platform at `~/.openclaw/extensions/team-orchestration/flowdown/runtime/js/` and has its own `package.json` exports map. Symlink it:
+`flowdown-runtime` ships with the platform and has its own `package.json` exports
+map. **You do NOT set up `node_modules/flowdown-runtime` yourself anymore.**
+`flow_build` **vendors** the runtime for you: at build time it COPIES the runtime
+into `<flow-dir>/node_modules/flowdown-runtime` (and records the runtime version
+on the build). The copy pins the accepted build to the exact runtime it was
+smoke-tested with, so a later runtime change can't silently alter a live flow —
+to adopt a runtime fix you recompile, which re-vendors + re-smokes. The runner
+also re-vendors automatically if the copy is ever missing.
 
-```bash
-FLOW_DIR=/home/<operator>/.openclaw/workspaces/main/flows/<name>
-RUNTIME_DIR=/home/<operator>/.openclaw/extensions/team-orchestration/flowdown/runtime/js
-mkdir -p "$FLOW_DIR/node_modules"
-ln -snf "$RUNTIME_DIR" "$FLOW_DIR/node_modules/flowdown-runtime"
-```
-
-Verify: `node --input-type=module -e "import('flowdown-runtime')"` from `$FLOW_DIR`.
-
-Do NOT use absolute filesystem paths in imports — breaks portability. Do NOT hand-craft a wrapper `node_modules/flowdown-runtime/` dir with its own package.json — a dir-symlink is all you need. If a previous worker created such a wrapper, delete it before re-symlinking.
+Just write the bare-specifier imports above; `flow_build` does the rest. Do NOT
+use absolute filesystem paths in imports (breaks portability), and do NOT run
+`ln -s`/craft a `node_modules/flowdown-runtime` by hand — that manual step is
+gone, and a stale symlink would be replaced by the vendored copy anyway.
 
 ### Use `smokeOverrideTarget` for smoke branching
 

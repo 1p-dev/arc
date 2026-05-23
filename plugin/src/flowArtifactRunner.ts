@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import { homedir } from "node:os";
+import { createHash } from "node:crypto";
 import type { FlowRun, FlowRunStatus, FlowShape } from "../../flowdown/lib/types.js";
 import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "./flowRuntimeGrants.js";
 import { getFlowRuntimeLocalBridgeEndpoint } from "./flowRuntimeLocalBridge.js";
@@ -147,6 +148,16 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
     parentRunId: params.parentRunId ?? null,
     callerStep: params.callerStep ?? null,
   });
+
+  // Safety net: ensure the flow's runtime is resolvable before spawning. A
+  // pinned copy is left untouched (no drift); only a MISSING runtime is
+  // re-vendored so the flow can still run after a host move / image bump.
+  if (ensureRuntimeVendored(artifact.cwd)) {
+    appendRuntimeEvent(run.id, "runtime_log", {
+      level: "warn",
+      message: "re-vendored flowdown-runtime (the build's pinned copy was missing); recompile to re-pin",
+    });
+  }
 
   const runToken = `frt_${newId()}`;
   const grant = createFlowRuntimeGrant(run, {
@@ -317,6 +328,12 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
   }
 
   const artifact = normaliseArtifact(run.artifactSnapshot as FlowArtifactSpec);
+  if (ensureRuntimeVendored(artifact.cwd)) {
+    appendRuntimeEvent(run.id, "runtime_log", {
+      level: "warn",
+      message: "re-vendored flowdown-runtime on resume (the build's pinned copy was missing); recompile to re-pin",
+    });
+  }
   const runToken = `frt_${newId()}`;
   const grant = createFlowRuntimeGrant(run, {
     agents: Array.from(new Set([run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID])),
@@ -522,6 +539,201 @@ function resolveFlowdownCliPath(): string {
   if (found) return found;
 
   return nodePath.resolve(process.cwd(), "flowdown", "runtime", "cli", "flowdown.mjs");
+}
+
+// ---------------------------------------------------------------------------
+// Runtime vendoring (§ stable builds).
+//
+// A flow artifact imports the runtime as a bare specifier
+// (`import … from "flowdown-runtime"`). Rather than symlink each flow dir at a
+// single, ever-changing shared runtime — which would let an accepted build's
+// behaviour drift when the shared runtime changes underneath it — we COPY the
+// runtime into the flow's `node_modules/flowdown-runtime` at build time. The
+// accepted build is then self-contained and stable: it runs against exactly the
+// runtime it was smoke-tested with until the flow is recompiled. The copy also
+// travels with the flow dir (no dangling symlink after a docker image bump) and
+// sidesteps Windows symlink-privilege issues. The runtime is small (~0.5 MB, no
+// third-party deps) and old builds are GC'd, so the duplication is bounded.
+// ---------------------------------------------------------------------------
+
+/** Locate the shipped runtime js package dir (the one exporting flowdown-runtime). */
+function resolveRuntimeJsDir(): string | null {
+  const fromEnv = process.env.FLOWDOWN_RUNTIME_JS_DIR;
+  if (fromEnv && nodeFs.existsSync(nodePath.join(fromEnv, "flowdown-runtime.mjs"))) return fromEnv;
+  const moduleDir = typeof __dirname === "string" ? __dirname : null;
+  const candidates = [
+    ...(moduleDir ? [
+      nodePath.resolve(moduleDir, "flowdown", "runtime", "js"),
+      nodePath.resolve(moduleDir, "..", "flowdown", "runtime", "js"),
+      nodePath.resolve(moduleDir, "..", "..", "flowdown", "runtime", "js"),
+    ] : []),
+    nodePath.resolve("/app", "team-orchestration", "flowdown", "runtime", "js"),
+    nodePath.resolve(process.env.HOME ?? "", ".openclaw", "extensions", "team-orchestration", "flowdown", "runtime", "js"),
+    nodePath.resolve(process.cwd(), "flowdown", "runtime", "js"),
+    nodePath.resolve(process.cwd(), "..", "flowdown", "runtime", "js"),
+    nodePath.resolve(process.cwd(), "..", "..", "flowdown", "runtime", "js"),
+  ];
+  return candidates.find((c) => nodeFs.existsSync(nodePath.join(c, "flowdown-runtime.mjs"))) ?? null;
+}
+
+let _runtimeVersionCache: { dir: string; version: string } | null = null;
+/** A stable content hash of the runtime dir — recorded on each build so we can
+ *  tell which flows are pinned to an old runtime and need a recompile. */
+function computeRuntimeVersion(runtimeDir: string): string {
+  if (_runtimeVersionCache?.dir === runtimeDir) return _runtimeVersionCache.version;
+  const hash = createHash("sha256");
+  const walk = (dir: string): void => {
+    const entries = nodeFs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      const full = nodePath.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) { hash.update(nodePath.relative(runtimeDir, full)); hash.update(nodeFs.readFileSync(full)); }
+    }
+  };
+  try { walk(runtimeDir); } catch { return "unknown"; }
+  const version = hash.digest("hex").slice(0, 16);
+  _runtimeVersionCache = { dir: runtimeDir, version };
+  return version;
+}
+
+/**
+ * Copy the shipped runtime into `<flowDir>/node_modules/flowdown-runtime`,
+ * replacing any prior symlink or stale copy. Pins the build. Returns the
+ * runtime version copied, or null if the runtime source could not be found.
+ */
+export function vendorRuntimeIntoFlow(flowDir: string): { runtimeVersion: string | null } {
+  const src = resolveRuntimeJsDir();
+  if (!src) return { runtimeVersion: null };
+  const dest = nodePath.join(flowDir, "node_modules", "flowdown-runtime");
+  try {
+    nodeFs.rmSync(dest, { recursive: true, force: true });
+    nodeFs.mkdirSync(nodePath.dirname(dest), { recursive: true });
+    nodeFs.cpSync(src, dest, { recursive: true, dereference: true });
+    return { runtimeVersion: computeRuntimeVersion(src) };
+  } catch {
+    return { runtimeVersion: null };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Agent-shape instantiation (no codegen).
+//
+// An agent flow does not compile its own artifact — it INSTANTIATES the shared
+// concierge backbone. Given the flow's source path, we copy the committed
+// backbone `artifact.mjs` into the flow dir and read its manifest's entry-point
+// schema. The caller (runFlowBuild) then vendors the runtime + registers the
+// build exactly like a state-machine build, so the rest of the pipeline is
+// uniform across shapes. The charter's goal/skills are runtime concerns the
+// driving agent loads (see the concierge / agent-flow skills); they are not
+// baked into the artifact.
+// ---------------------------------------------------------------------------
+
+/** Locate the shipped agent backbone source dir (containing artifact.mjs + manifest.json). */
+function resolveBackboneDir(name: string): string | null {
+  const fromEnv = process.env.FLOWDOWN_BACKBONES_DIR;
+  const moduleDir = typeof __dirname === "string" ? __dirname : null;
+  const roots = [
+    ...(fromEnv ? [fromEnv] : []),
+    ...(moduleDir ? [
+      nodePath.resolve(moduleDir, "flow-backbones"),
+      nodePath.resolve(moduleDir, "..", "flow-backbones"),
+      nodePath.resolve(moduleDir, "..", "..", "flow-backbones"),
+    ] : []),
+    nodePath.resolve("/app", "team-orchestration", "flow-backbones"),
+    nodePath.resolve(process.env.HOME ?? "", ".openclaw", "extensions", "team-orchestration", "flow-backbones"),
+    nodePath.resolve(process.cwd(), "plugin", "flow-backbones"),
+    nodePath.resolve(process.cwd(), "flow-backbones"),
+  ];
+  for (const root of roots) {
+    const dir = nodePath.join(root, name);
+    if (nodeFs.existsSync(nodePath.join(dir, "artifact.mjs"))) return dir;
+  }
+  return null;
+}
+
+function workspaceLocalPath(workspaceId: string): string | null {
+  try {
+    const row = getDb().prepare("SELECT localPath FROM workspaces WHERE id = ?").get(workspaceId) as { localPath?: string } | undefined;
+    return row?.localPath?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Instantiate an agent flow's artifact from the shared backbone. Copies the
+ * backbone `artifact.mjs` into the flow's source dir and returns the artifact
+ * spec + the entry-point schema (the action enum) + the smoke input, ready for
+ * runFlowBuild to vendor + smoke + register. Throws if the backbone source or
+ * the flow dir can't be resolved.
+ */
+export function instantiateAgentFlowArtifact(params: {
+  workspaceId: string;
+  flowName: string;
+  flowPath: string;
+  backbone?: string;
+}): {
+  artifact: FlowArtifactSpec;
+  entryPointInputSchema: Record<string, unknown> | null;
+  smokeInput: Record<string, unknown>;
+} {
+  const backboneName = params.backbone || "concierge";
+  const backboneDir = resolveBackboneDir(backboneName);
+  if (!backboneDir) throw new Error(`agent backbone '${backboneName}' source not found (looked for flow-backbones/${backboneName}/artifact.mjs)`);
+
+  // Resolve the absolute flow dir. flowPath is either absolute or
+  // workspace-relative (e.g. "flows/<name>/FLOW.md").
+  const normalised = params.flowPath.replace(/\\/g, "/");
+  const flowDirRel = normalised.includes("/") ? normalised.slice(0, normalised.lastIndexOf("/")) : "";
+  let flowDir: string;
+  if (nodePath.isAbsolute(normalised)) {
+    flowDir = nodePath.dirname(normalised);
+  } else {
+    const wsLocal = workspaceLocalPath(params.workspaceId);
+    if (!wsLocal) throw new Error(`cannot resolve workspace '${params.workspaceId}' local path to instantiate agent flow`);
+    flowDir = nodePath.resolve(wsLocal, flowDirRel);
+  }
+
+  nodeFs.mkdirSync(flowDir, { recursive: true });
+  nodeFs.copyFileSync(nodePath.join(backboneDir, "artifact.mjs"), nodePath.join(flowDir, "artifact.mjs"));
+
+  let entryPointInputSchema: Record<string, unknown> | null = null;
+  let smokeInput: Record<string, unknown> = { action: "status", campaignRef: "agent-smoke" };
+  try {
+    const manifest = JSON.parse(nodeFs.readFileSync(nodePath.join(backboneDir, "manifest.json"), "utf8")) as {
+      entryPoint?: { inputSchema?: Record<string, unknown> };
+      smokeRuns?: Array<{ input?: Record<string, unknown> }>;
+    };
+    entryPointInputSchema = manifest.entryPoint?.inputSchema ?? null;
+    if (manifest.smokeRuns?.[0]?.input) smokeInput = manifest.smokeRuns[0].input as Record<string, unknown>;
+  } catch {
+    // manifest optional — fall back to the defaults above
+  }
+
+  return {
+    artifact: { command: "node", args: ["artifact.mjs"], cwd: flowDir },
+    entryPointInputSchema,
+    smokeInput,
+  };
+}
+
+/**
+ * Safety net at spawn: ensure the flow's runtime is resolvable. If the vendored
+ * copy (or a still-valid legacy symlink) is present, leave it untouched so a
+ * pinned build never drifts. Only when it is MISSING — e.g. stripped on a host
+ * move — do we re-vendor the current runtime so the flow can still run.
+ * Returns true if it had to re-vendor.
+ */
+function ensureRuntimeVendored(flowDir: string | undefined): boolean {
+  if (!flowDir) return false;
+  const entry = nodePath.join(flowDir, "node_modules", "flowdown-runtime", "flowdown-runtime.mjs");
+  try {
+    if (nodeFs.existsSync(entry)) return false;
+  } catch {
+    // fall through to re-vendor
+  }
+  vendorRuntimeIntoFlow(flowDir);
+  return true;
 }
 
 // Resolve the per-flow config file path the artifact's loadConfig() will
