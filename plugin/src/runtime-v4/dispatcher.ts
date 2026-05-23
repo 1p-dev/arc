@@ -25,6 +25,7 @@ import { resolveConversationBindingRecord } from "openclaw/plugin-sdk/conversati
 import { findChannelByAddress } from "./contacts.js";
 import { publishEvent, getInternalBus } from "./eventBus.js";
 import { matchEvent, findWinningChildMatcher } from "./matcher.js";
+import { callAgent } from "../flowRuntimeGateway.js";
 import { findExpiredWebhooks, revokeWebhook } from "../webhooks/webhook.js";
 import type { EventMatcher, FlowEvent, FlowRunWait } from "./types.js";
 
@@ -52,7 +53,7 @@ export function startDispatcher(api: OpenClawPluginApi): void {
   // Listen for EXTERNAL events. Today only channel.message is in scope;
   // additional event types (channel.reaction, etc.) become matchable here
   // as their plugins surface them.
-  (api as any).on?.("message_received", (event: unknown, context: unknown) => {
+  (api as any).on?.("message_received", async (event: unknown, context: unknown) => {
     const e = normaliseChannelMessage(event, context);
     if (!e) return;
     // Inbound enrichment: attach contact info (if the sender's address
@@ -68,7 +69,7 @@ export function startDispatcher(api: OpenClawPluginApi): void {
     // we complete the ask and DO NOT also fire normal channel.message
     // triggers on the same message (that would double-process).
     try {
-      const completed = tryCompletePendingAskFromInbound(e);
+      const completed = await tryCompletePendingAskFromInbound(api, e);
       if (completed) {
         api.logger?.info?.(
           `[runtime-v4 ask_human] inbound completed ask correlationId=${completed.correlationId} ` +
@@ -307,7 +308,7 @@ export function autoTouchForSession(sessionKey: string): number {
  * context — the only thing that can complete an ask is a message that
  * actually arrived on the channel.
  */
-function tryCompletePendingAskFromInbound(event: FlowEvent): { correlationId: string; ownerRunId: string } | null {
+async function tryCompletePendingAskFromInbound(api: OpenClawPluginApi, event: FlowEvent): Promise<{ correlationId: string; ownerRunId: string } | null> {
   if (event.type !== "channel.message") return null;
   const payload = (event.payload ?? {}) as Record<string, unknown>;
   const channel = typeof payload.channel === "string" ? payload.channel : "";
@@ -346,11 +347,8 @@ function tryCompletePendingAskFromInbound(event: FlowEvent): { correlationId: st
   });
   if (!ask) return null;
 
-  // Reply payload: pass the inbound message through verbatim so the
-  // artifact (and its schema, if it cares) sees the original text /
-  // subject / etc. The flow author can call `call_agent` later to parse
-  // a structured shape out of this text if they want; the runtime does
-  // NOT do automatic LLM parsing.
+  // Reply payload: pass the inbound message through verbatim (text / subject /
+  // raw) so the artifact and the agent shape always see the human's own words.
   const replyPayload: Record<string, unknown> = {
     text: typeof payload.text === "string" ? payload.text : "",
     subject: typeof payload.subject === "string" ? payload.subject : undefined,
@@ -361,6 +359,31 @@ function tryCompletePendingAskFromInbound(event: FlowEvent): { correlationId: st
     raw: payload, // full inbound for advanced flows that want it
   };
 
+  // When the ask declared a decision-like schema (an object with at least one
+  // enum-constrained field, e.g. {outcome: approved|rejected}), the human almost
+  // always answers in prose ("yes, go ahead"). The mediator that used to turn
+  // that prose into the schema was removed, so without this the run resumes with
+  // raw text and the flow reads `undefined` for its decision field. Parse the
+  // reply against the ask's own schema and merge the structured fields IN ADDITION
+  // to the raw text (never clobbering it), so `replyTo()`/payload.<field> work and
+  // the agent shape still reads the original words. Best-effort: any failure
+  // leaves the raw payload untouched.
+  const replyText = (rawBody || plainText || "").trim();
+  if (replyText && schemaWantsStructuredParse(ask.schema)) {
+    try {
+      const parsed = await parseReplyAgainstSchema(api, ask.ownerRunId, ask.schema, replyText);
+      if (parsed && typeof parsed === "object") {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (!(k in replyPayload)) replyPayload[k] = v;
+        }
+        replyPayload.parsed = parsed;
+        api.logger?.info?.(`[runtime-v4 ask-match] parsed reply against ask schema correlationId=${ask.correlationId} keys=${Object.keys(parsed).join(",")}`);
+      }
+    } catch (err) {
+      api.logger?.warn?.(`[runtime-v4 ask-match] reply schema-parse failed (using raw): ${(err as Error).message}`);
+    }
+  }
+
   markAskCompleted(ask.correlationId, replyPayload);
   publishEvent({
     type: "ask.completed",
@@ -369,6 +392,50 @@ function tryCompletePendingAskFromInbound(event: FlowEvent): { correlationId: st
     payload: replyPayload,
   });
   return { correlationId: ask.correlationId, ownerRunId: ask.ownerRunId };
+}
+
+/**
+ * A "decision-like" ask schema is an object whose properties include at least one
+ * enum-constrained field (e.g. {outcome: "approved"|"rejected"}). Those are the
+ * asks where a human's prose reply needs turning into the schema; free-text asks
+ * (no enum) are left as raw text so we don't add an LLM hop where none is needed.
+ */
+function schemaWantsStructuredParse(schema: unknown): boolean {
+  if (!schema || typeof schema !== "object") return false;
+  const s = schema as { type?: unknown; properties?: unknown };
+  if (s.type !== "object" || !s.properties || typeof s.properties !== "object") return false;
+  return Object.values(s.properties as Record<string, unknown>).some(
+    (p) => !!p && typeof p === "object"
+      && Array.isArray((p as { enum?: unknown }).enum)
+      && ((p as { enum?: unknown[] }).enum?.length ?? 0) > 0,
+  );
+}
+
+/**
+ * Parse a human's prose reply into the ask's JSON schema via the runtime's agent
+ * call (schema-validated). Returns the parsed object, or null on failure. Runs in
+ * the owner run's context so it logs as a normal agent call. This is the job the
+ * removed mediator subagent used to do: an ask that asked for {outcome} now gets
+ * {outcome} even when the person answered in plain prose.
+ */
+async function parseReplyAgainstSchema(
+  api: OpenClawPluginApi,
+  ownerRunId: string,
+  schema: unknown,
+  replyText: string,
+): Promise<Record<string, unknown> | null> {
+  const res = await callAgent(api, {
+    runId: ownerRunId,
+    prompt:
+      "A person replied to a question in their own words. Extract their answer as JSON matching the schema, "
+      + "using ONLY what they actually said. If the schema offers an \"unclear\" option and they did not clearly "
+      + "answer, use it.\n\nTheir reply:\n" + replyText,
+    responseFormat: { type: "json_schema", name: "replyParse", schema },
+    timeoutMs: 60_000,
+    maxValidationAttempts: 2,
+  });
+  const data = (res as { data?: unknown })?.data ?? res;
+  return data && typeof data === "object" ? (data as Record<string, unknown>) : null;
 }
 
 /**
