@@ -1516,6 +1516,17 @@ async function runAcceptanceSmoke(params: {
         "The suspend/resume path is broken — a real reply would not drive this flow to completion.",
       );
     }
+    // Completed is necessary but not sufficient: a flow that errors calls rt.result
+    // with ok:false and still reaches "completed". Require a SUCCESSFUL outcome.
+    const out = final.output as { ok?: unknown; code?: unknown; data?: { ok?: unknown; code?: unknown } } | null;
+    const okFlag = out?.ok ?? out?.data?.ok;
+    const code = String(out?.code ?? out?.data?.code ?? "");
+    if (okFlag === false || /error|fail/i.test(code)) {
+      throw new Error(
+        `Flowdown live-resume check: the flow completed with a FAILURE result (${code || "ok:false"}). ` +
+        "A real reply did not drive it to a successful outcome.",
+      );
+    }
   }
 
   const okStatuses = v4Mode ? ["completed", "suspended"] : ["completed"];

@@ -279,7 +279,11 @@ export class AgentConversation extends ConversationBase {
       agentId: this.agentId,
     });
 
-    if (isTestMode()) {
+    // Scenario unit tests script agent replies inline. The build acceptance smoke
+    // (FLOWDOWN_ACCEPTANCE_SMOKE=1) runs the agent for REAL so the build exercises
+    // the actual classify/route (and so a flow doesn't need a scripted reply for
+    // every agent step just to build) — part of the live-resume build check.
+    if (isTestMode() && process.env.FLOWDOWN_ACCEPTANCE_SMOKE !== "1") {
       const key = `${this.id}::${stepName}`;
       if (!_testStore.scriptedAgentReplies.has(key)) {
         throw new Error(
