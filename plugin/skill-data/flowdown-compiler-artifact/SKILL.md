@@ -244,10 +244,17 @@ smoke-tested with, so a later runtime change can't silently alter a live flow �
 to adopt a runtime fix you recompile, which re-vendors + re-smokes. The runner
 also re-vendors automatically if the copy is ever missing.
 
-Just write the bare-specifier imports above; `flow_build` does the rest. Do NOT
-use absolute filesystem paths in imports (breaks portability), and do NOT run
-`ln -s`/craft a `node_modules/flowdown-runtime` by hand — that manual step is
-gone, and a stale symlink would be replaced by the vendored copy anyway.
+Just write the bare-specifier imports above; `flow_build` does the rest for the
+accepted build. Do NOT use absolute filesystem paths in imports (breaks
+portability) — the artifact must import `flowdown-runtime` / `flowdown-runtime/<sub>`
+as bare specifiers, never `/home/.../flowdown/runtime/js/lib/...`.
+
+For the LOCAL test runs you do BEFORE `flow_build` (`node scenarios.test.mjs`
+etc.), bare specifiers need `node_modules/flowdown-runtime` to exist — link it at
+the runtime **package root** (the `js/` dir with `package.json`), never at `lib/`:
+`ln -sfn "$RUNTIME" node_modules/flowdown-runtime` (see flowdown-compile-direct).
+Linking at `lib/` makes Node hunt for a non-existent `index.js` and fail.
+`flow_build` then replaces this link with a vendored copy that pins the build.
 
 ### Use `smokeOverrideTarget` for smoke branching
 

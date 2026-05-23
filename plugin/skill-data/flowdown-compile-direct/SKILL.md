@@ -32,7 +32,28 @@ observed 3/3). You have write/edit/bash and `flow_build` in one context.
   reachability, primitive-usage, scenarios, smoke) reject a wrong artifact.
 - **The spec** — `plan.md` (implement exactly this) + `FLOW.md`.
 
-Resolve `<runtime>`: `find / -path '*/flowdown/runtime/js/lib/CATALOGUE.md' 2>/dev/null | head -1`.
+Resolve `<runtime>`: find the catalogue, then take its **package root** (the `js/`
+dir that holds `package.json`), NOT the `lib/` dir:
+```bash
+CAT=$(find / -path '*/flowdown/runtime/js/lib/CATALOGUE.md' 2>/dev/null | head -1)
+RUNTIME=$(dirname "$(dirname "$CAT")")   # .../flowdown/runtime/js  (has package.json)
+```
+
+### Make bare specifiers resolve for the local test runs
+
+`node business-logic.test.mjs` / `node scenarios.test.mjs` import bare specifiers
+(`flowdown-runtime/inbound`, `/conversation`, `/race`, …), which Node resolves via
+`node_modules/flowdown-runtime`. `flow_build` vendors that for the accepted build,
+but it does not exist yet when you run the tests, so set it up first — pointing at
+the **package root** (`$RUNTIME`, which has `package.json` with the `exports` map):
+```bash
+mkdir -p node_modules && ln -sfn "$RUNTIME" node_modules/flowdown-runtime
+```
+**Never symlink `node_modules/flowdown-runtime` at `$RUNTIME/lib`** — `lib/` has no
+`package.json`, so Node falls back to looking for `index.js`, doesn't find it, and
+the import fails. It is the `package.json` `exports` map at the package root that
+makes both the bare import and the `/subpath` imports resolve. (`flow_build` later
+replaces this link with a vendored copy, so it's only for the local test runs.)
 
 ## Invariants you can't infer from the code
 
