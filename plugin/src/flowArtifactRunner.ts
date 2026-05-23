@@ -101,15 +101,28 @@ export async function resumeArtifactRun(params: ResumeArtifactRunParams): Promis
   return getShapeExecutor(run.shape).resume(params);
 }
 
-/** The state-machine shape: spawn a compiled `artifact.mjs` (the v5 path). */
+// Both the state-machine and the agent shapes execute by spawning an
+// `artifact.mjs` and driving it over the runtime bridge — for state-machine
+// it is the compiled flow; for agent it is the shared concierge backbone the
+// LLM drives via injected replies. They therefore share one spawn-based
+// executor implementation, registered under both shapes so each dispatches
+// correctly (and can diverge later without touching callers). The llm-stepped
+// shape gets a genuinely different executor in its own slice.
 const stateMachineExecutor: FlowShapeExecutor = {
   shape: "state-machine",
-  start: startStateMachineArtifactRun,
-  resume: resumeStateMachineArtifactRun,
+  start: startSpawnedArtifactRun,
+  resume: resumeSpawnedArtifactRun,
 };
 registerShapeExecutor(stateMachineExecutor);
 
-async function startStateMachineArtifactRun(params: StartArtifactRunParams): Promise<FlowRun> {
+const agentExecutor: FlowShapeExecutor = {
+  shape: "agent",
+  start: startSpawnedArtifactRun,
+  resume: resumeSpawnedArtifactRun,
+};
+registerShapeExecutor(agentExecutor);
+
+async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<FlowRun> {
   const artifact = normaliseArtifact(params.artifact);
   const agentId = params.agentId?.trim() || "main";
   const run = createRun({
@@ -284,7 +297,7 @@ export interface ResumeArtifactRunParams {
   gatewayUrl?: string;
 }
 
-async function resumeStateMachineArtifactRun(params: ResumeArtifactRunParams): Promise<FlowRun> {
+async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promise<FlowRun> {
   const run = getRun(params.runId);
   if (!run) throw new Error(`flow run not found: ${params.runId}`);
   if (TERMINAL_STATUSES.has(run.status)) {

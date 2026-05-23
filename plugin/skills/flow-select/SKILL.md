@@ -62,10 +62,10 @@ A flow declares its choice in the `## Shape` section of its `FLOW.md`
 - **llm-stepped** → read `llm-stepped-flow-router`. The LLM follows declared
   steps under a harness that enforces order and scope.
 
-> Build status: the **state-machine** shape is fully built (the v5 lifecycle via
-> `flow-router`). The **agent** and **llm-stepped** routers are being added in the
-> v6 migration; until a shape's router is present, the `concierge` skill covers
-> the agent pattern, and state-machine remains the default for anything that can
+> Build status: the **state-machine** shape (v5 lifecycle via `flow-router`) and
+> the **agent** shape (`agent-flow-router` + the concierge backbone, proven live
+> for email) are built. The **llm-stepped** router is being added next in the v6
+> migration; until then, state-machine remains the default for anything that can
 > be expressed deterministically.
 
 ## Do not

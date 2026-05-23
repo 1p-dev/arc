@@ -26,6 +26,7 @@ import { randomUUID } from "node:crypto";
 import { createAsk } from "./pendingAsks.js";
 import { resolveAskTarget } from "./targetResolver.js";
 import { sendRuntimeChannelMessage } from "../flowRuntimeGateway.js";
+import { claimConversationForRun } from "../flowConversationLocks.js";
 import { getRun } from "../flowRegistry.js";
 import { DEFAULT_CONTACTS_WORKSPACE_ID } from "./contacts.js";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
@@ -77,6 +78,12 @@ async function askHuman(
   const idempotencyKey = typeof params.idempotencyKey === "string" && params.idempotencyKey
     ? params.idempotencyKey
     : undefined;
+  // Opt-in muzzle: when the caller passes `lock: true` (the agent shape's
+  // non-email asks — telegram etc.), hold the chat for this run so the main
+  // agent stays silent while we await the reply. Email needs no lock (its
+  // inbound runs through a NOOP dispatcher). Default false → existing askHuman
+  // callers are unaffected.
+  const lock = params.lock === true;
   const urgency = parseUrgency(params.urgency ?? (metadata as { urgency?: unknown } | null)?.urgency);
 
   // Sanity check: ask_human is always called from inside a run.
@@ -191,6 +198,21 @@ async function askHuman(
       (dest.accountId ? ` (account=${dest.accountId})` : "") +
       ` correlationId=${correlationId}`,
     );
+    // Muzzle: hold this chat for the run so the main agent does not also reply
+    // to the partner's inbound while we await it. Opt-in (lock:true) and
+    // best-effort — claimConversationForRun never throws.
+    if (lock) {
+      await claimConversationForRun({
+        channel: dest.channel,
+        accountId: dest.accountId ?? null,
+        conversationId: dest.address,
+        flowName: run.flowName,
+        runId: ownerRunId,
+        workspaceId: run.workspaceId,
+        reason: "ask_human_lock",
+        logger: api.logger,
+      });
+    }
   } catch (err) {
     return {
       error: "send_failed",

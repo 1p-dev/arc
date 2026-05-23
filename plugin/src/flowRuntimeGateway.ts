@@ -13,14 +13,12 @@ import { startFlowRuntimeLocalBridge, type FlowRuntimeMethodHandler } from "./fl
 import { startArtifactRun, stopArtifactRun, type FlowArtifactSpec } from "./flowArtifactRunner.js";
 import { askOperator, cancelOperatorRequest, type Urgency } from "./operatorChannel.js";
 import {
-  acquireConversationLock,
+  claimConversationForRun,
   clearAllConversationLocks,
   listConversationLocks,
   releaseConversationLock,
   releaseConversationLocksByRunId,
-  setConversationLockBindingId,
 } from "./flowConversationLocks.js";
-import { createConversationBindingRecord } from "openclaw/plugin-sdk/conversation-runtime";
 import {
   createFlowBuild,
   cleanupFlowBuildArtifacts,
@@ -502,81 +500,19 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       // on the locked chat until the flow releases or the TTL expires.
       const shouldClaim = input.awaitReply === true || input.lock === true;
       if (shouldClaim) {
-        try {
-          acquireConversationLock({
-            channel: result.channel,
-            accountId: result.accountId ?? null,
-            conversationId: result.to,
-            flowName: run.flowName,
-            runId: run.id,
-            reason: "channel_send_outbound",
-            logger: api.logger,
-          });
-        } catch (err) {
-          api.logger?.warn?.(`[flow-conversation-lock] acquire failed: ${err instanceof Error ? err.message : String(err)}`);
-        }
-        try {
-        // OpenClaw's session-binding adapter is registered per
-        // (channel, accountId). Fall back to "main" when the artifact
-        // doesn't pass an accountId.
-        //
-        // The metadata MUST identify this as plugin-owned (per
-        // isPluginOwnedBindingMetadata in plugins/conversation-binding.ts).
-        // Without the pluginBindingOwner/pluginId/pluginRoot fields,
-        // OpenClaw treats the binding as anonymous and doesn't fire
-        // inbound_claim against our plugin.
-        const bindAccountId = (typeof result.accountId === "string" && result.accountId.trim()) || "main";
-        // Strip any `<channel>:` prefix from the conversation id —
-        // OpenClaw's inbound dispatcher looks up bindings using the
-        // bare form (e.g. "555000123", not "telegram:555000123").
-        const bareConversationId = result.to.toLowerCase().startsWith(`${result.channel.toLowerCase()}:`)
-          ? result.to.slice(result.channel.length + 1)
-          : result.to;
-        const bindRecord = await createConversationBindingRecord({
-          targetSessionKey: `flow:${run.workspaceId}:${run.flowName}`,
-          targetKind: "session",
-          conversation: {
-            channel: result.channel,
-            accountId: bindAccountId,
-            conversationId: bareConversationId,
-          },
-          placement: "current",
-          metadata: {
-            pluginBindingOwner: "plugin",
-            pluginId: "team-orchestration",
-            pluginName: "Job Orchestration",
-            pluginRoot: process.env.OPENCLAW_PLUGIN_ROOT
-              ?? `${process.env.HOME ?? ""}/.openclaw/extensions/team-orchestration`,
-            summary: `flow-conversation-lock for ${run.flowName}`,
-            source: "flow-conversation-lock",
-            flowName: run.flowName,
-            runId: run.id,
-          },
-          ttlMs: 4 * 60 * 60 * 1000,
+        // Hold the chat for this run: lock + bind so inbound_claim swallows the
+        // partner's reply and the main agent stays silent. Single source of
+        // truth shared with askHuman's muzzle (see flowConversationLocks).
+        await claimConversationForRun({
+          channel: result.channel,
+          accountId: result.accountId ?? null,
+          conversationId: result.to,
+          flowName: run.flowName,
+          runId: run.id,
+          workspaceId: run.workspaceId,
+          reason: "channel_send_outbound",
+          logger: api.logger,
         });
-        api.logger?.info?.(
-          `[flow-conversation-lock] bound conversation channel=${result.channel} accountId=${bindAccountId} conversationId=${result.to} bindingId=${bindRecord?.bindingId ?? "?"} status=${bindRecord?.status ?? "?"} expiresAt=${bindRecord?.expiresAt ?? "none"}`,
-        );
-        if (bindRecord?.bindingId) {
-          // Persist the bindingId on the lock so the release/clear
-          // paths can unbind precisely rather than relying on
-          // OpenClaw's own TTL.
-          try {
-            setConversationLockBindingId(
-              {
-                channel: result.channel,
-                accountId: result.accountId ?? null,
-                conversationId: result.to,
-              },
-              bindRecord.bindingId,
-            );
-          } catch (err) {
-            api.logger?.warn?.(`[flow-conversation-lock] persist bindingId failed: ${err instanceof Error ? err.message : String(err)}`);
-          }
-        }
-        } catch (err) {
-          api.logger?.warn?.(`[flow-conversation-lock] bind failed: ${err instanceof Error ? err.message : String(err)}`);
-        }
       }
       return {
         tool: tool.name,

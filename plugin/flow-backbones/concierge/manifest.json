@@ -1,0 +1,19 @@
+{
+  "flowName": "concierge",
+  "flowPath": "flows/concierge/FLOW.md",
+  "shape": "agent",
+  "artifact": { "command": "node", "args": ["artifact.mjs"], "cwd": "." },
+  "directCallable": true,
+  "entryPoint": {
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["action"],
+      "properties": { "action": { "type": "string", "enum": ["start", "send", "status", "close"] } }
+    }
+  },
+  "triggerSubscriptions": [],
+  "smokeRuns": [
+    { "name": "status-unknown", "input": { "action": "status", "campaignRef": "smoke-none" }, "tape": [] }
+  ]
+}
