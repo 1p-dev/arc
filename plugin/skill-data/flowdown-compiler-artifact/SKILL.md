@@ -95,6 +95,10 @@ Any `SMOKE`-prefixed id, default fixture, or hard-coded sample is reachable only
 
 `passthrough` returns in seconds. `main` (or any tool-having agent) running real work takes longer — give those calls 180000-300000ms (3-5 min). A 30s timeout on `agentId:"main"` calls intermittently and crashes mid-resume.
 
+## Pick the agent by the job — never hardcode `passthrough` for reasoning
+
+`passthrough` has no system prompt and no tools: it is for trivial pass-through endpoints, NOT judgement. **Classification, routing, extraction, triage — anything where the LLM must DECIDE — must use a capable agent (`config.reasoningAgentId`, default `main`), not `passthrough`.** A hardcoded `passthrough` on a classify/route call will confidently mis-decide (e.g. tag a clear incident as "not an incident") and the flow branches wrong. Read the agent id from config so the operator can tune it; the only place `passthrough` belongs is a deliberate no-reasoning relay.
+
 ## Run the smoke tape against your artifact before `flow_build`
 
 Drive `claw` to actually execute the artifact (`node artifact.mjs` with smoke env vars + smoke input) and inspect the post-run state file. Assert the Coverage Contract rows: operator confirmation populated the right fields; no SMOKE-prefixed id appears in production paths; agent calls didn't time out; resume continued past every ask. Fix and re-run on failure. Only call `flow_build` when the smoke runs clean.
