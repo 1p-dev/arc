@@ -17,6 +17,7 @@ import type { WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
 import { UserMessage } from "./UserMessage";
 import { AssistantMessage } from "./AssistantMessage";
+import { SystemMessage } from "./SystemMessage";
 
 /** Reports mount/unmount so the parent can track whether the thread is empty. */
 function EmptyStateTracker({ onChange }: { onChange: (empty: boolean) => void }) {
@@ -245,6 +246,7 @@ const Thread = ({
           components={{
             UserMessage,
             AssistantMessage,
+            SystemMessage,
           }}
         />
         {!compact && !sidebarHidden && <div className="shrink-0" style={{ height: voiceMode ? 90 : 40, transition: "height 400ms ease-in-out" }} />}

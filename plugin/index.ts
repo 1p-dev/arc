@@ -37,6 +37,7 @@ import { registerFlowdownUiRpcs } from "./src/rpc/flowdown-ui.js";
 import { registerAdminRpcs } from "./src/rpc/admin.js";
 import { registerSkillsRpcs } from "./src/rpc/skills.js";
 import { registerSearchAndEventsRpcs } from "./src/rpc/search-events.js";
+import { registerCompactionRpcs } from "./src/rpc/compaction.js";
 import { registerStatusRpcs } from "./src/rpc/status.js";
 import { registerAutomationsRpcs } from "./src/rpc/automations.js";
 
@@ -388,6 +389,9 @@ const teamOrchestration = {
 
     // orchestration.events.* + search.* moved to src/rpc/search-events.ts.
     registerSearchAndEventsRpcs(api);
+
+    // compaction.summary (lazy read for the chat compaction divider).
+    registerCompactionRpcs(api);
 
     // fold.* gateway methods moved to src/rpc/fold.ts.
     registerFoldRpcs(api);

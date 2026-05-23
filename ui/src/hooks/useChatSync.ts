@@ -336,10 +336,16 @@ async function fetchHistory(
 
     // Preserve transcript sequence number for stable delete/rewind/fork addressing
     const ocMeta = (msg as Record<string, unknown>).__openclaw as
-      | { seq?: number; id?: string }
+      | { seq?: number; id?: string; kind?: string }
       | undefined;
     if (typeof ocMeta?.seq === "number") {
       entry.transcriptSeqs = [ocMeta.seq];
+    }
+
+    // Compaction boundary marker -- flag it so the converter routes it to the
+    // divider renderer instead of showing the bare "Compaction" placeholder.
+    if (ocMeta?.kind === "compaction") {
+      entry.compaction = { id: typeof ocMeta.id === "string" ? ocMeta.id : undefined };
     }
 
     // Store extracted clientId for orphan dedup (matched against client:UUID)

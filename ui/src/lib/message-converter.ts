@@ -54,6 +54,12 @@ export type RawChatMessage = {
   transcriptSeqs?: number[];
   /** Client-generated UUID extracted from <!-- clientId:UUID --> embedded in the message text. */
   clientId?: string;
+  /**
+   * Set when this is a compaction boundary marker (gateway emits a system
+   * message tagged `__openclaw.kind:"compaction"`). `id` is the compaction
+   * entry id, used to lazily fetch its summary via the `compaction.summary` RPC.
+   */
+  compaction?: { id?: string };
 };
 
 // ---------------------------------------------------------------------------
@@ -382,6 +388,15 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
   const id = stableMessageId(msg, index);
   const seqs = msg.transcriptSeqs;
 
+  // Compaction boundary marker: a system message tagged by the gateway.
+  // Rendered as a divider by SystemMessage, not as text -- carry the entry id
+  // through metadata so the divider can lazily fetch the summary.
+  if (role === "system" && msg.compaction) {
+    const custom: Record<string, unknown> = { compaction: { id: msg.compaction.id } };
+    if (seqs?.length) custom.transcriptSeqs = seqs;
+    return { role, content: "", id, createdAt, metadata: { custom } };
+  }
+
   // System messages: keep as plain text
   if (role === "system") {
     const text = typeof msg.content === "string" ? msg.content : extractPlainText(msg.content);
@@ -501,6 +516,7 @@ function fingerprint(msg: RawChatMessage): string {
   const role = msg.role;
   const ts = msg.transcriptSeqs?.join(",") ?? "";
   const model = msg.model ?? "";
+  if (msg.compaction) return `compaction:${msg.compaction.id ?? ts}`;
   let contentSig: string;
   if (typeof msg.content === "string") {
     contentSig = `s${msg.content.length}`;
