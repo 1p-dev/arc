@@ -87,7 +87,8 @@ export async function buildWorkspaceFileSearchDocuments(workspaceId: string): Pr
   if (!workspace) return [];
   if (!workspace.localPath || !fs.existsSync(workspace.localPath)) return [];
 
-  return crawlWorkspaceFiles(workspace.localPath).map((entry) => ({
+  const entries = await crawlWorkspaceFiles(workspace.localPath);
+  return entries.map((entry) => ({
     id: truncateId(`workspace_file:${workspaceId}:${entry.relativePath}`),
     type: "workspace_file",
     source_id: truncateId(`${workspaceId}:${entry.relativePath}`),
@@ -166,12 +167,27 @@ function isTextFile(name: string): boolean {
   return TEXT_NAMES.has(name.toLowerCase());
 }
 
-function crawlWorkspaceFiles(root: string): Array<{
+/**
+ * Yield to the event loop every this-many directory entries scanned.
+ *
+ * This crawl runs IN-PROCESS (same Node process as the gateway). A previous
+ * synchronous `readdirSync`/`statSync` sweep of a many-file upload -- e.g. an
+ * unpacked WhatsApp export of ~1100 files on networked PVC storage -- blocked
+ * the event loop for hundreds of ms per crawl, long enough to starve the
+ * gateway WebSocket ping/pong and drop session RPCs with a 1006 abnormal
+ * closure. Switching to async fs (each await hands control back to the loop)
+ * plus an explicit periodic yield keeps the loop responsive even when a
+ * single directory holds thousands of non-text entries (no stat await to
+ * break up the inner loop). See engram/inbox/large-attachment-event-loop-block.md.
+ */
+const YIELD_EVERY_ENTRIES = 256;
+
+async function crawlWorkspaceFiles(root: string): Promise<Array<{
   relativePath: string;
   name: string;
   extension: string;
   modifiedAt: string;
-}> {
+}>> {
   const results: Array<{
     relativePath: string;
     name: string;
@@ -179,12 +195,27 @@ function crawlWorkspaceFiles(root: string): Array<{
     modifiedAt: string;
   }> = [];
   const stack = [root];
+  let scanned = 0;
 
   while (stack.length > 0) {
     const current = stack.pop();
     if (!current) break;
 
-    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+    let dirents: fs.Dirent[];
+    try {
+      dirents = await fs.promises.readdir(current, { withFileTypes: true });
+    } catch {
+      continue; // unreadable directory -- skip rather than abort the whole crawl
+    }
+
+    for (const entry of dirents) {
+      // Yield periodically so a huge directory (e.g. a media dump with no
+      // text files, hence no stat await to break up this loop) can't hold
+      // the event loop.
+      if (++scanned % YIELD_EVERY_ENTRIES === 0) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+
       if (entry.name.startsWith(".")) continue;
       const abs = path.join(current, entry.name);
       if (entry.isDirectory()) {
@@ -195,7 +226,12 @@ function crawlWorkspaceFiles(root: string): Array<{
       if (!entry.isFile()) continue;
       if (!isTextFile(entry.name)) continue;
 
-      const stat = fs.statSync(abs);
+      let stat: fs.Stats;
+      try {
+        stat = await fs.promises.stat(abs);
+      } catch {
+        continue; // file vanished between readdir and stat -- skip
+      }
       const relativePath = path.relative(root, abs).replace(/\\/g, "/");
       results.push({
         relativePath,

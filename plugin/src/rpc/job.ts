@@ -54,6 +54,7 @@ import {
   emitWorkspaceFilesUpdated,
 } from "../events/publishers.js";
 import { findOwningWorkspaceIdForLocalPath } from "../events/search-documents.js";
+import { maybeRecordUpload, base64ByteLength } from "../large-upload-tracker.js";
 
 /**
  * Register every `job.*` gateway method plus the closely-related `agent.tasks`
@@ -390,7 +391,12 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
       );
       if (workspace.provider === "local") {
         const workspaceId = await findOwningWorkspaceIdForLocalPath(workspace.uri);
-        if (workspaceId) emitWorkspaceFilesUpdated(workspaceId, { action: "upload", origin: "user", path });
+        if (workspaceId) {
+          emitWorkspaceFilesUpdated(workspaceId, { action: "upload", origin: "user", path });
+          try {
+            maybeRecordUpload({ workspaceId, workspaceRoot: workspace.uri, path, sizeBytes: base64ByteLength(contentBase64) });
+          } catch { /* best-effort -- never break the upload */ }
+        }
       }
       respond(true, result);
     } catch (error) {
