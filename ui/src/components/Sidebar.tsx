@@ -231,7 +231,7 @@ function SessionActions({ isPinned, onAction, side = "right" }: { isPinned: bool
 const PINS_COLLAPSED = 6;
 const PINS_EXPANDED = 50;
 
-function SidebarRecentChats() {
+export function SidebarRecentChats() {
   const agents = useAgentList();
   const navigate = useNavigate();
   const { continueSession, forkSession } = useSession();

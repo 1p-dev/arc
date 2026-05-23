@@ -19,6 +19,9 @@ import Sidebar, { SidebarRestoreButton } from "./Sidebar";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 import { EasyWordmark } from "./EasyWordmark";
 import { AnthropicBurst, OpenAISwirl } from "./icons/ProviderIcons";
+import { useIsMobile } from "@/hooks/use-mobile";
+import BottomTabBar, { BOTTOM_TAB_BAR_HEIGHT_PX } from "./mobile/BottomTabBar";
+import MobileMenuSheet from "./mobile/MobileMenuSheet";
 
 const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/": { title: "Search Chats" },
@@ -420,6 +423,8 @@ function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapshot }) {
 export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
+  const isMobile = useIsMobile();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const agents = useAgentList();
   useJobHealthCheck();
@@ -923,9 +928,10 @@ export default function Layout() {
             <HeaderUsageIndicator />
           </div>
         </header>
-        {/* Bottom row: sidebar (left) + main content (right). */}
+        {/* Bottom row: sidebar (left) + main content (right). The sidebar
+            is replaced by a BottomTabBar + MobileMenuSheet on phones (<md). */}
         <div className="flex flex-1 min-h-0 overflow-hidden">
-          <Sidebar />
+          {!isMobile && <Sidebar />}
           <div className="flex-1 flex flex-col min-w-0 relative">
         {isOnSearch && (
           <div className="shrink-0 border-b border-border bg-card z-20 flex justify-center px-6 py-2 overflow-x-auto scrollbar-none">
@@ -980,7 +986,14 @@ export default function Layout() {
             )}
           </div>
         )}
-        <main className="flex-1 min-h-0 min-w-0 overflow-hidden relative z-10">
+        <main
+          className="flex-1 min-h-0 min-w-0 overflow-hidden relative z-10"
+          style={
+            isMobile
+              ? { paddingBottom: `calc(env(safe-area-inset-bottom) + ${BOTTOM_TAB_BAR_HEIGHT_PX}px)` }
+              : undefined
+          }
+        >
           <PluginBanner />
           <Outlet />
           {/* Notes corner peek lives inside <main> so its overflow-hidden
@@ -990,6 +1003,14 @@ export default function Layout() {
         </main>
           </div>
         </div>
+        {/* Mobile-only shell: tab bar at the bottom + nav drawer for the
+            secondary nav, settings, and recent chats. */}
+        {isMobile && (
+          <>
+            <BottomTabBar onOpenMenu={() => setMobileMenuOpen(true)} />
+            <MobileMenuSheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen} />
+          </>
+        )}
       </div>
     </SidebarCollapseProvider>
   );
