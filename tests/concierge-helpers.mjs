@@ -76,8 +76,8 @@ export async function brevoSend({ name, from, to = EMAIL_ADDRESS, subject, text 
 // {messages:[{from,subject,snippet,cat}]} where cat = invite|reply|other.
 function buildImapPy() {
   const [local, domain] = EMAIL_ADDRESS.split("@");
-  const bareRe = `(^|<)\\\\s*${local}@${domain}`.replace(/\./g, "\\\\.");
-  const testerRe = `${local}\\\\+(\\\\w+)@${domain}`.replace(/\./g, "\\\\.");
+  const bareRe = `(^|<)\\s*${local}@${domain}`.replace(/\./g, "\\.");
+  const testerRe = `${local}\\+(\\w+)@${domain}`.replace(/\./g, "\\.");
   return `
 import imaplib, sys, json, re, email
 from email.header import decode_header
