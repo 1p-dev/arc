@@ -60,12 +60,13 @@ A flow declares its choice in the `## Shape` section of its `FLOW.md`
   concierge backbone behind a charter rather than compiling an artifact; the
   protocol-level companion is the `concierge` skill.
 - **llm-stepped** → read `llm-stepped-flow-router`. The LLM follows declared
-  steps under a harness that enforces order and scope.
+  steps under a harness that enforces order and scope (the `flow_step` tool; the
+  driving contract is `flowdown-executor`). It runs inline, not as a spawned run.
 
-> Build status: the **state-machine** shape (v5 lifecycle via `flow-router`) and
-> the **agent** shape (`agent-flow-router` + the concierge backbone, proven live
-> for email) are built. The **llm-stepped** router is being added next in the v6
-> migration; until then, state-machine remains the default for anything that can
+> Build status: all three shapes are built — **state-machine** (v5 lifecycle via
+> `flow-router`), **agent** (`agent-flow-router` + the concierge backbone, proven
+> live for email), and **llm-stepped** (`llm-stepped-flow-router` + the
+> `flow_step` stepper). State-machine remains the default for anything that can
 > be expressed deterministically.
 
 ## Do not

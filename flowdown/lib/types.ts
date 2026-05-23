@@ -96,6 +96,20 @@ export interface BodyLine {
   lineNum: number;
 }
 
+/**
+ * A single IF / ELSE_IF / ELSE branch within a step, with the line range it
+ * spans. Used by the llm-stepped shape's stepper (`buildBranchMap` →
+ * `flow_step`) to resolve which branch was taken and scope terminator
+ * keywords (STOP/RETURN/GOTO) to the active path.
+ */
+export interface FlowBranchInfo {
+  id: string;          // "b0" | "b1" | "else"
+  kind: "IF" | "ELSE_IF" | "ELSE";
+  condition?: string;  // for IF/ELSE_IF
+  startLine: number;
+  endLine: number;
+}
+
 export interface FlowStep {
   name: string;           // unique identifier within the flow
   index: number;          // 0-based position in document order

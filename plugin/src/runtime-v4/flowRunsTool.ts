@@ -108,6 +108,19 @@ export function createFlowRunsStartTool() {
 
       const input = isPlainObject(params.input) ? params.input : {};
 
+      // The llm-stepped shape has no spawnable artifact — it runs INLINE in the
+      // caller's session via the flow_step tool (the harness drives the LLM
+      // through the steps). flow_runs_start is the spawn path; redirect rather
+      // than wrongly spawning it as a process.
+      if (build && build.shape === "llm-stepped") {
+        return err(
+          "use_flow_step",
+          `Flow '${flowName}' is an llm-stepped flow — it runs inline, not as a spawned run. ` +
+            `Drive it with flow_step({action:"start", flowName:"${flowName}"}) and complete each step ` +
+            `with flow_step({action:"complete", runId, result}). See the llm-stepped-flow-router skill.`,
+        );
+      }
+
       // Direct invocation requires the flow to have opted in via a
       // `## Entry Point` section in the source. The compiler embeds
       // the parsed schema on the build row at flow_build time. If
