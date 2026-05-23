@@ -775,6 +775,7 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     validateBuildAcceptanceInputs({ artifact, smokeInput, smokeTape });
     validateCoverageContract({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
     validateCoverageReachability({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
+    validateEntryInvocation({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
     validatePrimitiveUsage({
       flowPath,
       artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
@@ -1077,6 +1078,30 @@ function resolveArtifactPath(params: { flowPath: string; artifactCwd?: string })
  * Absence of a channel.message trigger relaxes (1) — pipeline/cron/webhook
  * flows aren't required to use the conversation primitives.
  */
+/**
+ * The artifact is spawned as `node artifact.mjs`, so it MUST invoke main() at
+ * module load — via `runArtifact(main)` (optionally guarded by `import.meta.url`).
+ * A compiler that omits this produces a file that loads, defines main, and exits 0
+ * without running anything (a real, observed compiler flake — the smoke imports
+ * main directly so it passes, but production never calls it). Reject the build so
+ * the no-op artifact never ships and the compiler is forced to regenerate.
+ */
+function validateEntryInvocation(params: { flowPath: string; artifactCwd?: string }): void {
+  const artifactPath = resolveArtifactPath(params);
+  if (!artifactPath || !existsSync(artifactPath)) return; // other gates handle a missing artifact
+  const source = readFileSync(artifactPath, "utf8");
+  const invokesMain = /runArtifact\s*\(\s*main\b/.test(source)
+    || (/import\.meta\.url/.test(source) && /\bmain\s*\(/.test(source));
+  if (!invokesMain) {
+    throw new Error(
+      "Flowdown build acceptance failed: artifact.mjs never invokes main() at module load. " +
+      "It is spawned as `node artifact.mjs`, so it must end with `runArtifact(main)` " +
+      "(optionally guarded by `import.meta.url`), or it loads and exits 0 without doing anything. " +
+      "See flowdown/runtime/js/lib/examples/approval-request/artifact.mjs.",
+    );
+  }
+}
+
 function validatePrimitiveUsage(params: {
   flowPath: string;
   artifactCwd?: string;
