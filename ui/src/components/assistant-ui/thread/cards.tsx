@@ -1,0 +1,302 @@
+// Structured cards rendered in place of raw system-injected message text:
+// subagent context, internal task-completion events, and the small
+// system-event badges (heartbeat, reminder, job completion, cron, abort).
+
+import { useContext } from "react";
+import {
+  Activity,
+  Bell,
+  CheckCircle,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Square,
+  Terminal,
+} from "lucide-react";
+import { useAgentList } from "@/monitors/hooks";
+import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { MessageCallbacksContext } from "./contexts";
+import { AnimatedCollapse, CopyablePre, useCardExpanded, useStableToggle } from "./disclosure";
+import { MarkdownText } from "./markdown";
+import {
+  ABORT_NOTICE_RE,
+  ASYNC_COMMAND_RE,
+  HEARTBEAT_OK_RE,
+  HEARTBEAT_POLL_RE,
+  SCHEDULED_REMINDER_RE,
+  SYSTEM_EVENT_RE,
+  breakSentences,
+  normaliseEventStatus,
+  parseCronTrigger,
+  parseJobCompletion,
+  parseReminderContent,
+  parseSystemEventContent,
+  statusStyle,
+  type ParsedInternalContext,
+  type ParsedSubagentContext,
+} from "./parsing";
+
+/** Renders a parsed subagent-context message as a structured card. */
+export const SubagentContextCard = ({ data }: { data: ParsedSubagentContext }) => {
+  const { onArtifactOpen, onWorkspaceOpen } = useContext(MessageCallbacksContext);
+  const storeKey = `subagent-${data.taskLabel || "default"}`;
+  const [expandedIdx, setExpandedIdx] = useCardExpanded(storeKey);
+  const [instructionsOpen, toggleInstructions] = useStableToggle(`${storeKey}-instructions`);
+  const hasChildren = data.children.length > 0;
+
+  return (
+    <div className="my-2 rounded-lg border border-border overflow-hidden">
+      {/* Header */}
+      <div className={`flex items-center gap-2 px-3 py-2 bg-muted/50 ${hasChildren || data.remainder ? "border-b border-border" : ""}`}>
+        <div className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
+        <span className="text-xs font-medium text-foreground">
+          {data.taskLabel || "Subagent Results"}
+        </span>
+        {hasChildren && (
+          <span className="ml-auto text-[11px] text-muted-foreground shrink-0">
+            {data.children.length} result{data.children.length !== 1 ? "s" : ""}
+          </span>
+        )}
+      </div>
+
+      {/* Child results */}
+      {hasChildren && (
+        <div className={`divide-y divide-border ${data.remainder ? "border-b border-border" : ""}`}>
+          {data.children.map((child, i) => {
+            const style = statusStyle(child.status);
+            const isExpanded = expandedIdx === i;
+            const hasResult = child.result && child.result !== "(no output)";
+            return (
+              <div key={i}>
+                <button
+                  type="button"
+                  onClick={() => hasResult && setExpandedIdx(isExpanded ? null : i)}
+                  className={`w-full text-left px-3 py-2 transition-colors ${hasResult ? "cursor-pointer hover:bg-muted/30" : "cursor-default"}`}
+                >
+                  <div className="flex items-center gap-2">
+                    {isExpanded ? (
+                      <ChevronDown className="w-3 h-3 shrink-0 text-muted-foreground" />
+                    ) : (
+                      <ChevronRight className="w-3 h-3 shrink-0 text-muted-foreground" />
+                    )}
+                    <span className="flex-1 text-xs text-foreground">{child.label}</span>
+                    <span className={`shrink-0 px-1.5 py-0.5 rounded text-[11px] font-medium ${style.bg} ${style.text}`}>
+                      {style.label}
+                    </span>
+                  </div>
+                </button>
+                <AnimatedCollapse open={isExpanded && !!hasResult}>
+                  <CopyablePre
+                    text={child.result}
+                    className="pl-8 pr-3 py-2 border-t border-border bg-muted text-muted-foreground overflow-x-auto text-[12px] max-h-[200px] overflow-y-auto whitespace-pre-wrap"
+                  />
+                </AnimatedCollapse>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Instruction / remainder text inside the card */}
+      {data.remainder && (
+        <div className="px-3 py-2">
+          <button
+            type="button"
+            onClick={toggleInstructions}
+            className="text-xs font-medium text-muted-foreground cursor-pointer select-none flex items-center gap-1 hover:text-foreground transition-colors"
+          >
+            <ChevronRight className={`w-3 h-3 transition-transform ${instructionsOpen ? "rotate-90" : ""}`} />
+            Instructions
+          </button>
+          <AnimatedCollapse open={instructionsOpen}>
+            <div className="mt-1.5 pl-4 text-sm leading-relaxed text-foreground/90 [&_p]:my-1">
+              <MarkdownText text={breakSentences(data.remainder)} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />
+            </div>
+          </AnimatedCollapse>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** Renders internal task completion events as structured cards. */
+export const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => {
+  const storeKey = `internal-${data.events.map((e) => e.task).join(",")}`;
+  const [expandedIdx, setExpandedIdx] = useCardExpanded(storeKey);
+  const agents = useAgentList();
+
+  return (
+    <div className="my-2 rounded-lg border border-border overflow-hidden">
+      <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
+        <div className="w-1.5 h-1.5 rounded-full bg-brand-icon shrink-0" />
+        <span className="text-xs font-medium text-foreground">
+          Task {data.events.length === 1 ? "completion" : "completions"}
+        </span>
+        <span className="ml-auto text-[11px] text-muted-foreground">
+          {data.events.length} event{data.events.length !== 1 ? "s" : ""}
+        </span>
+      </div>
+      <div className="divide-y divide-border">
+        {data.events.map((ev, i) => {
+          const style = statusStyle(normaliseEventStatus(ev.status));
+          const isExpanded = expandedIdx === i;
+          const hasResult = ev.result && ev.result !== "(no output)";
+          // Resolve the agent that produced the event so we can render the
+          // same Slack-style bubble shape the inline transcript uses: 32px
+          // round avatar on the left, bold agent name on top, prose body
+          // below. Operators see who's speaking at a glance.
+          const agent = ev.agentId ? agents.find((a) => a.id === ev.agentId) : undefined;
+          const agentDisplayName = agent?.identity?.name || agent?.name || ev.agentId;
+          const agentAvatar = ev.agentId ? getAgentAvatarUrl(agent ?? { id: ev.agentId }) : null;
+          // Trim very long results to a 4-line preview by default; clicking
+          // the bubble expands to the full CopyablePre.
+          const previewText = hasResult ? ev.result.split("\n").slice(0, 8).join("\n") : "";
+          const isTruncated = hasResult && ev.result.length > previewText.length;
+          return (
+            <div key={i} className="px-3 py-3">
+              <div
+                className={`flex items-start gap-3 ${hasResult ? "cursor-pointer" : "cursor-default"}`}
+                onClick={() => hasResult && setExpandedIdx(isExpanded ? null : i)}
+                role={hasResult ? "button" : undefined}
+                tabIndex={hasResult ? 0 : undefined}
+                onKeyDown={(e) => {
+                  if (!hasResult) return;
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setExpandedIdx(isExpanded ? null : i);
+                  }
+                }}
+              >
+                {agentAvatar ? (
+                  <img
+                    src={agentAvatar}
+                    alt={agentDisplayName ?? ""}
+                    className="w-8 h-8 rounded-full object-cover shrink-0 ring-2 ring-card shadow-sm"
+                    draggable={false}
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-full bg-muted shrink-0" />
+                )}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {agentDisplayName && (
+                      <span className="text-[11px] font-bold text-foreground leading-tight">{agentDisplayName}</span>
+                    )}
+                    <span className="text-[11px] text-muted-foreground truncate max-w-[260px]">{ev.task}</span>
+                    <span className={`ml-auto shrink-0 px-1.5 py-0.5 rounded text-[11px] font-medium ${style.bg} ${style.text}`}>
+                      {style.label}
+                    </span>
+                  </div>
+                  {hasResult && (
+                    <p className="text-[13.5px] text-foreground whitespace-pre-wrap leading-relaxed mt-1 break-words">
+                      {isExpanded ? ev.result : previewText}
+                      {!isExpanded && isTruncated && (
+                        <span className="text-muted-foreground italic"> … show full</span>
+                      )}
+                    </p>
+                  )}
+                  {ev.statsLine && (
+                    <div className="text-[11px] text-muted-foreground mt-1.5">
+                      {ev.statsLine.replace(/^Stats:\s*/, "")}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+// ── System event badges / cards ──────────────────────────────────────
+
+const HeartbeatOkBadge = () => (
+  <div className="my-2 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 py-1.5">
+    <Activity className="w-3.5 h-3.5 text-[hsl(var(--status-done))] shrink-0" />
+    <span className="text-xs font-medium text-muted-foreground">Heartbeat OK</span>
+  </div>
+);
+
+const HeartbeatPollBadge = () => (
+  <div className="my-2 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 py-1.5">
+    <Activity className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+    <span className="text-xs font-medium text-muted-foreground">Heartbeat poll</span>
+  </div>
+);
+
+const ScheduledReminderCard = ({ content }: { content: string }) => (
+  <div className="my-2 rounded-lg border border-border overflow-hidden">
+    <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
+      <Bell className="w-3.5 h-3.5 text-[hsl(var(--status-warn))] shrink-0" />
+      <span className="text-xs font-medium text-foreground">Scheduled reminder</span>
+    </div>
+    <div className="px-3 py-2 text-xs text-muted-foreground whitespace-pre-wrap">{content}</div>
+  </div>
+);
+
+const AsyncCommandCard = () => (
+  <div className="my-2 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 py-1.5">
+    <Terminal className="w-3.5 h-3.5 text-brand-icon shrink-0" />
+    <span className="text-xs font-medium text-muted-foreground">Async command completed</span>
+  </div>
+);
+
+const AbortNoticeBadge = () => (
+  <div className="my-2 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 py-1.5">
+    <Square className="w-3 h-3 text-[hsl(var(--status-warn))] shrink-0 fill-orange-500" />
+    <span className="text-xs font-medium text-muted-foreground">Response interrupted</span>
+  </div>
+);
+
+const SystemEventCard = ({ content }: { content: string }) => (
+  <div className="my-2 rounded-lg border border-border overflow-hidden">
+    <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
+      <Activity className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+      <span className="text-xs font-medium text-foreground">System event</span>
+    </div>
+    <div className="px-3 py-2 text-xs text-muted-foreground whitespace-pre-wrap">{content}</div>
+  </div>
+);
+
+const JobCompletionCard = ({ title, summary }: { title: string; summary: string }) => (
+  <div className="my-2 rounded-lg border border-border overflow-hidden">
+    <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
+      <CheckCircle className="w-3.5 h-3.5 text-[hsl(var(--status-done))] shrink-0" />
+      <span className="text-xs font-medium text-foreground">Job complete</span>
+      <span className="ml-auto text-[11px] text-muted-foreground truncate max-w-[60%]">{title}</span>
+    </div>
+    {summary && (
+      <div className="px-3 py-2 text-xs text-muted-foreground whitespace-pre-wrap">{summary}</div>
+    )}
+  </div>
+);
+
+const CronTriggerCard = ({ name, prompt }: { name: string; prompt: string }) => (
+  <div className="my-2 rounded-lg border border-border overflow-hidden">
+    <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
+      <Clock className="w-3.5 h-3.5 text-[hsl(var(--status-running))] shrink-0" />
+      <span className="text-xs font-medium text-foreground">Cron job</span>
+      <span className="ml-auto text-[11px] text-muted-foreground truncate max-w-[60%]">{name}</span>
+    </div>
+    {prompt && (
+      <div className="px-3 py-2 text-xs text-muted-foreground whitespace-pre-wrap">{prompt}</div>
+    )}
+  </div>
+);
+
+/** Detect system-injected heartbeat / cron / exec / job-completion / abort messages and render as cards. */
+export function parseSystemEventCard(text: string): React.ReactNode | null {
+  if (ABORT_NOTICE_RE.test(text)) return <AbortNoticeBadge />;
+  if (HEARTBEAT_OK_RE.test(text)) return <HeartbeatOkBadge />;
+  const job = parseJobCompletion(text);
+  if (job) return <JobCompletionCard title={job.title} summary={job.summary} />;
+  const cron = parseCronTrigger(text);
+  if (cron) return <CronTriggerCard name={cron.name} prompt={cron.prompt} />;
+  if (SCHEDULED_REMINDER_RE.test(text)) return <ScheduledReminderCard content={parseReminderContent(text)} />;
+  if (ASYNC_COMMAND_RE.test(text)) return <AsyncCommandCard />;
+  if (HEARTBEAT_POLL_RE.test(text)) return <HeartbeatPollBadge />;
+  if (SYSTEM_EVENT_RE.test(text)) return <SystemEventCard content={parseSystemEventContent(text)} />;
+  return null;
+}

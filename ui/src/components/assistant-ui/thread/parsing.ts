@@ -1,0 +1,268 @@
+// Text parsing for system-injected messages: subagent context, internal task
+// completion events, system-event markers, and assistant interrupt prefixes.
+// All pure functions -- the JSX cards that consume these live in `cards.tsx`.
+
+// ── Subagent context message parsing ─────────────────────────────────
+
+export interface ParsedChildResult {
+  label: string;
+  status: string;
+  result: string;
+}
+
+export interface ParsedSubagentContext {
+  taskLabel: string;
+  children: ParsedChildResult[];
+  /** Any remaining text after extracting the structured parts. */
+  remainder: string;
+}
+
+export const SUBAGENT_CONTEXT_MARKER = "[Subagent Context]";
+const CHILD_RESULTS_HEADER = "Child completion results:";
+const UNTRUSTED_BEGIN = "<<<BEGIN_UNTRUSTED_CHILD_RESULT>>>";
+const UNTRUSTED_END = "<<<END_UNTRUSTED_CHILD_RESULT>>>";
+
+// Metadata keys to hide from the instruction text (shown in the card header)
+const SUBAGENT_META_KEYS = new Set(["Job ID", "Run ID", "Strategy"]);
+
+export function breakSentences(text: string): string {
+  return text.replace(/([.!?])\s+(?=[A-Z])/g, "$1\n\n");
+}
+
+export function parseSubagentContext(text: string): ParsedSubagentContext | undefined {
+  if (!text.includes(SUBAGENT_CONTEXT_MARKER)) return undefined;
+
+  const lines = text.split("\n");
+
+  // Extract task label -- three formats:
+  //   "Task: X" (wake), "[Subagent Task]: X" (spawn),
+  //   "resuming coordination of job: \"X\"" (coordinator resume)
+  let taskLabel = "";
+  for (const line of lines) {
+    const spawnMatch = line.match(/^\[Subagent Task\]:\s*(.+)/);
+    if (spawnMatch) { taskLabel = spawnMatch[1].trim(); continue; }
+    if (line.startsWith("Task: ")) { taskLabel = line.slice(6).trim(); break; }
+    const resumeMatch = line.match(/resuming coordination of job:\s*"(.+?)"/);
+    if (resumeMatch) { taskLabel = `Resume: ${resumeMatch[1]}`; break; }
+  }
+
+  // Extract child completion results (wake messages only)
+  const children: ParsedChildResult[] = [];
+  const childResultsIdx = text.indexOf(CHILD_RESULTS_HEADER);
+  if (childResultsIdx !== -1) {
+    const childSection = text.slice(childResultsIdx + CHILD_RESULTS_HEADER.length);
+    const entryPattern = /\d+\.\s+(.+?)\nstatus:\s*(.+?)\n/g;
+    let match: RegExpExecArray | null;
+    while ((match = entryPattern.exec(childSection)) !== null) {
+      const label = match[1].trim();
+      const status = match[2].trim();
+      const afterMatch = childSection.slice(match.index + match[0].length);
+      const beginIdx = afterMatch.indexOf(UNTRUSTED_BEGIN);
+      const endIdx = afterMatch.indexOf(UNTRUSTED_END);
+      let result = "(no output)";
+      if (beginIdx !== -1 && endIdx !== -1 && endIdx > beginIdx) {
+        result = afterMatch.slice(beginIdx + UNTRUSTED_BEGIN.length, endIdx).trim();
+      }
+      children.push({ label, status, result });
+    }
+  }
+
+  // Build remainder: the actual instruction/content text, stripping boilerplate.
+  // Preserve empty lines so markdown paragraph breaks survive.
+  const remainderLines: string[] = [];
+  let inChildSection = false;
+  let inUntrusted = false;
+  let collecting = false; // true once we pass the boilerplate header
+  for (const line of lines) {
+    if (line.startsWith(SUBAGENT_CONTEXT_MARKER)) continue;
+    if (line.match(/^\[Subagent Task\]:/)) continue;
+    if (line.startsWith("Task: ") && line.slice(6).trim() === taskLabel) continue;
+    if (line.includes(CHILD_RESULTS_HEADER)) { inChildSection = true; continue; }
+    if (line.includes(UNTRUSTED_BEGIN)) { inUntrusted = true; continue; }
+    if (line.includes(UNTRUSTED_END)) { inUntrusted = false; continue; }
+    if (inUntrusted) continue;
+    if (inChildSection && /^\d+\.\s/.test(line)) continue;
+    if (inChildSection && /^status:\s/.test(line)) continue;
+    if (inChildSection && line.startsWith("Child result (untrusted")) continue;
+    // Strip metadata lines (Job ID, Run ID, Strategy)
+    const metaMatch = line.match(/^(\w[\w\s]*?):\s/);
+    if (metaMatch && SUBAGENT_META_KEYS.has(metaMatch[1])) continue;
+    // "Instruction:" label -- keep the content after it
+    if (line.startsWith("Instruction: ")) {
+      collecting = true;
+      remainderLines.push(line.slice("Instruction: ".length));
+      continue;
+    }
+    // Once we start collecting, keep everything (including empty lines)
+    if (collecting) {
+      remainderLines.push(line);
+    } else if (line.trim().length > 0) {
+      collecting = true;
+      remainderLines.push(line);
+    }
+  }
+
+  if (!taskLabel && children.length === 0) return undefined;
+
+  // Trim leading/trailing blank lines
+  while (remainderLines.length > 0 && remainderLines[0].trim() === "") remainderLines.shift();
+  while (remainderLines.length > 0 && remainderLines[remainderLines.length - 1].trim() === "") remainderLines.pop();
+
+  return {
+    taskLabel,
+    children,
+    remainder: remainderLines.join("\n"),
+  };
+}
+
+// ── Internal task completion event parsing ───────────────────────────
+
+// Retained for parity with the runtime marker family even though only the
+// event marker is matched below.
+export const INTERNAL_CONTEXT_MARKER = "OpenClaw runtime context (internal):";
+export const INTERNAL_EVENT_MARKER = "[Internal task completion event]";
+
+export interface ParsedInternalEvent {
+  task: string;
+  status: string;
+  result: string;
+  statsLine?: string;
+  /** Session key of the subagent that produced the event. Parsed from the
+   *  `session_key:` line in the internal marker. */
+  sessionKey?: string;
+  /** Agent id parsed from the session key (e.g. `agent:jude:subagent:...` →
+   *  `jude`), used to render the agent's avatar on the completion card. */
+  agentId?: string;
+}
+
+export interface ParsedInternalContext {
+  events: ParsedInternalEvent[];
+  /** Any remaining text (e.g. Action instructions -- hidden from the user). */
+  remainder: string;
+}
+
+export function parseInternalContext(text: string): ParsedInternalContext | undefined {
+  if (!text.includes(INTERNAL_EVENT_MARKER)) return undefined;
+
+  // Split on --- separators to handle multiple events
+  const blocks = text.split(/\n---\n/);
+  const events: ParsedInternalEvent[] = [];
+
+  for (const block of blocks) {
+    if (!block.includes(INTERNAL_EVENT_MARKER)) continue;
+
+    const lines = block.split("\n");
+    let task = "";
+    let status = "";
+    let statsLine = "";
+    let sessionKey = "";
+
+    for (const line of lines) {
+      if (line.startsWith("task: ")) task = line.slice(6).trim();
+      else if (line.startsWith("status: ")) status = line.slice(8).trim();
+      else if (line.startsWith("Stats: ")) statsLine = line.trim();
+      else if (line.startsWith("session_key: ")) sessionKey = line.slice(13).trim();
+    }
+
+    // Extract untrusted result
+    let result = "(no output)";
+    const beginIdx = block.indexOf(UNTRUSTED_BEGIN);
+    const endIdx = block.indexOf(UNTRUSTED_END);
+    if (beginIdx !== -1 && endIdx !== -1 && endIdx > beginIdx) {
+      result = block.slice(beginIdx + UNTRUSTED_BEGIN.length, endIdx).trim();
+    }
+
+    if (task) {
+      // session_key format: `agent:<id>:(aa|subagent|...):*` — the id sits at
+      // index 1. We use it to look up the agent's avatar on the card so the
+      // operator can identify which agent emitted the completion.
+      const agentId = sessionKey.startsWith("agent:") ? sessionKey.split(":")[1] : undefined;
+      events.push({ task, status, result, statsLine: statsLine || undefined, sessionKey: sessionKey || undefined, agentId });
+    }
+  }
+
+  if (events.length === 0) return undefined;
+  return { events, remainder: "" };
+}
+
+/** Map internal event status strings to our status style keys. */
+export function normaliseEventStatus(raw: string): string {
+  const lower = raw.toLowerCase();
+  if (lower.includes("success") || lower === "ok" || lower === "done") return "ok";
+  if (lower.includes("error") || lower.includes("fail")) return "error";
+  if (lower.includes("timeout")) return "timeout";
+  return "unknown";
+}
+
+const STATUS_STYLES: Record<string, { bg: string; text: string; label: string }> = {
+  ok: { bg: "bg-[hsl(var(--status-done)/0.12)]", text: "text-[hsl(var(--status-done))] dark:text-[hsl(var(--status-done))]", label: "Done" },
+  error: { bg: "bg-destructive/12", text: "text-destructive dark:text-destructive", label: "Error" },
+  timeout: { bg: "bg-[hsl(var(--status-warn)/0.12)]", text: "text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]", label: "Timeout" },
+  unknown: { bg: "bg-zinc-500/15", text: "text-zinc-500", label: "Unknown" },
+};
+
+export function statusStyle(status: string) {
+  return STATUS_STYLES[status] ?? STATUS_STYLES.unknown;
+}
+
+// ── System event markers ─────────────────────────────────────────────
+
+export const ABORT_NOTICE_RE = /\[Response interrupted by user\]/;
+export const HEARTBEAT_OK_RE = /^\s*HEARTBEAT_OK\s*$/;
+export const HEARTBEAT_POLL_RE = /Read HEARTBEAT\.md if it exists/;
+export const SCHEDULED_REMINDER_RE = /A scheduled reminder has been triggered/;
+export const ASYNC_COMMAND_RE = /An async command you ran earlier has completed/;
+const REMINDER_CONTENT_RE = /The reminder content is:\s*\n*([\s\S]*?)(?:\n\n(?:Handle this reminder|Please relay this reminder))/;
+export const SYSTEM_EVENT_RE = /^System:\s*\[.*?\]/;
+const JOB_COMPLETION_RE = /^\[job-completion\]/;
+const JOB_COMPLETION_TITLE_RE = /\*\*Job complete:\s*(.*?)\*\*/;
+const CRON_TRIGGER_RE = /^\[cron:[a-f0-9-]+\s+(.*?)\]\s*([\s\S]*)/;
+
+export function parseReminderContent(text: string): string {
+  const m = text.match(REMINDER_CONTENT_RE);
+  if (m) return m[1].trim();
+  // Fallback: extract content after "System: [timestamp]" prefix
+  const first = text.split("\n")[0];
+  const pfx = first.match(/^System:\s*\[.*?\]\s*(.*)/);
+  if (pfx) return pfx[1].trim();
+  return text.split("\n")[0].trim();
+}
+
+export function parseSystemEventContent(text: string): string {
+  const first = text.split("\n")[0];
+  const m = first.match(/^System:\s*\[.*?\]\s*(.*)/);
+  return m ? m[1].trim() : first.trim();
+}
+
+export function parseJobCompletion(text: string): { title: string; summary: string } | null {
+  if (!JOB_COMPLETION_RE.test(text)) return null;
+  const titleMatch = text.match(JOB_COMPLETION_TITLE_RE);
+  const title = titleMatch ? titleMatch[1].trim() : "Untitled";
+  // Summary is everything after the **Job complete: ...** line
+  const afterTitle = text.replace(JOB_COMPLETION_RE, "").replace(JOB_COMPLETION_TITLE_RE, "").trim();
+  return { title, summary: afterTitle };
+}
+
+export function parseCronTrigger(text: string): { name: string; prompt: string } | null {
+  const m = text.match(CRON_TRIGGER_RE);
+  if (!m) return null;
+  const name = m[1].trim();
+  // Strip boilerplate: "Current time: ..." line and the trailing delivery instructions
+  const raw = m[2].trim();
+  const cleaned = raw
+    .replace(/Current time:.*$/m, "")
+    .replace(/Return your summary as plain text;[\s\S]*$/, "")
+    .trim();
+  return { name, prompt: cleaned };
+}
+
+// ── Interrupt prefix parsing ─────────────────────────────────────────
+// Matches: [Interrupt: Note silently that you were interrupted while saying: "...". If the user asks you to continue, pick up from where you left off.]
+const INTERRUPT_RE =
+  /^\[Interrupt:\s*Note silently that you were interrupted while saying:\s*"([^"]+)"\..*?\]\s*/;
+
+export function parseInterruptPrefix(text: string): { interruptedAt: string | null; cleanText: string } {
+  const m = text.match(INTERRUPT_RE);
+  if (!m) return { interruptedAt: null, cleanText: text };
+  return { interruptedAt: m[1], cleanText: text.slice(m[0].length) };
+}
