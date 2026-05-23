@@ -79,6 +79,7 @@ import {
 } from "./src/runtime-v4/flowRunsTool.js";
 import { createFlowBuildTool as createFlowBuildToolV4 } from "./src/runtime-v4/flowBuildTool.js";
 import { createFlowStepTool } from "./src/tools/flow-step.js";
+import { createFlowResponseTool } from "./src/runtime-v4/flowResponseTool.js";
 // The mediator scaffolding (ensureMediatorAgent / complete_ask / fail_ask /
 // touch / extend tools / spawnFreshMediator / the flow-ask-mediator skill /
 // the auto-provisioned `mediator` system agent) is gone — see
@@ -204,6 +205,10 @@ const teamOrchestration = {
     // flow_step — the llm-stepped shape: walk a flow step by step inline, the
     // harness keeping the LLM on rails (the `scope` anti-drift). v6 Slice 4.
     api.registerTool((ctx: any) => createFlowStepTool(ctx.workspaceDir, ctx.agentId));
+    // flow_response — Layer-0 common: report a result back into a run of any
+    // shape, authenticated with the run key + quoting the run code (run
+    // identity). v6 Slice 5.
+    api.registerTool((_ctx: any) => createFlowResponseTool());
     // Read-side: list / events / tree -- agent-debug surface so the LLM
     // can answer "why did run X fail" without falling back to raw SQLite.
     // Bundled into the `flow-runs` toolset alongside flow_runs_start/get.

@@ -16,6 +16,39 @@ disable-model-invocation: true
 
 Single source of truth for the Flowdown runtime + gateway control surface. Other skills link here. If a smoke / invocation / exit-code rule lives elsewhere, this file overrides.
 
+## v6: one tool surface, two layers
+
+A flow's SHAPE decides how it is built and driven, NOT what a running flow can
+reach for. So the bulk of the surface is **common to every shape** — including
+the LLM-driven agent and llm-stepped shapes — and a small set is shape-private.
+Any shape can therefore invoke any other shape (an agent flow can
+`flow_runs_start` a state machine; an llm-stepped step can `RUN FLOW` a report
+flow). That cross-shape composition IS the unification payoff.
+
+- **Layer 0 — common core (every shape):**
+  - composition/control: `flow_describe`, `flow_runs_start` (run ANY flow of ANY
+    shape; the `RUN FLOW:` keyword resolves here), `flow_runs_get` / `_list`,
+    `ask_flow`;
+  - run identity: `flow_response` — report a result back INTO a run, quoting its
+    short `code` and authenticating with its private `key` (see
+    `planning/flowdown-v6/platform.md` → Run identity). The code references; the
+    key authorises;
+  - runtime verbs: `ask_human`, `ask_agent`, `notify_human`, `state.*`, `log`,
+    `emitEvent`, `saveResult`, `heartbeat`, `await`;
+  - platform: `channel_send`, `injectIntoSession`, contacts, webhooks, trigger /
+    provider management.
+- **Layer 1 — shape-private:**
+  - state-machine: build-time `flow_build` + the compile tooling; run-time the
+    `rt.*` artifact SDK (below).
+  - llm-stepped: `flow_step` (the StepBriefing pull loop) — see
+    `flowdown-executor`. It can still call every Layer-0 tool from a step.
+  - agent: the concierge actions, driven via `flow_runs_start({action: …})` on
+    the backbone (start / send / status / close); plus `flow_response`. See
+    `agent-flow-router` / `concierge`.
+
+The rest of this file documents the Layer-0 runtime verbs + the state-machine
+SDK in full.
+
 Three surfaces:
 
 - **Runtime verbs** — what artifacts use. The same 12 verb groups exposed three ways:
