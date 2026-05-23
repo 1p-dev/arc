@@ -9,6 +9,7 @@ import {
   appendRuntimeEvent,
   applyTransition,
   createRun,
+  getActiveRuns,
   getRun,
   newId,
 } from "./flowRegistry.js";
@@ -17,6 +18,9 @@ import {
   registerShapeExecutor,
   type FlowShapeExecutor,
 } from "./flowShapeExecutor.js";
+// Static import is safe: runWaits imports only db + types (no back-edge to this
+// module), so there is no cycle. (Replaces an ESM-fragile lazy `require`.)
+import { listOpenWaits } from "./runtime-v4/runWaits.js";
 import { getDb } from "./db.js";
 
 export interface FlowArtifactSpec {
@@ -260,14 +264,11 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
   return run;
 }
 
-// Lazy import to avoid a runtime-v4 → flowArtifactRunner cycle.
+// Synchronous SQLite via the shared db pool; safe inside the close handler and
+// the boot reconciler. We only need the count, so return the array.
 function listOpenWaitsForRun(runId: string): unknown[] {
-  // Synchronous SQLite via the shared db pool; safe inside the close
-  // handler. We only need the count, so return the array length.
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const mod = require("./runtime-v4/runWaits.js") as { listOpenWaits: (f: { runId?: string }) => unknown[] };
-    return mod.listOpenWaits({ runId });
+    return listOpenWaits({ runId });
   } catch {
     return [];
   }
@@ -426,6 +427,74 @@ export async function stopArtifactRun(runId: string, reason = "stopped_by_reques
   }
 
   return stopped;
+}
+
+// ---------------------------------------------------------------------------
+// Boot reconciler — orphaned-run recovery (§15 lifecycle).
+//
+// Artifact processes do NOT survive a gateway restart. After a restart the
+// activeArtifacts map is empty, so any run still in `running` was interrupted
+// mid-execution (it never exited cleanly to suspended/completed/failed) — its
+// process is gone and nothing will ever finish it. This reconciler, run once at
+// boot, recovers each such run the same way the close-handler would have:
+//   - has open waits  → mark `suspended` (the dispatcher resumes it on a match);
+//   - no open waits   → mark `failed` (terminalReason `orphaned_on_boot`).
+// `suspended` / `awaiting_child` runs are already correct — they resume via the
+// dispatcher / sweep (both DB-derived, so they survive restarts) and are left
+// untouched. Timer re-arm needs nothing here: the v4 sweep re-derives every
+// deadline from pending_asks + flow_run_waits each tick.
+// ---------------------------------------------------------------------------
+
+export async function reconcileOrphanedRunsOnBoot(): Promise<{
+  suspended: string[];
+  failed: string[];
+}> {
+  const result = { suspended: [] as string[], failed: [] as string[] };
+  let running: FlowRun[];
+  try {
+    running = getActiveRuns().filter((r) => r.status === "running");
+  } catch {
+    return result;
+  }
+  for (const run of running) {
+    // A live process for this run cannot exist immediately after boot, but
+    // guard anyway so a same-process re-invocation never kills a live run.
+    if (activeArtifacts.has(run.id)) continue;
+    const hasWaits = listOpenWaitsForRun(run.id).length > 0;
+    try {
+      if (hasWaits) {
+        await applyTransition(run.id, (current) => {
+          if (TERMINAL_STATUSES.has(current.status) || current.status !== "running") {
+            return { runAfter: current, events: [] };
+          }
+          return {
+            runAfter: { ...current, status: "suspended" },
+            events: [{ kind: "artifact_yielded", payload: { reason: "orphaned_on_boot_has_waits" }, triggeredBy: "runtime" }],
+          };
+        });
+        result.suspended.push(run.id);
+      } else {
+        await applyTransition(run.id, (current) => {
+          if (TERMINAL_STATUSES.has(current.status) || current.status !== "running") {
+            return { runAfter: current, events: [] };
+          }
+          return {
+            runAfter: {
+              ...current,
+              status: "failed",
+              completedAt: new Date().toISOString(),
+              terminalReason: "orphaned_on_boot",
+            },
+            events: [{ kind: "run_interrupted", payload: { reason: "orphaned_on_boot" }, triggeredBy: "runtime" }],
+          };
+        });
+        result.failed.push(run.id);
+      }
+    } catch {
+      // best-effort per run — one bad row must not abort recovery of the rest
+    }
+  }
+  return result;
 }
 
 function resolveFlowdownCliPath(): string {

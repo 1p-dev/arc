@@ -60,6 +60,7 @@ import {
 import { registerWebhookVerbs } from "./src/webhooks/webhookVerbs.js";
 import { registerWebhookIngressRoute } from "./src/webhooks/webhookIngress.js";
 import { startDispatcher as startDispatcherV4 } from "./src/runtime-v4/dispatcher.js";
+import { reconcileOrphanedRunsOnBoot } from "./src/flowArtifactRunner.js";
 import { registerCoreVerbs as registerCoreVerbsV4 } from "./src/runtime-v4/verbs.js";
 import { registerAskVerbs as registerAskVerbsV4 } from "./src/runtime-v4/asks.js";
 import { registerAskHumanVerbs as registerAskHumanVerbsV4 } from "./src/runtime-v4/askHuman.js";
@@ -179,6 +180,18 @@ const teamOrchestration = {
     registerWebhookVerbs(api);
     registerWebhookIngressRoute(api);
     startDispatcherV4(api);
+
+    // §15 lifecycle: recover runs orphaned by a restart (left `running` with no
+    // live process). Best-effort, fire-and-forget so boot is never blocked.
+    void reconcileOrphanedRunsOnBoot()
+      .then((r) => {
+        if (r.suspended.length || r.failed.length) {
+          api.logger?.info?.(
+            `[flow-boot-reconcile] recovered orphaned runs: suspended=${r.suspended.length} failed=${r.failed.length}`,
+          );
+        }
+      })
+      .catch((err) => api.logger?.warn?.(`[flow-boot-reconcile] ${err instanceof Error ? err.message : String(err)}`));
 
     // Contacts directory mutation tool. The agent runs all CRUD over
     // contacts + their channel rows through this single tool; reads
