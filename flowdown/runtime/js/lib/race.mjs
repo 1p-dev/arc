@@ -54,7 +54,12 @@ export async function fireRaceAndSuspend(rt, opts = {}) {
   const agentCorrelationId = `${ref}:agent`;
   const schema = opts.schema;
 
-  if (!isTestMode()) {
+  // Scenario unit tests skip the real asks (deterministic correlation ids drive a
+  // synthetic resume). The BUILD acceptance smoke (FLOWDOWN_ACCEPTANCE_SMOKE=1)
+  // does NOT skip — it really fires both racers so the build exercises the real
+  // race suspend→resume (sends suppressed by the runtime in smoke).
+  const acceptanceSmoke = process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1";
+  if (!isTestMode() || acceptanceSmoke) {
     // rt.askHuman / rt.askAgent both return { correlationId } WITHOUT awaiting —
     // that is what lets us fire both before registering the any_of wait.
     await rt.askHuman({
