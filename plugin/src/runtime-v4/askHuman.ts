@@ -25,9 +25,9 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createAsk } from "./pendingAsks.js";
 import { resolveAskTarget } from "./targetResolver.js";
-import { sendRuntimeChannelMessage } from "../flowRuntimeGateway.js";
+import { sendRuntimeChannelMessage, isEmailSenderAllowed } from "../flowRuntimeGateway.js";
 import { claimConversationForRun } from "../flowConversationLocks.js";
-import { getRun } from "../flowRegistry.js";
+import { getRun, appendRuntimeEvent } from "../flowRegistry.js";
 import { DEFAULT_CONTACTS_WORKSPACE_ID } from "./contacts.js";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 import type { AskHumanTarget } from "./types.js";
@@ -169,6 +169,34 @@ async function askHuman(
       error: "no_destination",
       message: "Cannot ask: the resolved destination has no channel/address.",
     };
+  }
+
+  // allowFrom guard. A human ask emails the contact and then awaits their REPLY.
+  // If that address is not on the email account's allowFrom list, the reply is
+  // dropped at the spam gate before this flow ever sees it, so the ask can only
+  // time out — looking like the human simply never answered. We can't (and must
+  // not) widen the operator's allowFrom from here, so we make the dead-end loud:
+  // log it and record a runtime_log event on the run. The fix is to add the
+  // specific address — never a wildcard, which would let anyone drive the flow.
+  if (dest.channel === "email" && !isEmailSenderAllowed(dest.accountId, dest.address)) {
+    const acct = dest.accountId ?? "<account>";
+    const warning =
+      `Asked ${dest.address} by email, but that address is not on this email account's ` +
+      `allowFrom list, so their reply will be dropped before it reaches the flow and the ask ` +
+      `will only time out. Add ${dest.address} to ` +
+      `channels.email.accounts.${acct}.filters.allowFrom (the exact address — do not use a ` +
+      `wildcard) so the answer can land.`;
+    api.logger?.warn?.(`[runtime-v4 ask_human] allowFrom gap: ${warning}`);
+    try {
+      appendRuntimeEvent(ownerRunId, "runtime_log", {
+        level: "warn",
+        event: "allowfrom_not_permitted",
+        channel: "email",
+        account: dest.accountId ?? null,
+        address: dest.address,
+        message: warning,
+      });
+    } catch { /* advisory only — never block the ask */ }
   }
 
   // SEND the question on the resolved channel. We render the question as

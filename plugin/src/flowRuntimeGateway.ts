@@ -1691,6 +1691,38 @@ function resolveDefaultEmailAccountId(): string | null {
   }
 }
 
+/**
+ * Would an inbound email FROM `address` be let through the account's allowFrom
+ * spam gate? Mirrors the email channel's filter: allowFrom is a case-insensitive
+ * glob list (`*` wildcard); an empty/absent list means "allow everyone". Returns
+ * true on any uncertainty (no config, unknown account, parse error) so callers
+ * only ever warn when we are CONFIDENT the address is blocked — never a false
+ * alarm. Used to flag the dead-end where a flow emails a contact and then awaits
+ * a reply that the gate would silently drop. See .local/email-testers.md.
+ */
+export function isEmailSenderAllowed(accountIdInput: string | null | undefined, address: string): boolean {
+  try {
+    const addr = address.trim().toLowerCase();
+    if (!addr) return true;
+    const cfgPath = join(homedir(), ".openclaw", "openclaw.json");
+    if (!existsSync(cfgPath)) return true;
+    const cfg = JSON.parse(readFileSync(cfgPath, "utf8")) as {
+      channels?: { email?: { accounts?: Record<string, { filters?: { allowFrom?: unknown } }> } };
+    };
+    const accounts = cfg.channels?.email?.accounts ?? {};
+    const accountId = accountIdInput?.trim() || resolveDefaultEmailAccountId() || undefined;
+    const allow = accountId ? accounts[accountId]?.filters?.allowFrom : undefined;
+    if (!Array.isArray(allow) || allow.length === 0) return true; // empty list = allow all
+    return allow.some((entry) => {
+      if (typeof entry !== "string" || !entry.trim()) return false;
+      const pat = entry.trim().toLowerCase().replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+      return new RegExp(`^${pat}$`).test(addr);
+    });
+  } catch {
+    return true;
+  }
+}
+
 export async function sendRuntimeChannelMessage(
   api: OpenClawPluginApi,
   params: {
