@@ -673,6 +673,33 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
     return callAgent(api, params);
   });
 
+  // Inject a message into another agent session and wake it. This is the
+  // Concierge primitive: a partner reply caught by the flow is formatted as an
+  // [[e:inbound-flow-message]] turn and delivered into the operator's session.
+  // Rides the same per-session lane as the orchestrator's job-completion nudge
+  // (api.runtime.subagent.run), which serialises concurrent injects (no drop)
+  // for an existing session. The flow's own await gives restart durability; the
+  // lane gives in-process ordering. The artifact builds the marker + body; this
+  // delivers verbatim.
+  handlers.set("flow.runtime.injectIntoSession", async (params) => {
+    validateRuntimeGrantIfPresent("flow.runtime.injectIntoSession", params);
+    const run = requireRun(params);
+    const sessionKey = requiredString(params.sessionKey, "sessionKey");
+    const message = requiredString(params.message, "message");
+    const idempotencyKey = typeof params.idempotencyKey === "string" && params.idempotencyKey
+      ? params.idempotencyKey
+      : `inject_${run.id}_${newId()}`;
+    const subagent = (api as {
+      runtime?: { subagent?: { run?: (p: { sessionKey: string; message: string; idempotencyKey?: string }) => Promise<{ runId: string }> } };
+    }).runtime?.subagent?.run;
+    if (typeof subagent !== "function") {
+      throw new Error("session injection unavailable: api.runtime.subagent.run is not present");
+    }
+    appendRuntimeEvent(run.id, "session_inject", { sessionKey, chars: message.length, idempotencyKey });
+    const result = await subagent({ sessionKey, message, idempotencyKey });
+    return { ok: true, deliveredRunId: result?.runId ?? null, sessionKey };
+  });
+
   handlers.set("flow.runtime.skills.resolve", async (params) => {
     validateRuntimeGrantIfPresent("flow.runtime.skills.resolve", params);
     const run = requireRun(params);

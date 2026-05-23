@@ -400,6 +400,7 @@ export type FlowEventKind =
   | "agent_call_started"
   | "agent_call_completed"
   | "agent_call_failed"
+  | "session_inject"
   | "artifact_started"
   | "artifact_stdout"
   | "artifact_stderr"
