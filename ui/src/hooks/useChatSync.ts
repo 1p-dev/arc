@@ -372,6 +372,16 @@ async function fetchHistory(
 }
 
 /**
+ * Append the clientId dedup marker to an outgoing message -- except for slash
+ * commands. A line starting with "/" must reach the gateway's command parser
+ * clean, with no trailing envelope, or the command is not recognised. Non-command
+ * turns keep the marker so optimistic sends reconcile with the server echo.
+ */
+function appendClientIdMarker(text: string, clientId: string): string {
+  return text.trimStart().startsWith("/") ? text : `${text}\n<!-- clientId:${clientId} -->`;
+}
+
+/**
  * Build an in-progress assistant message from streaming state.
  */
 function buildStreamingMessage(
@@ -1538,8 +1548,9 @@ export function useChatSync(
         }));
 
       // Embed the client UUID so the server stores it and we can match
-      // the optimistic message to the server version on fetch.
-      const messageWithClientId = `${pending.text}\n<!-- clientId:${pending.id} -->`;
+      // the optimistic message to the server version on fetch (skipped for
+      // slash commands so the gateway command parser sees a clean line).
+      const messageWithClientId = appendClientIdMarker(pending.text, pending.id);
 
       try {
         (window as unknown as { __lastRpc?: unknown }).__lastRpc = {
@@ -1787,7 +1798,7 @@ export function useChatSync(
       };
     } catch { /* ignore */ }
     await gateway.request("agent", {
-      message: `${item.text}\n<!-- clientId:${item.id} -->`,
+      message: appendClientIdMarker(item.text, item.id),
       agentId: options?.agentId || undefined,
       sessionKey: key,
       ...(item.extraSystemPrompt ? { extraSystemPrompt: item.extraSystemPrompt } : {}),
