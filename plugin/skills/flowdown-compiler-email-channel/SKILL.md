@@ -197,6 +197,61 @@ What the artifact CAN control:
   "thread"` is configured on the account and the original `Message-Id`
   is passed via `inReplyTo`.
 
+**There is no `rt.send`, no direct SMTP, no per-flow `email-io.mjs`.**
+The ONLY way a flow sends email is through the conversation primitives /
+runtime verbs: `HumanConversation.send` / `.ask` (→ `notify_human` /
+`ask_human`). Do NOT invent a channel-send method or hand-roll an SMTP
+module in the artifact — `rt.send` is the low-level WebSocket transport,
+not a channel API, and a frame sent through it is silently dropped (no
+email, no error). If you find yourself writing `nodemailer`,
+`createTransport`, or `rt.send({channel:"email"})`, stop: use
+`HumanConversation`.
+
+### 6. Every outbound email MUST set a subject
+
+An email with an empty subject reads as broken to the recipient and many
+servers score it as spam. So **every** `send`/`ask` that may land on email
+MUST carry a subject. The compiler is responsible for this — it is not
+optional polish.
+
+How to set it through the v5 primitives (`HumanConversation`):
+
+- **`send(message, { subject })`** and **`ask(step, prompt, schema, {
+  subject })`** both take a per-call `subject`.
+- The `HumanConversation` constructor takes a conversation-level
+  `subject` default — set it once when every message in that conversation
+  shares a subject (e.g. a daily digest), and individual calls inherit it.
+- Subject precedence: per-call `opts.subject` → conversation `subject` →
+  (gateway fallback, see below).
+
+Two subject shapes, by direction:
+
+- **New outbound** (operator notification, a fresh ask): a short,
+  descriptive subject — `"Approval needed: <summary> (<ref>)"`,
+  `"Support ticket digest — <date>"`. Drive it from a `defaultConfig`
+  template so the operator can tune it (`approvalSubjectTemplate` etc.).
+- **A reply to an inbound** (answering the person who emailed in): thread
+  on their original with `"Re: <their subject>"`. Read the original from
+  `normaliseInbound(rt).subject`, remember it on your state record, and
+  build the reply subject with a small helper that avoids double-prefixing
+  an already-`Re:` subject. See `examples/approval-request` (requester
+  replies) and `examples/race-asks` (reporter reply) for the pattern.
+
+Raw-verb sends (a flow that calls `rt.askHuman` directly, e.g. the race
+helper) set the subject via **`metadata.subject`** — the gateway's
+ask_human delivery reads it from there. `notify_human` takes a top-level
+`subject`.
+
+**Gateway fallback (defence in depth, not a substitute):** if a send
+reaches the email adapter with no subject, the runtime now derives one
+from the first meaningful line of the body rather than emitting an empty
+subject. Rely on this only as a safety net — a flow that leans on it
+produces vague subjects like the first sentence of the body. Always set
+an explicit, intentional subject in the artifact.
+
+A lint/preflight check should flag any email-channel flow whose outbound
+`send`/`ask` calls pass no subject (per-call or conversation-level).
+
 ## Smoke-tape entries for email-trigger flows
 
 A smoke entry simulates an inbound message hitting the trigger.

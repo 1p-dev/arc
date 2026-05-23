@@ -1305,6 +1305,11 @@ const ClawConsole = ({ command, result, isRunning }: {
   isRunning?: boolean;
 }) => {
   const prompt = extractClawPrompt(command);
+  // claw runs read as "clawcode on <prompt>"; any other cli_mirror command
+  // reads as "cli_mirror · <command head>".
+  const isClaw = /\bclaw(-stream)?\b/.test(command);
+  const label = isClaw ? "clawcode" : "cli_mirror";
+  const detail = prompt || (command ? command.replace(/\s+/g, " ").slice(0, 80) : "");
   const text = result == null
     ? ""
     : typeof result === "string"
@@ -1336,11 +1341,11 @@ const ClawConsole = ({ command, result, isRunning }: {
         style={{ background: CLAW_CONSOLE_HEADER_BG }}
       >
         <Terminal className="w-3.5 h-3.5 text-gray-300 shrink-0" />
-        <span className="text-gray-100">clawcode</span>
-        {prompt && (
+        <span className="text-gray-100">{label}</span>
+        {detail && (
           <>
-            <span className="text-gray-500 shrink-0">on</span>
-            <span className="text-gray-300 truncate" title={prompt}>{prompt}</span>
+            <span className="text-gray-500 shrink-0">{isClaw ? "on" : "·"}</span>
+            <span className="text-gray-300 truncate" title={detail}>{detail}</span>
           </>
         )}
         {isRunning && <Loader2 className="w-3 h-3 animate-spin text-gray-400 ml-auto shrink-0" />}
@@ -1371,11 +1376,19 @@ const ToolCallDetail = ({ toolName, args, result, isRunning, isError }: {
   isRunning?: boolean;
   isError?: boolean;
 }) => {
-  // claw-code runs get the carbon console panel instead of the generic
-  // args/result disclosure.
+  // cli_mirror runs (and claw via exec) get the carbon console panel instead
+  // of the generic args/result disclosure.
   const command = typeof args?.command === "string" ? args.command : "";
-  if (isClawExec(toolName, command)) {
-    return <ClawConsole command={command} result={result} isRunning={isRunning} />;
+  const tailFile = typeof args?.tailFile === "string" ? args.tailFile : "";
+  const isCliMirror = toolName === "cli_mirror" || toolName.endsWith("cli_mirror");
+  if (isCliMirror || isClawExec(toolName, command)) {
+    return (
+      <ClawConsole
+        command={command || tailFile}
+        result={result}
+        isRunning={isRunning}
+      />
+    );
   }
 
   const argsText = args && Object.keys(args).length > 0
@@ -1509,11 +1522,28 @@ const ActivityGroup = ({ parts, isActive, model, usage }: {
     }
   }, [stableKey]);
 
-  const tools = parts.filter((p) => p.type === "tool-call");
-  const reasoning = parts.filter((p) => p.type === "reasoning");
+  // cli_mirror (and claw-via-exec) runs are lifted OUT of the collapsible
+  // activity panel and rendered as standalone, always-open carbon consoles
+  // (below) so the operator sees them immediately — not buried inside the
+  // tools disclosure. Everything else stays in the activity box.
+  const isCliMirrorPart = (p: ActivityPart): boolean => {
+    if (p.type !== "tool-call") return false;
+    const cmd = typeof p.args?.command === "string" ? p.args.command : "";
+    const tn = p.toolName ?? "";
+    return tn === "cli_mirror" || tn.endsWith("cli_mirror") || isClawExec(tn, cmd);
+  };
+  const cliMirrorParts = parts.filter(isCliMirrorPart);
+  const boxParts = parts.filter((p) => !isCliMirrorPart(p));
+
+  const tools = boxParts.filter((p) => p.type === "tool-call");
+  const reasoning = boxParts.filter((p) => p.type === "reasoning");
   const runningTools = tools.filter((t) => t.isRunning);
   const failedTools = tools.filter((t) => t.isError);
   const doneTools = tools.filter((t) => !t.isRunning && !t.isError);
+  // If the group held only cli_mirror runs, drop the activity box entirely.
+  const showBox = boxParts.some(
+    (p) => p.type === "tool-call" || (p.type === "reasoning" && p.text),
+  );
 
   // Build summary line -- collapse all tools into one deduped list
   const summaryParts: string[] = [];
@@ -1539,6 +1569,20 @@ const ActivityGroup = ({ parts, isActive, model, usage }: {
 
   return (
     <div className="contents">
+    {/* Standalone, always-open carbon consoles for cli_mirror / claw runs --
+        outside the collapsible tools panel so they're immediately visible. */}
+    {cliMirrorParts.map((part, i) => (
+      <ClawConsole
+        key={part.toolCallId ?? `cli-${i}`}
+        command={
+          (typeof part.args?.command === "string" ? part.args.command : "") ||
+          (typeof part.args?.tailFile === "string" ? part.args.tailFile : "")
+        }
+        result={part.result}
+        isRunning={part.isRunning}
+      />
+    ))}
+    {showBox && (
     <div className={`my-2 rounded-lg overflow-hidden ${isActive ? "border-pulse" : "border border-border"}`}>
       <button
         type="button"
@@ -1565,7 +1609,7 @@ const ActivityGroup = ({ parts, isActive, model, usage }: {
       </button>
       {expanded && (
         <div className="relative z-[1] px-3 pb-2 space-y-0.5">
-          {parts.map((part, i) => {
+          {boxParts.map((part, i) => {
             if (part.type === "tool-call") {
               return (
                 <ToolCallDetail
@@ -1598,6 +1642,7 @@ const ActivityGroup = ({ parts, isActive, model, usage }: {
         </div>
       )}
     </div>
+    )}
     {showInline && spawned && (
       <SubagentInlineTranscript
         sessionKey={spawned.sessionKey}

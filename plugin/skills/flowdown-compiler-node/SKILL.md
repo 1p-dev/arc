@@ -40,14 +40,22 @@ context:
   `FLOW.md` and (often) prior `compilation-notes.md`,
   `bindings.json`, `bindings.smoke.json` from earlier compiles.
 
-## Your job: orchestrate claw-code, then verify (you do NOT write the artifact)
+## Your job: write the artifact (default), then verify
 
-You are an **orchestrator + verifier**, not a code-writer. Writing the
-artifact yourself — via heredocs, `write`, or inline — is the failure
-mode this redesign exists to prevent: the worker pattern-matches to old
-examples and ignores the v5 primitives. The dedicated coding agent
-(`claw`, driven via the `claw-code` skill) writes the code; you prepare
-its context, drive it, and verify the result against the plan.
+**DEFAULT: write the artifact yourself, per the `flowdown-compile-direct`
+skill** — copy the closest reference flow, adapt it in chunks with
+`edit`, run the tests, register with `flow_build`, then E2E. Load
+`flowdown-compile-direct` and follow it; the rest of this skill (sub-skills,
+verify, flow_build, references) supports that path.
+
+Why not claw-code: claw produces correct code but its process-exit →
+`flow_build` handoff is unreliable — it hangs alive without exiting, so the
+build never registers (observed 3/3). It is now an OPTIONAL drafting helper
+(see "Drive claw-code" below), never the critical path. The risk the old
+claw-first design guarded against — the worker pattern-matching to old
+examples instead of the v5 primitives — is now held off by copying the
+reference flow verbatim first and by the `flow_build` gates, not by
+isolating code-writing in claw.
 
 The lifecycle:
 
@@ -77,20 +85,26 @@ The lifecycle:
 
 ## Drive claw-code
 
-Load the `claw-code` skill and follow it. A compile is a minutes-long
-claw run, so use its **Pattern 2: `sessions_spawn` a subagent** — NOT
-background `exec`. The background-exec completion event rides the
-heartbeat and does not fire reliably for the long-running claw PTY
-process (observed live: claw finishes, no event, the worker hangs). A
-spawned subagent runs claw to completion and announces the result back
-to your session via direct delivery — no polling, no hang.
+Drive claw through the **`claw-code` skill — its Pattern 2
+(`sessions_spawn` + `cli_mirror`)** for this minutes-long run. That skill
+owns *how* to invoke claw (the `OPENAI_*` env vars, `--model openai/proxy`,
+`--dangerously-skip-permissions`, live streaming, the no-poll completion
+handoff). Don't restate any of that here — load it and follow it.
 
-Hand claw the plan as the spec and an explicit read-list — `claw` starts
-with a fresh context, so what you tell it to read IS what it knows.
+What's compile-specific is the **prompt** and the **read-list**. `claw`
+cannot load OpenClaw skills; it only reads files you point it at, in a
+fresh context, so the read-list IS its entire knowledge:
+
+- `<basePath>/plan.md` — the spec; implement exactly this
+- `<runtime>/lib/CATALOGUE.md` — primitive index + shape→reference table
+- every file under the closest `<runtime>/lib/examples/<ref>/` — the shape to copy
+- `FLOW.md` — the source
+
+Resolve `<runtime>` once: `find / -path '*/flowdown/runtime/js/lib/CATALOGUE.md' 2>/dev/null | head -1`. Hand claw this prompt, wrapped in the claw-code Pattern 2 invocation:
 
 ```
 sessions_spawn {
-  task: "Run this EXACT command with the exec tool, pty:true, blocking until claw exits:\n\ncd <flow-dir> && OPENAI_BASE_URL=http://127.0.0.1:18789/v1 OPENAI_API_KEY=$OPENCLAW_GATEWAY_TOKEN claw --model openai/agent:passthrough --permission-mode workspace-write --output-format json prompt 'Read these files first, in order: <basePath>/plan.md (the spec — implement exactly this), <runtime>/lib/CATALOGUE.md, every file under <runtime>/lib/examples/approval-request/ (the reference shape to copy), and FLOW.md. Then write a v5 Flowdown artifact: artifact.mjs (orchestration only), business-logic.mjs (pure rules), any external-IO module, business-logic.test.mjs (unit tests), and scenarios.test.mjs (drive the artifact through the primitives test hooks — ScenarioRunner from flowdown-runtime/scenario-runner, or AgentConversation.__test.feed + resetConversationTestState directly). Import primitives as bare specifiers (flowdown-runtime/inbound, /conversation, /state, /fanout). Route inbound via normaliseInbound + an AgentConversation router — never regex on text. Then run node business-logic.test.mjs AND node scenarios.test.mjs; fix and re-run until BOTH pass with zero failures.'\n\nReport: claw exit status, files changed, and the final test output from the JSON envelope. One run only — do not loop.",
+  task: "Run claw via the claw-code Pattern 2 cli_mirror invocation (it owns the env vars, --model openai/proxy, --dangerously-skip-permissions, --output-format json), cd'd into <flow-dir>, with this prompt:\n\n'Read these files first, in order: <basePath>/plan.md (the spec — implement exactly this), <runtime>/lib/CATALOGUE.md, every file under <runtime>/lib/examples/approval-request/ (the reference shape to copy), and FLOW.md. Then write a v5 Flowdown artifact as SEPARATE files, mirroring the reference layout — NOT one monolithic file, and do NOT collapse artifact.mjs into a thin shim that re-exports one big module: artifact.mjs (orchestration / wake-loop ONLY — the dispatch and primitive wiring live here directly), business-logic.mjs (pure rules — validation, formatting, decisions), a dedicated module per external IO surface (e.g. accounting-api.mjs / tickets-api.mjs / email-io is NOT allowed — use HumanConversation for email), business-logic.test.mjs (unit tests for the pure rules), and scenarios.test.mjs (drive the artifact through the primitives test hooks — ScenarioRunner from flowdown-runtime/scenario-runner, or AgentConversation.__test.feed + resetConversationTestState directly). Import primitives as bare specifiers (flowdown-runtime/inbound, /conversation, /state, /fanout). Route inbound via normaliseInbound + an AgentConversation router — never regex on text. Then run node business-logic.test.mjs AND node scenarios.test.mjs; fix and re-run until BOTH pass with zero failures. IMPORTANT: the bash tool timeout is in MILLISECONDS — for node test runs omit the timeout (it then runs unbounded) or pass at least 120000; NEVER pass a small number like 10 or 30 (that means 10ms/30ms and the command is killed instantly, which makes you loop and hang). Once both test files report zero failures, you are done — exit; do not keep re-running.'\n\nReport: claw exit status, files changed, and the final test output from the JSON envelope. One run only — do not loop.",
   label: "claw: compile <flow-name>",
   model: "anthropic/claude-haiku-4-5-20251001",
   runTimeoutSeconds: 1800
@@ -174,23 +188,11 @@ After reading, keep `plan.md` open in your context (re-reference as
 you go); every design decision the worker would otherwise make on
 its own is sitting there as a written answer.
 
-## How the artifact knowledge reaches claw-code
-
-`claw` cannot load OpenClaw skills — it only reads files you point it at.
-So the artifact-writing knowledge reaches it through **files**, not skills:
-
-- the **reference flow** `<runtime>/lib/examples/approval-request/` — the
-  shape to copy (separation, routing, webhooks, config, logging, tests)
-- the **catalogue** `<runtime>/lib/CATALOGUE.md` — the primitive index
-- the **plan** `plan.md` — this flow's specifics (config, schemas,
-  scenarios, coverage)
-
-Point claw-code at those in its prompt (see "Drive claw-code"). You do
-NOT need to load `flowdown-compiler-artifact` to write code — you don't
-write code. Load the sub-skills below only when YOU need them to VERIFY
-claw-code's output or to make a decision the plan left open.
-
 ## Sub-skills — load only what you need to verify / decide
+
+You do NOT write the artifact, so you do NOT need `flowdown-compiler-artifact`
+to write code. Load a sub-skill only when YOU need it to VERIFY claw's output
+or to make a decision the plan left open.
 
 Load relevant ones in ONE call when verification or a decision needs them:
 
@@ -223,53 +225,37 @@ skills_load({names: [
 | `flowdown-compiler-contacts` | The flow talks to people (`**ASK OPERATOR:**`, named-person sends, `channel:operator`, contact ids) — verifies contacts before emitting `target:{kind:"contact"}` |
 | `flowdown-compiler-providers` | Source is a `PROVIDER.md` (different mode entirely) OR the flow targets a specific channel kind (email/telegram/etc. — per-channel reference docs) |
 
-## Start from a template
+## Start from the closest reference flow
 
-Every artifact starts as a copy of the closest template. Templates
-live under `references/templates/` **inside this skill's directory**
-— wherever this skill is installed. NOT under `flowdown/references/`
-(that's the runtime, not the skill); NOT a hard-coded absolute path.
+claw-code starts each artifact by copying the closest **v5 reference
+flow** under the runtime's `lib/examples/` directory (the same place as
+`approval-request`). Each reference is complete + tested (artifact +
+business-logic + scenarios + manifest + bindings) and uses the primitives
+correctly. Read `<runtime>/lib/CATALOGUE.md` for the shape→reference table,
+then read the chosen flow's `README.md` + source.
 
-To discover the install-local path, search by filename — works on
-any install (different user, different OS, different OpenClaw layout):
-
-```bash
-# Find any template by name (e.g. operator-approval.mjs):
-find / -path '*/flowdown-compiler-node/references/templates/operator-approval.mjs' 2>/dev/null | head -1
-# Or list all templates:
-find / -path '*/flowdown-compiler-node/references/templates/*.mjs' 2>/dev/null
-```
-
-**Once you've resolved the path on this install, save it to your
-`NOTES.md`** so the next worker doesn't re-discover it:
+Resolve the install-local path by filename (works on any install):
 
 ```bash
-TEMPLATES_DIR=$(find / -path '*/flowdown-compiler-node/references/templates' -type d 2>/dev/null | head -1)
-# save it via the skill-memory tool:
-#   save_memory({skill: "flowdown-compiler-node", kind: "fact",
-#     content: "Templates dir on this install: $TEMPLATES_DIR"})
+find / -path '*/flowdown/runtime/js/lib/examples/approval-request/README.md' 2>/dev/null | head -1
 ```
 
-Do not write from scratch — the templates encode the gotchas. Edit
-the constants and the marked adapt-these blocks; leave the
-boilerplate.
-
-| Template | When |
+| Reference flow | Shape |
 |---|---|
-| `operator-approval.mjs` | Trigger → ask the operator yes/no on a specific action → branch on outcome → done. Two invocations. |
-| `customer-conversation.mjs` | Trigger → ask a customer via WhatsApp / email / etc. → mediator handles multi-turn → branch on typed result. |
-| `agent-classify.mjs` | Trigger → ask an agent with a discriminated schema → branch on category. Low-confidence paths fall through to operator for tiebreaker. Covers the email-triage / email-draft-reply pattern. |
-| `webhook-then-approve.mjs` | Trigger → register webhook → fire external API → suspend on webhook → ask operator → suspend → act. **One-shot, per-run** — the URL dies after one POST. **Requires `OPENCLAW_PUBLIC_URL` set** — query `flow.runtime.capabilities` BEFORE picking. |
-| `webhook-triggered.mjs` | **Persistent webhook trigger.** Each inbound POST to a stable URL starts a NEW flow run. Use when FLOW.md's `## Trigger` reads as "run when an HTTP request arrives at this URL." Same `OPENCLAW_PUBLIC_URL` capability gate. |
-| `batch-pipeline.mjs` | Trigger → stage items into SQLite → process N at a time, suspend on a 1-second timer, resume, repeat. Covers cron reports and multi-step pipelines. **Before reaching for this for external-service polling, load `flowdown-compiler-triggers` and check whether webhooks are available — they almost always are.** |
-| `sub-flow-compose.mjs` | Trigger → call a sub-flow with input via `ask_flow`, await its typed result → branch. |
-| `race-asks.mjs` | Trigger → fire two asks (operator + agent) → `await({any_of})` → branch on whichever wins. |
+| `approval-request` | Read a human message → LLM-classify → ask a human to approve → act (external API + webhook-wait). Default for human-facing flows. Covers operator-approval, agent-classify, and customer-conversation shapes. |
+| `batch-report` | Cron/timer → process N items with no human → digest. Also the monitoring-a-feed shape (poll + `useState` diff). |
+| `webhook-triggered` | Persistent webhook trigger — each inbound POST starts a new run. |
+| `sub-flow-compose` (+ `-child`) | Call another flow via `rt.askFlow`, act on its typed result; child is direct-callable. |
+| `race-asks` | Fire a human ask AND an agent ask in parallel, proceed with whichever answers first (`awaitMatch` any_of). |
+| `cli-inspect` | Run whitelisted local CLI tools (allowlist + `execFile`, no shell) and funnel output to an LLM. |
 
-Read the template you pick in full before editing. The README beside
-the templates lists the verbs each one exercises and the use case it
-maps to.
+Do not write from scratch — the reference encodes the gotchas. Copy it,
+then adapt the schemas, business-logic, config, and scenarios to THIS
+flow's spec (the plan). The webhook-then-approve one-shot pattern lives
+inside `approval-request` (register + awaitMatch); the persistent-trigger
+variant is `webhook-triggered`.
 
-### Templates are a shortcut, not the boundary
+### References are a shortcut, not the boundary
 
 If the closest template still doesn't match what the flow needs, write
 the artifact as ordinary Node code. The runtime verb surface (the 12
@@ -286,8 +272,8 @@ endpoints, arbitrary HTTP APIs — is normal language code:
 - Call the service's API and translate to whatever the flow needs
 
 There will never be a platform tool for every integration — that's why
-templates cover the common cases and the pattern above covers the long
-tail. The build chat captured a real sample event during provider
+the reference flows cover the common shapes and the pattern above covers
+the long tail. The build chat captured a real sample event during provider
 setup; use that to know the inbound shape, write the artifact, smoke
 it. No probing live services from the compiler.
 

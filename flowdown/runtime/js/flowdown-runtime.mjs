@@ -1,6 +1,24 @@
 import { readFileSync as nodeReadFileSync } from "node:fs";
 
-const DEFAULT_TIMEOUT_MS = 30_000;
+// Base per-RPC transport timeout. Most runtime calls return in well under a
+// second, so 30s is a generous default. Overridable via env so an operator can
+// widen it fleet-wide without recompiling artifacts.
+const DEFAULT_TIMEOUT_MS = Number(globalThis.process?.env?.FLOWDOWN_RUNTIME_TIMEOUT_MS) || 30_000;
+
+// flow.runtime.callAgent is the one RPC that legitimately blocks for the
+// caller-supplied timeoutMs (the gateway holds the request open while a
+// possibly tool-using subagent runs, then returns a structured result — a
+// timed_out status is a SUCCESSFUL return, not a transport error). The
+// transport timer must therefore outlast that wait, or it kills the child
+// before the gateway can answer. For every other RPC the base timeout stands.
+// Margin covers gateway round-trip + subagent teardown after its own deadline.
+const CALL_AGENT_TIMEOUT_MARGIN_MS = 30_000;
+function transportTimeoutFor(base, method, params) {
+  if (method === "flow.runtime.callAgent" && params && typeof params.timeoutMs === "number" && params.timeoutMs > 0) {
+    return Math.max(base, params.timeoutMs + CALL_AGENT_TIMEOUT_MARGIN_MS);
+  }
+  return base;
+}
 
 export class FlowdownRuntime {
   constructor(options = {}) {
@@ -322,6 +340,7 @@ export class FlowdownRuntime {
       target: options.target,
       message: requiredString(options.message, "message"),
       urgency: options.urgency ?? undefined,
+      subject: optionalString(options.subject) ?? undefined,
       idempotencyKey: optionalString(options.idempotencyKey) ?? undefined,
     });
   }
@@ -470,7 +489,7 @@ export class HttpJsonGatewayTransport {
 
   async request(method, params = {}) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), transportTimeoutFor(this.timeoutMs, method, params));
     try {
       const response = await this.fetchImpl(this.url, {
         method: "POST",
@@ -504,9 +523,17 @@ export class CliGatewayTransport {
   async request(method, params = {}) {
     const { spawn } = await import("node:child_process");
     const spawnImpl = this.spawnImpl ?? spawn;
+    // For a blocking callAgent the child CLI's own gateway request must also
+    // outlast the agent run, so propagate the effective timeout down via env
+    // (the CLI reads FLOWDOWN_RUNTIME_TIMEOUT_MS). Give the parent a small
+    // head-start margin over the child so the child returns a clean error or
+    // result rather than being killed mid-flight.
+    const childTimeoutMs = transportTimeoutFor(this.timeoutMs, method, params);
+    const parentTimeoutMs = childTimeoutMs + 5_000;
     const child = spawnImpl(this.command, [...this.commandArgsPrefix, "rpc", method, "--json-stdin"], {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
+      env: { ...process.env, FLOWDOWN_RUNTIME_TIMEOUT_MS: String(childTimeoutMs) },
     });
 
     return new Promise((resolve, reject) => {
@@ -515,7 +542,7 @@ export class CliGatewayTransport {
       const timer = setTimeout(() => {
         child.kill();
         reject(new Error(`flowdown CLI timed out: ${method}`));
-      }, this.timeoutMs);
+      }, parentTimeoutMs);
 
       child.stdout.on("data", (chunk) => { stdout += chunk.toString("utf8"); });
       child.stderr.on("data", (chunk) => { stderr += chunk.toString("utf8"); });
@@ -652,7 +679,7 @@ export class WebSocketGatewayTransport {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`Gateway request timed out: ${method}`));
-      }, this.timeoutMs);
+      }, transportTimeoutFor(this.timeoutMs, method, params));
       this.pending.set(id, { resolve, reject, timer, method });
       this.send({ type: "req", id, method, params });
     });

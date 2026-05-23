@@ -1215,7 +1215,13 @@ function extractFunctionDefinitions(source: string): Map<string, string> {
   let m: RegExpExecArray | null;
   while ((m = declRe.exec(source)) !== null) {
     const name = m[1];
-    const body = sliceBalancedBody(source, m.index + m[0].length);
+    // declRe ends at the params `(`; sliceBalancedBody must start just INSIDE
+    // the body `{` (it counts braces, not parens). Find the body brace after
+    // the param list — matching the const/arrow path below. Starting at the
+    // post-paren index made it count from mid-signature and over-consume past
+    // the body, intermittently returning null so the function (even `main`)
+    // dropped out of the call graph.
+    const body = sliceBalancedBody(source, source.indexOf("{", m.index + m[0].length) + 1);
     if (body !== null) defs.set(name, body);
   }
   // const|let|var assigned: `(?:export\s+)?(?:const|let|var)\s+name\s*=\s*(?:async\s+)?(?:function|\()...`
@@ -1596,6 +1602,30 @@ const CHANNEL_SEND_FN: Record<string, string> = {
   line: "sendMessageLine",
 };
 
+/**
+ * Last-resort email subject when a send/ask supplies none. Derives a short,
+ * human-readable subject from the first meaningful line of the body (markdown
+ * markers stripped, whitespace collapsed, truncated to an RFC-friendly
+ * length). This is a safety net — flows SHOULD pass an explicit subject — but
+ * it guarantees no outbound email ever leaves with an empty subject line,
+ * which reads as broken and trips spam filters.
+ */
+function deriveEmailSubject(body: string): string {
+  const firstLine = (body ?? "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find((l) => l.length > 0);
+  const cleaned = (firstLine ?? "")
+    .replace(/^[#>\-*+\s]+/, "") // leading markdown block markers
+    .replace(/^\d+[.)]\s+/, "") // leading ordered-list marker
+    .replace(/[*_`]+/g, "") // inline emphasis / code markers
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "Message from your assistant";
+  const MAX = 78;
+  return cleaned.length > MAX ? `${cleaned.slice(0, MAX - 1).trimEnd()}…` : cleaned;
+}
+
 export async function sendRuntimeChannelMessage(
   api: OpenClawPluginApi,
   params: {
@@ -1642,7 +1672,7 @@ export async function sendRuntimeChannelMessage(
       const outcome = await runtime.send(accountId, {
         sessionKey: `flow:${params.idempotencyKey}`,
         to: [{ address: to }],
-        subject: params.subject?.trim() || "(no subject)",
+        subject: params.subject?.trim() || deriveEmailSubject(text),
         body: text,
       });
       if (outcome && typeof outcome === "object" && (outcome as { ok?: unknown }).ok === false) {

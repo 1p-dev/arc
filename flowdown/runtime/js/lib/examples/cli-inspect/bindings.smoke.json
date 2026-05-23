@@ -1,0 +1,13 @@
+{
+  "logLevel": "debug",
+  "skills": [],
+  "reasoningAgentId": "main",
+  "allowedTools": {
+    "disk_usage": { "bin": "df", "args": ["-h"], "label": "disk usage on the build box" },
+    "git_status": { "bin": "git", "args": ["status", "--porcelain"], "label": "git status of the repo" },
+    "uptime_quiet": { "bin": "uptime", "args": ["-p"], "label": "system uptime" }
+  },
+  "cliTimeoutMs": 5000,
+  "cliMaxBytes": 16384,
+  "agentTimeoutMs": 5000
+}

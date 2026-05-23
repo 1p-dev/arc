@@ -85,6 +85,29 @@ For each capability: example operator phrasings, then a few keywords to drop int
 - **Capture a repeatable process** -- "make this repeatable", "write a process for this".
   Keywords: *flowdown, FLOW.md, repeatable process, auditable process*
 
+### Automate a multi-step process (Flowdown flow shapes)
+
+> Flows are repeatable, auditable processes that survive across hours or days. The shapes below are building blocks -- they compose into one flow (a webhook can call a pricing block, ask a human to approve, fan out to a team, then run a check). Match the operator's process to a shape, then `context_search` for the live reference flow.
+
+- **Watch a channel and get a human sign-off before acting** -- "when an expense / refund / access request comes in, classify it and get my approval first." Inbound -> LLM route -> operator ask -> resume on their reply, with a reminder timer if they go quiet.
+  Keywords: *approval-request flow, human-in-the-loop, operator ask, suspend resume*
+- **Run a scheduled batch and summarise each item** -- "every morning digest yesterday's tickets", "weekly nudge stale PRs", "flag SLA breaches".
+  Keywords: *batch-report flow, scheduled batch, per-item classify*
+- **React to an HTTP event** -- "when a form is submitted / a payment webhook fires / CI alerts, triage and notify." Idempotent, so provider retries don't double-fire.
+  Keywords: *webhook-triggered flow, inbound webhook, idempotent delivery*
+- **Race several asks, first valid answer wins** -- "page the on-call team, first to ack wins", "ask two sources and take the first reply", "auto-proceed if no one answers in N minutes".
+  Keywords: *race-asks flow, concurrent asks, first-wins, escalation*
+- **Run an allowlisted command and explain the result** -- "check disk space / service health / deploy status and tell me in plain English."
+  Keywords: *cli-inspect flow, allowlisted CLI, command summary*
+- **A reusable deterministic building block other flows call** -- "a pricing / scoring / validation step; same input always gives the same output, no side effects."
+  Keywords: *sub-flow, direct-callable flow, deterministic compute*
+- **Coordinate many people and advance on a rule** -- "invite N people, collect replies in any order, proceed when a quorum / the required people / everyone has responded." Meeting scheduling, multi-stakeholder sign-off, RSVP or vote gathering.
+  Keywords: *fanout flow, group-meeting-scheduler, quorum rule, collect replies*
+- **Let an agent do real work inside a flow** -- not just a quick classification: calendar operations, lookups, multi-turn tool use mid-flow.
+  Keywords: *callAgent skills, tool-using agent in flow, agent step*
+- **Pause for a person for hours or days, then resume cleanly** -- multi-stage, human-paced workflows that carry state across reply boundaries.
+  Keywords: *suspend resume, awaitMatch, long-running flow, campaign state*
+
 ### Build websites and web apps
 
 > **Best agent for this work: a coder, designer, or dedicated website-building agent.** They have the dev servers, builds, file ops, and design judgement. If you're main, hand off via `job_create` -- check `site_admin list_agents` for the closest fit. Doing it inline as main usually means a worse result.

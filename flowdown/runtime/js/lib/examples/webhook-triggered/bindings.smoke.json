@@ -1,0 +1,7 @@
+{
+  "logLevel": "debug",
+  "skills": [],
+  "reasoningAgentId": "main",
+  "webhookName": "form-events",
+  "agentTimeoutMs": 5000
+}

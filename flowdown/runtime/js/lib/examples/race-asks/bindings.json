@@ -1,0 +1,12 @@
+{
+  "logLevel": "info",
+  "skills": [],
+  "reasoningAgentId": "main",
+  "triageAgentId": "main",
+  "operatorTarget": { "kind": "operator" },
+  "noActionNote": "A non-incident message arrived from {reporter}: \"{text}\". No action taken.",
+  "triagePromptTemplate": "Triage this incident reported by {reporter}:\n\n{summary}\n\nReturn a severity and the first action to take.",
+  "triagedMessageTemplate": "Your report \"{summary}\" was triaged ({decidedBy}): severity {severity}. Next: {action}.",
+  "agentTimeoutMs": 180000,
+  "operatorTimeoutMs": 1800000
+}

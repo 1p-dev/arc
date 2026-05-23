@@ -68,7 +68,7 @@ Before dispatching:
    - Direct email outbound from artifact → `smtp.json`
    - Other services (Zendesk, Stripe, GitHub, Notion, ...) → `<service>.json`
 
-   If the flow drafts replies in the operator's Drafts folder (template `agent-classify.mjs` with IMAP APPEND), the artifact needs `imap.json` even if inbound is covered by the email channel-message provider. Operator-bound outbound through `rt.notify_human` / `rt.ask_human` does NOT need a credential file — runtime resolves via contacts directory. Missing file → return service name to build chat.
+   If the flow drafts replies in the operator's Drafts folder (template the `approval-request` reference (agent-classify shape) with IMAP APPEND), the artifact needs `imap.json` even if inbound is covered by the email channel-message provider. Operator-bound outbound through `rt.notify_human` / `rt.ask_human` does NOT need a credential file — runtime resolves via contacts directory. Missing file → return service name to build chat.
 5. **Contacts directory primary operator.** If FLOW.md uses generic operator refs (an `**ASK OPERATOR:**` without naming a contact), confirm directory has a `primary` contact for kind `operator` via `flow.runtime.contacts.primary`. Without one, `target:{kind:"operator"}` fails at runtime.
 6. **Plan task list.** Two downstream tasks in order: "write the compile plan" → "compile and accept the build". No setup/validate/accept split.
 
@@ -114,9 +114,12 @@ After the plan agent returns, BEFORE spawning the compile worker:
 2. `## REQUIRED BY COMPILER — Coverage Contract` table present (one row per FLOW.md verb, placeholder cells for the worker).
 3. Section 0 (Decision Gates) has a written answer to every mandatory question.
 4. `## Learnings` section present.
-5. If plan halted with `awaiting_operator`, surface to build chat and resume when answered.
+5. **If the plan halted with `awaiting_operator` (a genuine operator-choice gap — undefined routing, a missing mapping, an unanswerable business decision): you CANNOT proceed. Do NOT leave the job hanging `active`.** A managed compile has no live operator to answer mid-run, so "wait for an answer" silently strands the job. Instead:
+   - `task_fail` the compile task with reason `"awaiting_operator: <the exact gap from plan.md>"`, then
+   - `run_complete` with a failed outcome whose summary names the gap and what the build chat must collect before re-compiling (e.g. "expense-approval needs the category→manager mapping; ask the operator, add it to the flow or contacts, then recompile").
+   The build chat (which has the operator) then resolves the gap and starts a fresh compile. Failing cleanly with the gap is the correct terminal — a hung `active` job is a bug.
 
-If incomplete, re-spawn plan agent with sharper brief or surface gap to build chat. Never spawn the worker against a stale/empty/half-written plan.
+If incomplete (missing sections, not an operator gap), re-spawn the plan agent with a sharper brief. If you cannot make it complete, `task_fail` + `run_complete` with the reason — never spawn the worker against a stale/empty/half-written plan, and never end the run without a terminal verb.
 
 ### Spawn 2: the compile worker
 

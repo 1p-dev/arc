@@ -1,0 +1,12 @@
+{
+  "logLevel": "info",
+  "skills": [],
+  "reasoningAgentId": "main",
+  "operatorUrgency": "normal",
+  "childFlowName": "sub-flow-compose-child",
+  "childTimeoutMs": 300000,
+  "agentTimeoutMs": 180000,
+  "outcomeNote": "{summary}",
+  "noActionNote": "A non-quote message arrived from {requester}: \"{text}\". No action taken.",
+  "invalidNote": "Could not read a valid shipping request from {requester}: {errors}."
+}

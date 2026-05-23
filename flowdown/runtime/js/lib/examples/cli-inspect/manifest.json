@@ -1,0 +1,14 @@
+{
+  "flowName": "cli-inspect",
+  "flowPath": "flows/cli-inspect/FLOW.md",
+  "sourceHash": "reference-example-not-a-real-source-hash",
+  "artifact": { "command": "node", "args": ["artifact.mjs"] },
+  "triggerSubscriptions": [
+    { "providerName": "slack-default", "eventType": "channel.message", "filter": { "messageType": "slack" } }
+  ],
+  "bindings": { "credentials": [] },
+  "smokeRuns": [
+    { "tape": [] },
+    { "tape": [] }
+  ]
+}

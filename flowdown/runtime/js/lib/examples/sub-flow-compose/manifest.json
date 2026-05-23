@@ -1,0 +1,19 @@
+{
+  "flowName": "sub-flow-compose",
+  "flowPath": "flows/sub-flow-compose/FLOW.md",
+  "sourceHash": "reference-example-not-a-real-source-hash",
+  "artifact": { "command": "node", "args": ["artifact.mjs"] },
+  "triggerSubscriptions": [
+    { "providerName": "email-default", "eventType": "channel.message", "filter": { "messageType": "email" } }
+  ],
+  "callsFlows": ["sub-flow-compose-child"],
+  "bindings": {},
+  "smokeRuns": [
+    { "tape": [
+      { "for": "ask_flow:flowName=sub-flow-compose-child", "payload": { "ok": true, "quoteId": "QUOTE-SMOKE", "costMinor": 1700, "currency": "GBP", "etaDays": 5 } }
+    ] },
+    { "tape": [
+      { "for": "ask_flow:flowName=sub-flow-compose-child", "payload": { "ok": false, "code": "INVALID_INPUT", "reason": "route not serviceable" } }
+    ] }
+  ]
+}

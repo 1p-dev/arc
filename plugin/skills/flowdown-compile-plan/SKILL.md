@@ -268,17 +268,16 @@ Each answer is a verbatim line under the question. If you can't answer, apply th
 
 **Logging level?** State `defaultConfig.logLevel` (default `"info"`), and whether `logEvery` makes sense for a batch-pipeline.
 
-### 1. Template choice + rationale
+### 1. Reference flow choice + rationale
 
-Walk all options; pick by shape, not closest-keyword. If the cleanest design fuses two (e.g. `webhook-then-approve` whose approval step is a `race-asks`), plan the fusion explicitly — which is the spine, which is the inlined branch.
+Name which v5 reference flow under `<runtime>/lib/examples/` the worker should copy. Pick by shape, not closest-keyword. If the cleanest design fuses two (e.g. an approval whose decision step is a race), plan the fusion explicitly — which is the spine, which is the inlined branch. Read `<runtime>/lib/CATALOGUE.md` for the full table.
 
-- `operator-approval` — Trigger → ask operator yes/no → branch
-- `customer-conversation` — Multi-turn: send via channel adapter, await next inbound on same conversation, repeat until exit
-- `agent-classify` — LLM categorisation + branch
-- `webhook-then-approve` — External callback then operator confirm
-- `batch-pipeline` — Queue + self-rearming timer await
-- `sub-flow-compose` — Parent calls child via `ask_flow`
-- `race-asks` — Operator vs agent any_of race
+- `approval-request` — read a human message → LLM-classify → ask a human to approve → act (incl. external API + webhook-wait). Covers operator-approval, agent-classify, and customer-conversation shapes.
+- `batch-report` — cron/timer → process N items, no human → digest. Also the monitoring-a-feed shape (poll + `useState` diff).
+- `webhook-triggered` — persistent webhook trigger; each POST starts a new run.
+- `sub-flow-compose` (+ `-child`) — call another flow via `rt.askFlow`, act on its typed result.
+- `race-asks` — fire a human ask AND an agent ask in parallel; proceed with whichever answers first.
+- `cli-inspect` — run whitelisted local CLI tools (allowlist + `execFile`) and funnel output to an LLM.
 
 One paragraph: "Here's how this maps".
 

@@ -1,0 +1,8 @@
+{
+  "logLevel": "debug",
+  "skills": [],
+  "reasoningAgentId": "main",
+  "childFlowName": "sub-flow-compose-child",
+  "childTimeoutMs": 60000,
+  "agentTimeoutMs": 5000
+}

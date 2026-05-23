@@ -57,7 +57,7 @@ if (!capabilities.webhooks.available) {
 }
 ```
 
-The compiler-worker skill (`flowdown-compiler-node`) checks this BEFORE picking the `webhook-then-approve.mjs` template; if unavailable it refuses to compile and tells the operator what env var to set.
+The compiler-worker skill (`flowdown-compiler-node`) checks this BEFORE picking the the `approval-request` reference (webhook-wait) template; if unavailable it refuses to compile and tells the operator what env var to set.
 
 ## Using webhooks from inside an artifact
 
@@ -245,7 +245,7 @@ Each push:
 
 ### Authoring side (in FLOW.md)
 
-Use the `webhook-triggered.mjs` template. Any FLOW.md `## Trigger` of the shape "run when an HTTP request arrives at this URL" or "run when {external service} sends a {push|event|update}" picks this template. The compiler-skill's `## Manifest` → `## Trigger subscription shapes` section documents the exact `triggerSubscriptions` row shape.
+Use the the `webhook-triggered` reference flow template. Any FLOW.md `## Trigger` of the shape "run when an HTTP request arrives at this URL" or "run when {external service} sends a {push|event|update}" picks this template. The compiler-skill's `## Manifest` → `## Trigger subscription shapes` section documents the exact `triggerSubscriptions` row shape.
 
 ### What the artifact sees
 

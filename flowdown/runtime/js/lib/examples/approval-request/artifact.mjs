@@ -51,6 +51,14 @@ export const defaultConfig = {
   approvalPromptTemplate: "Approve this request from {requester}?\n\n{summary}\nAmount: {amount}{escalationNote}",
   noActionNote: 'A non-request message arrived from {requester}: "{text}". No action taken.',
   paidMessageTemplate: 'Your reimbursement for "{summary}" has been paid. Ref: {reimbursementId}.',
+  // Email subject lines. Every outbound sets one — an empty subject is bad
+  // practice (and trips spam filters). Operator-facing messages get a fresh,
+  // descriptive subject; messages back to the requester reply on their
+  // original thread with "Re: <their subject>" (see requesterConversation).
+  approvalSubjectTemplate: "Approval needed: {summary} ({ref})",
+  noActionSubjectTemplate: "No action needed: message from {requester}",
+  invalidRequestSubjectTemplate: "Could not read your request, {requester}",
+  requesterReplyFallbackSubject: "Your reimbursement request",
   agentTimeoutMs: 180000,
   operatorTimeoutMs: 7200000,
 };
@@ -71,6 +79,15 @@ const APPROVAL_SCHEMA = {
 };
 
 const fill = (tpl, vals) => String(tpl).replace(/\{(\w+)\}/g, (m, k) => (k in vals ? String(vals[k] ?? "") : m));
+
+// Build a reply subject that threads on the requester's original email:
+// "Re: <their subject>", but don't double-prefix one that's already "Re:".
+// Falls back to a sensible subject when the original had none.
+const reSubject = (original, fallback) => {
+  const s = (original ?? "").trim();
+  if (!s) return fallback;
+  return /^re:/i.test(s) ? s : `Re: ${s}`;
+};
 
 // --- main: one entry point, dispatches on rt.reason + resume event kind ---
 
@@ -120,7 +137,10 @@ async function handleInbound(rt, config, store, debug) {
   if (route.kind !== "new_request") {
     await rt.log("info", "branch_non_request", { kind: route.kind });
     const operator = new HumanConversation(rt, { id: "operator", target: { kind: "operator" }, skills: config.skills });
-    await operator.send(fill(config.noActionNote, { requester: inbound.senderId, text: inbound.text }), { urgency: config.operatorUrgency });
+    await operator.send(
+      fill(config.noActionNote, { requester: inbound.senderId, text: inbound.text }),
+      { urgency: config.operatorUrgency, subject: fill(config.noActionSubjectTemplate, { requester: inbound.senderId }) },
+    );
     return rt.result({ ok: true, routeKind: route.kind, note: "no request to process" });
   }
 
@@ -135,7 +155,10 @@ async function handleInbound(rt, config, store, debug) {
   if (!check.valid) {
     await rt.log("warn", "extraction_invalid", { errors: check.errors });
     const operator = new HumanConversation(rt, { id: "operator", target: { kind: "operator" }, skills: config.skills });
-    await operator.send(`Could not read a valid request from ${inbound.senderId}: ${check.errors.join(", ")}.`);
+    await operator.send(
+      `Could not read a valid request from ${inbound.senderId}: ${check.errors.join(", ")}.`,
+      { subject: fill(config.invalidRequestSubjectTemplate, { requester: inbound.senderId }) },
+    );
     return rt.result({ ok: false, code: "INVALID_REQUEST", reason: check.errors.join(", ") });
   }
 
@@ -143,6 +166,7 @@ async function handleInbound(rt, config, store, debug) {
   const request = {
     ref: `REQ-${Date.now().toString(36)}`,
     requesterId: inbound.senderId, channel: inbound.channel,
+    requesterSubject: inbound.subject, // remembered so decisions reply "Re: <their subject>"
     summary: extracted.summary, amount: extracted.amount,
     escalated: escalate, status: "awaiting_approval",
   };
@@ -158,7 +182,11 @@ async function handleInbound(rt, config, store, debug) {
       requester: request.requesterId, summary: request.summary, amount: request.amount,
       escalationNote: escalate ? "\n\n⚠ Above the escalation threshold — senior sign-off." : "",
     }),
-    APPROVAL_SCHEMA, { hardTimeoutMs: config.operatorTimeoutMs },
+    APPROVAL_SCHEMA,
+    {
+      hardTimeoutMs: config.operatorTimeoutMs,
+      subject: fill(config.approvalSubjectTemplate, { summary: request.summary, ref: request.ref }),
+    },
   );
   return { routeKind: "new_request" };
 }
@@ -257,6 +285,10 @@ function requesterConversation(rt, config, request) {
     id: "requester",
     target: { kind: "channel", channel: request.channel, to: request.requesterId },
     skills: config.skills,
+    // All replies to the requester thread on their original email subject
+    // ("Re: <subject>"). Set once here so both the decision notice and the
+    // paid notice inherit it — no per-send subject needed.
+    subject: reSubject(request.requesterSubject, `${config.requesterReplyFallbackSubject}: ${request.summary}`),
   });
 }
 

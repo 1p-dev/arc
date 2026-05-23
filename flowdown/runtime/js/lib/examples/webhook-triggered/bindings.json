@@ -1,0 +1,11 @@
+{
+  "logLevel": "info",
+  "skills": [],
+  "reasoningAgentId": "main",
+  "operatorUrgency": "normal",
+  "webhookName": "form-events",
+  "eventIdPaths": ["event_id", "id", "data.id"],
+  "eventTypePath": "event_type",
+  "operatorNoticeTemplate": "[{priority}] {summary}",
+  "agentTimeoutMs": 180000
+}

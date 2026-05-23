@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 Flowdown is how Easy does repeatable, auditable, or event-driven work. A flow is a readable markdown source file that describes a business process. The source is not the program. A compiler LLM turns that source into an executable artifact; the runtime starts and manages the artifact; the UI shows the run live.
 
-For routing between Flowdown sub-workflows, read **`flow-router`**. For step-by-step authoring (keywords, rules, how to write a correct flow), read **`flowdown`**. This skill gives you the whole-system picture so you can recommend the right shape when a user asks for one.
+For routing between Flowdown sub-workflows, read **`flow-router`**. For step-by-step authoring (keywords, rules, how to write a correct flow), read **`flowdown`**. For the catalogue of flow shapes (what each automates, the reference flow to copy, when to pick it), read **`flow-shapes`**. This skill gives you the whole-system picture so you can recommend the right shape when a user asks for one.
 
 ## Why it exists
 
@@ -194,6 +194,7 @@ Use this map whenever a user mentions flows, Flowdown, `FLOW.md`, compiling, acc
 ## Related skills
 
 - `flowdown` — authoring, linting, and previewing readable Flowdown source
+- `flow-shapes` — the shape catalogue: what each shape automates, the reference flow to copy, and when to pick it
 - `flow-router` — chooses the correct Flowdown sub-workflow before acting
 - `flowdown-compile` — operator entry point: creates a managed compile job
 - `flowdown-compile-coordinator` — coordinator-session method (two-spawn pipeline: plan agent writes `plan.md`, then compile worker writes the artifact)

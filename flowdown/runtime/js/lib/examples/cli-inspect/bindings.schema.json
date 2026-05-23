@@ -1,0 +1,29 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "logLevel": { "type": "string", "enum": ["debug", "info", "warn", "error"], "default": "info", "description": "Verbosity. Crank to debug for a noisy run without recompiling." },
+    "skills": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Skill names threaded into every LLM call." },
+    "reasoningAgentId": { "type": "string", "default": "main", "description": "Agent that routes + interprets. Needs tools, so 'main' not 'passthrough'." },
+    "operatorUrgency": { "type": "string", "enum": ["low", "normal", "high"], "default": "normal" },
+    "allowedTools": {
+      "type": "object",
+      "description": "THE SAFETY ALLOWLIST. The complete set of local commands this flow may run. Operator text is matched to one of these NAMES by the LLM router; the bin+args here are run verbatim via execFile (no shell). Operator text NEVER becomes a bin or an arg. To permit a new check, add an entry — no recompile.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["bin"],
+        "properties": {
+          "bin": { "type": "string", "description": "Executable to run (resolved on PATH). Must be a real binary, never a shell line." },
+          "args": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Fixed argument array passed to execFile. Constant — never templated from operator text." },
+          "label": { "type": "string", "description": "Human-readable name shown to the operator and sent to the interpreter LLM." }
+        }
+      }
+    },
+    "cliTimeoutMs": { "type": "number", "default": 15000, "description": "Hard timeout for each child process." },
+    "cliMaxBytes": { "type": "number", "default": 65536, "description": "Cap on captured stdout/stderr (bytes). Output beyond this is truncated with a marker." },
+    "cliCwd": { "type": ["string", "null"], "default": null, "description": "Working directory for the child process (e.g. the repo path for git_status). Null = inherit." },
+    "agentTimeoutMs": { "type": "number", "default": 180000, "description": "Timeout for the router + interpreter LLM calls (3 min)." }
+  }
+}

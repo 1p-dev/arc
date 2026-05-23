@@ -17,7 +17,7 @@ disable-model-invocation: true
 
 Use this skill after `work-router` has decided that the request is Flowdown-related, or when the operator explicitly mentions flows, Flowdown, `FLOW.md`, triggers, providers, compiling, accepted builds, or flow runs.
 
-This skill only routes. The detailed product model and Flowdown routing map live in `easy-flows` under skill data. Read that when you need context, then use this skill to pick the next action skill.
+This skill only routes. The detailed product model and Flowdown routing map live in `easy-flows` under skill data. The catalogue of flow shapes (what each automates, the reference flow to copy, when to pick it) lives in `flow-shapes`. Read those when you need context, then use this skill to pick the next action skill.
 
 If the user asks for a "quick job", "cron", or "schedule" but the work is a repeatable process with external checks, state, summaries, approvals, or notification logic, treat it as flow-shaped until `work-router` proves otherwise. Do not jump straight to cron tools just because the user used the word "job" or "every N minutes".
 
@@ -96,6 +96,7 @@ For full explanations of these routes, read `easy-flows`.
 |---|---|
 | Explain Flowdown or compare with jobs | `easy-flows`, maybe `easy-orchestration` |
 | Decide if work should become a flow | `easy-flows`, then `flowdown` if yes |
+| Pick which shape a flow should be ("what kind of flow is this?", "which shape fits this process?", "is this an approval / batch / webhook / fanout?") | `flow-shapes` (the shape catalogue: what each automates, the reference flow to copy, when to pick it), then `flowdown` |
 | New or edited `FLOW.md` | `flowdown` |
 | Lint/review/preview source | `flowdown` (run `flowdown_lint`; load `flowdown-lint` if you want to see the exact LLM-check rules the linter applies, including K2's "extract instructional content to a skill" check) |
 | Understand what the semantic linter checks before drafting (or to debug a K2 / C4 / Q1 warning) | `flowdown-lint` (the linter's own system prompt — same rules the LLM pass enforces) |
