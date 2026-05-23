@@ -3,6 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
+import { completeAskWithReply } from "./runtime-v4/dispatcher.js";
+import { listAsks } from "./runtime-v4/pendingAsks.js";
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { getDb } from "./db.js";
@@ -123,7 +125,13 @@ const RUNTIME_TOOL_DESCRIPTORS = {
 
 type RuntimeToolName = keyof typeof RUNTIME_TOOL_DESCRIPTORS;
 
+// Module handle to the plugin api, set at registration. Used by runAcceptanceSmoke
+// (a standalone export that isn't passed api) to parse scripted replies during the
+// live-resume build check.
+let _gatewayApi: OpenClawPluginApi | null = null;
+
 export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
+  _gatewayApi = api;
   const handlers = createFlowRuntimeHandlers(api);
   for (const [method, handler] of handlers) {
     register(api, method, handler);
@@ -1467,7 +1475,49 @@ async function runAcceptanceSmoke(params: {
     agentId: "passthrough",
     triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
   });
-  const final = await waitForTerminalRun(run.id, timeoutMs, { acceptSuspended: v4Mode });
+  let final = await waitForTerminalRun(run.id, timeoutMs, { acceptSuspended: v4Mode });
+
+  // Live-resume build check. If the smokeTape carries scripted replies, drive the
+  // suspended run to COMPLETION through the real reply path (completeAskWithReply —
+  // the same code a live inbound takes: schema-parse → ask.completed → resume) and
+  // require it to finish. A broken suspend/resume/parse/decode then fails the build
+  // instead of a live run. Opt-in + additive: tapes with no replies behave as
+  // before (the older "suspended is proof it started" acceptance).
+  const tapeReplies = extractTapeReplies(params.smokeTape);
+  if (v4Mode && tapeReplies.length > 0 && _gatewayApi) {
+    let guard = 0;
+    while (final.status === "suspended" && guard++ < 16) {
+      const open = listAsks({ ownerRunId: run.id }).filter(
+        (a) => a.kind === "human" && !["completed", "timed_out", "cancelled", "failed"].includes(String(a.status)),
+      );
+      if (open.length === 0) break; // suspended on a timer/webhook, not a human ask
+      let delivered = 0;
+      for (const ask of open) {
+        const reply = matchTapeReply(tapeReplies, ask);
+        if (reply == null) continue;
+        await completeAskWithReply(
+          _gatewayApi,
+          { correlationId: ask.correlationId, ownerRunId: ask.ownerRunId, schema: ask.schema },
+          reply,
+        );
+        delivered++;
+      }
+      if (delivered === 0) {
+        throw new Error(
+          "Flowdown live-resume check: the run suspended on ask(s) with no matching smokeTape reply, so the resume path is untested. " +
+          `Add a tape entry { for, reply } for: ${open.map((a) => `"${String(a.ownerStep ?? a.goal ?? a.correlationId).slice(0, 40)}"`).join(", ")}.`,
+        );
+      }
+      final = await waitForTerminalRun(run.id, timeoutMs, { acceptSuspended: true });
+    }
+    if (final.status !== "completed") {
+      throw new Error(
+        `Flowdown live-resume check: the flow did not complete after its replies (status=${final.status}). ` +
+        "The suspend/resume path is broken — a real reply would not drive this flow to completion.",
+      );
+    }
+  }
+
   const okStatuses = v4Mode ? ["completed", "suspended"] : ["completed"];
   if (!okStatuses.includes(final.status)) {
     const events = listEvents({ runId: run.id, limit: 10 });
@@ -1484,6 +1534,35 @@ async function runAcceptanceSmoke(params: {
     runId: run.id,
     events: listEvents({ runId: run.id }).length,
   };
+}
+
+/** Pull `{ for?, reply }` entries out of a smokeTape — the scripted replies that
+ *  drive the live-resume build check. Entries without a `reply` string are ignored
+ *  (a normal trigger-payload tape), so the check is opt-in per flow. */
+function extractTapeReplies(tape: unknown): { for?: string; reply: string }[] {
+  if (!Array.isArray(tape)) return [];
+  const out: { for?: string; reply: string }[] = [];
+  for (const e of tape) {
+    if (e && typeof e === "object" && typeof (e as { reply?: unknown }).reply === "string") {
+      const forVal = (e as { for?: unknown }).for;
+      out.push({ for: typeof forVal === "string" ? forVal : undefined, reply: (e as { reply: string }).reply });
+    }
+  }
+  return out;
+}
+
+/** Pick the scripted reply for an open ask: by `for` (matched against the ask's
+ *  step or goal), else the first reply with no `for` (a single-ask flow). */
+function matchTapeReply(
+  replies: { for?: string; reply: string }[],
+  ask: { ownerStep?: string | null; goal?: string | null; correlationId: string },
+): string | null {
+  for (const r of replies) {
+    if (!r.for) continue;
+    if (ask.ownerStep === r.for || (typeof ask.goal === "string" && ask.goal.includes(r.for))) return r.reply;
+  }
+  const wildcard = replies.find((r) => !r.for);
+  return wildcard ? wildcard.reply : null;
 }
 
 async function waitForTerminalRun(
@@ -1762,6 +1841,16 @@ export async function sendRuntimeChannelMessage(
   const channel = params.channel.trim().toLowerCase();
   const to = params.to.trim();
   const text = params.text;
+
+  // Build/smoke: suppress the actual outbound (no real email/telegram leaves the
+  // box) but report success, so the CALLER still registers its pending ask + wait.
+  // This is what lets the live-resume build check exercise the real suspend→resume
+  // without sending — "test mode suppresses the SEND, not the ASK". Live runs never
+  // set these flags. (Also protects against a flow that forgets its isTestMode
+  // guard from emailing real people during a build.)
+  if (process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1" || process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1") {
+    return { ok: true, channel, to, accountId: params.accountId ?? null };
+  }
 
   // Email is a separate plugin (@openclaw/email) whose runtime singleton
   // is reachable via globalThis (the cross-plugin coordination pattern
