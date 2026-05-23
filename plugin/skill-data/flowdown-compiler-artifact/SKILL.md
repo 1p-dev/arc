@@ -250,11 +250,13 @@ portability) — the artifact must import `flowdown-runtime` / `flowdown-runtime
 as bare specifiers, never `/home/.../flowdown/runtime/js/lib/...`.
 
 For the LOCAL test runs you do BEFORE `flow_build` (`node scenarios.test.mjs`
-etc.), bare specifiers need `node_modules/flowdown-runtime` to exist — link it at
-the runtime **package root** (the `js/` dir with `package.json`), never at `lib/`:
-`ln -sfn "$RUNTIME" node_modules/flowdown-runtime` (see flowdown-compile-direct).
-Linking at `lib/` makes Node hunt for a non-existent `index.js` and fail.
-`flow_build` then replaces this link with a vendored copy that pins the build.
+etc.), bare specifiers need `node_modules/flowdown-runtime` to exist — **copy** the
+runtime **package root** (the `js/` dir with `package.json`) into place:
+`cp -r "$RUNTIME" node_modules/flowdown-runtime` (see flowdown-compile-direct).
+Copy, do not symlink (the platform copies for stability + Windows
+symlink-privilege reasons, see vendorRuntimeIntoFlow), and copy the package root,
+never `lib/` (no `package.json` → Node hunts for a non-existent `index.js` → fail).
+`flow_build` then re-vendors its own pinned copy that pins the build.
 
 ### Use `smokeOverrideTarget` for smoke branching
 

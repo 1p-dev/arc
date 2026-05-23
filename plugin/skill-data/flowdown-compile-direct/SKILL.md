@@ -44,16 +44,20 @@ RUNTIME=$(dirname "$(dirname "$CAT")")   # .../flowdown/runtime/js  (has package
 `node business-logic.test.mjs` / `node scenarios.test.mjs` import bare specifiers
 (`flowdown-runtime/inbound`, `/conversation`, `/race`, …), which Node resolves via
 `node_modules/flowdown-runtime`. `flow_build` vendors that for the accepted build,
-but it does not exist yet when you run the tests, so set it up first — pointing at
-the **package root** (`$RUNTIME`, which has `package.json` with the `exports` map):
+but it does not exist yet when you run the tests, so set it up first — **COPY the
+runtime package root** (`$RUNTIME`, the `js/` dir that has `package.json` with the
+`exports` map) into place:
 ```bash
-mkdir -p node_modules && ln -sfn "$RUNTIME" node_modules/flowdown-runtime
+mkdir -p node_modules && cp -r "$RUNTIME" node_modules/flowdown-runtime
 ```
-**Never symlink `node_modules/flowdown-runtime` at `$RUNTIME/lib`** — `lib/` has no
-`package.json`, so Node falls back to looking for `index.js`, doesn't find it, and
-the import fails. It is the `package.json` `exports` map at the package root that
-makes both the bare import and the `/subpath` imports resolve. (`flow_build` later
-replaces this link with a vendored copy, so it's only for the local test runs.)
+**Copy, do not symlink** — the platform deliberately copies the runtime (not a
+symlink) for stability and to avoid Windows symlink-privilege issues; see
+`vendorRuntimeIntoFlow` / the "§ stable builds" note in flowArtifactRunner.ts. And
+copy the **package root**, never `$RUNTIME/lib` — `lib/` has no `package.json`, so
+Node falls back to looking for a non-existent `index.js` and the import fails. It
+is the `package.json` `exports` map at the root that resolves both the bare import
+and the `/subpath` imports. (`flow_build` re-vendors its own pinned copy at build
+time, so this one is only for the local test runs.)
 
 ## Invariants you can't infer from the code
 
