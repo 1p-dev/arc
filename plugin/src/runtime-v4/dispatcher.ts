@@ -359,16 +359,33 @@ async function tryCompletePendingAskFromInbound(api: OpenClawPluginApi, event: F
     raw: payload, // full inbound for advanced flows that want it
   };
 
-  // When the ask declared a decision-like schema (an object with at least one
-  // enum-constrained field, e.g. {outcome: approved|rejected}), the human almost
-  // always answers in prose ("yes, go ahead"). The mediator that used to turn
-  // that prose into the schema was removed, so without this the run resumes with
-  // raw text and the flow reads `undefined` for its decision field. Parse the
-  // reply against the ask's own schema and merge the structured fields IN ADDITION
-  // to the raw text (never clobbering it), so `replyTo()`/payload.<field> work and
-  // the agent shape still reads the original words. Best-effort: any failure
-  // leaves the raw payload untouched.
   const replyText = (rawBody || plainText || "").trim();
+  await completeAskWithReply(api, ask, replyText, replyPayload, "internal:channel-dispatcher");
+  return { correlationId: ask.correlationId, ownerRunId: ask.ownerRunId };
+}
+
+/**
+ * Complete an open human ask with a reply and wake its run. This is the ONE place
+ * that turns a reply into a resume — used both by the live dispatcher (inbound
+ * email/telegram) and by the build-acceptance smoke (scripted reply tape), so the
+ * smoke exercises the EXACT same path a real reply takes: schema-parse → mark
+ * completed → publish ask.completed (which the dispatcher matches to resume).
+ *
+ * When the ask declared a decision-like schema (an enum-constrained field, e.g.
+ * {outcome: approved|rejected}), the human answers in prose ("yes, go ahead"), so
+ * we parse the prose against the ask's own schema and merge the structured fields
+ * IN ADDITION to the raw text (never clobbering it) — `replyTo()`/payload.<field>
+ * then work, and the agent shape still reads the original words. Best-effort: any
+ * parse failure leaves the raw payload untouched.
+ */
+export async function completeAskWithReply(
+  api: OpenClawPluginApi,
+  ask: { correlationId: string; ownerRunId: string; schema?: unknown },
+  replyText: string,
+  basePayload: Record<string, unknown> = {},
+  source = "internal:reply",
+): Promise<void> {
+  const replyPayload: Record<string, unknown> = { text: replyText, ...basePayload };
   if (replyText && schemaWantsStructuredParse(ask.schema)) {
     try {
       const parsed = await parseReplyAgainstSchema(api, ask.ownerRunId, ask.schema, replyText);
@@ -383,15 +400,13 @@ async function tryCompletePendingAskFromInbound(api: OpenClawPluginApi, event: F
       api.logger?.warn?.(`[runtime-v4 ask-match] reply schema-parse failed (using raw): ${(err as Error).message}`);
     }
   }
-
   markAskCompleted(ask.correlationId, replyPayload);
   publishEvent({
     type: "ask.completed",
-    source: "internal:channel-dispatcher",
+    source,
     correlationId: ask.correlationId,
     payload: replyPayload,
   });
-  return { correlationId: ask.correlationId, ownerRunId: ask.ownerRunId };
 }
 
 /**
