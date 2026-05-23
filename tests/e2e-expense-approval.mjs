@@ -31,9 +31,10 @@ const OP_ROW = `temp-op-${ts}`;
 const NOW_ISO = new Date().toISOString();
 const SUBMISSION = {
   channel: "email", accountId: EMAIL_ACCOUNT, senderId: EMP, messageType: "text",
-  subject: "Expense claim - client visit in Manchester",
+  messageId: `exp-msg-${ts}`,
+  subject: `Expense claim ${ts} - client visit in Manchester`,
   text: [
-    "Hi, submitting my expenses from the Manchester client visit on Tuesday.",
+    `Hi, submitting my expenses from the Manchester client visit (ref ${ts}).`,
     "",
     "- Return train ticket, London to Manchester: GBP 96.40",
     "- Taxi from the station to the client office: GBP 14.20",
@@ -108,22 +109,23 @@ try {
   // ask merely flipping to completed: if the resume can't read the prose reply it
   // records "unclear" and asks for clarification (a second ask opens) — that is a
   // FAIL of the human-like-reply requirement.
+  // The approval is recorded in a child RESUME run, so look across all of the
+  // flow's runs since start, not just the trigger run.
   const outcome = await pollUntil(180000, async () => {
-    const ev = (await q(`SELECT substr(payload,1,200) p FROM flow_events WHERE runId='${run.id}' AND kind='result_saved' AND payload LIKE '%decision_recorded%' ORDER BY rowid DESC LIMIT 1`))[0];
-    if (ev && /"outcome":"approved"/.test(ev.p)) return { kind: "approved", p: ev.p };
-    const clar = (await q(`SELECT count(*) n FROM pending_asks WHERE ownerRunId='${run.id}' AND json_extract(metadata,'$.subject') IS NOT NULL AND createdAt > '${ask?.subj ? NOW_ISO : NOW_ISO}'`))[0];
-    const asks = Number((await q(`SELECT count(*) n FROM pending_asks WHERE ownerRunId='${run.id}'`))?.[0]?.n ?? 0);
-    if (asks > 1) return { kind: "clarification", asks };
+    const approved = (await q(`SELECT substr(e.payload,1,200) p FROM flow_events e JOIN flow_runs r ON e.runId=r.id WHERE r.flowName='${FLOW}' AND r.startedAt>='${NOW_ISO}' AND e.kind='result_saved' AND e.payload LIKE '%"outcome":"approved"%' ORDER BY e.rowid DESC LIMIT 1`))[0];
+    if (approved) return { kind: "approved", p: approved.p };
+    const clar = Number((await q(`SELECT count(*) n FROM pending_asks pa JOIN flow_runs r ON pa.ownerRunId=r.id WHERE r.flowName='${FLOW}' AND r.startedAt>='${NOW_ISO}' AND pa.goal LIKE '%clarif%'`))?.[0]?.n ?? 0);
+    if (clar > 0) return { kind: "clarification" };
     return null;
   }, "approval recorded or clarification", 5000).catch(() => null);
   log("outcome", JSON.stringify(outcome ?? null));
   check("WORKS: flow understood the prose approval + recorded 'approved'", outcome?.kind === "approved", outcome);
 
-  // outcome email to the employee, stating approval (best-effort signal)
-  try {
-    const out = (await imapScan(ctx, baseline)).filter((m) => /approv/i.test(`${m.subject} ${m.snippet}`) && new RegExp(EMP.split("@")[0], "i").test(`${m.subject} ${m.snippet}`));
-    log(`employee approval email seen (best-effort): ${out.length}`);
-  } catch (e) { log("outcome scan skipped:", e?.message ?? e); }
+  // outcome email to the employee, stating approval (the inbox signal)
+  const out = (await imapScan(ctx, baseline)).filter((m) => /approved/i.test(`${m.subject} ${m.snippet}`) && /expense claim|reimburse|train ticket/i.test(`${m.subject} ${m.snippet}`));
+  console.log("\n--- employee approval email (inbox) ---");
+  for (const m of out.slice(0, 2)) console.log(`  [${m.subject}] ${m.snippet.slice(0, 140)}`);
+  check("WORKS: employee told the claim was approved", out.length >= 1, out.length);
 
   // outcome email to the employee (best-effort)
   try {
