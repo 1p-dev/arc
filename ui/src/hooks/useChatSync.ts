@@ -372,13 +372,13 @@ async function fetchHistory(
 }
 
 /**
- * Append the clientId dedup marker to an outgoing message -- except for slash
- * commands. A line starting with "/" must reach the gateway's command parser
- * clean, with no trailing envelope, or the command is not recognised. Non-command
- * turns keep the marker so optimistic sends reconcile with the server echo.
+ * Append the clientId dedup marker to an outgoing message so optimistic sends
+ * reconcile with the server echo on fetch. Applied to slash commands too: the
+ * gateway timestamp guard keeps the command body raw and command detection
+ * tolerates the trailing marker, so clientId-based dedup is preserved for them.
  */
 function appendClientIdMarker(text: string, clientId: string): string {
-  return text.trimStart().startsWith("/") ? text : `${text}\n<!-- clientId:${clientId} -->`;
+  return `${text}\n<!-- clientId:${clientId} -->`;
 }
 
 /**
@@ -1495,6 +1495,50 @@ export function useChatSync(
     return unsub;
   }, [sessionKey, gateway, doFetch, resetStreamState, setIsRunning]);
 
+  // Slash commands have no command layer on the `agent` gateway method, so we
+  // route them through `chat.send`: it intercepts the command server-side and
+  // keeps the stored body raw (no injected timestamp). There is no streaming
+  // agent run for an intercepted command, so we send, then refresh history to
+  // surface the result and clear the running state.
+  const sendSlashCommand = useCallback(async (pending: PendingSend): Promise<void> => {
+    const key = sessionKeyRef.current;
+    if (!key) return;
+    const attachments = pending.attachments
+      ?.filter((att) => att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/")))
+      .map((att) => ({ mimeType: att.mimeType, content: att.content!, fileName: att.fileName }));
+    const fail = (msg: string) => {
+      const errorId = `error:${pending.id}:cmd`;
+      injectedErrorRef.current.set(errorId, Date.now());
+      const errorMsg: RawChatMessage = {
+        role: "assistant",
+        content: [{ type: "text", text: withModelFooter(`**Error:** \`${msg}\``, runModelRef.current) }],
+        createdAt: new Date(),
+        messageId: errorId,
+      };
+      setServerMessages((prev) => [...prev, errorMsg]);
+      lastMsgCountRef.current += 1;
+    };
+    try {
+      const res = await gateway.request("chat.send", {
+        sessionKey: key,
+        message: appendClientIdMarker(pending.text, pending.id),
+        idempotencyKey: pending.id,
+        ...(attachments?.length ? { attachments } : {}),
+      });
+      if (!res.ok) {
+        fail((res.error as { message?: string })?.message ?? "Request failed");
+      }
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err));
+    } finally {
+      setStreamingMessage(null);
+      resetStreamState();
+      queuedSendGraceUntilRef.current = 0;
+      setIsRunning(false);
+      void doFetch();
+    }
+  }, [gateway, doFetch, resetStreamState, setIsRunning]);
+
   const performSendMessageNow = useCallback(async (pending: PendingSend) => {
     const key = sessionKeyRef.current;
     if (!key || (!pending.text.trim() && !pending.attachments?.length)) return;
@@ -1546,6 +1590,14 @@ export function useChatSync(
           content: att.content!,
           fileName: att.fileName,
         }));
+
+      // Slash commands have no command layer on the `agent` method -- route
+      // them through chat.send instead (it intercepts the command and keeps the
+      // body raw, so no timestamp leaks). No streaming agent run follows.
+      if (pending.text.trimStart().startsWith("/")) {
+        await sendSlashCommand(pending);
+        return;
+      }
 
       // Embed the client UUID so the server stores it and we can match
       // the optimistic message to the server version on fetch (skipped for
@@ -1626,7 +1678,7 @@ export function useChatSync(
       queuedSendGraceUntilRef.current = 0;
       setIsRunning(false);
     }
-  }, [gateway, options?.agentId, resetStreamState, setIsRunning]);
+  }, [gateway, options?.agentId, resetStreamState, setIsRunning, sendSlashCommand]);
 
   const cancelRunCore = useCallback(async () => {
     const key = sessionKeyRef.current;
@@ -1797,6 +1849,10 @@ export function useChatSync(
         idempotencyKey: item.id,
       };
     } catch { /* ignore */ }
+    if (item.text.trimStart().startsWith("/")) {
+      await sendSlashCommand(item);
+      return;
+    }
     await gateway.request("agent", {
       message: appendClientIdMarker(item.text, item.id),
       agentId: options?.agentId || undefined,
@@ -1805,7 +1861,7 @@ export function useChatSync(
       ...(gatewayAttachments?.length ? { attachments: gatewayAttachments } : {}),
       idempotencyKey: item.id,
     });
-  }, [syncPendingSends, gateway, options?.agentId]);
+  }, [syncPendingSends, gateway, options?.agentId, sendSlashCommand]);
 
   // -------------------------------------------------------------------------
   // Combined output
