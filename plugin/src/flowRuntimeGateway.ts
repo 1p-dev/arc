@@ -1518,9 +1518,12 @@ async function runAcceptanceSmoke(params: {
     }
     // Completed is necessary but not sufficient: a flow that errors calls rt.result
     // with ok:false and still reaches "completed". Require a SUCCESSFUL outcome.
-    const out = final.output as { ok?: unknown; code?: unknown; data?: { ok?: unknown; code?: unknown } } | null;
-    const okFlag = out?.ok ?? out?.data?.ok;
-    const code = String(out?.code ?? out?.data?.code ?? "");
+    // The result may be at out, out.data, or out.result depending on how the
+    // artifact shaped it — check all three for a failure signal.
+    const out = (final.output ?? {}) as Record<string, unknown>;
+    const layers = [out, out.data, out.result].filter((x): x is Record<string, unknown> => !!x && typeof x === "object");
+    const okFlag = layers.map((l) => l.ok).find((v) => v === false || v === true);
+    const code = layers.map((l) => String(l.code ?? "")).find((c) => c) ?? "";
     if (okFlag === false || /error|fail/i.test(code)) {
       throw new Error(
         `Flowdown live-resume check: the flow completed with a FAILURE result (${code || "ok:false"}). ` +
