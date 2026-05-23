@@ -1518,10 +1518,13 @@ async function runAcceptanceSmoke(params: {
     }
     // Completed is necessary but not sufficient: a flow that errors calls rt.result
     // with ok:false and still reaches "completed". Require a SUCCESSFUL outcome.
-    // The result may be at out, out.data, or out.result depending on how the
-    // artifact shaped it — check all three for a failure signal.
-    const out = (final.output ?? {}) as Record<string, unknown>;
-    const layers = [out, out.data, out.result].filter((x): x is Record<string, unknown> => !!x && typeof x === "object");
+    // Read the result from the reliable result_saved event (getRun's snapshot may
+    // not carry `output`). The payload is { result: <output> }; the output may be
+    // at .result, .result.data, or be the result itself — check each for failure.
+    const resultEvts = listEvents({ runId: run.id }).filter((e) => e.kind === "result_saved");
+    const lastPayload = (resultEvts.length ? resultEvts[resultEvts.length - 1].payload : final.output) as Record<string, unknown> | null;
+    const r = (lastPayload?.result ?? lastPayload ?? {}) as Record<string, unknown>;
+    const layers = [r, r.data].filter((x): x is Record<string, unknown> => !!x && typeof x === "object");
     const okFlag = layers.map((l) => l.ok).find((v) => v === false || v === true);
     const code = layers.map((l) => String(l.code ?? "")).find((c) => c) ?? "";
     if (okFlag === false || /error|fail/i.test(code)) {
