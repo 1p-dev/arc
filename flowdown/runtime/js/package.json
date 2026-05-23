@@ -18,6 +18,7 @@
     "./inbound": { "default": "./lib/inbound.mjs" },
     "./state": { "default": "./lib/state.mjs" },
     "./fanout": { "default": "./lib/fanout.mjs" },
+    "./race": { "default": "./lib/race.mjs" },
     "./pipeline": { "default": "./lib/pipeline.mjs" },
     "./scenario-runner": { "default": "./lib/scenario-runner.mjs" }
   },
