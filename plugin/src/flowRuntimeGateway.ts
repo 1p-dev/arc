@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, isAbsolute, join } from "node:path";
+import { homedir } from "node:os";
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { getDb } from "./db.js";
@@ -1668,6 +1669,28 @@ function deriveEmailSubject(body: string): string {
   return cleaned.length > MAX ? `${cleaned.slice(0, MAX - 1).trimEnd()}…` : cleaned;
 }
 
+/**
+ * Resolve the workspace's default email account id from openclaw.json
+ * (channels.email): the configured `defaultAccount` if valid, else the sole
+ * account when exactly one is configured, else null (ambiguous → caller errors).
+ * Mirrors the email plugin's resolveDefaultAccountId without coupling to it.
+ */
+function resolveDefaultEmailAccountId(): string | null {
+  try {
+    const cfgPath = join(homedir(), ".openclaw", "openclaw.json");
+    if (!existsSync(cfgPath)) return null;
+    const cfg = JSON.parse(readFileSync(cfgPath, "utf8")) as {
+      channels?: { email?: { defaultAccount?: string; accounts?: Record<string, unknown> } };
+    };
+    const email = cfg.channels?.email;
+    const accounts = email?.accounts && typeof email.accounts === "object" ? Object.keys(email.accounts) : [];
+    if (email?.defaultAccount && accounts.includes(email.defaultAccount)) return email.defaultAccount;
+    return accounts.length === 1 ? accounts[0] : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function sendRuntimeChannelMessage(
   api: OpenClawPluginApi,
   params: {
@@ -1691,9 +1714,14 @@ export async function sendRuntimeChannelMessage(
   // build/deploy story; reading the globalThis singleton is the same
   // thing without the coupling.
   if (channel === "email") {
-    const accountId = params.accountId?.trim();
+    // Default to the workspace's configured email account when the caller gives
+    // none — the common case (one account). This lets a flow send email without
+    // hardcoding the account (e.g. the committed agent backbone, which reads its
+    // account from config, not a baked-in name). Ambiguous (multiple, no
+    // default) still errors so we never guess.
+    const accountId = params.accountId?.trim() || resolveDefaultEmailAccountId();
     if (!accountId) {
-      return { ok: false, error: "email send requires accountId" };
+      return { ok: false, error: "email send requires accountId (none given and no single default email account is configured)" };
     }
     const runtime = getEmailChannelRuntimeFromGlobal();
     if (!runtime) {
