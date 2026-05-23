@@ -37,7 +37,7 @@ import * as nodePath from "node:path";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
 import { resolveFlow } from "../../../flowdown/lib/resolver.js";
 import { buildBranchMap } from "../../../flowdown/lib/stateMachine.js";
-import { workspaceFindByLocalPath } from "./workspace-manager.js";
+import { workspaceFindByLocalPath, workspaceGet } from "./workspace-manager.js";
 import type { ParsedFlow, FlowStep, FlowBranchInfo } from "../../../flowdown/lib/types.js";
 
 // ---------------------------------------------------------------------------
@@ -64,6 +64,11 @@ export const FlowStepInput = {
       description:
         "For 'start': flow name from its # Flow heading, or a workspace-relative path. " +
         "Resolved in the caller's workspace.",
+    },
+    workspaceId: {
+      type: "string",
+      description:
+        "For 'start': optional workspace id or slug to resolve the flow in. Defaults to the calling agent's workspace.",
     },
     inputs: {
       type: "object",
@@ -168,10 +173,22 @@ async function handleStart(
 
   const inputs = (params.inputs as Record<string, unknown> | undefined) ?? {};
 
-  // Resolve the flow file in the workspace via the canonical resolver
-  const workspace = await workspaceFindByLocalPath(workspaceDir);
+  // Resolve the flow's workspace. Normally the calling agent's workspaceDir
+  // locates it (an agent walks a flow in its own workspace). An explicit
+  // `workspaceId` (id or slug) overrides — so the loop can be driven from a
+  // context without an agent workspace (cross-workspace, or a test harness),
+  // mirroring flow_runs_start's workspaceId param.
+  const explicitWorkspaceId = typeof params.workspaceId === "string" ? params.workspaceId.trim() : "";
+  const workspace = explicitWorkspaceId
+    ? await workspaceGet(explicitWorkspaceId)
+    : await workspaceFindByLocalPath(workspaceDir);
   if (!workspace) {
-    return err("workspace_not_found", `No workspace registered for ${workspaceDir}`);
+    return err(
+      "workspace_not_found",
+      explicitWorkspaceId
+        ? `No workspace '${explicitWorkspaceId}'.`
+        : `No workspace registered for ${workspaceDir}. Pass workspaceId to target one explicitly.`,
+    );
   }
 
   const entry = resolveFlow(flowName, {
