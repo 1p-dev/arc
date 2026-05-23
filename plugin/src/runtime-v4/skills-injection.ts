@@ -16,7 +16,7 @@
  * Replaces the deprecated `skillPreamble → skills_load` pattern that
  * leaked `<skills_load>` markup into agent output (2026-05-17
  * zendesk-draft-replies bug). See
- * plugin/skills/flowdown-compiler-credentials/SKILL.md § 6 and
+ * plugin/skill-data/flowdown-compiler-credentials/SKILL.md § 6 and
  * engram/inbox/2026-05-18-skills-as-runtime-injection.md.
  */
 

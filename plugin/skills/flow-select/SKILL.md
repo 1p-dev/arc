@@ -52,10 +52,10 @@ A flow declares its choice in the `## Shape` section of its `FLOW.md`
 
 ## Route to the shape's router
 
-- **state-machine** → read `flow-router` (authoring, lint, compile, accept, run,
-  triggers, providers, debugging — the full v5 lifecycle). Its pattern catalogue
-  (approval / batch / webhook / race / cli / sub-flow / fanout) is in
-  `flow-shapes`.
+- **state-machine** → descriptor `state-machine-flow`, then router `flow-router`
+  (authoring, lint, compile, accept, run, triggers, providers, debugging — the
+  full v5 lifecycle). Its pattern catalogue (approval / batch / webhook / race /
+  cli / sub-flow / fanout) is in `flow-shapes`.
 - **agent** → read `agent-flow-router`. The agent shape instantiates the
   concierge backbone behind a charter rather than compiling an artifact; the
   protocol-level companion is the `concierge` skill.

@@ -5,7 +5,8 @@ import { dirname, isAbsolute, join } from "node:path";
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { getDb } from "./db.js";
-import type { FlowRun } from "../../flowdown/lib/types.js";
+import { DEFAULT_FLOW_SHAPE, type FlowRun, type FlowShape } from "../../flowdown/lib/types.js";
+import { parseFlow } from "../../flowdown/lib/parser.js";
 import { validateFlowRuntimeGrant } from "./flowRuntimeGrants.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { startFlowRuntimeLocalBridge, type FlowRuntimeMethodHandler } from "./flowRuntimeLocalBridge.js";
@@ -757,6 +758,25 @@ function resolveWorkspaceId(input: string): string {
 // and trigger registration regardless of how it's invoked — workers no
 // longer have to hand-roll a WebSocket gateway client to reach this code
 // path.
+// Resolve the v6 shape to stamp on a build. The source FLOW.md is the source
+// of truth (its `## Shape` section); an explicit `params.shape` overrides for
+// callers that already know it. Anything unrecognised, or an unreadable
+// source, falls back to state-machine so pre-v6 flows build unchanged.
+function resolveBuildShape(params: Record<string, unknown>, flowPath: string): FlowShape {
+  const known: FlowShape[] = ["state-machine", "agent", "llm-stepped"];
+  const explicit = typeof params.shape === "string" ? params.shape.trim() : "";
+  if ((known as string[]).includes(explicit)) return explicit as FlowShape;
+  try {
+    const src = typeof params.sourceText === "string" && params.sourceText
+      ? params.sourceText
+      : (existsSync(flowPath) ? readFileSync(flowPath, "utf8") : "");
+    if (src) return parseFlow(src, flowPath).shape;
+  } catch {
+    // unreadable / unparseable source -- fall through to the default
+  }
+  return DEFAULT_FLOW_SHAPE;
+}
+
 export async function runFlowBuild(params: Record<string, unknown>): Promise<{
   build: ReturnType<typeof createFlowBuild>;
   acceptance: Awaited<ReturnType<typeof runAcceptanceSmoke>> | null;
@@ -805,6 +825,7 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     workspaceId,
     flowName,
     flowPath,
+    shape: resolveBuildShape(params, flowPath),
     sourceText: typeof params.sourceText === "string" ? params.sourceText : undefined,
     artifact,
     compileReport: effectiveCompileReport,
