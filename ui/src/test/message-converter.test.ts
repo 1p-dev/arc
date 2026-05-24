@@ -51,3 +51,33 @@ describe("message-converter compaction handling", () => {
     expect(ids).toEqual(["c1", "c2"]);
   });
 });
+
+describe("message-converter user command display cleaning", () => {
+  it("strips the [date] envelope and clientId marker from a command turn", () => {
+    const out = convertToThreadMessages([
+      {
+        role: "user",
+        content:
+          "[Sun 2026-05-24 00:42 GMT+2] /compact\n<!-- clientId:7a0870d5-018c-4140-86e3-1f6d9d10b55c -->",
+        messageId: "cmd1",
+        transcriptSeqs: [20],
+      },
+    ]);
+    expect(out).toHaveLength(1);
+    expect(out[0].content).toBe("/compact");
+  });
+
+  it("leaves a normal bracketed message's date prefix intact (no slash command)", () => {
+    const out = convertToThreadMessages([
+      { role: "user", content: "[Tue 2026-05-12 21:16 GMT+2] check speed now", messageId: "cmd2", transcriptSeqs: [21] },
+    ]);
+    expect(out[0].content).toBe("[Tue 2026-05-12 21:16 GMT+2] check speed now");
+  });
+
+  it("strips a trailing clientId marker from a normal message", () => {
+    const out = convertToThreadMessages([
+      { role: "user", content: "hello there\n<!-- clientId:abc-123 -->", messageId: "cmd3", transcriptSeqs: [22] },
+    ]);
+    expect(out[0].content).toBe("hello there");
+  });
+});
