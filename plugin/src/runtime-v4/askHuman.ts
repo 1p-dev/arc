@@ -140,7 +140,7 @@ async function askHuman(
   //   3. spawn_fresh with NO resolved destination — contact has no
   //      reachable channel. We can't fire and forget; surface as an
   //      error so the flow can ask the operator to fix the contact.
-  let resolvedPattern: "A" | "channel_send";
+  let resolvedPattern: "A" | "channel_send" = "channel_send";
   let dest: { channel: string; accountId?: string; address: string; contactId?: string } | null = null;
   if (resolution.pattern === "A") {
     // Pre-existing live session bound to a channel destination. Send via
@@ -148,27 +148,28 @@ async function askHuman(
     // own host-LLM hook, which is fine; the runtime owns ask matching).
     resolvedPattern = "A";
     dest = pickDest(resolution.resolved);
-  } else {
-    // spawn_fresh from the resolver — we no longer spawn a mediator
-    // subagent. If a destination resolved, treat it like Pattern A
-    // (send-and-wait on that channel). If not, fail the ask cleanly.
-    if (resolution.resolved) {
+  } else if (resolution.resolved) {
+    // spawn_fresh from the resolver — we no longer spawn a mediator subagent.
+    // A destination resolved → treat it like Pattern A (send-and-wait).
+    resolvedPattern = "channel_send";
+    dest = pickDest(resolution.resolved);
+  }
+  if (!dest) {
+    // Build acceptance smoke: there's no real human/contact to deliver to (and
+    // the send is suppressed anyway). Use a placeholder destination so the ask
+    // still REGISTERS with its schema and the run suspends — the live-resume build
+    // check then drives the scripted reply through. Live runs still fail cleanly.
+    if (process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1") {
       resolvedPattern = "channel_send";
-      dest = pickDest(resolution.resolved);
+      dest = { channel: "email", address: "smoke@acceptance.local" };
     } else {
       return {
         error: "no_destination",
         message:
-          `Cannot ask: no reachable channel for this target. ${resolution.reason}. ` +
+          `Cannot ask: no reachable channel for this target. ${"reason" in resolution ? resolution.reason : "the resolved destination has no channel/address"}. ` +
           `Add a verified channel to the contact (see contacts-manage) or use target.kind='channel' with explicit channel + to.`,
       };
     }
-  }
-  if (!dest) {
-    return {
-      error: "no_destination",
-      message: "Cannot ask: the resolved destination has no channel/address.",
-    };
   }
 
   // allowFrom guard. A human ask emails the contact and then awaits their REPLY.
