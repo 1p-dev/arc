@@ -35,8 +35,8 @@ spawned run — so `flow_runs_start` redirects llm-stepped flows here.
 | understand the shape — model, when to pick it | `llm-stepped-flow` (descriptor) |
 | the strict driving contract (the flow_step loop, scope, terminal calls, escalation) | `flowdown-executor` |
 | author/edit one (a `shape: llm-stepped` FLOW.md — steps + keywords) | `flowdown` (shared authoring) + `flowdown-lint` |
-| run it | the `flow_step` tool: `flow_step({action:"start", flowName})`, then `complete`/`branch`/`fail`/`return`/`stop` per step |
-| a step needs WAIT / ASK OPERATOR / RUN FLOW / RUN JOB / delayed retry | escalate: re-author as `state-machine` (`flow-select` → `flow-router`) |
+| run it | the `flow_step` tool: `flow_step({action:"start", flowName})`, then `complete`/`branch`/`fail`/`return`/`stop` per step; `whereami` to re-show the current step |
+| a step needs a durable timer (delayed RETRY, or a standalone WAIT) | escalate: re-author as `state-machine` (`flow-select` → `flow-router`). ASK OPERATOR / RUN JOB / RUN FLOW do NOT escalate — the agent does them inline. |
 
 ## Keep it on rails
 
@@ -44,12 +44,15 @@ spawned run — so `flow_runs_start` redirects llm-stepped flows here.
   RETURN, RETRY, ON ERROR). The compiled-control keywords are interpreted at
   runtime by the harness — there is no Node codegen.
 - The LLM honours `scope` and makes exactly one terminal `flow_step` call per
-  step. Never skip, never reorder, never pick the next step. See
+  step. Never skip, never reorder, never pick the next step. It can call
+  `flow_step({action:"whereami"})` any time to re-show the current step. See
   `flowdown-executor`.
-- If it needs suspension, operator waits, sub-flows, or timers, it is not
-  llm-stepped — it is a state-machine flow.
+- The driver is a full agent, so ASK OPERATOR, RUN JOB and RUN FLOW run inline,
+  best-effort. Only a durable timer — a delayed RETRY, or a standalone WAIT — makes
+  it a state-machine flow instead.
 
 ## Old v1/v2 flows
 
-Pre-v6 inline flows convert to the v6 `shape: llm-stepped` format via the upgrade
-script (kept under `scripts/`). Run the linter after converting.
+Pre-v6 inline flows convert to the v6 `shape: llm-stepped` format (declare the
+shape, lint clean, drive via `flow_step`). See the migration in
+`updates/2026/0.2.1`. Run the linter after converting.

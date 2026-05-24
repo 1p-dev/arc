@@ -53,19 +53,34 @@ tool.
 `result` is a short summary of what happened + any outputs (raw JSON, not a
 stringified blob). Always echo the `runId` from the briefing.
 
-## Escalation — some steps can't run inline
+## Lost the thread? Ask for a refresh (not a terminal call)
 
-If a step needs **suspension** (WAIT), an **operator wait** (ASK OPERATOR), a
-**sub-flow** (RUN FLOW), an **async job** (RUN JOB), or a **delayed retry**, the
-tool returns `{ escalate: true }`. The inline stepper cannot do these. Stop and
-follow the recommendation: such a flow belongs in the **state-machine** shape
-(compile it, run via `flow_runs_start`), which owns suspend/resume, operator
-gates, timers, and sub-flows.
+- `flow_step({ action: "whereami", runId })` — re-inject the CURRENT step in full,
+  without advancing. Call it whenever you're unsure what step you're on or what it
+  asked. It is the safety net for the conductor model below.
+
+The harness keeps you in sync without re-priming every step: a step is shown in
+**full** the first time you reach it, as a **terse "do step <heading>" reminder** on
+a tight re-loop (you just saw the full version — the briefing carries `reminder`
+instead of `body`), and in full again once enough has happened. If a terse reminder
+isn't enough, call `whereami` for the full body.
+
+## Escalation — only durable timers can't run inline
+
+You are a full agent, so you do most steps **inline, best-effort** — including
+**ASK OPERATOR** (ask the operator and carry on when they reply), **RUN JOB** (spawn
+it), and **RUN FLOW** (run the sub-flow). Do NOT expect those to escalate.
+
+The tool returns `{ escalate: true }` ONLY for a genuinely durable **timer** that
+cannot survive one session — a **delayed RETRY**, or a **standalone WAIT** ("wait N
+hours/days", not the in-conversation wait after an ASK OPERATOR). When you see it,
+stop: that flow belongs in the **state-machine** shape (compile it, run via
+`flow_runs_start`), which owns durable suspend/resume and timers.
 
 ## Do not
 
 - Do not pick the next step, skip a step, or reorder — the harness decides.
-- Do not make more than one terminal call per step.
+- Do not make more than one terminal call per step (`whereami` is not terminal).
 - Do not act outside the current step's `scope`, however obvious the next step
   looks.
 - Do not follow a GOTO/STOP/RETURN yourself — report `complete`/`branch` and let

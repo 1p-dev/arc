@@ -34,13 +34,14 @@ spawned process and no Node codegen.
 - The work needs LLM judgement at each step, AND
 - the order must stay tight and auditable step by step (you want the harness to
   say "do this step, not the next"), AND
-- no step needs to suspend for hours, wait on an operator, call a sub-flow, or
-  run on a timer.
+- no step needs a durable timer that must survive a single session.
 
-If the steps are fully deterministic, pick `state-machine` (compiled). If it is
-an open conversation the LLM should drive freely, pick `agent`. If a step needs
-suspension / operator waits / sub-flows / timers, it is a state-machine flow —
-the stepper will escalate. (See `flow-select`.)
+The driver is a full agent, so ASK OPERATOR, RUN JOB and RUN FLOW run inline,
+best-effort — they do NOT force another shape. If the steps are fully
+deterministic, pick `state-machine` (compiled). If it is an open conversation the
+LLM should drive freely, pick `agent`. Only a step needing a **durable timer** (a
+delayed RETRY, or a standalone WAIT of hours/days) is a state-machine flow — the
+stepper escalates that. (See `flow-select`.)
 
 ## Guarantees
 
