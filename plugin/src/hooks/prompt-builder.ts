@@ -134,7 +134,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
 
     // Large attachments: if a big/archive upload recently landed in this
-    // agent's workspace, surface a warning + force-load the large-attachment
+    // agent's workspace, surface a warning + force-load the attachment
     // skill this turn. `hasPendingLargeUploads()` is a cheap map.size check so
     // the common (nothing pending) case costs nothing.
     const pendingLargeUploads = hasPendingLargeUploads()
@@ -288,16 +288,16 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       }
 
       // Large-attachment handler: a big/archive upload just landed in this
-      // workspace. Force-load the `large-attachment` skill so the agent has the
+      // workspace. Force-load the `attachment` skill so the agent has the
       // decision procedure immediately, without a skills_load round-trip
       // (mirrors the forge / flow-editor / channel injections above).
       if (pendingLargeUploads.length > 0) {
         const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map((s) => s.name));
-        if (!alreadyLoaded.has("large-attachment")) {
-          const content = await readSkillContent("large-attachment");
+        if (!alreadyLoaded.has("attachment")) {
+          const content = await readSkillContent("attachment");
           if (content) {
-            const skillPath = nodePath.join(os.homedir(), ".openclaw", "skills", "large-attachment", "SKILL.md");
-            skillsVisibility.forceLoaded.push({ name: "large-attachment", content, path: skillPath });
+            const skillPath = nodePath.join(os.homedir(), ".openclaw", "skills", "attachment", "SKILL.md");
+            skillsVisibility.forceLoaded.push({ name: "attachment", content, path: skillPath });
           }
         }
       }
@@ -456,7 +456,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       const sections = [
         notFoundWarning,     // urgent loop-break, top so the agent sees it first
         pendingFlowAsksSection, // PENDING_FLOW_ASKS — high-priority interrupt-style block
-        largeUploadSection,  // UPLOADED_FILES — interrupt block; large-attachment skill force-loaded above
+        largeUploadSection,  // UPLOADED_FILES — interrupt block; attachment skill force-loaded above
         updateGateDirective, // main-only; empty unless platform is stale
         customPrepend,
         forgeSessionDirective,

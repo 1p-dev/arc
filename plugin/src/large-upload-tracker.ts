@@ -1,6 +1,6 @@
 /**
  * Tracks recent large / archive uploads per workspace so the prompt builder
- * can warn the agent -- and force-load the `large-attachment` skill -- the
+ * can warn the agent -- and force-load the `attachment` skill -- the
  * next time it builds a prompt for that workspace.
  *
  * Why a tracker and not a tool-result hint: uploads arrive via the
@@ -12,7 +12,7 @@
  * reads it. State is shared across the plugin's two eval contexts via
  * `globalThis`, the same mechanism `llmInputCache` uses.
  *
- * This is the UX half of the large-attachment work -- help the agent and user
+ * This is the UX half of the attachment work -- help the agent and user
  * decide what to do with the file. The stability half (the search-index crawl
  * was made async/yielding so a many-file upload can no longer starve the
  * gateway event loop) lives in plugin/src/events/search-documents.ts. See
@@ -46,7 +46,7 @@ const DEFAULT_LARGE_BYTES = 25 * 1024 * 1024;
 /**
  * Archives trigger at ANY size. A zip/tar is almost always a bundle the user
  * wants something done with (build a memory space, organise, process), so we
- * surface the large-attachment skill for most archive uploads and let the
+ * surface the attachment skill for most archive uploads and let the
  * skill decide whether to ask the user or, when the intent is obvious, just
  * get on with it.
  */
@@ -174,7 +174,7 @@ export function renderLargeUploadSection(items: LargeUploadItem[]): string {
     "# UPLOADED_FILES",
     "",
     "Someone just uploaded the file(s) below. This is the start of a task, not",
-    "noise. Follow the `large-attachment` skill (force-loaded for you this turn):",
+    "noise. Follow the `attachment` skill (force-loaded for you this turn):",
     "size it up first (do NOT blindly unpack a big archive), then work out what",
     "they want -- build a memory space / knowledge base from it, organise it,",
     "process or analyse it, or just store it. If the intent isn't already obvious",
