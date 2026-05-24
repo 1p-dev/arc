@@ -33,17 +33,23 @@ export interface PageHeaderProps {
 
 export function PageHeader({ icon: Icon, title, description, actions, className }: PageHeaderProps) {
   return (
-    <div className={`flex items-start gap-3 ${className ?? ""}`}>
-      <div className="w-10 h-10 rounded-lg bg-sidebar-accent flex items-center justify-center shrink-0">
-        <Icon className="w-5 h-5 text-brand-icon" strokeWidth={2} />
+    <div className={`flex flex-col md:flex-row md:items-start gap-3 ${className ?? ""}`}>
+      <div className="flex items-start gap-3 min-w-0 flex-1">
+        <div className="w-10 h-10 rounded-lg bg-sidebar-accent flex items-center justify-center shrink-0">
+          <Icon className="w-5 h-5 text-brand-icon" strokeWidth={2} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <h1 className="text-2xl font-semibold leading-tight break-words">{title}</h1>
+          {description ? (
+            <p className="text-sm text-muted-foreground mt-1 max-w-2xl">{description}</p>
+          ) : null}
+        </div>
       </div>
-      <div className="min-w-0 flex-1">
-        <h1 className="text-2xl font-semibold leading-tight">{title}</h1>
-        {description ? (
-          <p className="text-sm text-muted-foreground mt-1 max-w-2xl">{description}</p>
-        ) : null}
-      </div>
-      {actions ? <div className="shrink-0 md:mt-1.5 flex items-center gap-2">{actions}</div> : null}
+      {actions ? (
+        /* Wraps below the title on mobile so the title gets full width and
+           the actions row can flex-wrap freely. */
+        <div className="shrink-0 md:mt-1.5 flex flex-wrap items-center gap-2">{actions}</div>
+      ) : null}
     </div>
   );
 }

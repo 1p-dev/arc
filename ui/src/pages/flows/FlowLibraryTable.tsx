@@ -438,8 +438,8 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
       )}
 
       {filtered.length > 0 && (
-        <div className="overflow-hidden rounded-lg border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
-          <table className="w-full text-sm">
+        <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
+          <table className="w-full min-w-[720px] text-sm">
             <thead className="bg-muted/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
               <tr>
                 <th className="text-left px-4 py-3 w-8"></th>
@@ -493,8 +493,8 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
           </button>
 
           {showDisabled && (
-            <div className="mt-3 overflow-hidden rounded-xl border bg-card opacity-80">
-              <table className="w-full text-sm">
+            <div className="mt-3 overflow-x-auto rounded-xl border bg-card opacity-80">
+              <table className="w-full min-w-[720px] text-sm">
                 <tbody>
                   {disabledFlows.map((f) => {
                     const key = flowKey(f);

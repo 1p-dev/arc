@@ -381,8 +381,8 @@ export default function Alerts() {
                       enabled ? "border-border bg-card" : "border-border/60 bg-muted/20"
                     }`}
                   >
-                    <div className="flex items-center gap-3 px-5 py-4">
-                      <div className={`flex items-center justify-center w-10 h-10 rounded-xl ${enabled ? "bg-brand-icon/10 text-brand-icon" : "bg-muted text-muted-foreground"}`}>
+                    <div className="flex items-center gap-2 sm:gap-3 px-3 sm:px-5 py-4">
+                      <div className={`shrink-0 flex items-center justify-center w-10 h-10 rounded-xl ${enabled ? "bg-brand-icon/10 text-brand-icon" : "bg-muted text-muted-foreground"}`}>
                         {spec.id === "in-app" ? <Bell className="w-4 h-4" /> : <MessageCircle className="w-4 h-4" />}
                       </div>
                       <div className="flex-1 min-w-0">
