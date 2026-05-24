@@ -28,6 +28,16 @@ It does **not** say how the implementation works. No queues, no "on first entry"
 
 The compiled artifact runs as a sequence of process invocations (trigger + one resume per matched event), so steps that **WAIT** for an operator or external callback yield naturally — no special syntax in FLOW.md, no "long-running process" caveat.
 
+## Companion: `REVIEW.md` (authoritative amendments)
+
+A flow dir may carry a `REVIEW.md` next to `FLOW.md`. It is the operator's
+**authoritative amendments** file: pre-flight dependency resolutions (which contact
+list "team" is, which calendar to book) and corrections captured during the testing
+phase. The compiler reads it and honours it **over** the FLOW.md where they differ,
+so corrections survive across compiles and small patches don't need a full
+recompile. Keep FLOW.md the plain-English business description; put operational
+resolutions/corrections in REVIEW.md. Format + the wider loop: `planning/flow-review/`.
+
 Technical hints go in `> Hint:` lines. The visible flow reads cleanly with hints suppressed.
 
 Bad:

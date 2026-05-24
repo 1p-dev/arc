@@ -95,10 +95,15 @@ What's compile-specific is the **prompt** and the **read-list**. `claw`
 cannot load OpenClaw skills; it only reads files you point it at, in a
 fresh context, so the read-list IS its entire knowledge:
 
-- `<basePath>/plan.md` — the spec; implement exactly this
+- `<basePath>/plan.md` — the spec; implement exactly this (the plan already folds
+  in any `REVIEW.md` amendments — see below)
 - `<runtime>/lib/CATALOGUE.md` — primitive index + shape→reference table
 - every file under the closest `<runtime>/lib/examples/<ref>/` — the shape to copy
 - `FLOW.md` — the source
+- `REVIEW.md` (if present) — the operator's AUTHORITATIVE amendments + corrections
+  from prior testing. Where it conflicts with FLOW.md, REVIEW.md wins. The plan
+  should already reflect it; honour it if you read the source directly. See
+  `planning/flow-review/`.
 
 Resolve `<runtime>` once: `find / -path '*/flowdown/runtime/js/lib/CATALOGUE.md' 2>/dev/null | head -1`. Hand claw this prompt, wrapped in the claw-code Pattern 2 invocation:
 

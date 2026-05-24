@@ -24,8 +24,16 @@ Before loading any other skill, before thinking about templates: **read source F
 ### What you do
 
 1. Open source FLOW.md (path in spawn brief).
-2. Read `## Description`, `## Trigger`, `## Requires`, `## What This Process Needs`, `## Business Rules` — wherever the prose describes what the flow DOES.
-3. List every verb that maps to a runtime side effect:
+2. **Open `REVIEW.md` in the same flow dir if it exists.** It holds the operator's
+   AUTHORITATIVE amendments: clarifications, pre-flight dependency resolutions, and
+   corrections from prior testing rounds. Treat every amendment as overriding or
+   clarifying the FLOW.md — e.g. which contact list "team" maps to, the exact policy
+   thresholds, what "book it" actually writes to. The Coverage Contract and the
+   whole plan MUST reflect them, and `plan.md` must note which amendments it applied.
+   If an amendment already resolves a dependency the FLOW.md left ambiguous, you do
+   NOT need to ask the operator — the answer is there. (See `planning/flow-review/`.)
+3. Read `## Description`, `## Trigger`, `## Requires`, `## What This Process Needs`, `## Business Rules` — wherever the prose describes what the flow DOES.
+4. List every verb that maps to a runtime side effect:
    - "sends" / "delivers" / "invites" / "messages" → `rt.notifyHuman` or channel send
    - "asks" / "approves" / "confirms" / "checks with the operator" → `rt.askHuman` (operator or contact target)
    - "waits for" / "collects" / "listens for replies" → `rt.awaitMatch`
@@ -33,7 +41,7 @@ Before loading any other skill, before thinking about templates: **read source F
    - "classifies" / "extracts" / "summarises" → `rt.callAgentJson` with schema
    - "notifies" / "alerts" / "reports to" → `rt.notifyHuman` (no reply)
    - "checks" / "looks up" / "reads from" → read-only skill call or direct read
-4. Draft the Coverage Contract — one row per verb. Don't fill implementation cells (worker does that). Fill the verb cell with FLOW.md phrasing AND the required runtime call.
+5. Draft the Coverage Contract — one row per verb. Don't fill implementation cells (worker does that). Fill the verb cell with FLOW.md phrasing AND the required runtime call.
 
 ### Coverage Contract table format
 
