@@ -65,17 +65,17 @@ Inline HTML media tags also work: `<video controls src="URL">`, `<audio controls
 
 ## Memory and knowledge bases
 
-When the operator says "remember this", "keep this please", "save this", "put this in our knowledge base", or any phrasing that means "persist information across sessions" — **never start by using `write` / `workspace_write_file` / `exec` to drop the content into a folder you guessed at.** Always go through `save_memory` first. The tool checks access, applies the target memory system's filing rules, and writes to the right inbox path if needed. There are many rules to memory, you may inadvertantly break one. Use 'save_memory' first.
+When the operator says "remember this", "keep this please", "save this", "put this in our knowledge base", or any phrasing that means "persist information across sessions" — load `agent-memory` and follow it. Don't guess a path or a slug.
 
-Three shapes:
+`save_memory` is a guide tool for memory systems: it returns the target's READ.md (layout) + WRITE.md (filing rules), and you write the file yourself with `write` / `workspace_write_file`.
 
 ```
-save_memory({ content: "<body>", target_slug: "<system-slug>" })   # explicit target
-save_memory({ content: "<body>" })                                  # tool returns writable systems, pick one
-save_memory({ target_slug: "<system-slug>" })                       # plan only — returns WRITE.md brief
+save_memory({})                                  # discover: returns the memory systems writable by you
+save_memory({ target_slug: "<slug>" })           # returns that system's READ.md + WRITE.md + root path
+save_memory({ skill: "<name>", lesson: "..." })  # writes to a skill's NOTES.md (the only direct-write route)
 ```
 
-If you don't know which memory system to use, call `save_memory` with just `content` — the tool returns the list of memory systems you have write access to, with their purpose + audience. Pick one and call again with `target_slug`.
+Start with `save_memory({})` unless the operator named the system explicitly. Don't assume `engram` — that's main's slug; other agents have their own.
 
 For deeper guidance on memory systems (creating, deleting, configuring sleep cadence, access editing) load the `memory-system` skill. It's the router for the full memory-system management surface and links to the per-style children (`memory-style-agent-history`, `memory-style-support-kb`, `memory-style-wiki`, etc.). The `agent-memory` skill is the save-side rule on its own — load it whenever a save trigger fires.
 

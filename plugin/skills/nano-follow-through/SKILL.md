@@ -60,7 +60,7 @@ If neither asking nor scheduling is the right move (truly out of scope, or the q
 
 ## If the investigation reveals a broader platform issue
 
-If the findings suggest a missing capability, a bug, or a documentation gap, save a learning before closing the job -- update the relevant skill (see `nano-loop` step 3) or log it in `engram/memory.md`. Don't close silently. The next agent will hit the same wall otherwise.
+If the findings suggest a missing capability, a bug, or a documentation gap, save a learning before closing the job -- update the relevant skill (see `nano-loop` step 3) or save it into a memory system via `save_memory` (`save_memory({})` to find the writable one, then file it). Don't close silently. The next agent will hit the same wall otherwise.
 
 ## Red flags in your own drafted reply
 

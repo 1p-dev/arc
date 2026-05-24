@@ -15,11 +15,10 @@
  *    `workspace_write_file`. A warning surfaces in every response: not
  *    reading WRITE.md before saving can destabilise the system.
  *
- * 2. Direct-write routes (skill notes / legacy engram core):
- *    The tool DOES write immediately and returns a confirmation.
- *      - `skill` + `lesson` -> append to <skill>/NOTES.md
- *      - `lesson` alone -> append to this workspace's engram/memory.md Core
- *    These are the only routes where save_memory has side effects.
+ * 2. Direct-write route (skill notes):
+ *    `skill` + `lesson` -> append to <skill>/NOTES.md. The only route
+ *    where save_memory has side effects. `lesson` alone (no skill,
+ *    no target) is refused — the v1 engram/memory.md fallback is gone.
  */
 
 import * as fs from "fs/promises";
@@ -149,12 +148,12 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
         lesson: {
           type: "string",
           description:
-            "One clear sentence describing what to remember. Required for the skill-notes route and the engram-core fallback. Max 1200 chars. Ignored for memory-system routes (those use the LLM-written file body, not this param).",
+            "One clear sentence describing what to remember. Required for the skill-notes route (`skill` + `lesson`). Max 1200 chars. Ignored for memory-system routes (those use the LLM-written file body, not this param).",
         },
         kind: {
           type: "string",
           description:
-            "Optional short tag rendered in brackets before the entry, e.g. [mistake], [preference], [decision], [fact], [workflow], [tool behaviour]. Only used for skill-notes and engram-core routes.",
+            "Optional short tag rendered in brackets before the entry, e.g. [mistake], [preference], [decision], [fact], [workflow], [tool behaviour]. Only used for the skill-notes route.",
         },
       },
     },
@@ -186,7 +185,7 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
           if (!resolved) {
             return err(
               "skill_not_found",
-              `skill '${skillName}' not resolvable. Use skills_search to find the exact name, or omit \`skill\` to save to engram/memory.md instead.`,
+              `skill '${skillName}' not resolvable. Use skills_search to find the exact name, or drop \`skill\` and use \`target_slug\` to file this in a memory system instead.`,
             );
           }
           const skillEntry = `- ${formatFriendlyDate(now)} [${kind}] ${lessonRaw}`;

@@ -6,7 +6,7 @@ Read the `job-coordinator` skill for detailed guidance on every topic below.
 
 ## Step 0: Recall
 
-Check `engram/memory.md` for anything relevant. If useful context exists for sub-agents, write a concise `context.md` to the workspace root. Skip if nothing relevant.
+Run `context_search` for anything relevant to this job. If useful context exists for sub-agents, write a concise `context.md` to the workspace root. Skip if nothing relevant.
 
 ## Step 1: Plan
 
@@ -69,7 +69,7 @@ Look through this job's history for:
 | Kind of finding | Do this |
 |-----------------|---------|
 | **Skill inaccuracy** you can confirm (small, safe edit) | **FIX it**: edit the skill file directly. Read `skill-learning` if unsure. A one-line hint in a SKILL.md beats a hundred engram entries. |
-| **Engram entry stale / wrong** (correction clearly right) | **FIX the memory entry**: edit `engram/memory.md` or the referenced concept file. |
+| **Memory entry stale / wrong** (correction clearly right) | **FIX it**: `save_memory({ target_slug })` to fetch the system's WRITE.md, then edit the referenced concept file directly. |
 | **Operator preference / coordination lesson / project-specific fact** | **Spawn Engram**: `session_digest(sessionKey: "self")`, then `sessions_spawn(agentId: "general", task: "You are the Engram learning agent. Read and follow ENGRAM.md, then process this session digest:\n\n<digest>", label: "Engram")`. Do not wait. |
 | **Missing credential / config / service** a future job will also hit | **ALERT the operator** via `operator_ask` if you need a reply, otherwise `operator_notify`: include the exact path or endpoint, the scope required, and which task blocked on it. You cannot fix this; the operator must. |
 | **Gateway / plugin / engine bug** | **NOTE it** at `engram/inbox/<YYYY-MM-DD>-engine-<slug>.md` with `jobId`, `runId`, observed vs expected. Do not patch engine code yourself. |

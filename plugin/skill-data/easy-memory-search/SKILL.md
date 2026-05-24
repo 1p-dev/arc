@@ -64,17 +64,15 @@ Engram is one memory system. Public knowledge bases for support bots are another
 
 ## save_memory — one tool, smart routing
 
-Agents call `save_memory` and it routes to the right memory system. It's the only way to write into memory — raw `write` / `workspace_write_file` / shell `cp` are forbidden because they skip access checks and get paths wrong.
+Agents call `save_memory` to find where a memory belongs. For memory systems it's a **guide tool** — it returns the target's READ.md (layout) + WRITE.md (filing rules) and the agent writes the file itself with `write` / `workspace_write_file`. It does not write memory-system files directly.
 
 ```
-save_memory({ content: "<body>", target_slug: "<system>" })    # explicit target
-save_memory({ content: "<body>" })                              # discovery: returns writable systems to pick from
-save_memory({ target_slug: "<system>" })                        # plan only: returns WRITE.md brief
-save_memory({ lesson: "<one-liner>", skill: "<name>" })         # appends to skill's NOTES.md
-save_memory({ lesson: "<one-liner>" })                          # engram/memory.md Core fallback
+save_memory({})                                  # discovery: returns the systems writable by this agent
+save_memory({ target_slug: "<system>" })         # returns that system's READ.md + WRITE.md + root path
+save_memory({ skill: "<name>", lesson: "<one-liner>" })   # writes to the skill's NOTES.md (only direct-write route)
 ```
 
-The tool checks `access.json` `w` flag before writing. If denied, returns a structured error with the access summary so the agent knows to ask the operator. For `public` memory systems, the tool returns a warning on first call; the agent re-reads its content for sensitive material before calling again with `acknowledge_public: true`.
+A bare `save_memory({ lesson })` with no target or skill is refused — there's no engram-core fallback any more. The tool checks `access.json` (read access to see the guide) and surfaces the audience so the agent knows whether a system is public before saving sensitive content there.
 
 Sandboxed agents have their own custom tooling (deferred).
 

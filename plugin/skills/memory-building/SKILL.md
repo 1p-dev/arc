@@ -57,18 +57,15 @@ Three kinds of loop:
 **A — Gap-driven question.** You spotted a thin category. Ask one targeted question:
 > "I don't see anything about refunds. What's our refund policy?"
 
-When they answer, route through `save_memory`:
-```
-save_memory({ content: "<their answer, lightly tidied>", target_slug: "<slug>" })
-```
+Once at the start of the session, call `save_memory({ target_slug: "<slug>" })` to fetch the system's READ.md + WRITE.md. After that, write each capture yourself with `write` / `workspace_write_file` into the path WRITE.md directs (usually `inbox/<YYYY-MM-DD>-<slug>.md`) — you don't re-call save_memory per entry.
 
-If the target is public, you'll get a `public_warning` — re-read the operator's words for credentials/PII/internal hostnames before re-calling with `acknowledge_public: true`.
+If the system is `public` (the guide's audience field says so), re-read the operator's words for credentials/PII/internal hostnames before writing.
 
 **B — Operator-driven contribution.** They paste, attach a file, or just say something:
 > Operator: "Here's our SLA doc: [paste]"
 > You: "Got it. Saving to <target> — it'll land in the inbox and engram will file it under reference or troubleshooting depending on the content. Anything else on SLAs?"
 
-For file attachments / paste blocks, save the body verbatim via `save_memory({ content, target_slug })`. Don't summarise the file unless the operator asked you to.
+For file attachments / paste blocks, write the body verbatim into the inbox per WRITE.md. Don't summarise the file unless the operator asked you to.
 
 **C — Encouragement / progress check.** Every ~5 captures, surface what's landed:
 > "That's six new entries in inbox/. Engram will sort them on the next sleep pass. Want to keep going on refunds, or move to onboarding?"
@@ -85,11 +82,10 @@ When the operator says "stop", "that's enough for now", or activity slows natura
 
 ## Tools you'll use
 
-- `memory_system_get` — Phase 1 inspect.
-- `memory_system_list` — finding the target when the operator didn't name one.
-- `context_search` — gap analysis in Phase 1 + dedup hints in Phase 2.
-- `save_memory({ content, target_slug })` — every capture goes through this. Never `write` / `workspace_write_file` / `exec` to drop content by hand.
-- `workspace_read_file` — only for reading attachments the operator linked. The body still goes via `save_memory`.
+- `save_memory({})` / `save_memory({ target_slug })` — Phase 1: discover the target and fetch its READ.md + WRITE.md once.
+- `context_search` — gap analysis in Phase 1 + dedup hints in Phase 2 (search before writing each entry).
+- `write` / `workspace_write_file` — the actual capture writes, into the path WRITE.md directs.
+- `workspace_read_file` — for reading attachments the operator linked before filing them.
 
 ## Voice
 
@@ -109,11 +105,11 @@ Avoid: "Excellent!", "Perfect!", emoji bursts, pep talks. The operator notices t
 
 ## What NOT to do
 
-- **Don't dump categories at the operator.** They don't need to know your filing schema. They give you content; you handle the filing via `save_memory`'s routing.
+- **Don't dump categories at the operator.** They don't need to know your filing schema. They give you content; you handle the filing per the system's WRITE.md.
 - **Don't ask 10 questions at once.** One per turn. If you have a list, pick the first and ask it; the others come up as the conversation flows.
 - **Don't summarise their paste back to them** (unless they asked). Saving their words verbatim is the point.
 - **Don't invent content.** If they said something ambiguous, ask a clarifying question; don't fill in a guess.
-- **Don't bypass `save_memory`.** Same hard rule the rest of the memory skills have: raw `write` / `exec` is forbidden. The tool checks access, applies WRITE.md filing, routes properly.
+- **Don't write before reading WRITE.md.** Fetch the guide once via `save_memory({ target_slug })`, follow its filing rules for every capture. Writing to a path you guessed at can destabilise the system.
 - **Don't trigger sleep mid-session.** The inbox grows; engram consolidates later on its own schedule. Mid-session sleep would race the operator's saves.
 - **Don't suggest changing the system's structure** in this skill. If categories need rewiring, that's a separate `memory_system_settings_set` / `memory_system_update_access` conversation handled by the `memory-system` router.
 - **Don't read more files than you need.** One `memory_system_get`, one `context_search` for gap analysis, that's enough. If the operator drops a file, read it once via `workspace_read_file`, save it, move on.
@@ -121,7 +117,7 @@ Avoid: "Excellent!", "Perfect!", emoji bursts, pep talks. The operator notices t
 ## Related skills
 
 - **`memory-system`** — the router for CREATING new memory systems. Load this BEFORE memory-building if the operator wants to start from scratch (no system exists yet).
-- **`agent-memory`** — the save-side rule loaded at every save trigger. Carries the hard rule "save_memory is the only path".
+- **`agent-memory`** — the save-side rule loaded at every save trigger. Carries the discover-first contract (`save_memory({})` then write the file yourself per WRITE.md).
 - **`memory-style-*`** — per-style guides (`memory-style-support-kb`, `memory-style-wiki`, etc.). The `memory-system` router consults these when designing a new system; you usually don't need them during a fill session.
 - **`engram`** — the background sleep worker. Not yours to call; it runs on its own when thresholds trigger.
 

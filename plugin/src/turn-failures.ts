@@ -284,7 +284,7 @@ export function buildFailuresWarning(sessionKey: string): string {
     "",
     "**First choice: update the skill that owns this tool / API / area.** A one-line hint inside the right SKILL.md loads automatically for every agent that reads that skill -- it reaches the whole fleet, not just your future sessions. For tool failures, the lesson almost always belongs in a skill.",
     "",
-    "Fallbacks: `save_memory` (quick one-line entry into `engram/memory.md` -- use only for project-local facts you alone need to remember), or edit the relevant `.flow.md` if a flow itself is broken. `agent-memory` has the decision tree and the file-level how-to.",
+    "Fallbacks: `save_memory({ skill, lesson })` to attach the lesson to a skill's NOTES.md, or `save_memory({})` to file it into a memory system, or edit the relevant `.flow.md` if a flow itself is broken. `agent-memory` has the decision tree and the file-level how-to.",
     "",
     "This warning clears once any save is recorded. Do not skip -- the warning will keep showing until the lesson is persisted.",
   ].join("\n");

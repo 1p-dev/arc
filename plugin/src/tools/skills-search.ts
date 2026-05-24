@@ -64,9 +64,8 @@ export function createSkillsSearchTool(workspaceDir?: string, agentId?: string) 
             message:
               "No matching skills found. Try these alternatives: " +
               "(1) rephrase your query with different words, " +
-              "(2) search Fold with memory_search for relevant code, docs, or learned patterns, " +
-              "(3) check engram/memory.md for previously learned workflows, " +
-              "(4) use the universal-skills-manager skill to search external registries (SkillsMP, SkillHub, ClawHub).",
+              "(2) run context_search for relevant code, docs, or learned patterns in your memory systems, " +
+              "(3) use the universal-skills-manager skill to search external registries (SkillsMP, SkillHub, ClawHub).",
           });
         }
 
