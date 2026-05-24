@@ -234,32 +234,10 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
       return;
     }
     if (code === 0) {
-      // v4 exit-and-resume: an artifact that called rt.await exits 0
-      // to suspend; the run should NOT be marked completed. Only mark
-      // completed if rt.result already set the row to a terminal
-      // state (saveResult does this) — finishRun is then a no-op
-      // because the row is already terminal. If there are open waits,
-      // we're suspended; transition to "suspended" but stay open.
-      try {
-        const openWaits = listOpenWaitsForRun(run.id);
-        if (openWaits.length > 0) {
-          // Mark suspended so observers can tell the artifact has
-          // yielded. The dispatcher will resume the run when an
-          // event matches the open wait.
-          void applyTransition(run.id, (current) => {
-            if (TERMINAL_STATUSES.has(current.status)) return { runAfter: current, events: [] };
-            return {
-              runAfter: { ...current, status: "suspended" },
-              events: [{ kind: "artifact_yielded", payload: { code, signal, waits: openWaits.length }, triggeredBy: "runtime" }],
-            };
-          });
-          return;
-        }
-      } catch { /* fall through to legacy completion path */ }
-      void finishRun(run.id, "completed", "artifact_completed", {
-        code,
-        signal,
-      }, "completed");
+      // v4 exit-and-resume: an artifact that called rt.await exits 0 to suspend;
+      // one that called rt.result is already terminal. settleArtifactExit0
+      // routes both (open waits → suspended, none → completed).
+      void settleArtifactExit0(run.id, code, signal).catch(() => undefined);
       return;
     }
     const payload = {
@@ -283,6 +261,41 @@ function listOpenWaitsForRun(runId: string): unknown[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * Settle a run after its artifact process exits cleanly (exit 0). Shared by the
+ * start AND resume close handlers so both follow one lifecycle:
+ *   - open waits remain → the artifact yielded on an ask/timer/event, so move
+ *     the run to `suspended` and let the dispatcher resume it on the next match;
+ *   - no open waits → it finished (rt.result already marked it completed, or it
+ *     exited without yielding), so settle `completed` (idempotent if terminal).
+ *
+ * The resume path MUST do this too — its await handler only records the wait, it
+ * never transitions the run. Without this a re-suspending resume (a chained ask:
+ * the artifact resumes, does its step, then suspends again on a fresh ask) would
+ * stay `running` forever and never wake again, stranding the run. Pairs with the
+ * resume spawn flipping the run back to `running`, so the active window is
+ * observable and a reply landing mid-resume is not dropped by the
+ * already_active guard.
+ */
+export async function settleArtifactExit0(
+  runId: string,
+  code: number | null,
+  signal: NodeJS.Signals | null,
+): Promise<void> {
+  const openWaits = listOpenWaitsForRun(runId);
+  if (openWaits.length > 0) {
+    await applyTransition(runId, (current) => {
+      if (TERMINAL_STATUSES.has(current.status)) return { runAfter: current, events: [] };
+      return {
+        runAfter: { ...current, status: "suspended" },
+        events: [{ kind: "artifact_yielded", payload: { code, signal, waits: openWaits.length }, triggeredBy: "runtime" }],
+      };
+    });
+    return;
+  }
+  await finishRun(runId, "completed", "artifact_completed", { code, signal }, "completed");
 }
 
 // ---------------------------------------------------------------------------
@@ -326,6 +339,22 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
     });
     return run;
   }
+
+  // Mark the run active again for the duration of this resume. The run was
+  // "suspended" while it waited; flipping it to "running" makes the active
+  // window observable so the NEXT wakeup is not delivered while THIS resume
+  // process is still alive. Without this the run stays "suspended" the whole
+  // time a resume runs, so a chained-ask resume (one that suspends again on a
+  // fresh ask) looks idle the instant the new wait is registered — and a reply
+  // that lands before this process exits is dropped by the already_active guard
+  // above, consuming the wait with no resume. The close handler below
+  // transitions it back to "suspended" (open waits remain) or to terminal.
+  await applyTransition(params.runId, (current) => {
+    if (TERMINAL_STATUSES.has(current.status) || current.status === "running") {
+      return { runAfter: current, events: [] };
+    }
+    return { runAfter: { ...current, status: "running" }, events: [] };
+  });
 
   const artifact = normaliseArtifact(run.artifactSnapshot as FlowArtifactSpec);
   if (ensureRuntimeVendored(artifact.cwd)) {
@@ -406,14 +435,15 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
     revokeFlowRuntimeGrant(grant.id);
     if (active.stopping) return;
     if (code === 0) {
-      // Exit 0 from a resume invocation is the normal case — it means the
-      // artifact either called rt.result (run will be finished by the
-      // result handler) OR called rt.await (registered a new wait and
-      // exited). Either way the close handler shouldn't mark the run
-      // terminal unless the artifact failed to do either. We record the
-      // close as `artifact_yielded` and let the result/await handlers
-      // mark terminal state when they fire.
-      appendRuntimeEvent(run.id, "artifact_yielded", { code, signal });
+      // Exit 0 from a resume means the artifact either called rt.result
+      // (saveResult already marked it completed) OR called rt.await —
+      // registering a NEW wait and exiting because it suspended again (a
+      // chained ask). The await handler only records the wait; it does NOT
+      // transition the run, so settle it here exactly like the start path:
+      // open waits → back to "suspended" (the dispatcher resumes on the next
+      // match); none → completed. Before this a re-suspending resume was left
+      // stuck in "running" forever and never woke again.
+      void settleArtifactExit0(run.id, code, signal).catch(() => undefined);
       return;
     }
     const payload = { code, signal };
