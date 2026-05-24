@@ -134,7 +134,7 @@ export default function Memories() {
               </p>
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-3 shrink-0">
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 shrink-0">
             <StatTile label="TOTAL MEMORIES" value={totalCount} hint="across all audiences" />
             <StatTile label="INTERNAL" value={internalCount} hint="private to this instance" />
             <StatTile label="PUBLIC" value={publicCount} hint="visible to bots & customers" />

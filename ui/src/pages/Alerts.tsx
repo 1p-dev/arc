@@ -283,23 +283,27 @@ export default function Alerts() {
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : (
         <>
-          {/* Tab bar */}
-          <div className="flex items-center gap-8 border-b border-border">
+          {/* Tab bar — horizontally scrollable on narrow screens so the
+              3 long labels stay one-line instead of wrapping into
+              two-line chips. Short labels swap in on mobile to keep
+              tap targets clean. */}
+          <div className="flex items-center gap-5 sm:gap-8 border-b border-border overflow-x-auto scrollbar-none -mx-1 px-1">
             {[
-              { key: "routing" as const,  label: "What to send where" },
-              { key: "channels" as const, label: "Where to reach you" },
-              { key: "history" as const,  label: "Recent messages" },
+              { key: "routing" as const,  label: "What to send where", short: "Routing" },
+              { key: "channels" as const, label: "Where to reach you", short: "Channels" },
+              { key: "history" as const,  label: "Recent messages",    short: "History" },
             ].map((tab) => (
               <button
                 key={tab.key}
                 onClick={() => { setActiveTab(tab.key); if (tab.key === "history") void refreshHistory(); }}
-                className={`py-3 text-sm border-b-2 -mb-px transition-colors cursor-pointer ${
+                className={`shrink-0 py-3 text-sm whitespace-nowrap border-b-2 -mb-px transition-colors cursor-pointer ${
                   activeTab === tab.key
                     ? "border-brand-icon text-foreground font-bold"
                     : "border-transparent text-muted-foreground hover:text-foreground"
                 }`}
               >
-                {tab.label}
+                <span className="hidden sm:inline">{tab.label}</span>
+                <span className="sm:hidden">{tab.short}</span>
               </button>
             ))}
           </div>

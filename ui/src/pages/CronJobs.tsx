@@ -193,10 +193,10 @@ export default function CronJobs() {
   return (
     <PageShell maxWidth="full"
       stickyHeader={
-        <div className="flex items-center gap-3 py-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 py-3">
           {view === "list" ? (
             <>
-              <div className="relative flex-1 min-w-[280px] max-w-xl">
+              <div className="relative flex-1 min-w-0 sm:min-w-[280px] max-w-xl">
                 <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-brand-icon" />
                 <input
                   type="text"
@@ -208,22 +208,23 @@ export default function CronJobs() {
               </div>
 
               {status && (
-                <span className="text-xs text-muted-foreground whitespace-nowrap tabular-nums">
+                <span className="hidden md:inline text-xs text-muted-foreground whitespace-nowrap tabular-nums">
                   <span className="text-foreground font-semibold">{status.enabledCount}</span> enabled
                   <span className="mx-1.5 text-border">·</span>
                   {status.jobCount} total
                 </span>
               )}
 
-              <div className="flex-1" />
+              <div className="hidden md:block flex-1" />
 
               <button
                 type="button"
                 onClick={() => setShowFilters(!showFilters)}
-                className={`inline-flex items-center justify-center w-10 h-10 rounded-full transition-colors ${
+                className={`shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-full transition-colors ${
                   showFilters ? "bg-brand-icon/20 text-brand-icon" : "bg-brand-icon/10 text-brand-icon hover:bg-brand-icon/20"
                 }`}
                 title="Filters"
+                aria-label="Filters"
               >
                 <SlidersHorizontal className="h-4 w-4" />
               </button>
@@ -231,8 +232,9 @@ export default function CronJobs() {
               <button
                 type="button"
                 onClick={refresh}
-                className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-brand-icon/10 text-brand-icon hover:bg-brand-icon/20 transition-colors"
+                className="shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-full bg-brand-icon/10 text-brand-icon hover:bg-brand-icon/20 transition-colors"
                 title="Refresh"
+                aria-label="Refresh"
               >
                 <RefreshCw className="h-4 w-4" />
               </button>
@@ -240,10 +242,12 @@ export default function CronJobs() {
               <button
                 type="button"
                 onClick={handleCreate}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
+                className="shrink-0 inline-flex items-center gap-2 px-3 sm:px-5 h-10 sm:h-auto sm:py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
+                aria-label="New job"
               >
                 <Plus className="h-4 w-4" strokeWidth={2.5} />
-                New job
+                <span className="hidden sm:inline">New job</span>
+                <span className="sm:hidden">New</span>
               </button>
             </>
           ) : (

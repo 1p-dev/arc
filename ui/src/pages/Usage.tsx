@@ -240,10 +240,11 @@ export default function Usage() {
       />
 
       <EstimateNotice />
-      {/* Period picker + totals bar */}
-      <div className="flex items-center justify-between gap-4">
+      {/* Period picker + totals bar — stacks on mobile so totals don't
+          collide with the period toggle. */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
         {totals ? (
-          <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted-foreground">
+          <div className="flex flex-wrap gap-x-3 sm:gap-x-6 gap-y-1 text-sm text-muted-foreground">
             <span>
               <span className="font-semibold text-card-foreground">{formatTokens(totals.totalTokens)}</span> tokens
             </span>
@@ -262,14 +263,16 @@ export default function Usage() {
         ) : (
           <span />
         )}
-        {periodPicker}
+        <div className="overflow-x-auto scrollbar-none -mx-1 px-1">
+          {periodPicker}
+        </div>
       </div>
 
       {/* Chart */}
-      <div className="bg-card rounded-lg border border-border shadow-sm p-5">
-        <div className="flex items-center justify-between mb-4">
+      <div className="bg-card rounded-lg border border-border shadow-sm p-3 sm:p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
           <h2 className="text-sm font-semibold text-card-foreground">Over Time</h2>
-          <div className="flex bg-muted rounded-lg p-0.5">
+          <div className="flex bg-muted rounded-lg p-0.5 self-start sm:self-auto">
             {chartTabs.map((t) => (
               <button
                 key={t}
