@@ -24,7 +24,7 @@ This is a compile-specific extension of the general coordinator contract. Load f
 skills_load({skills: ["job-coordinator"]})
 ```
 
-`job-coordinator` owns the universal verb rules (`task_complete` / `task_fail` / `task_drop`), patience floor, recovery ladder, loop detection, task-worker enforcement, workspace-root-plan.md prohibition. This skill covers only the compile-specific layer (two-spawn pipeline, Section 0 decision gates, plan verification HARD GATE, acceptance review). Where they overlap, `job-coordinator` wins.
+`job-coordinator` owns the universal verb rules (`task_complete` / `task_fail` / `task_drop`), patience floor, recovery ladder, loop detection, task-worker enforcement, workspace-root-plan.md prohibition, **and the "you are a background process" contract — never ask into your own session; escalate operator-only decisions to the calling thread via `job_request_input` (pending-review), don't fail-and-close.** This skill covers only the compile-specific layer (two-spawn pipeline, Section 0 decision gates, plan verification HARD GATE, acceptance review). Where they overlap, `job-coordinator` wins. The HARD GATE's `awaiting_operator` handling below is the compile-specific application of that escalation contract.
 
 ## Context you'll find
 
@@ -114,10 +114,12 @@ After the plan agent returns, BEFORE spawning the compile worker:
 2. `## REQUIRED BY COMPILER — Coverage Contract` table present (one row per FLOW.md verb, placeholder cells for the worker).
 3. Section 0 (Decision Gates) has a written answer to every mandatory question.
 4. `## Learnings` section present.
-5. **If the plan halted with `awaiting_operator` (a genuine operator-choice gap — undefined routing, a missing mapping, an unanswerable business decision): you CANNOT proceed. Do NOT leave the job hanging `active`.** A managed compile has no live operator to answer mid-run, so "wait for an answer" silently strands the job. Instead:
-   - `task_fail` the compile task with reason `"awaiting_operator: <the exact gap from plan.md>"`, then
-   - `run_complete` with a failed outcome whose summary names the gap and what the build chat must collect before re-compiling (e.g. "expense-approval needs the category→manager mapping; ask the operator, add it to the flow or contacts, then recompile").
-   The build chat (which has the operator) then resolves the gap and starts a fresh compile. Failing cleanly with the gap is the correct terminal — a hung `active` job is a bug.
+5. **If the plan halted with `awaiting_operator` (a genuine operator-choice gap — undefined routing, a missing mapping, a roster/contact list that doesn't exist, an unanswerable business decision):** first **try to resolve it yourself.** You have every tool: check the contact list, the account, the source directly; if a safe default exists (e.g. the flow wants `contact-list:team` and `list_main` is the obvious roster), pick it, record the decision in plan.md, and proceed to Spawn 2.
+
+   Only if it genuinely needs the operator (a roster that does not exist and you cannot invent — `contact-list:team`, `contact-list:finance` — an account never configured, a policy with no safe default): **escalate, do NOT fail-and-close.**
+   - Call `job_request_input(jobId, summary, questions)` with the exact gap from plan.md and the concrete choices (e.g. *"daily-standup-digest references contact-list:team, which doesn't exist. Use list_main as the team / create a new 'team' list / name an existing list."*). This reports the question to the build chat (the calling thread) and parks the job in **pending-review** — visible and resumable, NOT a failed/terminal job.
+   - Then **stop.** Do NOT `task_fail` the compile task, do NOT `run_complete` with a failed outcome, do NOT tell the build chat to "start a fresh compile". A failed-and-closed job reads as terminal and invites a blind retry that re-hits the identical gap (this exact loop happened to daily-standup-digest ×2 and invoice-chaser ×3 — see planning/coordinator-stability).
+   - You will be **resumed** with the operator's answer (via `job_provide_input`). Apply it — create/map the contact list, record the decision — and proceed to Spawn 2 without re-planning from scratch.
 
 If incomplete (missing sections, not an operator gap), re-spawn the plan agent with a sharper brief. If you cannot make it complete, `task_fail` + `run_complete` with the reason — never spawn the worker against a stale/empty/half-written plan, and never end the run without a terminal verb.
 

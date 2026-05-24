@@ -22,6 +22,7 @@ import { createTaskLogTool } from "./tools/task-log.js";
 import { createTaskRejectPlanTool } from "./tools/task-reject-plan.js";
 import { createTaskRetryTool } from "./tools/task-retry.js";
 import { createTaskSpawnWorkerTool } from "./tools/task-spawn-worker.js";
+import { createJobRequestInputTool, createJobProvideInputTool } from "./tools/job-operator-input.js";
 import { createTaskSubmitPlanTool } from "./tools/task-submit-plan.js";
 import { createTeammateBroadcastTool } from "./tools/teammate-broadcast.js";
 import { createTeammateInboxTool } from "./tools/teammate-inbox.js";
@@ -188,6 +189,14 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createTaskAttachTool(ctx.agentId));
   api.registerTool((ctx: any) => createTaskLinkSessionTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createTaskRetryTool(ctx.agentId, ctx.sessionKey));
+
+  // Operator-input escalation: a background coordinator bubbles an
+  // operator-only decision back to the calling thread (job_request_input ->
+  // pending-review), and the calling agent feeds the answer back
+  // (job_provide_input -> resume). Both reuse the same subagent.run binding
+  // to deliver across sessions.
+  api.registerTool(() => createJobRequestInputTool(subagentRunForWake));
+  api.registerTool(() => createJobProvideInputTool(subagentRunForWake));
 
   // --- Agent provisioning ---
   api.registerTool((_ctx: any) => createAgentCreateTool());

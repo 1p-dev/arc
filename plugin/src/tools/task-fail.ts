@@ -7,6 +7,19 @@ import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-
 
 const log = getTaggedLogger("task-fail");
 
+/**
+ * Marker a worker puts at the start of a task_fail reason when it is BUBBLING
+ * an operator-only decision up to the coordinator (not reporting a real
+ * failure). Workers are background processes -- they must not ask the operator
+ * directly. They close with task_fail("OPERATOR INPUT NEEDED: <question>") so
+ * the coordinator (which has all tools) can either resolve it or escalate to
+ * the calling thread via job_request_input. When this marker is present we
+ * SKIP the operator-failure alert: it isn't a failure to surface, it's a
+ * question for the coordinator to handle. See task-worker / job-coordinator
+ * skills + planning/coordinator-stability.
+ */
+export const OPERATOR_INPUT_BUBBLE_MARKER = "OPERATOR INPUT NEEDED";
+
 export function createTaskFailTool(agentId?: string, ctxSessionKey?: string, subagentRun?: SubagentRunFn) {
   return {
     name: "task_fail",
@@ -56,8 +69,15 @@ export function createTaskFailTool(agentId?: string, ctxSessionKey?: string, sub
         logger: log,
       });
 
+      // Worker bubbling an operator-only decision up to the coordinator: not a
+      // real failure to alert on. Skip the operator mailbox alert -- the
+      // coordinator reads the reason (delivered via the [[oc:task-event]]
+      // wake) and either resolves it or escalates cleanly with
+      // job_request_input.
+      const isOperatorInputBubble = reason.trim().toUpperCase().startsWith(OPERATOR_INPUT_BUBBLE_MARKER);
+
       const job = await getJob(jobId);
-      if (job) {
+      if (job && !isOperatorInputBubble) {
         job.updatedAt = new Date().toISOString();
         await saveJob(job);
         const messages = await listMessages(jobId);
