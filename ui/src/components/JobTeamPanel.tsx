@@ -64,6 +64,26 @@ function rowStatusColour(session: JobSession): string {
   return "bg-muted";
 }
 
+/**
+ * "idle Nm" label for a claimed/planning worker that has gone quiet, so a stale or
+ * already-reaped sibling session is legible next to a freshly-active one — the thing
+ * that made two sessions for the same task look like "two running compilers". null
+ * for the coordinator, terminal tasks, or a worker active within the last 60s.
+ * `stale` flips past ~15m (the orchestrator's claimed-timeout window) where the
+ * worker is at risk of being treated as dead.
+ */
+function rowIdleLabel(session: JobSession): { text: string; stale: boolean } | null {
+  if (session.kind === "coordinator") return null;
+  const status = session.taskStatus;
+  if (status !== "claimed" && status !== "planning") return null;
+  if (!session.lastActiveAt) return null;
+  const ageMs = Date.now() - Date.parse(session.lastActiveAt);
+  if (!Number.isFinite(ageMs) || ageMs < 60_000) return null;
+  const mins = Math.floor(ageMs / 60_000);
+  const text = mins >= 60 ? `idle ${Math.floor(mins / 60)}h` : `idle ${mins}m`;
+  return { text, stale: ageMs >= 15 * 60_000 };
+}
+
 export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorAgentId, runs, tasks, initialTaskId, initialSessionId }: Props) {
   const api = useJobsApi();
   const navigate = useNavigate();
@@ -314,6 +334,7 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
               const subtitle = session.kind === "coordinator"
                 ? "Coordinator"
                 : `${session.taskTitle ?? "(no task)"}${attempt ? ` · ${attempt}` : ""}`;
+              const idleLabel = rowIdleLabel(session);
               return (
                 <li key={`${session.sessionKey}:${session.taskId ?? "_"}`}>
                   <button
@@ -340,6 +361,14 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
                         <span className="text-sm font-medium text-foreground truncate">{name}</span>
                         {session.kind === "coordinator" && (
                           <span className="text-[9px] uppercase tracking-wide text-muted-foreground font-semibold">pin</span>
+                        )}
+                        {idleLabel && (
+                          <span
+                            className={`text-[9px] uppercase tracking-wide font-semibold shrink-0 ${idleLabel.stale ? "text-amber-600" : "text-muted-foreground"}`}
+                            title={idleLabel.stale ? "No worker activity for a while — at risk of being treated as a dead worker" : "Worker has been quiet"}
+                          >
+                            {idleLabel.text}
+                          </span>
                         )}
                       </div>
                       <div className="text-xs text-muted-foreground truncate">{subtitle}</div>
