@@ -26,21 +26,25 @@ requireEnv();
 const FLOW = "expense-approval";
 const ts = Date.now();
 const OP = alias("op");       // finance operator (approver) — Test Operator
-const EMP = alias("tom");     // employee submitting the claim — Test Tom
+const EMP = alias(process.env.EXP_EMP || "tom"); // employee submitting the claim (override via EXP_EMP to avoid the dedup window)
 const OP_ROW = `temp-op-${ts}`;
 const NOW_ISO = new Date().toISOString();
+// Fully unique claim per run (distinct city, item and amount) so the flow's
+// "remember recent decisions" memory never dedupes a re-run as a duplicate claim.
+const CITIES = ["Edinburgh", "Bristol", "Leeds", "Cardiff", "Glasgow", "Norwich", "Plymouth", "Dundee"];
+const CITY = CITIES[ts % CITIES.length];
+const UNIQ = 100 + (ts % 800); // distinct GBP figure each run, above the routine limit
 const SUBMISSION = {
   channel: "email", accountId: EMAIL_ACCOUNT, senderId: EMP, messageType: "text",
   messageId: `exp-msg-${ts}`,
-  subject: `Expense claim ${ts} - client visit in Manchester`,
+  subject: `Expense claim ${ts} - ${CITY} conference`,
   text: [
-    `Hi, submitting my expenses from the Manchester client visit (ref ${ts}).`,
+    `Hi, submitting my expenses from the ${CITY} industry conference (ref ${ts}).`,
     "",
-    "- Return train ticket, London to Manchester: GBP 96.40",
-    "- Taxi from the station to the client office: GBP 14.20",
-    "- Lunch with the client (two people): GBP 38.00",
+    `- Conference delegate pass, ${CITY}: GBP ${UNIQ}.00`,
+    `- Airport transfer in ${CITY}: GBP ${20 + (ts % 30)}.50`,
     "",
-    "Total is GBP 148.60. Receipts attached. Could you approve when you get a chance? Thanks, Tom",
+    `Total is GBP ${UNIQ + 20 + (ts % 30)}.50 (ref ${ts}). Receipts attached. Could you approve when you get a chance? Thanks`,
   ].join("\n"),
 };
 // Human-like operator approval — a sentence, not an instruction to the flow.
