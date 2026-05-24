@@ -51,7 +51,14 @@ Call `workspace_list({})` and pick the operator's main workspace. Use the real U
 
 If FLOW.md exists: `workspace_read_file`. If it doesn't yet exist: stop — you're at design time, route to `flowdown`.
 
-Enumerate every concrete dependency the artifact will need: external accounts (Gmail, Telegram, Zendesk, …), credentials, named business phrases, named contacts, schedules, recipients, automation toggles. Write the list as plain text — you'll walk it in step 5.
+**Also read `REVIEW.md` in the same flow dir if it exists.** It holds the operator's
+AUTHORITATIVE amendments — pre-flight dependency resolutions (e.g. *"the team" =
+contact list `list_main`*) and corrections from earlier testing rounds. Anything it
+resolves is already answered: don't re-ask it in step 5, and pass it to the
+coordinator as a resolved input. The compiler honours `REVIEW.md` over `FLOW.md`.
+See `planning/flow-review/`.
+
+Enumerate every concrete dependency the artifact will need: external accounts (Gmail, Telegram, Zendesk, …), credentials, named business phrases, named contacts, schedules, recipients, automation toggles. Write the list as plain text — you'll walk it in step 5. **Split them (coordinator-stability Finding 2):** *defaultable* config/policy/source gaps can take a `bindings.json` default and proceed; *un-defaultable* recipient/roster gaps (which contact list, who is on the team) have no safe default and MUST be resolved with the operator here (or be already answered in `REVIEW.md`) — otherwise the compile will park asking. Record un-defaultable resolutions to `REVIEW.md` so they persist.
 
 If the source has `## Entry Point`, the flow is direct-callable — surface this to the operator in plain English:
 
@@ -141,6 +148,25 @@ Two rules before `oc_sessions_spawn`:
 ### Step 9 — Wait for coordinator, deliver in plain English
 
 Translate `{status, buildId, ...}` into operator language. No `flow_build_...` ids; say what changed in their world.
+
+### Step 10 — Hand into the testing phase (do not stop at "accepted")
+
+An accepted build is the START of testing, not the finish. "It compiled" is not "it
+does what the operator meant" — grounded decisions and real side effects still need
+checking. After delivering the accepted build, **offer to test it with the operator**
+on their real cases, and run that loop:
+
+1. Run the flow on a real case (shape decides how — see `flow-router` → "Build
+   includes a testing phase"). Confirm the DECISION and the SIDE EFFECT, not just
+   that it ran.
+2. Each correction the operator gives → write it to the flow's `REVIEW.md`.
+3. Recompile (reuse the job per the rules above); the coordinator reads `REVIEW.md`,
+   so the correction is applied and prior decisions aren't re-litigated — the
+   operator's input is never wasted.
+4. Repeat until the operator's real cases behave correctly, grounded.
+
+See `planning/flow-review/` for the full loop (per-shape testing skills + the
+cheaper revise/patch-on-existing-files path are the next build).
 
 ## Spawning the compile job — fresh vs. reuse
 

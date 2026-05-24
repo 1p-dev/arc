@@ -62,10 +62,13 @@ Flowdown works like this:
 
 1. readable `FLOW.md`
 2. lint
-3. compile job managed by a coordinator
+3. compile job managed by a coordinator (tell the user up front: this takes a while)
 4. accepted build
-5. runtime-managed artifact run
-6. optional provider-triggered starts
+5. **testing phase with the user** — run real cases, confirm the decisions AND the
+   side effects; capture every correction to the flow's `REVIEW.md` (see "Build
+   includes a testing phase" below)
+6. runtime-managed artifact run
+7. optional provider-triggered starts
 
 If the user wants execution and no accepted build exists, create a compile job first.
 
@@ -76,6 +79,37 @@ If the operator says "compile", "recompile", "build this flow", "regenerate the 
 Load `flowdown-compile` and follow it. It owns the exact job shape, coordinator brief, and handoff rules.
 
 The operator session must start a job. This is the only normal compile path. The coordinator owns status checks, validation, acceptance, and follow-up inside the job.
+
+## Build includes a testing phase (do not stop at "accepted")
+
+A compile finishing is **not** the finish line. One-shot compile is never reliable,
+and "it compiled" is not "it does what the user meant" — decisions can be ungrounded
+(the model guesses when a KB/calendar/roster is missing) and side effects may not
+actually fire. So a build flows into a **testing phase with the user**:
+
+1. **Set expectations.** When you kick off a compile, tell the user it takes a while.
+2. **Test together after the build.** Run the flow on the user's REAL cases (the
+   shape decides how: state-machine → fire the trigger / `flow_runs_start` + complete
+   any operator/manager asks; agent → drive the conversation; llm-stepped → walk it
+   via `flow_step`/the conductor). Confirm the DECISION **and** the side effect (the
+   email/booking/record actually happened), not just that it ran.
+3. **Capture every correction to `REVIEW.md`.** The flow dir carries a `REVIEW.md`
+   next to `FLOW.md` — the operator's AUTHORITATIVE amendments: pre-flight dependency
+   resolutions (which contact list is "the team", which calendar to book) and
+   corrections from testing. Write each fix there. The compiler reads it and honours
+   it over FLOW.md, so **corrections are never lost** and the next compile does not
+   re-litigate them. (See the `flowdown` skill + `planning/flow-review/`.)
+4. **Handle the back-and-forth.** Expect several rounds: test → user flags something
+   wrong → record it in `REVIEW.md` → recompile (the coordinator picks up REVIEW.md
+   automatically) → re-test. Pre-flight resolutions in `REVIEW.md` also stop the
+   compile parking on an unanswered "which roster?" question.
+5. **Don't waste the prior compile.** A recompile already reuses the human input
+   (it reads `REVIEW.md`, so nothing the user decided is thrown away). The cheaper
+   patch path that reuses the generated files for a small change is the next build —
+   see `planning/flow-review/` (Piece 3, revise/patch on existing compile data).
+
+A flow is "done" when the user's real cases behave correctly, grounded — not when a
+one-shot acceptance smoke passes.
 
 ## How Tools Fit In
 
