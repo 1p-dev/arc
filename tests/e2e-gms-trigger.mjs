@@ -21,7 +21,7 @@ const INBOUND = {
   senderId: alias("alice"),
   messageType: "text",
   subject: "Team meeting next week",
-  text: `Please schedule a 60-minute team meeting next week with ${alias("bob")} and ${alias("sam")}. Mornings are best.`,
+  text: `Please schedule a 60-minute team meeting next week with ${alias("bob")} and ${alias("lena")}. Mornings are best.`,
 };
 
 banner("E2E: fire live group-meeting-scheduler trigger, watch the run suspend");

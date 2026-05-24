@@ -27,10 +27,21 @@ export const SESSIONS_JSON = process.env.TEST_SESSIONS_JSON ?? ""; // agent sess
 export const log = (m, d) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${m}`, d ?? "");
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Build a plus-alias for a tester from the base inbox address: local+name@domain. */
+/**
+ * Resolve one of the test users by name from .env.test. The base config supplies
+ * FIVE addresses — op + four users (alice, bob, lena, tom) — and every test simply
+ * uses a combination of them. Each maps to `TEST_EMAIL_<NAME>` (e.g. alias("op") ->
+ * TEST_EMAIL_OP). Required: throws if the slot is unset, so nobody runs the suite
+ * with missing identities. See .env.test.example. Each must be a verified sender
+ * and on the email account's allowFrom.
+ */
 export function alias(name) {
-  const [local, domain] = EMAIL_ADDRESS.split("@");
-  return `${local}+${name}@${domain}`;
+  const key = `TEST_EMAIL_${String(name).toUpperCase()}`;
+  const v = process.env[key];
+  if (!v || !v.trim()) {
+    throw new Error(`Missing ${key} in tests/.env.test — the test users are op, alice, bob, lena, tom (see .env.test.example).`);
+  }
+  return v.trim();
 }
 
 /** Fail fast with a clear message if a required env var is missing. */
