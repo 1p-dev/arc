@@ -19,7 +19,7 @@ dotenvConfig({ path: resolve(__dirname, ".env.test") });
 export const BREVO_KEY = process.env.BREVO_KEY ?? "";
 export const WS = process.env.TEST_WORKSPACE_ID ?? "main";
 export const EMAIL_ACCOUNT = process.env.TEST_EMAIL_ACCOUNT ?? "default"; // account id flows send on
-export const EMAIL_ADDRESS = process.env.TEST_EMAIL_ADDRESS ?? "test@example.com"; // the inbox address
+export const EMAIL_ADDRESS = process.env.TEST_EMAIL_ADDRESS ?? "you@example.com"; // the inbox address — REAL value comes from TEST_EMAIL_ADDRESS in .env.test (gitignored)
 export const IMAP_HOST = process.env.TEST_IMAP_HOST ?? "imap.gmail.com";
 export const IMAP_PW_FILE = process.env.TEST_IMAP_PW_FILE ?? ""; // path ON THE GATEWAY HOST
 export const SESSIONS_JSON = process.env.TEST_SESSIONS_JSON ?? ""; // agent sessions.json ON THE HOST

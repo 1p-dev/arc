@@ -28,7 +28,8 @@ const EVENT_ID = `evt_e2e_${ts}`;
 const REF = `ORD-E2E-${ts}`;
 // Shape matches the flow's configured paths (eventId/id, reference, customer.*,
 // total, status) — a realistic shop order-event envelope.
-const ORDER = { eventId: EVENT_ID, id: EVENT_ID, reference: REF, orderRef: REF, customer: { name: "Sam Shopper", email: "shopper@example.com" }, email: "shopper@example.com", total: 1499.0, status: "refunded" };
+const CUSTOMER = alias("tom");
+const ORDER = { eventId: EVENT_ID, id: EVENT_ID, reference: REF, orderRef: REF, customer: { name: "Test Tom", email: CUSTOMER }, email: CUSTOMER, total: 1499.0, status: "refunded" };
 const msgFor = (o) => ({ webhook: { name: "order-events", headers: { "content-type": "application/json" }, bodyParsed: o, bodyRaw: JSON.stringify(o), sourceIp: "203.0.113.9", receivedAt: new Date().toISOString() } });
 
 let pass = 0, fail = 0;

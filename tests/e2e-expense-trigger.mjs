@@ -5,7 +5,7 @@
 //
 // Run from the repo root: node tests/e2e-expense-trigger.mjs
 import {
-  EMAIL_ACCOUNT, log, banner, openContext, closeContext,
+  EMAIL_ACCOUNT, alias, log, banner, openContext, closeContext,
   resolveTriggerId, testFire, waitForRun, waitForStatus, runEvents, runAsks, printEvents,
 } from "./e2e-helpers.mjs";
 
@@ -15,7 +15,7 @@ const START_ISO = new Date().toISOString();
 const INBOUND = {
   channel: "email",
   accountId: EMAIL_ACCOUNT,
-  senderId: "employee-e2e@example.com",
+  senderId: alias("tom"),
   messageType: "text",
   subject: "Expense reimbursement claim",
   text: "I am submitting a new expense reimbursement claim for approval. Line items: (1) Train fare to client site, GBP 48.50, category travel. (2) Team lunch, GBP 32.00, category meals. Total GBP 80.50. Please approve my reimbursement.",
