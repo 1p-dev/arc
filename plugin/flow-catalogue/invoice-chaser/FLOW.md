@@ -21,7 +21,7 @@ Run automatically every weekday at 9:00. Each run looks at the invoices that are
 - A remembered record of which invoices were chased and when, so none is chased twice in the same cycle.
 - A connected mailbox to send client reminders from, addressed to the client on each invoice.
 - An in-app operator approval prompt for chasing large or sensitive accounts.
-- A place to send the finance digest at the end of the run.
+- Send the end-of-run digest to the finance team at `contact-list:finance`.
 
 ## Business Rules
 
@@ -53,9 +53,9 @@ The threshold split and the once-per-cycle memory are load-bearing: they stop th
 
 ### Fetch the overdue invoices
 
-On each run, read the currently overdue invoices from the accounts system: the client, the amount, the due date, and whether the invoice is disputed. If there are none, send finance a short "nothing overdue" note and finish.
+On each run, read the currently overdue invoices from the accounts system: the client, the amount, the due date, and whether the invoice is disputed. If there are none, send `contact-list:finance` a short "nothing overdue" note and finish.
 
-> **ON ERROR:** note the failure on the run and tell finance the morning run could not read the accounts system.
+> **ON ERROR:** note the failure on the run and tell `contact-list:finance` the morning run could not read the accounts system.
 
 ### Decide how to handle each invoice
 
@@ -76,11 +76,11 @@ Read the collections playbook from the finance knowledge base. For each overdue 
 ### Send the finance digest
 
 - Tally how many reminders were sent, how many accounts were held for the operator, and the total value outstanding.
-- Send finance a single digest with those figures and the held accounts listed by client.
+- Send `contact-list:finance` a single digest with those figures and the held accounts listed by client.
 - **RETURN**
 
-> **ON ERROR:** note the failure on the run and tell finance the digest could not be sent.
+> **ON ERROR:** note the failure on the run and tell `contact-list:finance` the digest could not be sent.
 
 ## On Flow Error
 
-Note the failure on the run, tell finance, and **STOP**.
+Note the failure on the run, tell `contact-list:finance`, and **STOP**.

@@ -20,7 +20,7 @@ Run when a monitoring alert sends an HTTP POST to this flow's web address. Each 
 - A way to read the alert: what fired, the affected service, and how serious it looks.
 - The runbook, kept in the operations knowledge base, giving the likely cause and first steps per service.
 - A remembered record of recent incidents and which alerts have already been paged, so context is carried forward and nothing is paged twice.
-- A way to page the on-call responders together and to read their acknowledgements.
+- A way to page `contact-list:on-call` together and to read their acknowledgements.
 - The operator as the escalation point when nobody acknowledges.
 
 ## Business Rules
@@ -65,7 +65,7 @@ When an alert arrives, read what fired, the affected service, and how serious it
 
 ### Page the on-call responders
 
-Look up the runbook for the affected service in the operations knowledge base and recall recent similar incidents. Page the on-call responders together with the alert, the likely cause, and the first steps, and act on the first responder to acknowledge; stand the others down. Remember that this alert has been paged.
+Look up the runbook for the affected service in the operations knowledge base and recall recent similar incidents. Page `contact-list:on-call` together with the alert, the likely cause, and the first steps, and act on the first responder to acknowledge; stand the others down. Remember that this alert has been paged.
 
 > **ON TIMEOUT:** if no responder acknowledges within 15 minutes, escalate the alert to the operator.
 > **ON ERROR:** note the failure on the run and escalate the alert to the operator.

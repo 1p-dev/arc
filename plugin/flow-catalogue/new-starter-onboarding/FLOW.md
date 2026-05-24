@@ -25,7 +25,7 @@ Example call:
 ## What This Process Needs
 
 - The onboarding checklist, kept in the HR knowledge base, listing which teams must act and what each must do.
-- A way to ask the IT team, the facilities team, and the payroll team to complete their part and to confirm when done.
+- A way to ask `contact-list:it-team`, `contact-list:facilities-team`, and `contact-list:payroll-team` to complete their part and to confirm when done.
 - A remembered record of which teams have confirmed, so a team is never asked twice and progress survives across replies.
 - A way to send the manager the final summary.
 
@@ -57,7 +57,7 @@ The flow advances only on genuine confirmations from the teams; it must never as
 
 ### Read the checklist and ask the teams
 
-Read the onboarding checklist from the HR knowledge base for this role. Ask the IT team, the facilities team, and the payroll team at the same time to complete their part for the new joiner and to confirm when done. Send the new joiner a short welcome note with their start date.
+Read the onboarding checklist from the HR knowledge base for this role. Ask `contact-list:it-team`, `contact-list:facilities-team`, and `contact-list:payroll-team` at the same time to complete their part for the new joiner and to confirm when done. Send the new joiner a short welcome note with their start date.
 
 > **ON ERROR:** note the failure on the run and tell the manager onboarding could not be started.
 

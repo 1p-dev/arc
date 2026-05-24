@@ -21,11 +21,11 @@ Run when the website contact form sends an HTTP POST to this flow's web address.
 - A connection to the CRM to look up past contact and to file the enquiry with its score.
 - A remembered record of people seen recently, so a repeat enquiry is recognised.
 - The qualification rules, kept in the sales knowledge base, that decide hot, warm, or cold.
-- A way to send hot leads to the sales team.
+- A way to send hot leads to the sales team at `contact-list:sales`.
 
 ## Business Rules
 
-- Only hot leads are pushed to the sales team; warm and cold leads are filed for later.
+- Only hot leads are pushed to `contact-list:sales`; warm and cold leads are filed for later.
 - A repeat enquiry from a recently seen person is flagged as such so it is not treated as brand new.
 - Every enquiry is recorded with its score, whatever the outcome.
 
@@ -65,7 +65,7 @@ Look the person up in the CRM and recall whether they have been seen recently. R
 ### Route and record
 
 **IF** the enquiry is hot
-  - Send the sales team a short summary with the contact details and any history.
+  - Send `contact-list:sales` a short summary with the contact details and any history.
   - File the enquiry in the CRM marked hot.
   - **RETURN**
 

@@ -16,9 +16,9 @@ Run automatically every weekday at 9:30. Each run collects updates for that day.
 
 ## What This Process Needs
 
-- A way to ask each member of the team for their daily update and to read their replies.
+- A way to ask each member of `contact-list:team` for their daily update and to read their replies.
 - A remembered record of yesterday's open blockers, so they can be followed up, and of who has replied today.
-- The team channel to post the finished digest to.
+- Post the finished digest to `contact-list:team`.
 
 ## Business Rules
 
@@ -48,7 +48,7 @@ The cut-off is load-bearing: the digest must post on time with whatever has arri
 
 ### Ask the team for updates
 
-Recall yesterday's open blockers. Ask each member of the team for today's update: what they did yesterday, what they are doing today, and anything blocking them, including a gentle reminder of any blocker they raised yesterday.
+Recall yesterday's open blockers. Ask each member of `contact-list:team` for today's update: what they did yesterday, what they are doing today, and anything blocking them, including a gentle reminder of any blocker they raised yesterday.
 
 > **ON ERROR:** note the failure on the run and tell the operator the morning ask could not go out.
 
@@ -62,7 +62,7 @@ Collect replies as they arrive, in any order, and remember who has answered so t
 ### Post the digest
 
 - Compile the replies into one digest grouped by person, with the open blockers called out at the top and missing updates marked.
-- Post the digest to the team channel and remember today's blockers for tomorrow's follow-up.
+- Post the digest to `contact-list:team` and remember today's blockers for tomorrow's follow-up.
 - **RETURN**
 
 > **ON ERROR:** note the failure on the run and try once more to post the digest.
