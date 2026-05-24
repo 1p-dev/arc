@@ -55,6 +55,14 @@ interface TranscriptMessage {
   toolName?: string;
   timestamp?: string;
   raw?: unknown;
+  /** Set to "compaction" for compaction-summary entries. */
+  type?: string;
+  /** Compaction: id of the first entry kept after the summary. */
+  firstKeptEntryId?: string;
+  /** Compaction: token count before the summary replaced the history. */
+  tokensBefore?: number;
+  /** Compaction: true if auto-triggered (hook), false/undefined if manual. */
+  fromHook?: boolean;
 }
 
 interface SessionDetail {
@@ -130,6 +138,8 @@ function roleBadgeColour(role?: string): string {
       return "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300";
     case "tool":
       return "bg-orange-100 text-[hsl(var(--status-warn))] dark:bg-orange-900/40 dark:text-[hsl(var(--status-warn))]";
+    case "compaction":
+      return "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300";
     default:
       return "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-300";
   }
@@ -523,8 +533,17 @@ function MessageRow({ msg, prevTimestamp }: { msg: TranscriptMessage; prevTimest
                 ` / ~${formatNumber(msg.estimatedTokens)} estimated tokens`}
             </span>
           </div>
+          {msg.role === "compaction" && (
+            <div className="text-[11px] text-amber-700 dark:text-amber-300 mb-2">
+              Compaction summary — the prompt the model resumes from. It replaces the
+              earlier history
+              {msg.tokensBefore != null && <> (~{formatNumber(msg.tokensBefore)} tokens before)</>}.
+              {" "}
+              {msg.fromHook ? "Auto-compaction." : "Manual /compact."}
+            </div>
+          )}
           <pre className="text-xs font-mono whitespace-pre-wrap break-words bg-muted/50 rounded-xl p-3 max-h-[600px] overflow-auto border border-border/50">
-            {text}
+            {text || "(empty summary)"}
           </pre>
           {msg.toolCalls && msg.toolCalls.length > 0 && (
             <div className="mt-2">

@@ -218,7 +218,26 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
 
       result.messages = entries.map((entry: any, idx: number) => {
         const msg = entry.message;
-        if (!msg) return { index: (offset ?? 0) + idx, raw: entry };
+        if (!msg) {
+          // Surface compaction entries so the debug view can show the summary
+          // (the prompt the model actually starts from after a compaction).
+          if (entry.type === "compaction") {
+            const summary = typeof entry.summary === "string" ? entry.summary : "";
+            return {
+              index: (offset ?? 0) + idx,
+              role: "compaction",
+              type: "compaction",
+              content: summary,
+              contentLength: summary.length,
+              estimatedTokens: summary ? estimateTokens(summary) : 0,
+              firstKeptEntryId: entry.firstKeptEntryId,
+              tokensBefore: entry.tokensBefore,
+              fromHook: entry.fromHook,
+              timestamp: entry.timestamp,
+            };
+          }
+          return { index: (offset ?? 0) + idx, raw: entry };
+        }
         const out: Record<string, unknown> = { index: (offset ?? 0) + idx, role: msg.role };
         if (typeof msg.content === "string") {
           out.content = msg.content;
