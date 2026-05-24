@@ -16,6 +16,12 @@ working *inline* llm-stepped path (`flow_step`, e2e 9/9) cannot regress:
 2. `flow_runs_start`: for `shape: llm-stepped`, parse the FLOW.md and spawn this
    backbone with `{ driverSessionKey, flowName, steps, inputs }` (gate behind opt-in
    until tested; otherwise keep returning `use_flow_step`).
+   - **Instantiation is a clean reuse:** `instantiateAgentFlowArtifact({ workspaceId,
+     flowName, flowPath, backbone: "conductor" })` already copies a named backbone's
+     `artifact.mjs` into the flow dir + returns the artifact spec (it takes a `backbone`
+     arg, default "concierge"). Then `vendorRuntimeIntoFlow` + `startArtifactRun` with
+     the input above. `driverSessionKey` = the calling agent's sessionKey from the tool
+     context. So the spawn side is small; the new bits are the gate + step 3.
 3. `flow_step` (the tool): when `runId` is a conductor run, complete the conductor's
    pending ask (mark + publish `ask.completed`) instead of driving the in-memory loop.
 4. Extend `flowdown-executor` + `llm-stepped-flow-router`: the start path becomes
