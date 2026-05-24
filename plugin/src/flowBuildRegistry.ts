@@ -138,7 +138,18 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     flowPath: requiredString(params.flowPath, "flowPath"),
     shape: params.shape ?? DEFAULT_FLOW_SHAPE,
     runtimeVersion: params.runtimeVersion ?? null,
-    sourceHash: params.sourceHash === undefined ? computeFlowSourceHash(params.flowPath, params.sourceText) : params.sourceHash,
+    // Store the hash of the ON-DISK FLOW.md at build time. The trigger registry
+    // (subscriptionsFromLatestAcceptedBuild) keeps a build's triggers only while
+    // build.sourceHash === computeFlowSourceHash(flowPath) — i.e. the on-disk bytes.
+    // If we instead store sha256(sourceText) (the compiler's possibly CRLF/whitespace
+    // -normalised source) or a manifest-supplied hash, a perfectly good fresh build
+    // silently shows NO triggers in flowdown.triggers.list (the bug the e2e harnesses
+    // worked around by switching to flow.runs.start). Prefer the on-disk hash; fall
+    // back to the supplied hash / sourceText only when the file can't be read.
+    sourceHash: computeFlowSourceHash(params.flowPath)
+      ?? params.sourceHash
+      ?? computeFlowSourceHash(params.flowPath, params.sourceText)
+      ?? null,
     artifact,
     compileReport: params.compileReport,
     specHashes: normaliseSpecHashes(params.specHashes),
