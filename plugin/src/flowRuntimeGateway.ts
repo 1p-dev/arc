@@ -777,6 +777,28 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
       smokeTimeoutMs: resolveSmokeTimeoutMs(params),
       credentialEnv: resolveCredentialEnv(params),
     });
+  } else if (status === "built" && shape === "llm-stepped") {
+    // llm-stepped build: a hand-written backbone (the conductor), NOT codegen — so
+    // skip the state-machine coverage / primitive / scenario validators (they assume
+    // a compiled artifact), exactly like the agent branch. But DO run the live-resume
+    // smoke with the reply tape so the conductor's spawn -> inject -> report -> resume
+    // loop is exercised for real (the same gate that proved the state-machine resume).
+    const smokeInput = resolveSmokeInput(params);
+    const smokeTape = resolveSmokeTape(params);
+    validateBuildAcceptanceInputs({ artifact, smokeInput, smokeTape });
+    if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
+      runtimeVersion = vendorRuntimeIntoFlow(artifact.cwd).runtimeVersion;
+    }
+    acceptanceSmoke = await runAcceptanceSmoke({
+      workspaceId,
+      flowName,
+      flowPath,
+      artifact,
+      smokeInput: (smokeInput ?? {}) as Record<string, unknown>,
+      smokeTape,
+      smokeTimeoutMs: resolveSmokeTimeoutMs(params),
+      credentialEnv: resolveCredentialEnv(params),
+    });
   } else if (status === "built") {
     const smokeInput = resolveSmokeInput(params);
     const smokeTape = resolveSmokeTape(params);
