@@ -43,8 +43,14 @@ const store: Store = ((globalThis as any).__largeUploadTracker ??= { map: new Ma
 
 /** Plain files are flagged at/above this size. Override via env. */
 const DEFAULT_LARGE_BYTES = 25 * 1024 * 1024;
-/** Archives are flagged at a lower floor -- a modest zip can unpack into thousands of files. */
-const ARCHIVE_FLOOR_BYTES = 5 * 1024 * 1024;
+/**
+ * Archives trigger at ANY size. A zip/tar is almost always a bundle the user
+ * wants something done with (build a memory space, organise, process), so we
+ * surface the large-attachment skill for most archive uploads and let the
+ * skill decide whether to ask the user or, when the intent is obvious, just
+ * get on with it.
+ */
+const ARCHIVE_FLOOR_BYTES = 0;
 /** How long a recorded upload stays fresh enough to surface in the prompt. */
 const TTL_MS = 30 * 60 * 1000;
 /** Cap surfaced items so the prompt section can never bloat. */
@@ -165,13 +171,14 @@ function formatBytes(n: number): string {
 export function renderLargeUploadSection(items: LargeUploadItem[]): string {
   if (!items || items.length === 0) return "";
   const lines: string[] = [
-    "# LARGE_ATTACHMENT",
+    "# UPLOADED_FILES",
     "",
-    "A large file just landed in this workspace. Before you read, unpack, or",
-    "process it, follow the `large-attachment` skill (force-loaded for you this",
-    "turn): size it up, then decide WITH the user how to handle it -- process in",
-    "chunks, split it into a job, or work from a path without sweeping it into",
-    "context. Do NOT blindly unpack a big archive into the workspace.",
+    "Someone just uploaded the file(s) below. This is the start of a task, not",
+    "noise. Follow the `large-attachment` skill (force-loaded for you this turn):",
+    "size it up first (do NOT blindly unpack a big archive), then work out what",
+    "they want -- build a memory space / knowledge base from it, organise it,",
+    "process or analyse it, or just store it. If the intent isn't already obvious",
+    "from the conversation, ask with `user_prompt` before doing the work.",
     "",
   ];
   for (const item of items) {

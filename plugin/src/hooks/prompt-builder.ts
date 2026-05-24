@@ -456,7 +456,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       const sections = [
         notFoundWarning,     // urgent loop-break, top so the agent sees it first
         pendingFlowAsksSection, // PENDING_FLOW_ASKS — high-priority interrupt-style block
-        largeUploadSection,  // LARGE_ATTACHMENT — interrupt block; skill force-loaded above
+        largeUploadSection,  // UPLOADED_FILES — interrupt block; large-attachment skill force-loaded above
         updateGateDirective, // main-only; empty unless platform is stale
         customPrepend,
         forgeSessionDirective,
