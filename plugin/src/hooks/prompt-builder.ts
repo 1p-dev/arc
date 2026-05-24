@@ -29,7 +29,7 @@ import {
   getPendingLargeUploadsForDir,
   renderLargeUploadSection,
 } from "../large-upload-tracker.js";
-import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../runtime-v4/promptHook.js";
+import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../runtime/promptHook.js";
 import { getPreloadSkills } from "../agent-registry.js";
 import {
   getLatestUserText,
@@ -440,7 +440,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // fired ask_human() against this session, render the open-asks block
     // here so the LLM sees it alongside its normal context. Empty string
     // when no asks are open (the common case), so this is zero-cost.
-    // See planning/runtime-v4/SURFACE.md § 7.
+    // See planning/runtime/SURFACE.md § 7.
     const pendingFlowAsksSection = sessionKey ? renderPendingAsksSectionV4(sessionKey) : "";
 
     // Large-attachment interrupt block (companion to the force-load above).

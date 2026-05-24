@@ -7,7 +7,7 @@ import {
   sessionIndexOnStart,
 } from "../session-index.js";
 import { emitSessionIndexUpdated } from "../events/publishers.js";
-import { autoTouchForSession as autoTouchForSessionV4 } from "../runtime-v4/dispatcher.js";
+import { autoTouchForSession as autoTouchForSessionV4 } from "../runtime/dispatcher.js";
 
 /**
  * Install the four hooks that keep the per-session SQLite index in sync
@@ -94,7 +94,7 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
       try {
         autoTouchForSessionV4(sessionKey);
       } catch (err) {
-        api.logger.warn(`[runtime-v4 auto-touch] outbound: ${(err as Error).message}`);
+        api.logger.warn(`[runtime auto-touch] outbound: ${(err as Error).message}`);
       }
     }
   });

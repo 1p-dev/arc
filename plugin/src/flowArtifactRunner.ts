@@ -21,7 +21,7 @@ import {
 } from "./flowShapeExecutor.js";
 // Static import is safe: runWaits imports only db + types (no back-edge to this
 // module), so there is no cycle. (Replaces an ESM-fragile lazy `require`.)
-import { listOpenWaits } from "./runtime-v4/runWaits.js";
+import { listOpenWaits } from "./runtime/runWaits.js";
 import { getDb } from "./db.js";
 
 export interface FlowArtifactSpec {

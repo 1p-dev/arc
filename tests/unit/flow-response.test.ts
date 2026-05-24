@@ -17,8 +17,8 @@ import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
 import { createRun, getRunKey } from "../../plugin/src/flowRegistry.js";
-import { createAsk, getAskByCorrelationId } from "../../plugin/src/runtime-v4/pendingAsks.js";
-import { createFlowResponseTool } from "../../plugin/src/runtime-v4/flowResponseTool.js";
+import { createAsk, getAskByCorrelationId } from "../../plugin/src/runtime/pendingAsks.js";
+import { createFlowResponseTool } from "../../plugin/src/runtime/flowResponseTool.js";
 
 let tmpDb: string;
 

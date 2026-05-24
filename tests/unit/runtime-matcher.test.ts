@@ -1,5 +1,5 @@
 /**
- * Unit tests — runtime-v4 matcher.
+ * Unit tests — runtime matcher.
  *
  * Pure-function tests for the five EventMatcher kinds + any_of
  * nesting. matchEvent has zero side effects, so no DB setup; we
@@ -9,8 +9,8 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { matchEvent, findWinningChildMatcher } from "../../plugin/src/runtime-v4/matcher.js";
-import type { EventMatcher, FlowEvent } from "../../plugin/src/runtime-v4/types.js";
+import { matchEvent, findWinningChildMatcher } from "../../plugin/src/runtime/matcher.js";
+import type { EventMatcher, FlowEvent } from "../../plugin/src/runtime/types.js";
 
 function evt(overrides: Partial<FlowEvent> & Pick<FlowEvent, "type" | "payload">): FlowEvent {
   return {
@@ -23,7 +23,7 @@ function evt(overrides: Partial<FlowEvent> & Pick<FlowEvent, "type" | "payload">
   };
 }
 
-describe("runtime-v4 matcher", () => {
+describe("runtime matcher", () => {
   describe("kind: correlation", () => {
     it("matches when the event's correlationId equals the matcher id", () => {
       const m: EventMatcher = { kind: "correlation", id: "cor_abc" };

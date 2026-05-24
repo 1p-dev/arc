@@ -458,7 +458,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 // Minimal JSON-Schema-ish gate for ask_flow input. Mirrors the helper
-// in runtime-v4/flowRunsTool.ts (kept local rather than imported to
+// in runtime/flowRunsTool.ts (kept local rather than imported to
 // avoid a cross-module dep). Catches the obvious shape errors before
 // the child run spawns; the child re-validates via
 // validateEntryPointInput from flowdown-runtime/helpers.

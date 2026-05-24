@@ -100,7 +100,7 @@ const { id, payload } = race.winner(rt.resumeEvent.event); // which child won
 `race.mjs` here is the per-flow version of exactly that. Promoting it to a
 shared primitive (with the same `__test` observation hook the conversation
 primitives use, and a `winner()` built on the existing
-`findWinningChildMatcher` in `plugin/src/runtime-v4/matcher.ts`) would remove
+`findWinningChildMatcher` in `plugin/src/runtime/matcher.ts`) would remove
 the only hand-rolled plumbing in this example. The `any_of` matcher itself
 needed nothing new — it is already supported end to end (`matcher.ts`
 `case "any_of"` + `findWinningChildMatcher`).

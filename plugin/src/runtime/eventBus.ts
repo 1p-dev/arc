@@ -75,7 +75,7 @@ export function publishEvent(input: {
   try {
     getInternalBus().emit("runtime_v4.event", { event });
   } catch (err) {
-    _api?.logger?.warn?.(`[runtime-v4 eventBus] publish failed: ${(err as Error).message}`);
+    _api?.logger?.warn?.(`[runtime eventBus] publish failed: ${(err as Error).message}`);
   }
   return event;
 }

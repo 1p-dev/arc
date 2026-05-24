@@ -35,7 +35,7 @@ import {
   type FlowProvider,
 } from "./flowProviderRegistry.js";
 import { listOperatorChannelAdapters } from "./operatorChannel.js";
-import { findChannelByAddress } from "./runtime-v4/contacts.js";
+import { findChannelByAddress } from "./runtime/contacts.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");

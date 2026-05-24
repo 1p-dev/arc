@@ -1,5 +1,5 @@
 /**
- * Unit tests — runtime-v4 capabilities.
+ * Unit tests — runtime capabilities.
  *
  * The module is a pure read of process.env, so tests just frob the env
  * around each call and assert the structured output. No DB, no gateway.
@@ -10,11 +10,11 @@ import {
   getRuntimeCapabilities,
   getPublicBaseUrl,
   listFeatureStatuses,
-} from "../../plugin/src/runtime-v4/capabilities.js";
+} from "../../plugin/src/runtime/capabilities.js";
 
 const ENV_KEY = "OPENCLAW_PUBLIC_URL";
 
-describe("runtime-v4 capabilities", () => {
+describe("runtime capabilities", () => {
   let prev: string | undefined;
   beforeEach(() => {
     prev = process.env[ENV_KEY];

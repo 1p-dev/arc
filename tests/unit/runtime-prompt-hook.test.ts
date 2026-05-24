@@ -1,5 +1,5 @@
 /**
- * Unit tests — runtime-v4 PENDING_FLOW_ASKS prompt renderer.
+ * Unit tests — runtime PENDING_FLOW_ASKS prompt renderer.
  *
  * `renderPendingAsksSection(sessionKey)` is the function plumbed into
  * the before_prompt_build hook (plugin/index.ts). It queries
@@ -14,8 +14,8 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
-import { createAsk, markCompleted } from "../../plugin/src/runtime-v4/pendingAsks.js";
-import { renderPendingAsksSection } from "../../plugin/src/runtime-v4/promptHook.js";
+import { createAsk, markCompleted } from "../../plugin/src/runtime/pendingAsks.js";
+import { renderPendingAsksSection } from "../../plugin/src/runtime/promptHook.js";
 
 let tmpDb: string;
 

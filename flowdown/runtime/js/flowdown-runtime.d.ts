@@ -51,7 +51,7 @@ export interface ResolvedSkill {
   content: string;
 }
 
-// Flow Runtime v4 — types (mirror plugin/src/runtime-v4/types.ts).
+// Flow Runtime v4 — types (mirror plugin/src/runtime/types.ts).
 export type AskHumanTarget =
   | { kind: "operator" }
   | { kind: "contact"; id: string }

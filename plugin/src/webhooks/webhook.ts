@@ -19,7 +19,7 @@
 
 import { randomBytes } from "node:crypto";
 import { getDb, sqlParams } from "../db.js";
-import { getPublicBaseUrl } from "../runtime-v4/capabilities.js";
+import { getPublicBaseUrl } from "../runtime/capabilities.js";
 
 const WEBHOOK_PATH_PREFIX = "/webhooks/";
 const NAME_BYTES = 16; // → 22 chars base64url (no padding)

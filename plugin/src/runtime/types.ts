@@ -1,6 +1,6 @@
 // Flow Runtime v4 — internal type definitions.
 //
-// Companion to planning/runtime-v4/SURFACE.md. Keep this file the
+// Companion to planning/runtime/SURFACE.md. Keep this file the
 // canonical TypeScript shape for v4 events, matchers, asks, and
 // pending-state rows. Other v4 modules import from here.
 

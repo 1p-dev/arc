@@ -1,6 +1,6 @@
 // CRUD + sweep for the pending_asks table.
 //
-// See planning/runtime-v4/SURFACE.md § 6 for the data model and timer
+// See planning/runtime/SURFACE.md § 6 for the data model and timer
 // semantics. This module is the only place that writes the row;
 // touch/extend/complete/fail go through here so the deadlines stay
 // consistent.

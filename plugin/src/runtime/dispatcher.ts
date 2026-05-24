@@ -72,14 +72,14 @@ export function startDispatcher(api: OpenClawPluginApi): void {
       const completed = await tryCompletePendingAskFromInbound(api, e);
       if (completed) {
         api.logger?.info?.(
-          `[runtime-v4 ask_human] inbound completed ask correlationId=${completed.correlationId} ` +
+          `[runtime ask_human] inbound completed ask correlationId=${completed.correlationId} ` +
           `runId=${completed.ownerRunId} from=${(e.payload as { senderId?: string }).senderId}`,
         );
         // Publish ask.completed so the awaiting run's matcher fires.
         return; // skip channel.message dispatch — this message was a reply.
       }
     } catch (err) {
-      api.logger?.warn?.(`[runtime-v4 ask-match] ${(err as Error).message}`);
+      api.logger?.warn?.(`[runtime ask-match] ${(err as Error).message}`);
     }
 
     // Auto-touch any open asks bound to the session that owns this
@@ -90,7 +90,7 @@ export function startDispatcher(api: OpenClawPluginApi): void {
     try {
       autoTouchForInbound(e);
     } catch (err) {
-      api.logger?.warn?.(`[runtime-v4 auto-touch] ${(err as Error).message}`);
+      api.logger?.warn?.(`[runtime auto-touch] ${(err as Error).message}`);
     }
     void dispatch(e);
   });
@@ -98,7 +98,7 @@ export function startDispatcher(api: OpenClawPluginApi): void {
   // Start the sweep tick for timer-based wakes and ask deadline timeouts.
   if (_sweepTimer) clearInterval(_sweepTimer);
   _sweepTimer = setInterval(() => {
-    void sweep().catch((err) => api.logger?.warn?.(`[runtime-v4 sweep] ${(err as Error).message}`));
+    void sweep().catch((err) => api.logger?.warn?.(`[runtime sweep] ${(err as Error).message}`));
   }, SWEEP_INTERVAL_MS);
 }
 
@@ -151,7 +151,7 @@ async function safeResume(
     await resumeArtifactRun({ runId: wait.runId, matchedAwait, event });
   } catch (err) {
     _api?.logger?.warn?.(
-      `[runtime-v4 dispatch] resume failed run=${wait.runId} wait=${wait.waitId}: ${(err as Error).message}`,
+      `[runtime dispatch] resume failed run=${wait.runId} wait=${wait.waitId}: ${(err as Error).message}`,
     );
   }
 }
@@ -394,10 +394,10 @@ export async function completeAskWithReply(
           if (!(k in replyPayload)) replyPayload[k] = v;
         }
         replyPayload.parsed = parsed;
-        api.logger?.info?.(`[runtime-v4 ask-match] parsed reply against ask schema correlationId=${ask.correlationId} keys=${Object.keys(parsed).join(",")}`);
+        api.logger?.info?.(`[runtime ask-match] parsed reply against ask schema correlationId=${ask.correlationId} keys=${Object.keys(parsed).join(",")}`);
       }
     } catch (err) {
-      api.logger?.warn?.(`[runtime-v4 ask-match] reply schema-parse failed (using raw): ${(err as Error).message}`);
+      api.logger?.warn?.(`[runtime ask-match] reply schema-parse failed (using raw): ${(err as Error).message}`);
     }
   }
   markAskCompleted(ask.correlationId, replyPayload);
@@ -410,20 +410,72 @@ export async function completeAskWithReply(
 }
 
 /**
- * A "decision-like" ask schema is an object whose properties include at least one
- * enum-constrained field (e.g. {outcome: "approved"|"rejected"}). Those are the
- * asks where a human's prose reply needs turning into the schema; free-text asks
- * (no enum) are left as raw text so we don't add an LLM hop where none is needed.
+ * A "decision-like" ask schema is one a human answers in prose that we should turn
+ * into structured fields. Two compiler shapes qualify:
+ *  - a plain object whose properties include an enum/const-constrained field
+ *    (e.g. {outcome: "approved"|"rejected"}); or
+ *  - a oneOf/anyOf union of such objects — the discriminated form the compiler
+ *    actually emits, e.g. oneOf:[{outcome:{const:"approved"}},
+ *    {outcome:{const:"rejected"}, reason}, {outcome:{const:"unclear"}, rawReply}].
+ * Free-text asks (no enum/const, no union) are left as raw text so we don't add an
+ * LLM hop where none is needed.
  */
 function schemaWantsStructuredParse(schema: unknown): boolean {
   if (!schema || typeof schema !== "object") return false;
-  const s = schema as { type?: unknown; properties?: unknown };
+  const s = schema as Record<string, unknown>;
+  const branches = unionBranches(s);
+  if (branches.length > 0) return branches.some(objectHasConstrainedField);
+  return objectHasConstrainedField(s);
+}
+
+/** The object variants of a oneOf/anyOf union (empty array if not a union). */
+function unionBranches(s: Record<string, unknown>): Record<string, unknown>[] {
+  const u = (Array.isArray(s.oneOf) ? s.oneOf : Array.isArray(s.anyOf) ? s.anyOf : []) as unknown[];
+  return u.filter((b): b is Record<string, unknown> => !!b && typeof b === "object");
+}
+
+/** True if an object schema has at least one enum- or const-constrained property. */
+function objectHasConstrainedField(s: Record<string, unknown>): boolean {
   if (s.type !== "object" || !s.properties || typeof s.properties !== "object") return false;
-  return Object.values(s.properties as Record<string, unknown>).some(
-    (p) => !!p && typeof p === "object"
-      && Array.isArray((p as { enum?: unknown }).enum)
-      && ((p as { enum?: unknown[] }).enum?.length ?? 0) > 0,
-  );
+  return Object.values(s.properties as Record<string, unknown>).some((p) => {
+    if (!p || typeof p !== "object") return false;
+    const pp = p as { enum?: unknown };
+    return (Array.isArray(pp.enum) && pp.enum.length > 0) || "const" in (p as object);
+  });
+}
+
+/**
+ * Reduce a decision schema to a single flat object schema the agent's json_schema
+ * response format always accepts. A oneOf/anyOf union of object variants is merged:
+ * a field expressed as `const` across the branches becomes an `enum` of those
+ * consts (the discriminant the model picks); other properties are unioned; a field
+ * required in EVERY branch stays required, the rest become optional. A plain object
+ * schema is returned unchanged. This is what lets a prose reply be parsed into
+ * {outcome:"approved"} even though the source schema is a discriminated union a
+ * provider would reject at the root.
+ */
+function flattenDecisionSchema(schema: unknown): Record<string, unknown> {
+  const s = (schema && typeof schema === "object" ? schema : {}) as Record<string, unknown>;
+  const branches = unionBranches(s);
+  if (branches.length === 0) return s;
+  const properties: Record<string, unknown> = {};
+  const constsByProp: Record<string, unknown[]> = {};
+  const requiredCounts: Record<string, number> = {};
+  for (const b of branches) {
+    const props = (b.properties && typeof b.properties === "object" ? b.properties : {}) as Record<string, unknown>;
+    for (const [k, v] of Object.entries(props)) {
+      const vv = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+      if ("const" in vv) (constsByProp[k] ??= []).push(vv.const);
+      else if (!(k in properties)) properties[k] = vv;
+    }
+    const req = Array.isArray(b.required) ? b.required : [];
+    for (const r of req) if (typeof r === "string") requiredCounts[r] = (requiredCounts[r] ?? 0) + 1;
+  }
+  for (const [k, consts] of Object.entries(constsByProp)) {
+    properties[k] = { enum: Array.from(new Set(consts)) };
+  }
+  const required = Object.keys(requiredCounts).filter((k) => requiredCounts[k] === branches.length);
+  return { type: "object", properties, ...(required.length ? { required } : {}) };
 }
 
 /**
@@ -445,7 +497,7 @@ async function parseReplyAgainstSchema(
       "A person replied to a question in their own words. Extract their answer as JSON matching the schema, "
       + "using ONLY what they actually said. If the schema offers an \"unclear\" option and they did not clearly "
       + "answer, use it.\n\nTheir reply:\n" + replyText,
-    responseFormat: { type: "json_schema", name: "replyParse", schema },
+    responseFormat: { type: "json_schema", name: "replyParse", schema: flattenDecisionSchema(schema) },
     timeoutMs: 60_000,
     maxValidationAttempts: 2,
   });

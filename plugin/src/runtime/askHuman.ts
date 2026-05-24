@@ -193,7 +193,7 @@ async function askHuman(
       `will only time out. Add ${dest.address} to ` +
       `channels.email.accounts.${acct}.filters.allowFrom (the exact address — do not use a ` +
       `wildcard) so the answer can land.`;
-    api.logger?.warn?.(`[runtime-v4 ask_human] allowFrom gap: ${warning}`);
+    api.logger?.warn?.(`[runtime ask_human] allowFrom gap: ${warning}`);
     try {
       appendRuntimeEvent(ownerRunId, "runtime_log", {
         level: "warn",
@@ -217,7 +217,7 @@ async function askHuman(
   // box must not email anyone during a build) — just register the ask below so the
   // run suspends and the live-resume check can drive the scripted reply.
   if (smoke) {
-    api.logger?.info?.(`[runtime-v4 ask_human] smoke: send suppressed for ${dest.channel}:${dest.address} correlationId=${correlationId}`);
+    api.logger?.info?.(`[runtime ask_human] smoke: send suppressed for ${dest.channel}:${dest.address} correlationId=${correlationId}`);
   } else {
     try {
       const send = await sendRuntimeChannelMessage(api, {
@@ -235,7 +235,7 @@ async function askHuman(
         };
       }
       api.logger?.info?.(
-        `[runtime-v4 ask_human] sent question on ${dest.channel}:${dest.address}` +
+        `[runtime ask_human] sent question on ${dest.channel}:${dest.address}` +
         (dest.accountId ? ` (account=${dest.accountId})` : "") +
         ` correlationId=${correlationId}`,
       );

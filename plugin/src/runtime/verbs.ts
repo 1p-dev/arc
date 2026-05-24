@@ -121,7 +121,7 @@ export function registerCoreVerbs(api: OpenClawPluginApi): void {
 
     // Also publish onto the unified bus so other runs/subscriptions can
     // see it. Cross-flow await matching on `event` is deferred to v1.1
-    // (see SURFACE.md § 5 / planning/runtime-v4/SURFACE.md "deferred"),
+    // (see SURFACE.md § 5 / planning/runtime/SURFACE.md "deferred"),
     // but the publish path is wired now so dispatcher subscriptions can
     // already match flow.event types.
     publishEvent({

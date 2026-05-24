@@ -1,4 +1,4 @@
-// Centralised feature-flag computation for runtime-v4.
+// Centralised feature-flag computation for runtime.
 //
 // Some features need deployment-time configuration that the image can't
 // supply (a public URL the operator's reverse proxy maps to this gateway,

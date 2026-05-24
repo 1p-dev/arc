@@ -12,8 +12,8 @@ import {
 } from "./flowTriggerRegistry.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { releaseConversationLock } from "./flowConversationLocks.js";
-import { publishEvent } from "./runtime-v4/eventBus.js";
-import { findChannelByAddress } from "./runtime-v4/contacts.js";
+import { publishEvent } from "./runtime/eventBus.js";
+import { findChannelByAddress } from "./runtime/contacts.js";
 
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;

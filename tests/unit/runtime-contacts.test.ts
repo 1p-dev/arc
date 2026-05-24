@@ -1,5 +1,5 @@
 /**
- * Unit tests — runtime-v4 contacts directory.
+ * Unit tests — runtime contacts directory.
  *
  * Exercises the data layer the v4 ask_human / notify_human paths
  * sit on top of. Verifies list-based partitioning, primary-per-(list,kind)
@@ -33,7 +33,7 @@ import {
   listContacts,
   updateChannel,
   updateContact,
-} from "../../plugin/src/runtime-v4/contacts.js";
+} from "../../plugin/src/runtime/contacts.js";
 
 let tmpDb: string;
 
@@ -51,7 +51,7 @@ afterEach(() => {
 
 const WS = DEFAULT_CONTACTS_WORKSPACE_ID;
 
-describe("runtime-v4 contacts: directory CRUD", () => {
+describe("runtime contacts: directory CRUD", () => {
   it("createContact + getContact round-trip", () => {
     const created = createContact({
       workspaceId: WS,
@@ -119,7 +119,7 @@ describe("runtime-v4 contacts: directory CRUD", () => {
   });
 });
 
-describe("runtime-v4 contacts: listing + primary lookup", () => {
+describe("runtime contacts: listing + primary lookup", () => {
   it("listContacts filters by listId + kind + query (case-insensitive)", () => {
     createContact({ displayName: "Frank Smith", kind: "operator" });
     createContact({ displayName: "Alice Roe", kind: "customer" });
@@ -204,7 +204,7 @@ describe("runtime-v4 contacts: listing + primary lookup", () => {
   });
 });
 
-describe("runtime-v4 contacts: channel rows", () => {
+describe("runtime contacts: channel rows", () => {
   it("addChannel + getChannel + hydration via getContact.channels", () => {
     const c = createContact({ workspaceId: WS, displayName: "Frank", kind: "operator" });
     const ch = addChannel({
@@ -265,7 +265,7 @@ describe("runtime-v4 contacts: channel rows", () => {
   });
 });
 
-describe("runtime-v4 contacts: reverse lookup (findChannelByAddress)", () => {
+describe("runtime contacts: reverse lookup (findChannelByAddress)", () => {
   it("hits on exact (channel, address) match", () => {
     const c = createContact({ workspaceId: WS, displayName: "Alice", kind: "customer" });
     addChannel({ contactId: c.id, channel: "email", address: "alice@example.com" });
@@ -306,7 +306,7 @@ describe("runtime-v4 contacts: reverse lookup (findChannelByAddress)", () => {
   });
 });
 
-describe("runtime-v4 contacts: DEFAULT_CONTACTS_WORKSPACE_ID", () => {
+describe("runtime contacts: DEFAULT_CONTACTS_WORKSPACE_ID", () => {
   it("exposes the expected v1 single-tenant constant", () => {
     expect(DEFAULT_CONTACTS_WORKSPACE_ID).toBe("default");
   });

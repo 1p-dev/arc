@@ -4,7 +4,7 @@
 // agent-facing contact_* tools. The schema lives in plugin/src/db.ts
 // (tables `contacts` + `contact_channels`); this module is the only
 // place that writes or reads those tables outside of the schema
-// migration itself. See planning/runtime-v4/CONTACTS.md § 2.
+// migration itself. See planning/runtime/CONTACTS.md § 2.
 //
 // Design notes:
 //   - Stored per-workspace via `workspaceId`. The orchestration DB is

@@ -53,24 +53,24 @@ import { registerFlowRuntimeGateway } from "./src/flowRuntimeGateway.js";
 import { registerFlowTriggerGateway } from "./src/flowTriggerRuntime.js";
 import { registerFlowProviderGateway } from "./src/flowProviderRuntime.js";
 import { startFlowCronScheduler } from "./src/flowCronScheduler.js";
-import { bindEventBus as bindEventBusV4 } from "./src/runtime-v4/eventBus.js";
+import { bindEventBus as bindEventBusV4 } from "./src/runtime/eventBus.js";
 import {
   getRuntimeCapabilities as getRuntimeCapabilitiesV4,
   listFeatureStatuses as listFeatureStatusesV4,
-} from "./src/runtime-v4/capabilities.js";
+} from "./src/runtime/capabilities.js";
 import { registerWebhookVerbs } from "./src/webhooks/webhookVerbs.js";
 import { registerWebhookIngressRoute } from "./src/webhooks/webhookIngress.js";
-import { startDispatcher as startDispatcherV4 } from "./src/runtime-v4/dispatcher.js";
+import { startDispatcher as startDispatcherV4 } from "./src/runtime/dispatcher.js";
 import { reconcileOrphanedRunsOnBoot } from "./src/flowArtifactRunner.js";
-import { registerCoreVerbs as registerCoreVerbsV4 } from "./src/runtime-v4/verbs.js";
-import { registerAskVerbs as registerAskVerbsV4 } from "./src/runtime-v4/asks.js";
-import { registerAskHumanVerbs as registerAskHumanVerbsV4 } from "./src/runtime-v4/askHuman.js";
-import { registerContactsVerbs as registerContactsVerbsV4 } from "./src/runtime-v4/contactsVerbs.js";
-import { registerContactsGateway as registerContactsGatewayV4 } from "./src/runtime-v4/contactsGateway.js";
+import { registerCoreVerbs as registerCoreVerbsV4 } from "./src/runtime/verbs.js";
+import { registerAskVerbs as registerAskVerbsV4 } from "./src/runtime/asks.js";
+import { registerAskHumanVerbs as registerAskHumanVerbsV4 } from "./src/runtime/askHuman.js";
+import { registerContactsVerbs as registerContactsVerbsV4 } from "./src/runtime/contactsVerbs.js";
+import { registerContactsGateway as registerContactsGatewayV4 } from "./src/runtime/contactsGateway.js";
 import {
   createContactsManageTool as createContactsManageToolV4,
   createContactListsManageTool as createContactListsManageToolV4,
-} from "./src/runtime-v4/contactsAgentTools.js";
+} from "./src/runtime/contactsAgentTools.js";
 import {
   createFlowRunsStartTool as createFlowRunsStartToolV4,
   createFlowRunsGetTool as createFlowRunsGetToolV4,
@@ -78,10 +78,10 @@ import {
   createFlowDescribeTool as createFlowDescribeToolV4,
   createFlowRunsEventsTool as createFlowRunsEventsToolV4,
   createFlowRunsTreeTool as createFlowRunsTreeToolV4,
-} from "./src/runtime-v4/flowRunsTool.js";
-import { createFlowBuildTool as createFlowBuildToolV4 } from "./src/runtime-v4/flowBuildTool.js";
+} from "./src/runtime/flowRunsTool.js";
+import { createFlowBuildTool as createFlowBuildToolV4 } from "./src/runtime/flowBuildTool.js";
 import { createFlowStepTool } from "./src/tools/flow-step.js";
-import { createFlowResponseTool } from "./src/runtime-v4/flowResponseTool.js";
+import { createFlowResponseTool } from "./src/runtime/flowResponseTool.js";
 // The mediator scaffolding (ensureMediatorAgent / complete_ask / fail_ask /
 // touch / extend tools / spawnFreshMediator / the flow-ask-mediator skill /
 // the auto-provisioned `mediator` system agent) is gone — see
@@ -161,7 +161,7 @@ const teamOrchestration = {
     for (const { name, status } of listFeatureStatusesV4()) {
       if (!status.available) {
         api.logger?.warn?.(
-          `[runtime-v4] feature "${name}" is unavailable: ${status.reason ?? "(no reason)"}`,
+          `[runtime] feature "${name}" is unavailable: ${status.reason ?? "(no reason)"}`,
         );
       }
     }

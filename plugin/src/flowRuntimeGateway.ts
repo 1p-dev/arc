@@ -3,8 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
-import { completeAskWithReply } from "./runtime-v4/dispatcher.js";
-import { listAsks } from "./runtime-v4/pendingAsks.js";
+import { completeAskWithReply } from "./runtime/dispatcher.js";
+import { listAsks } from "./runtime/pendingAsks.js";
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { getDb } from "./db.js";
@@ -51,7 +51,7 @@ import {
   parseSkillNames,
   resolveSkillsForRun,
   buildSkillsPreamble,
-} from "./runtime-v4/skills-injection.js";
+} from "./runtime/skills-injection.js";
 
 type GatewayHandler = (args: { params?: Record<string, unknown>; respond: (ok: boolean, payload?: unknown) => void }) => Promise<void> | void;
 
@@ -698,7 +698,7 @@ function resolveWorkspaceId(input: string): string {
 
 // Shared implementation of `flow.build`. Both the gateway RPC handler
 // (above) and the worker-callable `flow_build` plugin tool (in
-// runtime-v4/flowBuildTool.ts) call through this. Keeping it exported as
+// runtime/flowBuildTool.ts) call through this. Keeping it exported as
 // one function ensures the same validation, smoke gate, build creation,
 // and trigger registration regardless of how it's invoked — workers no
 // longer have to hand-roll a WebSocket gateway client to reach this code
@@ -1485,11 +1485,21 @@ async function runAcceptanceSmoke(params: {
   // before (the older "suspended is proof it started" acceptance).
   const tapeReplies = extractTapeReplies(params.smokeTape);
   if (v4Mode && tapeReplies.length > 0 && _gatewayApi) {
+    // Track which asks we've answered by correlationId. Completing an ask wakes the
+    // run ASYNCHRONOUSLY (publish ask.completed -> dispatcher resumes a fresh
+    // artifact process), so right after completeAskWithReply the run is still in its
+    // OLD "suspended" state for a beat. We must wait for genuine progress — the run
+    // reaching a terminal state, or suspending on a NEW (unanswered) ask — not accept
+    // that stale suspend (which used to make the check give up one tick before the
+    // flow actually completed).
+    const answered = new Set<string>();
+    const isOpenHuman = (a: { kind?: string; status?: string; correlationId: string }) =>
+      a.kind === "human"
+      && !["completed", "timed_out", "cancelled", "failed"].includes(String(a.status))
+      && !answered.has(a.correlationId);
     let guard = 0;
-    while (final.status === "suspended" && guard++ < 16) {
-      const open = listAsks({ ownerRunId: run.id }).filter(
-        (a) => a.kind === "human" && !["completed", "timed_out", "cancelled", "failed"].includes(String(a.status)),
-      );
+    while (!TERMINAL_STATUSES.has(final.status) && guard++ < 16) {
+      const open = listAsks({ ownerRunId: run.id }).filter(isOpenHuman);
       if (open.length === 0) break; // suspended on a timer/webhook, not a human ask
       let delivered = 0;
       for (const ask of open) {
@@ -1500,6 +1510,7 @@ async function runAcceptanceSmoke(params: {
           { correlationId: ask.correlationId, ownerRunId: ask.ownerRunId, schema: ask.schema },
           reply,
         );
+        answered.add(ask.correlationId);
         delivered++;
       }
       if (delivered === 0) {
@@ -1508,7 +1519,7 @@ async function runAcceptanceSmoke(params: {
           `Add a tape entry { for, reply } for: ${open.map((a) => `"${String(a.ownerStep ?? a.goal ?? a.correlationId).slice(0, 40)}"`).join(", ")}.`,
         );
       }
-      final = await waitForTerminalRun(run.id, timeoutMs, { acceptSuspended: true });
+      final = await waitForResumeOrNextAsk(run.id, answered, timeoutMs);
     }
     if (final.status !== "completed") {
       throw new Error(
@@ -1580,6 +1591,37 @@ function matchTapeReply(
   }
   const wildcard = replies.find((r) => !r.for);
   return wildcard ? wildcard.reply : null;
+}
+
+/**
+ * Wait for a resumed run to make real progress: return when it reaches a terminal
+ * state, OR when it suspends on a NEW human ask we haven't answered yet (a
+ * multi-ask flow). A bare "suspended" on an already-answered ask is NOT progress —
+ * the resume just hasn't fired in this tick — so we keep polling. This closes the
+ * race where completeAskWithReply wakes the run asynchronously and the check would
+ * otherwise read the pre-resume "suspended" status and give up too early.
+ */
+async function waitForResumeOrNextAsk(
+  runId: string,
+  answered: Set<string>,
+  timeoutMs: number,
+): Promise<FlowRun> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const run = getRun(runId);
+    if (!run) throw new Error(`flow run not found: ${runId}`);
+    if (TERMINAL_STATUSES.has(run.status)) return run;
+    if (run.status === "suspended") {
+      const openNew = listAsks({ ownerRunId: runId }).some(
+        (a) => a.kind === "human"
+          && !["completed", "timed_out", "cancelled", "failed"].includes(String(a.status))
+          && !answered.has(a.correlationId),
+      );
+      if (openNew) return run;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`Flowdown acceptance smoke timed out after ${timeoutMs}ms for run ${runId}.`);
 }
 
 async function waitForTerminalRun(

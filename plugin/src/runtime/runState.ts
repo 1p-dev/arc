@@ -17,7 +17,7 @@ import type { SQLInputValue } from "node:sqlite";
 import { getDb, sqlParams } from "../db.js";
 
 // One-time table creation: we add it here to keep all v4 schema in
-// runtime-v4/. Idempotent CREATE TABLE IF NOT EXISTS.
+// runtime/. Idempotent CREATE TABLE IF NOT EXISTS.
 let _schemaReady = false;
 function ensureSchema(): void {
   if (_schemaReady) return;

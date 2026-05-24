@@ -21,11 +21,11 @@
 // programmer errors throw.
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { registerRuntimeMethod } from "../runtime-v4/registerRuntimeMethod.js";
+import { registerRuntimeMethod } from "../runtime/registerRuntimeMethod.js";
 import { listActiveWebhooks, registerWebhook, revokeWebhook } from "./webhook.js";
 import { getAllFlowTriggerSubscriptions } from "../flowTriggerRuntime.js";
 import { listSubscriptions } from "./subscriptions.js";
-import { getPublicBaseUrl } from "../runtime-v4/capabilities.js";
+import { getPublicBaseUrl } from "../runtime/capabilities.js";
 
 export function registerWebhookVerbs(api: OpenClawPluginApi): void {
   registerRuntimeMethod(api, "webhook.register", async (params) => {

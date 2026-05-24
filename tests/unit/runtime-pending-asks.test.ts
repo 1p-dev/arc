@@ -1,5 +1,5 @@
 /**
- * Unit tests — runtime-v4 pending_asks CRUD + deadline semantics.
+ * Unit tests — runtime pending_asks CRUD + deadline semantics.
  *
  * Pure, in-process: spins up a temp SQLite DB via setDbPathForTests,
  * exercises createAsk / touchIdleDeadline / extendHardDeadline /
@@ -26,7 +26,7 @@ import {
   markTimedOut,
   setStatus,
   touchIdleDeadline,
-} from "../../plugin/src/runtime-v4/pendingAsks.js";
+} from "../../plugin/src/runtime/pendingAsks.js";
 
 let tmpDb: string;
 
@@ -58,7 +58,7 @@ function newAsk(overrides: Partial<Parameters<typeof createAsk>[0]> = {}) {
   });
 }
 
-describe("runtime-v4 pendingAsks", () => {
+describe("runtime pendingAsks", () => {
   describe("createAsk", () => {
     it("inserts a row and returns the hydrated PendingAsk", () => {
       const ask = newAsk({ correlationId: "cor_test_1" });
