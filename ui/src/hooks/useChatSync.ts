@@ -21,6 +21,7 @@ import { useGateway } from "@/gateway/hooks";
 import type { GatewayClient } from "@/gateway/client";
 import type { RawChatMessage, ChatContentBlock } from "@/lib/message-converter";
 import type { TransformAssistantText } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { OC_COMPACTING_SENTINEL } from "@/components/chat/CompactionRunningIndicator";
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import {
   buildSignedWorkspaceFileUrl,
@@ -1525,9 +1526,11 @@ export function useChatSync(
     // Rendered via the streaming overlay (cleared in finally when the result
     // lands), so it survives history polls during a long compaction.
     const commandName = pending.text.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+    // For /compact, carry a sentinel that AssistantMessage swaps for the
+    // animated compacting widget; other commands show a plain running line.
     const runningText =
       commandName === "/compact"
-        ? "⚙️ Compacting the conversation…"
+        ? OC_COMPACTING_SENTINEL
         : `Running \`${commandName}\`…`;
     setStreamingMessage(buildStreamingMessage(runningText, []));
 

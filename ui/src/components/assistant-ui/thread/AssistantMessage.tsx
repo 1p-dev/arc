@@ -5,6 +5,10 @@ import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import { HandoffCard } from "@/components/chat/HandoffCard";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
+import {
+  CompactionRunningIndicator,
+  OC_COMPACTING_SENTINEL,
+} from "@/components/chat/CompactionRunningIndicator";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
@@ -124,6 +128,15 @@ export const AssistantMessage = memo(function AssistantMessage() {
     ?? "Assistant";
   const hasAnyContent = segments.length > 0;
 
+  // While `/compact` runs the streaming overlay carries a single sentinel text
+  // block. Swap it for the animated widget, which stops the instant the overlay
+  // clears and the real "Compacted" reply lands.
+  const isCompacting =
+    segments.length === 1 &&
+    segments[0].kind === "text" &&
+    segments[0].texts.length === 1 &&
+    segments[0].texts[0].text.trim() === OC_COMPACTING_SENTINEL;
+
   const rawThinking = isRunning && !hasAnyContent;
 
   // Hold the thinking indicator visible for at least THINKING_MIN_MS so it
@@ -171,7 +184,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
           {senderDisplayName}
         </div>
         <div className="text-foreground pb-3 text-base">
-          {thinking && !showArtifactIndicator ? (
+          {isCompacting ? (
+            <CompactionRunningIndicator />
+          ) : thinking && !showArtifactIndicator ? (
             <ThinkingIndicator />
           ) : (
             <>
@@ -286,7 +301,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
             </>
           )}
         </div>
-        {!thinking && !showArtifactIndicator && (
+        {!thinking && !showArtifactIndicator && !isCompacting && (
           <span className="flex items-center gap-2 -mt-2 mb-1">
             <span className="text-xs text-muted-foreground">
               {formatMessageTime(message.createdAt)}
@@ -296,7 +311,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
             <MessageOverflowMenu />
           </span>
         )}
-        {isRunning && !thinking && !showArtifactIndicator &&
+        {isRunning && !thinking && !showArtifactIndicator && !isCompacting &&
           segments[segments.length - 1]?.kind !== "activity" && (
           <ThinkingIndicator />
         )}
