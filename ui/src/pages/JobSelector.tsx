@@ -8,6 +8,8 @@ import { useAgentsMonitor } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 import { Card } from "@/components/ui/card";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { isActuallyRunning } from "@/lib/jobState";
+import { JobStateBadge } from "@/components/JobStateBadge";
 
 /*
  * Jobs list — Figma `Desktop JOBS / All-jobs` frame.
@@ -30,14 +32,15 @@ import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 const PAGE_SIZE = 10;
 const RECENT_LIMIT = 8;
 
-type FilterKey = "all" | "working" | "paused" | "completed" | "archived";
+type FilterKey = "all" | "working" | "needs_input" | "paused" | "completed" | "archived";
 
 const filterTabs: Array<{ key: FilterKey; label: string }> = [
-  { key: "all",       label: "All" },
-  { key: "working",   label: "Working now" },
-  { key: "paused",    label: "Paused" },
-  { key: "completed", label: "Completed" },
-  { key: "archived",  label: "Archived" },
+  { key: "all",         label: "All" },
+  { key: "working",     label: "Working now" },
+  { key: "needs_input", label: "Needs input" },
+  { key: "paused",      label: "Paused" },
+  { key: "completed",   label: "Completed" },
+  { key: "archived",    label: "Archived" },
 ];
 
 function relativeTime(iso: string): string {
@@ -53,46 +56,16 @@ function relativeTime(iso: string): string {
 }
 
 function statusForFilter(key: FilterKey): Job["status"] | undefined {
-  if (key === "working" || key === "paused") return "active";
+  if (key === "working" || key === "paused" || key === "needs_input") return "active";
   if (key === "completed") return "completed";
   if (key === "archived") return "archived";
   return undefined;
 }
 
-// A Run stays status="active" until something explicitly sets it done/failed,
-// so a crashed coordinator from days ago still trips runsActive>0. Real
-// "Working now" requires (a) runs actually open, (b) not flagged for
-// orchestrator resume, and (c) some sign of life within ACTIVE_STALE_MS. The
-// 15-minute window covers legit between-task gaps while filtering stale jobs.
-const ACTIVE_STALE_MS = 15 * 60 * 1000;
-function isActuallyRunning(job: Job): boolean {
-  if ((job.counts?.runsActive ?? 0) === 0) return false;
-  if (job.orchestrator?.needsResume === true) return false;
-  const lastTouchedAt = new Date(job.updatedAt).getTime();
-  if (!Number.isFinite(lastTouchedAt)) return false;
-  return Date.now() - lastTouchedAt < ACTIVE_STALE_MS;
-}
-
-function statusDot(job: Job) {
-  if (job.status === "active") {
-    const running = isActuallyRunning(job);
-    return (
-      <span
-        className={`shrink-0 w-2.5 h-2.5 rounded-full ${
-          running
-            ? "bg-success shadow-[0_0_4px_hsl(var(--success))]"
-            : "bg-warning/70"
-        }`}
-        title={running ? "Working now" : "Paused"}
-      />
-    );
-  }
-  if (job.status === "completed")
-    return <span className="shrink-0 w-2.5 h-2.5 rounded-full bg-muted-foreground/40" />;
-  if (job.status === "archived")
-    return <span className="shrink-0 w-2.5 h-2.5 rounded-full bg-muted-foreground/20" />;
-  return null;
-}
+// Job state derivation (working / needs_input / recovering / attention /
+// paused / completed / archived) is shared with the detail page in
+// lib/jobState.ts. The <JobStateBadge> renders it; isActuallyRunning is
+// imported for the "working now" split below.
 
 function AgentAvatarStack({
   agentIds,
@@ -169,10 +142,10 @@ function FullJobCard({ job, agentMap, onOpen }: { job: Job; agentMap: Map<string
   return (
     <button onClick={onOpen} className="w-full text-left group">
       <Card className="p-4 hover:border-primary/40 hover:shadow-sm transition-all">
-        {/* Row 1: title + status dot + time */}
+        {/* Row 1: title + state badge + time */}
         <div className="flex items-center gap-2.5 min-w-0">
-          {statusDot(job)}
           <span className="text-sm font-semibold text-foreground truncate flex-1">{job.title}</span>
+          <JobStateBadge job={job} />
           {ts && <span className="text-xs text-muted-foreground shrink-0">{relativeTime(ts)}</span>}
         </div>
         {/* Row 2: description + status chips + agent stack */}
@@ -212,8 +185,9 @@ function CompactJobCard({ job, agentMap, onOpen }: { job: Job; agentMap: Map<str
       <Card className="p-3 hover:border-primary/40 hover:shadow-sm transition-all">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
-            <div className="flex items-baseline gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               <span className="text-sm font-semibold text-foreground truncate flex-1">{job.title}</span>
+              <JobStateBadge job={job} />
               {ts && <span className="text-[11px] text-muted-foreground shrink-0">{relativeTime(ts)}</span>}
             </div>
             {desc && (
@@ -280,10 +254,16 @@ export default function JobSelector() {
     [filter, recentResult.jobs],
   );
 
-  // Apply the UI-only working/paused subdivision.
+  // Apply the UI-only subdivisions of status="active" (server returns all
+  // active jobs; we split them by derived state client-side).
   const visibleJobs = useMemo(() => {
+    if (filter === "needs_input") return jobs.filter((j) => !!j.orchestrator?.pendingReview);
     if (filter === "working") return jobs.filter(isActuallyRunning);
-    if (filter === "paused") return jobs.filter((j) => !isActuallyRunning(j));
+    if (filter === "paused") {
+      // Paused = active, not running, and not awaiting operator input
+      // (needs_input has its own tab; don't double-list it as paused).
+      return jobs.filter((j) => !isActuallyRunning(j) && !j.orchestrator?.pendingReview);
+    }
     return jobs;
   }, [jobs, filter]);
 
