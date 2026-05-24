@@ -30,9 +30,13 @@ function safeKey(s) {
   return String(s ?? "default").replace(/[^A-Za-z0-9_-]/g, "_");
 }
 
-// In test mode, back the store with memory so scenarios don't litter disk.
+// Back the store with memory ONLY for scenario unit tests (single invocation —
+// don't litter disk). The build acceptance smoke does a REAL trigger->resume across
+// separate processes, so it must PERSIST to disk or the resume loses the state the
+// trigger saved (submission_not_found). So: in-memory iff TEST_MODE and NOT the
+// acceptance smoke.
 const _testMode = () =>
-  process.env.FLOWDOWN_TEST_MODE === "1" || process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1";
+  process.env.FLOWDOWN_TEST_MODE === "1" && process.env.FLOWDOWN_ACCEPTANCE_SMOKE !== "1";
 const _mem = new Map();
 
 export function useState(rt, namespace) {
