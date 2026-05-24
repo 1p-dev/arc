@@ -210,9 +210,25 @@ export declare class FlowdownRuntime {
   touch(correlationId: string): Promise<{ correlationId: string; idleDeadline: string | null; hardDeadline: string | null }>;
   extend(correlationId: string, addMs: number): Promise<{ correlationId: string; hardDeadline: string; extendedByMs: number }>;
   readonly contacts: {
-    find(options?: { workspaceId?: string; kind?: string; query?: string; compact?: boolean; limit?: number }): Promise<{ contacts: unknown[] }>;
+    /**
+     * Paged contact retrieval. Pass `limit`+`offset` and read `total` /
+     * `hasMore` / `nextOffset` off the result to page through a list, or
+     * pass `all:true` to get every matching contact (paged internally) —
+     * the right primitive for "reach everyone on a list" (a single capped
+     * find silently truncates). `total` counts the listId/kind/query
+     * predicate (tags are a post-filter and excluded from the count).
+     */
+    find(options?: { workspaceId?: string; listId?: string; kind?: string; query?: string; compact?: boolean; all?: boolean; limit?: number; offset?: number }): Promise<{
+      contacts: unknown[];
+      total: number;
+      returned: number;
+      offset?: number;
+      limit?: number;
+      hasMore: boolean;
+      nextOffset: number | null;
+    }>;
     get(id: string): Promise<{ contact: unknown } | { error: string; message: string }>;
-    primary(options?: { workspaceId?: string; kind?: string }): Promise<{ contact: unknown } | { error: string; message: string }>;
+    primary(options?: { workspaceId?: string; listId?: string; kind?: string }): Promise<{ contact: unknown } | { error: string; message: string }>;
     findByAddress(options: { channel: string; address: string; account?: string }): Promise<{ contact: unknown | null; channel: unknown | null }>;
   };
   readonly reason: "trigger" | "resume";

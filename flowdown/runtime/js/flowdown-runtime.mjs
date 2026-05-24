@@ -444,10 +444,16 @@ export class FlowdownRuntime {
   contacts = {
     find: async (options = {}) => this.call("flow.runtime.contacts.find", {
       workspaceId: requiredString(options.workspaceId ?? this.workspaceId ?? "default", "workspaceId"),
+      listId: optionalString(options.listId) ?? undefined,
       kind: optionalString(options.kind) ?? undefined,
       query: optionalString(options.query) ?? undefined,
       compact: options.compact === true ? true : undefined,
+      // Paged retrieval: pass limit+offset and read {total,hasMore,nextOffset}
+      // off the result, or pass all:true to get every member (paged
+      // internally) — the right primitive for "reach the whole list".
+      all: options.all === true ? true : undefined,
       limit: options.limit ?? undefined,
+      offset: options.offset ?? undefined,
     }),
     get: async (id) => this.call("flow.runtime.contacts.get", {
       id: requiredString(id, "id"),

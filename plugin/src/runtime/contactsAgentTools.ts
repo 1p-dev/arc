@@ -24,6 +24,7 @@ import { randomUUID } from "node:crypto";
 import {
   addChannel,
   ContactChannelAddressInUseError,
+  countContacts,
   createContact,
   createContactList,
   deleteChannel,
@@ -33,6 +34,7 @@ import {
   getContact,
   getContactList,
   getContactListByName,
+  listAllContacts,
   listContactLists,
   listContacts,
   MAIN_LIST_ID,
@@ -146,7 +148,8 @@ export function createContactsManageTool(workspaceId: string | undefined) {
         query: { type: "string", description: "For action='list': substring match on displayName." },
         filterTags: { type: "array", items: { type: "string" }, description: "For action='list': only return contacts that carry ALL of these tags." },
         limit: { type: "number", description: "For action='list': max rows (default 50, cap 500)." },
-        offset: { type: "number", description: "For action='list': pagination offset (default 0)." },
+        offset: { type: "number", description: "For action='list': pagination offset (default 0). The result carries `total`, `hasMore`, and `nextOffset` so you can page reliably." },
+        all: { type: "boolean", description: "For action='list': return EVERY matching contact, paging internally (ignores limit/offset). Use to enumerate a whole list." },
       },
     },
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
@@ -421,17 +424,35 @@ function doChannelDelete(params: Record<string, unknown>): ToolResult {
 
 function doList(listId: string, params: Record<string, unknown>): ToolResult {
   const kindRaw = optString(params.kind);
-  const kind = (kindRaw === "operator" || kindRaw === "team" || kindRaw === "customer" || kindRaw === "external")
-    ? kindRaw
-    : undefined;
+  const kind: ContactKind | undefined =
+    (kindRaw === "operator" || kindRaw === "team" || kindRaw === "customer" || kindRaw === "external")
+      ? kindRaw
+      : undefined;
   const query = optString(params.query) || undefined;
+  const all = params.all === true;
   const limit = typeof params.limit === "number" ? params.limit : 50;
   const offset = typeof params.offset === "number" ? params.offset : 0;
   const filterTags = Array.isArray(params.filterTags)
     ? (params.filterTags as unknown[]).filter((v): v is string => typeof v === "string")
     : undefined;
-  const contacts = listContacts({ listId, kind, query, tags: filterTags, limit, offset });
-  return ok({ contacts });
+  const baseFilter = { listId, kind, query, tags: filterTags };
+  const total = countContacts(baseFilter);
+  if (all) {
+    const contacts = listAllContacts(baseFilter);
+    return ok({ contacts, total, returned: contacts.length, hasMore: false, nextOffset: null });
+  }
+  const contacts = listContacts({ ...baseFilter, limit, offset });
+  const effOffset = Math.max(offset, 0);
+  const hasMore = effOffset + contacts.length < total;
+  return ok({
+    contacts,
+    total,
+    returned: contacts.length,
+    offset: effOffset,
+    limit,
+    hasMore,
+    nextOffset: hasMore ? effOffset + contacts.length : null,
+  });
 }
 
 // ---------------------------------------------------------------------------

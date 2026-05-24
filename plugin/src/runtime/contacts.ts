@@ -247,7 +247,13 @@ export interface ListContactsFilter {
   offset?: number;
 }
 
-export function listContacts(filter: ListContactsFilter): Contact[] {
+/**
+ * Build the shared WHERE clause for listContacts / countContacts so the
+ * page and its total are computed over the SAME predicate. Tags are NOT
+ * included here — they are a post-query filter (see note on listContacts)
+ * and so are deliberately excluded from server-side paging/count.
+ */
+function contactWhere(filter: ListContactsFilter): { clauses: string[]; args: unknown[] } {
   const clauses: string[] = [];
   const args: unknown[] = [];
   // listId is now the only scoping filter; workspaceId param is
@@ -263,26 +269,71 @@ export function listContacts(filter: ListContactsFilter): Contact[] {
     clauses.push("LOWER(displayName) LIKE ?");
     args.push(`%${filter.query.toLowerCase().trim()}%`);
   }
+  return { clauses, args };
+}
+
+export function listContacts(filter: ListContactsFilter): Contact[] {
+  const { clauses, args } = contactWhere(filter);
+  const hasTagFilter = !!(filter.tags && filter.tags.length > 0);
   const limit = Math.min(Math.max(filter.limit ?? 100, 1), 500);
   const offset = Math.max(filter.offset ?? 0, 0);
-  const rows = getDb()
-    .prepare(
-      `SELECT * FROM contacts WHERE ${clauses.join(" AND ")} ORDER BY isPrimary DESC, displayName ASC LIMIT ${limit} OFFSET ${offset}`,
-    )
-    .all(...sqlParams(...args)) as Row[];
+  // When a tag filter is present we must apply it BEFORE slicing, or the
+  // page is wrong (tags are a JS-side post-filter, see below). So fetch
+  // the full predicate set, filter by tags, then slice in JS. Without a
+  // tag filter, slice in SQL as before (the common, cheap path).
+  const sql = hasTagFilter
+    ? `SELECT * FROM contacts WHERE ${clauses.join(" AND ")} ORDER BY isPrimary DESC, displayName ASC`
+    : `SELECT * FROM contacts WHERE ${clauses.join(" AND ")} ORDER BY isPrimary DESC, displayName ASC LIMIT ${limit} OFFSET ${offset}`;
+  const rows = getDb().prepare(sql).all(...sqlParams(...args)) as Row[];
   // Hydrate channels in one extra query each — N+1 is fine at "thousands"
   // scale and we always want them inline. If profiling shows this hurts
   // we'll switch to a single JOIN.
   let contacts = rows.map((r) => rowToContact(r, listChannelsForContact(String(r.id))));
-  if (filter.tags && filter.tags.length > 0) {
+  if (hasTagFilter) {
     const required = new Set(filter.tags);
     contacts = contacts.filter((c) => {
       const have = new Set(c.tags);
       for (const t of required) if (!have.has(t)) return false;
       return true;
     });
+    // Slice AFTER the tag filter so pagination over tagged results is correct.
+    contacts = contacts.slice(offset, offset + limit);
   }
   return contacts;
+}
+
+/**
+ * Count contacts matching the same predicate listContacts uses (listId +
+ * kind + query). Lets a paged caller know the total so it can tell when
+ * it has read every member. Tags are excluded (post-query filter) — when
+ * a tag filter is in play, count over the un-tagged predicate is an upper
+ * bound only; callers that page with tags should rely on the returned
+ * page length instead.
+ */
+export function countContacts(filter: ListContactsFilter): number {
+  const { clauses, args } = contactWhere(filter);
+  const row = getDb()
+    .prepare(`SELECT COUNT(*) AS n FROM contacts WHERE ${clauses.join(" AND ")}`)
+    .get(...sqlParams(...args)) as { n?: number } | undefined;
+  return Number(row?.n ?? 0);
+}
+
+/**
+ * Read EVERY contact matching the filter, paging through the DB in chunks
+ * internally. This is the primitive a flow should use to "reach everyone
+ * on a list" — it never silently truncates the way a single capped
+ * find() does. Capped at `max` (default 10k) as a runaway guard; if a
+ * list is larger than that the caller should page explicitly.
+ */
+export function listAllContacts(filter: Omit<ListContactsFilter, "limit" | "offset">, max = 10_000): Contact[] {
+  const pageSize = 500;
+  const out: Contact[] = [];
+  for (let offset = 0; offset < max; offset += pageSize) {
+    const page = listContacts({ ...filter, limit: pageSize, offset });
+    out.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return out.length > max ? out.slice(0, max) : out;
 }
 
 /**

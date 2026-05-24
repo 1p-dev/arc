@@ -10,9 +10,11 @@
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import {
+  countContacts,
   findChannelByAddress,
   getContact,
   getPrimaryContact,
+  listAllContacts,
   listContacts,
   listContactRefs,
 } from "./contacts.js";
@@ -29,11 +31,39 @@ export function registerContactsVerbs(api: OpenClawPluginApi): void {
     const kind = params.kind == null ? undefined : (params.kind as ContactKind);
     const query = typeof params.query === "string" ? params.query : undefined;
     const compact = params.compact === true;
+    // `all:true` returns EVERY matching contact, paging internally — the
+    // primitive a flow uses to reach an entire list without guessing a
+    // safe cap (the old "limit:200 and hope" pattern silently truncated).
+    const all = params.all === true;
     const limit = typeof params.limit === "number" ? params.limit : undefined;
-    const filter = { listId, workspaceId, kind, query, limit };
-    return compact
-      ? { contacts: listContactRefs(filter) }
-      : { contacts: listContacts(filter) };
+    const offset = typeof params.offset === "number" ? params.offset : undefined;
+    const filter = { listId, workspaceId, kind, query, limit, offset };
+
+    // total over the same predicate (excludes tags — see countContacts)
+    // so a caller knows when it has read the whole list.
+    const total = countContacts(filter);
+
+    if (all) {
+      const full = listAllContacts({ listId, workspaceId, kind, query });
+      const contacts = compact
+        ? full.map((c) => ({ id: c.id, displayName: c.displayName, kind: c.kind, listId: c.listId }))
+        : full;
+      return { contacts, total, hasMore: false, nextOffset: null, returned: contacts.length };
+    }
+
+    const effLimit = Math.min(Math.max(limit ?? 100, 1), 500);
+    const effOffset = Math.max(offset ?? 0, 0);
+    const contacts = compact ? listContactRefs(filter) : listContacts(filter);
+    const hasMore = effOffset + contacts.length < total;
+    return {
+      contacts,
+      total,
+      returned: contacts.length,
+      offset: effOffset,
+      limit: effLimit,
+      hasMore,
+      nextOffset: hasMore ? effOffset + contacts.length : null,
+    };
   });
 
   registerRuntimeMethod(api, "flow.runtime.contacts.get", async (params) => {
