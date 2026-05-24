@@ -418,7 +418,7 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
   const activeRuns = (await listRuns(job.id)).filter((r) => r.status === "active" && r.coordinatorSessionKey);
   const existingSessionKey = activeRuns[0]?.coordinatorSessionKey ?? undefined;
 
-  const resumePrompt = await buildJobResumePrompt(job, pendingTasks, existingSessionKey);
+  const resumePrompt = await buildJobResumePrompt(job, pendingTasks, existingSessionKey, reason);
 
   let targetSessionKey: string;
   let agentId: string | undefined;

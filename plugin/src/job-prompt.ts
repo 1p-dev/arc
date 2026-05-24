@@ -246,7 +246,12 @@ export async function buildJobSystemPrompt(job: Job, run: Run, strategy: string,
  * Loads the protocol from plugin/prompts/coordinator-resume.md and
  * interpolates dynamic job context.
  */
-export async function buildJobResumePrompt(job: Job, pendingTasks: Task[], previousSessionKey?: string): Promise<string> {
+export async function buildJobResumePrompt(
+  job: Job,
+  pendingTasks: Task[],
+  previousSessionKey?: string,
+  reason?: string,
+): Promise<string> {
   const workspaceLines = formatWorkspaceList(job.workspaces);
 
   const resumeTemplate = await loadPrompt("coordinator-resume");
@@ -268,6 +273,25 @@ export async function buildJobResumePrompt(job: Job, pendingTasks: Task[], previ
 
   const sections: string[] = [
     `[Subagent Context] ${resumePrompt}`,
+  ];
+
+  // Why you're being resumed -- the orchestrator's reason. CRITICAL when the
+  // resume carries an operator's answer to a pending-review question
+  // (job_provide_input packs the answer into needsResumeReason): without
+  // surfacing it here the coordinator resumes blind, sees no answer, and
+  // re-escalates the same question (caught in e2e on invoice-chaser
+  // 0e9b0a28). Also useful for stuck-task / stale-active resumes so the
+  // coordinator knows what triggered the wake.
+  if (reason && reason.trim() && reason !== "Unknown") {
+    sections.push(
+      "",
+      "## Why you're being resumed",
+      "",
+      reason.trim(),
+    );
+  }
+
+  sections.push(
     "",
     "## Workspaces",
     "",
@@ -285,7 +309,7 @@ export async function buildJobResumePrompt(job: Job, pendingTasks: Task[], previ
     taskLines || "No pending tasks.",
     "",
     "Check `job_status` first to see the full picture before acting.",
-  ];
+  );
 
   if (previousSessionKey) {
     sections.push(
