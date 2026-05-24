@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
@@ -18,10 +18,28 @@ interface Props {
   tasks: Task[];
   /**
    * Deep link from `/jobs/<jobId>/team/<taskId>`. When set, the panel jumps
-   * to the run that owns this task and auto-selects its sidebar row. The
+   * to the run that owns this task and selects a sidebar row for it. The
    * parent passes null when the URL is just `/team` (no selection).
+   *
+   * A taskId is NOT unique to one session: a coordinator that re-spawns a
+   * worker (thinking the first stalled) produces multiple sessions linked
+   * to the same task. When the URL carries only a taskId we pick the most
+   * recent matching session; `initialSessionId` disambiguates explicitly.
    */
   initialTaskId: string | null;
+  /**
+   * Optional session disambiguator from `/jobs/<jobId>/team/<taskId>/<sessionId>`.
+   * `sessionId` is the trailing UUID of the worker's sessionKey. Set when
+   * the operator clicks a specific sibling session so reload / share lands
+   * on exactly that conversation rather than the first one for the task.
+   */
+  initialSessionId: string | null;
+}
+
+/** Trailing UUID of a sessionKey, used as the URL session disambiguator. */
+function sessionShortId(sessionKey: string): string {
+  const parts = sessionKey.split(":");
+  return parts[parts.length - 1];
 }
 
 /**
@@ -46,7 +64,7 @@ function rowStatusColour(session: JobSession): string {
   return "bg-muted";
 }
 
-export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorAgentId, runs, tasks, initialTaskId }: Props) {
+export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorAgentId, runs, tasks, initialTaskId, initialSessionId }: Props) {
   const api = useJobsApi();
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<JobSession[]>([]);
@@ -61,6 +79,28 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
   // unlock the others. State lives in-memory; navigating away and back
   // re-locks the composer (deliberate -- guards against accidental typing).
   const [takenOver, setTakenOver] = useState<Set<string>>(new Set());
+
+  // Sort: coordinator first; active workers next; idle next; terminal last.
+  // Within each bucket, most-recently-active first. Declared early because
+  // the deep-link resolve effect below reads it (const TDZ -- must precede
+  // any reference).
+  const ordered = useMemo(() => {
+    const tier = (s: JobSession): number => {
+      if (s.kind === "coordinator") return 0;
+      const status = s.taskStatus;
+      if (status === "claimed" || status === "planning") return 1;
+      if (status === "pending" || status === "approved") return 2;
+      return 3;
+    };
+    return [...sessions].sort((a, b) => {
+      const ta = tier(a);
+      const tb = tier(b);
+      if (ta !== tb) return ta - tb;
+      const aAt = a.lastActiveAt ? Date.parse(a.lastActiveAt) : 0;
+      const bAt = b.lastActiveAt ? Date.parse(b.lastActiveAt) : 0;
+      return bAt - aAt;
+    });
+  }, [sessions]);
 
   // Default to the most recent run (active > pending > done > failed),
   // falling back to the first listed. The selector lets the user switch.
@@ -78,11 +118,22 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
       return Date.parse(b.createdAt) - Date.parse(a.createdAt);
     });
   }, [runs]);
+  // Deep-link consumption is one-shot, tracked by these refs. The URL hint
+  // is applied exactly once per distinct value so the 5s session poll (which
+  // replaces `sessions`) can't re-apply it and yank the operator off a row
+  // they clicked. Keyed by the hint string so navigating to a NEW deep link
+  // still re-applies.
+  const consumedRunDeepLinkRef = useRef<string | null>(null);
+  const consumedSessionDeepLinkRef = useRef<string | null>(null);
+
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   useEffect(() => {
-    if (initialTaskId) {
+    // Deep-link: jump to the task's run, once per taskId. After consuming,
+    // the operator can switch runs via the dropdown without being reset.
+    if (initialTaskId && consumedRunDeepLinkRef.current !== initialTaskId) {
       const task = tasks.find((t) => t.id === initialTaskId);
       if (task?.runId && orderedRuns.some((r) => r.id === task.runId)) {
+        consumedRunDeepLinkRef.current = initialTaskId;
         setSelectedRunId(task.runId);
         return;
       }
@@ -91,25 +142,47 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
     setSelectedRunId(orderedRuns[0]?.id ?? null);
   }, [orderedRuns, selectedRunId, initialTaskId, tasks]);
 
-  // When initialTaskId resolves to a sidebar row in this run, select it.
+  // Resolve the deep-link to a specific sidebar row, ONCE per hint. Prefer
+  // an explicit sessionId; fall back to the most-recent session for the
+  // taskId (because a taskId can map to several sessions after a re-spawn).
   useEffect(() => {
-    if (!initialTaskId) return;
-    const match = sessions.find((s) => s.taskId === initialTaskId);
+    const hint = initialSessionId ? `s:${initialSessionId}` : initialTaskId ? `t:${initialTaskId}` : null;
+    if (!hint || consumedSessionDeepLinkRef.current === hint) return;
+    if (sessions.length === 0) return; // wait for the list to load
+    let match: JobSession | undefined;
+    if (initialSessionId) {
+      match = sessions.find((s) => sessionShortId(s.sessionKey) === initialSessionId);
+    }
+    if (!match && initialTaskId) {
+      // `ordered` is recency-sorted within tier, so the first taskId match
+      // is the most relevant session for that task.
+      match = ordered.find((s) => s.taskId === initialTaskId);
+    }
     if (match) {
+      consumedSessionDeepLinkRef.current = hint;
       setSelectedKey(match.sessionKey);
     }
-  }, [initialTaskId, sessions]);
+  }, [initialSessionId, initialTaskId, sessions, ordered]);
 
-  // After a sidebar click, sync the URL: `/jobs/<jobId>/team/<taskId>` if a
-  // worker row, `/jobs/<jobId>/team` for the coordinator pin. Replace
-  // (no history push) so the back button still escapes the job page in
-  // one step instead of cycling through every sidebar click.
+  // After a sidebar click, sync the URL. Worker rows carry both the taskId
+  // (readable) and the session's short id (disambiguator) so each session
+  // gets a distinct, reloadable URL even when several share one task.
+  // Coordinator pin → bare `/team`. Replace (no history push) so the back
+  // button escapes the job page in one step.
   const onSelectSession = (session: JobSession) => {
     setSelectedKey(session.sessionKey);
+    // Mark the resulting URL as already-consumed so the resolve effect
+    // doesn't treat our own navigation as a fresh deep link and re-resolve.
+    consumedSessionDeepLinkRef.current = session.taskId
+      ? `s:${sessionShortId(session.sessionKey)}`
+      : consumedSessionDeepLinkRef.current;
     if (session.kind === "coordinator" || !session.taskId) {
       navigate(`/jobs/${jobId}/team`, { replace: true });
     } else {
-      navigate(`/jobs/${jobId}/team/${encodeURIComponent(session.taskId)}`, { replace: true });
+      navigate(
+        `/jobs/${jobId}/team/${encodeURIComponent(session.taskId)}/${encodeURIComponent(sessionShortId(session.sessionKey))}`,
+        { replace: true },
+      );
     }
   };
 
@@ -164,27 +237,31 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
     };
   }, [api, selectedKey]);
 
-  // Sort: coordinator first; active workers next; idle next; terminal last.
-  // Within each bucket, most-recently-active first.
-  const ordered = useMemo(() => {
-    const tier = (s: JobSession): number => {
-      if (s.kind === "coordinator") return 0;
-      const status = s.taskStatus;
-      if (status === "claimed" || status === "planning") return 1;
-      if (status === "pending" || status === "approved") return 2;
-      return 3;
-    };
-    return [...sessions].sort((a, b) => {
-      const ta = tier(a);
-      const tb = tier(b);
-      if (ta !== tb) return ta - tb;
-      const aAt = a.lastActiveAt ? Date.parse(a.lastActiveAt) : 0;
-      const bAt = b.lastActiveAt ? Date.parse(b.lastActiveAt) : 0;
-      return bAt - aAt;
-    });
-  }, [sessions]);
-
   const selected = ordered.find((s) => s.sessionKey === selectedKey) ?? null;
+
+  // When a task has more than one session (coordinator re-spawned a worker
+  // it thought had stalled), the rows are otherwise identical -- same agent,
+  // same task title. Number them oldest->newest so the operator can tell the
+  // attempts apart. sessionKey -> "attempt N of M"; absent for single-session
+  // tasks.
+  const attemptLabels = useMemo(() => {
+    const byTask = new Map<string, JobSession[]>();
+    for (const s of sessions) {
+      if (s.kind !== "worker" || !s.taskId) continue;
+      const arr = byTask.get(s.taskId) ?? [];
+      arr.push(s);
+      byTask.set(s.taskId, arr);
+    }
+    const labels = new Map<string, string>();
+    for (const [, arr] of byTask) {
+      if (arr.length < 2) continue;
+      const oldestFirst = [...arr].sort(
+        (a, b) => (a.lastActiveAt ? Date.parse(a.lastActiveAt) : 0) - (b.lastActiveAt ? Date.parse(b.lastActiveAt) : 0),
+      );
+      oldestFirst.forEach((s, i) => labels.set(s.sessionKey, `attempt ${i + 1} of ${arr.length}`));
+    }
+    return labels;
+  }, [sessions]);
 
   const runLabel = (r: Run, idx: number) => {
     // Stable, human-readable label for the dropdown. Newest first via
@@ -233,9 +310,10 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
               const avatarUrl = getAgentAvatarUrl(agent ?? { id: session.agentId });
               const isSelected = session.sessionKey === selectedKey;
               const name = agent?.name ?? session.agentId;
+              const attempt = attemptLabels.get(session.sessionKey);
               const subtitle = session.kind === "coordinator"
                 ? "Coordinator"
-                : session.taskTitle ?? "(no task)";
+                : `${session.taskTitle ?? "(no task)"}${attempt ? ` · ${attempt}` : ""}`;
               return (
                 <li key={`${session.sessionKey}:${session.taskId ?? "_"}`}>
                   <button
