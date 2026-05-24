@@ -157,6 +157,36 @@ Multi-branch coverage:
 ]
 ```
 
+### Live-resume entries — a PROSE reply per human-ask path (required for ask flows)
+
+The `{ for: "ask_human:...", payload: {...} }` entries above are STRUCTURED — they
+script the scenario/TDD replay where the artifact reads the payload inline. They do
+NOT exercise the real reply path. The build also runs a **live-resume check**: it runs
+the artifact for real (it actually suspends on the ask) and resumes it through the SAME
+code a live inbound takes — the dispatcher parses the human's prose against the ask
+schema, then resumes. A broken suspend/resume/parse then fails the BUILD instead of a
+live run.
+
+To engage it, any flow with a human ask MUST also include at least one **prose reply**
+entry — `{ "reply": "<what a person would actually type>" }` — in its `smokeTape` /
+`smokeRuns`. No `for`/`payload`: the runtime matches it to the open ask and parses it
+into the ask schema (e.g. a oneOf/const `{outcome}` decision) exactly as production
+does. Write it the way a human replies, NOT as the structured outcome:
+
+```json
+"smokeTape": [
+  { "for": "ask_human:step=decide_refund", "payload": { "outcome": "approved" } },
+  { "reply": "Approved — go ahead and refund it." }
+]
+```
+
+For a multi-ask flow, add a `{ "reply": "..." }` per ask and tag it with `for` (the
+step or goal) so each routes to its ask:
+`{ "for": "decide_refund", "reply": "Approved, refund it." }`. The trigger input comes
+from `smokeInput` (or the `for:"trigger:..."` tape entry) as usual. Omitting the prose
+reply means the live-resume path is untested — the check only kicks in when a reply is
+present, so a flow with asks but no reply entry silently skips the strongest gate.
+
 ### Trigger subscription shapes
 
 Channel message (see `flowdown-compiler-providers` for per-channel reference):
