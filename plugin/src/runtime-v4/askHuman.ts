@@ -91,6 +91,12 @@ async function askHuman(
   if (!run) {
     return { error: "run_not_found", message: `Owner run ${ownerRunId} not found` };
   }
+  // Is this the flow_build acceptance smoke? Detected from the RUN (these runtime
+  // verbs execute in the gateway, NOT the artifact child, so the artifact's
+  // FLOWDOWN_ACCEPTANCE_SMOKE env is not visible here). runAcceptanceSmoke starts
+  // the run with triggeredBy {kind:"validation", ref:"flow.build.acceptance_smoke"}.
+  const tb = run.triggeredBy as { kind?: string; ref?: string } | undefined;
+  const smoke = tb?.kind === "validation" || /acceptance_smoke|flow\.build/.test(tb?.ref ?? "");
 
   // A human ask sends its goal STRAIGHT to a person's channel, so it must not
   // carry the agent skills preamble. That preamble existed for a mediator
@@ -159,7 +165,7 @@ async function askHuman(
     // the send is suppressed anyway). Use a placeholder destination so the ask
     // still REGISTERS with its schema and the run suspends — the live-resume build
     // check then drives the scripted reply through. Live runs still fail cleanly.
-    if (process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1") {
+    if (smoke) {
       resolvedPattern = "channel_send";
       dest = { channel: "email", address: "smoke@acceptance.local" };
     } else {
@@ -179,7 +185,7 @@ async function askHuman(
   // not) widen the operator's allowFrom from here, so we make the dead-end loud:
   // log it and record a runtime_log event on the run. The fix is to add the
   // specific address — never a wildcard, which would let anyone drive the flow.
-  if (dest.channel === "email" && !isEmailSenderAllowed(dest.accountId, dest.address)) {
+  if (!smoke && dest.channel === "email" && !isEmailSenderAllowed(dest.accountId, dest.address)) {
     const acct = dest.accountId ?? "<account>";
     const warning =
       `Asked ${dest.address} by email, but that address is not on this email account's ` +
@@ -207,46 +213,53 @@ async function askHuman(
   // text for other channels.
   const subject = (askMetadata as { subject?: unknown }).subject;
   const renderedQuestion = renderQuestionMessage({ goal, schema });
-  try {
-    const send = await sendRuntimeChannelMessage(api, {
-      channel: dest.channel,
-      to: dest.address,
-      text: renderedQuestion,
-      accountId: dest.accountId,
-      ...(typeof subject === "string" ? { subject } : {}),
-      idempotencyKey: `ask_send_${correlationId}`,
-    });
-    if (!send.ok) {
+  // In the build acceptance smoke, do NOT actually send (no real human, and the
+  // box must not email anyone during a build) — just register the ask below so the
+  // run suspends and the live-resume check can drive the scripted reply.
+  if (smoke) {
+    api.logger?.info?.(`[runtime-v4 ask_human] smoke: send suppressed for ${dest.channel}:${dest.address} correlationId=${correlationId}`);
+  } else {
+    try {
+      const send = await sendRuntimeChannelMessage(api, {
+        channel: dest.channel,
+        to: dest.address,
+        text: renderedQuestion,
+        accountId: dest.accountId,
+        ...(typeof subject === "string" ? { subject } : {}),
+        idempotencyKey: `ask_send_${correlationId}`,
+      });
+      if (!send.ok) {
+        return {
+          error: "send_failed",
+          message: `Failed to send question on ${dest.channel}:${dest.address}: ${send.error}`,
+        };
+      }
+      api.logger?.info?.(
+        `[runtime-v4 ask_human] sent question on ${dest.channel}:${dest.address}` +
+        (dest.accountId ? ` (account=${dest.accountId})` : "") +
+        ` correlationId=${correlationId}`,
+      );
+      // Muzzle: hold this chat for the run so the main agent does not also reply
+      // to the partner's inbound while we await it. Opt-in (lock:true) and
+      // best-effort — claimConversationForRun never throws.
+      if (lock) {
+        await claimConversationForRun({
+          channel: dest.channel,
+          accountId: dest.accountId ?? null,
+          conversationId: dest.address,
+          flowName: run.flowName,
+          runId: ownerRunId,
+          workspaceId: run.workspaceId,
+          reason: "ask_human_lock",
+          logger: api.logger,
+        });
+      }
+    } catch (err) {
       return {
         error: "send_failed",
-        message: `Failed to send question on ${dest.channel}:${dest.address}: ${send.error}`,
+        message: `Send threw: ${(err as Error).message}`,
       };
     }
-    api.logger?.info?.(
-      `[runtime-v4 ask_human] sent question on ${dest.channel}:${dest.address}` +
-      (dest.accountId ? ` (account=${dest.accountId})` : "") +
-      ` correlationId=${correlationId}`,
-    );
-    // Muzzle: hold this chat for the run so the main agent does not also reply
-    // to the partner's inbound while we await it. Opt-in (lock:true) and
-    // best-effort — claimConversationForRun never throws.
-    if (lock) {
-      await claimConversationForRun({
-        channel: dest.channel,
-        accountId: dest.accountId ?? null,
-        conversationId: dest.address,
-        flowName: run.flowName,
-        runId: ownerRunId,
-        workspaceId: run.workspaceId,
-        reason: "ask_human_lock",
-        logger: api.logger,
-      });
-    }
-  } catch (err) {
-    return {
-      error: "send_failed",
-      message: `Send threw: ${(err as Error).message}`,
-    };
   }
 
   const ask = createAsk({
