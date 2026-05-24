@@ -53,14 +53,25 @@ The `memory-building` skill is the orchestrator; it pairs with `memory-system` (
 
 ## Memory systems
 
-A memory system is a folder of structured knowledge with a defined contract: who can read it, who can write, how to file new content. Each memory system is its own Easy workspace. Two flavours:
+A memory system is a folder of structured knowledge with a defined contract. Engram is one. A public support KB is another. Personal notebooks are another. Same protocol, different shapes.
 
-- **`internal`** — the operator's own memory. Default for engram, project notes, anything not customer-facing.
-- **`public`** — content exits the trust boundary. Customers, bots, search engines, attackers may read it. Every save warns the agent to avoid sensitive content.
+**The contract — four files at the system root:**
 
-Memory systems are created via a plain-English chat (no folder structures or technical pickers shown to the operator). The system asks what you want to remember, what it's for, who reads it; the LLM picks a sensible shape and confirms in plain English before building. See the create-memory-system skill (planned: `memory-system`).
+- `README.md` — purpose / audience / owners. Its first paragraph is the "purpose" shown in the Memories UI.
+- `READ.md` — the layout: which folders and categories exist, where to look for what.
+- `WRITE.md` — the filing rules: where new entries go, naming, voice, when to update vs create.
+- `system/access.json` — per-agent ACLs: `r` (read), `w` (write), `s` (include in this agent's default `context_search` fan-out).
 
-Engram is one memory system. Public knowledge bases for support bots are another. Personal notebooks are another. Same protocol, different shapes.
+**Audience is binary:** `internal` (operator-only) or `public` (customers/bots/search engines may read — every save warns the agent to keep secrets out).
+
+**Two on-disk shapes**, both registered the same way:
+
+- **New systems** (`memory_system_create`) live at `<workspace>/memories/<slug>/` with `system/` + `memory/{inbox,concepts,library}/`.
+- **Legacy engrams** (registered by the v0.2.2 upgrade) keep their existing `<workspace>/fold/` tree: contract files + `system/` + `inbox/` at the root, with the untouched `engram/` content (concepts, events, the old `memory.md`) as a subfolder.
+
+The READ.md / WRITE.md of each system describe its own paths. No tool or agent hardcodes a layout — they read the contract.
+
+Systems are created via a plain-English chat (no folder pickers): the operator says what they want to remember and who reads it; the LLM drafts the contract and confirms before building. See `memory-system`.
 
 ## save_memory — one tool, smart routing
 
@@ -103,7 +114,7 @@ Access is controlled per memory system. An agent reads from all systems where it
 
 ## Fold — semantic search
 
-Fold is the semantic layer. It indexes content into vector embeddings so an agent can search by meaning rather than keywords. Each memory system gets its own Fold project (slug `mem-<system-slug>`) so search results stay scoped per system. Workspaces and project repos also have their own Fold projects. Agents usually reach Fold through `context_search` rather than directly.
+Fold is the semantic layer. It indexes content into vector embeddings so an agent can search by meaning rather than keywords. A memory system binds to a Fold project via its registry row (`fold_project` slug + `fold_project_id` UUID + endpoint URL + token var — the full identity, so the binding survives Fold-side renames and multi-endpoint setups). Workspaces and project repos also have their own Fold projects. Agents usually reach Fold through `context_search` rather than directly.
 
 ## Full-text search index
 
@@ -118,14 +129,15 @@ A metadata index of chat sessions — token counts, message counts, pins, last-u
 - **Public support KB + voice bot.** Build a `public` memory system holding FAQs and policies. Grant a voice bot read access. The bot answers customer questions from indexed content via `context_search`.
 - **Teach once, know forever.** Correct an agent's behaviour with a skill edit. Future loads of that skill surface the correction. You never correct the same thing twice.
 - **Persona priming.** Put a tight set of operator preferences in a custom agent's AGENTS.md. The agent shows up talking in the right voice from turn one.
-- **Bulk-drop company docs.** A memory system's `library/` zone takes raw files (PDFs, exports, spreadsheets). Call `save_memory({ files })` with a directory of documents; the tool routes each file into shards by date / topic / type per the system's filing rules.
+- **Bulk-drop company docs.** A memory system's `library/` zone takes raw files (PDFs, exports, spreadsheets) — drop them in directly, or run a `memory-building` session where Easy files each one per the system's WRITE.md.
 
 ## Invariants
 
-- `context_search` is the only first-call read tool.
-- `save_memory` is the only save tool. It routes; agents don't pick folders or slugs.
+- `context_search` is the first-call read tool — it covers recall.
+- For memory-system saves, `save_memory` is a **guide**: it returns the target's READ.md + WRITE.md and you write the file yourself. Don't guess a slug — `save_memory({})` lists what's writable for you. The only direct-write route is `save_memory({ skill, lesson })` → a skill's NOTES.md. There is no engram-core fallback.
 - Memory systems are gated by `access.json`. Edit it via the Memories UI; changes take effect on the next call.
-- Sandboxed agents never write directly — they use their own custom tooling (next round).
+- The engram agent consolidates inboxes on a schedule, following each system's own WRITE.md.
+- Sandboxed agents never write directly — they use `suggestion_record` (see `sandbox-remember`).
 
 ## Related skills
 
