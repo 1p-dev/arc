@@ -324,6 +324,9 @@ export class FlowdownRuntime {
       goal: requiredString(options.goal, "goal"),
       schema: options.schema ?? undefined,
       mediator: options.mediator ?? undefined,
+      // deliver:"inject" asks a driving AGENT session by injecting into its
+      // transcript (no channel). Default (unset) resolves a channel and sends.
+      deliver: options.deliver === "inject" ? "inject" : undefined,
       idleTimeoutMs: options.idleTimeoutMs ?? undefined,
       hardTimeoutMs: options.hardTimeoutMs ?? undefined,
       urgency: options.urgency ?? undefined,

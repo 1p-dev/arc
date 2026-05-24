@@ -86,6 +86,10 @@ export interface AskHumanOptions {
   goal: string;
   schema?: Record<string, unknown>;
   mediator?: "mediator" | { agent: string };
+  /** "inject": ask a driving AGENT session by injecting the question into its
+   *  transcript (no channel). The reply arrives via flow_step/flow_response
+   *  completing the ask. Default (unset) resolves a channel and sends. */
+  deliver?: "inject";
   idleTimeoutMs?: number;
   hardTimeoutMs?: number;
   urgency?: "fyi" | "normal" | "critical";

@@ -636,33 +636,7 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
     const idempotencyKey = typeof params.idempotencyKey === "string" && params.idempotencyKey
       ? params.idempotencyKey
       : `inject_${run.id}_${newId()}`;
-    appendRuntimeEvent(run.id, "session_inject", { sessionKey, chars: message.length, idempotencyKey });
-    // Lands the message as a real turn in the target session AND wakes its agent
-    // (the Concierge auto-wake). deliver:false matches callAgent: the turn is
-    // recorded and the agent runs, but its reply is NOT pushed to an outbound
-    // channel — injecting a partner reply into the operator session must not try
-    // to route a channel send (and with multiple channels configured, deliver:true
-    // throws "Channel is required ..."). The agent decides what to send, via its
-    // own tools/flow actions. subagent.run is only request-scoped and this handler
-    // runs on the local runtime bridge (no scope), so mirror callAgent: try the
-    // in-process backend, then fall back to a loopback gateway connection that
-    // re-enters with a request scope. That "agent" call rides the same per-session
-    // lane the orchestrator nudges use, so concurrent injects serialise (no drop).
-    const runRequest = { sessionKey, message, deliver: false, idempotencyKey };
-    let backend = createPluginSubagentBackend(api as Parameters<typeof createPluginSubagentBackend>[0]);
-    try {
-      let started;
-      try {
-        started = await backend.run(runRequest);
-      } catch (err) {
-        if (!shouldFallbackToLoopbackSubagent(err)) throw err;
-        backend = await createLoopbackGatewaySubagentBackend();
-        started = await backend.run(runRequest);
-      }
-      return { ok: true, deliveredRunId: started?.runId ?? null, sessionKey };
-    } finally {
-      await backend.close().catch(() => undefined);
-    }
+    return injectMessageIntoSession(api, { runId: run.id, sessionKey, message, idempotencyKey });
   });
 
   handlers.set("flow.runtime.skills.resolve", async (params) => {
@@ -673,6 +647,46 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
   });
 
   return handlers;
+}
+
+/**
+ * Land a message as a real turn in a target agent session AND wake its agent.
+ * Shared by the `injectIntoSession` runtime verb and by askHuman's session-inject
+ * delivery mode (the conductor injecting a step into the driver's session).
+ *
+ * deliver:false matches callAgent: the turn is recorded and the agent runs, but
+ * its reply is NOT pushed to an outbound channel (injecting into a session must
+ * not route a channel send; with multiple channels deliver:true throws). The
+ * agent decides what to do via its own tools/flow actions. subagent.run is only
+ * request-scoped and the local runtime bridge has no scope, so mirror callAgent:
+ * try the in-process backend, then fall back to a loopback gateway connection
+ * that re-enters with a request scope. That call rides the same per-session lane
+ * the orchestrator nudges use, so concurrent injects serialise (no drop).
+ */
+export async function injectMessageIntoSession(
+  api: OpenClawPluginApi,
+  args: { runId: string; sessionKey: string; message: string; idempotencyKey: string },
+): Promise<{ ok: true; deliveredRunId: string | null; sessionKey: string }> {
+  appendRuntimeEvent(args.runId, "session_inject", {
+    sessionKey: args.sessionKey,
+    chars: args.message.length,
+    idempotencyKey: args.idempotencyKey,
+  });
+  const runRequest = { sessionKey: args.sessionKey, message: args.message, deliver: false, idempotencyKey: args.idempotencyKey };
+  let backend = createPluginSubagentBackend(api as Parameters<typeof createPluginSubagentBackend>[0]);
+  try {
+    let started;
+    try {
+      started = await backend.run(runRequest);
+    } catch (err) {
+      if (!shouldFallbackToLoopbackSubagent(err)) throw err;
+      backend = await createLoopbackGatewaySubagentBackend();
+      started = await backend.run(runRequest);
+    }
+    return { ok: true, deliveredRunId: started?.runId ?? null, sessionKey: args.sessionKey };
+  } finally {
+    await backend.close().catch(() => undefined);
+  }
 }
 
 interface AcceptanceSmokeResult {

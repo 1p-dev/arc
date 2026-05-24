@@ -25,7 +25,7 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createAsk } from "./pendingAsks.js";
 import { resolveAskTarget } from "./targetResolver.js";
-import { sendRuntimeChannelMessage, isEmailSenderAllowed } from "../flowRuntimeGateway.js";
+import { sendRuntimeChannelMessage, isEmailSenderAllowed, injectMessageIntoSession } from "../flowRuntimeGateway.js";
 import { claimConversationForRun } from "../flowConversationLocks.js";
 import { getRun, appendRuntimeEvent } from "../flowRegistry.js";
 import { DEFAULT_CONTACTS_WORKSPACE_ID } from "./contacts.js";
@@ -84,6 +84,12 @@ async function askHuman(
   // inbound runs through a NOOP dispatcher). Default false → existing askHuman
   // callers are unaffected.
   const lock = params.lock === true;
+  // Delivery mode. Default: resolve a channel and send (the human ask). "inject":
+  // deliver the question straight into a target SESSION's transcript (no channel),
+  // for asking a driving AGENT session — the conductor backbone injecting a step
+  // into the driver's session (Option A). The reply arrives via flow_step /
+  // flow_response completing this ask, not via a channel inbound.
+  const deliverMode = params.deliver === "inject" ? "inject" : null;
   const urgency = parseUrgency(params.urgency ?? (metadata as { urgency?: unknown } | null)?.urgency);
 
   // Sanity check: ask_human is always called from inside a run.
@@ -109,6 +115,53 @@ async function askHuman(
   // `skills` is still parsed for API compatibility but intentionally not applied.
   void skillNames;
   const goal = goalText;
+
+  // INJECT delivery: ask a driving AGENT session by injecting the question into
+  // its transcript (no channel resolution). The conductor backbone uses this to
+  // put a step in front of the driver session; the driver reports via flow_step
+  // (which completes this ask). We register the pending ask exactly like a channel
+  // ask so flow_step / flow_response / the await all work unchanged.
+  if (deliverMode === "inject") {
+    const sessionKey = typeof (target as { sessionKey?: unknown }).sessionKey === "string"
+      ? (target as { sessionKey: string }).sessionKey
+      : null;
+    if (!sessionKey) {
+      return { error: "no_destination", message: "deliver:'inject' requires target.kind='session' with a sessionKey." };
+    }
+    const correlationId = idempotencyKey ?? `cor_${randomUUID().replace(/-/g, "")}`;
+    const renderedQuestion = renderQuestionMessage({ goal, schema });
+    try {
+      await injectMessageIntoSession(api, {
+        runId: ownerRunId,
+        sessionKey,
+        message: renderedQuestion,
+        idempotencyKey: `ask_inject_${correlationId}`,
+      });
+    } catch (err) {
+      return { error: "inject_failed", message: `Failed to inject the question into session ${sessionKey}: ${(err as Error).message}` };
+    }
+    createAsk({
+      correlationId,
+      kind: "human",
+      ownerRunId,
+      ownerStep,
+      // Bind the ask to the driver session so its PENDING_FLOW_ASKS hint shows the
+      // step is awaiting a flow_step report.
+      mediatorSessionKey: sessionKey,
+      target: {
+        original: target,
+        resolved: { channel: "session", address: sessionKey },
+        pattern: "inject",
+      } as unknown as Record<string, unknown>,
+      goal,
+      schema,
+      idleTimeoutMs,
+      hardTimeoutMs,
+      metadata: { ...(metadata ?? {}), urgency, delivery: "inject" },
+    });
+    api.logger?.info?.(`[runtime ask_human] injected question into session ${sessionKey} correlationId=${correlationId}`);
+    return { correlationId };
+  }
 
   // Contacts directory is single-tenant in v1 (see
   // DEFAULT_CONTACTS_WORKSPACE_ID). The run's workspaceId carries the

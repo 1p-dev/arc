@@ -143,6 +143,9 @@ const injectStep = async (rt, store, run, steps) => {
   const message = buildBriefing(run, step, steps);
   const { correlationId } = await rt.askHuman({
     target: { kind: "session", sessionKey: run.driverSessionKey },
+    // INJECT delivery: put the step straight into the driver session's transcript
+    // (no channel). The driver reports via flow_step, which completes this ask.
+    deliver: "inject",
     goal: message,
     schema: FREEFORM,
     idleTimeoutMs: 24 * 60 * 60 * 1000,
