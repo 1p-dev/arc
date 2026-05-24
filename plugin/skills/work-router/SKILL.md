@@ -1,6 +1,6 @@
 ---
 name: work-router
-description: "Decides how any piece of work gets done: answer inline, do it yourself, create a job, run/author a flow, or upgrade an existing process. The single entry point for all work routing."
+description: "Decides how any piece of work gets done: answer inline, do it yourself, schedule a recurring task, create a job, run/author a flow, or upgrade an existing process. The single entry point for all work routing."
 metadata:
   openclaw:
     emoji: "\U0001F6E4"
@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 ## Objective
 
-You have been asked to do something. Your job right now is to **pick the right execution mechanism** before you start working. The platform has multiple ways to get things done -- answering directly, working inline, coordinating a job across agents, or running a strict auditable flow -- and each one exists for a reason. Choosing wrong wastes tokens and time (over-orchestrating a quick fix) or delivers poor results (under-orchestrating a complex project). Choosing right means the work gets done at the right level of structure, tracking, and cost for what it actually needs.
+You have been asked to do something. Your job right now is to **pick the right execution mechanism** before you start working. The platform has multiple ways to get things done -- answering directly, working inline, scheduling a simple recurring task, coordinating a job across agents, or running a strict auditable flow -- and each one exists for a reason. Choosing wrong wastes tokens and time (over-orchestrating a quick fix) or delivers poor results (under-orchestrating a complex project). Choosing right means the work gets done at the right level of structure, tracking, and cost for what it actually needs.
 
 This skill is the single decision point. Every work request passes through here. It checks for existing processes, classifies the work into the right tier, links you to the detailed execution skill for that tier, and tells you when to consult the operator before proceeding.
 
@@ -59,7 +59,34 @@ If this is an older session and previous tool results contain loaded skill text,
 
 ## Step 1: Classify the work
 
-Run through these tiers **in order**. Take the first match.
+Most requests resolve in this **decision test** -- take the first branch that applies. The detailed tier sections below are the reference for signals, examples, and the exact action.
+
+1. **No deliverable needed** -- a question, lookup, status check, or opinion? -> **ANSWER**.
+2. **Changing a platform primitive** -- a skill, agent, flow-as-artefact, trigger, memory entry, or credential? -> **META**.
+3. **Does the work recur** -- a schedule, a loop, "every...", "whenever..."?
+   - One agent, one self-contained prompt, low frequency, and the per-run *thinking* is the point (a briefing, a reminder, a judgement call) -> **CRON**.
+   - It needs ordering, state across steps, approvals, branching, or multi-party communication -- **or** it is used a lot / loops, where compiling the logic once beats re-running an agent every time -> **FLOW**.
+4. **One-off:**
+   - One agent can finish it now -- roughly 1-3 files, a clear deliverable, no coordination -> **INLINE**.
+   - Multi-part, needs exploration or several agents, or the scope is unclear -> **JOB**.
+
+**Two tiers genuinely fit and you cannot pick?** Do not guess and do not silently default -- ask the operator with `user_prompt`, framed in plain language (see Step 3). This is different from the mid-work escape hatch: if you start in a light tier and discover the work is bigger, re-classify upward immediately (INLINE -> JOB, CRON -> FLOW) without asking.
+
+**Worked examples** -- the boundaries that trip people up:
+
+| Request | Tier | Why |
+|---|---|---|
+| "What does this function do?" | ANSWER | no deliverable |
+| "Add a null check in this file" | INLINE | one file, finished now |
+| "Brief me every morning with my day" | CRON | recurs, one prompt, the synthesis is the value |
+| "Check my inbox every 5 min and flag anything urgent" | FLOW | recurs + used a lot; mostly a no-op, deterministic watch |
+| "When an expense arrives, classify it and get my approval" | FLOW | ordering + approval gate + resume on reply |
+| "Research competitor pricing and write me a report" | JOB | one-off, exploratory, multi-part |
+| "Build login across API, DB, and UI" | JOB | many subsystems, several agents |
+| "Make our onboarding run the same way every time" | FLOW | repeatable, auditable process |
+| "Set up an agent that answers support questions" | META | creating a platform primitive |
+
+The tiers in order, with full signals and actions:
 
 ### META -- modify the platform itself
 
@@ -68,7 +95,7 @@ The request is to change *how the agent platform works*, not to produce a delive
 **Signals:**
 - "setup / set up / build / create / make / design / write / install / sync / package / test a skill"
 - "create / register / configure / edit an agent"
-- "author / write / edit a flow", "set up a trigger / cron / schedule"
+- "author / write / edit a flow", "wire a trigger / webhook / poller that fires a flow"
 - "remember this", "save this to memory", "update memory"
 - "store / save a credential / API key / secret"
 - Any verb pointing at the platform's own primitives (skills, agents, flows, triggers, memory, credentials, providers)
@@ -83,11 +110,13 @@ The request is to change *how the agent platform works*, not to produce a delive
 | Skills (split a too-long skill, audit shape) | `refactor-skill` |
 | Agents | `agent-ops` (then `site_admin` tools) |
 | Flows (authoring / editing / compiling / running) | `flow-select` (picks the flow shape, then routes to that shape's router; state-machine → `flow-router`) |
-| Triggers / cron / scheduling / providers | `flow-select` → `flow-router`, then `provider-setup` if a new external source is needed |
+| Triggers / webhooks / pollers that fire a flow, providers | `flow-select` → `flow-router`, then `provider-setup` if a new external source is needed |
 | Messaging — operator wants a flow that responds to Telegram / Slack / email / WhatsApp / etc. messages ("when I get X, do Y", "reply to Telegram with Z") | `flow-select` (this is a flow with a `channel.message` trigger; the channel adapter already exists, **don't** load `communication`) |
 | Messaging — operator wants the system to send THEM notifications on Telegram / Slack / etc. ("send my alerts here", "stop pinging me on Slack") | `communication` |
 | Memory (engram, save_memory, skill updates) | `agent-memory` |
 | Credentials / secrets / API keys | `agent-security` (collection via `user_prompt` `type: "secret"`) |
+
+**A standalone scheduled task is not META.** "Run this simple thing every morning" is the CRON tier below -- one agent, one recurring prompt, the `cron` tool, no workshop. META scheduling is only when you are wiring a trigger that fires a *flow*.
 
 **Critical -- never bake credentials into a skill, agent prompt, or flow body.** Always collect via `user_prompt` `type: "secret"` and reference the vault token. See `agent-security`.
 
@@ -132,6 +161,34 @@ A focused piece of work you can handle in this conversation. One agent, no coord
 
 ---
 
+### CRON -- simple recurring task on a schedule
+
+A self-contained piece of work that runs on a clock (or once at a future time), produces a result, and delivers it -- with no multi-step state, no ordering, no approvals, no coordination. One agent runs one prompt each time it fires. This is the recurring twin of INLINE: same low overhead, just scheduled. It is *not* a JOB (no coordinator, no team) and *not* a FLOW (no compile, no runtime, no audited transitions).
+
+**Operator-facing name: always "scheduled task" (or just "schedule"). Never say "cron" to a user** -- like "trigger" and "fires", it is internal jargon. "CRON" is only the tier label inside this skill.
+
+**Signals:**
+- "every morning / daily at 9 / weekly on Monday / every 10 minutes / on the 1st"
+- "remind me to...", "send me a digest of...", "check X and tell me if..."
+- A single prompt captures the whole task -- no branching, no waiting on people, no state carried between steps
+- One agent can do it start to finish in a single run
+
+**Examples:**
+- Morning briefing, nightly report, weekly digest
+- A health check that pings you only when something is wrong
+- A scheduled reminder or recurring nudge
+- "Every hour, check this feed and message me anything new"
+
+**Action:** read `cron-scheduling`, then use the `cron` tool. The skill covers delivery modes (`none` / `announce` / `webhook`), session targets (`isolated` for output-producing runs, `main` for nudges), and the rule that bites: `announce` needs an explicit `delivery.channel` when the gateway has more than one channel. No `job_create`, no compile/accept/run lifecycle.
+
+**The CRON <-> FLOW line.** Stay in CRON while the recurring work is one agent running one prompt. Cross to FLOW when either is true:
+- **Shape:** the work needs ordering (step 3 after step 2), state across steps, an approval gate, branching, or multi-party communication (message several people, collect, collate).
+- **Cost:** it fires often or loops, where waking a full LLM agent every run is wasteful. A flow compiles its logic once and the runtime executes it deterministically, calling the LLM only where judgement is genuinely needed -- so a high-frequency or looping task is usually *cheaper* as a flow even when a cron could do it. Think of a flow as a mini app, a cron as "wake an agent up and ask it to do a thing". When the trade-off is unclear, surface it to the operator with `user_prompt` -- in plain terms: a quick scheduled task now, or a bit more setup for something cheaper to run **if it's used a lot**. Operator-facing, say "used a lot"; never "fires" / "triggers" / "cron" / "high-frequency" -- that is internal jargon.
+
+A scheduled *flow* fires from a cron trigger, and wiring that trigger is META.
+
+---
+
 ### JOB -- coordinated multi-agent work (background)
 
 The work has multiple distinct parts, benefits from planning, or needs more than one agent. A coordinator will manage it.
@@ -170,7 +227,7 @@ The work has multiple distinct parts, benefits from planning, or needs more than
 
 The work follows a defined business process where ordering matters, error handling must be explicit, and the process should be reusable. A flow is not hand-executed chat instructions. It is readable `FLOW.md` source that passes lint, is compiled by an LLM into an executable artifact, and then runs through the Flowdown runtime.
 
-Operator wording can be misleading. If they say "quick job", "cron", "every 10 minutes", "send me a summary", or "check my inbox", still classify by shape, not words. Scheduled multi-step checks with state, summaries, notifications, approvals, or external watchers are usually Flowdown work, not raw cron prompt work.
+Operator wording can be misleading. If they say "quick job", "cron", "every 10 minutes", "send me a summary", or "check my inbox", still classify by shape and cost, not words. A single self-contained prompt on a low frequency is a CRON (cheap to set up, one agent, one run). It is a FLOW when the recurring work carries state across steps, strict ordering, approvals, branching, or multi-party communication -- or when it fires often or loops, where compiling the logic once is far cheaper than re-running an LLM agent on every fire.
 
 **Signals:**
 - The process will be repeated (weekly triage, onboarding, incident response)
@@ -241,6 +298,18 @@ You are about to do something inline, but:
 
 **Signal:** the work is a process, not a task. **Action:** offer to author a flow instead of doing it ad hoc. "This looks like a repeatable process -- shall I write a flow for it so it runs the same way every time?"
 
+### Inline --> Cron
+
+You did something inline, and the operator wants it to keep happening on a clock ("do that every morning", "check this daily"). If it is still a single self-contained prompt, schedule it instead of re-running it by hand.
+
+**Signal:** a one-off the operator wants repeated on a schedule. **Action:** offer a cron (`cron-scheduling`).
+
+### Cron --> Flow
+
+A cron task has grown -- it now needs ordered steps, a wait on a person, branching, or messaging several parties -- or it fires so often that re-running an LLM agent every time is wasteful.
+
+**Signal:** the scheduled task outgrew one agent / one prompt, or its running cost justifies compiling the logic once. **Action:** propose a scheduled flow (a cron trigger that fires a `FLOW.md`).
+
 ### Job --> Flow
 
 An existing job (or the work you are about to create a job for):
@@ -274,6 +343,7 @@ Not every decision needs confirmation. Not every decision should be made silentl
 ### Ask if uncertain
 
 - The request is ambiguous and could be INLINE or JOB
+- Recurring work that could be CRON or FLOW -- especially when you cannot tell how often it will be used
 - You are not sure whether a flow already exists
 - The stakes are unclear
 - You found a related but not exact flow -- should you adapt it or start fresh?
@@ -289,10 +359,20 @@ When you do ask, frame it as a choice the operator already understands instead o
 
 Use `user_prompt` with both options. One sentence each, no jargon ("job" / "coordinator" / "session" land badly with non-technical operators -- "background task" / "do it here together" land cleanly).
 
+#### Quick scheduled task (CRON) vs flow -- the framing operators understand
+
+When recurring work could go either way, the deciding factor is usually how much it will be used. Ask in plain terms, never "cron" / "trigger" / "flow":
+
+- **"Want a quick scheduled task?"** -- a cron. Fast to set up; an agent wakes on your schedule and does the thing. Good when it runs now and then and you want a real agent's judgement each time.
+- **"Or shall I build it properly so it is cheaper if it gets used a lot?"** -- a flow. A bit more setup now, but the logic is built once and runs lean, so heavy or frequent use costs far less.
+
+Use `user_prompt` with both options, one sentence each.
+
 ### Decide silently
 
 - ANSWER tier -- just respond
 - INLINE tier with clear scope and low stakes
+- CRON tier when the operator explicitly asked for a simple scheduled task -- create it, but set `delivery.channel` explicitly if the gateway has more than one channel (see `cron-scheduling`)
 - JOB tier when the request is unambiguously big and clearly belongs in the background (e.g. "spend the afternoon researching X and produce a report")
 - Running an existing flow that the operator explicitly asked to run
 - The operator has told you to "just get on with it" or shown a preference for autonomy
@@ -323,13 +403,14 @@ Operator says "do X"
          v
   [Step 1] Classify
          |
-    +--------+--------+--------+--------+--------+
-    |        |        |        |        |        |
-   META   ANSWER   INLINE     JOB      FLOW
-   route  respond   do it   job_create  compile/accept/run
-   to     directly  here    + spawn     accepted artifact
-   meta-                    coordinator (execute only --
-   skill                                authoring is META)
+    +-------+-------+-------+---------+-----------+-----------+
+    |       |       |       |         |           |           |
+   META  ANSWER  INLINE   CRON      JOB         FLOW
+   route respond  do it  schedule  job_create   compile/
+   to    direct   here   (cron     + spawn      accept/run
+   meta-                 tool)     coordinator  artifact
+   skill                                        (execute only;
+                                                authoring=META)
          |
          v
   [Step 2] Check upgrade path
@@ -352,6 +433,7 @@ Operator says "do X"
 | META path (agents) | `agent-ops` |
 | META path (memory) | `agent-memory` |
 | META path (credentials) | `agent-security` |
+| CRON path (simple recurring task) | `cron-scheduling`, then the `cron` tool |
 | JOB path | `job-coordinator` (how the coordinator works), `job-worker` (how workers execute) |
 | FLOW path execution | `flow-select` → `flow-router`, then `flowdown`; compile/recompile via `flowdown-compile`, then `flow.runs.start` for accepted builds |
 | FLOW path (a trigger isn't behaving) | `flow-router`, then `trigger-debugging` |
@@ -366,5 +448,6 @@ Operator says "do X"
 - **Default to JOB for everything.** Jobs have overhead -- coordinator sessions, worker sessions, context burn. Most work is INLINE.
 - **Default to INLINE for everything.** Under-orchestrating complex work leads to missed steps, lost context, and bad results. Be honest about complexity.
 - **Create a flow for a one-off task.** Flows are for repeatable processes. A one-off is INLINE or JOB.
+- **Compile a flow for a simple, low-frequency recurring task.** A single self-contained prompt on a schedule is a CRON (the `cron` tool), not a Flowdown flow. Reserve flows for recurring work that needs state, ordering, approvals, branching, multi-party comms, or fires often enough that compiling the logic once is cheaper than re-running an agent.
 - **Hand-execute a flow without a compiled artifact.** If a `FLOW.md` exists and the operator wants it run, use the compile/accept/run lifecycle. Reading the file and doing the steps yourself bypasses tracking, runtime logs, error handling, healing, and result capture.
 - **Ask the operator to classify for you.** Make a recommendation. Present it. Let them override if they disagree. "Should I create a job or a flow?" puts the burden on them -- "I recommend a job because X; shall I proceed?" gives them a decision to make.
