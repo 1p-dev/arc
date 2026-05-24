@@ -46,7 +46,7 @@ Each flow ships with a `bindings.json` (production defaults) and
 
 If any of the four flows fails to run end-to-end, the failure mode is
 the diagnostic. Cross-reference with
-`planning/runtime-v4/test-flows/README.md` § "What 'running' a test
+`planning/runtime/test-flows/README.md` § "What 'running' a test
 flow proves".
 
 ## Why opt-in

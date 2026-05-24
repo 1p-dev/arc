@@ -4,6 +4,7 @@ import * as nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { getDb } from "./db.js";
 import { newId } from "./flowRegistry.js";
+import { DEFAULT_FLOW_SHAPE, type FlowShape } from "../../flowdown/lib/types.js";
 import type { FlowArtifactSpec } from "./flowArtifactRunner.js";
 
 export type FlowBuildStatus = "built" | "failed";
@@ -13,6 +14,11 @@ export interface FlowBuild {
   workspaceId: string;
   flowName: string;
   flowPath: string;
+  /** v6: the canonical shape of this build, propagated to its runs. */
+  shape: FlowShape;
+  /** v6: content hash of the flowdown-runtime vendored into the flow at build
+   *  time (null for pre-vendoring builds). Pins + identifies the runtime. */
+  runtimeVersion: string | null;
   sourceHash: string | null;
   artifact: FlowArtifactSpec;
   compileReport?: unknown;
@@ -34,6 +40,10 @@ export interface CreateFlowBuildParams {
   workspaceId: string;
   flowName: string;
   flowPath: string;
+  /** v6 shape; defaults to state-machine (the compiled-artifact shape). */
+  shape?: FlowShape;
+  /** v6: runtime content hash recorded after vendoring the runtime into the flow. */
+  runtimeVersion?: string | null;
   sourceHash?: string | null;
   sourceText?: string;
   artifact: FlowArtifactSpec;
@@ -92,6 +102,8 @@ function rowToBuild(row: Record<string, unknown>): FlowBuild {
     workspaceId: row.workspaceId as string,
     flowName: row.flowName as string,
     flowPath: row.flowPath as string,
+    shape: ((row.shape as string) || DEFAULT_FLOW_SHAPE) as FlowShape,
+    runtimeVersion: (row.runtimeVersion as string) ?? null,
     sourceHash: (row.sourceHash as string) ?? null,
     artifact: JSON.parse((row.artifact as string) || "{}") as FlowArtifactSpec,
     compileReport: row.compileReport ? JSON.parse(row.compileReport as string) : undefined,
@@ -124,7 +136,20 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     workspaceId: requiredString(params.workspaceId, "workspaceId"),
     flowName: requiredString(params.flowName, "flowName"),
     flowPath: requiredString(params.flowPath, "flowPath"),
-    sourceHash: params.sourceHash === undefined ? computeFlowSourceHash(params.flowPath, params.sourceText) : params.sourceHash,
+    shape: params.shape ?? DEFAULT_FLOW_SHAPE,
+    runtimeVersion: params.runtimeVersion ?? null,
+    // Store the hash of the ON-DISK FLOW.md at build time. The trigger registry
+    // (subscriptionsFromLatestAcceptedBuild) keeps a build's triggers only while
+    // build.sourceHash === computeFlowSourceHash(flowPath) — i.e. the on-disk bytes.
+    // If we instead store sha256(sourceText) (the compiler's possibly CRLF/whitespace
+    // -normalised source) or a manifest-supplied hash, a perfectly good fresh build
+    // silently shows NO triggers in flowdown.triggers.list (the bug the e2e harnesses
+    // worked around by switching to flow.runs.start). Prefer the on-disk hash; fall
+    // back to the supplied hash / sourceText only when the file can't be read.
+    sourceHash: computeFlowSourceHash(params.flowPath)
+      ?? params.sourceHash
+      ?? computeFlowSourceHash(params.flowPath, params.sourceText)
+      ?? null,
     artifact,
     compileReport: params.compileReport,
     specHashes: normaliseSpecHashes(params.specHashes),
@@ -139,15 +164,17 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
   const db = getDb();
   db.prepare(
     `INSERT INTO flow_builds (
-      id, workspaceId, flowName, flowPath, sourceHash,
+      id, workspaceId, flowName, flowPath, shape, runtimeVersion, sourceHash,
       artifact, compileReport, specHashes, status, createdAt,
       acceptedAt, artifactAvailable, cleanedAt, entryPointInputSchema
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     sql(build.id),
     sql(build.workspaceId),
     sql(build.flowName),
     sql(build.flowPath),
+    sql(build.shape),
+    sql(build.runtimeVersion),
     sql(build.sourceHash),
     JSON.stringify(build.artifact),
     build.compileReport === undefined ? null : JSON.stringify(build.compileReport),

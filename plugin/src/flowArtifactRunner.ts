@@ -2,16 +2,26 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import { homedir } from "node:os";
-import type { FlowRun, FlowRunStatus } from "../../flowdown/lib/types.js";
+import { createHash } from "node:crypto";
+import type { FlowRun, FlowRunStatus, FlowShape } from "../../flowdown/lib/types.js";
 import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "./flowRuntimeGrants.js";
 import { getFlowRuntimeLocalBridgeEndpoint } from "./flowRuntimeLocalBridge.js";
 import {
   appendRuntimeEvent,
   applyTransition,
   createRun,
+  getActiveRuns,
   getRun,
   newId,
 } from "./flowRegistry.js";
+import {
+  getShapeExecutor,
+  registerShapeExecutor,
+  type FlowShapeExecutor,
+} from "./flowShapeExecutor.js";
+// Static import is safe: runWaits imports only db + types (no back-edge to this
+// module), so there is no cycle. (Replaces an ESM-fragile lazy `require`.)
+import { listOpenWaits } from "./runtime/runWaits.js";
 import { getDb } from "./db.js";
 
 export interface FlowArtifactSpec {
@@ -25,6 +35,11 @@ export interface StartArtifactRunParams {
   workspaceId: string;
   flowName: string;
   artifact: FlowArtifactSpec;
+  /**
+   * v6 shape (defaults to state-machine). The caller passes the build's shape
+   * so the runtime dispatches to that shape's executor. Recorded on the run.
+   */
+  shape?: FlowShape;
   input?: Record<string, unknown>;
   agentId?: string;
   flowPath?: string;
@@ -70,7 +85,62 @@ const TERMINAL_STATUSES = new Set<FlowRunStatus>(["completed", "failed", "stoppe
 const MAX_OUTPUT_CHUNK = 16_000;
 const DEFAULT_RAW_LLM_AGENT_ID = "passthrough";
 
+// ---------------------------------------------------------------------------
+// Public API — shape-dispatched.
+//
+// `startArtifactRun` / `resumeArtifactRun` are the runtime's entry points for
+// running a flow. They dispatch on `shape` to that shape's executor. The
+// state-machine executor (today's spawn-`artifact.mjs` path) is registered
+// below and is the default; agent + llm-stepped executors plug into the same
+// registry in later slices. See flowShapeExecutor.ts.
+// ---------------------------------------------------------------------------
+
 export async function startArtifactRun(params: StartArtifactRunParams): Promise<FlowRun> {
+  return getShapeExecutor(params.shape).start(params);
+}
+
+export async function resumeArtifactRun(params: ResumeArtifactRunParams): Promise<FlowRun> {
+  // The run already exists; its recorded shape decides which executor wakes it.
+  const run = getRun(params.runId);
+  if (!run) throw new Error(`flow run not found: ${params.runId}`);
+  return getShapeExecutor(run.shape).resume(params);
+}
+
+// Both the state-machine and the agent shapes execute by spawning an
+// `artifact.mjs` and driving it over the runtime bridge — for state-machine
+// it is the compiled flow; for agent it is the shared concierge backbone the
+// LLM drives via injected replies. They therefore share one spawn-based
+// executor implementation, registered under both shapes so each dispatches
+// correctly (and can diverge later without touching callers). The llm-stepped
+// shape gets a genuinely different executor in its own slice.
+const stateMachineExecutor: FlowShapeExecutor = {
+  shape: "state-machine",
+  start: startSpawnedArtifactRun,
+  resume: resumeSpawnedArtifactRun,
+};
+registerShapeExecutor(stateMachineExecutor);
+
+const agentExecutor: FlowShapeExecutor = {
+  shape: "agent",
+  start: startSpawnedArtifactRun,
+  resume: resumeSpawnedArtifactRun,
+};
+registerShapeExecutor(agentExecutor);
+
+// llm-stepped: when driven by the conductor backbone (Option A) it is also a
+// spawned artifact, so it uses the same spawn/resume executor. The INLINE
+// flow_step path doesn't create a flow_runs row and never reaches this executor;
+// only a conductor run (spawned via flow_runs_start) does. Registering it
+// explicitly (rather than relying on the state-machine fallback) makes the
+// dispatch intent clear and keeps resume routing correct for conductor runs.
+const llmSteppedExecutor: FlowShapeExecutor = {
+  shape: "llm-stepped",
+  start: startSpawnedArtifactRun,
+  resume: resumeSpawnedArtifactRun,
+};
+registerShapeExecutor(llmSteppedExecutor);
+
+async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<FlowRun> {
   const artifact = normaliseArtifact(params.artifact);
   const agentId = params.agentId?.trim() || "main";
   const run = createRun({
@@ -84,12 +154,23 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
     agentId,
     sessionId: `flow-artifact:${agentId}:${newId()}`,
     workspaceId: requiredString(params.workspaceId, "workspaceId"),
+    shape: params.shape ?? "state-machine",
     buildId: params.buildId ?? null,
     sourceHash: params.sourceHash ?? null,
     artifactSnapshot: artifact,
     parentRunId: params.parentRunId ?? null,
     callerStep: params.callerStep ?? null,
   });
+
+  // Safety net: ensure the flow's runtime is resolvable before spawning. A
+  // pinned copy is left untouched (no drift); only a MISSING runtime is
+  // re-vendored so the flow can still run after a host move / image bump.
+  if (ensureRuntimeVendored(artifact.cwd)) {
+    appendRuntimeEvent(run.id, "runtime_log", {
+      level: "warn",
+      message: "re-vendored flowdown-runtime (the build's pinned copy was missing); recompile to re-pin",
+    });
+  }
 
   const runToken = `frt_${newId()}`;
   const grant = createFlowRuntimeGrant(run, {
@@ -166,32 +247,10 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
       return;
     }
     if (code === 0) {
-      // v4 exit-and-resume: an artifact that called rt.await exits 0
-      // to suspend; the run should NOT be marked completed. Only mark
-      // completed if rt.result already set the row to a terminal
-      // state (saveResult does this) — finishRun is then a no-op
-      // because the row is already terminal. If there are open waits,
-      // we're suspended; transition to "suspended" but stay open.
-      try {
-        const openWaits = listOpenWaitsForRun(run.id);
-        if (openWaits.length > 0) {
-          // Mark suspended so observers can tell the artifact has
-          // yielded. The dispatcher will resume the run when an
-          // event matches the open wait.
-          void applyTransition(run.id, (current) => {
-            if (TERMINAL_STATUSES.has(current.status)) return { runAfter: current, events: [] };
-            return {
-              runAfter: { ...current, status: "suspended" },
-              events: [{ kind: "artifact_yielded", payload: { code, signal, waits: openWaits.length }, triggeredBy: "runtime" }],
-            };
-          });
-          return;
-        }
-      } catch { /* fall through to legacy completion path */ }
-      void finishRun(run.id, "completed", "artifact_completed", {
-        code,
-        signal,
-      }, "completed");
+      // v4 exit-and-resume: an artifact that called rt.await exits 0 to suspend;
+      // one that called rt.result is already terminal. settleArtifactExit0
+      // routes both (open waits → suspended, none → completed).
+      void settleArtifactExit0(run.id, code, signal).catch(() => undefined);
       return;
     }
     const payload = {
@@ -207,17 +266,49 @@ export async function startArtifactRun(params: StartArtifactRunParams): Promise<
   return run;
 }
 
-// Lazy import to avoid a runtime-v4 → flowArtifactRunner cycle.
+// Synchronous SQLite via the shared db pool; safe inside the close handler and
+// the boot reconciler. We only need the count, so return the array.
 function listOpenWaitsForRun(runId: string): unknown[] {
-  // Synchronous SQLite via the shared db pool; safe inside the close
-  // handler. We only need the count, so return the array length.
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const mod = require("./runtime-v4/runWaits.js") as { listOpenWaits: (f: { runId?: string }) => unknown[] };
-    return mod.listOpenWaits({ runId });
+    return listOpenWaits({ runId });
   } catch {
     return [];
   }
+}
+
+/**
+ * Settle a run after its artifact process exits cleanly (exit 0). Shared by the
+ * start AND resume close handlers so both follow one lifecycle:
+ *   - open waits remain → the artifact yielded on an ask/timer/event, so move
+ *     the run to `suspended` and let the dispatcher resume it on the next match;
+ *   - no open waits → it finished (rt.result already marked it completed, or it
+ *     exited without yielding), so settle `completed` (idempotent if terminal).
+ *
+ * The resume path MUST do this too — its await handler only records the wait, it
+ * never transitions the run. Without this a re-suspending resume (a chained ask:
+ * the artifact resumes, does its step, then suspends again on a fresh ask) would
+ * stay `running` forever and never wake again, stranding the run. Pairs with the
+ * resume spawn flipping the run back to `running`, so the active window is
+ * observable and a reply landing mid-resume is not dropped by the
+ * already_active guard.
+ */
+export async function settleArtifactExit0(
+  runId: string,
+  code: number | null,
+  signal: NodeJS.Signals | null,
+): Promise<void> {
+  const openWaits = listOpenWaitsForRun(runId);
+  if (openWaits.length > 0) {
+    await applyTransition(runId, (current) => {
+      if (TERMINAL_STATUSES.has(current.status)) return { runAfter: current, events: [] };
+      return {
+        runAfter: { ...current, status: "suspended" },
+        events: [{ kind: "artifact_yielded", payload: { code, signal, waits: openWaits.length }, triggeredBy: "runtime" }],
+      };
+    });
+    return;
+  }
+  await finishRun(runId, "completed", "artifact_completed", { code, signal }, "completed");
 }
 
 // ---------------------------------------------------------------------------
@@ -244,7 +335,7 @@ export interface ResumeArtifactRunParams {
   gatewayUrl?: string;
 }
 
-export async function resumeArtifactRun(params: ResumeArtifactRunParams): Promise<FlowRun> {
+async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promise<FlowRun> {
   const run = getRun(params.runId);
   if (!run) throw new Error(`flow run not found: ${params.runId}`);
   if (TERMINAL_STATUSES.has(run.status)) {
@@ -262,7 +353,29 @@ export async function resumeArtifactRun(params: ResumeArtifactRunParams): Promis
     return run;
   }
 
+  // Mark the run active again for the duration of this resume. The run was
+  // "suspended" while it waited; flipping it to "running" makes the active
+  // window observable so the NEXT wakeup is not delivered while THIS resume
+  // process is still alive. Without this the run stays "suspended" the whole
+  // time a resume runs, so a chained-ask resume (one that suspends again on a
+  // fresh ask) looks idle the instant the new wait is registered — and a reply
+  // that lands before this process exits is dropped by the already_active guard
+  // above, consuming the wait with no resume. The close handler below
+  // transitions it back to "suspended" (open waits remain) or to terminal.
+  await applyTransition(params.runId, (current) => {
+    if (TERMINAL_STATUSES.has(current.status) || current.status === "running") {
+      return { runAfter: current, events: [] };
+    }
+    return { runAfter: { ...current, status: "running" }, events: [] };
+  });
+
   const artifact = normaliseArtifact(run.artifactSnapshot as FlowArtifactSpec);
+  if (ensureRuntimeVendored(artifact.cwd)) {
+    appendRuntimeEvent(run.id, "runtime_log", {
+      level: "warn",
+      message: "re-vendored flowdown-runtime on resume (the build's pinned copy was missing); recompile to re-pin",
+    });
+  }
   const runToken = `frt_${newId()}`;
   const grant = createFlowRuntimeGrant(run, {
     agents: Array.from(new Set([run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID])),
@@ -335,14 +448,15 @@ export async function resumeArtifactRun(params: ResumeArtifactRunParams): Promis
     revokeFlowRuntimeGrant(grant.id);
     if (active.stopping) return;
     if (code === 0) {
-      // Exit 0 from a resume invocation is the normal case — it means the
-      // artifact either called rt.result (run will be finished by the
-      // result handler) OR called rt.await (registered a new wait and
-      // exited). Either way the close handler shouldn't mark the run
-      // terminal unless the artifact failed to do either. We record the
-      // close as `artifact_yielded` and let the result/await handlers
-      // mark terminal state when they fire.
-      appendRuntimeEvent(run.id, "artifact_yielded", { code, signal });
+      // Exit 0 from a resume means the artifact either called rt.result
+      // (saveResult already marked it completed) OR called rt.await —
+      // registering a NEW wait and exiting because it suspended again (a
+      // chained ask). The await handler only records the wait; it does NOT
+      // transition the run, so settle it here exactly like the start path:
+      // open waits → back to "suspended" (the dispatcher resumes on the next
+      // match); none → completed. Before this a re-suspending resume was left
+      // stuck in "running" forever and never woke again.
+      void settleArtifactExit0(run.id, code, signal).catch(() => undefined);
       return;
     }
     const payload = { code, signal };
@@ -375,6 +489,74 @@ export async function stopArtifactRun(runId: string, reason = "stopped_by_reques
   return stopped;
 }
 
+// ---------------------------------------------------------------------------
+// Boot reconciler — orphaned-run recovery (§15 lifecycle).
+//
+// Artifact processes do NOT survive a gateway restart. After a restart the
+// activeArtifacts map is empty, so any run still in `running` was interrupted
+// mid-execution (it never exited cleanly to suspended/completed/failed) — its
+// process is gone and nothing will ever finish it. This reconciler, run once at
+// boot, recovers each such run the same way the close-handler would have:
+//   - has open waits  → mark `suspended` (the dispatcher resumes it on a match);
+//   - no open waits   → mark `failed` (terminalReason `orphaned_on_boot`).
+// `suspended` / `awaiting_child` runs are already correct — they resume via the
+// dispatcher / sweep (both DB-derived, so they survive restarts) and are left
+// untouched. Timer re-arm needs nothing here: the v4 sweep re-derives every
+// deadline from pending_asks + flow_run_waits each tick.
+// ---------------------------------------------------------------------------
+
+export async function reconcileOrphanedRunsOnBoot(): Promise<{
+  suspended: string[];
+  failed: string[];
+}> {
+  const result = { suspended: [] as string[], failed: [] as string[] };
+  let running: FlowRun[];
+  try {
+    running = getActiveRuns().filter((r) => r.status === "running");
+  } catch {
+    return result;
+  }
+  for (const run of running) {
+    // A live process for this run cannot exist immediately after boot, but
+    // guard anyway so a same-process re-invocation never kills a live run.
+    if (activeArtifacts.has(run.id)) continue;
+    const hasWaits = listOpenWaitsForRun(run.id).length > 0;
+    try {
+      if (hasWaits) {
+        await applyTransition(run.id, (current) => {
+          if (TERMINAL_STATUSES.has(current.status) || current.status !== "running") {
+            return { runAfter: current, events: [] };
+          }
+          return {
+            runAfter: { ...current, status: "suspended" },
+            events: [{ kind: "artifact_yielded", payload: { reason: "orphaned_on_boot_has_waits" }, triggeredBy: "runtime" }],
+          };
+        });
+        result.suspended.push(run.id);
+      } else {
+        await applyTransition(run.id, (current) => {
+          if (TERMINAL_STATUSES.has(current.status) || current.status !== "running") {
+            return { runAfter: current, events: [] };
+          }
+          return {
+            runAfter: {
+              ...current,
+              status: "failed",
+              completedAt: new Date().toISOString(),
+              terminalReason: "orphaned_on_boot",
+            },
+            events: [{ kind: "run_interrupted", payload: { reason: "orphaned_on_boot" }, triggeredBy: "runtime" }],
+          };
+        });
+        result.failed.push(run.id);
+      }
+    } catch {
+      // best-effort per run — one bad row must not abort recovery of the rest
+    }
+  }
+  return result;
+}
+
 function resolveFlowdownCliPath(): string {
   const fromEnv = process.env.FLOWDOWN_CLI_PATH;
   if (fromEnv && nodeFs.existsSync(fromEnv)) return fromEnv;
@@ -400,6 +582,201 @@ function resolveFlowdownCliPath(): string {
   if (found) return found;
 
   return nodePath.resolve(process.cwd(), "flowdown", "runtime", "cli", "flowdown.mjs");
+}
+
+// ---------------------------------------------------------------------------
+// Runtime vendoring (§ stable builds).
+//
+// A flow artifact imports the runtime as a bare specifier
+// (`import … from "flowdown-runtime"`). Rather than symlink each flow dir at a
+// single, ever-changing shared runtime — which would let an accepted build's
+// behaviour drift when the shared runtime changes underneath it — we COPY the
+// runtime into the flow's `node_modules/flowdown-runtime` at build time. The
+// accepted build is then self-contained and stable: it runs against exactly the
+// runtime it was smoke-tested with until the flow is recompiled. The copy also
+// travels with the flow dir (no dangling symlink after a docker image bump) and
+// sidesteps Windows symlink-privilege issues. The runtime is small (~0.5 MB, no
+// third-party deps) and old builds are GC'd, so the duplication is bounded.
+// ---------------------------------------------------------------------------
+
+/** Locate the shipped runtime js package dir (the one exporting flowdown-runtime). */
+function resolveRuntimeJsDir(): string | null {
+  const fromEnv = process.env.FLOWDOWN_RUNTIME_JS_DIR;
+  if (fromEnv && nodeFs.existsSync(nodePath.join(fromEnv, "flowdown-runtime.mjs"))) return fromEnv;
+  const moduleDir = typeof __dirname === "string" ? __dirname : null;
+  const candidates = [
+    ...(moduleDir ? [
+      nodePath.resolve(moduleDir, "flowdown", "runtime", "js"),
+      nodePath.resolve(moduleDir, "..", "flowdown", "runtime", "js"),
+      nodePath.resolve(moduleDir, "..", "..", "flowdown", "runtime", "js"),
+    ] : []),
+    nodePath.resolve("/app", "team-orchestration", "flowdown", "runtime", "js"),
+    nodePath.resolve(process.env.HOME ?? "", ".openclaw", "extensions", "team-orchestration", "flowdown", "runtime", "js"),
+    nodePath.resolve(process.cwd(), "flowdown", "runtime", "js"),
+    nodePath.resolve(process.cwd(), "..", "flowdown", "runtime", "js"),
+    nodePath.resolve(process.cwd(), "..", "..", "flowdown", "runtime", "js"),
+  ];
+  return candidates.find((c) => nodeFs.existsSync(nodePath.join(c, "flowdown-runtime.mjs"))) ?? null;
+}
+
+let _runtimeVersionCache: { dir: string; version: string } | null = null;
+/** A stable content hash of the runtime dir — recorded on each build so we can
+ *  tell which flows are pinned to an old runtime and need a recompile. */
+function computeRuntimeVersion(runtimeDir: string): string {
+  if (_runtimeVersionCache?.dir === runtimeDir) return _runtimeVersionCache.version;
+  const hash = createHash("sha256");
+  const walk = (dir: string): void => {
+    const entries = nodeFs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      const full = nodePath.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) { hash.update(nodePath.relative(runtimeDir, full)); hash.update(nodeFs.readFileSync(full)); }
+    }
+  };
+  try { walk(runtimeDir); } catch { return "unknown"; }
+  const version = hash.digest("hex").slice(0, 16);
+  _runtimeVersionCache = { dir: runtimeDir, version };
+  return version;
+}
+
+/**
+ * Copy the shipped runtime into `<flowDir>/node_modules/flowdown-runtime`,
+ * replacing any prior symlink or stale copy. Pins the build. Returns the
+ * runtime version copied, or null if the runtime source could not be found.
+ */
+export function vendorRuntimeIntoFlow(flowDir: string): { runtimeVersion: string | null } {
+  const src = resolveRuntimeJsDir();
+  if (!src) return { runtimeVersion: null };
+  const dest = nodePath.join(flowDir, "node_modules", "flowdown-runtime");
+  try {
+    nodeFs.rmSync(dest, { recursive: true, force: true });
+    nodeFs.mkdirSync(nodePath.dirname(dest), { recursive: true });
+    nodeFs.cpSync(src, dest, { recursive: true, dereference: true });
+    return { runtimeVersion: computeRuntimeVersion(src) };
+  } catch {
+    return { runtimeVersion: null };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Agent-shape instantiation (no codegen).
+//
+// An agent flow does not compile its own artifact — it INSTANTIATES the shared
+// concierge backbone. Given the flow's source path, we copy the committed
+// backbone `artifact.mjs` into the flow dir and read its manifest's entry-point
+// schema. The caller (runFlowBuild) then vendors the runtime + registers the
+// build exactly like a state-machine build, so the rest of the pipeline is
+// uniform across shapes. The charter's goal/skills are runtime concerns the
+// driving agent loads (see the concierge / agent-flow skills); they are not
+// baked into the artifact.
+// ---------------------------------------------------------------------------
+
+/** Locate the shipped agent backbone source dir (containing artifact.mjs + manifest.json). */
+function resolveBackboneDir(name: string): string | null {
+  const fromEnv = process.env.FLOWDOWN_BACKBONES_DIR;
+  const moduleDir = typeof __dirname === "string" ? __dirname : null;
+  const roots = [
+    ...(fromEnv ? [fromEnv] : []),
+    ...(moduleDir ? [
+      nodePath.resolve(moduleDir, "flow-backbones"),
+      nodePath.resolve(moduleDir, "..", "flow-backbones"),
+      nodePath.resolve(moduleDir, "..", "..", "flow-backbones"),
+    ] : []),
+    nodePath.resolve("/app", "team-orchestration", "flow-backbones"),
+    nodePath.resolve(process.env.HOME ?? "", ".openclaw", "extensions", "team-orchestration", "flow-backbones"),
+    nodePath.resolve(process.cwd(), "plugin", "flow-backbones"),
+    nodePath.resolve(process.cwd(), "flow-backbones"),
+  ];
+  for (const root of roots) {
+    const dir = nodePath.join(root, name);
+    if (nodeFs.existsSync(nodePath.join(dir, "artifact.mjs"))) return dir;
+  }
+  return null;
+}
+
+function workspaceLocalPath(workspaceId: string): string | null {
+  try {
+    const row = getDb().prepare("SELECT localPath FROM workspaces WHERE id = ?").get(workspaceId) as { localPath?: string } | undefined;
+    return row?.localPath?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Instantiate an agent flow's artifact from the shared backbone. Copies the
+ * backbone `artifact.mjs` into the flow's source dir and returns the artifact
+ * spec + the entry-point schema (the action enum) + the smoke input, ready for
+ * runFlowBuild to vendor + smoke + register. Throws if the backbone source or
+ * the flow dir can't be resolved.
+ */
+export function instantiateAgentFlowArtifact(params: {
+  workspaceId: string;
+  flowName: string;
+  flowPath: string;
+  backbone?: string;
+}): {
+  artifact: FlowArtifactSpec;
+  entryPointInputSchema: Record<string, unknown> | null;
+  smokeInput: Record<string, unknown>;
+} {
+  const backboneName = params.backbone || "concierge";
+  const backboneDir = resolveBackboneDir(backboneName);
+  if (!backboneDir) throw new Error(`agent backbone '${backboneName}' source not found (looked for flow-backbones/${backboneName}/artifact.mjs)`);
+
+  // Resolve the absolute flow dir. flowPath is either absolute or
+  // workspace-relative (e.g. "flows/<name>/FLOW.md").
+  const normalised = params.flowPath.replace(/\\/g, "/");
+  const flowDirRel = normalised.includes("/") ? normalised.slice(0, normalised.lastIndexOf("/")) : "";
+  let flowDir: string;
+  if (nodePath.isAbsolute(normalised)) {
+    flowDir = nodePath.dirname(normalised);
+  } else {
+    const wsLocal = workspaceLocalPath(params.workspaceId);
+    if (!wsLocal) throw new Error(`cannot resolve workspace '${params.workspaceId}' local path to instantiate agent flow`);
+    flowDir = nodePath.resolve(wsLocal, flowDirRel);
+  }
+
+  nodeFs.mkdirSync(flowDir, { recursive: true });
+  nodeFs.copyFileSync(nodePath.join(backboneDir, "artifact.mjs"), nodePath.join(flowDir, "artifact.mjs"));
+
+  let entryPointInputSchema: Record<string, unknown> | null = null;
+  let smokeInput: Record<string, unknown> = { action: "status", campaignRef: "agent-smoke" };
+  try {
+    const manifest = JSON.parse(nodeFs.readFileSync(nodePath.join(backboneDir, "manifest.json"), "utf8")) as {
+      entryPoint?: { inputSchema?: Record<string, unknown> };
+      smokeRuns?: Array<{ input?: Record<string, unknown> }>;
+    };
+    entryPointInputSchema = manifest.entryPoint?.inputSchema ?? null;
+    if (manifest.smokeRuns?.[0]?.input) smokeInput = manifest.smokeRuns[0].input as Record<string, unknown>;
+  } catch {
+    // manifest optional — fall back to the defaults above
+  }
+
+  return {
+    artifact: { command: "node", args: ["artifact.mjs"], cwd: flowDir },
+    entryPointInputSchema,
+    smokeInput,
+  };
+}
+
+/**
+ * Safety net at spawn: ensure the flow's runtime is resolvable. If the vendored
+ * copy (or a still-valid legacy symlink) is present, leave it untouched so a
+ * pinned build never drifts. Only when it is MISSING — e.g. stripped on a host
+ * move — do we re-vendor the current runtime so the flow can still run.
+ * Returns true if it had to re-vendor.
+ */
+function ensureRuntimeVendored(flowDir: string | undefined): boolean {
+  if (!flowDir) return false;
+  const entry = nodePath.join(flowDir, "node_modules", "flowdown-runtime", "flowdown-runtime.mjs");
+  try {
+    if (nodeFs.existsSync(entry)) return false;
+  } catch {
+    // fall through to re-vendor
+  }
+  vendorRuntimeIntoFlow(flowDir);
+  return true;
 }
 
 // Resolve the per-flow config file path the artifact's loadConfig() will

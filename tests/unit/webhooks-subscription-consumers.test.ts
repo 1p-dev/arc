@@ -22,7 +22,7 @@ import {
 // publishEvent is called by the "event" consumer kind. Mock it so we
 // can assert it was called without needing the real event bus.
 const publishEventMock = vi.fn();
-vi.mock("../../plugin/src/runtime-v4/eventBus.js", () => ({
+vi.mock("../../plugin/src/runtime/eventBus.js", () => ({
   publishEvent: (...args: unknown[]) => publishEventMock(...args),
 }));
 

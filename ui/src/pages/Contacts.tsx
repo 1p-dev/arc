@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/dialog";
 
 // ---------------------------------------------------------------------------
-// Types matching plugin/src/runtime-v4/types.ts
+// Types matching plugin/src/runtime/types.ts
 // ---------------------------------------------------------------------------
 
 type ContactList = {

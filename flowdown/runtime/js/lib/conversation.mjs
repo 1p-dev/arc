@@ -102,7 +102,14 @@ export class HumanConversation extends ConversationBase {
     const subject = opts.subject ?? this.subject;
     this._record("ask", { step: stepName, target: this.target, prompt, schema, subject });
 
-    if (isTestMode()) {
+    // Scenario unit tests (scenarios.test.mjs) script replies inline via
+    // __test.feed — fast, no runtime. The BUILD acceptance smoke
+    // (FLOWDOWN_ACCEPTANCE_SMOKE=1) deliberately does NOT take this shortcut: it
+    // falls through to the real ask path below so the build exercises the actual
+    // suspend→resume (the send is suppressed by the runtime in smoke). That is the
+    // live-resume build check — the inline path here is what used to hide broken
+    // resume code from the build.
+    if (isTestMode() && process.env.FLOWDOWN_ACCEPTANCE_SMOKE !== "1") {
       const key = `${this.id}::${stepName}`;
       if (!_testStore.scriptedHumanReplies.has(key)) {
         throw new Error(
@@ -272,7 +279,11 @@ export class AgentConversation extends ConversationBase {
       agentId: this.agentId,
     });
 
-    if (isTestMode()) {
+    // Scenario unit tests script agent replies inline. The build acceptance smoke
+    // (FLOWDOWN_ACCEPTANCE_SMOKE=1) runs the agent for REAL so the build exercises
+    // the actual classify/route (and so a flow doesn't need a scripted reply for
+    // every agent step just to build) — part of the live-resume build check.
+    if (isTestMode() && process.env.FLOWDOWN_ACCEPTANCE_SMOKE !== "1") {
       const key = `${this.id}::${stepName}`;
       if (!_testStore.scriptedAgentReplies.has(key)) {
         throw new Error(

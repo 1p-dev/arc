@@ -28,6 +28,16 @@ It does **not** say how the implementation works. No queues, no "on first entry"
 
 The compiled artifact runs as a sequence of process invocations (trigger + one resume per matched event), so steps that **WAIT** for an operator or external callback yield naturally — no special syntax in FLOW.md, no "long-running process" caveat.
 
+## Companion: `REVIEW.md` (authoritative amendments)
+
+A flow dir may carry a `REVIEW.md` next to `FLOW.md`. It is the operator's
+**authoritative amendments** file: pre-flight dependency resolutions (which contact
+list "team" is, which calendar to book) and corrections captured during the testing
+phase. The compiler reads it and honours it **over** the FLOW.md where they differ,
+so corrections survive across compiles and small patches don't need a full
+recompile. Keep FLOW.md the plain-English business description; put operational
+resolutions/corrections in REVIEW.md. Format + the wider loop: `planning/flow-review/`.
+
 Technical hints go in `> Hint:` lines. The visible flow reads cleanly with hints suppressed.
 
 Bad:
@@ -193,7 +203,7 @@ The `> Example call:` blockquote is shown to consuming agents via `flow_describe
 | — | ✓ | Direct-callable only |
 | ✓ | ✓ | Both — accepts trigger events AND direct calls |
 
-"Both" is common for campaign-style flows (operator starts directly; inbound replies arrive via trigger). The artifact reads `EASY_INVOCATION_REASON` to know which path (see runtime-v4 SURFACE.md).
+"Both" is common for campaign-style flows (operator starts directly; inbound replies arrive via trigger). The artifact reads `EASY_INVOCATION_REASON` to know which path (see runtime SURFACE.md).
 
 ## Keywords
 
@@ -233,6 +243,7 @@ Common English words inside backticks (`` `error` ``, `` `payload` ``, `` `webho
 
 - Write business prose. If the operator would say "this looks like code", rewrite.
 - One step per meaningful business phase, not one step per loop iteration.
+- Give every step a **unique, stable heading** (`### Send the welcome email`, not a second `### Send email`). The heading is how the flow addresses a step — `**GOTO**` targets it, and in the llm-stepped shape the conductor re-injects a step by heading ("do step *Send the welcome email*") to keep the agent in sync. Duplicate headings (case-insensitive) are an ambiguous address and the linter rejects them (rule S6). Make headings descriptive so a one-line "do step X" is self-explanatory.
 - For repeated work say *"review every unread email"*, not *"pop the queue"*.
 - Ask the missing business rule instead of inventing one.
 - Domain knowledge belongs in skills (`**RUN SKILL:** …`), not embedded as long manuals in source.

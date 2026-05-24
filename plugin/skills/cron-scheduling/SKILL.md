@@ -12,6 +12,10 @@ disable-model-invocation: true
 
 Read this skill whenever you create, edit, or advise on cron jobs. It covers delivery configuration rules, common pitfalls, and validation requirements.
 
+This is the **CRON tier** in `work-router`: a simple recurring task where one agent runs one self-contained prompt on a schedule, at low overhead, with no compile lifecycle. If the recurring work needs ordering, state across steps, approvals, branching, or multi-party steps -- or it is used a lot / loops, where building the logic once is cheaper than re-running an agent every time -- it is a flow, not a cron. See `work-router` for the boundary.
+
+**Call it a "scheduled task" when talking to users, never "cron".** "Cron" / "cron job" is fine in your own reasoning and throughout this skill, but it is internal jargon to an operator -- say "scheduled task" or "schedule".
+
 ## Delivery modes
 
 | Mode | What happens | When to use |

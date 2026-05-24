@@ -1,0 +1,298 @@
+// The Thread shell: viewport, progressive message-window loading, empty/centred
+// states, the message list, and the composer + voice orb. Wires the message
+// callbacks and streaming flags into context for the message components.
+
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ThreadPrimitive, ComposerPrimitive } from "@assistant-ui/react";
+import { useAuiState } from "@assistant-ui/store";
+import { Loader2 } from "lucide-react";
+import { cn } from "@/lib/utils";
+import VoiceOrb from "@/components/voice/VoiceOrb";
+import FlowingRope from "@/components/FlowingRope";
+import { SubagentInlineToggle } from "@/components/chat/HandoffCard";
+import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { ArtifactStreamingContext, HandoffContext, MessageCallbacksContext, type MessageCallbacks } from "./contexts";
+import type { WorkspaceOpenTarget } from "./markdown";
+import { Composer } from "./composer";
+import { UserMessage } from "./UserMessage";
+import { AssistantMessage } from "./AssistantMessage";
+import { SystemMessage } from "./SystemMessage";
+
+/** Reports mount/unmount so the parent can track whether the thread is empty. */
+function EmptyStateTracker({ onChange }: { onChange: (empty: boolean) => void }) {
+  useEffect(() => {
+    onChange(true);
+    return () => onChange(false);
+  }, [onChange]);
+  return null;
+}
+
+function ChatSkeleton() {
+  return (
+    <div className="w-full max-w-[720px] mx-auto space-y-5 p-4 animate-pulse">
+      {/* User bubble */}
+      <div className="flex justify-end">
+        <div className="bg-muted rounded-lg px-4 py-2.5 max-w-[65%] space-y-1.5">
+          <div className="h-3 bg-muted-foreground/10 rounded w-48" />
+          <div className="h-3 bg-muted-foreground/10 rounded w-32" />
+        </div>
+      </div>
+      {/* Assistant block */}
+      <div className="space-y-2">
+        <div className="h-3 bg-muted-foreground/10 rounded w-72" />
+        <div className="h-3 bg-muted-foreground/10 rounded w-56" />
+        <div className="h-3 bg-muted-foreground/10 rounded w-64" />
+      </div>
+    </div>
+  );
+}
+
+interface ThreadProps {
+  welcomeMessage?: ReactNode;
+  composerExtra?: ReactNode;
+  placeholder?: string;
+  compact?: boolean;
+  topRight?: ReactNode;
+  onArtifactOpen?: (artifactId: string) => void;
+  onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
+  onNewChat?: () => void;
+  /** True when the assistant is streaming an artifact block (content stripped from chat). */
+  artifactStreaming?: boolean;
+  /** When true, vertically centre the composer when the thread has no messages. */
+  centerOnEmpty?: boolean;
+  /** Content rendered below the composer when centered (e.g. a chat-history link). */
+  centerFooter?: ReactNode;
+  /** Called when the user clicks the voice call button in the composer. */
+  onVoiceCall?: () => void;
+  /** When true, the composer is replaced by the voice orb. */
+  voiceMode?: boolean;
+  /** Called when the voice call ends (orb returns to idle). */
+  onVoiceEnd?: () => void;
+  /** Active chat session key -- passed to VoiceOrb so voice uses the same session. */
+  voiceSessionKey?: string;
+  /** Agent ID for the current chat -- passed to VoiceOrb so voice routes through this agent. */
+  agentName?: string;
+  /** Called when the voice session is created with the backend session key. */
+  onVoiceSessionCreated?: (sessionKey: string) => void;
+  /** Called when the user forks the chat at a specific message index. */
+  onForkAtMessage?: (messageIndex: number) => void;
+  /** Called when the user deletes a specific message. */
+  onDeleteMessage?: (messageIndex: number) => void;
+  /** Called when the user rewinds the chat to a specific message. */
+  onRewindToMessage?: (transcriptSeqs: number[]) => void;
+  /** Called when the user replays (try again) a message. */
+  onReplayMessage?: (messageIndex: number, messageText: string) => void;
+  /** Hide the file attachment button in the composer. */
+  hideAttachments?: boolean;
+  /** Hide the voice call (AudioLines) button in the composer. */
+  hideVoiceCall?: boolean;
+  /** When set, the first user message with [handoff] prefix renders as an arrival card. */
+  handoffFromAgentId?: string | null;
+}
+// Auto-loading sentinel -- triggers loadOlder when visible for 100ms
+
+function LoadOlderSentinel({ loadOlder }: { loadOlder: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const loadOlderRef = useRef(loadOlder);
+  loadOlderRef.current = loadOlder;
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          timer = setTimeout(() => loadOlderRef.current(), 100);
+        } else if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      },
+      { threshold: 0 },
+    );
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
+
+  return (
+    <div ref={ref} className="w-full py-2 flex items-center justify-center">
+      <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+    </div>
+  );
+}
+
+const Thread = ({
+  welcomeMessage,
+  composerExtra,
+  placeholder,
+  compact,
+  topRight,
+  onArtifactOpen,
+  onWorkspaceOpen,
+  onNewChat,
+  artifactStreaming,
+  centerOnEmpty,
+  centerFooter,
+  onVoiceCall,
+  voiceMode,
+  onVoiceEnd,
+  voiceSessionKey,
+  agentName,
+  onVoiceSessionCreated,
+  onForkAtMessage,
+  onDeleteMessage,
+  onRewindToMessage,
+  onReplayMessage,
+  hideAttachments,
+  hideVoiceCall,
+  handoffFromAgentId,
+}: ThreadProps) => {
+  const { overrideHidden: sidebarHidden } = useSidebarCollapse();
+  const isMobile = useIsMobile();
+  const threadIsRunning = useAuiState((s) => s.thread.isRunning);
+
+  // Memoise callbacks object so the context value is stable across renders.
+  // The individual callbacks may change, but the context ref only updates
+  // when they actually do -- avoiding message component remounts.
+  const callbacks = useMemo<MessageCallbacks>(
+    () => ({ onArtifactOpen, onWorkspaceOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage }),
+    [onArtifactOpen, onWorkspaceOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage],
+  );
+
+  // Track whether the thread is empty (no messages) for centered layout.
+  // Default to false when centerOnEmpty is off (active chat via URL) so the
+  // composer doesn't flash to centred on remount/resize.
+  const [threadEmpty, setThreadEmpty] = useState(!!centerOnEmpty);
+  const handleEmptyChange = useCallback((empty: boolean) => setThreadEmpty(empty), []);
+  const centered = !!(centerOnEmpty && threadEmpty);
+
+  // Message window (progressive loading for large threads)
+  const { hasOlder, loadOlder, adjustedScrollIndex } = useMessageWindow();
+
+  // When scrolling to a specific message, suppress the viewport's default
+  // scroll-to-bottom behaviour so they don't fight each other.
+  const hasScrollTarget = adjustedScrollIndex != null;
+  const [scrollTargetDone, setScrollTargetDone] = useState(false);
+  const suppressAutoScroll = hasScrollTarget && !scrollTargetDone;
+
+  // Scroll-to-message: after messages render, find the Nth message and scroll + highlight it.
+  const scrollAttempted = useRef<number | null>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (adjustedScrollIndex == null || adjustedScrollIndex === scrollAttempted.current) return;
+    let attempts = 0;
+    const tryScroll = () => {
+      const viewport = viewportRef.current;
+      if (!viewport) { if (attempts < 20) { attempts++; setTimeout(tryScroll, 300); } return; }
+      const msgs = viewport.querySelectorAll<HTMLElement>("[data-message-id]");
+      if (adjustedScrollIndex < msgs.length) {
+        scrollAttempted.current = adjustedScrollIndex;
+        const target = msgs[adjustedScrollIndex];
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        target.classList.add("search-highlight-msg");
+        setTimeout(() => target.classList.remove("search-highlight-msg"), 3000);
+        // Re-enable auto-scroll after the smooth scroll completes
+        setTimeout(() => setScrollTargetDone(true), 600);
+      } else if (attempts < 20) {
+        attempts++;
+        setTimeout(tryScroll, 300);
+      }
+    };
+    tryScroll();
+  }, [adjustedScrollIndex]);
+
+  return (
+    <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
+    <HandoffContext.Provider value={useMemo(() => ({ fromAgentId: handoffFromAgentId ?? null }), [handoffFromAgentId])}>
+    <MessageCallbacksContext.Provider value={callbacks}>
+    <ThreadPrimitive.Root className="flex flex-col h-full">
+    <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center border-2 border-transparent data-[dragging]:border-dashed data-[dragging]:border-primary/40 transition-colors">
+      <div className={`w-full ${compact ? "px-3 pt-2" : "max-w-[720px] mx-auto pt-2"}`}>
+        <div className="flex justify-end items-center gap-2">
+          <SubagentInlineToggle />
+          {topRight}
+        </div>
+      </div>
+      <ThreadPrimitive.Viewport
+        ref={viewportRef}
+        className={cn("scrollbar-thin flex flex-col min-h-0 transition-all duration-300 ease-out", centered ? "p-0" : "p-4")}
+        style={{ flexGrow: centered ? 0 : 1 }}
+        autoScroll={!suppressAutoScroll}
+        scrollToBottomOnInitialize={!suppressAutoScroll}
+      >
+        <ThreadPrimitive.Empty>
+          <EmptyStateTracker onChange={handleEmptyChange} />
+          {!centered && voiceSessionKey && !voiceMode ? (
+            <ChatSkeleton />
+          ) : (
+            welcomeMessage ?? (
+              <div className="flex items-center justify-center h-full">
+                <div className="text-center space-y-2">
+                  <p className="text-sm text-muted-foreground">No messages yet.</p>
+                  <p className="text-xs text-muted-foreground/60">Start a conversation with this agent.</p>
+                </div>
+              </div>
+            )
+          )}
+        </ThreadPrimitive.Empty>
+        <div className={cn("space-y-4 w-full", compact ? "" : "max-w-[720px] mx-auto", centered && "hidden")}>
+
+        {hasOlder && <LoadOlderSentinel loadOlder={loadOlder} />}
+        <ThreadPrimitive.Messages
+          components={{
+            UserMessage,
+            AssistantMessage,
+            SystemMessage,
+          }}
+        />
+        {!compact && !sidebarHidden && <div className="shrink-0" style={{ height: voiceMode ? 90 : 40, transition: "height 400ms ease-in-out" }} />}
+        </div>
+      </ThreadPrimitive.Viewport>
+
+      <div className="absolute left-0 right-0 pointer-events-none z-0" style={{ bottom: "env(safe-area-inset-bottom, 0px)", height: "200px" }}>
+        <FlowingRope active={threadIsRunning} />
+      </div>
+      <Composer extra={composerExtra} placeholder={placeholder} compact={compact} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} />
+      {centered && !voiceMode && centerFooter}
+
+      {/* Voice orb -- absolute overlay, animates up from below. On phones
+          the orb scales down to ~50vw (capped at 140px) so it doesn't
+          dominate the screen, and the lift above the bottom-tab nav is
+          larger so it isn't tucked under the tab icons. */}
+      {voiceMode && (
+        <div
+          className="absolute left-0 right-0 flex items-center justify-center z-40 pointer-events-none animate-[voice-orb-in_400ms_ease-out_both]"
+          style={{
+            bottom: isMobile
+              ? "calc(80px + env(safe-area-inset-bottom, 0px))"
+              : "calc(0.75rem + env(safe-area-inset-bottom, 0px))",
+          }}
+        >
+          <div className="pointer-events-auto">
+            <VoiceOrb
+              size={isMobile ? Math.min(140, Math.round(window.innerWidth * 0.5)) : 200}
+              autoStart
+              onDisconnected={onVoiceEnd}
+              statusRight
+              sessionKey={voiceSessionKey}
+              agentId={agentName}
+              onSessionCreated={onVoiceSessionCreated}
+            />
+          </div>
+        </div>
+      )}
+    </ComposerPrimitive.AttachmentDropzone>
+    </ThreadPrimitive.Root>
+    </MessageCallbacksContext.Provider>
+    </HandoffContext.Provider>
+    </ArtifactStreamingContext.Provider>
+  );
+};
+
+export default Thread;

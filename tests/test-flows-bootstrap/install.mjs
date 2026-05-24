@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Install the v4 test flows into a target workspace's flows/ directory.
 //
-// The flows live in planning/runtime-v4/test-flows/ (versioned alongside
+// The flows live in planning/runtime/test-flows/ (versioned alongside
 // the runtime spec). This script copies them into a workspace so the
 // operator can compile and run them from /manage/flows.
 //
@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const TEST_FLOWS_DIR = resolve(HERE, "..", "..", "planning", "runtime-v4", "test-flows");
+const TEST_FLOWS_DIR = resolve(HERE, "..", "..", "planning", "runtime", "test-flows");
 
 function parseArgs(argv) {
   const out = { workspace: null, workspacePath: null, sshHost: null };

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
+import { createHash } from "node:crypto";
 import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
 import {
   cleanupFlowBuildArtifacts,
@@ -61,6 +62,32 @@ function createBuild(name: string, options: { acceptedAt: string; status?: "buil
 }
 
 describe("flow build registry", () => {
+  it("stores the on-disk FLOW.md hash, not the (possibly normalised) sourceText hash", () => {
+    // Regression guard for the trigger-vanish bug: the trigger registry compares
+    // build.sourceHash against sha256(on-disk FLOW.md), so createFlowBuild must store
+    // THAT — not sha256(sourceText), which the compiler may have CRLF/whitespace
+    // -normalised. Here the on-disk bytes (CRLF) differ from the sourceText (LF).
+    const dir = makeArtifactDir("ondisk");
+    const flowPath = nodePath.join(dir, "FLOW.md");
+    const onDisk = "# Flow: ondisk\r\n\r\nbody line\r\n";       // on-disk bytes (CRLF)
+    const sourceText = "# Flow: ondisk\n\nbody line\n";          // compiler's normalised copy (LF)
+    nodeFs.writeFileSync(flowPath, onDisk);
+    const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
+
+    const build = createFlowBuild({
+      workspaceId: "ws_test",
+      flowName: "cleanup-test",
+      flowPath,
+      sourceText,
+      artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: dir },
+      status: "built",
+      acceptedAt: "2026-01-01T00:00:00.000Z",
+    });
+
+    expect(build.sourceHash).toBe(sha256(onDisk));        // on-disk bytes win
+    expect(build.sourceHash).not.toBe(sha256(sourceText)); // NOT the normalised sourceText
+  });
+
   it("tracks latest available accepted build by acceptedAt", () => {
     const older = createBuild("older", { acceptedAt: "2026-01-01T00:00:00.000Z" });
     const newer = createBuild("newer", { acceptedAt: "2026-02-01T00:00:00.000Z" });

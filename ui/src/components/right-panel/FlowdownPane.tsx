@@ -197,6 +197,7 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
     pushFlowdownSubflow,
     setFlowdownSelectedStep,
     setFlowdownFlowName,
+    setFlowdownShape,
   } = useRightPanel();
 
   const navigate = useNavigate();
@@ -362,6 +363,18 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
     if (parsedFlow.name === frame.flowName) return;
     setFlowdownFlowName(parsedFlow.name);
   }, [parsedFlow?.name, frame.flowName, setFlowdownFlowName]);
+
+  // Keep the frame's v6 shape in sync (drives the breadcrumb shape badge). Source
+  // it from the flow registry entry, which carries the canonical shape.
+  useEffect(() => {
+    if (!parsedFlow?.name) return;
+    const match = allFlows.find(
+      (f) => f.workspaceId === frame.workspaceId && f.name === parsedFlow.name,
+    );
+    const shape = match?.shape ?? null;
+    if (shape === frame.shape) return;
+    setFlowdownShape(shape);
+  }, [allFlows, frame.workspaceId, frame.shape, parsedFlow?.name, setFlowdownShape]);
 
   const stack = useMemo(() => flowdownTarget?.stack ?? [frame], [flowdownTarget?.stack, frame]);
 

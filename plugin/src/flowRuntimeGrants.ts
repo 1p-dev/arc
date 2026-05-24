@@ -36,6 +36,7 @@ const DEFAULT_ALLOWED_METHODS = [
   "flow.runtime.saveResult",
   "flow.runtime.heartbeat",
   "flow.runtime.callAgent",
+  "flow.runtime.injectIntoSession",
   "flow.runtime.skills.resolve",
   "flow.runtime.doctor",
   "flow.runtime.tools.list",

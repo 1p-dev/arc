@@ -24,7 +24,12 @@ import { buildVoiceSessionContext } from "../voice-sessions.js";
 import { buildForgeSessionDirective, isForgeSession } from "../forge-directive.js";
 import { buildFlowEditorDirective, isFlowEditorSession } from "../flow-editor-directive.js";
 import { consumeNotFoundWarning } from "../tool-not-found-tracker.js";
-import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../runtime-v4/promptHook.js";
+import {
+  hasPendingLargeUploads,
+  getPendingLargeUploadsForDir,
+  renderLargeUploadSection,
+} from "../large-upload-tracker.js";
+import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../runtime/promptHook.js";
 import { getPreloadSkills } from "../agent-registry.js";
 import {
   getLatestUserText,
@@ -127,6 +132,14 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     const agentEntry = (ctx.config?.agents?.list ?? []).find((a: any) => a.id === agentId || (a.default && agentId === "main"));
     const workspaceDir = agentEntry?.workspace ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
     const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
+
+    // Large attachments: if a big/archive upload recently landed in this
+    // agent's workspace, surface a warning + force-load the attachment
+    // skill this turn. `hasPendingLargeUploads()` is a cheap map.size check so
+    // the common (nothing pending) case costs nothing.
+    const pendingLargeUploads = hasPendingLargeUploads()
+      ? getPendingLargeUploadsForDir(workspaceDir)
+      : [];
 
     // Channel-specific guidance is now auto-force-loaded as a `channel-<name>`
     // skill inside the skillPreload block below. See SKILL.md files at
@@ -274,6 +287,21 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         console.warn(`[channel-skill] auto-load failed: ${(err as Error).message}`);
       }
 
+      // Large-attachment handler: a big/archive upload just landed in this
+      // workspace. Force-load the `attachment` skill so the agent has the
+      // decision procedure immediately, without a skills_load round-trip
+      // (mirrors the forge / flow-editor / channel injections above).
+      if (pendingLargeUploads.length > 0) {
+        const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map((s) => s.name));
+        if (!alreadyLoaded.has("attachment")) {
+          const content = await readSkillContent("attachment");
+          if (content) {
+            const skillPath = nodePath.join(os.homedir(), ".openclaw", "skills", "attachment", "SKILL.md");
+            skillsVisibility.forceLoaded.push({ name: "attachment", content, path: skillPath });
+          }
+        }
+      }
+
       // The flow-ask-mediator skill is deleted. ask completion no longer
       // routes through a host-LLM PENDING_FLOW_ASKS prompt injection at
       // all — the dispatcher matches real inbound channel messages
@@ -412,8 +440,13 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // fired ask_human() against this session, render the open-asks block
     // here so the LLM sees it alongside its normal context. Empty string
     // when no asks are open (the common case), so this is zero-cost.
-    // See planning/runtime-v4/SURFACE.md § 7.
+    // See planning/runtime/SURFACE.md § 7.
     const pendingFlowAsksSection = sessionKey ? renderPendingAsksSectionV4(sessionKey) : "";
+
+    // Large-attachment interrupt block (companion to the force-load above).
+    // Empty string when nothing is pending, so it is zero-cost and stable for
+    // the prompt cache outside the brief window after a big upload.
+    const largeUploadSection = pendingLargeUploads.length > 0 ? renderLargeUploadSection(pendingLargeUploads) : "";
 
     const buildSystemPrompt = (jobContextText?: string): string => {
       // Stable ordering. The nano-* skills (force-loaded) define the
@@ -423,6 +456,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       const sections = [
         notFoundWarning,     // urgent loop-break, top so the agent sees it first
         pendingFlowAsksSection, // PENDING_FLOW_ASKS — high-priority interrupt-style block
+        largeUploadSection,  // UPLOADED_FILES — interrupt block; attachment skill force-loaded above
         updateGateDirective, // main-only; empty unless platform is stale
         customPrepend,
         forgeSessionDirective,
@@ -449,6 +483,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       }
       const combined = [
         pendingFlowAsksSection, // v4 PENDING_FLOW_ASKS for non-orchestration agents under legacy mode too
+        largeUploadSection,
         updateGateDirective,
         customPrepend,
         voiceContext,

@@ -1,0 +1,27 @@
+// React contexts for values that message components need -- avoids passing
+// through Thread's `components` prop which would create new inline arrow
+// functions on every render, causing assistant-ui to unmount/remount all
+// messages.
+
+import { createContext } from "react";
+import type { WorkspaceOpenTarget } from "./markdown";
+
+export const ArtifactStreamingContext = createContext(false);
+export const HandoffContext = createContext<{ fromAgentId: string | null }>({ fromAgentId: null });
+
+export interface MessageCallbacks {
+  onArtifactOpen?: (artifactId: string) => void;
+  onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
+  /** Fork the chat keeping all messages up to (and including) the given transcript seqs. */
+  onForkAtMessage?: (transcriptSeqs: number[]) => void;
+  /** Delete the message(s) identified by their transcript seq number(s). */
+  onDeleteMessage?: (transcriptSeqs: number[]) => void;
+  /** Rewind: remove all messages after the highest seq in the given array.
+   *  Only offered on non-user messages -- user-role leaves trip pi-coding-agent
+   *  heuristics on the next reply. Use Edit/Try-Again for user messages. */
+  onRewindToMessage?: (transcriptSeqs: number[]) => void;
+  /** Replay: rewind to before this message and resend it. */
+  onReplayMessage?: (transcriptSeqs: number[], messageText: string) => void;
+}
+
+export const MessageCallbacksContext = createContext<MessageCallbacks>({});

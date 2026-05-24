@@ -37,11 +37,12 @@ import { AgentConversation, HumanConversation } from "flowdown-runtime/conversat
 import { useState } from "flowdown-runtime/state";
 import {
   validateExtractedIncident,
-  decideWinner,
   shapeOutcome,
   summariseTriage,
 } from "./business-logic.mjs";
-import { fireRace, awaitRace } from "./race.mjs";
+// The race pattern lives in the SDK primitive so artifacts don't hand-assemble it
+// (fire-both + persist + suspend, then load + decode-winner on resume).
+import { fireRaceAndSuspend, resolveRaceWinner } from "flowdown-runtime/race";
 
 // --- defaultConfig: every operator-tunable knob lives here ---------------
 
@@ -189,73 +190,60 @@ async function handleInbound(rt, config, store, debug) {
   // triage agent answer the same schema.
   const triageGoal = fill(config.triagePromptTemplate, { reporter: incident.reporterId, summary: incident.summary });
   await rt.log("info", "firing_race", { ref: incident.ref, agent: config.triageAgentId });
-  const { operatorCorrelationId, agentCorrelationId } = await fireRace(rt, {
-    incidentRef: incident.ref,
-    operatorTarget: config.operatorTarget,
-    operatorGoal: triageGoal,
-    operatorSubject: fill(config.triageSubjectTemplate, { summary: incident.summary, ref: incident.ref }),
-    agentId: config.triageAgentId,
-    agentGoal: triageGoal,
+  store.append(incident, "race_fired", { ref: incident.ref });
+
+  // Fire BOTH racers and suspend on a single any_of via the SDK race primitive.
+  // It persists the race record + registers the wait; we return plain afterwards
+  // and NEVER call rt.result (that would end the run and orphan the wait). The
+  // winner is decided in handleRaceResolved via resolveRaceWinner.
+  await fireRaceAndSuspend(rt, {
+    ref: incident.ref,
     schema: TRIAGE_SCHEMA,
     skills: config.skills,
-    operatorTimeoutMs: config.operatorTimeoutMs,
-    agentTimeoutMs: config.agentTimeoutMs,
+    human: {
+      target: config.operatorTarget,
+      goal: triageGoal,
+      subject: fill(config.triageSubjectTemplate, { summary: incident.summary, ref: incident.ref }),
+      timeoutMs: config.operatorTimeoutMs,
+    },
+    agent: { agentId: config.triageAgentId, prompt: triageGoal, timeoutMs: config.agentTimeoutMs },
   });
-
-  incident.operatorCorrelationId = operatorCorrelationId;
-  incident.agentCorrelationId = agentCorrelationId;
-  store.append(incident, "race_fired", { operatorCorrelationId, agentCorrelationId });
-  // Persist the pointer + both correlation ids so the resume can find them.
-  await rt.state.set({ key: "pending.incidentRef", value: incident.ref });
-  await rt.log("info", "race_fired", { ref: incident.ref, operatorCorrelationId, agentCorrelationId });
-
-  // Log BEFORE suspending — awaitRace's awaitMatch suspends the process in
-  // production (exit 0), so anything after it is dead code on the live path.
-  await rt.log("info", "awaiting_race", { ref: incident.ref, operatorCorrelationId, agentCorrelationId });
-  // Suspend on a SINGLE any_of wait over both correlations.
-  await awaitRace(rt, { operatorCorrelationId, agentCorrelationId });
   return { routeKind: "racing" };
 }
 
 // --- resume (ask.completed): one racer answered first --------------------
 
 async function handleRaceResolved(rt, config, store) {
-  const ref = (await rt.state.get({ key: "pending.incidentRef" }))?.value;
+  // resolveRaceWinner reloads the persisted race record and unwraps the resume
+  // event. winner is "human" | "agent" | "timeout" | "unknown" (human wins a tie).
+  const { ref, winner, payload } = await resolveRaceWinner(rt);
   const incident = ref ? store.load(ref) : null;
   if (!incident) {
     await rt.log("error", "incident_not_found", { ref });
     return rt.result({ ok: false, code: "INCIDENT_NOT_FOUND", reason: `no incident for ref ${ref}` });
   }
-
-  // The core of the race shape: the resume event carries the WINNING
-  // correlationId. decideWinner (pure) maps it back to operator vs agent.
-  const event = rt.resumeEvent?.event ?? rt.input?.event ?? null;
-  const decision = decideWinner(event, {
-    operatorCorrelationId: incident.operatorCorrelationId,
-    agentCorrelationId: incident.agentCorrelationId,
-  });
-  if (!decision.ok) {
-    await rt.log("warn", "winner_undecidable", { ref: incident.ref, reason: decision.reason });
-    return rt.result({ ok: false, code: "WINNER_UNDECIDABLE", reason: decision.reason });
+  if (winner === "timeout" || winner === "unknown") {
+    await rt.log("warn", "winner_undecidable", { ref: incident.ref, winner });
+    return rt.result({ ok: false, code: "WINNER_UNDECIDABLE", reason: winner });
   }
+  // shapeOutcome expects "operator"/"agent"; the human racer is the operator here.
+  const winnerLabel = winner === "human" ? "operator" : "agent";
+  await rt.log("info", "race_won", { ref: incident.ref, winner: winnerLabel });
 
-  await rt.log("info", "race_won", { ref: incident.ref, winner: decision.winner, correlationId: decision.correlationId });
-
-  // Idempotency: a duplicate resume (e.g. the slower racer also completing
-  // and being delivered later) must not re-act. First winner wins; operator
-  // would win a tie because it is fired first, but only one event wakes us.
+  // Idempotency: a duplicate resume (the slower racer also completing) must not
+  // re-act. First winner wins.
   const led = store.ledger(incident.ref);
   if (led.has("triaged")) {
     await rt.log("info", "duplicate_resume_ignored", { ref: incident.ref, alreadyWonBy: led.get("triaged")?.winner });
     return rt.result({ ok: true, routeKind: "already_triaged", ref: incident.ref, winner: led.get("triaged")?.winner });
   }
 
-  const outcome = shapeOutcome(decision.winner, decision.payload, incident);
+  const outcome = shapeOutcome(winnerLabel, payload, incident);
   incident.status = "triaged";
-  incident.winner = decision.winner;
-  store.append(incident, "triaged", { winner: decision.winner, severity: outcome.severity });
-  led.mark("triaged", { winner: decision.winner, at: Date.now() });
-  await rt.log("info", "triaged", { ref: incident.ref, winner: decision.winner, severity: outcome.severity });
+  incident.winner = winnerLabel;
+  store.append(incident, "triaged", { winner: winnerLabel, severity: outcome.severity });
+  led.mark("triaged", { winner: winnerLabel, at: Date.now() });
+  await rt.log("info", "triaged", { ref: incident.ref, winner: winnerLabel, severity: outcome.severity });
 
   // Tell the reporter how it was triaged and by whom.
   const reporter = reporterConversation(rt, config, incident);
@@ -266,7 +254,7 @@ async function handleRaceResolved(rt, config, store) {
 
   return rt.result({
     ok: true, routeKind: "triaged", ref: incident.ref,
-    winner: decision.winner, severity: outcome.severity,
+    winner: winnerLabel, severity: outcome.severity,
     note: summariseTriage(outcome),
   });
 }

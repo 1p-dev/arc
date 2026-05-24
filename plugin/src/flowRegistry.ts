@@ -8,18 +8,20 @@
  * compiled-artifact runtime.
  */
 
-import { randomUUID } from "crypto";
+import { randomUUID, randomBytes } from "crypto";
 import { getDb } from "./db.js";
 import type { SQLInputValue } from "node:sqlite";
 import { emitFlowRunUpdated, emitFlowRunCancelled } from "./events/publishers.js";
-import type {
-  FlowRun,
-  FlowRunStatus,
-  FlowStepState,
-  FlowWaitState,
-  FlowRunTrigger,
-  FlowEvent,
-  FlowEventKind,
+import {
+  DEFAULT_FLOW_SHAPE,
+  type FlowRun,
+  type FlowRunStatus,
+  type FlowShape,
+  type FlowStepState,
+  type FlowWaitState,
+  type FlowRunTrigger,
+  type FlowEvent,
+  type FlowEventKind,
 } from "../../flowdown/lib/types.js";
 
 // ---------------------------------------------------------------------------
@@ -55,6 +57,37 @@ export function newId(): string {
   return `${ts}${rand}`;
 }
 
+/**
+ * Mint a run's private key — an api-key-like secret that authenticates
+ * anything acting AS or reporting TO the run from outside (flow_response,
+ * one-shot webhooks, the run's capability). NEVER placed in a human channel.
+ */
+export function newRunKey(): string {
+  return `frk_${randomBytes(24).toString("hex")}`;
+}
+
+/**
+ * Mint a run's short, human-quotable code (e.g. "FL2483") for correlation —
+ * safe to put in an email subject or quote to a person. It is a REFERENCE,
+ * not an auth token. Digits only after the "FL" prefix so no random letters
+ * can ever spell something offensive (operator constraint). Best-effort
+ * uniqueness against currently-open runs; the matcher disambiguates the rest
+ * by channel + sender. Generalises the concierge's FL#### scheme.
+ */
+export function newRunCode(): string {
+  const db = getDb();
+  const openClause = "status IN ('running','suspended','awaiting_child')";
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const code = `FL${1000 + Math.floor(Math.random() * 9000)}`;
+    const clash = db
+      .prepare(`SELECT 1 FROM flow_runs WHERE runCode = ? AND ${openClause} LIMIT 1`)
+      .get(code);
+    if (!clash) return code;
+  }
+  // Fallback: a wider 6-digit space, effectively collision-free at our volume.
+  return `FL${100000 + Math.floor(Math.random() * 900000)}`;
+}
+
 // ---------------------------------------------------------------------------
 // Row <-> object converters
 // ---------------------------------------------------------------------------
@@ -79,6 +112,11 @@ function rowToRun(row: Record<string, unknown>): FlowRun {
     sessionId: row.sessionId as string,
     workspaceId: row.workspaceId as string,
     mode: ((row.mode as string) || "live") as FlowRun["mode"],
+    shape: ((row.shape as string) || DEFAULT_FLOW_SHAPE) as FlowShape,
+    // runKey is the run's PRIVATE secret. It is deliberately NOT hydrated onto
+    // the FlowRun object so it can never ride along into a gateway / UI
+    // response. Read it explicitly via getRunKey() when an auth check needs it.
+    runCode: (row.runCode as string) ?? null,
     buildId: (row.buildId as string) ?? null,
     sourceHash: (row.sourceHash as string) ?? null,
     artifactSnapshot: row.artifactSnapshot ? JSON.parse(row.artifactSnapshot as string) : undefined,
@@ -125,6 +163,30 @@ export function getRunBySession(sessionId: string): FlowRun | null {
   const row = db
     .prepare("SELECT * FROM flow_runs WHERE sessionId = ?")
     .get(sessionId) as Record<string, unknown> | undefined;
+  return row ? rowToRun(row) : null;
+}
+
+/**
+ * Read a run's PRIVATE key (the api-key-like secret). Kept off the FlowRun
+ * object on purpose (see rowToRun) so it cannot leak through list/get
+ * responses. Use only where authenticating an inbound action AS this run
+ * (flow_response / one-shot webhook). Never return the result to a human
+ * channel. Returns null if the run is unknown or predates run identity.
+ */
+export function getRunKey(runId: string): string | null {
+  const db = getDb();
+  const row = db
+    .prepare("SELECT runKey FROM flow_runs WHERE id = ?")
+    .get(runId) as { runKey?: string | null } | undefined;
+  return row?.runKey ?? null;
+}
+
+/** Look up a run by its short, human-quotable code (correlation, not auth). */
+export function getRunByCode(runCode: string): FlowRun | null {
+  const db = getDb();
+  const row = db
+    .prepare("SELECT * FROM flow_runs WHERE runCode = ? ORDER BY startedAt DESC LIMIT 1")
+    .get(runCode) as Record<string, unknown> | undefined;
   return row ? rowToRun(row) : null;
 }
 
@@ -263,6 +325,8 @@ export interface CreateRunParams {
   agentId: string;
   sessionId: string;
   workspaceId: string;
+  /** v6 shape (defaults to state-machine). Propagated from the build. */
+  shape?: FlowShape;
   buildId?: string | null;
   sourceHash?: string | null;
   artifactSnapshot?: unknown;
@@ -295,6 +359,9 @@ export function createRun(params: CreateRunParams): FlowRun {
     sessionId: params.sessionId,
     workspaceId: params.workspaceId,
     mode: params.mode ?? "live",
+    shape: params.shape ?? DEFAULT_FLOW_SHAPE,
+    runKey: newRunKey(),
+    runCode: newRunCode(),
     buildId: params.buildId ?? null,
     sourceHash: params.sourceHash ?? null,
     artifactSnapshot: params.artifactSnapshot,
@@ -314,6 +381,7 @@ export function createRun(params: CreateRunParams): FlowRun {
       currentStep, activeDispatchId, currentAttempt,
       inputs, steps, waitState,
       triggeredBy, agentId, sessionId, workspaceId, mode,
+      shape, runKey, runCode,
       buildId, sourceHash, artifactSnapshot,
       startedAt, updatedAt, completedAt,
       output, terminalReason,
@@ -326,6 +394,7 @@ export function createRun(params: CreateRunParams): FlowRun {
       ?, ?, ?, ?, ?,
       ?, ?, ?,
       ?, ?, ?,
+      ?, ?, ?,
       ?, ?,
       ?, ?, ?
     )`,
@@ -335,6 +404,7 @@ export function createRun(params: CreateRunParams): FlowRun {
     sql(run.currentStep), sql(run.activeDispatchId), sql(run.currentAttempt),
     JSON.stringify(run.inputs), JSON.stringify(run.steps), sql(null),
     JSON.stringify(run.triggeredBy), sql(run.agentId), sql(run.sessionId), sql(run.workspaceId), sql(run.mode),
+    sql(run.shape), sql(run.runKey ?? null), sql(run.runCode ?? null),
     sql(run.buildId ?? null), sql(run.sourceHash ?? null), run.artifactSnapshot === undefined ? null : JSON.stringify(run.artifactSnapshot),
     sql(run.startedAt), sql(run.updatedAt), sql(run.completedAt),
     sql(null), sql(null),

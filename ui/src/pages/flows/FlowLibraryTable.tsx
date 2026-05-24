@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { GatewayContext } from "@/gateway/store";
 import { useSession } from "@/contexts/SessionContext";
+import { ShapeBadge } from "@/components/flowdown/ShapeBadge";
 import {
   useFlows,
   setTriggerState,
@@ -593,7 +594,10 @@ function FlowRow({
           {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
         </td>
         <td className="px-4 py-4">
-          <div className="text-[15px] font-bold text-foreground truncate leading-tight max-w-[280px]">{flow.name}</div>
+          <div className="flex items-center gap-2 max-w-[280px]">
+            <span className="text-[15px] font-bold text-foreground truncate leading-tight">{flow.name}</span>
+            <ShapeBadge shape={flow.shape} className="shrink-0" />
+          </div>
           {flow.description ? (
             <div className="text-[12px] leading-snug text-muted-foreground truncate max-w-[280px] mt-0.5">
               {flow.description}

@@ -21,6 +21,7 @@ import { useGateway } from "@/gateway/hooks";
 import type { GatewayClient } from "@/gateway/client";
 import type { RawChatMessage, ChatContentBlock } from "@/lib/message-converter";
 import type { TransformAssistantText } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { OC_COMPACTING_SENTINEL } from "@/components/chat/CompactionRunningIndicator";
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import {
   buildSignedWorkspaceFileUrl,
@@ -336,10 +337,16 @@ async function fetchHistory(
 
     // Preserve transcript sequence number for stable delete/rewind/fork addressing
     const ocMeta = (msg as Record<string, unknown>).__openclaw as
-      | { seq?: number; id?: string }
+      | { seq?: number; id?: string; kind?: string }
       | undefined;
     if (typeof ocMeta?.seq === "number") {
       entry.transcriptSeqs = [ocMeta.seq];
+    }
+
+    // Compaction boundary marker -- flag it so the converter routes it to the
+    // divider renderer instead of showing the bare "Compaction" placeholder.
+    if (ocMeta?.kind === "compaction") {
+      entry.compaction = { id: typeof ocMeta.id === "string" ? ocMeta.id : undefined };
     }
 
     // Store extracted clientId for orphan dedup (matched against client:UUID)
@@ -363,6 +370,16 @@ async function fetchHistory(
     messages.push(entry);
   }
   return { messages, status, activeRunId, modelOverride };
+}
+
+/**
+ * Append the clientId dedup marker to an outgoing message so optimistic sends
+ * reconcile with the server echo on fetch. Applied to slash commands too: the
+ * gateway timestamp guard keeps the command body raw and command detection
+ * tolerates the trailing marker, so clientId-based dedup is preserved for them.
+ */
+function appendClientIdMarker(text: string, clientId: string): string {
+  return `${text}\n<!-- clientId:${clientId} -->`;
 }
 
 /**
@@ -1479,6 +1496,89 @@ export function useChatSync(
     return unsub;
   }, [sessionKey, gateway, doFetch, resetStreamState, setIsRunning]);
 
+  // Slash commands have no command layer on the `agent` gateway method, so we
+  // route them through `chat.send`: it intercepts the command server-side and
+  // keeps the stored body raw (no injected timestamp). There is no streaming
+  // agent run for an intercepted command, so we send, then refresh history to
+  // surface the result and clear the running state.
+  const sendSlashCommand = useCallback(async (pending: PendingSend): Promise<void> => {
+    const key = sessionKeyRef.current;
+    if (!key) return;
+    const attachments = pending.attachments
+      ?.filter((att) => att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/")))
+      .map((att) => ({ mimeType: att.mimeType, content: att.content!, fileName: att.fileName }));
+    const fail = (msg: string) => {
+      const errorId = `error:${pending.id}:cmd`;
+      injectedErrorRef.current.set(errorId, Date.now());
+      const errorMsg: RawChatMessage = {
+        role: "assistant",
+        content: [{ type: "text", text: withModelFooter(`**Error:** \`${msg}\``, runModelRef.current) }],
+        createdAt: new Date(),
+        messageId: errorId,
+      };
+      setServerMessages((prev) => [...prev, errorMsg]);
+      lastMsgCountRef.current += 1;
+    };
+
+    // Show an explicit in-progress message while the command runs. chat.send
+    // acks immediately and runs the command (e.g. compaction) asynchronously
+    // with no streaming output, so otherwise there is only a bare spinner.
+    // Rendered via the streaming overlay (cleared in finally when the result
+    // lands), so it survives history polls during a long compaction.
+    const commandName = pending.text.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+    // For /compact, carry a sentinel that AssistantMessage swaps for the
+    // animated compacting widget; other commands show a plain running line.
+    const runningText =
+      commandName === "/compact"
+        ? OC_COMPACTING_SENTINEL
+        : `Running \`${commandName}\`…`;
+    setStreamingMessage(buildStreamingMessage(runningText, []));
+
+    try {
+      const res = await gateway.request("chat.send", {
+        sessionKey: key,
+        message: appendClientIdMarker(pending.text, pending.id),
+        idempotencyKey: pending.id,
+        ...(attachments?.length ? { attachments } : {}),
+      });
+      if (!res.ok) {
+        fail((res.error as { message?: string })?.message ?? "Request failed");
+        return;
+      }
+      // chat.send acks immediately and runs the command (e.g. compaction)
+      // asynchronously. Keep the running indicator on and wait for the
+      // command's completion -- the gateway's "chat" final event for this
+      // runId -- before refreshing, so the result (divider + reply) lands and
+      // the optimistic turn reconciles instead of being dropped mid-flight.
+      const runId = (res.payload as { runId?: string } | undefined)?.runId;
+      if (runId) {
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const settle = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            unsub();
+            resolve();
+          };
+          const unsub = gateway.on("chat", (raw: unknown) => {
+            const evt = raw as { runId?: string; state?: string } | undefined;
+            if (evt?.runId === runId && evt.state === "final") settle();
+          });
+          const timer = setTimeout(settle, 120_000);
+        });
+      }
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err));
+    } finally {
+      setStreamingMessage(null);
+      resetStreamState();
+      queuedSendGraceUntilRef.current = 0;
+      setIsRunning(false);
+      void doFetch();
+    }
+  }, [gateway, doFetch, resetStreamState, setIsRunning]);
+
   const performSendMessageNow = useCallback(async (pending: PendingSend) => {
     const key = sessionKeyRef.current;
     if (!key || (!pending.text.trim() && !pending.attachments?.length)) return;
@@ -1531,9 +1631,18 @@ export function useChatSync(
           fileName: att.fileName,
         }));
 
+      // Slash commands have no command layer on the `agent` method -- route
+      // them through chat.send instead (it intercepts the command and keeps the
+      // body raw, so no timestamp leaks). No streaming agent run follows.
+      if (pending.text.trimStart().startsWith("/")) {
+        await sendSlashCommand(pending);
+        return;
+      }
+
       // Embed the client UUID so the server stores it and we can match
-      // the optimistic message to the server version on fetch.
-      const messageWithClientId = `${pending.text}\n<!-- clientId:${pending.id} -->`;
+      // the optimistic message to the server version on fetch (skipped for
+      // slash commands so the gateway command parser sees a clean line).
+      const messageWithClientId = appendClientIdMarker(pending.text, pending.id);
 
       try {
         (window as unknown as { __lastRpc?: unknown }).__lastRpc = {
@@ -1609,7 +1718,7 @@ export function useChatSync(
       queuedSendGraceUntilRef.current = 0;
       setIsRunning(false);
     }
-  }, [gateway, options?.agentId, resetStreamState, setIsRunning]);
+  }, [gateway, options?.agentId, resetStreamState, setIsRunning, sendSlashCommand]);
 
   const cancelRunCore = useCallback(async () => {
     const key = sessionKeyRef.current;
@@ -1780,15 +1889,19 @@ export function useChatSync(
         idempotencyKey: item.id,
       };
     } catch { /* ignore */ }
+    if (item.text.trimStart().startsWith("/")) {
+      await sendSlashCommand(item);
+      return;
+    }
     await gateway.request("agent", {
-      message: `${item.text}\n<!-- clientId:${item.id} -->`,
+      message: appendClientIdMarker(item.text, item.id),
       agentId: options?.agentId || undefined,
       sessionKey: key,
       ...(item.extraSystemPrompt ? { extraSystemPrompt: item.extraSystemPrompt } : {}),
       ...(gatewayAttachments?.length ? { attachments: gatewayAttachments } : {}),
       idempotencyKey: item.id,
     });
-  }, [syncPendingSends, gateway, options?.agentId]);
+  }, [syncPendingSends, gateway, options?.agentId, sendSlashCommand]);
 
   // -------------------------------------------------------------------------
   // Combined output

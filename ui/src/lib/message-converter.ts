@@ -54,6 +54,12 @@ export type RawChatMessage = {
   transcriptSeqs?: number[];
   /** Client-generated UUID extracted from <!-- clientId:UUID --> embedded in the message text. */
   clientId?: string;
+  /**
+   * Set when this is a compaction boundary marker (gateway emits a system
+   * message tagged `__openclaw.kind:"compaction"`). `id` is the compaction
+   * entry id, used to lazily fetch its summary via the `compaction.summary` RPC.
+   */
+  compaction?: { id?: string };
 };
 
 // ---------------------------------------------------------------------------
@@ -128,6 +134,21 @@ function extractPlainText(content: string | ChatContentBlock[]): string {
 }
 
 
+/**
+ * Clean an operator command turn for display. Two server/UI envelopes can wrap
+ * a typed command and must not show in the bubble:
+ *   1. the UI's `<!-- clientId:UUID -->` dedup marker (the "regular pattern")
+ *   2. a leading `[Sun 2026-05-24 00:42 GMT+2]` timestamp the gateway injects
+ * The timestamp is only stripped when a `/`-command follows it, so normal prose
+ * that happens to start with a bracket is left untouched. So
+ * `[Sun ... GMT+2] /compact\n<!-- clientId:... -->` renders as `/compact`.
+ */
+function cleanUserDisplayText(text: string): string {
+  return text
+    .replace(/\n?<!-- clientId:[\w-]+ -->/g, "")
+    .replace(/^[ \t]*\[[^\]\n]*\][ \t]*(?=\/\S)/, "");
+}
+
 /** Convert user message content blocks, preserving text, image, audio, and file parts. */
 function convertUserContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
   const parts: ContentPart[] = [];
@@ -137,7 +158,7 @@ function convertUserContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
       if (block.text === "[Audio message]" && blocks.some((b) => b.type === "audio")) {
         continue;
       }
-      parts.push({ type: "text", text: block.text });
+      parts.push({ type: "text", text: cleanUserDisplayText(block.text) });
     } else if (block.type === "image") {
       const dataUrl = extractImageDataUrl(block);
       if (dataUrl) {
@@ -382,6 +403,15 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
   const id = stableMessageId(msg, index);
   const seqs = msg.transcriptSeqs;
 
+  // Compaction boundary marker: a system message tagged by the gateway.
+  // Rendered as a divider by SystemMessage, not as text -- carry the entry id
+  // through metadata so the divider can lazily fetch the summary.
+  if (role === "system" && msg.compaction) {
+    const custom: Record<string, unknown> = { compaction: { id: msg.compaction.id } };
+    if (seqs?.length) custom.transcriptSeqs = seqs;
+    return { role, content: "", id, createdAt, metadata: { custom } };
+  }
+
   // System messages: keep as plain text
   if (role === "system") {
     const text = typeof msg.content === "string" ? msg.content : extractPlainText(msg.content);
@@ -395,7 +425,7 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
     const metadata = seqs?.length ? { custom: { transcriptSeqs: seqs } } : undefined;
     if (typeof msg.content === "string") {
       if (!msg.content) return null;
-      return { role, content: msg.content, id, createdAt, metadata };
+      return { role, content: cleanUserDisplayText(msg.content), id, createdAt, metadata };
     }
     const parts = convertUserContentBlocks(msg.content);
     if (parts.length === 0) return null;
@@ -501,6 +531,7 @@ function fingerprint(msg: RawChatMessage): string {
   const role = msg.role;
   const ts = msg.transcriptSeqs?.join(",") ?? "";
   const model = msg.model ?? "";
+  if (msg.compaction) return `compaction:${msg.compaction.id ?? ts}`;
   let contentSig: string;
   if (typeof msg.content === "string") {
     contentSig = `s${msg.content.length}`;

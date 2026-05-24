@@ -8,7 +8,7 @@
 # Global ARG -- must be before the first FROM to be usable in FROM instructions.
 # Pin to a specific commit tag (g1-<short-sha>) for reproducible builds.
 # Update OPENCLAW_COMMIT when upgrading the fork -- see SETUP.md.
-ARG OPENCLAW_COMMIT=9ae41c6
+ARG OPENCLAW_COMMIT=1692e32
 
 # Claw binary image. CI passes the claw-code submodule short-sha; local builds
 # default to :latest. Published by .github/workflows/claw-code-build.yml.

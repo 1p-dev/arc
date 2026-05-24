@@ -95,10 +95,15 @@ What's compile-specific is the **prompt** and the **read-list**. `claw`
 cannot load OpenClaw skills; it only reads files you point it at, in a
 fresh context, so the read-list IS its entire knowledge:
 
-- `<basePath>/plan.md` — the spec; implement exactly this
+- `<basePath>/plan.md` — the spec; implement exactly this (the plan already folds
+  in any `REVIEW.md` amendments — see below)
 - `<runtime>/lib/CATALOGUE.md` — primitive index + shape→reference table
 - every file under the closest `<runtime>/lib/examples/<ref>/` — the shape to copy
 - `FLOW.md` — the source
+- `REVIEW.md` (if present) — the operator's AUTHORITATIVE amendments + corrections
+  from prior testing. Where it conflicts with FLOW.md, REVIEW.md wins. The plan
+  should already reflect it; honour it if you read the source directly. See
+  `planning/flow-review/`.
 
 Resolve `<runtime>` once: `find / -path '*/flowdown/runtime/js/lib/CATALOGUE.md' 2>/dev/null | head -1`. Hand claw this prompt, wrapped in the claw-code Pattern 2 invocation:
 
@@ -246,7 +251,7 @@ find / -path '*/flowdown/runtime/js/lib/examples/approval-request/README.md' 2>/
 | `batch-report` | Cron/timer → process N items with no human → digest. Also the monitoring-a-feed shape (poll + `useState` diff). |
 | `webhook-triggered` | Persistent webhook trigger — each inbound POST starts a new run. |
 | `sub-flow-compose` (+ `-child`) | Call another flow via `rt.askFlow`, act on its typed result; child is direct-callable. |
-| `race-asks` | Fire a human ask AND an agent ask in parallel, proceed with whichever answers first (`awaitMatch` any_of). |
+| `race-asks` | Fire a human ask AND an agent ask in parallel, proceed with whichever answers first. Uses the SDK race primitive `flowdown-runtime/race` — `fireRaceAndSuspend(rt, {ref, schema, human, agent})` in the trigger (then `return` plain — NEVER `rt.result` after it) and `resolveRaceWinner(rt)` in the resume (returns `{winner: human\|agent\|timeout\|unknown, payload, ref}`). Do NOT hand-assemble the fire/persist/await/decode — the primitive owns it. |
 | `cli-inspect` | Run whitelisted local CLI tools (allowlist + `execFile`, no shell) and funnel output to an LLM. |
 
 Do not write from scratch — the reference encodes the gotchas. Copy it,

@@ -152,7 +152,7 @@ Two principles the authoring guide teaches, driven by real failures:
 
 - The main agent's decision tree routes repeatable-process asks to `flow-router`, which then chooses authoring, linting, compilation, run management, trigger setup, provider approval, or debugging.
 - `context_search` surfaces relevant flows alongside skills, memory, and FTS hits — agent-local flows get a boost over shared ones.
-- `work-router` (force-loaded on main and coordinator) routes work to the right tier: chat answer / inline work / job / Flowdown.
+- `work-router` (hinted on main and coordinator; load it for real routing) routes work to the right tier: chat answer / inline work / cron / job / Flowdown.
 
 ### Flowdown route map
 

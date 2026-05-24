@@ -1,6 +1,7 @@
 import { memo, type ReactNode } from "react";
 import { ChevronLeft, Maximize2, Minimize2, RefreshCw, X, ZoomIn, ZoomOut } from "lucide-react";
 import type { FlowdownStackFrame } from "@/components/right-panel/RightPanelContext";
+import { ShapeBadge } from "@/components/flowdown/ShapeBadge";
 
 // ---------------------------------------------------------------------------
 // FlowBreadcrumbs
@@ -69,6 +70,7 @@ function FlowBreadcrumbsImpl({
               >
                 {frame.flowName}
               </span>
+              {isLast && frame.shape != null && <ShapeBadge shape={frame.shape} />}
             </span>
           );
         })}

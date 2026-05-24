@@ -38,7 +38,8 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/jobs` | Jobs list | Browse all jobs. Filters (All / Active / Completed / Archived) and search. |
 | `/jobs/<jobId>` | Job detail | Team, tasks, plan, files, messages, activity for one job. Default tab: Team. |
 | `/jobs/<jobId>/<tab>` | Job detail tab | Tab segment is one of `team` (default), `tasks`, `plan`, `files`, `messages`, `activity`. Lowercase path segments, not querystring. |
-| `/jobs/<jobId>/team/<taskId>` | Team tab deep link | Land on the Team tab with the worker session for `<taskId>` auto-selected in the sidebar. The panel switches to the run that owns the task. Use this to drop the operator straight into a specific worker's conversation. |
+| `/jobs/<jobId>/team/<taskId>` | Team tab deep link (by task) | Land on the Team tab with a worker session for `<taskId>` selected. The panel switches to the run that owns the task and picks the most recent session for it. Use this when you have a taskId and want "the session for this task". |
+| `/jobs/<jobId>/team/<taskId>/<sessionId>` | Team tab deep link (exact session) | Same as above but selects one specific session. `<sessionId>` is the trailing UUID of the worker's sessionKey (the part after the last `:`). Needed because one task can have several sessions — a coordinator that re-spawns a worker it thinks stalled links multiple sessions to the same task. The UI mints this form when the operator clicks a sibling session so reload / share lands on exactly that conversation. |
 | `/activity` | Messages | Cross-job activity feed — operator inbox and agent-to-agent traffic. |
 | `/skills` | Skills | Skill catalogue. Browse, search, enable / configure. To reference one skill, name it in `code` and link this catalogue. |
 | `/search` | Search | Cross-index search (jobs, agents, sessions, files). |
@@ -100,7 +101,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 
 Common ID-bearing routes the agent will want to build on the fly. Substitute the placeholder with a real ID returned from a tool call (don't invent IDs):
 
-- **Job** — `/jobs/<jobId>` · with tab `/jobs/<jobId>/plan` · worker session `/jobs/<jobId>/team/<taskId>`
+- **Job** — `/jobs/<jobId>` · with tab `/jobs/<jobId>/plan` · worker session `/jobs/<jobId>/team/<taskId>` (exact session: append `/<sessionId>`)
 - **Agent** — `/agents/<name>` · with tab `/agents/<name>/skills`
 - **Workspace** — `/workspaces/<workspaceId>` (browser); files inside use `workspace://<workspaceId>/<path>` instead
 - **Flow run** — `/manage/flows/<runId>`

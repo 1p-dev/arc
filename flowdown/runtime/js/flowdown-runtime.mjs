@@ -225,6 +225,22 @@ export class FlowdownRuntime {
     });
   }
 
+  /**
+   * Inject a message into another agent session and wake it. The Concierge
+   * uses this to surface a partner reply into the operator's session as an
+   * [[e:inbound-flow-message]] turn. The caller builds the marker + body and
+   * passes the full text as `message`; it is delivered verbatim. Pass a stable
+   * `idempotencyKey` to make redelivery on retry a no-op.
+   */
+  async injectIntoSession(options) {
+    if (!isPlainObject(options)) throw new Error("injectIntoSession options are required");
+    return this.call("flow.runtime.injectIntoSession", {
+      sessionKey: requiredString(options.sessionKey, "sessionKey"),
+      message: requiredString(options.message, "message"),
+      idempotencyKey: optionalString(options.idempotencyKey) ?? undefined,
+    });
+  }
+
   async listTools() {
     return this.call("flow.runtime.tools.list", {});
   }
@@ -308,6 +324,9 @@ export class FlowdownRuntime {
       goal: requiredString(options.goal, "goal"),
       schema: options.schema ?? undefined,
       mediator: options.mediator ?? undefined,
+      // deliver:"inject" asks a driving AGENT session by injecting into its
+      // transcript (no channel). Default (unset) resolves a channel and sends.
+      deliver: options.deliver === "inject" ? "inject" : undefined,
       idleTimeoutMs: options.idleTimeoutMs ?? undefined,
       hardTimeoutMs: options.hardTimeoutMs ?? undefined,
       urgency: options.urgency ?? undefined,

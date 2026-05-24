@@ -1,4 +1,21 @@
-import type { ParsedFlow, FlowStep, FlowInput, FlowRequirement, FlowAssumption, FlowHealingPolicy, StepKeywords, BodyLine, KeywordEntry, TriggerDeclaration } from './types.js';
+import type { ParsedFlow, FlowStep, FlowInput, FlowRequirement, FlowAssumption, FlowHealingPolicy, StepKeywords, BodyLine, KeywordEntry, TriggerDeclaration, FlowShape } from './types.js';
+import { DEFAULT_FLOW_SHAPE } from './types.js';
+
+const KNOWN_FLOW_SHAPES: readonly FlowShape[] = ['state-machine', 'agent', 'llm-stepped'];
+
+/**
+ * Read the flow's declared shape from the optional `## Shape` section. The
+ * body declares the shape as a single backticked token, e.g. `agent`. Absent
+ * or unrecognised → state-machine (the v5 default), so every pre-v6 flow keeps
+ * its shape without edits. v6 reuses ONE FLOW.md format across shapes.
+ */
+function parseShape(body: string): FlowShape {
+  for (const m of body.matchAll(/`([a-z-]+)`/gi)) {
+    const token = m[1].toLowerCase() as FlowShape;
+    if (KNOWN_FLOW_SHAPES.includes(token)) return token;
+  }
+  return DEFAULT_FLOW_SHAPE;
+}
 
 // ---------------------------------------------------------------------------
 // Main parser
@@ -48,6 +65,9 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
   // any structure the author chose stays intact.
   const descriptionSec = findSection(/^Description$/i);
   const descriptionLong = sectionBody(descriptionSec);
+
+  // --- Shape (v6) ---
+  const shape = parseShape(sectionBody(findSection(/^Shape$/i)));
 
   // --- Trigger ---
   const triggerSec = findSection(/^Trigger$/i);
@@ -272,7 +292,7 @@ export function parseFlow(content: string, filename?: string): ParsedFlow {
   }
 
   return {
-    name, description, descriptionLong, trigger, triggers, triggerParseError,
+    name, description, descriptionLong, shape, trigger, triggers, triggerParseError,
     inputs, requires, assumptions, healing, steps, onFlowError,
     filename: filename || '', lineCount: lines.length,
     ...(entryPoint ? { entryPoint } : {}),

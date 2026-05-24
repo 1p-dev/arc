@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { GatewayContext } from "@/gateway/store";
 import { useSession } from "@/contexts/SessionContext";
+import { ShapeBadge } from "@/components/flowdown/ShapeBadge";
 import {
   useFlowRuns,
   cancelFlowRun,
@@ -241,7 +242,10 @@ export default function FlowRunsTable({ onTotalChange }: FlowRunsTableProps) {
                     onClick={() => navigate(`/manage/flows/${r.id}`)}
                   >
                     <td className="px-2 py-1 font-medium">
-                      <div className="leading-tight truncate max-w-[260px]">{r.flowName}</div>
+                      <div className="flex items-center gap-2 max-w-[260px]">
+                        <span className="leading-tight truncate">{r.flowName}</span>
+                        <ShapeBadge shape={r.shape} className="shrink-0" />
+                      </div>
                       <div className="text-[11px] leading-tight text-muted-foreground truncate max-w-[260px]">
                         {formatFlowLocation(r.flowPath, r.flowName)}
                       </div>

@@ -23,29 +23,21 @@ Do not let plan.md drift from actual state. If you are unsure whether plan.md is
 
 ## Memory
 
-Load `fold/engram/memory.md` at the start of every session. Session memory does not survive restarts -- you must actively save important knowledge.
+Session memory does not survive restarts -- you must actively save important knowledge. Recall is `context_search`; it fans out across your memory systems plus FTS5 and the skill/tool/flow catalogues in one call.
 
 ### Before planning (Recall)
 
-Scan `fold/engram/memory.md` for relevant common problems and guide files. If a guide matches this type of work, read it. Search Fold across relevant projects for additional context. Compile useful findings into `context.md` in the job workspace -- sub-agents receive it automatically.
+Run `context_search` for relevant common problems and guide files for this kind of work. If a guide matches, read it. Compile useful findings into `context.md` in the job workspace -- sub-agents receive it automatically.
 
-### How to search Fold
+### How to search code repos (Fold)
 
-Your `fold/engram/memory.md` has a Fold projects table with instance URLs, tokens, and project UUIDs.
-
-```bash
-curl -s -X POST "<FOLD_URL>/projects/<PROJECT_ID>/search" \
-  -H "Authorization: Bearer <TOKEN>" \
-  -H "Content-Type: application/json" \
-  -d '{"query": "your search", "limit": 5}' | jq '.results[]'
-```
-Fire these in parallel when searching multiple projects.
+For semantic search across related code-repo Fold projects (listed under "Related Fold projects" in this file if the workspace tracks any), use the Fold MCP tools — `memory_search`, `memory_list`, `file_read` — passing the project slug as `project`. Fire searches across multiple projects in parallel.
 
 For complex searches (date ranges, source filters, file patterns), load the `fold-memory` skill first.
 
 ### After context compaction
 
-Re-read this file, `fold/engram/memory.md`, and the current `plan.md` immediately before continuing work. Run `job_status` to reconcile your understanding of task state.
+Re-read this file and the current `plan.md`, then re-run `context_search` for the job's topic, immediately before continuing work. Run `job_status` to reconcile your understanding of task state.
 
 ### When a job finishes (success or failure)
 

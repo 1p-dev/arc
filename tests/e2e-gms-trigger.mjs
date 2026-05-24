@@ -7,21 +7,21 @@
 //
 // Run from the repo root: node tests/e2e-gms-trigger.mjs
 import {
-  EMAIL_ACCOUNT, log, banner, openContext, closeContext,
+  EMAIL_ACCOUNT, alias, log, banner, openContext, closeContext,
   resolveTriggerId, testFire, waitForRun, waitForStatus, runEvents, runAsks, printEvents,
 } from "./e2e-helpers.mjs";
 
 const FLOW_NAME = "group-meeting-scheduler";
 const START_ISO = new Date().toISOString();
 
-// Synthetic inbound -- neutral test sender.
+// Synthetic inbound -- approved tester identities only.
 const INBOUND = {
   channel: "email",
   accountId: EMAIL_ACCOUNT,
-  senderId: "alice-e2e@example.com",
+  senderId: alias("alice"),
   messageType: "text",
   subject: "Team meeting next week",
-  text: "Please schedule a 60-minute team meeting next week with alice-e2e@example.com and bob-e2e@example.com. Mornings are best.",
+  text: `Please schedule a 60-minute team meeting next week with ${alias("bob")} and ${alias("lena")}. Mornings are best.`,
 };
 
 banner("E2E: fire live group-meeting-scheduler trigger, watch the run suspend");

@@ -20,6 +20,19 @@ dotenvConfig({ path: resolve(__dirname, ".env.test") });
 // deployment in .env.test; the defaults just keep the code readable.
 export const EMAIL_ACCOUNT = process.env.TEST_EMAIL_ACCOUNT ?? "default";
 export const TELEGRAM_ACCOUNT = process.env.TEST_TELEGRAM_ACCOUNT ?? "main";
+// The inbox address + tester identities come from .env.test (gitignored); never
+// hardcode real addresses in a test. alias("tom") => local+tom@domain.
+export const EMAIL_ADDRESS = process.env.TEST_EMAIL_ADDRESS ?? "you@example.com";
+// Resolve one of the five test users (op + alice/bob/lena/tom) from .env.test via
+// TEST_EMAIL_<NAME>. Required: throws if unset. Tests just combine these users.
+export function alias(name) {
+  const key = `TEST_EMAIL_${String(name).toUpperCase()}`;
+  const v = process.env[key];
+  if (!v || !v.trim()) {
+    throw new Error(`Missing ${key} in tests/.env.test — the test users are op, alice, bob, lena, tom (see .env.test.example).`);
+  }
+  return v.trim();
+}
 
 export const log = (m, d) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${m}`, d ?? "");
 

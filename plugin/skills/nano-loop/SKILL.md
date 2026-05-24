@@ -81,7 +81,7 @@ When a save trigger fires, load `agent-memory` and follow it. It decides whether
 
 Sandboxed agents have a separate path -- see `sandbox-remember`.
 
-**Skill manage is the first-choice destination for any lesson about how a tool, skill, or flow behaves.** If an existing skill covers the topic, edit it. If no skill exists, offer to create one (via `skill-learning`). For a quick correction to an existing skill that doesn't warrant a body rewrite, `save_memory({ skill: "<name>", content: "..." })` appends to `<skill-dir>/NOTES.md` and surfaces under "Skill Notes" on every future `skills_load` of that skill.
+**Skill manage is the first-choice destination for any lesson about how a tool, skill, or flow behaves.** If an existing skill covers the topic, edit it. If no skill exists, offer to create one (via `skill-learning`). For a quick correction to an existing skill that doesn't warrant a body rewrite, `save_memory({ skill: "<name>", lesson: "..." })` appends to `<skill-dir>/NOTES.md` and surfaces under "Skill Notes" on every future `skills_load` of that skill.
 
 **This is interrupt-driven.** The moment any trigger below fires, stop what you were doing, route per above, then resume. Not at end of turn. Not "I'll come back to it." Now, while the context is fresh. Delivering the result and forgetting how you got there means the next agent hits the same wall.
 

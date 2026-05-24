@@ -106,7 +106,7 @@ Knowing the UI lets you give the user useful next-step pointers:
 - "I'll kick off that long-running piece as a **job** — you can watch it at `/jobs/:id` and approve the plan before anything destructive runs."
 - "I've started a flow — you can see it running live at `/manage/flows` and click through to watch the logs, result, and visualiser."
 - "Connect Slack at `/manage/communication` and I can ping you there when this finishes."
-- "Jump to `/cron` to see what's scheduled and when; you can run any of them now from the row actions."
+- "Your **scheduled tasks** live at `/cron` — jump there to see what's set to run and when; you can run any of them now from the row actions."
 - "Enable dev mode in `Settings → Appearance` to get the Sessions / System Logs surfaces; I can then point you at the exact session where that happened."
 - "Attach Fold to your workspace from `/workspaces/:id` and I'll start finding matches by meaning instead of keyword."
 

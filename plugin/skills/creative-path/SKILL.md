@@ -60,7 +60,7 @@ If the obvious path is already right, say so and get out of the way. The win is 
 
 For depth on any primitive, read its router:
 
-- **`work-router`** -- classify work (answer / inline / job / flow).
+- **`work-router`** -- classify work (answer / inline / cron / job / flow).
 - **`communication`** -- any messaging, channel, or reach-the-operator question.
 - **`create-agent`** -- any new agent.
 - **`hyperframes-router`** -- video, motion, animation.

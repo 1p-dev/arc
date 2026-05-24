@@ -1,0 +1,33 @@
+{
+  "flowName": "conductor",
+  "flowPath": "flows/conductor/FLOW.md",
+  "shape": "llm-stepped",
+  "artifact": { "command": "node", "args": ["artifact.mjs"], "cwd": "." },
+  "directCallable": true,
+  "entryPoint": {
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["driverSessionKey", "steps"],
+      "properties": {
+        "driverSessionKey": { "type": "string" },
+        "flowName": { "type": "string" },
+        "steps": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
+        "inputs": { "type": "object", "additionalProperties": true }
+      }
+    }
+  },
+  "triggerSubscriptions": [],
+  "smokeRuns": [
+    {
+      "name": "start-one-step",
+      "input": {
+        "driverSessionKey": "smoke:conductor",
+        "flowName": "smoke",
+        "steps": [{ "name": "Do the thing", "body": "Do the thing.", "index": 0, "lineStart": 1, "lineEnd": 2, "bodyLines": [], "keywords": { "IF": [], "ELSE": [], "ELSE_IF": [], "GOTO": [], "RETRY": [], "STOP": [], "RETURN": [], "WAIT": [], "ASK_OPERATOR": [], "RUN_FLOW": [], "RUN_JOB": [] } }],
+        "inputs": {}
+      },
+      "tape": [{ "reply": "Done." }]
+    }
+  ]
+}

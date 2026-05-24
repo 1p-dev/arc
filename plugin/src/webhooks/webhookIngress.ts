@@ -20,7 +20,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { publishEvent } from "../runtime-v4/eventBus.js";
+import { publishEvent } from "../runtime/eventBus.js";
 import {
   lookupActiveWebhook,
   recordWebhookDelivery,
@@ -52,7 +52,7 @@ export function registerWebhookIngressRoute(api: OpenClawPluginApi): void {
 
   if (typeof ok !== "function") {
     api.logger?.warn?.(
-      "[runtime-v4 webhook] api.registerHttpRoute is not available; " +
+      "[runtime webhook] api.registerHttpRoute is not available; " +
         "webhook ingress will not function. Check the OpenClaw plugin SDK version.",
     );
     return;
@@ -66,7 +66,7 @@ export function registerWebhookIngressRoute(api: OpenClawPluginApi): void {
     handler: async (req, res) => handleIngress(api, req, res),
   });
 
-  api.logger?.info?.(`[runtime-v4 webhook] ingress mounted at ${ROUTE_PREFIX}`);
+  api.logger?.info?.(`[runtime webhook] ingress mounted at ${ROUTE_PREFIX}`);
 }
 
 async function handleIngress(
@@ -204,7 +204,7 @@ async function deliverFiredEvent(
     });
   } catch (err) {
     api.logger?.warn?.(
-      `[runtime-v4 webhook] publishEvent failed for ${row.name}: ${(err as Error).message}`,
+      `[runtime webhook] publishEvent failed for ${row.name}: ${(err as Error).message}`,
     );
   }
 }
@@ -243,7 +243,7 @@ async function tryFireTriggerSubscription(
     );
   } catch (err) {
     api.logger?.warn?.(
-      `[runtime-v4 webhook] trigger subscription lookup failed: ${(err as Error).message}`,
+      `[runtime webhook] trigger subscription lookup failed: ${(err as Error).message}`,
     );
     return false;
   }
@@ -297,7 +297,7 @@ async function tryFireTriggerSubscription(
     });
     if (outcome.ok) firedCount += 1;
     else api.logger?.warn?.(
-      `[runtime-v4 webhook] fire failed for ${sub.flowName}: ${outcome.error}`,
+      `[runtime webhook] fire failed for ${sub.flowName}: ${outcome.error}`,
     );
   }
 
@@ -413,7 +413,7 @@ async function tryFireConsumerSubscriptions(
       .filter((row) => consumerSubscriptionName(row) === name);
   } catch (err) {
     api.logger?.warn?.(
-      `[runtime-v4 webhook] subscription lookup failed: ${(err as Error).message}`,
+      `[runtime webhook] subscription lookup failed: ${(err as Error).message}`,
     );
     return false;
   }
@@ -459,7 +459,7 @@ async function tryFireConsumerSubscriptions(
       recordSubscriptionFire(row.id);
     } else {
       api.logger?.warn?.(
-        `[runtime-v4 webhook] consumer fire failed (${row.id}): ${result.reason}`,
+        `[runtime webhook] consumer fire failed (${row.id}): ${result.reason}`,
       );
     }
   }

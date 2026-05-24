@@ -6,14 +6,14 @@
 //
 // Run from the repo root: node tests/e2e-server-check.mjs
 import {
-  EMAIL_ACCOUNT, log, banner, openContext, closeContext,
+  EMAIL_ACCOUNT, alias, log, banner, openContext, closeContext,
   resolveTriggerId, testFire, waitForRun, waitForStatus, runEvents, printEvents,
 } from "./e2e-helpers.mjs";
 
 const FLOW_NAME = "server-check";
 
 const INBOUND = {
-  channel: "email", accountId: EMAIL_ACCOUNT, senderId: "operator-e2e@example.com",
+  channel: "email", accountId: EMAIL_ACCOUNT, senderId: alias("op"),
   messageType: "text", subject: "check", text: "Can you check the disk space on the build box please?",
 };
 

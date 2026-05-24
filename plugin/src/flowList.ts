@@ -16,6 +16,7 @@
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import { parseFlow } from "../../flowdown/lib/parser.js";
+import { DEFAULT_FLOW_SHAPE, type FlowShape } from "../../flowdown/lib/types.js";
 import { workspaceList } from "./tools/workspace-manager.js";
 import { buildFlowTriggerSubscriptions, type FlowTriggerSubscription } from "./flowTriggerRegistry.js";
 
@@ -49,6 +50,8 @@ export interface FlowStepSummary {
 export interface FlowSummary {
   name: string;
   description: string;
+  /** v6 shape declared in the FLOW.md `## Shape` section (default state-machine). */
+  shape: FlowShape;
   path: string;
   workspaceId: string;
   workspaceName: string;
@@ -124,6 +127,7 @@ export async function listFlows(params: {
         out.push({
           name: parsed.name,
           description: parsed.description ?? "",
+          shape: parsed.shape ?? DEFAULT_FLOW_SHAPE,
           path: flowPath,
           workspaceId: ws.id,
           workspaceName: wsName,
@@ -153,6 +157,7 @@ export async function listFlows(params: {
         out.push({
           name: nodePath.basename(nodePath.dirname(flowPath)) || "(unnamed)",
           description: "",
+          shape: DEFAULT_FLOW_SHAPE,
           path: flowPath,
           workspaceId: ws.id,
           workspaceName: wsName,

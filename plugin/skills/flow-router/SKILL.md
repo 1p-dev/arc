@@ -15,7 +15,13 @@ disable-model-invocation: true
 
 # Flow Router
 
-Use this skill after `work-router` has decided that the request is Flowdown-related, or when the operator explicitly mentions flows, Flowdown, `FLOW.md`, triggers, providers, compiling, accepted builds, or flow runs.
+> **v6:** this is the **state-machine shape's** router — the lifecycle for
+> deterministic, compiled flows. `flow-select` routes here once it picks the
+> state-machine shape (the descriptor is `state-machine-flow`). The agent and
+> llm-stepped shapes have their own routers (`agent-flow-router`,
+> `llm-stepped-flow-router`).
+
+Use this skill after `work-router` (via `flow-select`) has decided the request is a state-machine flow, or when the operator explicitly mentions flows, Flowdown, `FLOW.md`, triggers, providers, compiling, accepted builds, or flow runs.
 
 This skill only routes. The detailed product model and Flowdown routing map live in `easy-flows` under skill data. The catalogue of flow shapes (what each automates, the reference flow to copy, when to pick it) lives in `flow-shapes`. Read those when you need context, then use this skill to pick the next action skill.
 

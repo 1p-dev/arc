@@ -78,6 +78,9 @@ export default function Jobs() {
   }, [routeJobId, location.pathname]);
   const pathTab: Tab = (pathSegments[0] && SLUG_TO_TAB[pathSegments[0].toLowerCase()]) || "Team";
   const pathTaskId = pathTab === "Team" ? (pathSegments[1] ?? null) : null;
+  // Optional 3rd segment disambiguates which session for a task (a task can
+  // have several after a coordinator re-spawn): /jobs/<id>/team/<taskId>/<sessionId>.
+  const pathSessionId = pathTab === "Team" ? (pathSegments[2] ?? null) : null;
 
   const tabParam = searchParams.get("tab");
   // URL is the single source of truth for which tab is active. Don't
@@ -650,6 +653,7 @@ export default function Jobs() {
             runs={runs}
             tasks={tasks}
             initialTaskId={pathTaskId}
+            initialSessionId={pathSessionId}
           />
         </div>
 

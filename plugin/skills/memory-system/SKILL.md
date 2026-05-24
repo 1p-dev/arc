@@ -262,3 +262,9 @@ Tell the operator what landed. If `trash: true`, mention the trash path so they 
 - **Don't ask the operator to confirm technical details.** They say "looks good" or "change X" — that's enough.
 - **Don't create files with Write/exec and skip `memory_system_create`** — bypasses registration.
 - **Don't load this skill speculatively.** Only when the operator actually wants to create a new memory system. If they're asking about an existing one, use `agent-memory` and the Memories page instead.
+
+## How memory works (background)
+
+For the full picture of how memory works on this platform — the search/work/save loop, the contract files (README/READ/WRITE/access.json), the two on-disk shapes, recall via `context_search`, and the engram consolidation pass — read `easy-memory-search`. This skill (`memory-system`) is just the create/manage router; `easy-memory-search` is the architecture.
+
+Related: `agent-memory` (per-turn save rule), `memory-building` (guided capture), `engram` (consolidation worker), `memory-style-*` (shape templates).

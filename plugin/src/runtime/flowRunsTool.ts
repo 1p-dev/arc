@@ -1,0 +1,636 @@
+// Agent tool: flow_runs_start.
+//
+// Operators want to fire a v4 flow from chat (e.g. "main, run my
+// hello-flow"). The gateway exposes flow.runs.start as an RPC, but
+// there's no plugin tool that wraps it — so an LLM that wants to
+// fire a flow falls back to ad-hoc shell commands or misuses
+// OpenClaw's `gateway` built-in (which is for process management,
+// not RPC calls).
+//
+// This tool is the missing piece. It accepts the same params as
+// flow.runs.start (workspaceId, flowName, input?, artifact?) and
+// returns the run handle (runId + flowName + status). For
+// hand-written demo flows that aren't in a build registry, the
+// caller passes `artifact: {command, args, cwd}` directly. For
+// compiled flows, the gateway resolves the latest accepted build
+// from workspaceId+flowName.
+//
+// Pairs with `flow_runs_get` (status check) for observability after
+// firing.
+
+import { startArtifactRun, instantiateAgentFlowArtifact, vendorRuntimeIntoFlow } from "../flowArtifactRunner.js";
+import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
+import { getRun, listRuns, listEvents, getRunTree } from "../flowRegistry.js";
+import { parseFlow } from "../../../flowdown/lib/parser.js";
+import * as nodeFs from "node:fs";
+import * as nodePath from "node:path";
+import type { FlowRunStatus, FlowEventKind } from "../../../flowdown/lib/types.js";
+
+type ToolResult =
+  | { status: "ok"; [k: string]: unknown }
+  | { status: "error"; error: string; message: string };
+
+function ok(data: Record<string, unknown> = {}): ToolResult {
+  return { status: "ok", ...data };
+}
+
+function err(code: string, message: string): ToolResult {
+  return { status: "error", error: code, message };
+}
+
+const PLACEHOLDER_RUN_IDS = new Set([
+  "do_not_use",
+  "placeholder",
+  "test",
+  "x",
+  "xx",
+  "xxx",
+  "todo",
+  "fixme",
+  "null",
+  "undefined",
+  "none",
+  "fake",
+  "dummy",
+  "example",
+  "your_run_id_here",
+  "<run_id>",
+  "{runid}",
+]);
+
+export function createFlowRunsStartTool(driverSessionKey?: string) {
+  return {
+    name: "flow_runs_start",
+    label: "Start Flow Run",
+    description:
+      "Invoke a compiled Flowdown flow directly with typed input. ONLY works for flows that declared a " +
+      "`## Entry Point` section in their source — others return `not_direct_callable` with a pointer to " +
+      "fire via their trigger or recompile. Always call `flow_describe({workspaceId, flowName})` FIRST to " +
+      "get the entry-point schema; build input to match; this tool validates before spawning. For " +
+      "hand-written ad-hoc artifacts (demos/smoke tapes only, no compiled build), pass `artifact: " +
+      "{command, args, cwd}` and the gate is skipped. Returns {run: {id, flowName, status}}; pair with " +
+      "`flow_runs_events` to watch progress. See the `flowdown-invoke` skill for the full " +
+      "discover-then-call pattern.",
+    parameters: {
+      type: "object",
+      required: ["workspaceId", "flowName"],
+      properties: {
+        workspaceId: { type: "string", description: "Target workspace id (e.g. 'default')." },
+        flowName: { type: "string", description: "Flow name (matches a built flow OR a hand-written artifact name)." },
+        input: { type: "object", description: "Optional input object passed to the artifact via EASY_FLOW_INPUT_JSON." },
+        artifact: {
+          type: "object",
+          description: "Required when no compiled build exists. Shape: {command: string, args?: string[], cwd?: string}.",
+          properties: {
+            command: { type: "string" },
+            args: { type: "array", items: { type: "string" } },
+            cwd: { type: "string" },
+          },
+        },
+        agentId: { type: "string", description: "Optional agentId to attribute the run to (defaults to 'main')." },
+        flowPath: { type: "string", description: "Optional FLOW.md path (informational; defaults to the artifact's cwd/command)." },
+        backbone: {
+          type: "string",
+          enum: ["conductor"],
+          description:
+            "Optional. For an llm-stepped flow, pass 'conductor' to run it via the SPAWNED conductor backbone "
+            + "(durable position; it injects each step into your session and you report via flow_step) instead "
+            + "of the inline flow_step loop. Omit for the default inline behaviour.",
+        },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
+      const workspaceId = optString(params.workspaceId);
+      const flowName = optString(params.flowName);
+      if (!workspaceId) return err("missing_field", "workspaceId is required");
+      if (!flowName) return err("missing_field", "flowName is required");
+
+      const explicitArtifact = isPlainObject(params.artifact) ? params.artifact : null;
+      const build = explicitArtifact ? null : getLatestSuccessfulFlowBuild({ workspaceId, flowName });
+      if (build && !build.artifactAvailable) {
+        return err("artifact_unavailable", `Build ${build.id} for ${workspaceId}/${flowName} has no artifact files`);
+      }
+      if (!explicitArtifact && !build) {
+        return err(
+          "no_artifact",
+          `No accepted build for ${workspaceId}/${flowName} and no explicit artifact spec provided. Either compile the flow or pass artifact={command, args, cwd}.`,
+        );
+      }
+
+      const input = isPlainObject(params.input) ? params.input : {};
+
+      // The llm-stepped shape runs in one of two ways:
+      //  - inline (default): the caller drives it via flow_step in its own session;
+      //  - conductor (Option A, gated): flow_runs_start SPAWNS the conductor
+      //    backbone, which injects step 1 into the CALLER's session and owns the
+      //    durable control loop; the driver reports each step via flow_step
+      //    (conductor mode). Gated behind FLOWDOWN_CONDUCTOR_SPAWN so the proven
+      //    inline path stays default until the spawned path is verified live, and
+      //    we only spawn when we know the caller's session (driverSessionKey).
+      if (build && build.shape === "llm-stepped") {
+        // Opt into the conductor either per call (`backbone:"conductor"`) or
+        // globally (`FLOWDOWN_CONDUCTOR_SPAWN=1`). Default (neither) keeps the
+        // proven inline flow_step path. We also need the caller's session to
+        // inject step 1 back into (Option A).
+        const wantConductor = optString(params.backbone) === "conductor" || process.env.FLOWDOWN_CONDUCTOR_SPAWN === "1";
+        if (wantConductor && driverSessionKey) {
+          try {
+            return await startConductorRun({ workspaceId, flowName, build, input, driverSessionKey, agentId: optString(params.agentId) || undefined });
+          } catch (e) {
+            return err("conductor_start_failed", (e as Error).message);
+          }
+        }
+        if (wantConductor && !driverSessionKey) {
+          return err("no_driver_session", "Conductor mode needs the caller's session (driverSessionKey) to inject steps into, but none was available.");
+        }
+        return err(
+          "use_flow_step",
+          `Flow '${flowName}' is an llm-stepped flow — it runs inline, not as a spawned run. ` +
+            `Drive it with flow_step({action:"start", flowName:"${flowName}"}) and complete each step ` +
+            `with flow_step({action:"complete", runId, result}). See the llm-stepped-flow-router skill.`,
+        );
+      }
+
+      // Direct invocation requires the flow to have opted in via a
+      // `## Entry Point` section in the source. The compiler embeds
+      // the parsed schema on the build row at flow_build time. If
+      // it's missing, the artifact has no "direct" branch in main()
+      // and would exit silently — refuse the call with a clear
+      // pointer to the right action. Ad-hoc artifacts (no build at
+      // all, just an explicit {command, args, cwd}) bypass this gate
+      // — they're test/smoke shapes, not compiled flows.
+      if (build && !build.entryPointInputSchema) {
+        return err(
+          "not_direct_callable",
+          `Flow '${flowName}' is not direct-callable — its source has no '## Entry Point' section. ` +
+            `Options: (1) fire it via its existing trigger using flow_triggers_fire, or ` +
+            `(2) add a '## Entry Point' section to the FLOW.md and recompile. ` +
+            `Use flow_describe({workspaceId, flowName}) to see the flow's trigger types and the howToInvoke hint.`,
+        );
+      }
+
+      // Validate input against the build's declared schema.
+      if (build?.entryPointInputSchema) {
+        const validation = validateInputAgainstSchema(input, build.entryPointInputSchema);
+        if (!validation.ok) {
+          return err(
+            "invalid_input",
+            `input does not match the flow's entryPoint schema: ${validation.errors.join("; ")}. ` +
+              `Use flow_describe({workspaceId, flowName}) to see the schema and the exampleCall hint.`,
+          );
+        }
+      }
+
+      try {
+        const run = await startArtifactRun({
+          workspaceId,
+          flowName,
+          artifact: (explicitArtifact ?? build?.artifact) as any,
+          shape: build?.shape,
+          input,
+          agentId: optString(params.agentId) || undefined,
+          flowPath: optString(params.flowPath) || build?.flowPath,
+          buildId: build?.id,
+          sourceHash: build?.sourceHash,
+          triggeredBy: { kind: "manual", ref: "agent.flow_runs_start" },
+          invocationReason: "direct",
+        });
+        return ok({
+          run: {
+            id: run.id,
+            flowName: run.flowName,
+            status: run.status,
+            agentId: run.agentId,
+            workspaceId: run.workspaceId,
+            startedAt: run.startedAt,
+          },
+          ...(build ? { buildId: build.id, sourceHash: build.sourceHash } : {}),
+        });
+      } catch (e) {
+        return err("start_failed", (e as Error).message);
+      }
+    },
+  };
+}
+
+/**
+ * Spawn the conductor backbone for an llm-stepped flow (Option A). The gateway
+ * pre-parses the FLOW.md once and passes the parsed `steps` so the spawned
+ * artifact vendors only the stepper (not the parser). The conductor injects step
+ * 1 into `driverSessionKey` (the caller's session) and owns the durable loop;
+ * resume happens when the driver reports via flow_step (conductor mode), which
+ * completes the conductor's open ask. Returns the run handle.
+ */
+async function startConductorRun(args: {
+  workspaceId: string;
+  flowName: string;
+  build: { flowPath: string; id?: string; sourceHash?: string | null };
+  input: Record<string, unknown>;
+  driverSessionKey: string;
+  agentId?: string;
+}): Promise<ToolResult> {
+  const flowPath = args.build.flowPath;
+  if (!flowPath) throw new Error(`build for '${args.flowName}' has no flowPath to read steps from`);
+
+  // Parse the source FLOW.md → steps (the shape the conductor's vendored stepper reads).
+  let steps: unknown[];
+  try {
+    const src = nodeFs.readFileSync(flowPath, "utf8");
+    steps = parseFlow(src, nodePath.basename(flowPath)).steps;
+  } catch (e) {
+    throw new Error(`could not read/parse FLOW.md at ${flowPath}: ${(e as Error).message}`);
+  }
+  if (!Array.isArray(steps) || steps.length === 0) throw new Error(`flow '${args.flowName}' has no steps`);
+
+  // Instantiate the conductor backbone into the flow dir + vendor its runtime
+  // (idempotent: same artifact.mjs / runtime each call).
+  const inst = instantiateAgentFlowArtifact({
+    workspaceId: args.workspaceId,
+    flowName: args.flowName,
+    flowPath,
+    backbone: "conductor",
+  });
+  if (typeof inst.artifact.cwd === "string" && inst.artifact.cwd.trim()) {
+    vendorRuntimeIntoFlow(inst.artifact.cwd);
+  }
+
+  const run = await startArtifactRun({
+    workspaceId: args.workspaceId,
+    flowName: args.flowName,
+    flowPath,
+    shape: "llm-stepped",
+    artifact: inst.artifact,
+    input: { driverSessionKey: args.driverSessionKey, flowName: args.flowName, steps, inputs: args.input },
+    agentId: args.agentId,
+    buildId: args.build.id,
+    sourceHash: args.build.sourceHash ?? undefined,
+    triggeredBy: { kind: "manual", ref: "agent.flow_runs_start.conductor" },
+    invocationReason: "direct",
+  });
+
+  return ok({
+    run: {
+      id: run.id,
+      flowName: run.flowName,
+      status: run.status,
+      agentId: run.agentId,
+      workspaceId: run.workspaceId,
+      startedAt: run.startedAt,
+    },
+    backbone: "conductor",
+    driverSessionKey: args.driverSessionKey,
+    steps: steps.length,
+    ...(args.build.id ? { buildId: args.build.id } : {}),
+  });
+}
+
+// Minimal JSON-Schema-ish input validation for the flow_runs_start
+// gate. We don't ship a full draft-07 validator here -- the goal is to
+// catch obvious mistakes (missing required field, wrong basic type)
+// before spawning the artifact. The artifact itself can do deeper
+// validation via flowdown/runtime/js/helpers.mjs validateEntryPointInput
+// if needed.
+function validateInputAgainstSchema(
+  input: Record<string, unknown>,
+  schema: Record<string, unknown>,
+): { ok: true } | { ok: false; errors: string[] } {
+  const errors: string[] = [];
+  const properties = isPlainObject(schema.properties) ? (schema.properties as Record<string, unknown>) : {};
+  const required = Array.isArray(schema.required) ? (schema.required as unknown[]).filter((r) => typeof r === "string") as string[] : [];
+  const additionalProps = schema.additionalProperties !== false; // default true per JSON Schema
+
+  for (const name of required) {
+    if (!(name in input)) errors.push(`missing required field "${name}"`);
+  }
+
+  for (const [name, value] of Object.entries(input)) {
+    const propSchema = properties[name];
+    if (!propSchema) {
+      if (!additionalProps) errors.push(`unknown field "${name}" (additionalProperties: false)`);
+      continue;
+    }
+    if (!isPlainObject(propSchema)) continue;
+    const expectedType = typeof propSchema.type === "string" ? propSchema.type : null;
+    if (expectedType && !matchesType(value, expectedType)) {
+      errors.push(`field "${name}" expected type ${expectedType}, got ${actualType(value)}`);
+    }
+  }
+
+  return errors.length === 0 ? { ok: true } : { ok: false, errors };
+}
+
+function matchesType(value: unknown, type: string): boolean {
+  switch (type) {
+    case "string": return typeof value === "string";
+    case "number": return typeof value === "number" && !Number.isNaN(value);
+    case "integer": return typeof value === "number" && Number.isInteger(value);
+    case "boolean": return typeof value === "boolean";
+    case "array": return Array.isArray(value);
+    case "object": return isPlainObject(value);
+    case "null": return value === null;
+    default: return true;
+  }
+}
+
+function actualType(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  return typeof value;
+}
+
+// ---------------------------------------------------------------------------
+// flow_describe — return a flow's call signature for consuming agents
+// ---------------------------------------------------------------------------
+// The discover-before-call surface for direct-invocation flows. Consuming
+// agents call this BEFORE flow_runs_start so they know what `input` shape
+// to build from the operator's natural-language request. Returns:
+//   { name, description, triggers, entryPoint? }
+// entryPoint is present iff the source FLOW.md declared a `## Entry Point`
+// section. triggers is the manifest's triggerSubscriptions list (empty for
+// direct-only flows).
+//
+// Pairs with flow_runs_start (the canonical invoke tool) — flow_describe
+// shows the shape, flow_runs_start passes the typed input.
+
+export function createFlowDescribeTool() {
+  return {
+    name: "flow_describe",
+    label: "Describe Flow",
+    description:
+      "Discover-before-call. Returns {flow: {name, description, triggers, entryPoint?, directCallable, " +
+      "howToInvoke}}. Check `directCallable` FIRST — if false, the flow can't be started via " +
+      "flow_runs_start with input; read `howToInvoke` for what to do instead (usually: fire its trigger, " +
+      "or add a `## Entry Point` to the FLOW.md and recompile). If true, `entryPoint.inputSchema` is the " +
+      "input contract and `entryPoint.exampleCall` shows a natural-language model. Always run this before " +
+      "flow_runs_start on a flow you haven't called this session. See the `flowdown-invoke` skill.",
+    parameters: {
+      type: "object",
+      required: ["workspaceId", "flowName"],
+      properties: {
+        workspaceId: { type: "string", description: "Target workspace id." },
+        flowName: { type: "string", description: "Flow name (matches the source FLOW.md directory)." },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
+      const workspaceId = optString(params.workspaceId);
+      const flowName = optString(params.flowName);
+      if (!workspaceId) return err("missing_field", "workspaceId is required");
+      if (!flowName) return err("missing_field", "flowName is required");
+
+      const build = getLatestSuccessfulFlowBuild({ workspaceId, flowName });
+      if (!build) {
+        return err("not_found", `No accepted build for ${workspaceId}/${flowName}`);
+      }
+
+      // Pull triggers + entryPoint metadata from compileReport (the manifest
+      // we persisted at flow_build time). Fall back gracefully if anything's
+      // missing — the response shape stays consistent.
+      const report = (build as { compileReport?: unknown }).compileReport;
+      const triggers = (isPlainObject(report) && Array.isArray(report.triggerSubscriptions))
+        ? (report.triggerSubscriptions as unknown[])
+        : [];
+      const description = (isPlainObject(report) && typeof report.description === "string")
+        ? report.description
+        : "";
+      const entryPoint = build.entryPointInputSchema
+        ? {
+            inputSchema: build.entryPointInputSchema,
+            exampleCall: (isPlainObject(report) && isPlainObject(report.entryPoint) && typeof report.entryPoint.exampleCall === "string")
+              ? report.entryPoint.exampleCall
+              : undefined,
+          }
+        : undefined;
+
+      const directCallable = Boolean(entryPoint);
+      const triggerKinds = triggers
+        .map((t) => (isPlainObject(t) && typeof t.eventType === "string") ? t.eventType : null)
+        .filter((t): t is string => t !== null);
+      const howToInvoke = directCallable
+        ? `Call flow_runs_start({workspaceId, flowName, input}) with input matching entryPoint.inputSchema. See the flowdown-invoke skill.`
+        : triggerKinds.length > 0
+          ? `Trigger-only — NOT callable via flow_runs_start with arbitrary input. Fire via its trigger: ${triggerKinds.join(", ")}. To make it direct-callable, add a ## Entry Point section to the FLOW.md and recompile.`
+          : `No trigger declared and no ## Entry Point — flow cannot be invoked. Add either a ## Trigger or a ## Entry Point to the FLOW.md and recompile.`;
+
+      return ok({
+        flow: {
+          name: build.flowName,
+          workspaceId: build.workspaceId,
+          flowPath: build.flowPath,
+          buildId: build.id,
+          sourceHash: build.sourceHash,
+          shape: build.shape,
+          description,
+          triggers,
+          ...(entryPoint ? { entryPoint } : {}),
+          /** True iff this flow can be started directly via flow_runs_start with `input`. */
+          directCallable,
+          /** Plain-English guidance on how to fire this flow. */
+          howToInvoke,
+        },
+      });
+    },
+  };
+}
+
+export function createFlowRunsGetTool() {
+  return {
+    name: "flow_runs_get",
+    label: "Get Flow Run",
+    description:
+      "Look up a flow run by id. Returns status, terminalReason, output, and pause/wait state. Use to poll " +
+      "after flow_runs_start, or to inspect why a run is suspended/failed. The runId comes from " +
+      "flow_runs_start, flow_runs_list, or flow_build.acceptance.smokeRunId — NOT a flow_build_* id.",
+    parameters: {
+      type: "object",
+      required: ["runId"],
+      properties: {
+        runId: {
+          type: "string",
+          description:
+            "Run id from flow_runs_start / flow_runs_list / flow_build.acceptance.smokeRunId. " +
+            "Not a flow_build_* id (those are build ids).",
+        },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
+      const runId = optString(params.runId);
+      if (!runId) return err("missing_field", "runId is required");
+      if (runId.startsWith("flow_build_")) {
+        return err(
+          "wrong_id_kind",
+          `'${runId}' is a build id, not a run id. Get the smoke run id from flow_build.acceptance.smokeRunId, or use flow_runs_list to find run ids.`,
+        );
+      }
+      if (PLACEHOLDER_RUN_IDS.has(runId.toLowerCase())) {
+        return err(
+          "placeholder_id",
+          `'${runId}' is a placeholder, not a real run id. To check whether a tool is loaded, use tools_search({name:"flow_runs_get"}); don't invoke the tool with a fake id.`,
+        );
+      }
+      const run = getRun(runId);
+      if (!run) return err("not_found", `Run ${runId} not found`);
+      return ok({
+        run: {
+          id: run.id,
+          flowName: run.flowName,
+          status: run.status,
+          shape: run.shape,
+          // runCode is the human-quotable reference (safe to surface). runKey
+          // is the private secret and is deliberately NOT returned here.
+          code: (run as { runCode?: string | null }).runCode ?? null,
+          terminalReason: (run as { terminalReason?: string }).terminalReason ?? null,
+          output: (run as { output?: unknown }).output ?? null,
+          waitState: (run as { waitState?: unknown }).waitState ?? null,
+          startedAt: run.startedAt,
+          completedAt: (run as { completedAt?: string }).completedAt ?? null,
+          agentId: run.agentId,
+          workspaceId: run.workspaceId,
+        },
+      });
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// flow_runs_list
+// ---------------------------------------------------------------------------
+
+export function createFlowRunsListTool() {
+  return {
+    name: "flow_runs_list",
+    label: "List Flow Runs",
+    description:
+      "List recent flow runs, most recent first. Filter by workspaceId / flowName / status " +
+      "(single string or array). Default limit 50, max 500. Use to find a run id when " +
+      "debugging ('which runs of zendesk-draft-replies failed in the last hour?'), then " +
+      "follow up with flow_runs_get / flow_runs_events for detail.",
+    parameters: {
+      type: "object",
+      properties: {
+        workspaceId: { type: "string", description: "Filter by workspace id." },
+        flowName: { type: "string", description: "Filter by flow name (kebab-case)." },
+        status: {
+          oneOf: [
+            { type: "string", enum: ["running", "suspended", "awaiting_child", "completed", "failed", "stopped", "cancelled"] },
+            { type: "array", items: { type: "string", enum: ["running", "suspended", "awaiting_child", "completed", "failed", "stopped", "cancelled"] } },
+          ],
+          description: "Single status or array of statuses (OR'd).",
+        },
+        limit: { type: "number", description: "Max rows (default 50, max 500)." },
+        offset: { type: "number", description: "Pagination offset (default 0)." },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
+      try {
+        const workspaceId = optString(params.workspaceId) || undefined;
+        const flowName = optString(params.flowName) || undefined;
+        const status = params.status as FlowRunStatus | FlowRunStatus[] | undefined;
+        const limit = typeof params.limit === "number" ? params.limit : undefined;
+        const offset = typeof params.offset === "number" ? params.offset : undefined;
+        const runs = listRuns({ workspaceId, flowName, status, limit, offset });
+        return ok({
+          count: runs.length,
+          runs: runs.map((r) => ({
+            id: r.id,
+            flowName: r.flowName,
+            workspaceId: r.workspaceId,
+            status: r.status,
+            terminalReason: (r as { terminalReason?: string }).terminalReason ?? null,
+            startedAt: r.startedAt,
+            completedAt: (r as { completedAt?: string }).completedAt ?? null,
+            eventCount: (r as { eventCount?: number }).eventCount ?? 0,
+            errorCount: (r as { errorCount?: number }).errorCount ?? 0,
+          })),
+        });
+      } catch (e) {
+        return err("list_failed", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// flow_runs_events
+// ---------------------------------------------------------------------------
+
+export function createFlowRunsEventsTool() {
+  return {
+    name: "flow_runs_events",
+    label: "List Flow Run Events",
+    description:
+      "List the event timeline for a single flow run (same data the UI shows under 'Events'). " +
+      "Use after flow_runs_list / flow_runs_get to inspect what actually happened: " +
+      "artifact_started/failed, runtime_log (with level info/warn/error in payload.level), " +
+      "ask_human, healing_requested, etc. Optional filters: `since` (ms timestamp), " +
+      "`kinds` (array of event kinds to include), `limit` (default 1000, max 10000).",
+    parameters: {
+      type: "object",
+      required: ["runId"],
+      properties: {
+        runId: { type: "string", description: "Flow run id." },
+        since: { type: "number", description: "Optional ms-since-epoch lower bound." },
+        kinds: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional event-kind filter (e.g. ['runtime_log','artifact_failed','healing_requested']).",
+        },
+        limit: { type: "number", description: "Max events (default 1000, max 10000)." },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
+      try {
+        const runId = optString(params.runId);
+        if (!runId) return err("missing_field", "runId is required");
+        const events = listEvents({
+          runId,
+          since: typeof params.since === "number" ? params.since : undefined,
+          kinds: Array.isArray(params.kinds) ? (params.kinds as FlowEventKind[]) : undefined,
+          limit: typeof params.limit === "number" ? params.limit : undefined,
+        });
+        return ok({ runId, count: events.length, events });
+      } catch (e) {
+        return err("events_failed", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// flow_runs_tree
+// ---------------------------------------------------------------------------
+
+export function createFlowRunsTreeTool() {
+  return {
+    name: "flow_runs_tree",
+    label: "Flow Run Tree (parent + children)",
+    description:
+      "Walk the parent/child relationships from a root run id. Returns every related run " +
+      "(parent + descendants via parentRunId) plus their combined event stream. Use when a " +
+      "flow spawns sub-runs via RUN FLOW / ask_flow and you need the whole story.",
+    parameters: {
+      type: "object",
+      required: ["runId"],
+      properties: {
+        runId: { type: "string", description: "Root run id to walk from." },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
+      try {
+        const runId = optString(params.runId);
+        if (!runId) return err("missing_field", "runId is required");
+        const tree = getRunTree(runId);
+        return ok({ runId, runCount: tree.runs.length, eventCount: tree.events.length, ...tree });
+      } catch (e) {
+        return err("tree_failed", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}
+
+function optString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}

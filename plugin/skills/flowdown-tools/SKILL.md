@@ -8,13 +8,46 @@ metadata:
   openclaw:
     emoji: "\U0001F6E0"
     always: false
-tags: [flowdown, sdk, cli, runtime, providers, gateway-methods, runtime-v4]
+tags: [flowdown, sdk, cli, runtime, providers, gateway-methods]
 disable-model-invocation: true
 ---
 
 # Flowdown Tools — surface reference
 
 Single source of truth for the Flowdown runtime + gateway control surface. Other skills link here. If a smoke / invocation / exit-code rule lives elsewhere, this file overrides.
+
+## v6: one tool surface, two layers
+
+A flow's SHAPE decides how it is built and driven, NOT what a running flow can
+reach for. So the bulk of the surface is **common to every shape** — including
+the LLM-driven agent and llm-stepped shapes — and a small set is shape-private.
+Any shape can therefore invoke any other shape (an agent flow can
+`flow_runs_start` a state machine; an llm-stepped step can `RUN FLOW` a report
+flow). That cross-shape composition IS the unification payoff.
+
+- **Layer 0 — common core (every shape):**
+  - composition/control: `flow_describe`, `flow_runs_start` (run ANY flow of ANY
+    shape; the `RUN FLOW:` keyword resolves here), `flow_runs_get` / `_list`,
+    `ask_flow`;
+  - run identity: `flow_response` — report a result back INTO a run, quoting its
+    short `code` and authenticating with its private `key` (see
+    `planning/flowdown-v6/platform.md` → Run identity). The code references; the
+    key authorises;
+  - runtime verbs: `ask_human`, `ask_agent`, `notify_human`, `state.*`, `log`,
+    `emitEvent`, `saveResult`, `heartbeat`, `await`;
+  - platform: `channel_send`, `injectIntoSession`, contacts, webhooks, trigger /
+    provider management.
+- **Layer 1 — shape-private:**
+  - state-machine: build-time `flow_build` + the compile tooling; run-time the
+    `rt.*` artifact SDK (below).
+  - llm-stepped: `flow_step` (the StepBriefing pull loop) — see
+    `flowdown-executor`. It can still call every Layer-0 tool from a step.
+  - agent: the concierge actions, driven via `flow_runs_start({action: …})` on
+    the backbone (start / send / status / close); plus `flow_response`. See
+    `agent-flow-router` / `concierge`.
+
+The rest of this file documents the Layer-0 runtime verbs + the state-machine
+SDK in full.
 
 Three surfaces:
 
@@ -26,7 +59,7 @@ Three surfaces:
 
 For everything that isn't platform-mediated, artifacts use normal npm libs and read credentials from `<workspace>/config/credentials/<service>.json`.
 
-Full spec: [SURFACE.md](../../planning/runtime-v4/SURFACE.md).
+Full spec: [SURFACE.md](../../planning/runtime/SURFACE.md).
 
 ## How a v4 artifact actually runs
 
@@ -57,7 +90,7 @@ CLI writes JSON to stdout on success; diagnostics + errors to stderr.
 | `rt.ask_agent({prompt, schema, agent?, ...})` | `flowdown ask-agent --json '{...}'` | `flow.runtime.askAgent` | LLM call. Returns `{correlationId}`. |
 | `rt.ask_flow({flowName, input, schema, ...})` | `flowdown ask-flow --json '{...}'` | `flow.runtime.askFlow` | Sub-flow run; resolves when child terminates. Returns `{correlationId}`. |
 
-`AskHumanTarget` shapes (see [SURFACE.md § 3](../../planning/runtime-v4/SURFACE.md) + [CONTACTS.md § 3](../../planning/runtime-v4/CONTACTS.md)):
+`AskHumanTarget` shapes (see [SURFACE.md § 3](../../planning/runtime/SURFACE.md) + [CONTACTS.md § 3](../../planning/runtime/CONTACTS.md)):
 
 - `{kind:"operator"}` — primary operator from contacts directory
 - `{kind:"contact", id}` — named contact
@@ -96,11 +129,11 @@ State keys starting with `__rt.*` are reserved for compiler-emitted state-machin
 
 After `rt.await` the artifact MUST exit 0. Runtime treats exit-0-with-open-waits as **suspended**, exit-0-with-no-waits-and-no-result as **completed**, non-zero as **failed**. The dispatcher re-spawns with `EASY_INVOCATION_REASON=resume` and `EASY_RESUME_EVENT_JSON` set on match.
 
-`EventMatcher` kinds: `correlation`, `channel_message`, `webhook`, `timer`, `flow.event`, `any_of: [...]`. See [SURFACE.md § 5](../../planning/runtime-v4/SURFACE.md).
+`EventMatcher` kinds: `correlation`, `channel_message`, `webhook`, `timer`, `flow.event`, `any_of: [...]`. See [SURFACE.md § 5](../../planning/runtime/SURFACE.md).
 
 ### WEBHOOK — register external callback URL
 
-> **Status:** Shipped. Domain in `plugin/src/webhooks/` (peer to runtime-v4 — registry isn't flow-specific). Verb is feature-namespaced (`webhook.*`, not `flow.runtime.webhook.*`). Both modes (one-shot per-run + persistent triggers) live, see [`flow-webhooks` skill](../flow-webhooks/SKILL.md).
+> **Status:** Shipped. Domain in `plugin/src/webhooks/` (peer to runtime — registry isn't flow-specific). Verb is feature-namespaced (`webhook.*`, not `flow.runtime.webhook.*`). Both modes (one-shot per-run + persistent triggers) live, see [`flow-webhooks` skill](../flow-webhooks/SKILL.md).
 
 | SDK | CLI | Gateway RPC |
 |---|---|---|
@@ -119,7 +152,7 @@ Read-only. Used by UI / diagnostics / operator-side inspection.
 
 ### MEDIA — read attachments from inbound channel events
 
-> **Status:** Design-locked in [SURFACE.md § 3](../../planning/runtime-v4/SURFACE.md), not yet implemented (no `media.ts` in `plugin/src/runtime-v4/`). Compilers should NOT emit `rt.media.read` until this lands. Flows needing attachments today fall back to the channel plugin's existing media surface.
+> **Status:** Design-locked in [SURFACE.md § 3](../../planning/runtime/SURFACE.md), not yet implemented (no `media.ts` in `plugin/src/runtime/`). Compilers should NOT emit `rt.media.read` until this lands. Flows needing attachments today fall back to the channel plugin's existing media surface.
 
 | SDK | CLI | Gateway RPC |
 |---|---|---|
@@ -136,7 +169,7 @@ Returns `{contentType, bytes, filename?, sizeBytes}`. Refs scoped to originating
 | (SDK helper) | `flowdown contacts-find` | `flow.runtime.contacts.find` (list contacts) |
 | (SDK helper) | `flowdown contacts-primary [--kind operator]` | `flow.runtime.contacts.primary` |
 
-Read-only for artifacts. Contact lifecycle (add/edit/remove) is owned by operator UI + agent's `contacts.*` tools. A flow that wants a new contact added should `notify_human` and let the operator decide. See [CONTACTS.md](../../planning/runtime-v4/CONTACTS.md).
+Read-only for artifacts. Contact lifecycle (add/edit/remove) is owned by operator UI + agent's `contacts.*` tools. A flow that wants a new contact added should `notify_human` and let the operator decide. See [CONTACTS.md](../../planning/runtime/CONTACTS.md).
 
 ### TIMER — keep an open ask alive
 
@@ -203,7 +236,7 @@ Multi-branch coverage: `smokeRuns: [{tape:[...]}, {tape:[...]}]`. Platform plays
 
 Missing tape entry → `smoke_tape_exhausted` rejects the build.
 
-Full contract: [SURFACE.md § 9](../../planning/runtime-v4/SURFACE.md#9-smoke-contract).
+Full contract: [SURFACE.md § 9](../../planning/runtime/SURFACE.md#9-smoke-contract).
 
 ## Exit codes
 
@@ -291,7 +324,7 @@ Contacts directory writes go through ONE agent-callable tool — `contacts_manag
 | `channel.delete` | Remove a channel row |
 | `list` | Read-side convenience |
 
-Artifacts do NOT call `contacts_manage` — they use read-only `rt.contacts.*`. See `runtime-v4/contactsAgentTools.ts` and [CONTACTS.md § 4](../../planning/runtime-v4/CONTACTS.md).
+Artifacts do NOT call `contacts_manage` — they use read-only `rt.contacts.*`. See `runtime/contactsAgentTools.ts` and [CONTACTS.md § 4](../../planning/runtime/CONTACTS.md).
 
 ## Run management — agent tools (the `flow-runs` toolset)
 

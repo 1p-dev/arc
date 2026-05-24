@@ -38,6 +38,16 @@ const POLL_INTERVAL_MS = 30_000;
 const CLAIMED_TIMEOUT_MS = 15 * 60 * 1000;
 const PLANNING_TIMEOUT_MS = 15 * 60 * 1000;
 const RECENT_ACTIVITY_MS = 5 * 60 * 1000;
+// A worker whose transcript was written within this window is alive --
+// don't reap it as "likely died" even if it hasn't emitted a task_log
+// activity entry. Compile workers run long single turns (artifact
+// generation, builds) without task-board activity but DO keep writing to
+// the transcript via tool calls. Sized to cover the gap between tool
+// calls in a long operation; the proof-of-life task_log prompt narrows
+// real gaps further. Job cfc7d92a (2026-05-24): a live compile worker
+// was reaped at exactly 15m and a duplicate spawned -- this gate stops
+// that.
+const WORKER_LIVENESS_MS = 5 * 60 * 1000;
 const IDLE_THRESHOLD_MS = 2 * 60 * 1000;
 const RESUME_COOLDOWN_MS = 90_000;
 const MAX_RESUME_ATTEMPTS = 3;
@@ -221,6 +231,33 @@ function isSessionBusy(sessionKey: string): boolean {
     return Date.now() - stats.mtimeMs < SESSION_BUSY_WINDOW_MS;
   } catch {
     return false;
+  }
+}
+
+/**
+ * How long ago (ms) the session's transcript file was last written, or
+ * null if the path can't be resolved / stat fails. Used as a worker
+ * liveness signal: a worker grinding through a long compile makes many
+ * tool calls, each of which appends to the transcript, so a FRESH
+ * transcript means the worker is alive even when it hasn't emitted a
+ * task_log activity entry. This is the deterministic backstop for the
+ * false "agent likely died" reap -- the proof-of-life task_log prompt
+ * in the worker skill is the visibility layer on top, but the LLM can
+ * forget it or sit in a single long generation, so the transcript
+ * mtime is what actually prevents the duplicate-worker respawn.
+ *
+ * Returns null (not Infinity) when unknown so callers can distinguish
+ * "definitely stale" from "can't tell" and fail safe (don't reap on
+ * unknown).
+ */
+function transcriptAgeMs(sessionKey: string): number | null {
+  const transcriptPath = resolveTranscriptPathForSession(sessionKey);
+  if (!transcriptPath) return null;
+  try {
+    const stats = statSync(transcriptPath);
+    return Date.now() - stats.mtimeMs;
+  } catch {
+    return null;
   }
 }
 
@@ -465,6 +502,25 @@ export async function checkJob(job: Job, log: TaggedLogger): Promise<void> {
     const latest = taskActivities[taskActivities.length - 1];
     if (latest && now - new Date(latest.timestamp).getTime() < RECENT_ACTIVITY_MS) continue;
 
+    // Worker-liveness gate: a compile/build worker runs long single
+    // turns that produce no task-board activity but DO keep writing to
+    // the session transcript (every tool call appends). If the
+    // transcript was touched within the liveness window, the worker is
+    // alive -- skip the reap. This is the deterministic fix for the
+    // false "agent likely died" respawn (job cfc7d92a); the proof-of-
+    // life task_log prompt in the worker skill narrows the gaps further
+    // but the transcript mtime is what actually prevents the duplicate.
+    if (task.sessionKey) {
+      const tAge = transcriptAgeMs(task.sessionKey);
+      if (tAge !== null && tAge < WORKER_LIVENESS_MS) {
+        log.infoDedup(
+          { evt: "task-worker-alive", job: job.id, task: task.id, sig: task.id, transcriptAgeSec: String(Math.round(tAge / 1000)) },
+          "worker transcript fresh; deferring stuck-claimed recovery",
+        );
+        continue;
+      }
+    }
+
     // Operator-engaged gate: if a real user message is fresh in the
     // worker's transcript, the operator is driving this task directly.
     // Skip the auto-recovery -- the operator owns the conversation
@@ -496,6 +552,20 @@ export async function checkJob(job: Job, log: TaggedLogger): Promise<void> {
     const latest = taskActivities[taskActivities.length - 1];
     const lastTime = latest ? new Date(latest.timestamp).getTime() : new Date(task.createdAt).getTime();
     if (now - lastTime < PLANNING_TIMEOUT_MS) continue;
+
+    // Worker-liveness gate (same rationale as the claimed loop): a plan
+    // agent doing deep discovery writes to its transcript continuously
+    // even without task-board activity. Fresh transcript = alive.
+    if (task.sessionKey) {
+      const tAge = transcriptAgeMs(task.sessionKey);
+      if (tAge !== null && tAge < WORKER_LIVENESS_MS) {
+        log.infoDedup(
+          { evt: "task-worker-alive", job: job.id, task: task.id, sig: task.id, transcriptAgeSec: String(Math.round(tAge / 1000)) },
+          "worker transcript fresh; deferring stuck-planning recovery",
+        );
+        continue;
+      }
+    }
 
     // Same engagement gate as for claimed tasks -- a planner the
     // operator is talking to should not be reset under them.

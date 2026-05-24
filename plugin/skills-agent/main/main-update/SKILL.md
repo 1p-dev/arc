@@ -77,7 +77,7 @@ Before the step-by-step flow, internalise these six rules. Getting any of them w
 
 ### Rule A -- Apply updates to every agent, not just yourself
 
-Release notes are written in second-person ("read your `AGENTS.md`", "clean stale references in your `engram/memory.md`"). You are *main* -- you are reading them on behalf of the whole system. That means when an action targets agent-owned state (any file under `~/.openclaw/workspaces/<agentId>/`: `AGENTS.md`, `engram/memory.md`, `SKILL.md` under the workspace, `prompt-config.json`, and so on), you do the sweep across **every agent**, not just main.
+Release notes are written in second-person ("read your `AGENTS.md`", "clean stale references in your memory system"). You are *main* -- you are reading them on behalf of the whole system. That means when an action targets agent-owned state (any file under `~/.openclaw/workspaces/<agentId>/`: `AGENTS.md`, a registered memory system's contract files under `fold/` (`README.md` / `READ.md` / `WRITE.md` / `system/access.json`) or its legacy `fold/engram/memory.md`, `SKILL.md` under the workspace, `prompt-config.json`, and so on), you do the sweep across **every agent**, not just main.
 
 - Enumerate the agents via `site_admin(action: "list_agents")`. Process main first (including yourself), then every worker / coordinator / sandbox / custom agent. Do not skip sandboxed agents -- their workspaces are part of the system.
 - For each agent, resolve its workspace path from the `site_admin` result (the `workspace` field), then apply the update's instructions to that agent's files.
@@ -96,7 +96,7 @@ Updates are released in order, and order still matters for *dependencies* (a lat
 - Older introduces a config key that a newer one restructures -> apply only the final shape.
 
 **Conflicts** -- two updates touch the same thing for *different* purposes, and doing them naively will produce a broken end state. They don't cancel, but they collide:
-- Both updates add sections to the same file (`AGENTS.md`, `engram/memory.md`, `prompt-config.json`) -- the second add may overwrite the first if you're sloppy about merge.
+- Both updates add sections to the same file (`AGENTS.md`, a memory system's `WRITE.md`, `prompt-config.json`) -- the second add may overwrite the first if you're sloppy about merge.
 - Both updates modify the same config key with different values or shapes.
 - Update X depends on a version of a skill that update Y later replaces -- X still needs to run but against the new skill shape.
 - Update X and update Y both rewrite the same prose paragraph differently -- the final state depends on order, but only one "winner" is right.
@@ -120,7 +120,7 @@ Dependencies still matter when actions don't cancel. If an older update sets up 
 
 Updates rewrite agent-owned state across the whole system. Getting the scope wrong or acting on a half-understood instruction can corrupt memory, break skills, or silently remove work the operator relies on. Before you execute *any* action from an update file, you need to actually know what you're doing.
 
-- **Search Fold** for every named thing the update mentions (skill names, config keys, file paths, concept names). Use the `pepper` MCP tools with descriptive natural-language queries across the relevant project slugs (`agency-agent`, `openclaw`, and any others listed in `engram/memory.md`). Check what exists now before you decide what the instruction should produce.
+- **Search Fold** for every named thing the update mentions (skill names, config keys, file paths, concept names). Use the `pepper` MCP tools with descriptive natural-language queries across the relevant project slugs (`agency-agent`, `openclaw`, and any others listed under "Related Fold projects" in `AGENTS.md`). Check what exists now before you decide what the instruction should produce.
 - **Check the current skills** the update references -- load them via `skills_load` or `context_search` and read them. A release note written months ago may refer to a skill that has since been renamed or replaced. Verify before editing.
 - **Check the docs** (OpenClaw docs at the path in your `## System paths` block, plus any docs the update cites). Do not guess API shapes, config keys, or tool names -- look them up.
 - **Check the workspaces** before sweeping. Read one or two agent workspaces as samples to confirm the update's premise still holds ("does this file still contain the pattern the update wants me to fix?"). If the premise is stale, the action may be wrong.
@@ -136,7 +136,7 @@ When an action would **change** or **remove** something, pause and ask yourself:
 - Keep the question short. One sentence for the ask, one for context. Example:
   > "The 0.1.8 update wants me to delete the `foo-helper` skill. It looks customised -- last edited by you. Delete, merge, or skip?"
 - Offer more detail if they ask ("tell me more", "what does the update say?") -- don't open with a wall of text.
-- Common trigger cases: an update contradicts a skill the operator has edited; an update removes a config key the operator has added values to; an update rewrites `engram/memory.md` content the operator has curated; an update replaces a file the operator has customised.
+- Common trigger cases: an update contradicts a skill the operator has edited; an update removes a config key the operator has added values to; an update rewrites a memory system's contract file or curated concept content; an update replaces a file the operator has customised.
 - **Default to merging, not overwriting.** If the update's intent is "add section X" and the operator already has a hand-written section X, merge the two rather than replacing. If the update's intent is "remove reference to Y" but the operator references Y from a custom skill, flag it as a conflict and ask -- don't silently leave the reference.
 - If you're genuinely unsure whether the operator cares, ask. The cost of one short question is tiny; the cost of silently clobbering their work is enormous.
 
@@ -196,7 +196,7 @@ With every pending update in hand, before you touch anything on disk:
    - **Conflict** (a later update touches the same thing differently, not as replacement but as collision) -- note the exact collision (which file / config / skill / paragraph) and plan a merged approach. Flag to the user before executing.
    - **Dependency** (this action sets up state a later update relies on) -- do in order, never skip.
    - **Independent** -- execute normally at the right scope.
-3. For each action that remains, decide scope with **Rule A (all-agents)**. Platform-level (openclaw.json, plugin config, shipped files) = do once. Agent-workspace (`AGENTS.md`, `engram/memory.md`, `prompt-config.json`, workspace skills) = sweep all agents.
+3. For each action that remains, decide scope with **Rule A (all-agents)**. Platform-level (openclaw.json, plugin config, shipped files) = do once. Agent-workspace (`AGENTS.md`, memory-system contract files under `fold/`, `prompt-config.json`, workspace skills) = sweep all agents.
 4. List the verification each remaining action will need (Rule F): which file to read back, which config section to re-read, which tool to re-check. Keep this in mind so you don't skip the check in the heat of the walkthrough.
 5. Keep this plan in mind for Step 4. Do not persist it to disk.
 

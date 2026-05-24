@@ -10,6 +10,7 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { GatewayContext } from "@/gateway/store";
 import type { GatewayClient } from "@/gateway/client";
+import type { FlowShape } from "@flowdown/types.js";
 
 export interface FlowTriggerSummary {
   subscriptionId: string;
@@ -36,6 +37,8 @@ export interface FlowStepSummary {
 export interface FlowSummary {
   name: string;
   description: string;
+  /** v6 shape (state-machine | agent | llm-stepped). Defaults to state-machine. */
+  shape: FlowShape;
   path: string;
   workspaceId: string;
   workspaceName: string;

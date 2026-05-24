@@ -2,24 +2,26 @@ import { randomUUID } from "crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, isAbsolute, join } from "node:path";
+import { homedir } from "node:os";
+import { completeAskWithReply } from "./runtime/dispatcher.js";
+import { listAsks } from "./runtime/pendingAsks.js";
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { getDb } from "./db.js";
-import type { FlowRun } from "../../flowdown/lib/types.js";
+import { DEFAULT_FLOW_SHAPE, type FlowRun, type FlowShape } from "../../flowdown/lib/types.js";
+import { parseFlow } from "../../flowdown/lib/parser.js";
 import { validateFlowRuntimeGrant } from "./flowRuntimeGrants.js";
 import { requestFlowRunHealing } from "./flowRuntimeHealing.js";
 import { startFlowRuntimeLocalBridge, type FlowRuntimeMethodHandler } from "./flowRuntimeLocalBridge.js";
-import { startArtifactRun, stopArtifactRun, type FlowArtifactSpec } from "./flowArtifactRunner.js";
+import { startArtifactRun, stopArtifactRun, vendorRuntimeIntoFlow, instantiateAgentFlowArtifact, type FlowArtifactSpec } from "./flowArtifactRunner.js";
 import { askOperator, cancelOperatorRequest, type Urgency } from "./operatorChannel.js";
 import {
-  acquireConversationLock,
+  claimConversationForRun,
   clearAllConversationLocks,
   listConversationLocks,
   releaseConversationLock,
   releaseConversationLocksByRunId,
-  setConversationLockBindingId,
 } from "./flowConversationLocks.js";
-import { createConversationBindingRecord } from "openclaw/plugin-sdk/conversation-runtime";
 import {
   createFlowBuild,
   cleanupFlowBuildArtifacts,
@@ -49,7 +51,7 @@ import {
   parseSkillNames,
   resolveSkillsForRun,
   buildSkillsPreamble,
-} from "./runtime-v4/skills-injection.js";
+} from "./runtime/skills-injection.js";
 
 type GatewayHandler = (args: { params?: Record<string, unknown>; respond: (ok: boolean, payload?: unknown) => void }) => Promise<void> | void;
 
@@ -123,7 +125,13 @@ const RUNTIME_TOOL_DESCRIPTORS = {
 
 type RuntimeToolName = keyof typeof RUNTIME_TOOL_DESCRIPTORS;
 
+// Module handle to the plugin api, set at registration. Used by runAcceptanceSmoke
+// (a standalone export that isn't passed api) to parse scripted replies during the
+// live-resume build check.
+let _gatewayApi: OpenClawPluginApi | null = null;
+
 export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
+  _gatewayApi = api;
   const handlers = createFlowRuntimeHandlers(api);
   for (const [method, handler] of handlers) {
     register(api, method, handler);
@@ -193,6 +201,7 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       workspaceId,
       flowName,
       artifact: (params.artifact ?? build?.artifact) as any,
+      shape: build?.shape,
       input: isPlainObject(params.input) ? params.input : {},
       agentId: typeof params.agentId === "string" ? params.agentId : undefined,
       flowPath: typeof params.flowPath === "string" ? params.flowPath : build?.flowPath,
@@ -500,81 +509,19 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       // on the locked chat until the flow releases or the TTL expires.
       const shouldClaim = input.awaitReply === true || input.lock === true;
       if (shouldClaim) {
-        try {
-          acquireConversationLock({
-            channel: result.channel,
-            accountId: result.accountId ?? null,
-            conversationId: result.to,
-            flowName: run.flowName,
-            runId: run.id,
-            reason: "channel_send_outbound",
-            logger: api.logger,
-          });
-        } catch (err) {
-          api.logger?.warn?.(`[flow-conversation-lock] acquire failed: ${err instanceof Error ? err.message : String(err)}`);
-        }
-        try {
-        // OpenClaw's session-binding adapter is registered per
-        // (channel, accountId). Fall back to "main" when the artifact
-        // doesn't pass an accountId.
-        //
-        // The metadata MUST identify this as plugin-owned (per
-        // isPluginOwnedBindingMetadata in plugins/conversation-binding.ts).
-        // Without the pluginBindingOwner/pluginId/pluginRoot fields,
-        // OpenClaw treats the binding as anonymous and doesn't fire
-        // inbound_claim against our plugin.
-        const bindAccountId = (typeof result.accountId === "string" && result.accountId.trim()) || "main";
-        // Strip any `<channel>:` prefix from the conversation id —
-        // OpenClaw's inbound dispatcher looks up bindings using the
-        // bare form (e.g. "555000123", not "telegram:555000123").
-        const bareConversationId = result.to.toLowerCase().startsWith(`${result.channel.toLowerCase()}:`)
-          ? result.to.slice(result.channel.length + 1)
-          : result.to;
-        const bindRecord = await createConversationBindingRecord({
-          targetSessionKey: `flow:${run.workspaceId}:${run.flowName}`,
-          targetKind: "session",
-          conversation: {
-            channel: result.channel,
-            accountId: bindAccountId,
-            conversationId: bareConversationId,
-          },
-          placement: "current",
-          metadata: {
-            pluginBindingOwner: "plugin",
-            pluginId: "team-orchestration",
-            pluginName: "Job Orchestration",
-            pluginRoot: process.env.OPENCLAW_PLUGIN_ROOT
-              ?? `${process.env.HOME ?? ""}/.openclaw/extensions/team-orchestration`,
-            summary: `flow-conversation-lock for ${run.flowName}`,
-            source: "flow-conversation-lock",
-            flowName: run.flowName,
-            runId: run.id,
-          },
-          ttlMs: 4 * 60 * 60 * 1000,
+        // Hold the chat for this run: lock + bind so inbound_claim swallows the
+        // partner's reply and the main agent stays silent. Single source of
+        // truth shared with askHuman's muzzle (see flowConversationLocks).
+        await claimConversationForRun({
+          channel: result.channel,
+          accountId: result.accountId ?? null,
+          conversationId: result.to,
+          flowName: run.flowName,
+          runId: run.id,
+          workspaceId: run.workspaceId,
+          reason: "channel_send_outbound",
+          logger: api.logger,
         });
-        api.logger?.info?.(
-          `[flow-conversation-lock] bound conversation channel=${result.channel} accountId=${bindAccountId} conversationId=${result.to} bindingId=${bindRecord?.bindingId ?? "?"} status=${bindRecord?.status ?? "?"} expiresAt=${bindRecord?.expiresAt ?? "none"}`,
-        );
-        if (bindRecord?.bindingId) {
-          // Persist the bindingId on the lock so the release/clear
-          // paths can unbind precisely rather than relying on
-          // OpenClaw's own TTL.
-          try {
-            setConversationLockBindingId(
-              {
-                channel: result.channel,
-                accountId: result.accountId ?? null,
-                conversationId: result.to,
-              },
-              bindRecord.bindingId,
-            );
-          } catch (err) {
-            api.logger?.warn?.(`[flow-conversation-lock] persist bindingId failed: ${err instanceof Error ? err.message : String(err)}`);
-          }
-        }
-        } catch (err) {
-          api.logger?.warn?.(`[flow-conversation-lock] bind failed: ${err instanceof Error ? err.message : String(err)}`);
-        }
       }
       return {
         tool: tool.name,
@@ -673,6 +620,25 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
     return callAgent(api, params);
   });
 
+  // Inject a message into another agent session and wake it. This is the
+  // Concierge primitive: a partner reply caught by the flow is formatted as an
+  // [[e:inbound-flow-message]] turn and delivered into the operator's session.
+  // Rides the same per-session lane as the orchestrator's job-completion nudge
+  // (api.runtime.subagent.run), which serialises concurrent injects (no drop)
+  // for an existing session. The flow's own await gives restart durability; the
+  // lane gives in-process ordering. The artifact builds the marker + body; this
+  // delivers verbatim.
+  handlers.set("flow.runtime.injectIntoSession", async (params) => {
+    validateRuntimeGrantIfPresent("flow.runtime.injectIntoSession", params);
+    const run = requireRun(params);
+    const sessionKey = requiredString(params.sessionKey, "sessionKey");
+    const message = requiredString(params.message, "message");
+    const idempotencyKey = typeof params.idempotencyKey === "string" && params.idempotencyKey
+      ? params.idempotencyKey
+      : `inject_${run.id}_${newId()}`;
+    return injectMessageIntoSession(api, { runId: run.id, sessionKey, message, idempotencyKey });
+  });
+
   handlers.set("flow.runtime.skills.resolve", async (params) => {
     validateRuntimeGrantIfPresent("flow.runtime.skills.resolve", params);
     const run = requireRun(params);
@@ -681,6 +647,46 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
   });
 
   return handlers;
+}
+
+/**
+ * Land a message as a real turn in a target agent session AND wake its agent.
+ * Shared by the `injectIntoSession` runtime verb and by askHuman's session-inject
+ * delivery mode (the conductor injecting a step into the driver's session).
+ *
+ * deliver:false matches callAgent: the turn is recorded and the agent runs, but
+ * its reply is NOT pushed to an outbound channel (injecting into a session must
+ * not route a channel send; with multiple channels deliver:true throws). The
+ * agent decides what to do via its own tools/flow actions. subagent.run is only
+ * request-scoped and the local runtime bridge has no scope, so mirror callAgent:
+ * try the in-process backend, then fall back to a loopback gateway connection
+ * that re-enters with a request scope. That call rides the same per-session lane
+ * the orchestrator nudges use, so concurrent injects serialise (no drop).
+ */
+export async function injectMessageIntoSession(
+  api: OpenClawPluginApi,
+  args: { runId: string; sessionKey: string; message: string; idempotencyKey: string },
+): Promise<{ ok: true; deliveredRunId: string | null; sessionKey: string }> {
+  appendRuntimeEvent(args.runId, "session_inject", {
+    sessionKey: args.sessionKey,
+    chars: args.message.length,
+    idempotencyKey: args.idempotencyKey,
+  });
+  const runRequest = { sessionKey: args.sessionKey, message: args.message, deliver: false, idempotencyKey: args.idempotencyKey };
+  let backend = createPluginSubagentBackend(api as Parameters<typeof createPluginSubagentBackend>[0]);
+  try {
+    let started;
+    try {
+      started = await backend.run(runRequest);
+    } catch (err) {
+      if (!shouldFallbackToLoopbackSubagent(err)) throw err;
+      backend = await createLoopbackGatewaySubagentBackend();
+      started = await backend.run(runRequest);
+    }
+    return { ok: true, deliveredRunId: started?.runId ?? null, sessionKey: args.sessionKey };
+  } finally {
+    await backend.close().catch(() => undefined);
+  }
 }
 
 interface AcceptanceSmokeResult {
@@ -706,11 +712,30 @@ function resolveWorkspaceId(input: string): string {
 
 // Shared implementation of `flow.build`. Both the gateway RPC handler
 // (above) and the worker-callable `flow_build` plugin tool (in
-// runtime-v4/flowBuildTool.ts) call through this. Keeping it exported as
+// runtime/flowBuildTool.ts) call through this. Keeping it exported as
 // one function ensures the same validation, smoke gate, build creation,
 // and trigger registration regardless of how it's invoked — workers no
 // longer have to hand-roll a WebSocket gateway client to reach this code
 // path.
+// Resolve the v6 shape to stamp on a build. The source FLOW.md is the source
+// of truth (its `## Shape` section); an explicit `params.shape` overrides for
+// callers that already know it. Anything unrecognised, or an unreadable
+// source, falls back to state-machine so pre-v6 flows build unchanged.
+function resolveBuildShape(params: Record<string, unknown>, flowPath: string): FlowShape {
+  const known: FlowShape[] = ["state-machine", "agent", "llm-stepped"];
+  const explicit = typeof params.shape === "string" ? params.shape.trim() : "";
+  if ((known as string[]).includes(explicit)) return explicit as FlowShape;
+  try {
+    const src = typeof params.sourceText === "string" && params.sourceText
+      ? params.sourceText
+      : (existsSync(flowPath) ? readFileSync(flowPath, "utf8") : "");
+    if (src) return parseFlow(src, flowPath).shape;
+  } catch {
+    // unreadable / unparseable source -- fall through to the default
+  }
+  return DEFAULT_FLOW_SHAPE;
+}
+
 export async function runFlowBuild(params: Record<string, unknown>): Promise<{
   build: ReturnType<typeof createFlowBuild>;
   acceptance: Awaited<ReturnType<typeof runAcceptanceSmoke>> | null;
@@ -727,22 +752,83 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
   const flowName = requiredString(params.flowName, "flowName");
   const flowPath = requiredString(params.flowPath ?? params.sourcePath, "flowPath");
   const status = params.status === "failed" ? "failed" : "built";
-  const artifact = params.artifact as FlowArtifactSpec;
+  const shape = resolveBuildShape(params, flowPath);
+  let artifact = params.artifact as FlowArtifactSpec;
   const effectiveCompileReport = mergeCompileReportFromManifest(params);
   let acceptanceSmoke: Awaited<ReturnType<typeof runAcceptanceSmoke>> | null = null;
+  // Pin the build: copy (vendor) the runtime into the flow dir so the accepted
+  // build runs against exactly the runtime it was smoke-tested with, instead of
+  // a shared symlink that could drift underneath it. Done BEFORE the smoke so
+  // the smoke spawn resolves `flowdown-runtime` from the copy.
+  let runtimeVersion: string | null = null;
+  let agentEntryPoint: Record<string, unknown> | null = null;
 
-  if (status === "built") {
+  // Agent shape: no compiler. When no artifact was supplied, instantiate the
+  // shared backbone (copy its artifact.mjs into the flow dir + read its
+  // entry-point schema) so the rest of the build is uniform across shapes.
+  let agentSmokeInput: Record<string, unknown> | null = null;
+  if (shape === "agent" && !artifact) {
+    const inst = instantiateAgentFlowArtifact({ workspaceId, flowName, flowPath });
+    artifact = inst.artifact;
+    agentEntryPoint = inst.entryPointInputSchema;
+    agentSmokeInput = inst.smokeInput;
+  }
+
+  if (status === "built" && shape === "agent") {
+    // Agent build: skip the state-machine acceptance validators (coverage
+    // contract / primitive usage / scenarios assume codegen and don't apply).
+    // Vendor the runtime, then smoke the backbone so it must start cleanly.
+    if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
+      runtimeVersion = vendorRuntimeIntoFlow(artifact.cwd).runtimeVersion;
+    }
+    acceptanceSmoke = await runAcceptanceSmoke({
+      workspaceId,
+      flowName,
+      flowPath,
+      artifact,
+      smokeInput: (agentSmokeInput ?? {}) as Record<string, unknown>,
+      smokeTape: [],
+      smokeTimeoutMs: resolveSmokeTimeoutMs(params),
+      credentialEnv: resolveCredentialEnv(params),
+    });
+  } else if (status === "built" && shape === "llm-stepped") {
+    // llm-stepped build: a hand-written backbone (the conductor), NOT codegen — so
+    // skip the state-machine coverage / primitive / scenario validators (they assume
+    // a compiled artifact), exactly like the agent branch. But DO run the live-resume
+    // smoke with the reply tape so the conductor's spawn -> inject -> report -> resume
+    // loop is exercised for real (the same gate that proved the state-machine resume).
+    const smokeInput = resolveSmokeInput(params);
+    const smokeTape = resolveSmokeTape(params);
+    validateBuildAcceptanceInputs({ artifact, smokeInput, smokeTape });
+    if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
+      runtimeVersion = vendorRuntimeIntoFlow(artifact.cwd).runtimeVersion;
+    }
+    acceptanceSmoke = await runAcceptanceSmoke({
+      workspaceId,
+      flowName,
+      flowPath,
+      artifact,
+      smokeInput: (smokeInput ?? {}) as Record<string, unknown>,
+      smokeTape,
+      smokeTimeoutMs: resolveSmokeTimeoutMs(params),
+      credentialEnv: resolveCredentialEnv(params),
+    });
+  } else if (status === "built") {
     const smokeInput = resolveSmokeInput(params);
     const smokeTape = resolveSmokeTape(params);
     validateBuildAcceptanceInputs({ artifact, smokeInput, smokeTape });
     validateCoverageContract({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
     validateCoverageReachability({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
+    validateEntryInvocation({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
     validatePrimitiveUsage({
       flowPath,
       artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
       triggerSubscriptions: Array.isArray(params.triggerSubscriptions) ? params.triggerSubscriptions : [],
     });
     validateScenarios({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined, credentialEnv: resolveCredentialEnv(params) });
+    if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
+      runtimeVersion = vendorRuntimeIntoFlow(artifact.cwd).runtimeVersion;
+    }
     acceptanceSmoke = await runAcceptanceSmoke({
       workspaceId,
       flowName,
@@ -759,12 +845,14 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     workspaceId,
     flowName,
     flowPath,
+    shape,
+    runtimeVersion,
     sourceText: typeof params.sourceText === "string" ? params.sourceText : undefined,
     artifact,
     compileReport: effectiveCompileReport,
     specHashes: isPlainObject(params.specHashes) ? params.specHashes as Record<string, string> : undefined,
     status,
-    entryPointInputSchema: resolveEntryPointInputSchema(params),
+    entryPointInputSchema: agentEntryPoint ?? resolveEntryPointInputSchema(params),
   });
 
   const triggers = status === "built"
@@ -1034,6 +1122,30 @@ function resolveArtifactPath(params: { flowPath: string; artifactCwd?: string })
  * Absence of a channel.message trigger relaxes (1) — pipeline/cron/webhook
  * flows aren't required to use the conversation primitives.
  */
+/**
+ * The artifact is spawned as `node artifact.mjs`, so it MUST invoke main() at
+ * module load — via `runArtifact(main)` (optionally guarded by `import.meta.url`).
+ * A compiler that omits this produces a file that loads, defines main, and exits 0
+ * without running anything (a real, observed compiler flake — the smoke imports
+ * main directly so it passes, but production never calls it). Reject the build so
+ * the no-op artifact never ships and the compiler is forced to regenerate.
+ */
+function validateEntryInvocation(params: { flowPath: string; artifactCwd?: string }): void {
+  const artifactPath = resolveArtifactPath(params);
+  if (!artifactPath || !existsSync(artifactPath)) return; // other gates handle a missing artifact
+  const source = readFileSync(artifactPath, "utf8");
+  const invokesMain = /runArtifact\s*\(\s*main\b/.test(source)
+    || (/import\.meta\.url/.test(source) && /\bmain\s*\(/.test(source));
+  if (!invokesMain) {
+    throw new Error(
+      "Flowdown build acceptance failed: artifact.mjs never invokes main() at module load. " +
+      "It is spawned as `node artifact.mjs`, so it must end with `runArtifact(main)` " +
+      "(optionally guarded by `import.meta.url`), or it loads and exits 0 without doing anything. " +
+      "See flowdown/runtime/js/lib/examples/approval-request/artifact.mjs.",
+    );
+  }
+}
+
 function validatePrimitiveUsage(params: {
   flowPath: string;
   artifactCwd?: string;
@@ -1399,7 +1511,77 @@ async function runAcceptanceSmoke(params: {
     agentId: "passthrough",
     triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
   });
-  const final = await waitForTerminalRun(run.id, timeoutMs, { acceptSuspended: v4Mode });
+  let final = await waitForTerminalRun(run.id, timeoutMs, { acceptSuspended: v4Mode });
+
+  // Live-resume build check. If the smokeTape carries scripted replies, drive the
+  // suspended run to COMPLETION through the real reply path (completeAskWithReply —
+  // the same code a live inbound takes: schema-parse → ask.completed → resume) and
+  // require it to finish. A broken suspend/resume/parse/decode then fails the build
+  // instead of a live run. Opt-in + additive: tapes with no replies behave as
+  // before (the older "suspended is proof it started" acceptance).
+  const tapeReplies = extractTapeReplies(params.smokeTape);
+  if (v4Mode && tapeReplies.length > 0 && _gatewayApi) {
+    // Track which asks we've answered by correlationId. Completing an ask wakes the
+    // run ASYNCHRONOUSLY (publish ask.completed -> dispatcher resumes a fresh
+    // artifact process), so right after completeAskWithReply the run is still in its
+    // OLD "suspended" state for a beat. We must wait for genuine progress — the run
+    // reaching a terminal state, or suspending on a NEW (unanswered) ask — not accept
+    // that stale suspend (which used to make the check give up one tick before the
+    // flow actually completed).
+    const answered = new Set<string>();
+    const isOpenHuman = (a: { kind?: string; status?: string; correlationId: string }) =>
+      a.kind === "human"
+      && !["completed", "timed_out", "cancelled", "failed"].includes(String(a.status))
+      && !answered.has(a.correlationId);
+    let guard = 0;
+    while (!TERMINAL_STATUSES.has(final.status) && guard++ < 16) {
+      const open = listAsks({ ownerRunId: run.id }).filter(isOpenHuman);
+      if (open.length === 0) break; // suspended on a timer/webhook, not a human ask
+      let delivered = 0;
+      for (const ask of open) {
+        const reply = matchTapeReply(tapeReplies, ask);
+        if (reply == null) continue;
+        await completeAskWithReply(
+          _gatewayApi,
+          { correlationId: ask.correlationId, ownerRunId: ask.ownerRunId, schema: ask.schema },
+          reply,
+        );
+        answered.add(ask.correlationId);
+        delivered++;
+      }
+      if (delivered === 0) {
+        throw new Error(
+          "Flowdown live-resume check: the run suspended on ask(s) with no matching smokeTape reply, so the resume path is untested. " +
+          `Add a tape entry { for, reply } for: ${open.map((a) => `"${String(a.ownerStep ?? a.goal ?? a.correlationId).slice(0, 40)}"`).join(", ")}.`,
+        );
+      }
+      final = await waitForResumeOrNextAsk(run.id, answered, timeoutMs);
+    }
+    if (final.status !== "completed") {
+      throw new Error(
+        `Flowdown live-resume check: the flow did not complete after its replies (status=${final.status}). ` +
+        "The suspend/resume path is broken — a real reply would not drive this flow to completion.",
+      );
+    }
+    // Completed is necessary but not sufficient: a flow that errors calls rt.result
+    // with ok:false and still reaches "completed". Require a SUCCESSFUL outcome.
+    // Read the result from the reliable result_saved event (getRun's snapshot may
+    // not carry `output`). The payload is { result: <output> }; the output may be
+    // at .result, .result.data, or be the result itself — check each for failure.
+    const resultEvts = listEvents({ runId: run.id }).filter((e) => e.kind === "result_saved");
+    const lastPayload = (resultEvts.length ? resultEvts[resultEvts.length - 1].payload : final.output) as Record<string, unknown> | null;
+    const r = (lastPayload?.result ?? lastPayload ?? {}) as Record<string, unknown>;
+    const layers = [r, r.data].filter((x): x is Record<string, unknown> => !!x && typeof x === "object");
+    const okFlag = layers.map((l) => l.ok).find((v) => v === false || v === true);
+    const code = layers.map((l) => String(l.code ?? "")).find((c) => c) ?? "";
+    if (okFlag === false || /error|fail/i.test(code)) {
+      throw new Error(
+        `Flowdown live-resume check: the flow completed with a FAILURE result (${code || "ok:false"}). ` +
+        "A real reply did not drive it to a successful outcome.",
+      );
+    }
+  }
+
   const okStatuses = v4Mode ? ["completed", "suspended"] : ["completed"];
   if (!okStatuses.includes(final.status)) {
     const events = listEvents({ runId: run.id, limit: 10 });
@@ -1416,6 +1598,66 @@ async function runAcceptanceSmoke(params: {
     runId: run.id,
     events: listEvents({ runId: run.id }).length,
   };
+}
+
+/** Pull `{ for?, reply }` entries out of a smokeTape — the scripted replies that
+ *  drive the live-resume build check. Entries without a `reply` string are ignored
+ *  (a normal trigger-payload tape), so the check is opt-in per flow. */
+function extractTapeReplies(tape: unknown): { for?: string; reply: string }[] {
+  if (!Array.isArray(tape)) return [];
+  const out: { for?: string; reply: string }[] = [];
+  for (const e of tape) {
+    if (e && typeof e === "object" && typeof (e as { reply?: unknown }).reply === "string") {
+      const forVal = (e as { for?: unknown }).for;
+      out.push({ for: typeof forVal === "string" ? forVal : undefined, reply: (e as { reply: string }).reply });
+    }
+  }
+  return out;
+}
+
+/** Pick the scripted reply for an open ask: by `for` (matched against the ask's
+ *  step or goal), else the first reply with no `for` (a single-ask flow). */
+function matchTapeReply(
+  replies: { for?: string; reply: string }[],
+  ask: { ownerStep?: string | null; goal?: string | null; correlationId: string },
+): string | null {
+  for (const r of replies) {
+    if (!r.for) continue;
+    if (ask.ownerStep === r.for || (typeof ask.goal === "string" && ask.goal.includes(r.for))) return r.reply;
+  }
+  const wildcard = replies.find((r) => !r.for);
+  return wildcard ? wildcard.reply : null;
+}
+
+/**
+ * Wait for a resumed run to make real progress: return when it reaches a terminal
+ * state, OR when it suspends on a NEW human ask we haven't answered yet (a
+ * multi-ask flow). A bare "suspended" on an already-answered ask is NOT progress —
+ * the resume just hasn't fired in this tick — so we keep polling. This closes the
+ * race where completeAskWithReply wakes the run asynchronously and the check would
+ * otherwise read the pre-resume "suspended" status and give up too early.
+ */
+async function waitForResumeOrNextAsk(
+  runId: string,
+  answered: Set<string>,
+  timeoutMs: number,
+): Promise<FlowRun> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const run = getRun(runId);
+    if (!run) throw new Error(`flow run not found: ${runId}`);
+    if (TERMINAL_STATUSES.has(run.status)) return run;
+    if (run.status === "suspended") {
+      const openNew = listAsks({ ownerRunId: runId }).some(
+        (a) => a.kind === "human"
+          && !["completed", "timed_out", "cancelled", "failed"].includes(String(a.status))
+          && !answered.has(a.correlationId),
+      );
+      if (openNew) return run;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`Flowdown acceptance smoke timed out after ${timeoutMs}ms for run ${runId}.`);
 }
 
 async function waitForTerminalRun(
@@ -1626,6 +1868,60 @@ function deriveEmailSubject(body: string): string {
   return cleaned.length > MAX ? `${cleaned.slice(0, MAX - 1).trimEnd()}…` : cleaned;
 }
 
+/**
+ * Resolve the workspace's default email account id from openclaw.json
+ * (channels.email): the configured `defaultAccount` if valid, else the sole
+ * account when exactly one is configured, else null (ambiguous → caller errors).
+ * Mirrors the email plugin's resolveDefaultAccountId without coupling to it.
+ */
+function resolveDefaultEmailAccountId(): string | null {
+  try {
+    const cfgPath = join(homedir(), ".openclaw", "openclaw.json");
+    if (!existsSync(cfgPath)) return null;
+    const cfg = JSON.parse(readFileSync(cfgPath, "utf8")) as {
+      channels?: { email?: { defaultAccount?: string; accounts?: Record<string, unknown> } };
+    };
+    const email = cfg.channels?.email;
+    const accounts = email?.accounts && typeof email.accounts === "object" ? Object.keys(email.accounts) : [];
+    if (email?.defaultAccount && accounts.includes(email.defaultAccount)) return email.defaultAccount;
+    return accounts.length === 1 ? accounts[0] : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Would an inbound email FROM `address` be let through the account's allowFrom
+ * spam gate? Mirrors the email channel's filter: allowFrom is a case-insensitive
+ * glob list (`*` wildcard); an empty/absent list means "allow everyone". Returns
+ * true on any uncertainty (no config, unknown account, parse error) so callers
+ * only ever warn when we are CONFIDENT the address is blocked — never a false
+ * alarm. Used to flag the dead-end where a flow emails a contact and then awaits
+ * a reply that the gate would silently drop. See .local/email-testers.md.
+ */
+export function isEmailSenderAllowed(accountIdInput: string | null | undefined, address: string): boolean {
+  try {
+    const addr = address.trim().toLowerCase();
+    if (!addr) return true;
+    const cfgPath = join(homedir(), ".openclaw", "openclaw.json");
+    if (!existsSync(cfgPath)) return true;
+    const cfg = JSON.parse(readFileSync(cfgPath, "utf8")) as {
+      channels?: { email?: { accounts?: Record<string, { filters?: { allowFrom?: unknown } }> } };
+    };
+    const accounts = cfg.channels?.email?.accounts ?? {};
+    const accountId = accountIdInput?.trim() || resolveDefaultEmailAccountId() || undefined;
+    const allow = accountId ? accounts[accountId]?.filters?.allowFrom : undefined;
+    if (!Array.isArray(allow) || allow.length === 0) return true; // empty list = allow all
+    return allow.some((entry) => {
+      if (typeof entry !== "string" || !entry.trim()) return false;
+      const pat = entry.trim().toLowerCase().replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+      return new RegExp(`^${pat}$`).test(addr);
+    });
+  } catch {
+    return true;
+  }
+}
+
 export async function sendRuntimeChannelMessage(
   api: OpenClawPluginApi,
   params: {
@@ -1641,6 +1937,16 @@ export async function sendRuntimeChannelMessage(
   const to = params.to.trim();
   const text = params.text;
 
+  // Build/smoke: suppress the actual outbound (no real email/telegram leaves the
+  // box) but report success, so the CALLER still registers its pending ask + wait.
+  // This is what lets the live-resume build check exercise the real suspend→resume
+  // without sending — "test mode suppresses the SEND, not the ASK". Live runs never
+  // set these flags. (Also protects against a flow that forgets its isTestMode
+  // guard from emailing real people during a build.)
+  if (process.env.FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS === "1" || process.env.FLOWDOWN_ACCEPTANCE_SMOKE === "1") {
+    return { ok: true, channel, to, accountId: params.accountId ?? null };
+  }
+
   // Email is a separate plugin (@openclaw/email) whose runtime singleton
   // is reachable via globalThis (the cross-plugin coordination pattern
   // both plugins use to survive openclaw's multi-evaluation model). We
@@ -1649,9 +1955,14 @@ export async function sendRuntimeChannelMessage(
   // build/deploy story; reading the globalThis singleton is the same
   // thing without the coupling.
   if (channel === "email") {
-    const accountId = params.accountId?.trim();
+    // Default to the workspace's configured email account when the caller gives
+    // none — the common case (one account). This lets a flow send email without
+    // hardcoding the account (e.g. the committed agent backbone, which reads its
+    // account from config, not a baked-in name). Ambiguous (multiple, no
+    // default) still errors so we never guess.
+    const accountId = params.accountId?.trim() || resolveDefaultEmailAccountId();
     if (!accountId) {
-      return { ok: false, error: "email send requires accountId" };
+      return { ok: false, error: "email send requires accountId (none given and no single default email account is configured)" };
     }
     const runtime = getEmailChannelRuntimeFromGlobal();
     if (!runtime) {

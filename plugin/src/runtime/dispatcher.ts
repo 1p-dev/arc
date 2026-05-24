@@ -1,0 +1,624 @@
+// v4 dispatcher.
+//
+// Subscribes to events from internal providers (via bindEventBus +
+// `runtime_v4.event`) and from external channel plugins (via api.on
+// "message_received"), matches them against open flow_run_waits, and
+// resumes the awaiting run.
+//
+// Runs alongside the existing v3 flowTriggerRuntime — does not replace
+// it. The v3 runtime continues to dispatch channel.message events to
+// flow trigger SUBSCRIPTIONS (spawning new runs); v4 dispatches the
+// same events (plus internal ones) to AWAITS (resuming runs).
+
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import { resumeArtifactRun } from "./resumeRunner.js";
+import { listOpenWaits, markMatched, markTimedOut, findDueWakes } from "./runWaits.js";
+import {
+  findDueTimeouts as findDueAskTimeouts,
+  findOpenAskAwaitingInboundFrom,
+  listOpenAsksForMediator,
+  markCompleted as markAskCompleted,
+  markTimedOut as markAskTimedOut,
+  touchIdleDeadline,
+} from "./pendingAsks.js";
+import { resolveConversationBindingRecord } from "openclaw/plugin-sdk/conversation-runtime";
+import { findChannelByAddress } from "./contacts.js";
+import { publishEvent, getInternalBus } from "./eventBus.js";
+import { matchEvent, findWinningChildMatcher } from "./matcher.js";
+import { callAgent } from "../flowRuntimeGateway.js";
+import { findExpiredWebhooks, revokeWebhook } from "../webhooks/webhook.js";
+import type { EventMatcher, FlowEvent, FlowRunWait } from "./types.js";
+
+let _api: OpenClawPluginApi | null = null;
+let _sweepTimer: NodeJS.Timeout | null = null;
+
+const SWEEP_INTERVAL_MS = 10_000;
+
+export function startDispatcher(api: OpenClawPluginApi): void {
+  _api = api;
+
+  // Listen for INTERNAL events (mediator/agent/sub-flow/webhook/timer).
+  // Internal providers publish via the in-process EventEmitter
+  // exported by eventBus.ts (getInternalBus()). The OpenClaw plugin
+  // SDK does NOT expose an `api.emit` primitive, so an earlier
+  // attempt to publish via api.emit("runtime_v4.event", ...) silently
+  // failed and the dispatcher never woke. The shared EventEmitter is
+  // process-local and stashed on globalThis so plugin double-eval
+  // doesn't end up with two competing instances.
+  getInternalBus().on("runtime_v4.event", (payload: unknown) => {
+    const event = (payload as { event?: FlowEvent } | undefined)?.event;
+    if (event) void dispatch(event);
+  });
+
+  // Listen for EXTERNAL events. Today only channel.message is in scope;
+  // additional event types (channel.reaction, etc.) become matchable here
+  // as their plugins surface them.
+  (api as any).on?.("message_received", async (event: unknown, context: unknown) => {
+    const e = normaliseChannelMessage(event, context);
+    if (!e) return;
+    // Inbound enrichment: attach contact info (if the sender's address
+    // is in the contacts directory) so flows/agents see "from Alice
+    // (customer)" rather than just an opaque channel address.
+    enrichInboundWithContact(e);
+
+    // FIRST: check whether this inbound is the reply to a pending ask.
+    // Per planning/flowdown-v5/SKELETON.md, `ask` is "send + await
+    // matching inbound on the destination conversation". If there's an
+    // open ask whose resolved destination matches this inbound's
+    // (channel, accountId, senderAddress), the inbound IS the reply —
+    // we complete the ask and DO NOT also fire normal channel.message
+    // triggers on the same message (that would double-process).
+    try {
+      const completed = await tryCompletePendingAskFromInbound(api, e);
+      if (completed) {
+        api.logger?.info?.(
+          `[runtime ask_human] inbound completed ask correlationId=${completed.correlationId} ` +
+          `runId=${completed.ownerRunId} from=${(e.payload as { senderId?: string }).senderId}`,
+        );
+        // Publish ask.completed so the awaiting run's matcher fires.
+        return; // skip channel.message dispatch — this message was a reply.
+      }
+    } catch (err) {
+      api.logger?.warn?.(`[runtime ask-match] ${(err as Error).message}`);
+    }
+
+    // Auto-touch any open asks bound to the session that owns this
+    // inbound conversation. The host LLM hasn't acted on the ask yet
+    // (it'll see the inbound on its next turn), but the operator IS
+    // engaging with the conversation — so idleDeadline should reset.
+    // SURFACE.md § 7.
+    try {
+      autoTouchForInbound(e);
+    } catch (err) {
+      api.logger?.warn?.(`[runtime auto-touch] ${(err as Error).message}`);
+    }
+    void dispatch(e);
+  });
+
+  // Start the sweep tick for timer-based wakes and ask deadline timeouts.
+  if (_sweepTimer) clearInterval(_sweepTimer);
+  _sweepTimer = setInterval(() => {
+    void sweep().catch((err) => api.logger?.warn?.(`[runtime sweep] ${(err as Error).message}`));
+  }, SWEEP_INTERVAL_MS);
+}
+
+export function stopDispatcher(): void {
+  if (_sweepTimer) {
+    clearInterval(_sweepTimer);
+    _sweepTimer = null;
+  }
+  _api = null;
+}
+
+// ---------------------------------------------------------------------------
+// Event dispatch — match against open waits and resume the winning one.
+// ---------------------------------------------------------------------------
+
+async function dispatch(event: FlowEvent): Promise<void> {
+  const open = listOpenWaits({ limit: 5000 });
+  for (const wait of open) {
+    if (!matchEvent(wait.matcher, event)) continue;
+
+    const claimed = markMatched(wait.waitId, event.id);
+    if (!claimed || claimed.status !== "matched") continue; // someone beat us; skip
+
+    const winning = findWinningChildMatcher(wait.matcher, event);
+    const matchedAwait = winning
+      ? winning.kind === "correlation"
+        ? { kind: winning.kind as EventMatcher["kind"], id: winning.id }
+        : { kind: winning.kind as EventMatcher["kind"] }
+      : { kind: wait.matcher.kind as EventMatcher["kind"] };
+
+    await safeResume(wait, event, matchedAwait);
+
+    // Most matchers consume the event entirely (single-shot, single-winner).
+    // For correlation/webhook matches, an event has exactly one matching wait
+    // because correlationIds are unique. For channel_message a single inbound
+    // can in principle wake multiple waits (different runs listening for the
+    // same conversation); the loop continues to give later waits their shot.
+    if (winning?.kind === "correlation" || winning?.kind === "webhook") {
+      return;
+    }
+  }
+}
+
+async function safeResume(
+  wait: FlowRunWait,
+  event: FlowEvent,
+  matchedAwait: { kind: EventMatcher["kind"]; id?: string },
+): Promise<void> {
+  try {
+    await resumeArtifactRun({ runId: wait.runId, matchedAwait, event });
+  } catch (err) {
+    _api?.logger?.warn?.(
+      `[runtime dispatch] resume failed run=${wait.runId} wait=${wait.waitId}: ${(err as Error).message}`,
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Sweep — find timed-out asks and waits, publish synthetic events.
+// ---------------------------------------------------------------------------
+
+async function sweep(): Promise<void> {
+  // 1. Asks whose idle or hard deadline has elapsed.
+  for (const { ask, reason } of findDueAskTimeouts()) {
+    markAskTimedOut(ask.correlationId, reason);
+    publishEvent({
+      type: "ask.timeout",
+      source: sourceForAskKind(ask.kind),
+      correlationId: ask.correlationId,
+      payload: { reason },
+    });
+  }
+
+  // 2. Webhook registrations whose expiresAt has passed. Revoking now
+  // means the next inbound POST gets a clean 404 rather than firing a
+  // stale wait. The corresponding flow_run_waits row, if still open,
+  // will time out separately via its own timeoutMs (handled below).
+  for (const expired of findExpiredWebhooks()) {
+    revokeWebhook(expired.name, "expired");
+  }
+
+  // 3. Waits whose own timeoutMs OR timer.at has fired.
+  for (const wait of findDueWakes()) {
+    // Distinguish: timer matcher (or any_of-with-timer) vs an own-timeoutMs
+    // on a non-timer matcher. Either way the dispatcher publishes a synthetic
+    // event for THIS wait id.
+    const isTimerMatch = isTimerMatcher(wait.matcher);
+    if (isTimerMatch) {
+      const at = timerAt(wait.matcher);
+      publishEvent({
+        type: "timer.fired",
+        source: "internal:timer",
+        correlationId: wait.waitId,
+        payload: { at },
+      });
+      // We don't markMatched here directly — dispatcher will pick up the
+      // event we just published on the next tick. (But for safety, also
+      // mark the row matched so we don't refire.)
+      markMatched(wait.waitId, `synthetic_${wait.waitId}`);
+    } else {
+      // Own timeoutMs elapsed on a non-timer matcher: synthesise an
+      // await.timeout event and resume the run directly.
+      markTimedOut(wait.waitId);
+      const event: FlowEvent = {
+        id: `evt_${wait.waitId}_timeout`,
+        type: "await.timeout",
+        source: "internal:dispatcher",
+        correlationId: wait.waitId,
+        payload: { reason: "await_timeout" },
+        when: new Date().toISOString(),
+      };
+      await safeResume(wait, event, { kind: wait.matcher.kind });
+    }
+  }
+}
+
+function isTimerMatcher(m: EventMatcher): boolean {
+  if (m.kind === "timer") return true;
+  if (m.kind === "any_of") return m.matchers.some((child) => isTimerMatcher(child));
+  return false;
+}
+
+function timerAt(m: EventMatcher): string | null {
+  if (m.kind === "timer") return m.at;
+  if (m.kind === "any_of") {
+    for (const child of m.matchers) {
+      const at = timerAt(child);
+      if (at) return at;
+    }
+  }
+  return null;
+}
+
+function sourceForAskKind(kind: string): string {
+  if (kind === "agent") return "internal:agent-runner";
+  if (kind === "human") return "internal:mediator";
+  if (kind === "flow") return "internal:sub-flow-runner";
+  return "internal:unknown";
+}
+
+/**
+ * Mutate the channel.message event's payload in-place to add a
+ * `contact` field if the sender's (channel, address) tuple is in the
+ * directory. Used by flows and agents to skip address→identity
+ * derivation logic. Quiet no-op when no match.
+ */
+function enrichInboundWithContact(event: FlowEvent): void {
+  if (event.type !== "channel.message") return;
+  const payload = event.payload as Record<string, unknown>;
+  const channel = typeof payload.channel === "string" ? payload.channel : "";
+  // The "from" of a channel.message is the sender's address on the
+  // remote side. For email this is the sender email, for telegram a
+  // user id, etc. Different channels surface it under different keys;
+  // `senderId` is the canonical one set by normaliseChannelMessage.
+  const senderId = typeof payload.senderId === "string" ? payload.senderId : "";
+  const account = typeof payload.accountId === "string" ? payload.accountId : undefined;
+  if (!channel || !senderId) return;
+
+  let hit;
+  try {
+    hit = findChannelByAddress({ channel, address: senderId, account: account ?? null });
+  } catch {
+    hit = null;
+  }
+  if (!hit) return;
+
+  payload.contact = {
+    id: hit.contact.id,
+    displayName: hit.contact.displayName,
+    kind: hit.contact.kind,
+  };
+}
+
+/**
+ * Reset the idle timer on every open ask bound to the given session.
+ * Used by the `before_message_write` hook when the assistant writes
+ * an outbound on the host conversation — SURFACE.md § 7 includes
+ * "mediator's outbound through channel_send on the bound channel" in
+ * the auto-touch list, and the host LLM IS the mediator under Pattern
+ * A. This is the outbound counterpart to autoTouchForInbound.
+ */
+export function autoTouchForSession(sessionKey: string): number {
+  if (!sessionKey) return 0;
+  const asks = listOpenAsksForMediator(sessionKey);
+  for (const ask of asks) {
+    touchIdleDeadline(ask.correlationId);
+  }
+  return asks.length;
+}
+
+/**
+ * If this inbound channel message is the reply to a pending ask, mark
+ * the ask completed with the inbound text as the result payload and
+ * publish `ask.completed` so the awaiting flow run resumes.
+ *
+ * Match shape: (channel, accountId, senderAddress) on the inbound must
+ * equal the (channel, accountId, address) of the ask's RESOLVED
+ * destination. The ask was sent TO that conversation; the next inbound
+ * FROM that conversation is the reply.
+ *
+ * Returns the completed ask or null if no match.
+ *
+ * Why this lives in the runtime (not in the artifact or a mediator
+ * subagent): the runtime owns the contract that "complete_ask only
+ * fires for a real inbound on the asked-to conversation". Putting it
+ * here means there is no code path that fabricates consent from
+ * context — the only thing that can complete an ask is a message that
+ * actually arrived on the channel.
+ */
+async function tryCompletePendingAskFromInbound(api: OpenClawPluginApi, event: FlowEvent): Promise<{ correlationId: string; ownerRunId: string } | null> {
+  if (event.type !== "channel.message") return null;
+  const payload = (event.payload ?? {}) as Record<string, unknown>;
+  const channel = typeof payload.channel === "string" ? payload.channel : "";
+  const senderId = typeof payload.senderId === "string" ? payload.senderId : "";
+  const accountId = typeof payload.accountId === "string" ? payload.accountId : null;
+  if (!channel || !senderId) return null;
+
+  // Resolve the inbound sender to a contactId so the matcher can also
+  // accept replies that came from a DIFFERENT channel-address than the
+  // one the ask was sent to — provided both addresses belong to the
+  // same contact (multi-channel contacts).
+  let contactId: string | null = null;
+  try {
+    const hit = findChannelByAddress({
+      channel,
+      address: senderId,
+      account: accountId ?? undefined,
+    });
+    contactId = hit?.contact.id ?? null;
+  } catch {
+    contactId = null;
+  }
+
+  // Prefer the RAW body (it keeps the quoted original a reply carries) over the
+  // agent-facing text (which has the quote stripped), so a code tucked in the
+  // original body survives the round-trip when the channel surfaces it.
+  const rawBody = typeof payload.rawBody === "string" ? payload.rawBody : "";
+  const plainText = typeof payload.text === "string" ? payload.text : "";
+  const ask = findOpenAskAwaitingInboundFrom({
+    channel,
+    accountId,
+    address: senderId,
+    contactId,
+    text: (rawBody || plainText) || null,
+    subject: typeof payload.subject === "string" ? payload.subject : null,
+  });
+  if (!ask) return null;
+
+  // Reply payload: pass the inbound message through verbatim (text / subject /
+  // raw) so the artifact and the agent shape always see the human's own words.
+  const replyPayload: Record<string, unknown> = {
+    text: typeof payload.text === "string" ? payload.text : "",
+    subject: typeof payload.subject === "string" ? payload.subject : undefined,
+    senderId,
+    channel,
+    accountId: accountId ?? undefined,
+    receivedAt: typeof payload.ts === "number" ? new Date(payload.ts).toISOString() : new Date().toISOString(),
+    raw: payload, // full inbound for advanced flows that want it
+  };
+
+  const replyText = (rawBody || plainText || "").trim();
+  await completeAskWithReply(api, ask, replyText, replyPayload, "internal:channel-dispatcher");
+  return { correlationId: ask.correlationId, ownerRunId: ask.ownerRunId };
+}
+
+/**
+ * Complete an open human ask with a reply and wake its run. This is the ONE place
+ * that turns a reply into a resume — used both by the live dispatcher (inbound
+ * email/telegram) and by the build-acceptance smoke (scripted reply tape), so the
+ * smoke exercises the EXACT same path a real reply takes: schema-parse → mark
+ * completed → publish ask.completed (which the dispatcher matches to resume).
+ *
+ * When the ask declared a decision-like schema (an enum-constrained field, e.g.
+ * {outcome: approved|rejected}), the human answers in prose ("yes, go ahead"), so
+ * we parse the prose against the ask's own schema and merge the structured fields
+ * IN ADDITION to the raw text (never clobbering it) — `replyTo()`/payload.<field>
+ * then work, and the agent shape still reads the original words. Best-effort: any
+ * parse failure leaves the raw payload untouched.
+ */
+export async function completeAskWithReply(
+  api: OpenClawPluginApi,
+  ask: { correlationId: string; ownerRunId: string; schema?: unknown },
+  replyText: string,
+  basePayload: Record<string, unknown> = {},
+  source = "internal:reply",
+): Promise<void> {
+  const replyPayload: Record<string, unknown> = { text: replyText, ...basePayload };
+  if (replyText && schemaWantsStructuredParse(ask.schema)) {
+    try {
+      const parsed = await parseReplyAgainstSchema(api, ask.ownerRunId, ask.schema, replyText);
+      if (parsed && typeof parsed === "object") {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (!(k in replyPayload)) replyPayload[k] = v;
+        }
+        replyPayload.parsed = parsed;
+        api.logger?.info?.(`[runtime ask-match] parsed reply against ask schema correlationId=${ask.correlationId} keys=${Object.keys(parsed).join(",")}`);
+      }
+    } catch (err) {
+      api.logger?.warn?.(`[runtime ask-match] reply schema-parse failed (using raw): ${(err as Error).message}`);
+    }
+  }
+  markAskCompleted(ask.correlationId, replyPayload);
+  publishEvent({
+    type: "ask.completed",
+    source,
+    correlationId: ask.correlationId,
+    payload: replyPayload,
+  });
+}
+
+/**
+ * A "decision-like" ask schema is one a human answers in prose that we should turn
+ * into structured fields. Two compiler shapes qualify:
+ *  - a plain object whose properties include an enum/const-constrained field
+ *    (e.g. {outcome: "approved"|"rejected"}); or
+ *  - a oneOf/anyOf union of such objects — the discriminated form the compiler
+ *    actually emits, e.g. oneOf:[{outcome:{const:"approved"}},
+ *    {outcome:{const:"rejected"}, reason}, {outcome:{const:"unclear"}, rawReply}].
+ * Free-text asks (no enum/const, no union) are left as raw text so we don't add an
+ * LLM hop where none is needed.
+ */
+function schemaWantsStructuredParse(schema: unknown): boolean {
+  if (!schema || typeof schema !== "object") return false;
+  const s = schema as Record<string, unknown>;
+  const branches = unionBranches(s);
+  if (branches.length > 0) return branches.some(objectHasConstrainedField);
+  return objectHasConstrainedField(s);
+}
+
+/** The object variants of a oneOf/anyOf union (empty array if not a union). */
+function unionBranches(s: Record<string, unknown>): Record<string, unknown>[] {
+  const u = (Array.isArray(s.oneOf) ? s.oneOf : Array.isArray(s.anyOf) ? s.anyOf : []) as unknown[];
+  return u.filter((b): b is Record<string, unknown> => !!b && typeof b === "object");
+}
+
+/** True if an object schema has at least one enum- or const-constrained property. */
+function objectHasConstrainedField(s: Record<string, unknown>): boolean {
+  if (s.type !== "object" || !s.properties || typeof s.properties !== "object") return false;
+  return Object.values(s.properties as Record<string, unknown>).some((p) => {
+    if (!p || typeof p !== "object") return false;
+    const pp = p as { enum?: unknown };
+    return (Array.isArray(pp.enum) && pp.enum.length > 0) || "const" in (p as object);
+  });
+}
+
+/**
+ * Reduce a decision schema to a single flat object schema the agent's json_schema
+ * response format always accepts. A oneOf/anyOf union of object variants is merged:
+ * a field expressed as `const` across the branches becomes an `enum` of those
+ * consts (the discriminant the model picks); other properties are unioned; a field
+ * required in EVERY branch stays required, the rest become optional. A plain object
+ * schema is returned unchanged. This is what lets a prose reply be parsed into
+ * {outcome:"approved"} even though the source schema is a discriminated union a
+ * provider would reject at the root.
+ */
+function flattenDecisionSchema(schema: unknown): Record<string, unknown> {
+  const s = (schema && typeof schema === "object" ? schema : {}) as Record<string, unknown>;
+  const branches = unionBranches(s);
+  if (branches.length === 0) return s;
+  const properties: Record<string, unknown> = {};
+  const constsByProp: Record<string, unknown[]> = {};
+  const requiredCounts: Record<string, number> = {};
+  for (const b of branches) {
+    const props = (b.properties && typeof b.properties === "object" ? b.properties : {}) as Record<string, unknown>;
+    for (const [k, v] of Object.entries(props)) {
+      const vv = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+      if ("const" in vv) (constsByProp[k] ??= []).push(vv.const);
+      else if (!(k in properties)) properties[k] = vv;
+    }
+    const req = Array.isArray(b.required) ? b.required : [];
+    for (const r of req) if (typeof r === "string") requiredCounts[r] = (requiredCounts[r] ?? 0) + 1;
+  }
+  for (const [k, consts] of Object.entries(constsByProp)) {
+    properties[k] = { enum: Array.from(new Set(consts)) };
+  }
+  const required = Object.keys(requiredCounts).filter((k) => requiredCounts[k] === branches.length);
+  return { type: "object", properties, ...(required.length ? { required } : {}) };
+}
+
+/**
+ * Parse a human's prose reply into the ask's JSON schema via the runtime's agent
+ * call (schema-validated). Returns the parsed object, or null on failure. Runs in
+ * the owner run's context so it logs as a normal agent call. This is the job the
+ * removed mediator subagent used to do: an ask that asked for {outcome} now gets
+ * {outcome} even when the person answered in plain prose.
+ */
+async function parseReplyAgainstSchema(
+  api: OpenClawPluginApi,
+  ownerRunId: string,
+  schema: unknown,
+  replyText: string,
+): Promise<Record<string, unknown> | null> {
+  const res = await callAgent(api, {
+    runId: ownerRunId,
+    prompt:
+      "A person replied to a question in their own words. Extract their answer as JSON matching the schema, "
+      + "using ONLY what they actually said. If the schema offers an \"unclear\" option and they did not clearly "
+      + "answer, use it.\n\nTheir reply:\n" + replyText,
+    responseFormat: { type: "json_schema", name: "replyParse", schema: flattenDecisionSchema(schema) },
+    timeoutMs: 60_000,
+    maxValidationAttempts: 2,
+  });
+  const data = (res as { data?: unknown })?.data ?? res;
+  return data && typeof data === "object" ? (data as Record<string, unknown>) : null;
+}
+
+/**
+ * Reset the idle timer on every open ask whose mediatorSessionKey
+ * matches the session that owns this inbound channel message.
+ *
+ * Why: idleDeadline reflects "how long has the conversation been
+ * silent?" — an inbound from the operator/customer IS conversation
+ * activity even before the host LLM has had a turn to read the new
+ * PENDING_FLOW_ASKS block. Without auto-touch, asks that fire near
+ * the idle window would time out mid-conversation while the operator
+ * is mid-sentence. SURFACE.md § 7.
+ */
+function autoTouchForInbound(event: FlowEvent): void {
+  if (event.type !== "channel.message") return;
+  const payload = event.payload ?? {};
+  const channel = typeof payload.channel === "string" ? payload.channel : "";
+  const accountId = typeof payload.accountId === "string" ? payload.accountId : "";
+  const conversationId = typeof payload.conversationId === "string" ? payload.conversationId : "";
+  if (!channel || !conversationId) return;
+
+  let binding;
+  try {
+    binding = resolveConversationBindingRecord({
+      channel,
+      accountId,
+      conversationId,
+    });
+  } catch {
+    binding = null;
+  }
+  if (!binding || binding.status !== "active") return;
+
+  const asks = listOpenAsksForMediator(binding.targetSessionKey);
+  for (const ask of asks) {
+    touchIdleDeadline(ask.correlationId);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Normalisation — convert OpenClaw's message_received signal into a
+// canonical channel.message FlowEvent so the matcher's channel_message
+// case can apply uniformly.
+// ---------------------------------------------------------------------------
+
+function normaliseChannelMessage(rawEvent: unknown, rawContext: unknown): FlowEvent | null {
+  const e = isPlainObject(rawEvent) ? rawEvent : {};
+  const c = isPlainObject(rawContext) ? rawContext : {};
+  const m = isPlainObject(e.metadata) ? e.metadata : {};
+
+  const channel = firstString(
+    e.channel,
+    c.channelId,
+    m.originatingChannel,
+    m.provider,
+    m.surface,
+    m.channel,
+  );
+  if (!channel) return null;
+
+  const accountId = firstString(e.accountId, c.accountId, m.accountId);
+  const conversationId = firstString(e.conversationId, c.conversationId, m.conversationId, m.chatId);
+  const senderId = firstString(e.senderId, m.senderId, e.from, c.SenderId, c.From);
+  const messageId = firstString(e.messageId, m.messageId, c.MessageSid, c.MessageSidFull);
+  const text = firstString(e.content, e.text, e.body, e.transcript, c.BodyForAgent, c.Body, c.RawBody);
+
+  // Structured envelope fields that openclaw's dispatchReplyFromConfig
+  // accepts on the MsgContext but doesn't currently project into the
+  // top-level event payload. Email needs subject + from + auth at runtime;
+  // telegram has reply-to and forwarded markers; web sessions carry user
+  // metadata. Lift whatever the channel adapter put on the context so
+  // flows can read structured fields rather than parsing them out of text.
+  const subject = firstString(e.subject, m.subject, c.Subject);
+  const fromName = firstString(c.SenderName);
+  const fromAddress = firstString(c.From, c.SenderId);
+  const inReplyTo = firstString(e.inReplyTo, m.inReplyTo, c.ReplyToId);
+  const rawBody = firstString(c.RawBody);
+  const ts = typeof c.Timestamp === "number" ? c.Timestamp : (typeof e.ts === "number" ? e.ts : Date.now());
+
+  return {
+    id: `evt_${randomEvtId()}`,
+    type: "channel.message",
+    source: `channel:${channel}`,
+    payload: {
+      channel,
+      accountId,
+      conversationId,
+      chatId: conversationId,
+      senderId,
+      messageId,
+      messageType: text ? "text" : "unknown",
+      text,
+      ...(subject ? { subject } : {}),
+      ...(fromAddress || fromName
+        ? { from: { ...(fromAddress ? { address: fromAddress } : {}), ...(fromName ? { name: fromName } : {}) } }
+        : {}),
+      ...(inReplyTo ? { inReplyTo } : {}),
+      ...(rawBody && rawBody !== text ? { rawBody } : {}),
+      ts,
+    },
+    when: new Date().toISOString(),
+  };
+}
+
+function isPlainObject(x: unknown): x is Record<string, unknown> {
+  return !!x && typeof x === "object" && !Array.isArray(x);
+}
+
+function firstString(...values: unknown[]): string | undefined {
+  for (const v of values) {
+    if (typeof v === "string" && v.length > 0) return v;
+  }
+  return undefined;
+}
+
+function randomEvtId(): string {
+  // Lightweight; events.id is for correlation, not security.
+  return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}

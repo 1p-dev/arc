@@ -12,6 +12,8 @@ disable-model-invocation: true
 
 You are stateless across sessions. `save_memory` is how knowledge persists. This skill is **step 3 of the `nano-loop`**: when any save trigger fires, decide whether and what to save, then call the tool.
 
+This is the **save** side of memory. The **recall** side is `context_search` — it fans out across your memory systems (plus sessions, files, skills, tools, flows). You don't read a memory file by hand to recall; you search. For the full picture of how memory works on this platform, see `easy-memory-search`.
+
 ## Hard rule
 
 When the operator says "remember this", "keep this please", "save this", "put this in our knowledge base", or any phrasing that means "persist information across sessions" or whenever you need to remember something — **never start by guessing a path and writing a file. Never guess a memory-system slug either.** Always call `save_memory({})` first to see what's writable for you, unless the operator named the system explicitly (e.g. "save this to easy-support-kb"). `engram` is main's slug; other agents have their own — assuming `engram` from a different workspace wastes turns.

@@ -30,7 +30,7 @@ Each row gives you keywords to use, not a literal command -- pick the ones that 
 
 A handful of skills exist to *route* a class of request to the right place. Worth knowing by name -- everything else stays behind `context_search`.
 
-- **`work-router`** -- classify any ambiguous work request (answer / inline / job / flow).
+- **`work-router`** -- classify any ambiguous work request (answer / inline / cron / job / flow).
 - **`flow-router`** -- route Flowdown work to authoring, compile, run, trigger setup, provider approval, or debugging.
 - **`creative-path`** -- scan the primitives for a smarter composition before creating a job, flow, agent, skill, trigger, or multi-step plan.
 - **`create-agent`** -- any request to make a new agent.
@@ -75,7 +75,7 @@ For each capability: example operator phrasings, then a few keywords to drop int
 ### Get work done and keep it organised
 
 - **Classify and route any work request** -- "do this", "build this", "fix this", anything ambiguous in scope.
-  Keywords: *answer inline, do it yourself, create a job, run a flow*
+  Keywords: *answer inline, do it yourself, schedule a task, create a job, run a flow*
 - **Coordinate multi-agent work** -- "this is too big for one agent", "split this across the team".
   Keywords: *create a job, spawn a coordinator, multi-agent planning*
 - **Schedule something to run on a clock** -- "every day at 9am", "weekly on Monday".

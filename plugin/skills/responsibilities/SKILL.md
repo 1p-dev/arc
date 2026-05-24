@@ -62,11 +62,11 @@ Note: workers MAY edit a skill's SKILL.md when saving a learning (per their memo
 
 ### Cross-workspace state
 
-- **Edits to `engram/memory.md`** (project-wide memory) -- main (or Engram, which main spawns).
+- **Memory-system contract edits** (`README.md` / `READ.md` / `WRITE.md` / `system/access.json` of a registered memory system) -- main (or Engram, which main spawns, for consolidation passes).
 - **Edits to another agent's workspace** -- main.
 - **`MEMORY.md` at the root** -- main.
 
-Workers' own workspace engram is theirs; they curate their own local memory.
+Workers' own memory system is theirs; they save into it via `save_memory` and curate their own concepts. Recall for everyone is `context_search`.
 
 ### Delegation and routing
 

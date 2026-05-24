@@ -31,6 +31,12 @@ export default defineConfig({
         find: /^openclaw\/plugin-sdk$/,
         replacement: resolve(__dirname, "../openclaw/dist/plugin-sdk/index.js"),
       },
+      // Vendored flowdown-runtime bare specifiers, so a backbone artifact (e.g. the
+      // conductor) can be unit-tested with a mock rt without a vendored node_modules.
+      { find: /^flowdown-runtime\/stepper$/, replacement: resolve(__dirname, "../flowdown/runtime/js/lib/stepper.mjs") },
+      { find: /^flowdown-runtime\/state$/, replacement: resolve(__dirname, "../flowdown/runtime/js/lib/state.mjs") },
+      { find: /^flowdown-runtime\/helpers$/, replacement: resolve(__dirname, "../flowdown/runtime/js/helpers.mjs") },
+      { find: /^flowdown-runtime$/, replacement: resolve(__dirname, "../flowdown/runtime/js/flowdown-runtime.mjs") },
     ],
   },
 });

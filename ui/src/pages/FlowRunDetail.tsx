@@ -21,6 +21,7 @@ import { GatewayContext } from "@/gateway/store";
 import { getOrchestrationEventStream } from "@/gateway/orchestrationEvents";
 import { useFlowdownFile } from "@/components/flowdown/useFlowdownFile";
 import { FlowCanvas, type FlowCanvasHandle } from "@/components/flowdown/FlowCanvas";
+import { ShapeBadge } from "@/components/flowdown/ShapeBadge";
 import { cancelFlowRun, type FlowRun, type FlowRunStatus } from "@/hooks/useFlowRuns";
 import { useSession } from "@/contexts/SessionContext";
 import type { FlowEvent, FlowStepState } from "@flowdown/types.js";
@@ -293,7 +294,10 @@ export default function FlowRunDetail() {
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="mr-auto">
-            <div className="text-base font-semibold leading-tight">{run?.flowName ?? runId}</div>
+            <div className="flex items-center gap-2">
+              <span className="text-base font-semibold leading-tight">{run?.flowName ?? runId}</span>
+              {run && <ShapeBadge shape={run.shape} />}
+            </div>
             <div className="text-xs text-muted-foreground truncate max-w-[60vw]">
               {run ? formatFlowLocation(run.flowPath, run.flowName) : "\u00A0"}
             </div>

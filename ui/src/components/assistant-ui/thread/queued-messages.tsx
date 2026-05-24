@@ -1,0 +1,287 @@
+// Queued-message draft handling and the queue panel shown above the composer.
+
+import { useCallback, useRef, useState, type PointerEvent } from "react";
+import { Clock, GripVertical, Pause, Pencil, Play, Square, Trash2, X } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { useAui, useAuiState } from "@assistant-ui/store";
+import { cn } from "@/lib/utils";
+import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
+import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
+
+function blurComposerFocus() {
+  if (document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
+  }
+  // On mobile, the assistant-ui library may refocus the textarea after
+  // composer reset. Deferred blur ensures the keyboard dismisses.
+  if (window.matchMedia("(max-width: 768px)").matches) {
+    requestAnimationFrame(() => {
+      if (document.activeElement instanceof HTMLElement && document.activeElement.tagName === "TEXTAREA") {
+        document.activeElement.blur();
+      }
+    });
+  }
+}
+
+function extractQueuedPreviewText(message: RawChatMessage): string {
+  if (typeof message.content === "string") {
+    return message.content.trim();
+  }
+  return message.content
+    .filter((block): block is ChatContentBlock => block.type === "text" && typeof block.text === "string")
+    .map((block) => block.text?.trim() ?? "")
+    .filter(Boolean)
+    .join("\n")
+    .trim();
+}
+
+function countQueuedPreviewAttachments(message: RawChatMessage): number {
+  if (!Array.isArray(message.content)) return 0;
+  return message.content.filter((block) =>
+    block.type === "image" || block.type === "file" || block.type === "audio",
+  ).length;
+}
+
+export function useQueueComposerDraft() {
+  const aui = useAui();
+  const composerIsEmpty = useAuiState((s) => s.composer.isEmpty);
+  const { editingQueuedId, updateQueuedMessage, stopEditingQueued } = useChatComposer();
+
+  return useCallback(() => {
+    if (composerIsEmpty) return;
+    if (editingQueuedId) {
+      // Update the existing queued item in-place
+      const text = aui.composer().getState().text;
+      updateQueuedMessage(editingQueuedId, text);
+      stopEditingQueued();
+      aui.composer().reset();
+    } else {
+      aui.composer().send();
+    }
+    blurComposerFocus();
+  }, [aui, composerIsEmpty, editingQueuedId, updateQueuedMessage, stopEditingQueued]);
+}
+
+export const QueuedMessagesPanel = (_props: { compact?: boolean }) => {
+  const {
+    queuedMessages,
+    removeQueuedMessage,
+    moveQueuedMessage,
+    clearQueuedMessages,
+    isQueuePaused,
+    pauseQueue,
+    resumeQueue,
+    editingQueuedId,
+    startEditingQueued,
+    sendNowFromQueue,
+  } = useChatComposer();
+  const aui = useAui();
+  const isRunning = useAuiState((s) => s.thread.isRunning);
+  const [dragState, setDragState] = useState<{
+    id: string;
+    startY: number;
+    currentY: number;
+    rowHeight: number;
+  } | null>(null);
+  const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const [pendingEditId, setPendingEditId] = useState<string | null>(null);
+
+  const doEdit = useCallback((id: string) => {
+    const queued = queuedMessages.find((q) => q.id === id);
+    if (!queued) return;
+    const text = extractQueuedPreviewText(queued.preview) ?? "";
+    startEditingQueued(id);
+    aui.composer().setText(text);
+  }, [queuedMessages, startEditingQueued, aui]);
+
+  const handleEdit = useCallback((id: string) => {
+    const composerText = aui.composer().getState().text;
+    if (composerText) {
+      setPendingEditId(id);
+    } else {
+      doEdit(id);
+    }
+  }, [aui, doEdit]);
+
+  const handleClearQueue = () => {
+    clearQueuedMessages();
+  };
+
+  if (queuedMessages.length === 0) return null;
+
+  return (
+    <>
+    <AlertDialog open={!!pendingEditId} onOpenChange={(open) => { if (!open) setPendingEditId(null); }}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Edit queued message</AlertDialogTitle>
+          <AlertDialogDescription>
+            You have unsent text in the input. Editing this queued message will replace it.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction onClick={() => { if (pendingEditId) doEdit(pendingEditId); setPendingEditId(null); }}>
+            Continue
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    <div className="overflow-hidden rounded-t-2xl border border-b-0 border-border bg-muted/25 backdrop-blur-md">
+      {/* Header row -- same grid as items so buttons align */}
+      <div className="grid w-full grid-cols-[1rem,minmax(0,1fr),auto,1.5rem,1.5rem] items-center gap-1 px-2 py-1 text-[11px] text-muted-foreground leading-none border-b border-border bg-muted/40">
+        <Clock className="h-3 w-3" />
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="whitespace-nowrap">{queuedMessages.length} queued</span>
+          {isQueuePaused && (
+            <span className="inline-flex items-center gap-0.5 text-[10px] whitespace-nowrap">
+              <Pause className="h-2.5 w-2.5" />
+              Paused
+            </span>
+          )}
+          {!isQueuePaused && isRunning && (
+            <span className="inline-flex items-center gap-0.5 text-[10px] whitespace-nowrap">
+              <Square className="h-2 w-2 fill-current" />
+              Waiting
+            </span>
+          )}
+        </div>
+        <div />
+        <button
+          type="button"
+          onClick={isQueuePaused ? resumeQueue : pauseQueue}
+          className="inline-flex h-5 w-5 items-center justify-center rounded transition-colors hover:bg-accent"
+          title={isQueuePaused ? "Resume queue" : "Pause queue"}
+        >
+          {isQueuePaused ? <Play className="h-2.5 w-2.5 fill-current" /> : <Pause className="h-2.5 w-2.5" />}
+        </button>
+        <button
+          type="button"
+          onClick={handleClearQueue}
+          className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          title="Clear queue"
+        >
+          <Trash2 className="h-2.5 w-2.5" />
+        </button>
+      </div>
+      {/* Queue items */}
+      <div className="relative">
+      {queuedMessages.map((queued, index) => {
+        const text = extractQueuedPreviewText(queued.preview);
+        const attachments = countQueuedPreviewAttachments(queued.preview);
+        const summary = text
+          ? text.split(/\r?\n/, 1)[0]?.trim() || text
+          : "Attachment-only message";
+        const isDragging = dragState?.id === queued.id;
+
+        // Compute visual offset for non-dragged items that need to shift
+        let shiftY = 0;
+        if (dragState && !isDragging) {
+          const dragIdx = queuedMessages.findIndex((q) => q.id === dragState.id);
+          const deltaRows = Math.round((dragState.currentY - dragState.startY) / dragState.rowHeight);
+          const targetIdx = Math.max(0, Math.min(queuedMessages.length - 1, dragIdx + deltaRows));
+          // Items between dragIdx and targetIdx shift to fill the gap
+          if (dragIdx < targetIdx && index > dragIdx && index <= targetIdx) {
+            shiftY = -dragState.rowHeight;
+          } else if (dragIdx > targetIdx && index < dragIdx && index >= targetIdx) {
+            shiftY = dragState.rowHeight;
+          }
+        }
+
+        const handleGripPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+          event.stopPropagation();
+          event.preventDefault();
+          const el = rowRefs.current.get(queued.id);
+          const h = el?.getBoundingClientRect().height ?? 28;
+          (event.target as HTMLElement).setPointerCapture(event.pointerId);
+          setDragState({ id: queued.id, startY: event.clientY, currentY: event.clientY, rowHeight: h });
+        };
+        const handleGripPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+          if (!dragState || dragState.id !== queued.id) return;
+          setDragState((prev) => prev ? { ...prev, currentY: event.clientY } : null);
+        };
+        const handleGripPointerUp = () => {
+          if (!dragState || dragState.id !== queued.id) return;
+          const dragIdx = queuedMessages.findIndex((q) => q.id === dragState.id);
+          const deltaRows = Math.round((dragState.currentY - dragState.startY) / dragState.rowHeight);
+          const targetIdx = Math.max(0, Math.min(queuedMessages.length - 1, dragIdx + deltaRows));
+          if (targetIdx !== dragIdx) {
+            moveQueuedMessage(queued.id, queuedMessages[targetIdx]!.id);
+          }
+          setDragState(null);
+        };
+
+        return (
+          <div
+            key={queued.id}
+            ref={(el) => { if (el) rowRefs.current.set(queued.id, el); else rowRefs.current.delete(queued.id); }}
+            style={{
+              transform: isDragging
+                ? `translateY(${dragState.currentY - dragState.startY}px)`
+                : `translateY(${shiftY}px)`,
+              transition: isDragging ? "none" : "transform 150ms ease",
+              zIndex: isDragging ? 10 : 1,
+              position: "relative",
+            }}
+            className={cn(
+              "grid w-full grid-cols-[1rem,minmax(0,1fr),auto,1.5rem,1.5rem] items-center gap-1 px-2 py-0.5",
+              index > 0 && "border-t border-border/50",
+              editingQueuedId === queued.id && "bg-primary/10 ring-1 ring-inset ring-primary/30",
+              isDragging && "bg-accent/60 shadow-sm rounded",
+            )}
+          >
+            <div
+              className={cn(
+                "flex items-center justify-center text-muted-foreground/50 cursor-grab active:cursor-grabbing touch-none",
+                isDragging && "cursor-grabbing",
+              )}
+              title="Drag to reorder"
+              onPointerDown={handleGripPointerDown}
+              onPointerMove={handleGripPointerMove}
+              onPointerUp={handleGripPointerUp}
+              onPointerCancel={() => setDragState(null)}
+            >
+              <GripVertical className="h-3 w-3" />
+            </div>
+            <p className="min-w-0 truncate text-xs text-foreground/80">{summary}</p>
+            <div className="text-right text-[10px] text-muted-foreground">
+              {attachments > 0
+                ? `${attachments} file${attachments === 1 ? "" : "s"}`
+                : ""}
+            </div>
+            <button
+              type="button"
+              onClick={() => handleEdit(queued.id)}
+              className={cn(
+                "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors hover:bg-accent hover:text-foreground",
+                editingQueuedId === queued.id ? "text-primary" : "text-muted-foreground/50",
+              )}
+              title="Edit"
+            >
+              <Pencil className="h-2.5 w-2.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => removeQueuedMessage(queued.id)}
+              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/50 transition-colors hover:bg-accent hover:text-foreground"
+              title="Remove"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        );
+      })}
+      </div>
+    </div>
+    </>
+  );
+};

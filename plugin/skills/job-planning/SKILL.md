@@ -41,9 +41,36 @@ their own template; don't override theirs.
 skeleton with placeholders. Copy the structure; fill in the
 job-specific values; delete any phase or section that doesn't apply.
 
-## Step 3: suggest an agent per task
+## Step 3: size each task to one worker session
 
-Once the phases and tasks are sketched, attach a suggested agent to
+A worker runs a task in a single session. Size tasks so each is
+completable in one focused session, roughly **10-15 minutes of work**.
+This is not a style preference -- it's a platform constraint:
+
+- The orchestrator watches claimed tasks. A task that runs much longer
+  than its worker shows progress for risks being mistaken for a dead
+  worker and respawned (the worker-liveness check mitigates this, but
+  shorter tasks avoid the edge entirely).
+- A task that dies mid-work loses everything since the last checkpoint.
+  Smaller tasks = smaller blast radius on failure, cleaner retries.
+- The coordinator can run independent tasks in parallel only if they
+  ARE separate tasks. One monolith serialises work that could fan out.
+
+So: when a phase contains several **independent deliverables**, make
+each its own task with explicit `dependsOn` edges, not one task that
+produces all of them. Split along the natural seams the work already
+has -- per artifact, per file, per stage of a pipeline.
+
+Do NOT split a single atomic unit of work that has no internal seam
+(one compile, one coherent document) just to hit a time budget --
+that creates fake dependencies and coordination overhead. An atomic
+task that legitimately runs long is fine; the worker keeps it alive
+with `task_log` checkpoints. The rule is "one deliverable per task",
+not "every task under 15 minutes regardless".
+
+## Step 4: suggest an agent per task
+
+Once the phases and tasks are sized, attach a suggested agent to
 each task. The suggestion is a head start for the coordinator -- the
 coordinator can override at spawn time if a different agent fits
 better.
@@ -70,7 +97,7 @@ Write the suggestion straight into the task line using the
 genuinely cannot decide between two, pick one and note the
 alternative in `Decisions`.
 
-## Step 4: write plan.md to the job's basePath
+## Step 5: write plan.md to the job's basePath
 
 The brief includes a workspace ID and basePath. Write to
 `<basePath>/plan.md` -- never the workspace root. The basePath has
@@ -81,7 +108,7 @@ Use `workspace_write_file` with the workspace ID + basePath + path
 "plan.md". This fires the platform's plan tracker so the UI Plan tab
 opens.
 
-## Step 5: report back
+## Step 6: report back
 
 Call `task_complete` with a short summary of:
 - Which template you used.

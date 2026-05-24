@@ -1,0 +1,593 @@
+// The chat composer: pending-attachment thumbnails, the send/queue button,
+// attach + voice controls, draft persistence, and the composer form itself.
+
+import { memo, useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { ArrowUp, AudioLines, ClipboardList, FileText, Loader2, Mic, Paperclip, Square, X } from "lucide-react";
+import { toast } from "sonner";
+import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
+import { useAui, useAuiState } from "@assistant-ui/store";
+import { cn } from "@/lib/utils";
+import { Progress } from "@/components/ui/progress";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { ModelMenuPopover } from "@/components/chat/ModelMenuPopover";
+import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
+import { AudioRecorder } from "@/components/chat/AudioRecorder";
+import { useAudioRecorder } from "@/hooks/useAudioRecorder";
+import { useAudioRecording } from "@/contexts/AudioRecordingContext";
+import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
+import { useVoiceEnabled } from "@/gateway/voiceGatewayApi";
+import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
+import { useChatComposer, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
+import {
+  CLIPBOARD_PASTE_CHAR_THRESHOLD,
+  CLIPBOARD_PASTE_LINE_THRESHOLD,
+  ClipboardPreviewDialog,
+  isClipboardPasteAttachment,
+  makeClipboardPasteFileName,
+  summariseClipboardText,
+} from "./clipboard";
+import { QueuedMessagesPanel, useQueueComposerDraft } from "./queued-messages";
+
+/** Hook to read an image File as a data URL for preview (CSP-safe -- blob: is blocked). */
+function useFilePreview(file?: File): string | undefined {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    if (!file || !file.type.startsWith("image/")) {
+      setUrl(undefined);
+      return;
+    }
+    let cancelled = false;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (!cancelled) setUrl(reader.result as string);
+    };
+    reader.readAsDataURL(file);
+    return () => { cancelled = true; };
+  }, [file]);
+  return url;
+}
+
+/** Hook: read a text File into a string for preview. */
+function useFileText(file?: File): string | undefined {
+  const [text, setText] = useState<string>();
+  useEffect(() => {
+    if (!file || !file.type.startsWith("text/")) {
+      setText(undefined);
+      return;
+    }
+    let cancelled = false;
+    file.text().then((t) => { if (!cancelled) setText(t); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [file]);
+  return text;
+}
+
+/** Thumbnail for a single pending attachment in the composer. */
+const ComposerAttachmentItem = () => {
+  const file: File | undefined = useAuiState((s: { attachment: { file?: File } }) => s.attachment?.file);
+  const attachment = useAuiState((s: { attachment?: { type?: string; name?: string } }) => s.attachment);
+  const preview = useFilePreview(file);
+  const fileLabel = attachment?.name ?? file?.name ?? "Attachment";
+  const isPaste = isClipboardPasteAttachment(fileLabel, file?.type);
+  const pastedText = useFileText(isPaste ? file : undefined);
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  if (isPaste) {
+    const summary = pastedText ? summariseClipboardText(pastedText) : undefined;
+    return (
+      <AttachmentPrimitive.Root className="relative group shrink-0">
+        <button
+          type="button"
+          onClick={() => setPreviewOpen(true)}
+          className="h-16 w-56 max-w-full rounded-lg border border-border bg-muted/60 px-3 py-2 flex items-center gap-2 text-left transition-colors hover:bg-muted"
+          title="Click to view pasted text"
+        >
+          <ClipboardList className="w-5 h-5 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-medium text-foreground">Pasted text</span>
+            <span className="block truncate text-[10px] text-muted-foreground">
+              {summary ? `${summary.lines} line${summary.lines === 1 ? "" : "s"} · ${summary.chars.toLocaleString()} chars` : "loading…"}
+            </span>
+            {summary?.preview && (
+              <span className="block truncate text-[10px] text-muted-foreground/70">{summary.preview}</span>
+            )}
+          </span>
+        </button>
+        <AttachmentPrimitive.Remove className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-foreground text-background flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer">
+          <X className="w-3 h-3" />
+        </AttachmentPrimitive.Remove>
+        <ClipboardPreviewDialog
+          open={previewOpen}
+          onOpenChange={setPreviewOpen}
+          text={pastedText}
+          fileName={fileLabel}
+        />
+      </AttachmentPrimitive.Root>
+    );
+  }
+
+  const isImage = attachment?.type === "image" && !!preview;
+  const extension = fileLabel.includes(".") ? fileLabel.split(".").pop()?.toUpperCase() : undefined;
+
+  return (
+    <AttachmentPrimitive.Root className="relative group shrink-0">
+      <div className="w-16 h-16 rounded-lg border border-border bg-muted overflow-hidden">
+        {isImage ? (
+          <img src={preview} alt="" className="w-full h-full object-cover" />
+        ) : (
+          <div className="w-full h-full flex flex-col items-center justify-center gap-1 px-1 text-center">
+            <FileText className="w-5 h-5 text-muted-foreground" />
+            <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground line-clamp-1">
+              {extension || "FILE"}
+            </span>
+          </div>
+        )}
+      </div>
+      <AttachmentPrimitive.Remove className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-foreground text-background flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer">
+        <X className="w-3 h-3" />
+      </AttachmentPrimitive.Remove>
+    </AttachmentPrimitive.Root>
+  );
+};
+
+const SendOrCancel = memo(() => {
+  const isRunning = useAuiState((s) => s.thread.isRunning);
+  const composerIsEmpty = useAuiState((s) => s.composer.isEmpty);
+  const { isQueuePaused } = useChatComposer();
+  const queueComposerDraft = useQueueComposerDraft();
+  const queueMode = isRunning || isQueuePaused;
+  const showQueueButton = !composerIsEmpty;
+
+  return (
+    <div className="flex items-center gap-1.5">
+      {isRunning && (
+        <ComposerPrimitive.Cancel
+          className="shrink-0 w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full border border-border bg-background text-foreground flex items-center justify-center hover:bg-accent transition-colors"
+          title="Stop reply"
+          aria-label="Stop reply"
+        >
+          <Square className="w-3.5 h-3.5 fill-current" />
+        </ComposerPrimitive.Cancel>
+      )}
+      {showQueueButton && (
+        <div className={cn(queueMode && "search-border-glow rounded-full")}>
+          <button
+            type="button"
+            onClick={queueComposerDraft}
+            className={cn(
+              "relative z-[1] shrink-0 flex h-8 w-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 items-center justify-center rounded-full transition-colors",
+              queueMode
+                ? "border border-border bg-background text-foreground hover:bg-accent"
+                : "bg-foreground text-background hover:bg-foreground/80",
+            )}
+            title={queueMode ? "Add to queue" : "Send"}
+            aria-label={queueMode ? "Add to queue" : "Send"}
+          >
+            <ArrowUp className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+});
+SendOrCancel.displayName = "SendOrCancel";
+
+const ComposerAddAttachmentButton = memo(() => {
+  const aui = useAui();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const disabled = useAuiState((s) => !s.composer.isEditing);
+
+  const handleClick = useCallback(() => {
+    if (disabled) return;
+    const input = inputRef.current;
+    if (!input) return;
+    input.value = "";
+    input.click();
+  }, [disabled]);
+
+  const handleChange = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
+    const files = event.target.files ? Array.from(event.target.files) : [];
+    event.target.value = "";
+    if (files.length === 0 || disabled) return;
+
+    try {
+      for (const file of files) {
+        await aui.composer().addAttachment(file);
+      }
+    } catch (err) {
+      toast.error(`Failed to add attachment: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, [aui, disabled]);
+
+  return (
+    <>
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={handleChange}
+      />
+      <button
+        type="button"
+        onClick={handleClick}
+        disabled={disabled}
+        className="w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
+        title="Attach files"
+        aria-label="Attach files"
+      >
+        <Paperclip className="w-4 h-4" />
+      </button>
+    </>
+  );
+});
+ComposerAddAttachmentButton.displayName = "ComposerAddAttachmentButton";
+
+const VOICE_BETA_KEY = "voice-beta-acknowledged";
+
+const VoiceCallButton = ({ onClick }: { onClick?: () => void }) => {
+  const [showBetaWarning, setShowBetaWarning] = useState(false);
+
+  const handleClick = useCallback(() => {
+    if (localStorage.getItem(VOICE_BETA_KEY)) {
+      onClick?.();
+    } else {
+      setShowBetaWarning(true);
+    }
+  }, [onClick]);
+
+  const handleAccept = useCallback(() => {
+    localStorage.setItem(VOICE_BETA_KEY, "1");
+    setShowBetaWarning(false);
+    onClick?.();
+  }, [onClick]);
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={handleClick}
+        title="Voice call"
+        aria-label="Voice call"
+        className="shrink-0 w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full bg-[hsl(var(--brand-icon))] text-white flex items-center justify-center hover:bg-[hsl(var(--brand-icon))]/90 transition-colors"
+      >
+        <AudioLines className="w-4 h-4" />
+      </button>
+      <AlertDialog open={showBetaWarning} onOpenChange={setShowBetaWarning}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Voice Mode (Beta)</AlertDialogTitle>
+            <AlertDialogDescription>
+              Voice mode is an experimental feature and is still a work in progress. It may be unreliable in noisy conditions and you may experience unexpected behaviour.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleAccept}>I understand</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+};
+
+// Subscribes to composer.text in isolation and debounces the localStorage
+// write. Returns null. Mounted inside Composer so the parent doesn't have
+// to re-subscribe to text on every keystroke (which would force every
+// sibling button to re-render).
+const ComposerDraftPersister = ({ draftKey }: { draftKey: string | null }) => {
+  const text = useAuiState((s) => s.composer.text);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!draftKey) return;
+    if (lastKeyRef.current !== draftKey) lastKeyRef.current = draftKey;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      if (text) {
+        window.localStorage.setItem(draftKey, text);
+      } else {
+        window.localStorage.removeItem(draftKey);
+      }
+    }, 300);
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, [draftKey, text]);
+
+  // Flush on unmount so navigating away doesn't lose an in-flight draft.
+  useEffect(() => {
+    return () => {
+      const key = lastKeyRef.current;
+      if (!key) return;
+      if (text) {
+        window.localStorage.setItem(key, text);
+      } else {
+        window.localStorage.removeItem(key);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return null;
+};
+
+export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean }) => {
+  const { overrideHidden: sidebarHidden } = useSidebarCollapse();
+  const composerRef = useRef<HTMLFormElement>(null);
+  const [recorderState, recorderControls] = useAudioRecorder();
+  const audioCtx = useAudioRecording();
+  const { settings: voiceSettings } = useVoiceSettings();
+  const voiceEnabled = useVoiceEnabled();
+  const aui = useAui();
+  const uploadProgress = useChatUploadProgress();
+  const composerIsEmpty = useAuiState((s) => s.composer.isEmpty);
+  const isRunning = useAuiState((s) => s.thread.isRunning);
+  const { queuedCount, sessionKey: composerSessionKey } = useChatComposer();
+  const queueComposerDraft = useQueueComposerDraft();
+
+  // Allow Enter to queue messages while the LLM is running.
+  // The library's ComposerInput blocks Enter when isRunning, so we intercept first.
+  const handleComposerKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "Enter" && !e.shiftKey && isRunning && !composerIsEmpty) {
+      e.preventDefault();
+      queueComposerDraft();
+    }
+  }, [isRunning, composerIsEmpty, queueComposerDraft]);
+
+  // Mobile: submit when the keyboard is dismissed (iOS checkmark / swipe-down).
+  // These fire blur with no relatedTarget. Ignore blur when focus moves to
+  // another element inside the composer (attachment button, model selector, etc.).
+  const handleComposerBlur = useCallback((e: React.FocusEvent<HTMLTextAreaElement>) => {
+    if (composerIsEmpty) return;
+    if (!window.matchMedia("(max-width: 768px)").matches) return;
+    if (e.relatedTarget && composerRef.current?.contains(e.relatedTarget as Node)) return;
+    queueComposerDraft();
+  }, [composerIsEmpty, queueComposerDraft]);
+
+  // Convert large plain-text clipboard pastes into a synthetic text-file
+  // attachment rather than dumping sprawling text into the composer.
+  const handleComposerPaste = useCallback(async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const dt = e.clipboardData;
+    if (!dt) return;
+    // Don't hijack if the user pasted files/images -- the library handles those.
+    if (dt.files && dt.files.length > 0) return;
+    const text = dt.getData("text/plain");
+    if (!text) return;
+    if (text.length < CLIPBOARD_PASTE_CHAR_THRESHOLD && text.split("\n").length < CLIPBOARD_PASTE_LINE_THRESHOLD) return;
+
+    e.preventDefault();
+    const fileName = makeClipboardPasteFileName();
+    const file = new File([text], fileName, { type: "text/plain" });
+    try {
+      await aui.composer().addAttachment(file);
+    } catch (err) {
+      toast.error(`Failed to attach pasted text: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, [aui]);
+
+  // Persist composer draft to localStorage. The save itself runs in a
+  // separate leaf component so the parent doesn't subscribe to composerText
+  // (which fires on every keystroke and would cascade re-renders across
+  // every child here).
+  const draftKey = composerSessionKey ? `agency-agent:composer-draft:${composerSessionKey}` : null;
+  const draftRestoredRef = useRef(false);
+  useEffect(() => {
+    if (!draftKey || draftRestoredRef.current) return;
+    draftRestoredRef.current = true;
+    const saved = window.localStorage.getItem(draftKey);
+    if (saved) {
+      aui.composer().setText(saved);
+    }
+  }, [draftKey, aui]);
+
+  const handleStartRecording = useCallback(async () => {
+    // start() transitions phase: idle -> warming -> recording
+    // The UI reacts to phase changes automatically
+    try {
+      if (voiceSettings.streamingEnabled) {
+        const chunkMs = Math.max(1, voiceSettings.streamingChunkSec) * 1000;
+        await recorderControls.start({
+          chunkMs,
+          vadThreshold: voiceSettings.vadEnabled ? voiceSettings.vadThreshold : undefined,
+          onChunk: (blob, meta) => {
+            // Fire-and-forget: each chunk uploads + sends as its own message.
+            audioCtx.sendAudioChunk(blob, meta).catch((err) => {
+              toast.error(describeChatAttachmentUploadError(err));
+            });
+          },
+        });
+      } else {
+        await recorderControls.start();
+      }
+    } catch (err) {
+      recorderControls.setIdle();
+      const msg = err instanceof DOMException && err.name === "NotAllowedError"
+        ? "Microphone access denied. Check your browser permissions."
+        : `Could not start recording: ${err instanceof Error ? err.message : String(err)}`;
+      toast.error(msg);
+    }
+  }, [recorderControls, voiceSettings.streamingEnabled, voiceSettings.streamingChunkSec, voiceSettings.vadEnabled, voiceSettings.vadThreshold, audioCtx]);
+
+  const handleRecordingComplete = useCallback(async (blob: Blob) => {
+    recorderControls.setSending();
+    try {
+      await audioCtx.sendAudio(blob);
+    } catch (err) {
+      toast.error(describeChatAttachmentUploadError(err));
+    } finally {
+      recorderControls.setIdle();
+    }
+  }, [audioCtx, recorderControls]);
+
+  const handleRecordingCancel = useCallback(() => {
+    // cancel() resets phase to idle
+  }, []);
+
+  const handleComposerSubmit = useCallback((event: FormEvent<HTMLFormElement>) => {
+    if (composerIsEmpty) return;
+    event.preventDefault();
+    queueComposerDraft();
+  }, [composerIsEmpty, queueComposerDraft]);
+
+  // Sending: audio sent, waiting for transcription / upload
+  if (recorderState.phase === "sending") {
+    return (
+      <div className={cn("px-3 relative z-30", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
+        <div className="border border-border rounded-lg bg-card">
+          <div className="flex items-center justify-center gap-2 px-4 py-4 text-muted-foreground">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span className="text-sm">Sending audio...</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Recording: full waveform UI
+  if (recorderState.phase === "recording") {
+    return (
+      <div className={cn("px-3 relative z-30", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
+        <div className="border border-border rounded-lg bg-card">
+          <AudioRecorder
+            state={recorderState}
+            controls={recorderControls}
+            onComplete={handleRecordingComplete}
+            onCancel={handleRecordingCancel}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={cn("relative z-30", sidebarHidden ? "px-0 w-full" : cn("px-3", compact ? "w-full" : "w-full max-w-[795px] mx-auto"))} style={{ paddingBottom: sidebarHidden ? "0px" : `calc(${compact ? "0.75rem" : "2rem"} + env(safe-area-inset-bottom, 0px))`, ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
+      {/* Composer -- fades out but holds space when voiceMode is on */}
+      <div
+        style={{
+          transition: "opacity 250ms ease-in-out",
+          opacity: voiceMode ? 0 : 1,
+          pointerEvents: voiceMode ? "none" : "auto",
+        }}
+      >
+      <QueuedMessagesPanel compact={compact} />
+      {/*
+       * Chat composer — indigo halo applied DIRECTLY via box-shadow on
+       * the ComposerPrimitive.Root (not via a wrapper). The earlier
+       * wrapper approach with `composer-border-glow` used a `::after`
+       * conic-gradient that, in some browsers, rendered on top of the
+       * input itself and made the typing area invisible (operator
+       * report: "where do i type now"). The safer pattern here is just
+       * a static indigo glow + slightly thicker indigo border, no
+       * pseudo-elements involved.
+       */}
+      <ComposerPrimitive.Root
+        ref={composerRef}
+        onSubmit={handleComposerSubmit}
+        className={cn(
+          "composer-root flex bg-card transition-all",
+          sidebarHidden
+            ? "border-t border-border"
+            : cn(
+                "border border-border/80 shadow-[0_2px_8px_-2px_rgba(13,13,18,0.06)] hover:border-border focus-within:border-brand-icon/40 focus-within:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
+                queuedCount > 0 ? "rounded-b-[40px] rounded-t-none" : "rounded-[40px]",
+              ),
+        )}
+      >
+        <div className="flex flex-col flex-1 min-w-0">
+          <ComposerDraftPersister draftKey={draftKey} />
+          <div className="flex gap-2 px-3 pt-3 empty:hidden flex-wrap">
+            <ComposerPrimitive.Attachments
+              components={{
+                Image: ComposerAttachmentItem,
+                Document: ComposerAttachmentItem,
+                File: ComposerAttachmentItem,
+              }}
+            />
+          </div>
+          <SlashCommandPalette />
+          {uploadProgress.active && (
+            <div className="px-4 pt-1 pb-2">
+              <div className="mb-1 flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="truncate">{uploadProgress.label}</span>
+                  {uploadProgress.canCancel && uploadProgress.cancel && (
+                    <button
+                      type="button"
+                      onClick={uploadProgress.cancel}
+                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                      title="Cancel upload"
+                      aria-label="Cancel upload"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+                <span>{uploadProgress.value}%</span>
+              </div>
+              <Progress value={uploadProgress.value} className="h-1.5 bg-muted" />
+            </div>
+          )}
+          {/*
+           * ChatGPT/Claude composer layout: input is the top row, taking
+           * the full bubble width; controls (model + attach left, mic +
+           * voice + send right) live on a second row underneath. This
+           * lets long messages wrap inside the full bubble instead of
+           * being squeezed into the middle column between the side
+           * controls.
+           */}
+          <div className="flex flex-col px-3 pt-2.5 pb-2 min-w-0 gap-1">
+            <ComposerPrimitive.Input
+              placeholder={placeholder ?? "Ask anything"}
+              className="w-full min-w-0 resize-none bg-transparent px-2 py-1 text-base text-foreground placeholder:text-muted-foreground outline-none"
+              minRows={minRows}
+              maxRows={16}
+              autoFocus
+              enterKeyHint="send"
+              onKeyDown={handleComposerKeyDown}
+              onBlur={handleComposerBlur}
+              onPaste={handleComposerPaste}
+            />
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1 shrink-0">
+                {extra}
+                <ModelMenuPopover />
+                {!hideAttachments && <ComposerAddAttachmentButton />}
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleStartRecording}
+                  disabled={recorderState.phase === "warming"}
+                  title="Record audio"
+                  aria-label="Record audio"
+                  className="shrink-0 w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
+                >
+                  {recorderState.phase === "warming"
+                    ? <Loader2 className="w-4 h-4 animate-spin" />
+                    : <Mic className="w-4 h-4" />}
+                </button>
+                {voiceEnabled && !hideVoiceCall && <VoiceCallButton onClick={onVoiceCall} />}
+                <SendOrCancel />
+              </div>
+            </div>
+          </div>
+        </div>
+      </ComposerPrimitive.Root>
+      </div>
+
+    </div>
+  );
+};
