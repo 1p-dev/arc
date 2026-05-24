@@ -1527,6 +1527,30 @@ export function useChatSync(
       });
       if (!res.ok) {
         fail((res.error as { message?: string })?.message ?? "Request failed");
+        return;
+      }
+      // chat.send acks immediately and runs the command (e.g. compaction)
+      // asynchronously. Keep the running indicator on and wait for the
+      // command's completion -- the gateway's "chat" final event for this
+      // runId -- before refreshing, so the result (divider + reply) lands and
+      // the optimistic turn reconciles instead of being dropped mid-flight.
+      const runId = (res.payload as { runId?: string } | undefined)?.runId;
+      if (runId) {
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const settle = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            unsub();
+            resolve();
+          };
+          const unsub = gateway.on("chat", (raw: unknown) => {
+            const evt = raw as { runId?: string; state?: string } | undefined;
+            if (evt?.runId === runId && evt.state === "final") settle();
+          });
+          const timer = setTimeout(settle, 120_000);
+        });
       }
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));
