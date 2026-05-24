@@ -37,7 +37,7 @@ const STATE_KEY = "run";
 const RESHOW_AFTER_STEPS = 3;
 const RESHOW_AFTER_MS = 2 * 60_000;
 
-const main = async (rtOverride) => {
+export const main = async (rtOverride) => {
   const rt = rtOverride ?? FlowdownRuntime.fromEnv();
   try {
     if (rt.reason === "resume") return handleResume(rt);
@@ -190,4 +190,5 @@ const requireStr = (v, name) => {
 };
 const nowIso = () => new Date().toISOString();
 
-runArtifact(main);
+// Run when spawned; importing for a unit test (VITEST set) does not auto-run.
+if (!process.env.VITEST) runArtifact(main);
