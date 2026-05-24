@@ -1518,6 +1518,19 @@ export function useChatSync(
       setServerMessages((prev) => [...prev, errorMsg]);
       lastMsgCountRef.current += 1;
     };
+
+    // Show an explicit in-progress message while the command runs. chat.send
+    // acks immediately and runs the command (e.g. compaction) asynchronously
+    // with no streaming output, so otherwise there is only a bare spinner.
+    // Rendered via the streaming overlay (cleared in finally when the result
+    // lands), so it survives history polls during a long compaction.
+    const commandName = pending.text.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+    const runningText =
+      commandName === "/compact"
+        ? "⚙️ Compacting the conversation…"
+        : `Running \`${commandName}\`…`;
+    setStreamingMessage(buildStreamingMessage(runningText, []));
+
     try {
       const res = await gateway.request("chat.send", {
         sessionKey: key,
