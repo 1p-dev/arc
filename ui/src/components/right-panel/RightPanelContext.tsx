@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import type { FlowShape } from "@flowdown/types.js";
 
 export type RightPanelTool = "artifact" | "workspace" | "search" | "preview" | "url-preview" | "flowdown" | "forge" | "provider-approval";
 
@@ -104,6 +105,8 @@ export interface FlowdownStackFrame {
   path: string;
   /** Human-readable flow name. Best-effort - set from the file name initially, replaced once the flow is parsed. */
   flowName: string;
+  /** v6 shape, set once the flow is parsed. Drives the breadcrumb shape badge. */
+  shape?: FlowShape | null;
   /** Step currently selected in the detail panel. */
   selectedStep: string | null;
 }
@@ -173,6 +176,8 @@ export interface RightPanelContextValue {
   setFlowdownSelectedStep: (stepName: string | null) => void;
   /** Replace the flowName on the top stack frame (called after parsing succeeds). */
   setFlowdownFlowName: (flowName: string) => void;
+  /** Set the v6 shape on the top stack frame (called after parsing succeeds). */
+  setFlowdownShape: (shape: FlowShape | null) => void;
 
   // --- Flowdown provider approval ---
   providerApprovalTarget: ProviderApprovalTarget | null;
@@ -374,6 +379,17 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     });
   }, []);
 
+  const setFlowdownShape = useCallback((shape: FlowShape | null) => {
+    setFlowdownTarget((current) => {
+      if (!current || current.stack.length === 0) return current;
+      const next = [...current.stack];
+      const top = next[next.length - 1];
+      if (top.shape === shape) return current;
+      next[next.length - 1] = { ...top, shape };
+      return { stack: next };
+    });
+  }, []);
+
   const openProviderApproval = useCallback((providerId: string) => {
     setProviderApprovalTarget({ providerId });
     setPreviewMode("wide");
@@ -412,6 +428,7 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     popFlowdownSubflow,
     setFlowdownSelectedStep,
     setFlowdownFlowName,
+    setFlowdownShape,
     providerApprovalTarget,
     openProviderApproval,
     forgeDraft,
@@ -446,6 +463,7 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     popFlowdownSubflow,
     setFlowdownSelectedStep,
     setFlowdownFlowName,
+    setFlowdownShape,
     providerApprovalTarget,
     openProviderApproval,
     forgeDraft,
