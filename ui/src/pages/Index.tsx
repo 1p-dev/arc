@@ -532,7 +532,10 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="absolute inset-0 flex flex-col">
+    // h-full (not `absolute inset-0`) so the page respects main's
+    // paddingBottom — otherwise an absolute child fills main's padding-box
+    // and the composer ends up underneath the mobile bottom-tab nav.
+    <div className="h-full w-full flex flex-col">
       {selected ? (
         <ChatArtifactWorkspace
           key={runtimeKey}
