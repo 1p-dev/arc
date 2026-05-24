@@ -127,6 +127,19 @@ const agentExecutor: FlowShapeExecutor = {
 };
 registerShapeExecutor(agentExecutor);
 
+// llm-stepped: when driven by the conductor backbone (Option A) it is also a
+// spawned artifact, so it uses the same spawn/resume executor. The INLINE
+// flow_step path doesn't create a flow_runs row and never reaches this executor;
+// only a conductor run (spawned via flow_runs_start) does. Registering it
+// explicitly (rather than relying on the state-machine fallback) makes the
+// dispatch intent clear and keeps resume routing correct for conductor runs.
+const llmSteppedExecutor: FlowShapeExecutor = {
+  shape: "llm-stepped",
+  start: startSpawnedArtifactRun,
+  resume: resumeSpawnedArtifactRun,
+};
+registerShapeExecutor(llmSteppedExecutor);
+
 async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<FlowRun> {
   const artifact = normaliseArtifact(params.artifact);
   const agentId = params.agentId?.trim() || "main";

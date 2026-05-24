@@ -18,9 +18,12 @@
 // Pairs with `flow_runs_get` (status check) for observability after
 // firing.
 
-import { startArtifactRun } from "../flowArtifactRunner.js";
+import { startArtifactRun, instantiateAgentFlowArtifact, vendorRuntimeIntoFlow } from "../flowArtifactRunner.js";
 import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
 import { getRun, listRuns, listEvents, getRunTree } from "../flowRegistry.js";
+import { parseFlow } from "../../../flowdown/lib/parser.js";
+import * as nodeFs from "node:fs";
+import * as nodePath from "node:path";
 import type { FlowRunStatus, FlowEventKind } from "../../../flowdown/lib/types.js";
 
 type ToolResult =
@@ -55,7 +58,7 @@ const PLACEHOLDER_RUN_IDS = new Set([
   "{runid}",
 ]);
 
-export function createFlowRunsStartTool() {
+export function createFlowRunsStartTool(driverSessionKey?: string) {
   return {
     name: "flow_runs_start",
     label: "Start Flow Run",
@@ -86,6 +89,14 @@ export function createFlowRunsStartTool() {
         },
         agentId: { type: "string", description: "Optional agentId to attribute the run to (defaults to 'main')." },
         flowPath: { type: "string", description: "Optional FLOW.md path (informational; defaults to the artifact's cwd/command)." },
+        backbone: {
+          type: "string",
+          enum: ["conductor"],
+          description:
+            "Optional. For an llm-stepped flow, pass 'conductor' to run it via the SPAWNED conductor backbone "
+            + "(durable position; it injects each step into your session and you report via flow_step) instead "
+            + "of the inline flow_step loop. Omit for the default inline behaviour.",
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
@@ -108,11 +119,30 @@ export function createFlowRunsStartTool() {
 
       const input = isPlainObject(params.input) ? params.input : {};
 
-      // The llm-stepped shape has no spawnable artifact — it runs INLINE in the
-      // caller's session via the flow_step tool (the harness drives the LLM
-      // through the steps). flow_runs_start is the spawn path; redirect rather
-      // than wrongly spawning it as a process.
+      // The llm-stepped shape runs in one of two ways:
+      //  - inline (default): the caller drives it via flow_step in its own session;
+      //  - conductor (Option A, gated): flow_runs_start SPAWNS the conductor
+      //    backbone, which injects step 1 into the CALLER's session and owns the
+      //    durable control loop; the driver reports each step via flow_step
+      //    (conductor mode). Gated behind FLOWDOWN_CONDUCTOR_SPAWN so the proven
+      //    inline path stays default until the spawned path is verified live, and
+      //    we only spawn when we know the caller's session (driverSessionKey).
       if (build && build.shape === "llm-stepped") {
+        // Opt into the conductor either per call (`backbone:"conductor"`) or
+        // globally (`FLOWDOWN_CONDUCTOR_SPAWN=1`). Default (neither) keeps the
+        // proven inline flow_step path. We also need the caller's session to
+        // inject step 1 back into (Option A).
+        const wantConductor = optString(params.backbone) === "conductor" || process.env.FLOWDOWN_CONDUCTOR_SPAWN === "1";
+        if (wantConductor && driverSessionKey) {
+          try {
+            return await startConductorRun({ workspaceId, flowName, build, input, driverSessionKey, agentId: optString(params.agentId) || undefined });
+          } catch (e) {
+            return err("conductor_start_failed", (e as Error).message);
+          }
+        }
+        if (wantConductor && !driverSessionKey) {
+          return err("no_driver_session", "Conductor mode needs the caller's session (driverSessionKey) to inject steps into, but none was available.");
+        }
         return err(
           "use_flow_step",
           `Flow '${flowName}' is an llm-stepped flow — it runs inline, not as a spawned run. ` +
@@ -181,6 +211,77 @@ export function createFlowRunsStartTool() {
       }
     },
   };
+}
+
+/**
+ * Spawn the conductor backbone for an llm-stepped flow (Option A). The gateway
+ * pre-parses the FLOW.md once and passes the parsed `steps` so the spawned
+ * artifact vendors only the stepper (not the parser). The conductor injects step
+ * 1 into `driverSessionKey` (the caller's session) and owns the durable loop;
+ * resume happens when the driver reports via flow_step (conductor mode), which
+ * completes the conductor's open ask. Returns the run handle.
+ */
+async function startConductorRun(args: {
+  workspaceId: string;
+  flowName: string;
+  build: { flowPath: string; id?: string; sourceHash?: string | null };
+  input: Record<string, unknown>;
+  driverSessionKey: string;
+  agentId?: string;
+}): Promise<ToolResult> {
+  const flowPath = args.build.flowPath;
+  if (!flowPath) throw new Error(`build for '${args.flowName}' has no flowPath to read steps from`);
+
+  // Parse the source FLOW.md → steps (the shape the conductor's vendored stepper reads).
+  let steps: unknown[];
+  try {
+    const src = nodeFs.readFileSync(flowPath, "utf8");
+    steps = parseFlow(src, nodePath.basename(flowPath)).steps;
+  } catch (e) {
+    throw new Error(`could not read/parse FLOW.md at ${flowPath}: ${(e as Error).message}`);
+  }
+  if (!Array.isArray(steps) || steps.length === 0) throw new Error(`flow '${args.flowName}' has no steps`);
+
+  // Instantiate the conductor backbone into the flow dir + vendor its runtime
+  // (idempotent: same artifact.mjs / runtime each call).
+  const inst = instantiateAgentFlowArtifact({
+    workspaceId: args.workspaceId,
+    flowName: args.flowName,
+    flowPath,
+    backbone: "conductor",
+  });
+  if (typeof inst.artifact.cwd === "string" && inst.artifact.cwd.trim()) {
+    vendorRuntimeIntoFlow(inst.artifact.cwd);
+  }
+
+  const run = await startArtifactRun({
+    workspaceId: args.workspaceId,
+    flowName: args.flowName,
+    flowPath,
+    shape: "llm-stepped",
+    artifact: inst.artifact,
+    input: { driverSessionKey: args.driverSessionKey, flowName: args.flowName, steps, inputs: args.input },
+    agentId: args.agentId,
+    buildId: args.build.id,
+    sourceHash: args.build.sourceHash ?? undefined,
+    triggeredBy: { kind: "manual", ref: "agent.flow_runs_start.conductor" },
+    invocationReason: "direct",
+  });
+
+  return ok({
+    run: {
+      id: run.id,
+      flowName: run.flowName,
+      status: run.status,
+      agentId: run.agentId,
+      workspaceId: run.workspaceId,
+      startedAt: run.startedAt,
+    },
+    backbone: "conductor",
+    driverSessionKey: args.driverSessionKey,
+    steps: steps.length,
+    ...(args.build.id ? { buildId: args.build.id } : {}),
+  });
 }
 
 // Minimal JSON-Schema-ish input validation for the flow_runs_start

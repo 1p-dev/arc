@@ -41,6 +41,9 @@ import { resolveFlow } from "../../../flowdown/lib/resolver.js";
 import { buildBranchMap } from "../../../flowdown/lib/stateMachine.js";
 import { resolveNextIndex, escalationFor } from "../../../flowdown/lib/stepper.js";
 import { workspaceFindByLocalPath, workspaceGet } from "./workspace-manager.js";
+import { getRun } from "../flowRegistry.js";
+import { listAsks, markCompleted } from "../runtime/pendingAsks.js";
+import { publishEvent } from "../runtime/eventBus.js";
 import type { ParsedFlow, FlowStep, FlowBranchInfo } from "../../../flowdown/lib/types.js";
 
 // ---------------------------------------------------------------------------
@@ -160,6 +163,15 @@ export function createFlowStepTool(workspaceDir: string, _agentId: string) {
       const action = params.action as string;
 
       try {
+        // Conductor mode: a real spawned llm-stepped run (the conductor backbone)
+        // reports its step outcomes through flow_step too, but its control loop
+        // lives in the spawned process, not the in-memory `activeRuns` map. Route
+        // the report to complete the conductor's open ask, which resumes it onto
+        // the next step. `start` is never conductor-routed — a conductor run begins
+        // via flow_runs_start (it spawns the backbone and injects step 1).
+        if (action !== "start" && isConductorRun(params)) {
+          return handleConductorReport(action, params);
+        }
         switch (action) {
           case "start":
             return await handleStart(params, workspaceDir);
@@ -630,6 +642,67 @@ function getRunOrFail(params: Record<string, unknown>): InlineRun | { error: str
   const run = activeRuns.get(runId);
   if (!run) return err("run_not_found", `No active inline run with id ${runId}.`) as any;
   return run;
+}
+
+// ---------------------------------------------------------------------------
+// Conductor mode — report into a spawned llm-stepped run (the conductor backbone)
+// ---------------------------------------------------------------------------
+
+/**
+ * True when `runId` names a spawned llm-stepped (conductor) run rather than an
+ * in-memory inline run. Inline runs live only in `activeRuns` (id `inline_*`);
+ * conductor runs are real `flow_runs` rows with shape `llm-stepped`. We match on
+ * the shape so a stray state-machine runId is never treated as a conductor.
+ */
+function isConductorRun(params: Record<string, unknown>): boolean {
+  const runId = typeof params.runId === "string" ? params.runId : "";
+  if (!runId || activeRuns.has(runId)) return false;
+  const run = getRun(runId);
+  return !!run && (run as { shape?: string }).shape === "llm-stepped";
+}
+
+/**
+ * Complete the conductor's open ask with the driver's report, which resumes the
+ * spawned backbone onto the next step (the same markCompleted + publish
+ * ask.completed path an inbound reply / flow_response takes). The conductor's
+ * resume handler reads `action` (complete | branch | fail | return | stop),
+ * `result`, `branchId`, and `reason` from the payload. `whereami` is NOT
+ * completed (it would be read as an advance) — the conductor owns the briefing,
+ * so a refresh would need a re-inject, which is not yet wired in conductor mode.
+ */
+function handleConductorReport(action: string, params: Record<string, unknown>) {
+  const runId = typeof params.runId === "string" ? params.runId : "";
+  const run = getRun(runId);
+  if (!run) return err("run_not_found", `No flow run '${runId}'.`);
+
+  if (action === "whereami") {
+    return ok({
+      runId,
+      conductor: true,
+      note: "whereami is not wired in conductor mode yet. The current step was injected into your session; re-read the latest flow message there.",
+    });
+  }
+
+  const terminal = new Set(["completed", "timed_out", "cancelled", "failed"]);
+  const open = listAsks({ ownerRunId: runId }).filter((a) => !terminal.has(a.status));
+  const ask = open[0] ?? null;
+  if (!ask) {
+    return err("no_open_step", `Run '${runId}' has no open step awaiting a report (it may have finished or not yet injected).`);
+  }
+
+  const payload: Record<string, unknown> = {
+    action, // complete | branch | fail | return | stop — read by the conductor's resume
+    result: params.result ?? null,
+    ...(typeof params.branchId === "string" ? { branchId: params.branchId } : {}),
+    ...(typeof params.reason === "string" ? { reason: params.reason } : {}),
+    via: "flow_step",
+    receivedAt: new Date().toISOString(),
+  };
+
+  markCompleted(ask.correlationId, payload);
+  publishEvent({ type: "ask.completed", source: "tool:flow_step", correlationId: ask.correlationId, payload });
+
+  return ok({ runId, conductor: true, reported: action, correlationId: ask.correlationId });
 }
 
 function ok(data: Record<string, unknown>) {

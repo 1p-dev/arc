@@ -213,7 +213,7 @@ const teamOrchestration = {
     // Without these, an LLM trying to "run my flow" falls back to ad-hoc
     // shell or misuses OpenClaw's `gateway` built-in (which is for
     // process management, not RPC calls).
-    api.registerTool((_ctx: any) => createFlowRunsStartToolV4());
+    api.registerTool((ctx: any) => createFlowRunsStartToolV4(ctx?.sessionKey));
     api.registerTool((_ctx: any) => createFlowRunsGetToolV4());
     api.registerTool((_ctx: any) => createFlowDescribeToolV4());
     // flow_step — the llm-stepped shape: walk a flow step by step inline, the
