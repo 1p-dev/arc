@@ -9,11 +9,13 @@
  * v6 llm-stepped shape (`shape: llm-stepped`) — the middle ground between the
  * compiled state-machine shape and the free-driving agent shape.
  *
- * Steps that need suspension (WAIT / ASK OPERATOR), a sub-flow (RUN FLOW), an
- * async job (RUN JOB), or a delayed retry can't be driven inline — the tool
- * returns `{ escalate: true }` pointing at the state-machine shape (compile it
- * and run via flow_runs_start), which owns suspend/resume, operator waits,
- * timers, and sub-flows.
+ * The driver is a full agent (the "conductor" model — see
+ * planning/flowdown-v6/conductor.md), so ASK OPERATOR / RUN JOB / RUN FLOW are
+ * done INLINE, best-effort. Only genuinely durable timers that can't survive a
+ * single session — a delayed RETRY, or a standalone WAIT ("wait N hours/days",
+ * not the reply-wait after an ASK OPERATOR) — return `{ escalate: true }`
+ * pointing at the state-machine shape (compile it, run via flow_runs_start),
+ * which owns durable suspend/resume and timers.
  *
  * Lifecycle:
  *   flow_step({ action: "start", flowName, inputs })
@@ -37,6 +39,7 @@ import * as nodePath from "node:path";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
 import { resolveFlow } from "../../../flowdown/lib/resolver.js";
 import { buildBranchMap } from "../../../flowdown/lib/stateMachine.js";
+import { resolveNextIndex, escalationFor } from "../../../flowdown/lib/stepper.js";
 import { workspaceFindByLocalPath, workspaceGet } from "./workspace-manager.js";
 import type { ParsedFlow, FlowStep, FlowBranchInfo } from "../../../flowdown/lib/types.js";
 
@@ -50,14 +53,16 @@ export const FlowStepInput = {
   properties: {
     action: {
       type: "string",
-      enum: ["start", "complete", "fail", "branch", "stop", "return"],
+      enum: ["start", "complete", "fail", "branch", "stop", "return", "whereami"],
       description:
         "start: begin a flow, returns the first step briefing. " +
         "complete: current step done, returns next step. " +
         "branch: current step done via a specific IF/ELSE branch. " +
         "fail: current step failed, engine resolves ON ERROR or RETRY. " +
         "return: flow completed successfully with a result. " +
-        "stop: terminate the flow (error or abort).",
+        "stop: terminate the flow (error or abort). " +
+        "whereami: re-inject the CURRENT step in full (call this whenever you've " +
+        "lost the thread or aren't sure what step you're on — it does not advance).",
     },
     flowName: {
       type: "string",
@@ -100,6 +105,12 @@ export const FlowStepInput = {
 // In-memory run state (lightweight, session-scoped)
 // ---------------------------------------------------------------------------
 
+interface StepShow {
+  lastFullTurn: number;   // run.turn when this step was last injected in FULL
+  lastFullAt: number;     // Date.now() when last injected in full
+  visits: number;         // how many times we've briefed this step
+}
+
 interface InlineRun {
   id: string;
   flow: ParsedFlow;
@@ -110,7 +121,18 @@ interface InlineRun {
   stepAttempts: Record<string, number>;   // step name → attempt count
   status: "running" | "completed" | "stopped" | "failed";
   startedAt: string;
+  turn: number;                           // monotonic briefing counter (proxy for "text passed")
+  stepShows: Record<string, StepShow>;    // step name → when it was last shown in full
 }
+
+// The conductor keeps the agent in sync without re-priming every step. A step is
+// injected in FULL the first time it's reached; on a tight re-loop it's a TERSE
+// pointer ("do step <heading>") because the agent just saw it; once enough has
+// happened (intervening steps OR wall-clock) it's re-injected in full to re-anchor.
+// See planning/flowdown-v6/conductor.md. Both thresholds are deliberately loose —
+// this is a drift nudge, not a guarantee.
+const RESHOW_AFTER_STEPS = 3;            // re-show full after this many intervening briefings
+const RESHOW_AFTER_MS = 2 * 60_000;      // ...or this much wall-clock since the last full show
 
 /** Session-scoped runs. These live only for the duration of the process. */
 const activeRuns = new Map<string, InlineRun>();
@@ -128,10 +150,11 @@ export function createFlowStepTool(workspaceDir: string, _agentId: string) {
       "Call with action:'start' to begin, then action:'complete' (or 'branch'/'fail') " +
       "after each step. The engine resolves branching and returns the next step briefing " +
       "with body, hints, notes, error handling, and scope guidance. " +
-      "This is the llm-stepped shape: you do each step, the harness keeps you on " +
-      "rails and in order. For flows with WAITs, operator gates, sub-flows, or " +
-      "delayed retries, escalate to the state-machine shape (compile it, run via " +
-      "flow_runs_start).",
+      "This is the llm-stepped shape (the conductor): you do each step inline — " +
+      "including ASK OPERATOR / RUN JOB / RUN FLOW, best-effort — and the harness " +
+      "keeps you in sync and in order. Lost the thread? action:'whereami' re-shows " +
+      "the current step. Only a durable timer (a delayed RETRY, or a standalone " +
+      "WAIT) escalates to the state-machine shape (compile it, run via flow_runs_start).",
     parameters: FlowStepInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const action = params.action as string;
@@ -149,6 +172,8 @@ export function createFlowStepTool(workspaceDir: string, _agentId: string) {
             return handleReturn(params);
           case "stop":
             return handleStop(params);
+          case "whereami":
+            return handleWhereAmI(params);
           default:
             return err("invalid_action", `Unknown action: ${action}`);
         }
@@ -213,10 +238,11 @@ async function handleStart(
       escalate: true,
       reason: escalation,
       recommendation:
-        "This flow uses features the inline stepper cannot do (suspension, " +
-        "operator waits, sub-flows, or delayed retries). Re-author it as " +
-        "`shape: state-machine` (compiled — it owns suspend/resume, operator " +
-        "gates, timers, and sub-flows) and run it via flow_runs_start.",
+        "This flow has a durable timer the inline conductor can't run (a delayed " +
+        "RETRY, or a standalone WAIT/timer). Re-author it as `shape: state-machine` " +
+        "(compiled — it owns durable suspend/resume and timers) and run it via " +
+        "flow_runs_start. (ASK OPERATOR / RUN JOB / RUN FLOW do NOT need this — do " +
+        "those inline.)",
       flowName: flow.name,
     });
   }
@@ -232,6 +258,8 @@ async function handleStart(
     stepAttempts: {},
     status: "running",
     startedAt: new Date().toISOString(),
+    turn: 0,
+    stepShows: {},
   };
   activeRuns.set(runId, run);
 
@@ -292,8 +320,8 @@ function handleAdvance(params: Record<string, unknown>) {
       escalate: true,
       reason: stepEscalation,
       recommendation:
-        `Step "${nextStep.name}" requires ${stepEscalation}. ` +
-        "The inline stepper can't do this — re-author the flow as " +
+        `Step "${nextStep.name}" needs ${stepEscalation}. ` +
+        "The inline conductor can't run a durable timer — re-author the flow as " +
         "`shape: state-machine` and run it via flow_runs_start.",
       currentResults: run.stepResults,
       runId: run.id,
@@ -402,25 +430,62 @@ function handleStop(params: Record<string, unknown>) {
   });
 }
 
+/**
+ * Re-inject the current step in FULL without advancing — the agent's "I've lost
+ * the thread, remind me" lever (the refresh half of the conductor's sheepdog).
+ * Forces a full briefing regardless of the terse/stale heuristics.
+ */
+function handleWhereAmI(params: Record<string, unknown>) {
+  const run = getRunOrFail(params);
+  if ("error" in run) return run;
+  return ok(buildStepBriefing(run, { forceFull: true }));
+}
+
 // ---------------------------------------------------------------------------
 // Step briefing builder -- the core of the "co-pilot" experience
 // ---------------------------------------------------------------------------
 
-function buildStepBriefing(run: InlineRun) {
+function buildStepBriefing(run: InlineRun, opts: { forceFull?: boolean } = {}) {
+  // Each briefing is a "turn" — our proxy for how much text has gone by. Decide
+  // full vs terse from the current step's show history (see RESHOW_* + conductor.md).
+  run.turn += 1;
   const step = run.flow.steps[run.currentStepIndex];
   const totalSteps = run.flow.steps.length;
   const stepNumber = run.currentStepIndex + 1;
-
-  // Branch map for IF/ELSE steps
   const branches = buildBranchMap(step);
-
-  // What the next step is (for scope guidance)
   const nextStep =
-    run.currentStepIndex + 1 < totalSteps
-      ? run.flow.steps[run.currentStepIndex + 1]
-      : null;
+    run.currentStepIndex + 1 < totalSteps ? run.flow.steps[run.currentStepIndex + 1] : null;
 
-  // ON ERROR handler for this step
+  const prior = run.stepShows[step.name];
+  const stale =
+    !prior ||
+    run.turn - prior.lastFullTurn >= RESHOW_AFTER_STEPS ||
+    Date.now() - prior.lastFullAt >= RESHOW_AFTER_MS;
+  const showFull = opts.forceFull || stale;
+
+  run.stepShows[step.name] = {
+    lastFullTurn: showFull ? run.turn : (prior?.lastFullTurn ?? run.turn),
+    lastFullAt: showFull ? Date.now() : (prior?.lastFullAt ?? Date.now()),
+    visits: (prior?.visits ?? 0) + 1,
+  };
+
+  // TERSE: a tight re-loop on a step the agent just saw. Inject a pointer by
+  // heading (the unique addressing key), not the body — it still carries branch
+  // ids so the agent can report a branch, and the scope guard so it stays put.
+  if (!showFull) {
+    return {
+      runId: run.id,
+      status: "running",
+      progress: `Step ${stepNumber} of ${totalSteps}`,
+      step: step.name,
+      reminder: `Do step "${step.name}"${step.hint ? ` — ${step.hint}` : ""}. ` +
+        "(You already have the full step above; call flow_step with action:'whereami' if you need it re-shown.)",
+      ...(branches ? { branches: formatBranches(branches) } : {}),
+      scope: buildScopeGuidance(step, nextStep, branches),
+    };
+  }
+
+  // FULL: first reach of a step, or a re-anchor after enough has happened.
   const onError = step.keywords.ON_ERROR.length > 0
     ? step.keywords.ON_ERROR.map((k) => k.handler ?? k.text).join("\n")
     : null;
@@ -522,16 +587,10 @@ function checkForEscalation(flow: ParsedFlow): string | null {
   return null;
 }
 
+// Delegates to the shared stepper core (flowdown/lib/stepper) so the inline tool
+// and the conductor backbone escalate identically. See conductor.md.
 function checkStepForEscalation(step: FlowStep): string | null {
-  if (step.keywords.WAIT.length > 0) return "WAIT (requires suspension)";
-  if (step.keywords.ASK_OPERATOR.length > 0) return "ASK OPERATOR (requires operator wait)";
-  if (step.keywords.RUN_FLOW.length > 0) return "RUN FLOW (requires sub-flow management)";
-  if (step.keywords.RUN_JOB.length > 0) return "RUN JOB (requires async job management)";
-  // RETRY with delays needs timer management
-  for (const r of step.keywords.RETRY) {
-    if (r.delayMs && r.delayMs > 0) return "RETRY with delay (requires timer)";
-  }
-  return null;
+  return escalationFor(step);
 }
 
 /**
@@ -550,58 +609,15 @@ function checkStepForEscalation(step: FlowStep): string | null {
  *     `> **ON ERROR:**` / `> **ON TIMEOUT:**` handlers, which only fire
  *     on the error/timeout path (routed separately via `handleFail`).
  */
+// Thin wrapper over the shared stepper core (flowdown/lib/stepper). Kept on the
+// InlineRun shape for the inline tool + its unit test; the conductor backbone calls
+// resolveNextIndex directly with its persisted position.
 export function resolveNext(
   run: InlineRun,
   currentStep: FlowStep,
   branchId?: string,
 ): number | null {
-  const allBranches = buildBranchMap(currentStep) ?? [];
-
-  if (branchId) {
-    // A branch was taken -- only scan within that branch's line range.
-    // Never fall through to global keyword checks (they include keywords
-    // from branches the agent did NOT take).
-    const branch = allBranches.find((b) => b.id === branchId);
-    if (branch) {
-      const branchBody = currentStep.bodyLines
-        .filter((l) => l.lineNum >= branch.startLine && l.lineNum <= branch.endLine)
-        .map((l) => l.text)
-        .join("\n");
-      if (/\*\*STOP\*\*/.test(branchBody)) return -1;
-      if (/\*\*RETURN\*\*/.test(branchBody)) return -2;
-      const gotoMatch = branchBody.match(/\*\*GOTO\*\*\s+(.+?)(?:\s*$|\s*\n)/m);
-      if (gotoMatch) {
-        const target = gotoMatch[1].trim().replace(/[`*]/g, "");
-        const targetIndex = run.flow.steps.findIndex(
-          (s) => s.name.toLowerCase() === target.toLowerCase(),
-        );
-        if (targetIndex >= 0) return targetIndex;
-      }
-    }
-  } else {
-    // No branch was taken. Only follow keywords at root level -- exclude
-    // anything inside an IF/ELSE branch body (only fires when that branch
-    // is taken via action:'branch') or inside a blockquote (ON ERROR /
-    // ON TIMEOUT handler, routed via handleFail instead).
-    const branchRanges = allBranches.map((b) => ({ start: b.startLine, end: b.endLine }));
-    const isActive = (kw: { line: number; blockquote: boolean }) =>
-      !kw.blockquote && !branchRanges.some((r) => kw.line >= r.start && kw.line <= r.end);
-
-    for (const kw of currentStep.keywords.GOTO) {
-      if (isActive(kw) && kw.target) {
-        const targetIndex = run.flow.steps.findIndex(
-          (s) => s.name.toLowerCase() === kw.target!.toLowerCase(),
-        );
-        if (targetIndex >= 0) return targetIndex;
-      }
-    }
-    if (currentStep.keywords.STOP.some(isActive)) return -1;
-    if (currentStep.keywords.RETURN.some(isActive)) return -2;
-  }
-
-  // Default: advance to next step
-  const nextIndex = run.currentStepIndex + 1;
-  return nextIndex < run.flow.steps.length ? nextIndex : null;
+  return resolveNextIndex(run.flow.steps, run.currentStepIndex, currentStep, branchId);
 }
 
 // ---------------------------------------------------------------------------

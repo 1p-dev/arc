@@ -104,14 +104,21 @@ CHECKERS.S4 = (flow) => flow.steps.length > 0 ? [] : [fail('S4', 'Missing ## Ste
 CHECKERS.S5 = (flow) => flow.onFlowError ? [] : [fail('S5', 'Missing ## On Flow Error section', undefined, undefined, 'Add "## On Flow Error" with a catch-all error handler at the end')];
 
 CHECKERS.S6 = (flow) => {
-  // Every step must have a unique name within the flow.
+  // Every step must have a unique heading within the flow. The match is
+  // CASE-INSENSITIVE: step headings are the addressing key the llm-stepped
+  // conductor uses to re-inject a step ("do step <heading>"), and GOTO already
+  // resolves targets case-insensitively — so "Send email" and "send email" would
+  // be an ambiguous address, not two distinct steps. Reject the collision.
   const errs: LintResult[] = [];
-  const seen = new Map<string, number>();
+  const seen = new Map<string, string>();
   for (const s of flow.steps) {
-    if (seen.has(s.name)) {
-      errs.push(fail('S6', `Duplicate step name "${s.name}"`, s.name, s.lineStart, 'Rename one of the duplicate steps'));
+    const key = s.name.trim().toLowerCase();
+    const prior = seen.get(key);
+    if (prior !== undefined) {
+      const detail = prior === s.name ? `"${s.name}"` : `"${s.name}" (collides with "${prior}", case-insensitive)`;
+      errs.push(fail('S6', `Duplicate step heading ${detail}`, s.name, s.lineStart, 'Give every step a unique heading — it is how the flow addresses the step'));
     } else {
-      seen.set(s.name, s.index);
+      seen.set(key, s.name);
     }
   }
   return errs;
