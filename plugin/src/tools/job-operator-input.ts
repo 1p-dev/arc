@@ -20,6 +20,8 @@
 // See planning/coordinator-stability/README.md for the incident that motivated
 // this (compiles parking invisibly on contact-list:team / contact-list:finance).
 
+import { randomUUID } from "node:crypto";
+
 import { getJob, saveJob } from "../registry.js";
 import { getTaggedLogger } from "../log.js";
 
@@ -110,10 +112,15 @@ export function createJobRequestInputTool(subagentRun?: SubagentRunFn) {
           `\n\nReply with your decision. To unblock the job, call ` +
           `job_provide_input(jobId: "${jobId}", answer: "<the operator's decision>").`;
         // Fire and forget; do not block the tool return on delivery.
+        // idempotencyKey is REQUIRED by api.runtime.subagent.run -- omitting
+        // it fails delivery with "must have required property 'idempotencyKey'"
+        // (caught in e2e: the pendingReview state set fine but the operator
+        // report never reached the calling thread).
         void subagentRun({
           sessionKey: callingSession,
           message: body,
           deliver: false,
+          idempotencyKey: `job-needs-input:${jobId}:${randomUUID()}`,
         }).catch((e) => {
           log.warn(
             { evt: "job-pending-review-deliver-failed", job: jobId, calling: callingSession },
