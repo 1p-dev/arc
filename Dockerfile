@@ -128,8 +128,16 @@ COPY --from=sidecar-builder --chown=node:node /build/publish /app/sidecar
 
 # Copy plugin (directory name must match manifest id)
 COPY --chown=node:node plugin /app/team-orchestration
-# Flowdown linter lib (imported by the plugin's flowdown-lint tool)
+# Flowdown linter lib. Shipped to TWO places because two builds need it at
+# different relative paths (the repo keeps flowdown/lib and flowdown/runtime as
+# siblings; the Docker layout splits them):
+#   - /app/flowdown/lib  — the main plugin bundle's flowdown-lint.ts resolves
+#     `../../flowdown/lib` from /app/team-orchestration/src/tools.
+#   - /app/team-orchestration/flowdown/lib  — a SIBLING of .../flowdown/runtime,
+#     so flowdown/runtime/lib/lint-entry.ts's `../../lib/{parser,pass1,format}.js`
+#     resolves when build.mjs bundles the lint lib.
 COPY --chown=node:node flowdown/lib /app/flowdown/lib
+COPY --chown=node:node flowdown/lib /app/team-orchestration/flowdown/lib
 # Flowdown runtime CLI/SDK used by compiled flow artifacts and providers.
 COPY --chown=node:node flowdown/runtime /app/team-orchestration/flowdown/runtime
 # Version-tagged release notes read by the main-update skill at runtime.
