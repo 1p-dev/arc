@@ -480,13 +480,23 @@ const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTe
             title={typeof title === "string" ? title : undefined}
           />
         ),
-        iframe: ({ node: _node, ...props }: ComponentPropsWithoutRef<"iframe"> & { node?: unknown }) => (
+        iframe: ({ node: _node, style, ...props }: ComponentPropsWithoutRef<"iframe"> & { node?: unknown }) => (
           <iframe
             {...props}
             sandbox="allow-scripts allow-same-origin"
             loading="lazy"
             className="not-prose my-2 w-full rounded-lg border border-border"
-            style={{ minHeight: 400, maxWidth: "100%", ...((props.style as React.CSSProperties) || {}) }}
+            // Apply the embed's own style first, then force our containment
+            // last so a pasted embed can't break out of its bubble and overlay
+            // the chat (e.g. style="position:fixed" or a width wider than the
+            // message column). #41
+            style={{
+              minHeight: 400,
+              ...((style as React.CSSProperties) || {}),
+              position: "relative",
+              width: "100%",
+              maxWidth: "100%",
+            }}
           />
         ),
       }}
