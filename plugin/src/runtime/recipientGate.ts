@@ -1,0 +1,190 @@
+// Build-acceptance gate teeth for the human/contact boundary + entry point.
+//
+// The acceptance smoke stubs the recipient boundary: the compiled artifact
+// short-circuits recipient validation and swaps to a fake session target
+// under FLOWDOWN_ACCEPTANCE_SMOKE, so a flow that addresses a contact-list the
+// WRONG way still passes the smoke and only fails on the first real run.
+// Three of four catalogue list-addressing flows shipped unrunnable recipient
+// shapes this way (2026-05-24). These validators give the gate teeth at build
+// time, without touching the generated artifact (which is "test output"):
+//
+//   - validateRecipientShapes      — the artifact must use the canonical
+//     enumerate-then-target primitive and must NOT use the known-broken
+//     recipient shapes ({kind:"contact-list"}, {kind:"operator", listId},
+//     primary({kind:<a listId>})).
+//   - validateRecipientResolution  — the contact lists the flow names must
+//     actually exist in the directory (resolved for real, read-only).
+//   - validateEntryPointSchema     — a declared `## Entry Point` must yield an
+//     entryPoint.inputSchema, else the build is accepted-but-not_direct_callable.
+//
+// Kept in its own module (depends only on fs/path + the contacts directory) so
+// it is unit-testable without pulling in the gateway's openclaw plugin-sdk
+// imports. See planning/flowdown-v6/catalogue-testing.md "Headline finding" +
+// engram/inbox/2026-05-24-contact-list-recipient-nondeterminism-paging.md.
+
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
+import { getContactList, countContacts } from "./contacts.js";
+
+function resolveArtifactPath(params: { flowPath: string; artifactCwd?: string }): string | null {
+  if (!params.flowPath) return null;
+  const flowDir = dirname(params.flowPath);
+  const candidate = join(flowDir, "artifact.mjs");
+  if (existsSync(candidate)) return candidate;
+  if (params.artifactCwd && isAbsolute(params.artifactCwd)) {
+    const alt = join(params.artifactCwd, "artifact.mjs");
+    if (existsSync(alt)) return alt;
+  }
+  return candidate;
+}
+
+export function validateRecipientShapes(params: { flowPath: string; artifactCwd?: string }): void {
+  const artifactPath = resolveArtifactPath(params);
+  if (!artifactPath || !existsSync(artifactPath)) return; // other gates handle a missing artifact
+  const source = readFileSync(artifactPath, "utf8");
+  const flowSrc = existsSync(params.flowPath) ? readFileSync(params.flowPath, "utf8") : "";
+
+  // Negative checks — the resolver only understands operator|contact|channel|
+  // session targets, so these shapes are unrunnable regardless of the flow.
+  if (/kind:\s*["']contact-list["']/.test(source)) {
+    throw new Error(
+      "Flowdown build acceptance failed: artifact.mjs uses target:{kind:\"contact-list\"}, " +
+      "but the runtime resolver has no contact-list target (it returns invalid_target). " +
+      "Enumerate the list with rt.contacts.find({listId, all:true}) and send each member as " +
+      "target:{kind:\"contact\", id} (Fanout per member for ask-and-collect). See the " +
+      "flowdown-compiler-contacts contract.",
+    );
+  }
+  // listId smuggled onto an operator target — resolveOperator reads the ask's
+  // listId option, NOT target.listId, so this silently resolves the MAIN
+  // operator instead of the intended list.
+  if (/\{[^{}]*kind:\s*["']operator["'][^{}]*listId\s*:/.test(source)
+    || /\{[^{}]*listId\s*:[^{}]*kind:\s*["']operator["']/.test(source)) {
+    throw new Error(
+      "Flowdown build acceptance failed: artifact.mjs uses target:{kind:\"operator\", listId:...}. " +
+      "The resolver ignores listId on an operator target and resolves the MAIN operator, not the list. " +
+      "To address a list, enumerate it with rt.contacts.find({listId, all:true}) and target each member " +
+      "as {kind:\"contact\", id}; for a single representative use rt.contacts.primary({listId, kind}).",
+    );
+  }
+  // list id passed as a contact kind: rt.contacts.primary({ kind: <…ListId> }).
+  if (/contacts\.primary\s*\(\s*\{[^{}]*kind:\s*[^,}]*([Ll]ist[Ii]d|contactList)/.test(source)) {
+    throw new Error(
+      "Flowdown build acceptance failed: artifact.mjs calls rt.contacts.primary({kind: <a listId>}). " +
+      "A contact list id is not a contact kind. Pass the list via listId " +
+      "(rt.contacts.primary({listId, kind:\"operator\"}) for a representative, or " +
+      "rt.contacts.find({listId, all:true}) to enumerate the whole list).",
+    );
+  }
+
+  // Positive check — if the FLOW.md addresses a contact-list, the artifact
+  // must enumerate it via rt.contacts.find({listId}). A flow that references
+  // a list but never enumerates it is addressing the list wrongly.
+  const referencesList = /contact-list:/.test(flowSrc);
+  if (referencesList) {
+    const enumeratesList = /contacts\.find\s*\(\s*\{[^{}]*listId/.test(source);
+    if (!enumeratesList) {
+      throw new Error(
+        "Flowdown build acceptance failed: the FLOW.md addresses a contact-list, but artifact.mjs never " +
+        "enumerates one with rt.contacts.find({listId, ...}). Address a whole list by enumerating its " +
+        "members (find({listId, all:true})) then targeting each as {kind:\"contact\", id}. See the " +
+        "flowdown-compiler-contacts contract.",
+      );
+    }
+  }
+}
+
+/** Collect the literal contact-list ids the compiled flow names, from the
+ *  artifact + business-logic config (e.g. `teamListId: "list_main"`,
+ *  `find({ listId: "finance" })`, `contactListId: "list_x"`). Runtime-provided
+ *  list ids (entry-point args) carry no literal and are skipped. */
+export function collectDeclaredListIds(params: { flowPath: string; artifactCwd?: string }): string[] {
+  const ids = new Set<string>();
+  const flowDir = dirname(params.flowPath);
+  // bindings.json carries the tunable config (e.g. "financeListId":"finance")
+  // a cheap config-patch edits, so scan it too — otherwise a list remap done in
+  // config would skip recipient-resolution.
+  const files = ["artifact.mjs", "business-logic.mjs", "bindings.json"];
+  for (const name of files) {
+    let p = join(flowDir, name);
+    if (!existsSync(p) && params.artifactCwd && isAbsolute(params.artifactCwd)) {
+      const alt = join(params.artifactCwd, name);
+      if (existsSync(alt)) p = alt;
+    }
+    if (!existsSync(p)) continue;
+    const src = readFileSync(p, "utf8");
+    // `...listId: "X"`, `contactListId: "X"`, `find({ listId: "X" })`, and the
+    // JSON form `"financeListId": "X"` (note the optional closing quote on the
+    // key before the colon, so bindings.json keys match too).
+    const re = /(?:[Ll]ist[Ii]d|contactList(?:Id)?)["']?\s*:\s*["']([^"']+)["']/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(src)) !== null) {
+      const v = m[1].trim();
+      // Only literal list ids — skip template/interpolated values.
+      if (v && !v.includes("${") && !v.includes(" ")) ids.add(v);
+    }
+  }
+  return [...ids];
+}
+
+export function validateRecipientResolution(params: { flowPath: string; artifactCwd?: string }): void {
+  const listIds = collectDeclaredListIds(params);
+  if (listIds.length === 0) return; // no statically-named lists -> nothing to resolve
+  // Only HARD-fail on a missing list when the FLOW.md actually addresses a
+  // `contact-list:` — that's the strong signal the named ids are contact
+  // lists. Without it, a `*ListId` config key could belong to something other
+  // than the contacts directory, so a missing id is a warning, not a failure
+  // (avoid false-positive build rejections on unrelated flows).
+  const flowSrc = existsSync(params.flowPath) ? readFileSync(params.flowPath, "utf8") : "";
+  const addressesContactList = /contact-list:/.test(flowSrc);
+  const missing: string[] = [];
+  const empty: string[] = [];
+  for (const id of listIds) {
+    const list = getContactList(id);
+    if (!list) { missing.push(id); continue; }
+    if (countContacts({ listId: id }) === 0) empty.push(id);
+  }
+  if (missing.length > 0 && addressesContactList) {
+    throw new Error(
+      `Flowdown build acceptance failed: the flow names contact list(s) that do not exist in the ` +
+      `directory: ${missing.join(", ")}. A real run would fail to resolve recipients. Create the list ` +
+      `(contact_lists_manage) and add members, or resolve the dependency in REVIEW.md to an existing list. ` +
+      (empty.length ? `(Also empty: ${empty.join(", ")}.)` : ""),
+    );
+  }
+  if (missing.length > 0 && !addressesContactList) {
+    console.warn(
+      `[flow.build] recipient-resolution: named id(s) not found as contact lists: ${missing.join(", ")} ` +
+      `(flow=${params.flowPath}). Not failing — the FLOW.md does not reference a contact-list, so these may ` +
+      `not be contacts directory ids.`,
+    );
+  }
+  // Empty (exists but no members) is a warning, not a hard fail — the operator
+  // may populate it before the flow first fires. Surface it in the log.
+  if (empty.length > 0) {
+    console.warn(
+      `[flow.build] recipient-resolution: contact list(s) exist but are empty: ${empty.join(", ")} ` +
+      `(flow=${params.flowPath}). The flow will have no recipients until they are populated.`,
+    );
+  }
+}
+
+/**
+ * Entry-point gate. If the FLOW.md declares an `## Entry Point` section, the
+ * manifest MUST carry entryPoint.inputSchema — otherwise the build is accepted
+ * but `not_direct_callable`, so nothing can start it (caught 2026-05-24: a
+ * new-starter recompile silently dropped the schema). Make the gate fail so
+ * the compiler emits it / retries, rather than shipping a dead direct-call flow.
+ */
+export function validateEntryPointSchema(params: { flowPath: string; entryPointInputSchema: Record<string, unknown> | null }): void {
+  const flowSrc = existsSync(params.flowPath) ? readFileSync(params.flowPath, "utf8") : "";
+  const declaresEntryPoint = /^\s*##\s+Entry\s+Point\s*$/im.test(flowSrc);
+  if (declaresEntryPoint && !params.entryPointInputSchema) {
+    throw new Error(
+      "Flowdown build acceptance failed: the FLOW.md declares an `## Entry Point` section but the manifest " +
+      "carries no entryPoint.inputSchema, so the build would be not_direct_callable (nothing could start it). " +
+      "Emit the entry-point input schema in the manifest under entryPoint.inputSchema (a contactId-array arg " +
+      "types as string with description \"contact id\"). See flowdown-compiler-contacts § Entry Point.",
+    );
+  }
+}

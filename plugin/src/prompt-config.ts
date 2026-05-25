@@ -423,6 +423,16 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
     ...TOOLS_DISCOVERY_KERNEL,
     "exec",
   ],
+  // A coordinator is a background orchestrator that must verify and resolve
+  // external dependencies itself (contact lists, accounts, flow capability /
+  // trigger checks) before committing a compile, and report back to its
+  // calling thread when it cannot. Punting verification to the plan agent --
+  // or hitting "tool not callable in this surface" mid-preflight -- was a
+  // recurring stall (see planning/coordinator-stability). So the coordinator
+  // force-loads EVERY registered tool. The kernel + orchestration verbs are
+  // listed first to keep prompt-prefix cache order stable; "*" appends the
+  // rest (contacts_manage, contact_lists_manage, flowdown_check_capabilities,
+  // flow_triggers_list, web_*, etc.).
   coordinator: [
     ...TOOLS_DISCOVERY_KERNEL,
     "read",
@@ -436,12 +446,14 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
     "task_drop",
     "task_link_session",
     "task_retry",
+    "task_spawn_worker",
     "job_status",
     "run_complete",
     "job_close",
     "operator_ask",
     "operator_notify",
     "oc_sessions_spawn",
+    "*",
   ],
   worker: WORKER_TOOL_KERNEL,
   // `general` is the catch-all worker shape: the literal agent named

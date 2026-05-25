@@ -329,6 +329,18 @@ export type Job = {
     needsResumeSince?: string;
     lastResumedAt?: string;
     resumeAttempts?: number;
+    /** Coordinator escalated an operator-only decision; job is parked
+     *  awaiting an answer (job_request_input). Visible, resumable. */
+    pendingReview?: {
+      summary: string;
+      questions: string[];
+      requestedAt: string;
+      callingSession?: string;
+      answer?: string;
+    };
+    /** Orchestrator gave up after MAX_RESUME_ATTEMPTS; needs operator. */
+    bailedOutAt?: string;
+    operatorAlertedAt?: string;
   };
   runs: string[];
   plan?: string;

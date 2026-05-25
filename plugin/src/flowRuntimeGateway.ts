@@ -1,10 +1,15 @@
 import { randomUUID } from "crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
 import { completeAskWithReply } from "./runtime/dispatcher.js";
 import { listAsks } from "./runtime/pendingAsks.js";
+import {
+  validateRecipientShapes,
+  validateRecipientResolution,
+  validateEntryPointSchema,
+} from "./runtime/recipientGate.js";
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { getDb } from "./db.js";
@@ -825,6 +830,13 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
       artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined,
       triggerSubscriptions: Array.isArray(params.triggerSubscriptions) ? params.triggerSubscriptions : [],
     });
+    // Recipient gate teeth: the smoke stubs the contact boundary, so enforce
+    // the canonical recipient shape + that named lists actually resolve.
+    validateRecipientShapes({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
+    validateRecipientResolution({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
+    // Entry-point gate: a declared `## Entry Point` must produce an inputSchema,
+    // or the build is accepted-but-not_direct_callable.
+    validateEntryPointSchema({ flowPath, entryPointInputSchema: resolveEntryPointInputSchema(params) });
     validateScenarios({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined, credentialEnv: resolveCredentialEnv(params) });
     if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
       runtimeVersion = vendorRuntimeIntoFlow(artifact.cwd).runtimeVersion;
@@ -872,6 +884,180 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
       subscriptions: triggers,
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Cheap patch (Piece 3 — config re-accept, no recompile).
+//
+// Most review corrections are CONFIG-level (a list remap, a threshold, the
+// reminder tone, a timeout, a data-source path) — values the artifact already
+// reads from bindings.json via loadFlowConfig. Such a correction needs NO
+// codegen: edit bindings.json and re-accept the EXISTING artifact. That turns a
+// ~30-min recompile into a seconds-long re-accept, which is what makes the
+// review back-and-forth feel solid (planning/flow-review/README.md → cheap patch).
+//
+// Re-accept reuses the latest accepted build's artifact + compileReport +
+// entryPoint + shape, runs the config-relevant acceptance gates (recipient
+// shape/resolution + entry-point) and a clean-start smoke against the unchanged
+// artifact with the new bindings, then writes a new accepted build row. The
+// FLOW.md is unchanged so triggers stay tied to it by sourceHash — no
+// re-registration. Corrections that touch keys outside the bindings schema (i.e.
+// need a code change) are rejected with a clear message: those go through the
+// normal recompile (the Tier-1 patch-worker is future work).
+// ---------------------------------------------------------------------------
+
+export async function runFlowPatchConfig(params: {
+  workspaceId: string;
+  flowName: string;
+  set: Record<string, unknown>;
+  note?: string;
+  smokeTimeoutMs?: number;
+}): Promise<{
+  patched: string[];
+  bindingsPath: string;
+  build: ReturnType<typeof createFlowBuild>;
+  acceptance: Awaited<ReturnType<typeof runAcceptanceSmoke>>;
+}> {
+  const workspaceId = resolveWorkspaceId(requiredString(params.workspaceId, "workspaceId"));
+  const flowName = requiredString(params.flowName, "flowName");
+  const set = isPlainObject(params.set) ? params.set : {};
+  const keys = Object.keys(set);
+  if (keys.length === 0) {
+    throw new Error("flow_patch: `set` must contain at least one bindings key to change.");
+  }
+
+  const prior = getLatestSuccessfulFlowBuild({ workspaceId, flowName });
+  if (!prior) {
+    throw new Error(
+      `flow_patch: no accepted build exists for "${flowName}" — a config patch reuses the existing build. ` +
+      "Compile the flow first.",
+    );
+  }
+  if (prior.shape !== "state-machine") {
+    throw new Error(
+      `flow_patch: config patch supports state-machine builds; "${flowName}" is shape "${prior.shape}". ` +
+      "Use the normal recompile path.",
+    );
+  }
+
+  const artifact = prior.artifact as FlowArtifactSpec;
+  const flowDir = dirname(prior.flowPath);
+  const artifactCwd = typeof artifact?.cwd === "string" && artifact.cwd.trim() ? artifact.cwd : flowDir;
+
+  // bindings.json is the runtime config the artifact reads (loadFlowConfig ->
+  // FLOWDOWN_FLOW_CONFIG_PATH). Editing it changes behaviour with no codegen.
+  const bindingsPath = join(artifactCwd, "bindings.json");
+  if (!existsSync(bindingsPath)) {
+    throw new Error(
+      `flow_patch: "${flowName}" has no bindings.json at ${bindingsPath} — it has no externalised config to ` +
+      "patch. This correction needs a recompile.",
+    );
+  }
+  let current: Record<string, unknown>;
+  try {
+    current = JSON.parse(readFileSync(bindingsPath, "utf8")) as Record<string, unknown>;
+  } catch (e) {
+    throw new Error(`flow_patch: could not parse ${bindingsPath}: ${(e as Error).message}`);
+  }
+
+  // A key not in the bindings schema is config the artifact doesn't read, so a
+  // patch wouldn't take effect — that correction needs a code change. Reject it
+  // (the Tier-0/Tier-1 boundary) so the operator isn't misled into thinking a
+  // no-op patch landed.
+  const schemaPath = join(artifactCwd, "bindings.schema.json");
+  if (existsSync(schemaPath)) {
+    try {
+      const schema = JSON.parse(readFileSync(schemaPath, "utf8")) as { properties?: Record<string, unknown> };
+      if (isPlainObject(schema.properties)) {
+        const known = Object.keys(schema.properties);
+        const unknown = keys.filter((k) => !known.includes(k));
+        if (unknown.length > 0) {
+          throw new Error(
+            `flow_patch: key(s) not in "${flowName}"'s bindings schema: ${unknown.join(", ")}. ` +
+            "A config patch can only change declared bindings; this correction needs a code change (recompile). " +
+            `Declared keys: ${known.join(", ")}.`,
+          );
+        }
+      }
+    } catch (e) {
+      if ((e as Error).message.startsWith("flow_patch:")) throw e;
+      // Unparsable schema — skip the check rather than block the patch.
+    }
+  }
+
+  // Merge + write the new config.
+  const next = { ...current, ...set };
+  writeFileSync(bindingsPath, `${JSON.stringify(next, null, 2)}\n`);
+
+  // Durable correction note next to the FLOW.md (the review record).
+  if (typeof params.note === "string" && params.note.trim()) {
+    appendReviewAmendment(flowDir, params.note.trim(), keys);
+  }
+
+  // Re-accept against the UNCHANGED artifact with the new bindings. Run the
+  // config-relevant gates (recipient shape/resolution + entry-point) + a
+  // clean-start smoke; the coverage/primitive/scenario gates already passed at
+  // compile and the artifact code didn't change.
+  validateRecipientShapes({ flowPath: prior.flowPath, artifactCwd });
+  validateRecipientResolution({ flowPath: prior.flowPath, artifactCwd });
+  validateEntryPointSchema({ flowPath: prior.flowPath, entryPointInputSchema: prior.entryPointInputSchema ?? null });
+
+  const acceptance = await runAcceptanceSmoke({
+    workspaceId,
+    flowName,
+    flowPath: prior.flowPath,
+    artifact,
+    smokeInput: {},
+    smokeTape: [],
+    smokeTimeoutMs: params.smokeTimeoutMs,
+    credentialEnv: {},
+  });
+
+  const build = createFlowBuild({
+    workspaceId,
+    flowName,
+    flowPath: prior.flowPath,
+    shape: prior.shape,
+    runtimeVersion: prior.runtimeVersion,
+    artifact,
+    compileReport: prior.compileReport,
+    specHashes: prior.specHashes,
+    status: "built",
+    entryPointInputSchema: prior.entryPointInputSchema ?? null,
+  });
+
+  return { patched: keys, bindingsPath, build, acceptance };
+}
+
+/** Append a dated correction to the flow's REVIEW.md (creating it if needed) so
+ *  a config patch is recorded the same way a manual review note is. */
+function appendReviewAmendment(flowDir: string, note: string, keys: string[]): void {
+  const reviewPath = join(flowDir, "REVIEW.md");
+  const date = new Date().toISOString().slice(0, 10);
+  const line = `- ${date}: (config patch — ${keys.join(", ")}) ${note}\n`;
+  try {
+    if (existsSync(reviewPath)) {
+      const body = readFileSync(reviewPath, "utf8");
+      const header = "## Amendments (authoritative — honour over/with FLOW.md)";
+      if (body.includes(header)) {
+        // Insert right after the Amendments header so newest config notes sit with the others.
+        const updated = body.replace(header, `${header}\n${line.trimEnd()}`);
+        writeFileSync(reviewPath, updated);
+      } else {
+        writeFileSync(reviewPath, `${body.trimEnd()}\n\n${header}\n${line}`);
+      }
+    } else {
+      const flowName = flowDir.split(/[\\/]/).filter(Boolean).pop() ?? "flow";
+      writeFileSync(
+        reviewPath,
+        `# Review — ${flowName}\n\n## Amendments (authoritative — honour over/with FLOW.md)\n${line}`,
+      );
+    }
+  } catch (e) {
+    // Best-effort: the patch itself already landed in bindings.json; a failed
+    // REVIEW.md write should not fail the patch.
+    console.warn(`[flow.patch] could not write REVIEW.md at ${reviewPath}: ${(e as Error).message}`);
+  }
 }
 
 /**

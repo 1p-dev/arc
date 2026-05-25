@@ -18,6 +18,7 @@ import ActivityTimeline from "@/components/ActivityTimeline";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { parseAgentIdFromKey } from "@/contexts/SessionContext";
 import { useSetPageSubtitle } from "@/contexts/PageSubtitleContext";
+import { JobStateBadge } from "@/components/JobStateBadge";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 
@@ -520,12 +521,10 @@ export default function Jobs() {
           );
         })}
         <div className="flex items-center gap-2 ml-auto shrink-0 pb-px">
-          {job.status === "completed" && (
-            <span className="text-[11px] px-1.5 py-0.5 rounded bg-success/15 text-success font-medium">completed</span>
-          )}
-          {job.status === "archived" && (
-            <span className="text-[11px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium">archived</span>
-          )}
+          {/* Single derived state badge -- Working / Needs input / Recovering
+              / Needs attention / Paused / Completed / Archived. Shared with
+              the job list (lib/jobState.ts). */}
+          <JobStateBadge job={job} />
           {job.agents && job.agents.length > 0 && (
             <div className="flex items-center -space-x-2">
               {job.agents.slice(0, 5).map((id) => {
@@ -678,6 +677,33 @@ export default function Jobs() {
   return (
     <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader scrollRef={pageScrollRef}>
       <div className="space-y-5">
+      {/* Pending-review banner: the coordinator escalated an operator-only
+          decision (job_request_input). Shown across all tabs so the operator
+          sees the question and knows the job is parked, not finished. */}
+      {job.orchestrator?.pendingReview && (
+        <div className="rounded-lg border border-warning/40 bg-warning/10 p-4">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-warning shadow-[0_0_4px_hsl(var(--warning))]" aria-hidden />
+            <h3 className="text-sm font-semibold text-warning">Needs your input</h3>
+            <span className="ml-auto text-[11px] text-muted-foreground">
+              Asked {new Date(job.orchestrator.pendingReview.requestedAt).toLocaleString()}
+            </span>
+          </div>
+          {job.orchestrator.pendingReview.summary && (
+            <p className="text-sm text-foreground/90 mt-2">{job.orchestrator.pendingReview.summary}</p>
+          )}
+          {job.orchestrator.pendingReview.questions.length > 0 && (
+            <ol className="list-decimal ml-5 mt-2 space-y-1 text-sm text-foreground/80">
+              {job.orchestrator.pendingReview.questions.map((q, i) => (
+                <li key={i}>{q}</li>
+              ))}
+            </ol>
+          )}
+          <p className="text-[11px] text-muted-foreground mt-3">
+            Answer in the originating chat. The coordinator resumes automatically once you do.
+          </p>
+        </div>
+      )}
       {activeTab === "Tasks" && (
         <JobTaskBoard
           tasks={tasks}

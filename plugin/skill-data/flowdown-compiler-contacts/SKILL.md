@@ -190,6 +190,70 @@ of `plan.md`. If the operator hasn't decided, the plan agent asks
 during pre-flight — that's a cheap ask, vastly cheaper than
 recompiling later when the answer becomes obvious.
 
+## Addressing a whole list — the ONE correct pattern (read this)
+
+When the flow addresses **every member of a list** (a team, a roster, a
+cohort — `contact-list:<id>`), there is exactly ONE correct shape:
+enumerate the members, then send/ask each as an individual
+`target:{kind:"contact", id}`. The runtime resolver only understands
+`operator | contact | channel | session` targets — it has **no
+list/roster target**, so you must expand the list yourself.
+
+Enumerate with the paged retrieval primitive. To get the WHOLE list in
+one call (paged internally — never silently truncated):
+
+```js
+// Every member of the list, however large. Use this for "ask/notify the team".
+const members = (await rt.contacts.find({ listId: config.teamListId, all: true })).contacts;
+for (const m of members) {
+  await rt.notify_human({ target: { kind: "contact", id: m.id }, message, urgency });
+}
+// For an ask-and-collect (wait for each to reply), build a Fanout with one
+// party per member:
+const fanout = new Fanout(rt, {
+  id: `team:${ref}`, rule: { kind: "all" },
+  parties: members.map((m) => ({ id: m.id, target: { kind: "contact", id: m.id } })),
+});
+```
+
+If you must page manually (e.g. processing in chunks), pass `limit`+`offset`
+and read `total` / `hasMore` / `nextOffset` off the result:
+
+```js
+let offset = 0; const out = [];
+for (;;) {
+  const page = await rt.contacts.find({ listId, limit: 200, offset });
+  out.push(...page.contacts);
+  if (!page.hasMore) break;
+  offset = page.nextOffset;
+}
+```
+
+### WRONG shapes — never emit these (each ships an unrunnable build)
+
+These all pass acceptance smoke (which stubs the recipient boundary) but
+fail on a real run. Observed in real compiles — do not produce them:
+
+```js
+// ✗ list id used as a contact id — resolver looks up a contact named
+//   "list_main" and returns missing_contact.
+target: { kind: "contact", id: config.contactListId }
+await rt.contacts.primary({ kind: config.contactListId });   // listId is NOT a kind
+
+// ✗ a "contact-list" target kind — the resolver has no such case and
+//   returns invalid_target.
+target: { kind: "contact-list", listId: config.onCallContactListId }
+
+// ✗ listId smuggled onto an operator target — resolveOperator reads the
+//   ask's listId option, NOT target.listId, so this silently resolves the
+//   MAIN operator, not the intended list.
+target: { kind: "operator", listId: config.salesListId }
+```
+
+The single member case (the list's representative, not everyone) is a
+normal `rt.contacts.primary({ listId, kind })` → `target:{kind:"contact",
+id: primary.id}`. Pass the list via `listId`, never as `kind`.
+
 ## Pre-flight responsibility split
 
 | Who | When | What |

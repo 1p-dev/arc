@@ -81,6 +81,7 @@ import {
   createFlowRunsTreeTool as createFlowRunsTreeToolV4,
 } from "./src/runtime/flowRunsTool.js";
 import { createFlowBuildTool as createFlowBuildToolV4 } from "./src/runtime/flowBuildTool.js";
+import { createFlowPatchTool } from "./src/runtime/flowPatchTool.js";
 import { createFlowStepTool } from "./src/tools/flow-step.js";
 import { createFlowResponseTool } from "./src/runtime/flowResponseTool.js";
 // The mediator scaffolding (ensureMediatorAgent / complete_ask / fail_ask /
@@ -236,6 +237,11 @@ const teamOrchestration = {
     // sessions reinvented it). Exposing it as a plugin tool here means the
     // worker just calls it like flow_runs_start. See flowBuildTool.ts.
     api.registerTool((_ctx: any) => createFlowBuildToolV4());
+
+    // flow_patch: the cheap-patch path for the review loop — edit bindings + re-
+    // accept the existing artifact in seconds instead of a full recompile. See
+    // flowPatchTool.ts + runFlowPatchConfig.
+    api.registerTool((_ctx: any) => createFlowPatchTool());
 
     // complete_ask / fail_ask / touch / extend used to be mediator-LLM
     // verbs. Now that ask resolution doesn't route through an LLM

@@ -1,0 +1,135 @@
+// Derived job state -- the single source of truth for "what is this job
+// actually doing right now", shared by the job list and the job detail page.
+//
+// job.status on the wire is only "active" | "completed" | "archived". That
+// flattens several distinct live states the operator needs to tell apart:
+// a job actively working, one parked awaiting an operator answer
+// (pendingReview), one the orchestrator is recovering (needsResume), one it
+// gave up on (bailedOutAt), and one that's simply idle. This helper folds
+// status + orchestrator flags + run freshness into one labelled state so the
+// UI renders it consistently everywhere.
+
+import type { Job } from "@/gateway/jobsApi";
+
+export type JobStateKey =
+  | "working"
+  | "needs_input"
+  | "recovering"
+  | "attention"
+  | "paused"
+  | "completed"
+  | "completed_with_failures"
+  | "archived";
+
+export type JobStateTone =
+  | "running"   // green   -- live work
+  | "input"     // amber   -- waiting on the operator
+  | "info"      // blue    -- recovering
+  | "failed"    // red     -- needs attention
+  | "idle"      // warning -- paused
+  | "muted";    // grey    -- terminal
+
+export interface JobState {
+  key: JobStateKey;
+  /** Short chip label. */
+  label: string;
+  tone: JobStateTone;
+  /** Longer hover title. */
+  title: string;
+}
+
+// A Run stays status="active" until something explicitly sets it done/failed,
+// so a crashed coordinator from days ago still trips runsActive>0. Real
+// "working now" requires open runs, no pending resume, and a sign of life
+// within the window. Kept in sync with the orchestrator's own staleness view.
+const ACTIVE_STALE_MS = 15 * 60 * 1000;
+
+export function isActuallyRunning(job: Job): boolean {
+  if ((job.counts?.runsActive ?? 0) === 0) return false;
+  if (job.orchestrator?.needsResume === true) return false;
+  if (job.orchestrator?.pendingReview) return false;
+  const lastTouchedAt = new Date(job.updatedAt).getTime();
+  if (!Number.isFinite(lastTouchedAt)) return false;
+  return Date.now() - lastTouchedAt < ACTIVE_STALE_MS;
+}
+
+/**
+ * Resolve the single display state for a job. Priority order matters:
+ * terminal states first, then the attention-grabbing live states
+ * (needs_input / attention / recovering) ahead of the ordinary
+ * working/paused split, because those are the ones the operator must act on.
+ */
+export function deriveJobState(job: Job): JobState {
+  if (job.status === "archived") {
+    return { key: "archived", label: "Archived", tone: "muted", title: "Archived job" };
+  }
+  if (job.status === "completed") {
+    if ((job.counts?.tasksFailed ?? 0) > 0) {
+      return {
+        key: "completed_with_failures",
+        label: "Completed with failures",
+        tone: "failed",
+        title: `Completed, but ${job.counts?.tasksFailed} task(s) failed`,
+      };
+    }
+    return { key: "completed", label: "Completed", tone: "muted", title: "Completed" };
+  }
+
+  // status === "active" from here -- disambiguate via orchestrator flags.
+  const orch = job.orchestrator;
+  if (orch?.bailedOutAt) {
+    return {
+      key: "attention",
+      label: "Needs attention",
+      tone: "failed",
+      title: "The orchestrator gave up after repeated resume attempts. Manual intervention needed.",
+    };
+  }
+  if (orch?.pendingReview) {
+    const summary = orch.pendingReview.summary?.trim();
+    return {
+      key: "needs_input",
+      label: "Needs input",
+      tone: "input",
+      title: summary
+        ? `Awaiting operator decision: ${summary}`
+        : "Awaiting an operator decision before it can continue.",
+    };
+  }
+  if (orch?.needsResume) {
+    return {
+      key: "recovering",
+      label: "Recovering",
+      tone: "info",
+      title: orch.needsResumeReason?.trim() || "The orchestrator is resuming this job.",
+    };
+  }
+  if (isActuallyRunning(job)) {
+    return { key: "working", label: "Working now", tone: "running", title: "Actively working" };
+  }
+  return { key: "paused", label: "Paused", tone: "idle", title: "Active but idle -- no live run right now." };
+}
+
+/** Tailwind classes for the small round status dot, by tone. */
+export function jobStateDotClass(tone: JobStateTone): string {
+  switch (tone) {
+    case "running": return "bg-success shadow-[0_0_4px_hsl(var(--success))]";
+    case "input":   return "bg-warning shadow-[0_0_4px_hsl(var(--warning))]";
+    case "info":    return "bg-info";
+    case "failed":  return "bg-destructive";
+    case "idle":    return "bg-warning/70";
+    case "muted":   return "bg-muted-foreground/40";
+  }
+}
+
+/** Tailwind classes for the soft-tinted state chip, by tone. */
+export function jobStateChipClass(tone: JobStateTone): string {
+  switch (tone) {
+    case "running": return "bg-success/15 text-success";
+    case "input":   return "bg-warning/15 text-warning";
+    case "info":    return "bg-info/15 text-info";
+    case "failed":  return "bg-destructive/15 text-destructive";
+    case "idle":    return "bg-warning/10 text-warning";
+    case "muted":   return "bg-muted-foreground/15 text-muted-foreground";
+  }
+}

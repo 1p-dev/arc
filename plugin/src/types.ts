@@ -205,6 +205,31 @@ export type OrchestratorState = {
    * is the directive that wakes the agent so it actually responds).
    */
   pendingCompletionDeliveries?: CompletionDelivery[];
+  /**
+   * Set when the coordinator hit a decision only the operator can make (an
+   * external dependency that cannot be safely defaulted -- a roster/contact
+   * list, an account, a source that does not exist). The coordinator calls
+   * `job_request_input`, which sets this, reports the question back to the
+   * calling thread, and ends its turn. While set:
+   *   - checkJob skips the job entirely (no auto-complete, no stale-active
+   *     resume, no reap) -- it is parked AWAITING the operator, by design,
+   *     and must read as "pending review", never "completed"/"failed".
+   *   - the UI / monitors surface it as a distinct, resumable state.
+   * Cleared by `job_provide_input` when the operator answers, which also
+   * arms a resume carrying the answer.
+   */
+  pendingReview?: {
+    /** One-line summary of why the job is blocked. */
+    summary: string;
+    /** The specific questions/choices the operator must answer. */
+    questions: string[];
+    /** ISO timestamp the block was raised. */
+    requestedAt: string;
+    /** The thread that created the job -- where the report was delivered. */
+    callingSession?: string;
+    /** Operator's answer once provided (set by job_provide_input). */
+    answer?: string;
+  };
 };
 
 export type TaskResumeNudge = {

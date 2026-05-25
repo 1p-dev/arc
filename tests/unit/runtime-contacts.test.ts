@@ -22,6 +22,7 @@ import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
 import {
   DEFAULT_CONTACTS_WORKSPACE_ID,
   addChannel,
+  countContacts,
   createContact,
   deleteChannel,
   deleteContact,
@@ -29,6 +30,7 @@ import {
   getChannel,
   getContact,
   getPrimaryContact,
+  listAllContacts,
   listContactRefs,
   listContacts,
   updateChannel,
@@ -201,6 +203,80 @@ describe("runtime contacts: listing + primary lookup", () => {
   it("allows multiple primaries across different kinds in the same list", () => {
     expect(() => createContact({ displayName: "Op", kind: "operator", isPrimary: true })).not.toThrow();
     expect(() => createContact({ displayName: "Team", kind: "team", isPrimary: true })).not.toThrow();
+  });
+});
+
+describe("runtime contacts: paged retrieval (countContacts / listAllContacts / paging)", () => {
+  // Seed N team contacts in list_main. Names zero-padded so ORDER BY
+  // displayName is deterministic across pages.
+  function seedTeam(n: number, listId?: string) {
+    for (let i = 0; i < n; i++) {
+      const idx = String(i).padStart(3, "0");
+      createContact({ id: `m_${idx}${listId ? "_" + listId : ""}`, listId, displayName: `Member ${idx}`, kind: "team" });
+    }
+  }
+
+  it("countContacts counts the listId/kind/query predicate", () => {
+    seedTeam(7);
+    createContact({ displayName: "An Operator", kind: "operator" });
+    createContact({ listId: "list_other", displayName: "Elsewhere", kind: "team" });
+    expect(countContacts({})).toBe(8); // 7 team + 1 operator in list_main
+    expect(countContacts({ kind: "team" })).toBe(7);
+    expect(countContacts({ listId: "list_other" })).toBe(1);
+    expect(countContacts({ kind: "team", query: "member 00" })).toBe(7); // "Member 000".."006" all match "member 00"
+    expect(countContacts({ kind: "team", query: "member 005" })).toBe(1);
+  });
+
+  it("listContacts pages with limit+offset, no overlap, covers every row", () => {
+    seedTeam(12);
+    const page1 = listContacts({ kind: "team", limit: 5, offset: 0 });
+    const page2 = listContacts({ kind: "team", limit: 5, offset: 5 });
+    const page3 = listContacts({ kind: "team", limit: 5, offset: 10 });
+    expect(page1).toHaveLength(5);
+    expect(page2).toHaveLength(5);
+    expect(page3).toHaveLength(2);
+    const all = [...page1, ...page2, ...page3].map((c) => c.id);
+    expect(new Set(all).size).toBe(12); // no overlap
+    expect(all).toEqual([...all].sort()); // deterministic ascending order
+  });
+
+  it("hasMore math: offset + returned < total signals another page", () => {
+    seedTeam(12);
+    const total = countContacts({ kind: "team" });
+    expect(total).toBe(12);
+    const page = listContacts({ kind: "team", limit: 5, offset: 0 });
+    expect(0 + page.length < total).toBe(true); // hasMore
+    const last = listContacts({ kind: "team", limit: 5, offset: 10 });
+    expect(10 + last.length < total).toBe(false); // no more
+  });
+
+  it("listAllContacts returns every member across internal page boundaries", () => {
+    seedTeam(23); // > one 500 page is overkill; cross the 5-row boundary instead
+    const all = listAllContacts({ kind: "team" });
+    expect(all).toHaveLength(23);
+    expect(new Set(all.map((c) => c.id)).size).toBe(23);
+  });
+
+  it("listAllContacts respects the max cap", () => {
+    seedTeam(10);
+    const capped = listAllContacts({ kind: "team" }, 4);
+    expect(capped).toHaveLength(4);
+  });
+
+  it("tag filter is applied BEFORE the slice (paging over tagged results is correct)", () => {
+    // 6 tagged 'vip', interleaved with 6 untagged. A naive slice-then-filter
+    // would drop tagged rows that fall outside the first page window.
+    for (let i = 0; i < 6; i++) {
+      createContact({ id: `vip_${i}`, displayName: `VIP ${String(i).padStart(2, "0")}`, kind: "customer", tags: ["vip"] });
+      createContact({ id: `plain_${i}`, displayName: `Plain ${String(i).padStart(2, "0")}`, kind: "customer" });
+    }
+    const page1 = listContacts({ kind: "customer", tags: ["vip"], limit: 4, offset: 0 });
+    const page2 = listContacts({ kind: "customer", tags: ["vip"], limit: 4, offset: 4 });
+    expect(page1).toHaveLength(4);
+    expect(page2).toHaveLength(2);
+    const ids = [...page1, ...page2].map((c) => c.id);
+    expect(new Set(ids).size).toBe(6);
+    expect(ids.every((id) => id.startsWith("vip_"))).toBe(true);
   });
 });
 

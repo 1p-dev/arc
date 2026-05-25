@@ -418,7 +418,7 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
   const activeRuns = (await listRuns(job.id)).filter((r) => r.status === "active" && r.coordinatorSessionKey);
   const existingSessionKey = activeRuns[0]?.coordinatorSessionKey ?? undefined;
 
-  const resumePrompt = await buildJobResumePrompt(job, pendingTasks, existingSessionKey);
+  const resumePrompt = await buildJobResumePrompt(job, pendingTasks, existingSessionKey, reason);
 
   let targetSessionKey: string;
   let agentId: string | undefined;
@@ -475,6 +475,20 @@ export async function checkJob(job: Job, log: TaggedLogger): Promise<void> {
   // alone burned through one instance's quota overnight). Sticky across restarts;
   // an operator must clear `bailedOutAt` to re-arm the loop.
   if (job.orchestrator?.bailedOutAt) return;
+
+  // Pending operator input: the coordinator hit a decision only the operator
+  // can make and bubbled it to the calling thread via job_request_input. The
+  // job is parked AWAITING the operator -- by design. Do nothing: no
+  // auto-complete (it is NOT done), no reap, no stale-active resume (that
+  // would just re-block on the same unmet dependency). job_provide_input
+  // clears pendingReview and arms needsResume when the operator answers.
+  if (job.orchestrator?.pendingReview) {
+    log.infoDedup(
+      { evt: "job-pending-review", job: job.id, sig: job.id },
+      "awaiting operator input; orchestrator standing by",
+    );
+    return;
+  }
 
   const tasks = await listTasks(job.id);
   const runs = await listRuns(job.id);
