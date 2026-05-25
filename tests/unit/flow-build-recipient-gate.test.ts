@@ -26,6 +26,7 @@ import {
   validateRecipientResolution,
   validateEntryPointSchema,
   collectDeclaredListIds,
+  readEntryPointFromManifest,
 } from "../../plugin/src/runtime/recipientGate.js";
 
 let dir: string;
@@ -196,5 +197,37 @@ describe("validateEntryPointSchema", () => {
   it("passes a trigger-only flow with no Entry Point and no schema", () => {
     const flowPath = stageFlow({ flow: FLOW_NO_EP, artifact: "// noop" });
     expect(() => validateEntryPointSchema({ flowPath, entryPointInputSchema: null })).not.toThrow();
+  });
+});
+
+describe("readEntryPointFromManifest (revise keeps entryPoint without re-passing it)", () => {
+  function stageManifest(manifest: unknown): string {
+    const flowDir = nodePath.join(dir, "flow");
+    nodeFs.mkdirSync(flowDir, { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(flowDir, "manifest.json"), JSON.stringify(manifest, null, 2));
+    return flowDir;
+  }
+
+  it("returns the inputSchema from the on-disk manifest", () => {
+    const flowDir = stageManifest({ entryPoint: { inputSchema: { type: "object", required: ["x"] } } });
+    expect(readEntryPointFromManifest(flowDir)).toEqual({ type: "object", required: ["x"] });
+  });
+
+  it("returns null when the manifest has no entryPoint", () => {
+    const flowDir = stageManifest({ triggerSubscriptions: [] });
+    expect(readEntryPointFromManifest(flowDir)).toBeNull();
+  });
+
+  it("returns null when no manifest.json exists", () => {
+    const flowDir = nodePath.join(dir, "empty");
+    nodeFs.mkdirSync(flowDir, { recursive: true });
+    expect(readEntryPointFromManifest(flowDir)).toBeNull();
+  });
+
+  it("returns null on an unparsable manifest (no throw)", () => {
+    const flowDir = nodePath.join(dir, "bad");
+    nodeFs.mkdirSync(flowDir, { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(flowDir, "manifest.json"), "{ not json");
+    expect(readEntryPointFromManifest(flowDir)).toBeNull();
   });
 });

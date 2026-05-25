@@ -17,27 +17,9 @@ tags: [flowdown, compile, plan, architect, coordinator]
 
 You're spawned by the coordinator with one job: **write `plan.md`**. You do NOT write the artifact, call `flow_build`, or fire any production action. The coordinator then spawns a SEPARATE compile worker in a FRESH context to read your plan and execute it.
 
-## Mode check FIRST — fresh compile vs REVISE an existing plan
-
-If the spawn brief says this is a **REVISE / UPDATE** of an already-built flow (and a
-co-located `flows/<flow>/plan.md` exists), do NOT write a blank plan from scratch:
-
-1. **Load the existing `flows/<flow>/plan.md`** — it already has the Description,
-   Coverage Contract, Primitives, Scenarios, decision gates, config inventory, etc.
-2. **Load `REVIEW.md`** — the correction(s) to apply are there (the brief names them too).
-3. **Revise in place.** Apply ONLY what the correction changes: add/adjust the
-   Coverage-Contract rows the change touches, add a Scenario that locks in the
-   corrected behaviour, update any decision-gate/config row the change affects, and
-   note the applied amendment under `## Learnings`. **Keep everything else byte-stable**
-   so the compile worker's targeted edit stays small and the contract isn't churned.
-4. Write the revised plan back to BOTH `<basePath>/plan.md` and `flows/<flow>/plan.md`
-   (Step 5), then `task_complete` noting "revised existing plan for: <change>".
-
-The point of revise mode is speed + stability: you start from the working plan and
-move only what the correction requires, instead of re-deriving the whole spec. The
-rest of this skill (Steps 1-5) is how you'd build a plan from scratch — for a fresh
-compile, or to (re)generate a section the existing plan is missing. Skip to "Step 5"
-once the revision is done.
+> Correcting an ALREADY-BUILT flow rather than compiling fresh? That's a revise, not
+> a from-scratch plan — it's a separate one-worker path (`flowdown-revise`), not this
+> skill. This skill is the from-scratch plan.
 
 ## Step 1 — Build the Coverage Contract FIRST
 

@@ -9,6 +9,7 @@ import {
   validateRecipientShapes,
   validateRecipientResolution,
   validateEntryPointSchema,
+  readEntryPointFromManifest,
 } from "./runtime/recipientGate.js";
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
@@ -1996,7 +1997,18 @@ function resolveEntryPointInputSchema(params: Record<string, unknown>): Record<s
   if (isPlainObject(ep) && isPlainObject(ep.inputSchema)) {
     return ep.inputSchema as Record<string, unknown>;
   }
-  return null;
+  // Fallback: read the on-disk manifest.json in the flow dir. A REVISE that
+  // edits business-logic and calls flow_build WITHOUT re-passing entryPoint
+  // would otherwise lose the schema and fail the entry-point gate (a costly
+  // retry — observed on the first real revise). Reading the existing manifest
+  // makes "don't touch the manifest" deterministically preserve the entry
+  // point, so a logic-only edit re-accepts in one pass.
+  const artifact = isPlainObject(params.artifact) ? params.artifact : undefined;
+  const cwd = artifact && typeof artifact.cwd === "string" && artifact.cwd.trim() ? artifact.cwd : undefined;
+  const flowPath = typeof params.flowPath === "string" ? params.flowPath
+    : typeof params.sourcePath === "string" ? params.sourcePath : undefined;
+  const dir = cwd ?? (flowPath ? dirname(flowPath) : undefined);
+  return dir ? readEntryPointFromManifest(dir) : null;
 }
 
 function resolveCredentialEnv(params: Record<string, unknown>): Record<string, string> {
