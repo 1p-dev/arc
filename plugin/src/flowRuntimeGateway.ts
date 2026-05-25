@@ -867,6 +867,11 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     entryPointInputSchema: agentEntryPoint ?? resolveEntryPointInputSchema(params),
   });
 
+  if (status === "built") {
+    const infoDir = typeof artifact?.cwd === "string" && artifact.cwd.trim() ? artifact.cwd : dirname(flowPath);
+    writeFlowBuildInfo(infoDir, build, acceptanceSmoke, "flow.build");
+  }
+
   const triggers = status === "built"
     ? registerFlowTriggerStatesForFlow({
       workspaceId,
@@ -1026,7 +1031,45 @@ export async function runFlowPatchConfig(params: {
     entryPointInputSchema: prior.entryPointInputSchema ?? null,
   });
 
+  writeFlowBuildInfo(flowDir, build, acceptance, "flow.patch");
+
   return { patched: keys, bindingsPath, build, acceptance };
+}
+
+/** Write a `build-info.json` into the flow dir on each accepted build so the
+ *  build provenance (id, accepted time, runtime version, source hash,
+ *  direct-callability, acceptance result) lives ALONGSIDE FLOW.md + the compiled
+ *  artifact + manifest + REVIEW.md — not only in the flow_builds DB row. Makes
+ *  recompiling/reviewing self-contained from the flow directory. Best-effort: a
+ *  failed write never fails the build. */
+function writeFlowBuildInfo(
+  flowDir: string,
+  build: ReturnType<typeof createFlowBuild>,
+  acceptance: { status: string; runId?: string } | null,
+  generatedBy: string,
+): void {
+  if (!flowDir) return;
+  const info = {
+    buildId: build.id,
+    flowName: build.flowName,
+    workspaceId: build.workspaceId,
+    shape: build.shape,
+    status: build.status,
+    createdAt: build.createdAt,
+    acceptedAt: build.acceptedAt,
+    runtimeVersion: build.runtimeVersion,
+    sourceHash: build.sourceHash,
+    directCallable: !!build.entryPointInputSchema,
+    entryPointInputSchema: build.entryPointInputSchema ?? null,
+    acceptance: acceptance ? { status: acceptance.status, runId: acceptance.runId ?? null } : null,
+    generatedBy,
+    writtenAt: new Date().toISOString(),
+  };
+  try {
+    writeFileSync(join(flowDir, "build-info.json"), `${JSON.stringify(info, null, 2)}\n`);
+  } catch (e) {
+    console.warn(`[flow.build] could not write build-info.json in ${flowDir}: ${(e as Error).message}`);
+  }
 }
 
 /** Append a dated correction to the flow's REVIEW.md (creating it if needed) so
