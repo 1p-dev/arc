@@ -55,16 +55,23 @@ export function validateRecipientShapes(params: { flowPath: string; artifactCwd?
       "flowdown-compiler-contacts contract.",
     );
   }
-  // listId smuggled onto an operator target — resolveOperator reads the ask's
-  // listId option, NOT target.listId, so this silently resolves the MAIN
-  // operator instead of the intended list.
+  // listId on an operator target — the resolver ignores target.listId (it reads
+  // the ask's listId option), so the listId is a dead field; the operator still
+  // resolves (to the run's operator / the main operator). That is HARMLESS for a
+  // genuine operator target — so this is a WARNING, not a build failure. It is
+  // only a real bug if the author MEANT to broadcast to a list via an operator
+  // target (wrong recipient) — but we can't tell intent from the shape, and
+  // hard-failing here false-blocks every legitimate operator target that carries
+  // an incidental listId (observed: it blocked a slot-count revise of
+  // group-meeting-scheduler, whose operator target is correct). Warn and proceed;
+  // the compiler contract steers new flows to find()+fanout for real list sends.
   if (/\{[^{}]*kind:\s*["']operator["'][^{}]*listId\s*:/.test(source)
     || /\{[^{}]*listId\s*:[^{}]*kind:\s*["']operator["']/.test(source)) {
-    throw new Error(
-      "Flowdown build acceptance failed: artifact.mjs uses target:{kind:\"operator\", listId:...}. " +
-      "The resolver ignores listId on an operator target and resolves the MAIN operator, not the list. " +
-      "To address a list, enumerate it with rt.contacts.find({listId, all:true}) and target each member " +
-      "as {kind:\"contact\", id}; for a single representative use rt.contacts.primary({listId, kind}).",
+    console.warn(
+      `[flow.build] recipient-shape: ${artifactPath} uses target:{kind:"operator", listId:...}. ` +
+      "The resolver ignores listId on an operator target (the operator still resolves). If you meant to " +
+      "address a whole LIST, enumerate it with rt.contacts.find({listId, all:true}) and target each member " +
+      "as {kind:\"contact\", id}. Not failing the build — operator targets resolve fine.",
     );
   }
   // list id passed as a contact kind: rt.contacts.primary({ kind: <…ListId> }).

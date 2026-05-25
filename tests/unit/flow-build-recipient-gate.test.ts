@@ -67,12 +67,15 @@ describe("validateRecipientShapes", () => {
     expect(() => validateRecipientShapes({ flowPath })).toThrow(/contact-list/);
   });
 
-  it("rejects target:{kind:'operator', listId} (listId ignored on operator)", () => {
+  it("WARNS but does NOT fail on target:{kind:'operator', listId} (harmless dead field on an operator target)", () => {
+    // The resolver ignores target.listId; the operator still resolves. Hard-failing
+    // false-blocks legitimate operator targets (it blocked a real group-meeting
+    // revise). So this warns, not throws.
     const flowPath = stageFlow({
       flow: FLOW_WITH_LIST,
-      artifact: `await rt.contacts.find({ listId: config.salesListId });\nconst t = { kind: "operator", listId: config.salesListId };`,
+      artifact: `await rt.contacts.find({ listId: config.teamListId, all: true });\nconst t = { kind: "operator", listId: config.operatorListId };`,
     });
-    expect(() => validateRecipientShapes({ flowPath })).toThrow(/operator.*listId|listId.*operator/i);
+    expect(() => validateRecipientShapes({ flowPath })).not.toThrow();
   });
 
   it("rejects contacts.primary({kind: <a listId>}) (list id is not a kind)", () => {

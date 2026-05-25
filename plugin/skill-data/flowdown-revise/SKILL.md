@@ -63,6 +63,16 @@ Apply the `REVIEW.md` correction by changing ONLY what it requires:
 4. `flow_build` to re-accept. Verify the correction (run the changed scenario, or a
    direct probe).
 
+**If `flow_build` rejects, fix it and continue — do not stop and wait.** The gate may
+flag something in the EXISTING artifact that your edit didn't introduce (e.g. a
+broken recipient shape from an older compile). You have the contract to fix these —
+`flowdown-compiler-contacts` covers recipient shapes, the entry-point rule covers
+direct-callable. Apply the fix the rejection describes, then re-run `flow_build`.
+Iterate until it accepts. Only escalate to the operator for a genuinely un-resolvable
+dependency (a missing roster/credential you cannot invent) — never pause on something
+the rejection tells you how to fix. "I applied the edit but the build is blocked by
+an existing issue" is NOT done; resolve the block and finish.
+
 ## Invariants that aren't obvious (the why)
 
 - **Do not touch `manifest.json` / `entryPoint` unless the entry point itself
@@ -83,7 +93,18 @@ Apply the `REVIEW.md` correction by changing ONLY what it requires:
 - **One unit of work.** Don't create tasks, spawn workers, or hand off to a
   coordinator. Plan-revise + edit + re-accept are yours, in this session.
 
-## Done
+## Done — the edit is NOT the deliverable; the re-accepted build is
 
-`flow_build` accepted the re-build AND the corrected behaviour is verified. If the
-correction wasn't already in `REVIEW.md`, record it there so the next compile keeps it.
+Editing the file is only half the job. **You are not finished until `flow_build`
+returns an accepted build.** A revise that edits `business-logic.mjs` and stops there
+leaves the change un-validated and the accepted build stale — as if nothing happened.
+This is the single most common way a revise fails: the worker applies the edit, says
+"done," and exits before re-accepting.
+
+So, before you end your turn, confirm ALL of:
+- [ ] `flow_build` was called and returned an accepted build (not just "tests pass").
+- [ ] the corrected behaviour is verified (run the changed scenario, or a probe).
+- [ ] the correction is recorded in `REVIEW.md`.
+
+If you have only edited, your NEXT and LAST action is `flow_build` — do not end the
+turn first. On a large flow the edit can eat most of a turn; budget for the build.
