@@ -254,6 +254,22 @@ The single member case (the list's representative, not everyone) is a
 normal `rt.contacts.primary({ listId, kind })` → `target:{kind:"contact",
 id: primary.id}`. Pass the list via `listId`, never as `kind`.
 
+### The list must actually be reachable (build gate, hard fail)
+
+Emitting the right shape is necessary but not sufficient. The build gate now
+HARD-FAILS (not warns) a flow that addresses a `contact-list:` whose list, at
+build time, is **missing**, **empty**, or has **no member with a reachable
+channel** (email / telegram / …). A flow that resolves to no-one is not an
+accepted build — it would silently contact nobody on its first real run.
+
+So a list reference is only done when the list exists AND has at least one member
+with a channel. If it doesn't:
+- **In a test**, populate it yourself via the contact tools — the operator
+  authorised creating + filling lists during tests.
+- **Otherwise**, this is a roster gap you cannot invent; surface it pre-flight
+  (Section 0 of `plan.md`) and have the operator fill the list before the compile
+  commits, rather than shipping a build that emails no-one.
+
 ## Pre-flight responsibility split
 
 | Who | When | What |

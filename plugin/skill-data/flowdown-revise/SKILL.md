@@ -73,6 +73,20 @@ dependency (a missing roster/credential you cannot invent) — never pause on so
 the rejection tells you how to fix. "I applied the edit but the build is blocked by
 an existing issue" is NOT done; resolve the block and finish.
 
+**Grounded-acceptance rejections** (the build gate now HARD-FAILS, not warns, when a
+flow would do nothing real): a contact list the flow addresses is missing / empty /
+has no member with a reachable channel, or a data file declared in `bindings.json`
+doesn't exist. Resolve by class:
+- **Roster / recipient gap** — you cannot invent who is on a list. In a TEST you may
+  create + populate the list yourself via the contact tools (the operator authorised
+  this for tests). Otherwise escalate to the operator.
+- **Data-source gap** — provide the missing file, or switch the binding to a
+  config-default source the flow can read instead, then re-accept.
+When you do escalate, **speak to the operator in plain language** — they are a regular
+person, not a developer. "Your finance list is empty, so this flow has no-one to
+email. Who should be on it?" not "recipient list finance resolved 0 contacts". See
+[[FIRST-PRINCIPLE]] → Who the output is for.
+
 ## Invariants that aren't obvious (the why)
 
 - **Do not touch `manifest.json` / `entryPoint` unless the entry point itself
