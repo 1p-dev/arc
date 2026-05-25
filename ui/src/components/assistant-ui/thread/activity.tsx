@@ -519,8 +519,10 @@ export const ActivityGroup = ({ parts, isActive, model, usage }: {
 };
 
 /* Wrapper that connects UserPromptCard to the chat sendMessage. */
-export const UserPromptCardWrapper = ({ args, result, isRunning, agentId }: {
+export const UserPromptCardWrapper = ({ args, toolCallId, result, isRunning, agentId }: {
   args: Record<string, unknown>;
+  /** Stable tool-call id, used as the dedup key for submitted state (#33). */
+  toolCallId?: string;
   result: unknown;
   isRunning: boolean;
   /** Passed through to the vault so owner agents get the 15-min TTL. */
@@ -546,6 +548,7 @@ export const UserPromptCardWrapper = ({ args, result, isRunning, agentId }: {
   return (
     <UserPromptCard
       args={args as unknown as UserPromptArgs}
+      toolCallId={toolCallId}
       result={parsedResult as UserPromptResult | undefined}
       isRunning={isRunning}
       onSubmit={handleSubmit}

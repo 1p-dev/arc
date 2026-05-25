@@ -37,7 +37,7 @@ function useMessageSegments(message: ReturnType<typeof useMessage>) {
     | { kind: "text"; texts: Array<{ text: string }> }
     | { kind: "activity"; parts: ActivityPart[] }
     | { kind: "media"; parts: UserContentPart[] }
-    | { kind: "user-prompt"; args: Record<string, unknown>; result: unknown; isRunning: boolean }
+    | { kind: "user-prompt"; toolCallId?: string; args: Record<string, unknown>; result: unknown; isRunning: boolean }
     | { kind: "handoff"; args: Record<string, unknown>; result: unknown; isRunning: boolean };
 
   const segments: Segment[] = [];
@@ -65,6 +65,7 @@ function useMessageSegments(message: ReturnType<typeof useMessage>) {
       // user_prompt tool calls get their own segment for inline form rendering
       segments.push({
         kind: "user-prompt",
+        toolCallId: part.toolCallId,
         args: (part.args ?? {}) as Record<string, unknown>,
         result: part.result,
         isRunning: !part.result && !part.isError && isRunning,
@@ -220,6 +221,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
                     <UserPromptCardWrapper
                       key={`up-${i}`}
                       args={seg.args}
+                      toolCallId={seg.toolCallId}
                       result={seg.result}
                       isRunning={seg.isRunning}
                       agentId={agentName}
