@@ -98,7 +98,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
               Your AI operations,<br />one dashboard.
             </h2>
             <p className="text-base opacity-60 leading-relaxed">
-              Sign in to your instance to monitor agents, manage tasks, and track usage — all in one place.
+              Sign in to your instance to monitor agents, manage tasks, and track usage, all in one place.
             </p>
           </div>
 

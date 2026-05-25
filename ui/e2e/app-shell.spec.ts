@@ -30,6 +30,10 @@ test("app shell renders without a configured gateway", async ({ page }) => {
   await page.getByPlaceholder(/Gateway auth token/i).fill("test-token");
   await expect(page.getByRole("button", { name: /Connect/i })).toBeEnabled();
 
-  // No unhandled errors on initial load.
-  expect(consoleErrors.filter((e) => !e.includes("WebSocket"))).toEqual([]);
+  // No unhandled errors on initial load. We swallow environmental
+  // noise that's not an app bug: WebSocket connect failures (no real
+  // gateway here) and the service-worker SSL warning from Vite's
+  // self-signed dev cert.
+  const noise = /WebSocket|ws:\/\/|wss:\/\/|ServiceWorker|SSL certificate/i;
+  expect(consoleErrors.filter((e) => !noise.test(e))).toEqual([]);
 });

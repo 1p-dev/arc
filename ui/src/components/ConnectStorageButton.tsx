@@ -99,7 +99,7 @@ function MountSetupForm({ provider, remoteId, workspaceId, onDone, onSkip }: Mou
   return (
     <div className="rounded-lg border border-border bg-card p-4 space-y-3 mt-2">
       <div className="text-sm font-semibold text-foreground">
-        {providerName} connected — add a folder to this workspace
+        {providerName} connected. Add a folder to this workspace.
       </div>
 
       <div className="space-y-2">

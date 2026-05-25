@@ -14,7 +14,9 @@ npm run e2e:install        # downloads chromium binary (~90 MiB)
 ## Run
 
 ```sh
-npm run e2e                                    # all tests, auto-starts dev server
+npm run e2e                                    # all tests on every project
+npm run e2e:desktop                            # chromium @ Desktop Chrome only
+npm run e2e:mobile                             # chromium @ 430x932 only
 npm run e2e -- app-shell.spec.ts               # one file
 npm run e2e -- --ui                            # interactive UI mode
 npm run e2e -- --debug                         # step through in a real browser
@@ -22,22 +24,62 @@ npm run e2e -- --debug                         # step through in a real browser
 # Against an already-running dev server:
 PLAYWRIGHT_BASE_URL=http://localhost:3249 PLAYWRIGHT_NO_WEB_SERVER=1 npm run e2e
 
-# With a live gateway (unlocks the composer tests):
+# With a live gateway (unlocks the composer + mobile-pages tests):
 PLAYWRIGHT_GATEWAY_URL=wss://your.gateway/ws PLAYWRIGHT_GATEWAY_TOKEN=xxx npm run e2e
 ```
 
+## Projects
+
+`playwright.config.ts` defines two projects:
+
+- **`chromium`** — Desktop Chrome viewport. Default for desktop-shaped
+  tests.
+- **`mobile`** — iPhone 14 Pro Max profile pinned to a 430x932 viewport.
+  Mirrors what the operator sees on the phone screenshots we get bug
+  reports from.
+
+Tests opt into a specific project with `test.use({ project: "mobile" })`.
+Specs that don't pin a project run against `chromium`.
+
 ## Test files
 
-- **`app-shell.spec.ts`** — gateway-agnostic smoke test. Verifies the
+- **`app-shell.spec.ts`** — gateway-agnostic desktop smoke. Verifies the
   React app boots, the brand wordmark renders, and the Connect-to-Gateway
-  form is interactive. Runs anywhere. If this breaks, nothing else
-  works either.
+  form is interactive. If this breaks, nothing else works either.
 
-- **`composer.spec.ts`** — composer behavior tests. Skipped unless
+- **`composer.spec.ts`** — composer behavior. Skipped unless
   `PLAYWRIGHT_GATEWAY_URL` + `PLAYWRIGHT_GATEWAY_TOKEN` are set. Tests
   the textarea renders, accepts input, and doesn't drop keystrokes
   under multi-line load (regression test for the per-keystroke
   re-render fix).
+
+- **`mobile-shell.spec.ts`** — gateway-agnostic mobile smoke at 430x932.
+  Catches the patterns we keep hand-fixing: elements overflowing the
+  viewport right edge, the topbar logo disappearing, console errors
+  on boot. Runs anywhere.
+
+- **`mobile-pages.spec.ts`** — gateway-gated mobile checks for the
+  surfaces that have produced the most operator bug reports: Memories
+  stat-tile collisions, Alerts/Channels rows pushing buttons off-screen,
+  topbar logo/avatar visibility, bottom-tab-bar tap targets, composer
+  not hidden by the tab bar. Skipped without gateway env vars.
+
+  **Device-pairing caveat**: even with `PLAYWRIGHT_GATEWAY_URL` +
+  `PLAYWRIGHT_GATEWAY_TOKEN` set, the gateway will land the test browser
+  on a "Device Pairing Required" screen — it stamps each browser/profile
+  with a per-device identity and waits for approval. Two options to
+  unblock these tests locally:
+
+  1. **Approve from the CLI before running**: `oclaw devices approve --latest`
+     after the first test run creates the pairing request.
+  2. **Preload an approved device identity** into localStorage in
+     `beforeEach`. The keys are `oc:device-identity` and the matching
+     token store — see `ui/src/gateway/device-identity.ts` for the shape.
+     Once you've got a working approved identity from a real browser
+     session, you can dump it into a test fixture.
+
+  Until one of those is wired up in the test setup, the gated tests
+  exit at the pairing screen even with the right env vars.
 
 ## Not yet covered
 
@@ -47,3 +89,9 @@ PLAYWRIGHT_GATEWAY_URL=wss://your.gateway/ws PLAYWRIGHT_GATEWAY_TOKEN=xxx npm ru
   transcript stream. The plumbing is there in `composer.spec.ts`'s
   beforeEach -- just add a test that submits a "/spawn ..." message and
   waits for the handoff card to mount + stream tokens.
+
+- **Forge gallery bootstrap race.** The `?forge=gallery` URL path
+  produced a blank canvas before we landed the launcher-opens-when-
+  forge-state-active fix. A mobile-pages test that visits a known
+  forge agent and asserts the gallery cards render would catch
+  regressions of the race.
