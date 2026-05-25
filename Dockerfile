@@ -14,6 +14,12 @@ ARG OPENCLAW_COMMIT=1692e32
 # default to :latest. Published by .github/workflows/claw-code-build.yml.
 ARG CLAW_SHA=latest
 
+# Claw binary as a NAMED STAGE. BuildKit no longer allows a variable directly in
+# `COPY --from=<image:${VAR}>` ("variable expansion is not supported for --from").
+# The supported form is a FROM using the global ARG + a stage name, then
+# `COPY --from=claw-bin` below. See the final stage.
+FROM ghcr.io/agency-agent/claw-bin:${CLAW_SHA} AS claw-bin
+
 # ============================================
 # Stage 0: Resolve git commit hash + version
 # ============================================
@@ -52,9 +58,6 @@ RUN dotnet publish -c Release -o /build/publish
 # G1 fork of openclaw -- patches baked into source, no runtime patching needed.
 # Built from: https://github.com/agency-agent/openclaw (g1 branch)
 FROM ghcr.io/agency-agent/openclaw:g1-${OPENCLAW_COMMIT}
-
-# Re-declare CLAW_SHA inside the final stage so it can be used in COPY --from below.
-ARG CLAW_SHA
 
 USER root
 
@@ -115,8 +118,9 @@ RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force
 
 # Install claw CLI from the claw-code submodule. Built and published by
 # .github/workflows/claw-code-build.yml as ghcr.io/agency-agent/claw-bin:<sha>.
-# Pinned via the CLAW_SHA build arg at the top of this file.
-COPY --from=ghcr.io/agency-agent/claw-bin:${CLAW_SHA} /claw /usr/local/bin/claw
+# Pinned via the CLAW_SHA build arg at the top of this file; pulled in as the
+# `claw-bin` named stage (BuildKit forbids a variable in --from directly).
+COPY --from=claw-bin /claw /usr/local/bin/claw
 RUN chmod +x /usr/local/bin/claw
 
 # Copy built Sidecar
