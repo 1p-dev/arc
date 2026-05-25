@@ -37,6 +37,11 @@ You do NOT write the plan, the artifact, or call `flow.build`. You spawn the pla
 
 Framing in `flowdown-compiler-system`. Worker procedure for `kind: node` in `flowdown-compiler-node`. Surface reference (smoke contract, exit codes) in `flowdown-tools`.
 
+> This coordinator is the FROM-SCRATCH compile pipeline. Correcting an already-built
+> flow is a revise — a separate one-worker path (`flowdown-revise`), NOT a coordinator
+> job. If a revise was misrouted here, send it back to `flowdown-compile` to dispatch
+> the revise worker directly.
+
 ## Job hygiene
 
 One flow (or one provider), one attempt, per job. If the job title/slug/plan/task history mentions another flow, treat the job as contaminated — stop and report that the build chat must start a fresh compile job via `flowdown-compile`.

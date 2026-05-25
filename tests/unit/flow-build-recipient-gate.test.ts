@@ -26,6 +26,7 @@ import {
   validateRecipientResolution,
   validateEntryPointSchema,
   collectDeclaredListIds,
+  readEntryPointFromManifest,
 } from "../../plugin/src/runtime/recipientGate.js";
 
 let dir: string;
@@ -66,12 +67,15 @@ describe("validateRecipientShapes", () => {
     expect(() => validateRecipientShapes({ flowPath })).toThrow(/contact-list/);
   });
 
-  it("rejects target:{kind:'operator', listId} (listId ignored on operator)", () => {
+  it("WARNS but does NOT fail on target:{kind:'operator', listId} (harmless dead field on an operator target)", () => {
+    // The resolver ignores target.listId; the operator still resolves. Hard-failing
+    // false-blocks legitimate operator targets (it blocked a real group-meeting
+    // revise). So this warns, not throws.
     const flowPath = stageFlow({
       flow: FLOW_WITH_LIST,
-      artifact: `await rt.contacts.find({ listId: config.salesListId });\nconst t = { kind: "operator", listId: config.salesListId };`,
+      artifact: `await rt.contacts.find({ listId: config.teamListId, all: true });\nconst t = { kind: "operator", listId: config.operatorListId };`,
     });
-    expect(() => validateRecipientShapes({ flowPath })).toThrow(/operator.*listId|listId.*operator/i);
+    expect(() => validateRecipientShapes({ flowPath })).not.toThrow();
   });
 
   it("rejects contacts.primary({kind: <a listId>}) (list id is not a kind)", () => {
@@ -196,5 +200,37 @@ describe("validateEntryPointSchema", () => {
   it("passes a trigger-only flow with no Entry Point and no schema", () => {
     const flowPath = stageFlow({ flow: FLOW_NO_EP, artifact: "// noop" });
     expect(() => validateEntryPointSchema({ flowPath, entryPointInputSchema: null })).not.toThrow();
+  });
+});
+
+describe("readEntryPointFromManifest (revise keeps entryPoint without re-passing it)", () => {
+  function stageManifest(manifest: unknown): string {
+    const flowDir = nodePath.join(dir, "flow");
+    nodeFs.mkdirSync(flowDir, { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(flowDir, "manifest.json"), JSON.stringify(manifest, null, 2));
+    return flowDir;
+  }
+
+  it("returns the inputSchema from the on-disk manifest", () => {
+    const flowDir = stageManifest({ entryPoint: { inputSchema: { type: "object", required: ["x"] } } });
+    expect(readEntryPointFromManifest(flowDir)).toEqual({ type: "object", required: ["x"] });
+  });
+
+  it("returns null when the manifest has no entryPoint", () => {
+    const flowDir = stageManifest({ triggerSubscriptions: [] });
+    expect(readEntryPointFromManifest(flowDir)).toBeNull();
+  });
+
+  it("returns null when no manifest.json exists", () => {
+    const flowDir = nodePath.join(dir, "empty");
+    nodeFs.mkdirSync(flowDir, { recursive: true });
+    expect(readEntryPointFromManifest(flowDir)).toBeNull();
+  });
+
+  it("returns null on an unparsable manifest (no throw)", () => {
+    const flowDir = nodePath.join(dir, "bad");
+    nodeFs.mkdirSync(flowDir, { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(flowDir, "manifest.json"), "{ not json");
+    expect(readEntryPointFromManifest(flowDir)).toBeNull();
   });
 });

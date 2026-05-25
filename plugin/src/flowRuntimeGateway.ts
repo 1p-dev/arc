@@ -9,6 +9,7 @@ import {
   validateRecipientShapes,
   validateRecipientResolution,
   validateEntryPointSchema,
+  readEntryPointFromManifest,
 } from "./runtime/recipientGate.js";
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
@@ -867,6 +868,11 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     entryPointInputSchema: agentEntryPoint ?? resolveEntryPointInputSchema(params),
   });
 
+  if (status === "built") {
+    const infoDir = typeof artifact?.cwd === "string" && artifact.cwd.trim() ? artifact.cwd : dirname(flowPath);
+    writeFlowBuildInfo(infoDir, build, acceptanceSmoke, "flow.build");
+  }
+
   const triggers = status === "built"
     ? registerFlowTriggerStatesForFlow({
       workspaceId,
@@ -1026,7 +1032,45 @@ export async function runFlowPatchConfig(params: {
     entryPointInputSchema: prior.entryPointInputSchema ?? null,
   });
 
+  writeFlowBuildInfo(flowDir, build, acceptance, "flow.patch");
+
   return { patched: keys, bindingsPath, build, acceptance };
+}
+
+/** Write a `build-info.json` into the flow dir on each accepted build so the
+ *  build provenance (id, accepted time, runtime version, source hash,
+ *  direct-callability, acceptance result) lives ALONGSIDE FLOW.md + the compiled
+ *  artifact + manifest + REVIEW.md — not only in the flow_builds DB row. Makes
+ *  recompiling/reviewing self-contained from the flow directory. Best-effort: a
+ *  failed write never fails the build. */
+function writeFlowBuildInfo(
+  flowDir: string,
+  build: ReturnType<typeof createFlowBuild>,
+  acceptance: { status: string; runId?: string } | null,
+  generatedBy: string,
+): void {
+  if (!flowDir) return;
+  const info = {
+    buildId: build.id,
+    flowName: build.flowName,
+    workspaceId: build.workspaceId,
+    shape: build.shape,
+    status: build.status,
+    createdAt: build.createdAt,
+    acceptedAt: build.acceptedAt,
+    runtimeVersion: build.runtimeVersion,
+    sourceHash: build.sourceHash,
+    directCallable: !!build.entryPointInputSchema,
+    entryPointInputSchema: build.entryPointInputSchema ?? null,
+    acceptance: acceptance ? { status: acceptance.status, runId: acceptance.runId ?? null } : null,
+    generatedBy,
+    writtenAt: new Date().toISOString(),
+  };
+  try {
+    writeFileSync(join(flowDir, "build-info.json"), `${JSON.stringify(info, null, 2)}\n`);
+  } catch (e) {
+    console.warn(`[flow.build] could not write build-info.json in ${flowDir}: ${(e as Error).message}`);
+  }
 }
 
 /** Append a dated correction to the flow's REVIEW.md (creating it if needed) so
@@ -1953,7 +1997,18 @@ function resolveEntryPointInputSchema(params: Record<string, unknown>): Record<s
   if (isPlainObject(ep) && isPlainObject(ep.inputSchema)) {
     return ep.inputSchema as Record<string, unknown>;
   }
-  return null;
+  // Fallback: read the on-disk manifest.json in the flow dir. A REVISE that
+  // edits business-logic and calls flow_build WITHOUT re-passing entryPoint
+  // would otherwise lose the schema and fail the entry-point gate (a costly
+  // retry — observed on the first real revise). Reading the existing manifest
+  // makes "don't touch the manifest" deterministically preserve the entry
+  // point, so a logic-only edit re-accepts in one pass.
+  const artifact = isPlainObject(params.artifact) ? params.artifact : undefined;
+  const cwd = artifact && typeof artifact.cwd === "string" && artifact.cwd.trim() ? artifact.cwd : undefined;
+  const flowPath = typeof params.flowPath === "string" ? params.flowPath
+    : typeof params.sourcePath === "string" ? params.sourcePath : undefined;
+  const dir = cwd ?? (flowPath ? dirname(flowPath) : undefined);
+  return dir ? readEntryPointFromManifest(dir) : null;
 }
 
 function resolveCredentialEnv(params: Record<string, unknown>): Record<string, string> {

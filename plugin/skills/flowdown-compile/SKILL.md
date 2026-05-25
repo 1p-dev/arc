@@ -168,6 +168,24 @@ on their real cases, and run that loop:
 See `planning/flow-review/` for the full loop (per-shape testing skills + the
 cheaper revise/patch-on-existing-files path are the next build).
 
+## Updating a built flow — route by change size (don't always full-compile)
+
+When the operator wants to **change an already-built flow**, pick the smallest path
+that fits — only a structural change needs a from-scratch compile:
+
+| Change | Path |
+|---|---|
+| **Config value** — a list id, threshold, tone, timeout, data-source path (anything in `bindings.json`) | `flow_patch({workspaceId, flowName, set:{<key>:<value>}, note})` — re-accepts in seconds, no recompile, records it in `REVIEW.md`. |
+| **Code-level** — a new branch, a fixed condition, a reworded hard-coded step, a new output field | Write the correction to `REVIEW.md`, then spawn ONE `flowdown-compiler` worker that loads **`flowdown-revise`** and edits the existing build in place (no coordinator, no plan/build split). |
+| **Structural** — steps added/removed/reordered, trigger-kind change, the first `RUN SKILL`/`RUN FLOW` in a step, ask-schema shape change, template switch | Full compile — the coordinator path below. |
+
+The code-level path is the cheap revise: the flow dir is self-contained
+(`plan.md` + `artifact.mjs` + `REVIEW.md` + `build-info.json` all co-located), so the
+revise worker edits what changed and re-accepts. Spawn it directly (one
+`sessions_spawn`, agentId `flowdown-compiler`, brief: "load `flowdown-revise`; apply
+the correction in `flows/<flow>/REVIEW.md` to the built flow; re-accept") — `flowdown-revise`
+owns the contract + invariants. Do NOT route a revise through the compile coordinator.
+
 ## Spawning the compile job — fresh vs. reuse
 
 Before spawning, check whether there's already an open compile job for this flow. If yes, decide reuse vs fresh by: *does this edit change the shape of the artifact?* If no → reuse and tell the operator. If yes → fresh, briefly say why.

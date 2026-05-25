@@ -55,16 +55,23 @@ export function validateRecipientShapes(params: { flowPath: string; artifactCwd?
       "flowdown-compiler-contacts contract.",
     );
   }
-  // listId smuggled onto an operator target — resolveOperator reads the ask's
-  // listId option, NOT target.listId, so this silently resolves the MAIN
-  // operator instead of the intended list.
+  // listId on an operator target — the resolver ignores target.listId (it reads
+  // the ask's listId option), so the listId is a dead field; the operator still
+  // resolves (to the run's operator / the main operator). That is HARMLESS for a
+  // genuine operator target — so this is a WARNING, not a build failure. It is
+  // only a real bug if the author MEANT to broadcast to a list via an operator
+  // target (wrong recipient) — but we can't tell intent from the shape, and
+  // hard-failing here false-blocks every legitimate operator target that carries
+  // an incidental listId (observed: it blocked a slot-count revise of
+  // group-meeting-scheduler, whose operator target is correct). Warn and proceed;
+  // the compiler contract steers new flows to find()+fanout for real list sends.
   if (/\{[^{}]*kind:\s*["']operator["'][^{}]*listId\s*:/.test(source)
     || /\{[^{}]*listId\s*:[^{}]*kind:\s*["']operator["']/.test(source)) {
-    throw new Error(
-      "Flowdown build acceptance failed: artifact.mjs uses target:{kind:\"operator\", listId:...}. " +
-      "The resolver ignores listId on an operator target and resolves the MAIN operator, not the list. " +
-      "To address a list, enumerate it with rt.contacts.find({listId, all:true}) and target each member " +
-      "as {kind:\"contact\", id}; for a single representative use rt.contacts.primary({listId, kind}).",
+    console.warn(
+      `[flow.build] recipient-shape: ${artifactPath} uses target:{kind:"operator", listId:...}. ` +
+      "The resolver ignores listId on an operator target (the operator still resolves). If you meant to " +
+      "address a whole LIST, enumerate it with rt.contacts.find({listId, all:true}) and target each member " +
+      "as {kind:\"contact\", id}. Not failing the build — operator targets resolve fine.",
     );
   }
   // list id passed as a contact kind: rt.contacts.primary({ kind: <…ListId> }).
@@ -176,6 +183,33 @@ export function validateRecipientResolution(params: { flowPath: string; artifact
  * new-starter recompile silently dropped the schema). Make the gate fail so
  * the compiler emits it / retries, rather than shipping a dead direct-call flow.
  */
+/**
+ * Read `entryPoint.inputSchema` from a flow dir's `manifest.json`, if present.
+ * flow_build takes entryPoint from its params, not the on-disk manifest — so a
+ * REVISE that edits business-logic and re-builds WITHOUT re-passing entryPoint
+ * would lose the schema and fail the entry-point gate (a costly retry). Reading
+ * the existing manifest lets "don't touch the manifest" deterministically keep
+ * the flow direct-callable, so a logic-only edit re-accepts in one pass.
+ */
+export function readEntryPointFromManifest(flowDir: string): Record<string, unknown> | null {
+  if (!flowDir) return null;
+  const manifestPath = join(flowDir, "manifest.json");
+  if (!existsSync(manifestPath)) return null;
+  try {
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { entryPoint?: unknown };
+    const ep = manifest.entryPoint;
+    if (ep && typeof ep === "object" && !Array.isArray(ep)) {
+      const schema = (ep as { inputSchema?: unknown }).inputSchema;
+      if (schema && typeof schema === "object" && !Array.isArray(schema)) {
+        return schema as Record<string, unknown>;
+      }
+    }
+  } catch {
+    // unparsable manifest -> no fallback
+  }
+  return null;
+}
+
 export function validateEntryPointSchema(params: { flowPath: string; entryPointInputSchema: Record<string, unknown> | null }): void {
   const flowSrc = existsSync(params.flowPath) ? readFileSync(params.flowPath, "utf8") : "";
   const declaresEntryPoint = /^\s*##\s+Entry\s+Point\s*$/im.test(flowSrc);

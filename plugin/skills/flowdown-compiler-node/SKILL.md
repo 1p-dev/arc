@@ -40,9 +40,13 @@ context:
   `FLOW.md` and (often) prior `compilation-notes.md`,
   `bindings.json`, `bindings.smoke.json` from earlier compiles.
 
+> Correcting an ALREADY-BUILT flow rather than compiling fresh? That's a revise, not
+> a from-scratch build — use the separate `flowdown-revise` skill (edit the existing
+> artifact in place, one worker, no coordinator). This skill is the from-scratch build.
+
 ## Your job: write the artifact (default), then verify
 
-**DEFAULT: write the artifact yourself, per the `flowdown-compile-direct`
+**DEFAULT (fresh compile): write the artifact yourself, per the `flowdown-compile-direct`
 skill** — copy the closest reference flow, adapt it in chunks with
 `edit`, run the tests, register with `flow_build`, then E2E. Load
 `flowdown-compile-direct` and follow it; the rest of this skill (sub-skills,

@@ -14,6 +14,12 @@ ARG OPENCLAW_COMMIT=1692e32
 # default to :latest. Published by .github/workflows/claw-code-build.yml.
 ARG CLAW_SHA=latest
 
+# Claw binary as a NAMED STAGE. BuildKit no longer allows a variable directly in
+# `COPY --from=<image:${VAR}>` ("variable expansion is not supported for --from").
+# The supported form is a FROM using the global ARG + a stage name, then
+# `COPY --from=claw-bin` below. See the final stage.
+FROM ghcr.io/agency-agent/claw-bin:${CLAW_SHA} AS claw-bin
+
 # ============================================
 # Stage 0: Resolve git commit hash + version
 # ============================================
@@ -52,9 +58,6 @@ RUN dotnet publish -c Release -o /build/publish
 # G1 fork of openclaw -- patches baked into source, no runtime patching needed.
 # Built from: https://github.com/agency-agent/openclaw (g1 branch)
 FROM ghcr.io/agency-agent/openclaw:g1-${OPENCLAW_COMMIT}
-
-# Re-declare CLAW_SHA inside the final stage so it can be used in COPY --from below.
-ARG CLAW_SHA
 
 USER root
 
@@ -115,8 +118,9 @@ RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force
 
 # Install claw CLI from the claw-code submodule. Built and published by
 # .github/workflows/claw-code-build.yml as ghcr.io/agency-agent/claw-bin:<sha>.
-# Pinned via the CLAW_SHA build arg at the top of this file.
-COPY --from=ghcr.io/agency-agent/claw-bin:${CLAW_SHA} /claw /usr/local/bin/claw
+# Pinned via the CLAW_SHA build arg at the top of this file; pulled in as the
+# `claw-bin` named stage (BuildKit forbids a variable in --from directly).
+COPY --from=claw-bin /claw /usr/local/bin/claw
 RUN chmod +x /usr/local/bin/claw
 
 # Copy built Sidecar
@@ -124,8 +128,16 @@ COPY --from=sidecar-builder --chown=node:node /build/publish /app/sidecar
 
 # Copy plugin (directory name must match manifest id)
 COPY --chown=node:node plugin /app/team-orchestration
-# Flowdown linter lib (imported by the plugin's flowdown-lint tool)
+# Flowdown linter lib. Shipped to TWO places because two builds need it at
+# different relative paths (the repo keeps flowdown/lib and flowdown/runtime as
+# siblings; the Docker layout splits them):
+#   - /app/flowdown/lib  — the main plugin bundle's flowdown-lint.ts resolves
+#     `../../flowdown/lib` from /app/team-orchestration/src/tools.
+#   - /app/team-orchestration/flowdown/lib  — a SIBLING of .../flowdown/runtime,
+#     so flowdown/runtime/lib/lint-entry.ts's `../../lib/{parser,pass1,format}.js`
+#     resolves when build.mjs bundles the lint lib.
 COPY --chown=node:node flowdown/lib /app/flowdown/lib
+COPY --chown=node:node flowdown/lib /app/team-orchestration/flowdown/lib
 # Flowdown runtime CLI/SDK used by compiled flow artifacts and providers.
 COPY --chown=node:node flowdown/runtime /app/team-orchestration/flowdown/runtime
 # Version-tagged release notes read by the main-update skill at runtime.
