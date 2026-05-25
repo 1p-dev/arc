@@ -10,6 +10,7 @@ import {
   validateRecipientResolution,
   validateEntryPointSchema,
   readEntryPointFromManifest,
+  collectGroundedAcceptanceWarnings,
 } from "./runtime/recipientGate.js";
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
@@ -838,6 +839,12 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     // Entry-point gate: a declared `## Entry Point` must produce an inputSchema,
     // or the build is accepted-but-not_direct_callable.
     validateEntryPointSchema({ flowPath, entryPointInputSchema: resolveEntryPointInputSchema(params) });
+    // Grounded acceptance (Piece 4, WARN mode): surface semantic gaps the smoke
+    // stubs over — recipients that resolve to no-one, grounding sources missing.
+    // Non-blocking for now (ratchet to fail once the catalogue is clean).
+    for (const w of collectGroundedAcceptanceWarnings({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined })) {
+      console.warn(`[flow.build] grounded-acceptance (warn) ${flowName}: ${w}`);
+    }
     validateScenarios({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined, credentialEnv: resolveCredentialEnv(params) });
     if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
       runtimeVersion = vendorRuntimeIntoFlow(artifact.cwd).runtimeVersion;

@@ -20,13 +20,15 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
-import { createContact } from "../../plugin/src/runtime/contacts.js";
+import { createContact, addChannel } from "../../plugin/src/runtime/contacts.js";
 import {
   validateRecipientShapes,
   validateRecipientResolution,
   validateEntryPointSchema,
   collectDeclaredListIds,
   readEntryPointFromManifest,
+  collectRecipientWarnings,
+  collectGroundingWarnings,
 } from "../../plugin/src/runtime/recipientGate.js";
 
 let dir: string;
@@ -200,6 +202,112 @@ describe("validateEntryPointSchema", () => {
   it("passes a trigger-only flow with no Entry Point and no schema", () => {
     const flowPath = stageFlow({ flow: FLOW_NO_EP, artifact: "// noop" });
     expect(() => validateEntryPointSchema({ flowPath, entryPointInputSchema: null })).not.toThrow();
+  });
+});
+
+describe("grounded acceptance (Piece 4, WARN mode)", () => {
+  it("collectRecipientWarnings: warns on a missing list", () => {
+    const flowPath = stageFlow({
+      flow: FLOW_WITH_LIST,
+      artifact: `await rt.contacts.find({ listId: config.teamListId, all: true });`,
+      businessLogic: `export const C = { teamListId: "list_ghost" };`,
+    });
+    expect(collectRecipientWarnings({ flowPath }).join(" ")).toMatch(/list_ghost.*does not exist/);
+  });
+
+  it("collectRecipientWarnings: warns on an EMPTY list", () => {
+    // list_main is auto-seeded but empty here.
+    const flowPath = stageFlow({
+      flow: FLOW_WITH_LIST,
+      artifact: `await rt.contacts.find({ listId: config.teamListId, all: true });`,
+      businessLogic: `export const C = { teamListId: "list_main" };`,
+    });
+    expect(collectRecipientWarnings({ flowPath }).join(" ")).toMatch(/list_main.*EMPTY/);
+  });
+
+  it("collectRecipientWarnings: warns when members have no reachable channel", () => {
+    createContact({ listId: "list_main", displayName: "NoChannel", kind: "team" }); // no addChannel
+    const flowPath = stageFlow({
+      flow: FLOW_WITH_LIST,
+      artifact: `await rt.contacts.find({ listId: config.teamListId, all: true });`,
+      businessLogic: `export const C = { teamListId: "list_main" };`,
+    });
+    expect(collectRecipientWarnings({ flowPath }).join(" ")).toMatch(/no.*reachable channel/i);
+  });
+
+  it("collectRecipientWarnings: no warning when the list has a reachable member", () => {
+    const c = createContact({ listId: "list_main", displayName: "Reachable", kind: "team" });
+    addChannel({ contactId: c.id, channel: "email", address: "x@example.com" });
+    const flowPath = stageFlow({
+      flow: FLOW_WITH_LIST,
+      artifact: `await rt.contacts.find({ listId: config.teamListId, all: true });`,
+      businessLogic: `export const C = { teamListId: "list_main" };`,
+    });
+    expect(collectRecipientWarnings({ flowPath })).toEqual([]);
+  });
+
+  it("collectRecipientWarnings: silent when the flow addresses no contact-list", () => {
+    const flowPath = stageFlow({ flow: FLOW_NO_LIST, artifact: `// noop`, businessLogic: `export const C = { someListId: "list_ghost" };` });
+    expect(collectRecipientWarnings({ flowPath })).toEqual([]);
+  });
+
+  it("collectGroundingWarnings: warns on a declared source that doesn't exist", () => {
+    const flowPath = stageFlow({
+      flow: FLOW_NO_LIST,
+      artifact: `// noop`,
+      bindings: { dataPath: "data/overdue.json", threshold: 1000 },
+    });
+    expect(collectGroundingWarnings({ flowPath }).join(" ")).toMatch(/dataPath.*not found/);
+  });
+
+  it("collectGroundingWarnings: no warning when the source exists (flow-dir relative)", () => {
+    const flowDir = nodePath.join(dir, "flow");
+    const flowPath = stageFlow({
+      flow: FLOW_NO_LIST,
+      artifact: `// noop`,
+      bindings: { dataPath: "data/overdue.json" },
+    });
+    nodeFs.mkdirSync(nodePath.join(flowDir, "data"), { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(flowDir, "data", "overdue.json"), "[]");
+    expect(collectGroundingWarnings({ flowPath })).toEqual([]);
+  });
+
+  it("collectGroundingWarnings: ignores non-path config values + URLs", () => {
+    const flowPath = stageFlow({
+      flow: FLOW_NO_LIST,
+      artifact: `// noop`,
+      bindings: { tone: "polite, concise", endpoint: "https://api.example.com/x", threshold: 500 },
+    });
+    expect(collectGroundingWarnings({ flowPath })).toEqual([]);
+  });
+
+  // Blast-radius report (2026-05-25) surfaced these as false positives: a
+  // `*Path` KEY name is not enough — the value must name a real data FILE.
+  it("collectGroundingWarnings: does NOT flag a webhook ROUTE path (webhookPath)", () => {
+    const flowPath = stageFlow({
+      flow: FLOW_NO_LIST,
+      artifact: `// noop`,
+      bindings: { webhookPath: "/webhooks/analyse", webhookName: "analyse" },
+    });
+    expect(collectGroundingWarnings({ flowPath })).toEqual([]);
+  });
+
+  it("collectGroundingWarnings: does NOT flag a payload field selector (eventTypePath)", () => {
+    const flowPath = stageFlow({
+      flow: FLOW_NO_LIST,
+      artifact: `// noop`,
+      bindings: { eventTypePath: "eventType", statusPath: "data.status" },
+    });
+    expect(collectGroundingWarnings({ flowPath })).toEqual([]);
+  });
+
+  it("collectGroundingWarnings: still flags a real data file under a *Source key", () => {
+    const flowPath = stageFlow({
+      flow: FLOW_NO_LIST,
+      artifact: `// noop`,
+      bindings: { knowledgeBaseSource: "fold/knowledge/kb.md" },
+    });
+    expect(collectGroundingWarnings({ flowPath }).join(" ")).toMatch(/knowledgeBaseSource.*not found/);
   });
 });
 
