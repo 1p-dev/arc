@@ -564,6 +564,11 @@ const manageNavItems: NavItem[] = [
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
   { to: "/manage/memories", label: "Memories", icon: Brain },
   { to: "/manage/flows", label: "Flows", icon: Workflow },
+  // Node-RED automations editor. Desktop sidebar only; the MobileMenuSheet
+  // omits it because the editor needs >1024px and doesn't translate to a
+  // phone screen. Was previously gated behind the Development toggle but
+  // that hid it from every laptop where the toggle hadn't been flipped on.
+  { to: "/manage/automations", label: "Automations", icon: Zap },
   { to: "/cron", label: "Scheduled Jobs", icon: Clock },
   { to: "/manage/alerts", label: "Alerts", icon: MessageSquare },
   { to: "/manage/contacts", label: "Contacts", icon: Contact },
@@ -587,7 +592,6 @@ const advancedNavItems: NavItem[] = [
 // Items shown under the Development menu (gated by VITE_ENABLE_DEVELOPMENT
 // at build time AND the per-user toggle in Settings > Site).
 const developmentNavItems: NavItem[] = [
-  { to: "/manage/automations", label: "Automations", icon: Zap },
   { to: "/manage/observe", label: "Observe", icon: Activity },
 ];
 
