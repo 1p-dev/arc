@@ -37,6 +37,24 @@ You do NOT write the plan, the artifact, or call `flow.build`. You spawn the pla
 
 Framing in `flowdown-compiler-system`. Worker procedure for `kind: node` in `flowdown-compiler-node`. Surface reference (smoke contract, exit codes) in `flowdown-tools`.
 
+## REVISE mode — updating a built flow (not a from-scratch compile)
+
+If the **job brief says REVISE / UPDATE** an already-built flow (the flow dir has a
+co-located `plan.md` + `artifact.mjs` + an accepted build), the two-spawn pipeline is
+the same — plan agent then compile worker — but **propagate revise mode into BOTH
+worker briefs**, do NOT instruct a from-scratch build:
+
+- **Spawn 1 (plan agent):** brief it to **REVISE the co-located `flows/<flow>/plan.md`**
+  for the named correction (load it, apply the change + new `REVIEW.md` amendments,
+  keep the rest), not write a blank plan. (`flowdown-compile-plan` § "Mode check".)
+- **Spawn 2 (compile worker):** brief it to **make the MINIMAL targeted edit to the
+  existing `flows/<flow>/artifact.mjs`** to match the revised plan, not regenerate.
+  (`flowdown-compiler-node` § "Mode check".)
+
+The HARD GATE (plan.md complete) and Acceptance review still run unchanged. Revise
+mode is load-and-revise for speed + contract stability; everything else below is
+identical. A config-only correction shouldn't reach a job at all — that's `flow_patch`.
+
 ## Job hygiene
 
 One flow (or one provider), one attempt, per job. If the job title/slug/plan/task history mentions another flow, treat the job as contaminated — stop and report that the build chat must start a fresh compile job via `flowdown-compile`.

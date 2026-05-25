@@ -40,9 +40,31 @@ context:
   `FLOW.md` and (often) prior `compilation-notes.md`,
   `bindings.json`, `bindings.smoke.json` from earlier compiles.
 
+## Mode check FIRST — fresh compile vs EDIT an existing artifact
+
+If the task brief says this is a **REVISE / UPDATE** of an already-built flow (and
+`flows/<flow>/artifact.mjs` already exists), do NOT regenerate it from scratch:
+
+1. **Read the existing `artifact.mjs` + `business-logic.mjs`** and the **revised
+   `plan.md`** (the plan agent already updated it for this correction) + `REVIEW.md`.
+2. **Make the MINIMAL targeted edit** with `edit` — change only what the correction
+   requires (the new branch, the reworded step, the fixed condition). Touch the
+   Coverage-Contract rows the change affects; leave the rest of the artifact byte-stable.
+3. **Update/add the scenario** that locks in the corrected behaviour
+   (`scenarios.test.mjs`), and refresh `compilation-notes.md` coverage for the changed
+   rows.
+4. **`flow_build`** to re-accept (same gate + smoke as a fresh build).
+
+This is far faster than a from-scratch rebuild and keeps the working artifact intact.
+A prompt-only / threshold-only / list-only change shouldn't even reach you — that's
+`flow_patch` (config). You're here because the correction needs a code edit; make the
+edit, don't rewrite. The rest of this skill (the DEFAULT below) is the from-scratch
+path — use it for a fresh compile, or to (re)write a section the existing artifact
+lacks.
+
 ## Your job: write the artifact (default), then verify
 
-**DEFAULT: write the artifact yourself, per the `flowdown-compile-direct`
+**DEFAULT (fresh compile): write the artifact yourself, per the `flowdown-compile-direct`
 skill** — copy the closest reference flow, adapt it in chunks with
 `edit`, run the tests, register with `flow_build`, then E2E. Load
 `flowdown-compile-direct` and follow it; the rest of this skill (sub-skills,

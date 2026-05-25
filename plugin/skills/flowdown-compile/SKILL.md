@@ -168,6 +168,68 @@ on their real cases, and run that loop:
 See `planning/flow-review/` for the full loop (per-shape testing skills + the
 cheaper revise/patch-on-existing-files path are the next build).
 
+## Updating a built flow — REVISE, don't rebuild from scratch
+
+When the operator asks to **change / update / tweak an already-built flow** (it has an
+accepted build AND a co-located `flows/<flow>/plan.md` + `artifact.mjs`), do NOT run a
+from-scratch compile (~13-15 min). The flow directory is self-contained — `FLOW.md`,
+`plan.md`, the artifact + `business-logic.mjs`, `bindings.json`, `manifest.json`,
+`compilation-notes.md`, `scenarios.test.mjs`, `REVIEW.md`, `build-info.json` all live
+together — so an update **pulls in that existing data and revises it**:
+
+1. **Config-only change** (a list id, threshold, tone, timeout, data-source path —
+   anything in the bindings schema)? Don't compile at all — call **`flow_patch`**
+   (`{workspaceId, flowName, set:{<key>:<value>}, note}`). It edits `bindings.json`,
+   re-accepts the existing artifact in seconds, and records the correction in
+   `REVIEW.md`. This is the fast path for the common case.
+
+2. **Code-level change** (a new branch, a reworded hard-coded step, a logic fix)?
+   Capture the correction in `REVIEW.md`, then dispatch a **REVISE job** (below). It
+   reuses the co-located plan + artifact: the plan agent REVISES the existing
+   `plan.md` for the change (keeping the coverage contract + scenarios, updating only
+   what changed), and the compile worker makes a TARGETED EDIT to the existing
+   `artifact.mjs` rather than regenerating it. Faster than from-scratch and it keeps
+   the contract maintained.
+
+3. **Structural change** (steps added/removed/reordered, trigger kind change, new
+   `RUN SKILL`/`RUN FLOW`, template switch)? That genuinely needs a fresh from-scratch
+   compile — see "fresh vs. reuse" below.
+
+### REVISE job brief (mode 2)
+
+Create the job exactly like a fresh compile (coordinator + `flowdown-compiler`
+member), but the brief declares **revise mode** so the workers load-and-revise:
+
+```text
+REVISE the already-built Flowdown flow at <FLOW.md path> to apply the operator's
+correction. This is an UPDATE of an existing build, NOT a from-scratch compile.
+
+Workspace id: <workspace id>
+Flow path: <FLOW.md path>
+Flow name: <flow name>
+Existing build: accepted (see flows/<flow>/build-info.json)
+
+The correction (also recorded in flows/<flow>/REVIEW.md):
+- <plain-English description of what to change>
+
+REVISE-MODE instructions for the coordinator:
+- The flow dir is self-contained. Pull in the existing data and revise it; do NOT
+  wipe it and rebuild from scratch.
+- Plan agent: REVISE the co-located flows/<flow>/plan.md for this correction —
+  load it, apply the change + any new REVIEW.md amendments, keep the rest (coverage
+  contract + scenarios), update only the rows/sections the change touches. Do not
+  blank-rewrite. (flowdown-compile-plan § "Revise mode".)
+- Compile worker: make the MINIMAL targeted edit to the existing
+  flows/<flow>/artifact.mjs (+ business-logic.mjs) to match the revised plan — do
+  NOT regenerate the artifact from scratch. Then flow_build to re-accept.
+  (flowdown-compiler-node § "Edit mode".)
+- Add/keep one scenario covering the corrected behaviour so the gate locks it in.
+- Run the acceptance review as usual before notifying chat.
+```
+
+Everything else (spawn order, hard gate, acceptance review, plain-English delivery)
+is the same as a fresh compile. The difference is load-and-revise vs derive-from-blank.
+
 ## Spawning the compile job — fresh vs. reuse
 
 Before spawning, check whether there's already an open compile job for this flow. If yes, decide reuse vs fresh by: *does this edit change the shape of the artifact?* If no → reuse and tell the operator. If yes → fresh, briefly say why.
