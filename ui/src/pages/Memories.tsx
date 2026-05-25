@@ -134,7 +134,7 @@ export default function Memories() {
               </p>
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-2 sm:gap-3 shrink-0">
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 shrink-0 min-w-0">
             <StatTile label="TOTAL MEMORIES" value={totalCount} hint="across all audiences" />
             <StatTile label="INTERNAL" value={internalCount} hint="private to this instance" />
             <StatTile label="PUBLIC" value={publicCount} hint="visible to bots & customers" />
@@ -195,10 +195,10 @@ export default function Memories() {
 
 function StatTile({ label, value, hint }: { label: string; value: number; hint: string }) {
   return (
-    <Card className="rounded-2xl border-border shadow-sm px-4 py-3 min-w-[140px]">
-      <div className="text-[10px] font-semibold tracking-wider uppercase text-muted-foreground">{label}</div>
+    <Card className="rounded-2xl border-border shadow-sm px-3 sm:px-4 py-2.5 sm:py-3 min-w-0">
+      <div className="text-[10px] font-semibold tracking-wider uppercase text-muted-foreground truncate">{label}</div>
       <div className="text-2xl font-semibold leading-tight mt-1 tabular-nums">{value}</div>
-      <div className="text-[11px] text-muted-foreground mt-0.5">{hint}</div>
+      <div className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 leading-snug">{hint}</div>
     </Card>
   );
 }
