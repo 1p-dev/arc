@@ -6,7 +6,7 @@ import PageShell from "@/components/PageShell";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useJobActivities, useJobDetail, useJobsApi, type RichChatMessage, type Run, type Task } from "@/gateway/jobsApi";
-import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import JobTaskBoard from "@/components/JobTaskBoard";
 import JobDotsMenu from "@/components/JobDotsMenu";
 import JobWorkspacePanel from "@/components/JobWorkspacePanel";
@@ -537,7 +537,12 @@ export default function Jobs() {
                     title={agent?.name ?? id}
                     onClick={() => navigate(`/agents/${id}`)}
                   >
-                    <img src={avatarUrl} alt={agent?.name ?? id} className="w-full h-full object-cover" />
+                    <img
+                      src={avatarUrl}
+                      alt={agent?.name ?? id}
+                      onError={handleAvatarError(agent ?? { id })}
+                      className="w-full h-full object-cover"
+                    />
                   </button>
                 );
               })}

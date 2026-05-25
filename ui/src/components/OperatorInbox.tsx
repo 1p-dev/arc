@@ -54,7 +54,27 @@ function extractRunIds(input: string): string[] {
 
 type AudioWindow = Window & { webkitAudioContext?: typeof AudioContext };
 
-async function playAlertSound(): Promise<void> {
+/**
+ * Two-voice notification cue. We pick the variant per-event so the
+ * operator can tell from across the room whether a task failed or a
+ * job completed without looking at the screen:
+ *
+ *   "positive"  rising perfect fourth (A5 -> D6, triangle), short and
+ *               bright — used for plain Job complete / Job closed / info
+ *               messages where no operator action is required.
+ *   "negative"  falling minor third (B4 -> G4, square + a tiny bit of
+ *               detune), darker timbre, slightly longer envelope —
+ *               used for task_failure, plan rejected, pending
+ *               operator_request, or anything that needs the operator
+ *               to act.
+ *
+ * Both stay quiet (peak gain 0.06) so they don't dominate the room and
+ * both share the same one-shot 2-note shape so the cadence still feels
+ * like the same "Easy" sound family.
+ */
+type AlertTone = "positive" | "negative";
+
+async function playAlertSound(tone: AlertTone = "negative"): Promise<void> {
   if (typeof window === "undefined") return;
   const AudioContextCtor = window.AudioContext ?? (window as AudioWindow).webkitAudioContext;
   if (!AudioContextCtor) return;
@@ -71,27 +91,40 @@ async function playAlertSound(): Promise<void> {
     }
   }
 
-  const makeTone = (startTime: number, fromHz: number, toHz: number) => {
+  const makeTone = (
+    startTime: number,
+    fromHz: number,
+    toHz: number,
+    waveform: OscillatorType,
+    durationSec: number,
+  ) => {
     const oscillator = alertAudioContext!.createOscillator();
     const gain = alertAudioContext!.createGain();
 
-    oscillator.type = "triangle";
+    oscillator.type = waveform;
     oscillator.frequency.setValueAtTime(fromHz, startTime);
-    oscillator.frequency.exponentialRampToValueAtTime(toHz, startTime + 0.12);
+    oscillator.frequency.exponentialRampToValueAtTime(toHz, startTime + durationSec * 0.7);
 
     gain.gain.setValueAtTime(0.0001, startTime);
     gain.gain.exponentialRampToValueAtTime(0.06, startTime + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.16);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + durationSec);
 
     oscillator.connect(gain);
     gain.connect(alertAudioContext!.destination);
     oscillator.start(startTime);
-    oscillator.stop(startTime + 0.17);
+    oscillator.stop(startTime + durationSec + 0.01);
   };
 
   const now = alertAudioContext.currentTime;
-  makeTone(now, 980, 760);
-  makeTone(now + 0.18, 1040, 820);
+  if (tone === "positive") {
+    // Rising perfect fourth, bright triangle — completion / good news.
+    makeTone(now, 880, 1100, "triangle", 0.16);
+    makeTone(now + 0.16, 1175, 1320, "triangle", 0.20);
+  } else {
+    // Falling minor third, square wave — failure / needs attention.
+    makeTone(now, 494, 392, "square", 0.20);
+    makeTone(now + 0.22, 392, 330, "square", 0.24);
+  }
 }
 
 const runPriority: Record<Run["status"], number> = {
@@ -198,25 +231,34 @@ export default function OperatorInbox() {
     }
 
     const prevKnown = knownMessageIdsRef.current;
-    const hasNewMessages = activeMessages.some((msg) => !prevKnown.has(msg.id));
+    const newMessages = activeMessages.filter((msg) => !prevKnown.has(msg.id));
     knownMessageIdsRef.current = nextKnown;
 
-    if (!hasNewMessages) {
+    if (newMessages.length === 0) {
       if (activeMessages.length === 0) setHasFreshUnread(false);
       return;
     }
 
     if (!open) setHasFreshUnread(true);
-    if (soundEnabled) void playAlertSound();
+    if (soundEnabled) {
+      // If ANY of the new messages is negative (failure / needs review)
+      // play the negative cue so it isn't masked by a good-news ping in
+      // the same batch. Mixed batches happen when many events arrive
+      // between two poll ticks.
+      const tone: AlertTone = newMessages.some(isNegativeMessage) ? "negative" : "positive";
+      void playAlertSound(tone);
+    }
   }, [activeMessages, open, soundEnabled]);
 
-  // Fire the same bell animation + sound when a new operator_request arrives.
+  // Fire the same bell animation + sound when a new operator_request
+  // arrives. operator_requests are always "needs you to act" so they
+  // get the negative cue unconditionally.
   useEffect(() => {
     const prev = prevPendingCountRef.current;
     prevPendingCountRef.current = pendingRequests.length;
     if (pendingRequests.length > prev) {
       if (!open) setHasFreshUnread(true);
-      if (soundEnabled) void playAlertSound();
+      if (soundEnabled) void playAlertSound("negative");
     }
   }, [pendingRequests.length, open, soundEnabled]);
 

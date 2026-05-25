@@ -47,9 +47,21 @@ test.describe("mobile pages (gateway required)", () => {
   test.skip(!hasGateway, "needs PLAYWRIGHT_GATEWAY_URL + PLAYWRIGHT_GATEWAY_TOKEN");
 
   test.beforeEach(async ({ page }) => {
+    // Preload the gateway config so the app skips the Connect screen and
+    // mounts the real layout. Key + shape must match
+    // `ui/src/gateway/settings.ts:3` (CONFIG_KEY = "oc:gateway") and
+    // `ui/src/gateway/types.ts:GatewayConfig` — any drift here makes the
+    // test sit on Connect and every subsequent locator times out.
     await page.addInitScript(([url, token]) => {
-      const cfg = { url, token, sidecarToken: "" };
-      window.localStorage.setItem("agency-agent:gateway-config", JSON.stringify(cfg));
+      const cfg = {
+        url,
+        token,
+        sessionKey: "team-agent-main",
+        language: "English",
+        sidecarUrl: "",
+        sidecarToken: "",
+      };
+      window.localStorage.setItem("oc:gateway", JSON.stringify(cfg));
     }, [GATEWAY_URL!, GATEWAY_TOKEN!]);
   });
 

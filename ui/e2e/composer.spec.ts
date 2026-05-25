@@ -15,12 +15,19 @@ test.describe("composer", () => {
 
   test.beforeEach(async ({ page }) => {
     // Preload the auth config so the app skips the connect screen and
-    // boots straight into chat. The exact key shape is whatever the
-    // app's gateway settings module uses; we set both flavors used by
-    // the loader.
+    // boots straight into chat. Key + shape must match
+    // `ui/src/gateway/settings.ts:3` (CONFIG_KEY = "oc:gateway") and the
+    // `GatewayConfig` shape in `ui/src/gateway/types.ts`.
     await page.addInitScript(([url, token]) => {
-      const cfg = { url, token, sidecarToken: "" };
-      window.localStorage.setItem("agency-agent:gateway-config", JSON.stringify(cfg));
+      const cfg = {
+        url,
+        token,
+        sessionKey: "team-agent-main",
+        language: "English",
+        sidecarUrl: "",
+        sidecarToken: "",
+      };
+      window.localStorage.setItem("oc:gateway", JSON.stringify(cfg));
     }, [GATEWAY_URL!, GATEWAY_TOKEN!]);
     await page.goto("/");
   });

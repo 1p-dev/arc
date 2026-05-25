@@ -728,10 +728,14 @@ export function SubagentInlineToggle() {
           ? "bg-brand-icon/10 text-brand-icon border-brand-icon/30 hover:bg-brand-icon/20"
           : "bg-muted text-muted-foreground border-border hover:bg-muted/70"
       }`}
-      title={showInline ? "Subagent messages are shown inline" : "Subagents are collapsed behind pills"}
+      title={
+        showInline
+          ? "Subagent chats are expanded inline in this thread. Click to collapse them — each subagent will be replaced by a small pill that opens its own chat when tapped."
+          : "Subagent chats are hidden behind pills. Click to expand them inline so you can read the back-and-forth without opening each subagent separately."
+      }
     >
       <span className={`inline-flex w-1.5 h-1.5 rounded-full ${showInline ? "bg-brand-icon" : "bg-muted-foreground/50"}`} />
-      {showInline ? "Inline subagents" : "Parent only"}
+      {showInline ? "Subagent chats: shown" : "Subagent chats: hidden"}
     </button>
   );
 }

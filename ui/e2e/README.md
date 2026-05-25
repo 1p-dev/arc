@@ -64,6 +64,23 @@ Specs that don't pin a project run against `chromium`.
   topbar logo/avatar visibility, bottom-tab-bar tap targets, composer
   not hidden by the tab bar. Skipped without gateway env vars.
 
+  **Device-pairing caveat**: even with `PLAYWRIGHT_GATEWAY_URL` +
+  `PLAYWRIGHT_GATEWAY_TOKEN` set, the gateway will land the test browser
+  on a "Device Pairing Required" screen — it stamps each browser/profile
+  with a per-device identity and waits for approval. Two options to
+  unblock these tests locally:
+
+  1. **Approve from the CLI before running**: `oclaw devices approve --latest`
+     after the first test run creates the pairing request.
+  2. **Preload an approved device identity** into localStorage in
+     `beforeEach`. The keys are `oc:device-identity` and the matching
+     token store — see `ui/src/gateway/device-identity.ts` for the shape.
+     Once you've got a working approved identity from a real browser
+     session, you can dump it into a test fixture.
+
+  Until one of those is wired up in the test setup, the gated tests
+  exit at the pairing screen even with the right env vars.
+
 ## Not yet covered
 
 - **Agent-to-agent handoff** (`HandoffCard` / `SubagentInlineTranscript`).

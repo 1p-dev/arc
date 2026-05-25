@@ -136,17 +136,33 @@ function formatTokenCount(tokens: number): string {
   return String(tokens);
 }
 
+interface OllamaWindowBucket {
+  totalTokens: number;
+  sessionCount: number;
+}
+
+interface OllamaTokenUsage {
+  hour: OllamaWindowBucket;
+  day: OllamaWindowBucket;
+  week: OllamaWindowBucket;
+}
+
 /**
- * Aggregate cloud-ollama / ollama token usage from the gateway's session list.
+ * Aggregate cloud-ollama / ollama token usage from the gateway's session list,
+ * for three rolling windows (1h / 24h / 7d) in one pass.
+ *
  * `usage.status` only tracks rate-limit windows, which Ollama doesn't have
- * (local + cloud variants aren't capped the same way as Anthropic/OpenAI), so
- * we fall back to summing per-session token counts from `debug.session.list`
- * to give the chip a meaningful number.
+ * (local + cloud variants aren't capped the same way as Anthropic/OpenAI),
+ * so we fall back to summing per-session token counts from
+ * `debug.session.list`. The chip in the topbar still gets a single headline
+ * number (the 24h bucket — closest to "today's usage") and the dropdown
+ * panel breaks it down across all three windows to match the Claude /
+ * ChatGPT rate-limit panels.
  */
-function useOllamaTokenUsage(windowHours = 5): { totalTokens: number; sessionCount: number } | null {
+function useOllamaTokenUsage(): OllamaTokenUsage | null {
   const gw = useGateway();
   const { status } = useGatewayStatus();
-  const [data, setData] = useState<{ totalTokens: number; sessionCount: number } | null>(null);
+  const [data, setData] = useState<OllamaTokenUsage | null>(null);
   useEffect(() => {
     if (status !== "connected") return;
     let cancelled = false;
@@ -154,29 +170,44 @@ function useOllamaTokenUsage(windowHours = 5): { totalTokens: number; sessionCou
       const res = await gw.request("debug.session.list", { limit: 500 });
       if (cancelled || !res.ok) return;
       const sessions = (res.payload as { sessions?: Array<{ updatedAt?: string; provider?: string; totalTokens?: number }> })?.sessions ?? [];
-      const cutoff = Date.now() - windowHours * 60 * 60 * 1000;
-      let totalTokens = 0;
-      let sessionCount = 0;
+      const now = Date.now();
+      const HOUR_MS = 60 * 60 * 1000;
+      const cutoffHour = now - 1 * HOUR_MS;
+      const cutoffDay = now - 24 * HOUR_MS;
+      const cutoffWeek = now - 7 * 24 * HOUR_MS;
+      const hour: OllamaWindowBucket = { totalTokens: 0, sessionCount: 0 };
+      const day: OllamaWindowBucket = { totalTokens: 0, sessionCount: 0 };
+      const week: OllamaWindowBucket = { totalTokens: 0, sessionCount: 0 };
       for (const s of sessions) {
-        const at = s.updatedAt ? new Date(s.updatedAt).getTime() : 0;
-        if (at < cutoff) continue;
         if (!/ollama/i.test(s.provider ?? "")) continue;
-        totalTokens += s.totalTokens ?? 0;
-        sessionCount += 1;
+        const at = s.updatedAt ? new Date(s.updatedAt).getTime() : 0;
+        const tokens = s.totalTokens ?? 0;
+        if (at >= cutoffWeek) {
+          week.totalTokens += tokens;
+          week.sessionCount += 1;
+        }
+        if (at >= cutoffDay) {
+          day.totalTokens += tokens;
+          day.sessionCount += 1;
+        }
+        if (at >= cutoffHour) {
+          hour.totalTokens += tokens;
+          hour.sessionCount += 1;
+        }
       }
-      setData({ totalTokens, sessionCount });
+      setData({ hour, day, week });
     };
     void fetch();
     const timer = setInterval(fetch, 30_000);
     return () => { cancelled = true; clearInterval(timer); };
-  }, [gw, status, windowHours]);
+  }, [gw, status]);
   return data;
 }
 
 function HeaderUsageIndicator() {
   const { data: sessionUsage } = useSessionUsage(5);
   const { data: providerData } = useProviderUsage();
-  const ollamaTokens = useOllamaTokenUsage(5);
+  const ollamaTokens = useOllamaTokenUsage();
   const providers = providerData?.providers ?? [];
   const summaries = getProviderUsageSummaries(providers);
 
@@ -265,8 +296,10 @@ function ProviderUsageDropdown({
   provider: ProviderUsageSnapshot | null;
   /** Optional token-aggregate for providers (like Ollama) that don't surface
    *  rate-limit percentages. When present, the chip switches from a
-   *  "37-12" percent display to a compact "9.4M" token count. */
-  tokenUsage?: { totalTokens: number; sessionCount: number } | null;
+   *  "37-12" percent display to a compact "9.4M" token count, and the
+   *  dropdown panel renders 1h / 24h / 7d rows instead of rate-limit
+   *  bars. The 24h bucket drives the headline number on the chip. */
+  tokenUsage?: OllamaTokenUsage | null;
 }) {
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -327,9 +360,9 @@ function ProviderUsageDropdown({
         ) : (
           <span className="text-[11px] uppercase tracking-wider opacity-70">{name}</span>
         )}
-        <div className={`text-sm font-bold tabular-nums ${tokenUsage && tokenUsage.totalTokens > 0 ? "text-foreground" : usageColor(max)}`}>
-          {tokenUsage && tokenUsage.totalTokens > 0
-            ? formatTokenCount(tokenUsage.totalTokens)
+        <div className={`text-sm font-bold tabular-nums ${tokenUsage && tokenUsage.day.totalTokens > 0 ? "text-foreground" : usageColor(max)}`}>
+          {tokenUsage && tokenUsage.day.totalTokens > 0
+            ? formatTokenCount(tokenUsage.day.totalTokens)
             : percents.join("-")}
         </div>
       </button>
@@ -341,25 +374,35 @@ function ProviderUsageDropdown({
         >
           {provider ? (
             <ProviderUsagePanel provider={provider} />
-          ) : tokenUsage && tokenUsage.totalTokens > 0 ? (
-            <div className="px-3 py-3 space-y-2">
+          ) : tokenUsage && tokenUsage.week.totalTokens > 0 ? (
+            <div className="px-3 py-3 space-y-2.5">
               <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
-                {name} · 5h window
+                {name} usage
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-foreground">Total tokens</span>
-                <span className="text-xs tabular-nums font-semibold text-foreground">
-                  {formatTokenCount(tokenUsage.totalTokens)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-foreground">Sessions</span>
-                <span className="text-xs tabular-nums text-muted-foreground">
-                  {tokenUsage.sessionCount}
-                </span>
-              </div>
+              {(
+                [
+                  { label: "Last hour", bucket: tokenUsage.hour },
+                  { label: "Last 24 hours", bucket: tokenUsage.day },
+                  { label: "Last 7 days", bucket: tokenUsage.week },
+                ] as const
+              ).map(({ label, bucket }) => (
+                <div key={label} className="flex flex-col gap-0.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-foreground">{label}</span>
+                    <span className="text-xs tabular-nums font-semibold text-foreground">
+                      {bucket.totalTokens > 0 ? formatTokenCount(bucket.totalTokens) : "—"}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                    <span>tokens</span>
+                    <span className="tabular-nums">
+                      {bucket.sessionCount} session{bucket.sessionCount === 1 ? "" : "s"}
+                    </span>
+                  </div>
+                </div>
+              ))}
               <p className="text-[10px] text-muted-foreground/70 pt-1 border-t border-border">
-                Aggregated from local session index — {name} doesn't surface rate-limit windows.
+                Aggregated from local session index — {name} doesn't surface rate-limit windows the way Claude / ChatGPT do.
               </p>
             </div>
           ) : (
