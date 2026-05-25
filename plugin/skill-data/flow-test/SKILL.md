@@ -58,16 +58,26 @@ without really sending. That is the "grounded, with side-effect assertions" bar.
 1. **Resume or start.** Read `TESTING.md` if it exists and continue from the open
    item. Otherwise create it and seed it from `plan.md`'s Scenarios plus the user's
    real cases (ask: "Give me a real example or two of what this flow will handle").
-2. **Run one real case, grounded.** Run it the way the shape demands:
+2. **Run one real case, grounded — through the scenario runner.** The grounded way
+   to run a case is to encode it as a scenario in `scenarios.test.mjs` and run the
+   runner: it stubs external delivery (`FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1`)
+   and ASSERTS the would-be side effect, so you see the decision AND the message it
+   *would* send WITHOUT really sending and WITHOUT the "no delivery surface" failure
+   a bare run hits. The user's new case becomes a named scenario (this is the same
+   scenario you'll lock in step 5 — write it once). Shape only changes what a
+   "scenario" drives:
 
-   | Shape | Run a case by |
-   |---|---|
-   | state-machine | fire the trigger or `flow_runs_start` with the case input; complete any operator/manager `ask` with the user's real answer |
-   | agent | drive the conversation: start it, inject the replies a real counterpart would send |
-   | llm-stepped | walk it with `flow_step` (`complete`/`branch`/…) step by step |
+   | Shape | A scenario drives | (and a real send, only if the user wants one) |
+   |---|---|---|
+   | state-machine | the trigger/input + completes each operator/manager `ask` with the user's answer | `flow_runs_start` with the case input |
+   | agent | the conversation: the replies a real counterpart would send | start it live + inject real replies |
+   | llm-stepped | the steps via `flow_step` (`complete`/`branch`/…) | drive it live via the conductor |
 
    Ground it on real data: real contacts (populate the test list yourself if empty —
    the operator authorised that for tests), real fixtures in `bindings.smoke.json`.
+   Only do a LIVE run (`flow_runs_start` with real delivery) when the user explicitly
+   wants a real message sent — a bare live run does real sends (or fails on delivery
+   in a driver session), which is not what "let's test it safely" means.
 3. **Show the user the decision AND the side effect, in plain language.** Not "routed
    via awaiting_operator" — say what happened and what it would DO:
    > "For invoice INV-204 (12 days overdue, £3,400) I'd send Maria a polite reminder.

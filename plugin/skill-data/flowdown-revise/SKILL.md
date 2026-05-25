@@ -104,6 +104,18 @@ email. Who should be on it?" not "recipient list finance resolved 0 contacts". S
 - **Keep everything else byte-stable.** A small, reviewable diff keeps the contract
   maintained and makes the change auditable. Regenerating the artifact defeats the
   point — that's a full compile, which you are explicitly avoiding.
+- **Make the change DURABLE, or a recompile silently undoes it.** Your edit lives in
+  the GENERATED `business-logic.mjs`. A future from-scratch compile re-derives that
+  file from `FLOW.md` + `REVIEW.md` — it does NOT read your edit. So a code-only
+  revise survives further *revises* but is LOST the next time the flow is recompiled
+  from scratch, unless you also record it. Record EVERY behaviour change in
+  `REVIEW.md` (the authoritative amendment the compiler honours over FLOW.md); if it
+  is a permanent change to what the flow does, also reflect it in `FLOW.md` itself.
+  This is the whole point of the review system (Piece 1: corrections are never lost).
+  Skipping it is the quiet way a "fixed" flow regresses on its next compile —
+  observed 2026-05-25: a revise edited `business-logic.mjs` + re-accepted + kept
+  scenarios green but wrote no `REVIEW.md` and left `FLOW.md` stale, so the change
+  would vanish on a from-scratch recompile.
 - **One unit of work.** Don't create tasks, spawn workers, or hand off to a
   coordinator. Plan-revise + edit + re-accept are yours, in this session.
 
@@ -118,7 +130,10 @@ This is the single most common way a revise fails: the worker applies the edit, 
 So, before you end your turn, confirm ALL of:
 - [ ] `flow_build` was called and returned an accepted build (not just "tests pass").
 - [ ] the corrected behaviour is verified (run the changed scenario, or a probe).
-- [ ] the correction is recorded in `REVIEW.md`.
+- [ ] the change is recorded DURABLY in `REVIEW.md` (and reflected in `FLOW.md` if it
+      is a permanent behaviour change) — NOT only in the generated `business-logic.mjs`,
+      which a from-scratch recompile overwrites. A revise without this passes today and
+      regresses on the next full compile.
 
 If you have only edited, your NEXT and LAST action is `flow_build` — do not end the
 turn first. On a large flow the edit can eat most of a turn; budget for the build.
