@@ -128,6 +128,21 @@ You are the PLAN agent. You do NOT have — and MUST NOT call — `flow_build`, 
 
 Save to `<basePath>/plan.md` (absolute basePath in spawn brief — NEVER write a bare `plan.md` at workspace root). Every section is mandatory and must contain a concrete answer for THIS flow. "TBD" / "the worker will figure out" / a heading with no body = missing → coordinator rejects.
 
+**Co-locate the plan with the flow.** ALSO write the SAME `plan.md` into the flow's
+source directory, alongside `FLOW.md` / `REVIEW.md` / the compiled artifact, so the
+plan lives with the flow it builds — `recompile` and `review` are then self-contained
+from the flow dir (the operator asked for this; it is also what the incremental
+patch-compile reads). The spawn brief gives the flow's workspace id + flow path
+(`flows/<flow>/FLOW.md`):
+
+```text
+workspace_write_file({ workspaceId: "<flow workspace id>", path: "flows/<flow>/plan.md", content: <the plan> })
+```
+
+Write BOTH copies (they are byte-identical): the `<basePath>/plan.md` copy is what
+the coordinator's hard gate reads; the `flows/<flow>/plan.md` copy is the co-located
+home next to FLOW.md. If the two ever differ, the flow-dir copy is canonical.
+
 ### Prelude — `## Description` verbatim from FLOW.md
 
 Paste the **entire body** of source FLOW.md's `## Description` at the top of `plan.md` under a `## Description` heading. Verbatim — same paragraphs, sub-headings, wording. Do NOT paraphrase or "improve".
@@ -367,7 +382,7 @@ Maintain `## Learnings` per architect skill — discoveries, defaults applied, r
 
 ## Step 5 — Save and `task_complete`
 
-Save to `<basePath>/plan.md` (split large sections into `<basePath>/plan-details/<section>.md` and link). Then `task_complete` with:
+Save to `<basePath>/plan.md` (split large sections into `<basePath>/plan-details/<section>.md` and link) AND to `flows/<flow>/plan.md` in the flow's workspace (the co-located copy — see Step 4). Confirm BOTH writes succeeded before completing. Then `task_complete` with:
 
 *"Plan written; <N> decision-gate questions answered; <template> template (+ optional fusion); <X> config keys; <Y> smoke tape entries. Ready for compile worker."*
 
@@ -387,6 +402,7 @@ Walk this. Any "no" → loop back. The architect-pattern checklist (in `flowdown
 - [ ] **Section 7 lists what each preflight check inspects** — actual file paths, env vars, credential paths.
 - [ ] **REQUIRED BY COMPILER — Coverage Contract table at the top** (right after `## Description`), one row per verb. Placeholders for the worker. If a verb has no row, plan is rejected.
 - [ ] **Section 8 lists every file the worker will write** — including `compilation-notes.md` with the FINAL filled-in Coverage Contract.
+- [ ] **`plan.md` co-located** — written to BOTH `<basePath>/plan.md` (for the coordinator gate) AND `flows/<flow>/plan.md` (the co-located home next to FLOW.md).
 - [ ] **Learnings section present**.
 - [ ] **Architect checklist passes**.
 
