@@ -54,6 +54,7 @@ import Messaging from "./pages/Messaging";
 import LogViewer from "./pages/LogViewer";
 import Backups from "./pages/Backups";
 import Automations from "./pages/Automations";
+import Observe from "./pages/Observe";
 import { useAutomationsBrandSync } from "./hooks/useAutomationsBrandSync";
 
 const queryClient = new QueryClient();
@@ -131,6 +132,7 @@ const App = () => (
                     <Route path="/debug/logs" element={<LogViewer />} />
                     <Route path="/backups" element={<Backups />} />
                     <Route path="/manage/automations" element={<Automations />} />
+                    <Route path="/manage/observe" element={<Observe />} />
                     <Route path="/settings/*" element={<Settings />} />
                   </Route>
                   <Route path="/test-bootstrap" element={<TestBootstrapChat />} />

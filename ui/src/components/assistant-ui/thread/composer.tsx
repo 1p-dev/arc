@@ -152,8 +152,9 @@ const SendOrCancel = memo(() => {
     <div className="flex items-center gap-1.5">
       {isRunning && (
         <ComposerPrimitive.Cancel
-          className="shrink-0 w-8 h-8 rounded-full border border-border bg-background text-foreground flex items-center justify-center hover:bg-accent transition-colors"
+          className="shrink-0 w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full border border-border bg-background text-foreground flex items-center justify-center hover:bg-accent transition-colors"
           title="Stop reply"
+          aria-label="Stop reply"
         >
           <Square className="w-3.5 h-3.5 fill-current" />
         </ComposerPrimitive.Cancel>
@@ -164,12 +165,13 @@ const SendOrCancel = memo(() => {
             type="button"
             onClick={queueComposerDraft}
             className={cn(
-              "relative z-[1] shrink-0 flex h-8 w-8 items-center justify-center rounded-full transition-colors",
+              "relative z-[1] shrink-0 flex h-8 w-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 items-center justify-center rounded-full transition-colors",
               queueMode
                 ? "border border-border bg-background text-foreground hover:bg-accent"
                 : "bg-foreground text-background hover:bg-foreground/80",
             )}
             title={queueMode ? "Add to queue" : "Send"}
+            aria-label={queueMode ? "Add to queue" : "Send"}
           >
             <ArrowUp className="w-4 h-4" />
           </button>
@@ -220,8 +222,9 @@ const ComposerAddAttachmentButton = memo(() => {
         type="button"
         onClick={handleClick}
         disabled={disabled}
-        className="w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
+        className="w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
         title="Attach files"
+        aria-label="Attach files"
       >
         <Paperclip className="w-4 h-4" />
       </button>
@@ -255,7 +258,8 @@ const VoiceCallButton = ({ onClick }: { onClick?: () => void }) => {
         type="button"
         onClick={handleClick}
         title="Voice call"
-        className="shrink-0 w-8 h-8 rounded-full bg-[hsl(var(--brand-icon))] text-white flex items-center justify-center hover:bg-[hsl(var(--brand-icon))]/90 transition-colors"
+        aria-label="Voice call"
+        className="shrink-0 w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full bg-[hsl(var(--brand-icon))] text-white flex items-center justify-center hover:bg-[hsl(var(--brand-icon))]/90 transition-colors"
       >
         <AudioLines className="w-4 h-4" />
       </button>
@@ -568,7 +572,8 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall
                   onClick={handleStartRecording}
                   disabled={recorderState.phase === "warming"}
                   title="Record audio"
-                  className="shrink-0 w-8 h-8 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
+                  aria-label="Record audio"
+                  className="shrink-0 w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
                 >
                   {recorderState.phase === "warming"
                     ? <Loader2 className="w-4 h-4 animate-spin" />

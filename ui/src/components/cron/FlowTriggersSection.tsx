@@ -75,8 +75,8 @@ export default function FlowTriggersSection() {
         </Link>
       </div>
 
-      <div className="overflow-hidden rounded-lg border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
-        <table className="w-full text-sm">
+      <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
+        <table className="w-full min-w-[680px] text-sm">
           <thead className="bg-muted/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
             <tr>
               <th className="text-left px-4 py-3">Flow</th>

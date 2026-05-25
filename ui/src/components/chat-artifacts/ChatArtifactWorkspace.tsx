@@ -368,12 +368,12 @@ function ChatArtifactWorkspaceView({
     if (gw && sessionKey) {
       gw.request("forge.session.activate", { sessionKey }).catch(() => {});
     }
-    const t = setTimeout(() => {
-      openForgeGallery();
-      deferExpandRef.current = !isMobile;
-      if (isMobile) setMobileTab("canvas");
-    }, 60);
-    return () => clearTimeout(t);
+    // Open the gallery synchronously so the canvas tab has live forge state
+    // by the time the launcher effect (below) runs — otherwise on mobile the
+    // launcher slot takes over first and the operator sees a blank canvas.
+    openForgeGallery();
+    deferExpandRef.current = !isMobile;
+    if (isMobile) setMobileTab("canvas");
   }, [forgeGallery, openForgeGallery, isMobile, gw, sessionKey]);
 
   // Open the Flowdown visualiser when the parent marks this as a flow-edit session.
@@ -431,7 +431,11 @@ function ChatArtifactWorkspaceView({
     }).catch(() => {});
     return () => { cancelled = true; };
   }, [sessionKey, api]);
-  const [mobileTab, setMobileTab] = useState<"chat" | "canvas">("chat");
+  // When the route opens a forge gallery, land on Canvas so the template
+  // gallery is the first thing the operator sees on mobile (previously the
+  // `setTimeout(..., 60)` flip from the bootstrap effect could lose to a
+  // user tap, leaving them in an empty "Write to the forge..." chat).
+  const [mobileTab, setMobileTab] = useState<"chat" | "canvas">(forgeGallery ? "canvas" : "chat");
   const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
   const panelGroupRef = useRef<HTMLDivElement | null>(null);
   const deferExpandRef = useRef(false);
@@ -1324,11 +1328,15 @@ function ChatArtifactWorkspaceView({
 
   useEffect(() => {
     if (!isMobile) return;
+    // Skip when a forge bootstrap is in flight — it synchronously sets
+    // state.mode="active" with tool="forge" on its own run and we must not
+    // race it with openLauncher() (which would leave the canvas blank).
+    if (forgeGallery) return;
     if (mobileTab !== "canvas") return;
     if (state.mode === "closed") {
       openLauncher();
     }
-  }, [isMobile, mobileTab, openLauncher, state.mode]);
+  }, [isMobile, forgeGallery, mobileTab, openLauncher, state.mode]);
 
   return (
     <AgentRuntimeProvider

@@ -283,23 +283,27 @@ export default function Alerts() {
         <p className="text-sm text-muted-foreground">Loading…</p>
       ) : (
         <>
-          {/* Tab bar */}
-          <div className="flex items-center gap-8 border-b border-border">
+          {/* Tab bar — horizontally scrollable on narrow screens so the
+              3 long labels stay one-line instead of wrapping into
+              two-line chips. Short labels swap in on mobile to keep
+              tap targets clean. */}
+          <div className="flex items-center gap-5 sm:gap-8 border-b border-border overflow-x-auto scrollbar-none -mx-1 px-1">
             {[
-              { key: "routing" as const,  label: "What to send where" },
-              { key: "channels" as const, label: "Where to reach you" },
-              { key: "history" as const,  label: "Recent messages" },
+              { key: "routing" as const,  label: "What to send where", short: "Routing" },
+              { key: "channels" as const, label: "Where to reach you", short: "Channels" },
+              { key: "history" as const,  label: "Recent messages",    short: "History" },
             ].map((tab) => (
               <button
                 key={tab.key}
                 onClick={() => { setActiveTab(tab.key); if (tab.key === "history") void refreshHistory(); }}
-                className={`py-3 text-sm border-b-2 -mb-px transition-colors cursor-pointer ${
+                className={`shrink-0 py-3 text-sm whitespace-nowrap border-b-2 -mb-px transition-colors cursor-pointer ${
                   activeTab === tab.key
                     ? "border-brand-icon text-foreground font-bold"
                     : "border-transparent text-muted-foreground hover:text-foreground"
                 }`}
               >
-                {tab.label}
+                <span className="hidden sm:inline">{tab.label}</span>
+                <span className="sm:hidden">{tab.short}</span>
               </button>
             ))}
           </div>
@@ -377,28 +381,35 @@ export default function Alerts() {
                       enabled ? "border-border bg-card" : "border-border/60 bg-muted/20"
                     }`}
                   >
-                    <div className="flex items-center gap-3 px-5 py-4">
-                      <div className={`flex items-center justify-center w-10 h-10 rounded-xl ${enabled ? "bg-brand-icon/10 text-brand-icon" : "bg-muted text-muted-foreground"}`}>
-                        {spec.id === "in-app" ? <Bell className="w-4 h-4" /> : <MessageCircle className="w-4 h-4" />}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-bold text-foreground">{spec.label}</span>
-                          {enabled && spec.id !== "in-app" && (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[hsl(var(--status-done))/0.12] text-[hsl(var(--status-done))]">
-                              <Check className="w-2.5 h-2.5" /> on
-                              {targets.length > 1 && <span className="ml-0.5">· {targets.length}</span>}
-                            </span>
-                          )}
-                          {spec.id === "in-app" && (
-                            <span className="text-[11px] text-muted-foreground">always on</span>
-                          )}
+                    {/* Row layout: on phones we stack so the buttons get their own
+                        line below the description — the inline arrangement was
+                        running the primary button off the right edge once you
+                        added the icon, label, description, Test, and On/Off
+                        chips together. From sm: up the inline layout returns. */}
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 px-3 sm:px-5 py-4">
+                      <div className="flex items-start sm:items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                        <div className={`shrink-0 flex items-center justify-center w-10 h-10 rounded-xl ${enabled ? "bg-brand-icon/10 text-brand-icon" : "bg-muted text-muted-foreground"}`}>
+                          {spec.id === "in-app" ? <Bell className="w-4 h-4" /> : <MessageCircle className="w-4 h-4" />}
                         </div>
-                        <p className="text-xs text-muted-foreground truncate mt-0.5">
-                          {enabled && targets.length === 0 ? "" : spec.blurb}
-                        </p>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-bold text-foreground">{spec.label}</span>
+                            {enabled && spec.id !== "in-app" && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[hsl(var(--status-done))/0.12] text-[hsl(var(--status-done))]">
+                                <Check className="w-2.5 h-2.5" /> on
+                                {targets.length > 1 && <span className="ml-0.5">· {targets.length}</span>}
+                              </span>
+                            )}
+                            {spec.id === "in-app" && (
+                              <span className="text-[11px] text-muted-foreground">always on</span>
+                            )}
+                          </div>
+                          <p className="text-xs text-muted-foreground mt-0.5 leading-snug sm:truncate">
+                            {enabled && targets.length === 0 ? "" : spec.blurb}
+                          </p>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto flex-wrap justify-end">
                         {enabled && spec.id !== "in-app" && (
                           <button
                             onClick={() => void testChannel(spec.id)}

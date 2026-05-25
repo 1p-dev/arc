@@ -331,73 +331,103 @@ export class GatewayClient {
 
     this.setStatus("authenticating");
 
-    try {
-      // Load or create device identity (persisted in localStorage)
-      if (!this.deviceIdentity) {
-        this.deviceIdentity = await loadOrCreateDeviceIdentity();
-      }
+    // Build & sign the auth payload. The stored identity in localStorage can
+    // be corrupted (bad keypair, old format, base64 mismatch) — if signing
+    // throws we wipe it and regenerate a fresh keypair in-place, then retry
+    // once. Avoids the "stuck on Browser setup problem" loop where the
+    // user has to manually clear site data.
+    let identity = this.deviceIdentity;
+    let signature: string;
+    const scopes = [
+      "operator.admin",
+      "operator.read",
+      "operator.write",
+      "operator.approvals",
+      "operator.pairing",
+    ];
+    const signedAtMs = Date.now();
+    let signingAttempt = 0;
+    let payload: string;
+    let payloadToken: string | null = null;
+    let existingToken: string | null = null;
 
-      const identity = this.deviceIdentity;
-      const scopes = [
-        "operator.admin",
-        "operator.read",
-        "operator.write",
-        "operator.approvals",
-        "operator.pairing",
-      ];
-      const signedAtMs = Date.now();
-      const existingToken = loadDeviceToken(identity.deviceId);
-
-      // Build and sign the device auth payload.
-      // The server reconstructs the payload using: auth.token ?? auth.deviceToken ?? null
-      // so we must sign with the same value.
-      const payloadToken = this.config.token || existingToken || null;
-      const payload = buildDeviceAuthPayload({
-        deviceId: identity.deviceId,
-        clientId: "openclaw-control-ui",
-        clientMode: "backend",
-        role: "operator",
-        scopes,
-        signedAtMs,
-        token: payloadToken,
-        nonce: this.connectNonce,
-      });
-      const signature = await signDevicePayload(identity.privateKey, payload);
-
-      const params: Record<string, unknown> = {
-        minProtocol: 3,
-        maxProtocol: 3,
-        client: {
-          id: "openclaw-control-ui",
-          displayName: "Agency UI",
-          version: "0.1.0",
-          platform: "web",
-          mode: "backend",
-        },
-        role: "operator",
-        scopes,
-        caps: ["tool-events"],
-        commands: [],
-        permissions: {},
-        auth: {
-          token: this.config.token,
-        },
-        device: {
-          id: identity.deviceId,
-          publicKey: identity.publicKey,
-          signature,
-          signedAt: signedAtMs,
+    while (true) {
+      signingAttempt += 1;
+      try {
+        if (!identity) {
+          identity = await loadOrCreateDeviceIdentity();
+        }
+        existingToken = loadDeviceToken(identity.deviceId);
+        payloadToken = this.config.token || existingToken || null;
+        payload = buildDeviceAuthPayload({
+          deviceId: identity.deviceId,
+          clientId: "openclaw-control-ui",
+          clientMode: "backend",
+          role: "operator",
+          scopes,
+          signedAtMs,
+          token: payloadToken,
           nonce: this.connectNonce,
-        },
-        locale: "en-GB",
-        userAgent: "agency-ui/0.1.0",
-      };
-
-      const id = crypto.randomUUID();
-      this.ws?.send(JSON.stringify({ type: "req", id, method: "connect", params }));
-    } catch (err) {
-      this.setStatus("error", `Device identity error: ${err instanceof Error ? err.message : String(err)}`);
+        });
+        signature = await signDevicePayload(identity.privateKey, payload);
+        this.deviceIdentity = identity;
+        break;
+      } catch (err) {
+        if (signingAttempt >= 2) {
+          this.setStatus(
+            "error",
+            `Device identity error: ${err instanceof Error ? err.message : String(err)}`,
+          );
+          return;
+        }
+        // First failure — wipe corrupted state and try once more with a
+        // freshly generated keypair.
+        try {
+          localStorage.removeItem("agency-device-identity-v1");
+          for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+            const key = localStorage.key(i);
+            if (key && key.startsWith("agency-device-token-")) {
+              localStorage.removeItem(key);
+            }
+          }
+        } catch { /* localStorage unavailable */ }
+        identity = null;
+        this.deviceIdentity = null;
+        // loop back, will mint a fresh identity above
+      }
     }
+
+    const params: Record<string, unknown> = {
+      minProtocol: 3,
+      maxProtocol: 3,
+      client: {
+        id: "openclaw-control-ui",
+        displayName: "Agency UI",
+        version: "0.1.0",
+        platform: "web",
+        mode: "backend",
+      },
+      role: "operator",
+      scopes,
+      caps: ["tool-events"],
+      commands: [],
+      permissions: {},
+      auth: {
+        token: this.config.token,
+      },
+      device: {
+        id: identity!.deviceId,
+        publicKey: identity!.publicKey,
+        signature,
+        signedAt: signedAtMs,
+        nonce: this.connectNonce,
+      },
+      locale: "en-GB",
+      userAgent: "agency-ui/0.1.0",
+    };
+
+    const id = crypto.randomUUID();
+    this.ws?.send(JSON.stringify({ type: "req", id, method: "connect", params }));
   }
 
   private handleConnectResponse(res: ResponseFrame): void {

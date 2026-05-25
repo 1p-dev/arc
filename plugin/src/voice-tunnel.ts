@@ -43,7 +43,11 @@ export class VoiceTunnelClient {
     this.voiceBotUrl = opts.voiceBotUrl.replace(/\/+$/, "");
     this.gatewayToken = opts.gatewayToken;
     this.gatewayId = deriveGatewayId(opts.gatewayToken);
-    this.gatewayPort = opts.gatewayPort ?? 18789;
+    // Gateway sets OPENCLAW_GATEWAY_PORT at startup so the plugin can target
+    // its parent's HTTP listener (default 18789, but the macOS menubar app
+    // assigns a different port per profile).
+    const envPort = Number.parseInt(process.env.OPENCLAW_GATEWAY_PORT ?? "", 10);
+    this.gatewayPort = opts.gatewayPort ?? (Number.isFinite(envPort) && envPort > 0 ? envPort : 18789);
     this.stateDir = opts.stateDir;
     this.logger = opts.logger;
   }

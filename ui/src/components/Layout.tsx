@@ -19,6 +19,9 @@ import Sidebar, { SidebarRestoreButton } from "./Sidebar";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 import { EasyWordmark } from "./EasyWordmark";
 import { AnthropicBurst, OpenAISwirl } from "./icons/ProviderIcons";
+import { useIsMobile } from "@/hooks/use-mobile";
+import BottomTabBar, { BOTTOM_TAB_BAR_HEIGHT_PX } from "./mobile/BottomTabBar";
+import MobileMenuSheet from "./mobile/MobileMenuSheet";
 
 const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/": { title: "Search Chats" },
@@ -37,6 +40,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/manage/webhooks": { title: "Webhooks", subtitle: "Inbound HTTP endpoints across one-shot, flow triggers, and consumers" },
   "/manage/messaging": { title: "Messaging", subtitle: "Connected platforms and accounts" },
   "/manage/automations": { title: "Automations", subtitle: "Embedded Node-RED runtime + flow library" },
+  "/manage/observe": { title: "Observe", subtitle: "Trace viewer over captured LLM calls" },
   "/backups": { title: "Backups", subtitle: "Export and restore platform state" },
   "/debug/sessions": { title: "Sessions", subtitle: "Session inspector" },
   "/debug/logs": { title: "System Logs", subtitle: "Gateway and plugin logs" },
@@ -419,6 +423,8 @@ function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapshot }) {
 export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
+  const isMobile = useIsMobile();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const agents = useAgentList();
   useJobHealthCheck();
@@ -451,7 +457,7 @@ export default function Layout() {
   };
 
   const { activeSession, chatActive, resetChat, chatTitle, setChatTitle } = useSession();
-  const { settings: siteSettings } = useSiteSettings();
+  const { settings: siteSettings, initials } = useSiteSettings();
 
   /*
    * Topbar color resolution. When `siteSettings.topbarColor` is unset
@@ -672,7 +678,17 @@ export default function Layout() {
 
   return (
     <SidebarCollapseProvider>
-    <div className="flex flex-col bg-background overflow-hidden" style={{ height: "calc(100dvh - var(--debug-panel-h, 0px))", marginTop: "var(--debug-panel-h, 0px)" }}>
+    <div
+      className="flex flex-col bg-background overflow-hidden"
+      style={{
+        height: "calc(100dvh - var(--debug-panel-h, 0px))",
+        marginTop: "var(--debug-panel-h, 0px)",
+        // CSS var consumed by floating UI (ChatWidget FAB, scroll-to-bottom,
+        // etc.) so they lift above the bottom-tab nav on mobile and sit
+        // flush with the page edge on desktop.
+        ["--mobile-fab-bottom" as string]: isMobile ? `${BOTTOM_TAB_BAR_HEIGHT_PX + 16}px` : "1.5rem",
+      }}
+    >
       {/*
        * Figma: the topbar spans the full viewport width with the Easy
        * wordmark on the far left, centered pill search, and the right
@@ -692,7 +708,7 @@ export default function Layout() {
        * readable on a dark color and flips to dark on a light color.
        */}
       <header
-        className={`${topbarIsDark ? "topbar-dark" : "topbar-light"} relative h-[var(--topbar-height)] shrink-0 border-b border-border flex items-center px-6 pl-14 md:pl-6 gap-4 z-20`}
+        className={`${topbarIsDark ? "topbar-dark" : "topbar-light"} relative h-[var(--topbar-height)] shrink-0 border-b border-border flex items-center px-4 md:px-6 gap-3 md:gap-4 z-20`}
         style={{ backgroundColor: topbarBg }}
       >
         {/*
@@ -706,19 +722,19 @@ export default function Layout() {
         <button
           type="button"
           onClick={() => { resetChat(); if (location.pathname !== "/") navigate("/"); }}
-          className="shrink-0 mr-4 hidden md:flex items-center cursor-pointer rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring h-full overflow-hidden"
+          className="shrink-0 mr-2 md:mr-4 flex items-center cursor-pointer rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring h-full overflow-hidden"
           title="Home"
         >
           {(siteSettings.topbarLogoDataUrl || siteSettings.siteLogoDataUrl) ? (
             <img
               src={siteSettings.topbarLogoDataUrl ?? siteSettings.siteLogoDataUrl}
               alt={siteSettings.siteName}
-              className="max-h-[40px] max-w-[260px] w-auto h-auto object-contain"
+              className="max-h-[28px] md:max-h-[40px] max-w-[160px] md:max-w-[260px] w-auto h-auto object-contain"
               draggable={false}
             />
           ) : (
             /* Text fallback at the same visual scale as a real wordmark. */
-            <EasyWordmark className="text-[24px]" />
+            <EasyWordmark className="text-[18px] md:text-[24px]" />
           )}
         </button>
           <div className="shrink-0 flex items-center gap-2">
@@ -890,10 +906,27 @@ export default function Layout() {
             <Search className="w-4 h-4" />
           </button>
           <NotesButton />
-          <OperatorInbox
-            tasksFailedSinceAck={stats.tasksFailedSinceAck}
-            tasksDoneSinceAck={stats.tasksDoneSinceAck}
-          />
+          <OperatorInbox />
+          {/*
+           * Mobile-only user avatar. Desktop already shows the same avatar in
+           * the sidebar header (Sidebar.tsx ~line 716); on phones the sidebar
+           * doesn't render, so the operator had no signal of who's signed in.
+           * Tap routes to /settings (the Branding -> Your profile screen is
+           * where this avatar comes from in the first place).
+           */}
+          <button
+            type="button"
+            onClick={() => navigate("/settings")}
+            className="md:hidden shrink-0 w-9 h-9 rounded-full bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center overflow-hidden hover:bg-sidebar-primary/90 transition-colors"
+            title={siteSettings.userName || "Profile"}
+            aria-label={siteSettings.userName ? `Open profile (${siteSettings.userName})` : "Open profile"}
+          >
+            {siteSettings.userAvatarDataUrl ? (
+              <img src={siteSettings.userAvatarDataUrl} alt="" className="w-full h-full object-cover" draggable={false} />
+            ) : (
+              <span className="text-xs font-bold tracking-wider">{initials}</span>
+            )}
+          </button>
           {/*
            * Active-tasks button: circular icon button matching NotesButton +
            * OperatorInbox so all three sit on the same visual baseline.
@@ -925,9 +958,10 @@ export default function Layout() {
             <HeaderUsageIndicator />
           </div>
         </header>
-        {/* Bottom row: sidebar (left) + main content (right). */}
+        {/* Bottom row: sidebar (left) + main content (right). The sidebar
+            is replaced by a BottomTabBar + MobileMenuSheet on phones (<md). */}
         <div className="flex flex-1 min-h-0 overflow-hidden">
-          <Sidebar />
+          {!isMobile && <Sidebar />}
           <div className="flex-1 flex flex-col min-w-0 relative">
         {isOnSearch && (
           <div className="shrink-0 border-b border-border bg-card z-20 flex justify-center px-6 py-2 overflow-x-auto scrollbar-none">
@@ -982,7 +1016,14 @@ export default function Layout() {
             )}
           </div>
         )}
-        <main className="flex-1 min-h-0 min-w-0 overflow-hidden relative z-10">
+        <main
+          className="flex-1 min-h-0 min-w-0 overflow-hidden relative z-10"
+          style={
+            isMobile
+              ? { paddingBottom: `calc(env(safe-area-inset-bottom) + ${BOTTOM_TAB_BAR_HEIGHT_PX}px)` }
+              : undefined
+          }
+        >
           <PluginBanner />
           <Outlet />
           {/* Notes corner peek lives inside <main> so its overflow-hidden
@@ -992,6 +1033,14 @@ export default function Layout() {
         </main>
           </div>
         </div>
+        {/* Mobile-only shell: tab bar at the bottom + nav drawer for the
+            secondary nav, settings, and recent chats. */}
+        {isMobile && (
+          <>
+            <BottomTabBar onOpenMenu={() => setMobileMenuOpen(true)} />
+            <MobileMenuSheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen} />
+          </>
+        )}
       </div>
     </SidebarCollapseProvider>
   );

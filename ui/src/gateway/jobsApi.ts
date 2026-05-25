@@ -2127,11 +2127,6 @@ function zeroCostTotals(): UsageTotals {
 
 export type HeaderStats = {
   runsActive: number;
-  // Cumulative across all jobs since the last time the operator clicked the
-  // topbar Task button (acks reset both counters). Used to colour the badge
-  // red (any failed) or green (all done) once active drops to zero.
-  tasksDoneSinceAck: number;
-  tasksFailedSinceAck: number;
   sessions: number;
   tokensToday: number;
 };
@@ -2142,13 +2137,7 @@ export function useHeaderStats(agentIds: string[]): {
 } {
   const gw = useGateway();
   const { status } = useGatewayStatus();
-  const [stats, setStats] = useState<HeaderStats>({
-    runsActive: 0,
-    tasksDoneSinceAck: 0,
-    tasksFailedSinceAck: 0,
-    sessions: 0,
-    tokensToday: 0,
-  });
+  const [stats, setStats] = useState<HeaderStats>({ runsActive: 0, sessions: 0, tokensToday: 0 });
   const [loading, setLoading] = useState(true);
   const connected = status === "connected";
 
@@ -2158,33 +2147,14 @@ export function useHeaderStats(agentIds: string[]): {
     try {
       const jobsRes = await gw.request("job.list");
       let runsActive = 0;
-      let tasksDone = 0;
-      let tasksFailed = 0;
-      // Ack timestamp: jobs whose lastEventAt/createdAt is BEFORE this are
-      // already accounted for. localStorage so it persists across reloads.
-      const ackRaw = typeof window !== "undefined" ? window.localStorage.getItem("aa:taskBadgeAckAt") : null;
-      const ackAt = ackRaw ? Number(ackRaw) : 0;
       if (jobsRes.ok && Array.isArray(jobsRes.payload)) {
         for (const job of jobsRes.payload as Job[]) {
           if (job.status === "active") {
             runsActive += job.counts?.runsActive ?? 0;
           }
-          // Aggregate task outcomes from jobs whose latest activity is more
-          // recent than the ack. Use createdAt as a stable fallback when
-          // job.lastEventAt is missing.
-          const jobLastTouched = Date.parse((job as any).lastEventAt ?? job.createdAt ?? "") || 0;
-          if (jobLastTouched > ackAt) {
-            tasksDone += job.counts?.tasksDone ?? 0;
-            tasksFailed += job.counts?.tasksFailed ?? 0;
-          }
         }
       }
-      setStats((prev) => ({
-        ...prev,
-        runsActive,
-        tasksDoneSinceAck: tasksDone,
-        tasksFailedSinceAck: tasksFailed,
-      }));
+      setStats((prev) => ({ ...prev, runsActive }));
       setLoading(false);
     } catch {
       setLoading(false);

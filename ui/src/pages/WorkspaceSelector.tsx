@@ -434,8 +434,8 @@ export default function WorkspaceSelector() {
   }
 
   const stickyHeader = (
-    <div className="py-3 flex flex-wrap items-center gap-3">
-      <div className="flex items-center gap-1.5 shrink-0">
+    <div className="py-3 flex flex-wrap items-center gap-2 sm:gap-3">
+      <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 overflow-x-auto scrollbar-none">
         {typeFilters.map((tf) => {
           const isActive = typeFilter === tf.value;
           return (
@@ -444,7 +444,7 @@ export default function WorkspaceSelector() {
               type="button"
               onClick={() => { setTypeFilter(tf.value); setPage(0); }}
               className={cn(
-                "px-4 py-1.5 rounded-full text-sm font-semibold transition-colors",
+                "shrink-0 px-3 sm:px-4 py-1.5 rounded-full text-sm font-semibold transition-colors",
                 isActive
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:text-foreground hover:bg-muted",
@@ -456,9 +456,9 @@ export default function WorkspaceSelector() {
         })}
       </div>
 
-      <div className="flex items-center gap-3 ml-auto shrink-0">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3 ml-auto min-w-0">
         {remotes.length === 0 ? (
-          <span className="text-xs font-semibold text-muted-foreground">No cloud remotes connected</span>
+          <span className="hidden sm:inline text-xs font-semibold text-muted-foreground">No cloud remotes connected</span>
         ) : (
           <div className="flex items-center gap-1.5">
             {remotes.map((remote) => (
@@ -497,22 +497,27 @@ export default function WorkspaceSelector() {
             ))}
           </div>
         )}
-        <span className="text-xs font-semibold text-foreground">
+        <span className="hidden sm:inline text-xs font-semibold text-foreground">
           {workspaces.length} Workspace{workspaces.length === 1 ? "" : "s"}
         </span>
-        <ConnectStorageButton onConnected={() => void load()} />
+        <div className="hidden md:block">
+          <ConnectStorageButton onConnected={() => void load()} />
+        </div>
         <button
           type="button"
           onClick={() => setShowCreate(true)}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
+          className="shrink-0 inline-flex items-center gap-2 px-3 sm:px-5 h-10 sm:h-auto sm:py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
+          aria-label="New workspace"
         >
           <Plus className="h-4 w-4" strokeWidth={2.5} />
-          New workspace
+          <span className="hidden sm:inline">New workspace</span>
+          <span className="sm:hidden">New</span>
         </button>
         <button
           type="button"
-          className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-brand-icon/10 text-brand-icon hover:bg-brand-icon/20 transition-colors"
+          className="hidden sm:inline-flex items-center justify-center w-10 h-10 rounded-full bg-brand-icon/10 text-brand-icon hover:bg-brand-icon/20 transition-colors"
           title="Grid view"
+          aria-label="Grid view"
         >
           <LayoutGrid className="h-4 w-4" />
         </button>

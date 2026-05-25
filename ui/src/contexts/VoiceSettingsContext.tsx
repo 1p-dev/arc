@@ -27,6 +27,11 @@ export interface VoiceSettings {
 
 const STORAGE_KEY = "aa:voice-settings";
 const DEFAULT_ELEVENLABS_VOICE_ID = "21m00Tcm4TlvDq8ikWAM";
+const DEFAULT_OPENAI_VOICE_ID = "alloy";
+const OPENAI_TTS_VOICES = new Set([
+  "alloy", "ash", "ballad", "coral", "echo", "fable",
+  "onyx", "nova", "sage", "shimmer", "verse",
+]);
 
 export const defaultVoiceSettings: VoiceSettings = {
   agentId: "passthrough",
@@ -55,16 +60,33 @@ const ANTHROPIC_MODEL_ID_MIGRATIONS: Record<string, string> = {
   "claude-haiku-4-5": "claude-haiku-4-5-20251001",
 };
 
-// OpenAI STT models that exist on the REST transcription API but are NOT
-// accepted by wss://api.openai.com/v1/realtime (which is the only endpoint
-// our voice-bot actually uses for STT). Picking one of these previously
-// caused a silent "unauthorized" handshake failure. Migrate them to the
-// closest realtime equivalent so the live mic stream actually works.
-const OPENAI_STT_REALTIME_FALLBACK = "gpt-4o-mini-realtime-preview";
-const OPENAI_BATCH_STT_MODELS = new Set([
-  "gpt-4o-mini-transcribe",
-  "gpt-4o-transcribe",
-  "whisper-1",
+// Pipecat's OpenAI Realtime STT only accepts gpt-4o-transcribe,
+// gpt-4o-mini-transcribe, and whisper-1. Anything else opens the WS but
+// never emits transcripts. Migrate stored values that fall outside that set.
+const OPENAI_STT_REALTIME_FALLBACK = "gpt-4o-mini-transcribe";
+const OPENAI_DEPRECATED_STT_MODELS = new Set([
+  "gpt-4o-mini-realtime-preview",
+  "gpt-4o-realtime-preview",
+  "gpt-realtime-whisper",
+]);
+
+// Reasoning models add a chain-of-thought phase that adds multi-second latency
+// to the first audible token and frequently emits tool calls instead of text
+// when the agent has tools registered (Coordinator, etc.). Voice needs a fast
+// non-reasoning chat model. Migrate stored ids onto the project default.
+const VOICE_LLM_FALLBACK_PROVIDER = "anthropic";
+const VOICE_LLM_FALLBACK_MODEL = "claude-haiku-4-5-20251001";
+const REASONING_LLM_MODELS = new Set([
+  "gpt-5.4",
+  "gpt-5.4-mini",
+  "gpt-5.5",
+  "gpt-5.5-mini",
+  "o1",
+  "o1-mini",
+  "o1-preview",
+  "o3",
+  "o3-mini",
+  "o4-mini",
 ]);
 
 function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
@@ -82,19 +104,37 @@ function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
     if (migrated) patched.voiceModel = migrated;
   }
 
-  // OpenAI STT runs on the /v1/realtime websocket — batch transcription
-  // models silently fail the handshake. Force-migrate the stored model
-  // when the provider is openai and the stored value is empty or a
-  // known batch-only id.
+  // Reasoning models stall voice with multi-second pre-token latency and
+  // sometimes return tool calls instead of speech. Force a fast non-reasoning
+  // default whenever a known reasoning id is stored.
+  if (REASONING_LLM_MODELS.has(patched.voiceModel.trim())) {
+    patched.voiceModelProvider = VOICE_LLM_FALLBACK_PROVIDER;
+    patched.voiceModel = VOICE_LLM_FALLBACK_MODEL;
+  }
+
+  // Force-migrate stored OpenAI STT model when empty or set to a deprecated
+  // id that the realtime endpoint will reject.
   if (patched.sttProvider === "openai") {
     const current = patched.sttModel.trim();
-    if (!current || OPENAI_BATCH_STT_MODELS.has(current)) {
+    if (!current || OPENAI_DEPRECATED_STT_MODELS.has(current)) {
       patched.sttModel = OPENAI_STT_REALTIME_FALLBACK;
     }
   }
 
   if (patched.ttsProvider === "elevenlabs" && !patched.ttsVoiceId.trim()) {
     patched.ttsVoiceId = DEFAULT_ELEVENLABS_VOICE_ID;
+  }
+
+  // OpenAI TTS rejects voice IDs that aren't on its allowlist (e.g.
+  // ElevenLabs voice UUIDs). Reset to a valid OpenAI voice when the user
+  // switches provider without picking a new voice.
+  if (patched.ttsProvider === "openai") {
+    const current = patched.ttsVoiceId.trim().toLowerCase();
+    if (!current || !OPENAI_TTS_VOICES.has(current)) {
+      patched.ttsVoiceId = DEFAULT_OPENAI_VOICE_ID;
+    } else {
+      patched.ttsVoiceId = current;
+    }
   }
 
   if (!Number.isFinite(patched.streamingChunkSec) || patched.streamingChunkSec < 1) {

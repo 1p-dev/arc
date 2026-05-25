@@ -11,6 +11,7 @@ import VoiceOrb from "@/components/voice/VoiceOrb";
 import FlowingRope from "@/components/FlowingRope";
 import { SubagentInlineToggle } from "@/components/chat/HandoffCard";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { ArtifactStreamingContext, HandoffContext, MessageCallbacksContext, type MessageCallbacks } from "./contexts";
 import type { WorkspaceOpenTarget } from "./markdown";
@@ -153,6 +154,7 @@ const Thread = ({
   handoffFromAgentId,
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
+  const isMobile = useIsMobile();
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
 
   // Memoise callbacks object so the context value is stable across renders.
@@ -259,14 +261,29 @@ const Thread = ({
       <Composer extra={composerExtra} placeholder={placeholder} compact={compact} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} />
       {centered && !voiceMode && centerFooter}
 
-      {/* Voice orb -- absolute overlay, animates up from below */}
+      {/* Voice orb -- absolute overlay, animates up from below. On phones
+          the orb scales down to ~50vw (capped at 140px) so it doesn't
+          dominate the screen, and the lift above the bottom-tab nav is
+          larger so it isn't tucked under the tab icons. */}
       {voiceMode && (
         <div
           className="absolute left-0 right-0 flex items-center justify-center z-40 pointer-events-none animate-[voice-orb-in_400ms_ease-out_both]"
-          style={{ bottom: "calc(0.75rem + env(safe-area-inset-bottom, 0px))" }}
+          style={{
+            bottom: isMobile
+              ? "calc(80px + env(safe-area-inset-bottom, 0px))"
+              : "calc(0.75rem + env(safe-area-inset-bottom, 0px))",
+          }}
         >
           <div className="pointer-events-auto">
-            <VoiceOrb size={200} autoStart onDisconnected={onVoiceEnd} statusRight sessionKey={voiceSessionKey} agentId={agentName} onSessionCreated={onVoiceSessionCreated} />
+            <VoiceOrb
+              size={isMobile ? Math.min(140, Math.round(window.innerWidth * 0.5)) : 200}
+              autoStart
+              onDisconnected={onVoiceEnd}
+              statusRight
+              sessionKey={voiceSessionKey}
+              agentId={agentName}
+              onSessionCreated={onVoiceSessionCreated}
+            />
           </div>
         </div>
       )}

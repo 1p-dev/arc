@@ -253,6 +253,22 @@ function ensureStyles() {
       50%  { transform: scale(1.04); }
       100% { transform: scale(1); opacity: 1; }
     }
+    /* ChatGPT-style cloud-and-sky orb: slow swirl of two layered cloud
+       gradients that drift in opposite directions. */
+    @keyframes orb-cloud-spin {
+      0%   { transform: rotate(0deg) scale(1); }
+      50%  { transform: rotate(180deg) scale(1.05); }
+      100% { transform: rotate(360deg) scale(1); }
+    }
+    @keyframes orb-cloud-spin-reverse {
+      0%   { transform: rotate(0deg) scale(1.1); }
+      50%  { transform: rotate(-180deg) scale(0.95); }
+      100% { transform: rotate(-360deg) scale(1.1); }
+    }
+    @keyframes orb-cloud-breathe {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50%      { transform: scale(1.025); opacity: 0.97; }
+    }
   `;
   document.head.appendChild(style);
 }
@@ -336,18 +352,22 @@ function getOrbStyles(phase: OrbPhase, audioLevel: number) {
         animation: "orb-breathe 2s ease-in-out infinite",
       };
     case "connected":
+      // Sky-blue + white-cloud gradient, ChatGPT-voice style. The two cloud
+      // layers (rendered as sibling divs in the orb) provide the swirl.
       return {
-        background: "radial-gradient(circle at 35% 30%, #3e4a80 0%, #2a3568 40%, #1e2850 75%, #161e38 100%)",
+        background:
+          "radial-gradient(circle at 60% 80%, #4a90ff 0%, #6fb1ff 30%, #b9d8ff 60%, #f0f8ff 90%)",
         boxShadow: `
-          inset 0 2px 4px rgba(160,190,255,0.2),
-          inset 0 -3px 10px rgba(0,0,20,0.3),
-          0 0 ${30 + audioSpread}px rgba(100,130,250,${0.25 + audioLevel * 0.35}),
-          0 0 ${60 + audioSpread * 2}px rgba(80,110,230,${0.12 + audioLevel * 0.15}),
-          0 0 ${90 + audioSpread * 3}px rgba(70,95,210,${0.04 + audioLevel * 0.08}),
-          0 4px 20px rgba(0,0,0,0.3)
+          inset 0 6px 18px rgba(255,255,255,0.55),
+          inset 0 -8px 22px rgba(60,120,220,0.18),
+          0 0 ${30 + audioSpread}px rgba(140,180,255,${0.4 + audioLevel * 0.35}),
+          0 0 ${60 + audioSpread * 2}px rgba(110,160,250,${0.18 + audioLevel * 0.15}),
+          0 0 ${100 + audioSpread * 3}px rgba(80,140,240,${0.08 + audioLevel * 0.08}),
+          0 6px 24px rgba(40,80,160,0.18)
         `,
         transform: `scale(${audioScale})`,
-        border: "1px solid rgba(130,160,255,0.22)",
+        border: "1px solid rgba(255,255,255,0.55)",
+        animation: "orb-cloud-breathe 4s ease-in-out infinite",
       };
     case "disconnecting":
       return {
@@ -577,11 +597,14 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const buildRequestData = useCallback(() => ({
     ...normaliseForm(form),
     sessionKey,
-    // When launched inline from a chat, override the agent and clear TTS
-    // settings so the server-side per-agent voice config takes effect.
-    ...(agentIdOverride
-      ? { agentId: agentIdOverride, ttsVoiceId: "", ttsModel: "", ttsInstructions: "" }
-      : {}),
+    // Voice always routes through `passthrough` (fast lane, no tools). When
+    // the user has an OpenAI key configured, also switch on Realtime mode —
+    // the voice-bot uses OpenAI's unified audio model (gpt-realtime) for
+    // ~250ms TTFT instead of the ~2-7s STT→LLM→TTS chain.
+    agentId: "passthrough",
+    voiceAgentId: agentIdOverride,
+    realtimeMode: form.sttProvider === "openai" || form.ttsProvider === "openai",
+    realtimeVoice: form.ttsVoiceId || undefined,
   }), [agentIdOverride, form, sessionKey]);
 
   const ensureClient = useCallback(() => {
@@ -721,6 +744,10 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       ...(preparedSession.session ?? {}),
       ...(preparedSession.runtime ?? {}),
     };
+    if ((requestData as { realtimeMode?: boolean }).realtimeMode) preparedPayload.realtimeMode = true;
+    if ((requestData as { realtimeVoice?: string }).realtimeVoice) {
+      preparedPayload.realtimeVoice = (requestData as { realtimeVoice?: string }).realtimeVoice;
+    }
     if (preparedSession.gatewayId) preparedPayload.gatewayId = preparedSession.gatewayId;
     if (preparedSession.voiceToken) preparedPayload.voiceToken = preparedSession.voiceToken;
     if (preparedSession.voiceExpires) preparedPayload.voiceExpires = preparedSession.voiceExpires;
@@ -1051,6 +1078,38 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
             transition: "background 0.8s ease, box-shadow 0.3s ease, transform 0.15s ease, border 0.8s ease",
           }}
         >
+          {/* Swirling cloud layer 1 (slow forward rotation). Active during
+              connected state to mimic ChatGPT voice's painterly cloud swirl. */}
+          <div
+            className="absolute rounded-full overflow-hidden"
+            style={{
+              inset: 0,
+              opacity: phase === "connected" ? 0.9 : 0,
+              transition: "opacity 0.8s ease",
+              animation: "orb-cloud-spin 28s linear infinite",
+              background:
+                "radial-gradient(ellipse 70% 50% at 25% 25%, rgba(255,255,255,0.85) 0%, rgba(255,255,255,0.35) 35%, transparent 70%), " +
+                "radial-gradient(ellipse 55% 45% at 75% 35%, rgba(255,255,255,0.55) 0%, rgba(220,235,255,0.15) 45%, transparent 75%)",
+              mixBlendMode: "screen",
+              filter: "blur(3px)",
+            }}
+          />
+          {/* Swirling cloud layer 2 (slower reverse rotation, more saturated
+              blue) — drifts opposite to layer 1 for a painterly effect. */}
+          <div
+            className="absolute rounded-full overflow-hidden"
+            style={{
+              inset: 0,
+              opacity: phase === "connected" ? 0.75 : 0,
+              transition: "opacity 0.8s ease",
+              animation: "orb-cloud-spin-reverse 42s linear infinite",
+              background:
+                "radial-gradient(ellipse 60% 50% at 70% 75%, rgba(70,140,240,0.55) 0%, rgba(120,170,240,0.18) 50%, transparent 80%), " +
+                "radial-gradient(ellipse 45% 35% at 30% 75%, rgba(40,110,230,0.45) 0%, rgba(110,160,235,0.10) 55%, transparent 80%)",
+              mixBlendMode: "multiply",
+              filter: "blur(4px)",
+            }}
+          />
           {/* Inner highlight (top-left specular) -- slow drift */}
           <div
             className="absolute rounded-full"

@@ -14,6 +14,11 @@ from pipecat.services.elevenlabs.stt import (
 from pipecat.services.elevenlabs.tts import ElevenLabsTTSService, ElevenLabsTTSSettings
 from pipecat.services.openai.stt import OpenAIRealtimeSTTService
 from pipecat.services.openai.tts import OpenAITTSService
+from pipecat.services.openai.realtime.llm import (
+    OpenAIRealtimeLLMService,
+    OpenAIRealtimeLLMSettings,
+)
+from pipecat.services.openai.realtime import events as realtime_events
 from pipecat.transcriptions.language import Language
 
 from voice_bot.config import AppConfig
@@ -319,12 +324,18 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
         )
 
     if provider == "openai":
+        # Pipecat's OpenAI Realtime STT type only accepts the three models in
+        # its `transcription_session_update_param`. Anything outside that set
+        # (e.g. `gpt-realtime-whisper`) opens the WS but never emits transcript
+        # events, leaving the call silent. Force a safe fallback.
+        supported = {"gpt-4o-transcribe", "gpt-4o-mini-transcribe", "whisper-1"}
+        stt_model = session.stt_model if session.stt_model in supported else "gpt-4o-mini-transcribe"
         return OpenAIRealtimeSTTService(
             api_key=_resolve_stt_api_key(session, config),
             base_url=(session.stt_base_url or config.providers.stt_base_url or "wss://api.openai.com/v1/realtime"),
-            model=session.stt_model,
+            model=stt_model,
             language=language,
-            turn_detection=None,
+            turn_detection=None,  # None = server VAD with defaults (per pipecat docs).
         )
 
     raise ValueError(f"Unsupported STT provider '{provider}'")
@@ -357,3 +368,80 @@ def build_tts_service(session: SessionDescriptor, config: AppConfig):
         )
 
     raise ValueError(f"Unsupported TTS provider '{provider}'")
+
+
+def build_realtime_service(session: SessionDescriptor, config: AppConfig) -> OpenAIRealtimeLLMService:
+    """Single unified audio-in/audio-out OpenAI Realtime API path.
+
+    This is the ChatGPT-voice backend — one WebSocket, one model, no separate
+    STT/LLM/TTS hops. Round-trip latency ~250ms (vs ~2-7s for the chained
+    pipeline) because the model receives audio directly and emits audio
+    directly. Uses the STT credential (which is the user's OpenAI API key).
+    """
+    # Realtime uses the STT credential (it's the user's OpenAI key).
+    api_key = session.stt_api_key or session.tts_api_key or config.providers.stt_api_key
+    if not api_key:
+        raise ValueError(
+            "OpenAI Realtime mode requires an OpenAI API key (set the STT credential to a voice:openai:* profile)."
+        )
+
+    model = session.realtime_model or "gpt-realtime"
+    voice = session.realtime_voice or session.tts_voice_id or "alloy"
+    language = (session.stt_language or "en").strip().lower() or "en"
+
+    language_label_map = {
+        "en": "English",
+        "fr": "French",
+        "de": "German",
+        "es": "Spanish",
+        "it": "Italian",
+        "pt": "Portuguese",
+        "nl": "Dutch",
+    }
+    language_label = language_label_map.get(language, "English")
+
+    # Server-side turn detection: semantic_vad gives ChatGPT-like
+    # "knows when you're done speaking" behavior.
+    turn_detection = realtime_events.SemanticTurnDetection(
+        type="semantic_vad",
+        eagerness="auto",
+        create_response=True,
+        interrupt_response=True,
+    )
+
+    # Pin the input transcription language so the Realtime model doesn't
+    # auto-detect Dutch / German / etc. on quiet first frames.
+    transcription = realtime_events.InputAudioTranscription(
+        model="gpt-4o-mini-transcribe",
+        language=language,
+    )
+
+    audio_config = realtime_events.AudioConfiguration(
+        input=realtime_events.AudioInput(
+            turn_detection=turn_detection,
+            transcription=transcription,
+        ),
+        output=realtime_events.AudioOutput(voice=voice),
+    )
+
+    voice_instructions = (
+        f"You are a fast, friendly voice assistant. "
+        f"Always respond in {language_label}. The user speaks {language_label}. "
+        f"Even if you mishear and the audio sounds like another language, reply in {language_label}. "
+        "Keep responses short and conversational — usually one or two sentences. "
+        "Speak naturally, like a quick phone call. "
+        "Do not read out punctuation, markdown, or formatting."
+    )
+
+    session_properties = realtime_events.SessionProperties(
+        instructions=voice_instructions,
+        audio=audio_config,
+    )
+
+    return OpenAIRealtimeLLMService(
+        api_key=api_key,
+        settings=OpenAIRealtimeLLMSettings(
+            model=model,
+            session_properties=session_properties,
+        ),
+    )

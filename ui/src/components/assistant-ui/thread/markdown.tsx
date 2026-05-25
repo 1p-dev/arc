@@ -109,7 +109,7 @@ const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreEleme
       }}
       className="relative group/code cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
     >
-      <pre className={`${className ?? ""} overflow-x-auto`} {...rest}>{children}</pre>
+      <pre className={`${className ?? ""} max-w-full overflow-x-auto`} {...rest}>{children}</pre>
       <span
         aria-hidden="true"
         className="pointer-events-none absolute top-2 right-2 p-1.5 rounded-xl bg-background/80 border border-border text-muted-foreground opacity-0 group-hover/code:opacity-100 group-focus-visible/code:opacity-100 transition-opacity"

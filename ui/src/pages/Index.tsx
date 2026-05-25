@@ -1,6 +1,7 @@
 import { Search, ChevronDown } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import { useIsMobile } from "@/hooks/use-mobile";
 
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
@@ -323,6 +324,7 @@ export default function Dashboard() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const navigate = useNavigate();
   const { "*": chatPath } = useParams();
+  const isMobile = useIsMobile();
   const [searchParams] = useSearchParams();
   const isForgeBootstrap = searchParams.get("forge") === "gallery";
   const flowEditPath = searchParams.get("flowEdit");
@@ -530,7 +532,10 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="absolute inset-0 flex flex-col">
+    // h-full (not `absolute inset-0`) so the page respects main's
+    // paddingBottom — otherwise an absolute child fills main's padding-box
+    // and the composer ends up underneath the mobile bottom-tab nav.
+    <div className="h-full w-full flex flex-col">
       {selected ? (
         <ChatArtifactWorkspace
           key={runtimeKey}
@@ -566,7 +571,7 @@ export default function Dashboard() {
               void continueSession(key);
             }
           }}
-          centerOnEmpty={!chatPath}
+          centerOnEmpty={!chatPath && !isMobile}
           welcomeMessage={
             isForgeSession ? null : flowEditTarget ? (
               <div className="w-full max-w-[795px] mx-auto px-3 pb-6">

@@ -318,12 +318,12 @@ export const UserMessage = memo(function UserMessage() {
           {operatorName}
         </div>
       {interruptedAt && (
-        <span className="text-[11px] text-muted-foreground/70 italic mr-2 mb-0.5 max-w-[80%] truncate">
+        <span className="text-[11px] text-muted-foreground/70 italic mr-2 mb-0.5 max-w-[95vw] sm:max-w-[80%] truncate">
           Interrupted at &ldquo;{interruptedAt}&rdquo;
         </span>
       )}
       <div
-        className="ai-message-glow mt-2 bg-card text-foreground rounded-lg px-4 py-2.5 text-base leading-relaxed max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-transparent"
+        className="ai-message-glow mt-2 bg-card text-foreground rounded-lg px-4 py-2.5 text-base leading-relaxed max-w-[95vw] sm:max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-transparent"
         style={{ "--glow-hue": glowHue } as CSSProperties}
       >
         {interruptedAt ? (

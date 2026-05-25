@@ -19,6 +19,7 @@ const CONFIG_FILENAME = "voice-config.json";
  * Cached after the first lookup; restart the gateway to pick up edits.
  */
 let cachedVoiceBotUrl: string | null | undefined;
+let cachedVoiceBotPublicUrl: string | null | undefined;
 
 function readVoiceBotUrlFromConfig(): string | undefined {
   if (cachedVoiceBotUrl !== undefined) return cachedVoiceBotUrl ?? undefined;
@@ -35,8 +36,34 @@ function readVoiceBotUrlFromConfig(): string | undefined {
   return cachedVoiceBotUrl ?? undefined;
 }
 
+/**
+ * Same fallback pattern as readVoiceBotUrlFromConfig but for the
+ * browser-facing public URL the gateway returns to the UI. Env var wins
+ * (production); local-dev falls back to `voice.publicBotUrl` in
+ * ~/.openclaw/openclaw.json so the Voice page can start a call without
+ * an explicit VOICE_BOT_PUBLIC_URL export.
+ */
+function readVoiceBotPublicUrlFromConfig(): string | undefined {
+  if (cachedVoiceBotPublicUrl !== undefined) return cachedVoiceBotPublicUrl ?? undefined;
+  try {
+    const configPath = path.join(os.homedir(), ".openclaw", "openclaw.json");
+    const parsed = JSON.parse(fs.readFileSync(configPath, "utf-8")) as {
+      voice?: { publicBotUrl?: unknown };
+    };
+    const url = parsed?.voice?.publicBotUrl;
+    cachedVoiceBotPublicUrl = typeof url === "string" && url.trim() ? url.trim() : null;
+  } catch {
+    cachedVoiceBotPublicUrl = null;
+  }
+  return cachedVoiceBotPublicUrl ?? undefined;
+}
+
 export function getVoiceBotUrl(): string | undefined {
   return process.env.VOICE_BOT_URL?.trim() || readVoiceBotUrlFromConfig() || undefined;
+}
+
+export function getVoiceBotPublicUrl(): string | undefined {
+  return process.env.VOICE_BOT_PUBLIC_URL?.trim() || readVoiceBotPublicUrlFromConfig() || undefined;
 }
 
 export function hasVoiceBotUrl(): boolean {

@@ -134,7 +134,7 @@ export default function Memories() {
               </p>
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-3 shrink-0">
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 shrink-0 min-w-0">
             <StatTile label="TOTAL MEMORIES" value={totalCount} hint="across all audiences" />
             <StatTile label="INTERNAL" value={internalCount} hint="private to this instance" />
             <StatTile label="PUBLIC" value={publicCount} hint="visible to bots & customers" />
@@ -195,10 +195,10 @@ export default function Memories() {
 
 function StatTile({ label, value, hint }: { label: string; value: number; hint: string }) {
   return (
-    <Card className="rounded-2xl border-border shadow-sm px-4 py-3 min-w-[140px]">
-      <div className="text-[10px] font-semibold tracking-wider uppercase text-muted-foreground">{label}</div>
+    <Card className="rounded-2xl border-border shadow-sm px-3 sm:px-4 py-2.5 sm:py-3 min-w-0">
+      <div className="text-[10px] font-semibold tracking-wider uppercase text-muted-foreground truncate">{label}</div>
       <div className="text-2xl font-semibold leading-tight mt-1 tabular-nums">{value}</div>
-      <div className="text-[11px] text-muted-foreground mt-0.5">{hint}</div>
+      <div className="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 leading-snug">{hint}</div>
     </Card>
   );
 }
@@ -807,14 +807,14 @@ function MemoryDetailContent({
   return (
     <>
       <Card className="rounded-2xl border-border shadow-sm p-5 mb-5">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-start gap-4 min-w-0 flex-1">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 sm:gap-4">
+          <div className="flex items-start gap-3 sm:gap-4 min-w-0 flex-1">
             <div className="w-10 h-10 rounded-lg bg-sidebar-accent flex items-center justify-center shrink-0">
               <Brain className="w-5 h-5 text-brand-icon" strokeWidth={2} />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-xl font-semibold leading-tight">{detail.slug}</h1>
+                <h1 className="text-xl font-semibold leading-tight break-words min-w-0">{detail.slug}</h1>
                 <AudienceBadge audience={detail.audience} />
                 {detail.is_legacy_engram && (
                   <Badge variant="outline" className="text-xs">legacy engram layout</Badge>
@@ -824,26 +824,26 @@ function MemoryDetailContent({
                 <p className="text-sm text-muted-foreground mt-1.5 leading-relaxed">{detail.purpose}</p>
               )}
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 mt-3 text-xs">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted">
-                  <span className="font-semibold text-foreground/80">Path:</span>
-                  <code className="text-foreground/80">{detail.system_root}</code>
+                <span className="inline-flex items-start gap-1.5 px-2.5 py-1 rounded-full bg-muted max-w-full">
+                  <span className="font-semibold text-foreground/80 shrink-0">Path:</span>
+                  <code className="text-foreground/80 break-all min-w-0">{detail.system_root}</code>
                 </span>
                 {detail.fold_project && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted">
-                    <span className="font-semibold text-foreground/80">Fold project:</span>
-                    <code className="text-foreground/80">{detail.fold_project}</code>
+                  <span className="inline-flex items-start gap-1.5 px-2.5 py-1 rounded-full bg-muted max-w-full">
+                    <span className="font-semibold text-foreground/80 shrink-0">Fold project:</span>
+                    <code className="text-foreground/80 break-all min-w-0">{detail.fold_project}</code>
                   </span>
                 )}
                 {detail.categories.length > 0 && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted">
-                    <span className="font-semibold text-foreground/80">Categories:</span>
-                    <span className="text-muted-foreground">{detail.categories.join(", ")}</span>
+                  <span className="inline-flex items-start gap-1.5 px-2.5 py-1 rounded-full bg-muted max-w-full">
+                    <span className="font-semibold text-foreground/80 shrink-0">Categories:</span>
+                    <span className="text-muted-foreground break-words min-w-0">{detail.categories.join(", ")}</span>
                   </span>
                 )}
               </div>
             </div>
           </div>
-          <Button variant="destructive" size="sm" onClick={openRemoveDialog} className="shrink-0">
+          <Button variant="destructive" size="sm" onClick={openRemoveDialog} className="shrink-0 self-start">
             <Trash2 className="w-4 h-4 mr-2" /> Remove
           </Button>
         </div>

@@ -231,7 +231,7 @@ function SessionActions({ isPinned, onAction, side = "right" }: { isPinned: bool
 const PINS_COLLAPSED = 6;
 const PINS_EXPANDED = 50;
 
-function SidebarRecentChats() {
+export function SidebarRecentChats() {
   const agents = useAgentList();
   const navigate = useNavigate();
   const { continueSession, forkSession } = useSession();
@@ -588,6 +588,7 @@ const advancedNavItems: NavItem[] = [
 // at build time AND the per-user toggle in Settings > Site).
 const developmentNavItems: NavItem[] = [
   { to: "/manage/automations", label: "Automations", icon: Zap },
+  { to: "/manage/observe", label: "Observe", icon: Activity },
 ];
 
 const OPEN_MENU_KEY = "aa:openMenu";

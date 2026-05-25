@@ -38,6 +38,11 @@ class SessionDescriptor(BaseModel):
     tts_api_key: str | None = None
     tts_base_url: str | None = None
     gateway_id: str | None = None
+    # When True, skip the STT→LLM→TTS pipeline and route everything through
+    # OpenAI's Realtime API for ChatGPT-voice-style latency (~250ms).
+    realtime_mode: bool = False
+    realtime_model: str | None = None
+    realtime_voice: str | None = None
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any] | None, config: AppConfig) -> "SessionDescriptor":
@@ -137,6 +142,17 @@ class SessionDescriptor(BaseModel):
             gateway_id=(
                 str(gateway_id_raw).strip()
                 if gateway_id_raw
+                else None
+            ),
+            realtime_mode=bool(_pick(data, "realtime_mode", "realtimeMode")),
+            realtime_model=(
+                str(_pick(data, "realtime_model", "realtimeModel")).strip()
+                if _pick(data, "realtime_model", "realtimeModel")
+                else None
+            ),
+            realtime_voice=(
+                str(_pick(data, "realtime_voice", "realtimeVoice")).strip()
+                if _pick(data, "realtime_voice", "realtimeVoice")
                 else None
             ),
         )

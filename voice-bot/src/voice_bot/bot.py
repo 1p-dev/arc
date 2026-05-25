@@ -56,7 +56,7 @@ from voice_bot.chat.openclaw import build_llm_service
 from voice_bot.config import AppConfig
 from voice_bot.control.openclaw import OpenClawControlError, end_voice_session, update_voice_config
 from voice_bot.models import SessionDescriptor
-from voice_bot.providers import build_stt_service, build_tts_service
+from voice_bot.providers import build_stt_service, build_tts_service, build_realtime_service
 
 
 logger = logging.getLogger(__name__)
@@ -1317,6 +1317,18 @@ async def run_voice_session(
         status="starting",
     )
 
+    # Realtime mode: single OpenAI Realtime WS, audio in → audio out, no
+    # separate STT/LLM/TTS. ~250ms round-trip (vs ~2-7s for the chain).
+    if session.realtime_mode:
+        await _run_realtime_session(
+            websocket=websocket,
+            session=session,
+            config=config,
+            transport=transport,
+            report=report,
+        )
+        return
+
     stt = build_stt_service(session, config)
     llm = build_llm_service(session, config)
     tts = build_tts_service(session, config)
@@ -1487,5 +1499,79 @@ async def run_voice_session(
         report(
             "session_closed",
             message="Voice pipeline closed",
+            status="closed",
+        )
+
+
+async def _run_realtime_session(
+    *,
+    websocket,
+    session: SessionDescriptor,
+    config: AppConfig,
+    transport: FastAPIWebsocketTransport,
+    report,
+) -> None:
+    """Minimal pipeline: transport.input() -> OpenAI Realtime -> transport.output().
+
+    The Realtime model owns STT, LLM reasoning, and TTS itself, so we strip
+    all the intermediate processors. The only added stage is RTVI for the
+    browser overlay (transcript / interruption events).
+    """
+    logger.info(
+        "starting REALTIME voice session agent=%s session_key=%s model=%s voice=%s",
+        session.agent_id,
+        session.session_key,
+        session.realtime_model or "gpt-realtime",
+        session.realtime_voice or session.tts_voice_id or "alloy",
+    )
+
+    realtime_llm = build_realtime_service(session, config)
+
+    pipeline = Pipeline(
+        [
+            transport.input(),
+            realtime_llm,
+            transport.output(),
+        ]
+    )
+
+    task = PipelineTask(
+        pipeline,
+        enable_tracing=False,
+        idle_timeout_secs=300,
+    )
+
+    @transport.event_handler("on_client_connected")
+    async def _on_client_connected(_transport, client):
+        report("peer_connected", message="Browser client connected", status="connected")
+
+    @transport.event_handler("on_client_disconnected")
+    async def _on_client_disconnected(_transport, client):
+        report("peer_disconnected", message="Client disconnected", status="disconnected")
+        logger.info("realtime client disconnected, ending pipeline")
+        await task.cancel()
+
+    @transport.event_handler("on_connection_error")
+    async def _on_connection_error(_transport, error):
+        logger.error("realtime transport connection error: %s", error)
+
+    runner = PipelineRunner(handle_sigint=False)
+    try:
+        await runner.run(task)
+        logger.info(
+            "realtime pipeline returned normally for session %s",
+            session.session_key,
+        )
+    except asyncio.CancelledError:
+        logger.info("realtime pipeline cancelled for session %s", session.session_key)
+    except Exception:
+        logger.exception(
+            "unexpected error in realtime pipeline for session %s",
+            session.session_key,
+        )
+    finally:
+        report(
+            "session_closed",
+            message="Realtime voice pipeline closed",
             status="closed",
         )

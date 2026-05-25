@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { ChevronLeft } from "lucide-react";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { parseAgentIdFromKey } from "@/contexts/SessionContext";
 import { useJobsApi, type JobSession, type RichChatMessage, type Run, type Task, type WorkspaceRef } from "@/gateway/jobsApi";
 import type { AgentEntry } from "@/monitors/agents";
+import { useIsMobile } from "@/hooks/use-mobile";
 
 interface Props {
   jobId: string;
@@ -87,9 +89,14 @@ function rowIdleLabel(session: JobSession): { text: string; stale: boolean } | n
 export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorAgentId, runs, tasks, initialTaskId, initialSessionId }: Props) {
   const api = useJobsApi();
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
   const [sessions, setSessions] = useState<JobSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // On mobile we switch between a list view and a chat view (master/detail)
+  // because the 256px sidebar + chat-pane split leaves ~170px for the chat
+  // on a phone and the message text wraps to a single word per line.
+  const [mobileView, setMobileView] = useState<"list" | "chat">(initialTaskId ? "chat" : "list");
   const [resolvedKey, setResolvedKey] = useState<string | null>(null);
   const [history, setHistory] = useState<RichChatMessage[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -191,6 +198,7 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
   // button escapes the job page in one step.
   const onSelectSession = (session: JobSession) => {
     setSelectedKey(session.sessionKey);
+    if (isMobile) setMobileView("chat");
     // Mark the resulting URL as already-consumed so the resolve effect
     // doesn't treat our own navigation as a fresh deep link and re-resolve.
     consumedSessionDeepLinkRef.current = session.taskId
@@ -290,10 +298,16 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
     return `${ordinal} · ${r.status} · ${new Date(r.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`;
   };
 
+  // On mobile, master/detail: list and chat occupy the full width, switching
+  // between each other via row taps and the chat header's back arrow.
+  const showSidebar = !isMobile || mobileView === "list";
+  const showChat = !isMobile || mobileView === "chat";
+  const selectedName = selected ? (agentMap.get(selected.agentId)?.name ?? selected.agentId) : null;
+
   return (
     <div className="flex h-full min-h-0">
       {/* Sidebar */}
-      <aside className="w-64 shrink-0 border-r border-border bg-card overflow-y-auto flex flex-col">
+      <aside className={`${showSidebar ? "flex" : "hidden"} ${isMobile ? "w-full" : "w-64"} shrink-0 border-r border-border bg-card overflow-y-auto flex-col`}>
         {/* Run selector */}
         {orderedRuns.length > 0 && (
           <div className="shrink-0 border-b border-border px-3 py-2 bg-card">
@@ -383,7 +397,18 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
       </aside>
 
       {/* Chat pane */}
-      <div className="flex-1 min-w-0 min-h-0 relative">
+      <div className={`${showChat ? "flex" : "hidden"} flex-1 min-w-0 min-h-0 relative flex-col`}>
+        {isMobile && selected && (
+          <button
+            type="button"
+            onClick={() => { setMobileView("list"); }}
+            className="shrink-0 flex items-center gap-1.5 px-3 py-2 border-b border-border bg-card text-sm font-medium text-foreground hover:bg-accent transition-colors"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            <span className="truncate">{selectedName ?? "Team"}</span>
+          </button>
+        )}
+        <div className="flex-1 min-h-0 relative">
         {!selected ? (
           <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
             Select an agent on the left to view their session.
@@ -435,6 +460,7 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
             Session not resolvable.
           </div>
         )}
+        </div>
       </div>
     </div>
   );
