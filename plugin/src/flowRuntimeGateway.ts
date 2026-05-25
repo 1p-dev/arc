@@ -839,11 +839,26 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     // Entry-point gate: a declared `## Entry Point` must produce an inputSchema,
     // or the build is accepted-but-not_direct_callable.
     validateEntryPointSchema({ flowPath, entryPointInputSchema: resolveEntryPointInputSchema(params) });
-    // Grounded acceptance (Piece 4, WARN mode): surface semantic gaps the smoke
-    // stubs over — recipients that resolve to no-one, grounding sources missing.
-    // Non-blocking for now (ratchet to fail once the catalogue is clean).
-    for (const w of collectGroundedAcceptanceWarnings({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined })) {
-      console.warn(`[flow.build] grounded-acceptance (warn) ${flowName}: ${w}`);
+    // Grounded acceptance (Piece 4): the smoke stubs the recipient + grounding
+    // boundary, so a flow that would contact no-one, or read a data source that
+    // is not there, would still pass. Enforce it. This is a new system (no fleet
+    // to migrate) and the catalogue is clean, so it ratchets straight to a hard
+    // fail: an accepted build must actually work. Two outcomes downstream:
+    //   - code/shape gaps (wrong recipient shape, declares a file it should read
+    //     from config) -> the compile/revise loop fixes and re-accepts.
+    //   - roster/data gaps (empty list, no channel, file genuinely absent) -> the
+    //     compiler cannot invent them; the rejection is escalated to the operator
+    //     via the coordinator pre-flight chain (in a test the agent populates the
+    //     list itself). Either way "accepted" means "will contact someone".
+    const groundedIssues = collectGroundedAcceptanceWarnings({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined });
+    if (groundedIssues.length > 0) {
+      throw new Error(
+        `Flowdown build acceptance failed (grounded acceptance): ${flowName} would not work as built:\n` +
+        groundedIssues.map((w) => `  - ${w}`).join("\n") +
+        `\nResolve each: populate the contact list (contact_lists_manage) and give members a channel, ` +
+        `provide the missing data file, or switch to a config-default source — then re-accept. ` +
+        `In a test you may create + populate the list yourself via the gateway.`,
+      );
     }
     validateScenarios({ flowPath, artifactCwd: typeof artifact?.cwd === "string" ? artifact.cwd : undefined, credentialEnv: resolveCredentialEnv(params) });
     if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {

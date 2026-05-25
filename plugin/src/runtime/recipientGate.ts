@@ -224,13 +224,16 @@ export function validateEntryPointSchema(params: { flowPath: string; entryPointI
 }
 
 // ---------------------------------------------------------------------------
-// Grounded acceptance (Piece 4, WARN mode) — make "accepted" mean "right",
-// not just "runs". The build gate blocks only shapes that CRASH; these checks
-// surface the SEMANTIC gaps the acceptance smoke stubs over — recipients that
-// resolve to no-one, and grounding sources that aren't there. They return
-// human-readable warnings and NEVER throw, so they're safe to switch on
-// everywhere; as the catalogue gets clean they can ratchet to hard fails.
-// See planning/flow-review/README.md → Piece 4.
+// Grounded acceptance (Piece 4) — make "accepted" mean "right", not just
+// "runs". The build gate blocks only shapes that CRASH; these checks surface the
+// SEMANTIC gaps the acceptance smoke stubs over — recipients that resolve to
+// no-one, and grounding sources that aren't there. The functions stay PURE
+// (they return human-readable issues and never throw), so they're reusable by
+// the blast-radius report and unit tests; the build wiring (runFlowBuild)
+// decides severity. As of 2026-05-25 the wiring promotes any returned issue to
+// a hard build failure: the catalogue is clean (28/28) and this is a new system
+// with no fleet to migrate, so an accepted build must actually work. See
+// planning/flow-review/README.md → Piece 4.
 // ---------------------------------------------------------------------------
 
 /** Recipients-reachable: every contact-list the flow addresses must resolve to
