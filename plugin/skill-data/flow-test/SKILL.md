@@ -1,0 +1,113 @@
+---
+name: flow-test
+description: "Run the testing phase WITH the user on a flow that has an accepted build: try the user's real cases, show each decision + what the flow would actually do in plain language, capture every correction to REVIEW.md + a locked scenario, apply the fix (flow_patch / revise / compile), and re-test — until the user's real cases pass grounded. Resumable across sessions via the flow dir. Load after a build is accepted (flow-router step 5), or when the user says test / try / check / 'is it right' on a built flow."
+color: teal
+emoji: "🧪"
+disable-model-invocation: true
+metadata:
+  openclaw:
+    emoji: "🧪"
+---
+
+# Flowdown — the testing phase, with the user
+
+A compile finishing is not the finish line. "It compiled" is not "it does what the
+user meant": a decision can be a confident guess over a missing source, and a side
+effect (the email, the booking, the record) may never actually fire. This is the loop
+where you and the user make a built flow correct on the user's REAL cases, and it
+**survives across sessions** — the durable state lives in the flow dir, so a new
+session picks up exactly where the last one stopped.
+
+You are working WITH a regular person, not a developer. Everything you show them is
+plain language, calm, and concrete (see [[FIRST-PRINCIPLE]] → Who the output is for).
+
+## When this runs
+
+After a flow has an accepted build. `flow-router` step 5 routes here; so does the user
+saying "test it / try it / let's check it / is it doing the right thing" on a built
+flow. NOT for building from scratch (that's `flowdown-compile`) or a known one-line
+fix the user already stated (route straight to the patch path below).
+
+## The surface — everything you need is in the flow dir
+
+All in `flows/<flow>/`:
+
+| File | What it is |
+|---|---|
+| `FLOW.md` | the readable source |
+| `plan.md` | Coverage Contract + the compiler's Scenarios (the cases the build already covers) |
+| `scenarios.test.mjs` | the RUNNABLE behavioural tests — `ScenarioRunner` from `flowdown-runtime/scenario-runner` |
+| `bindings.json` / `bindings.smoke.json` | runtime config / the grounded test fixtures the scenarios load |
+| `REVIEW.md` | the operator's AUTHORITATIVE corrections — the compiler honours these over FLOW.md |
+| `TESTING.md` | **this loop's durable log** — what's been tried, what passed, what was corrected, what's left. Resume from here. |
+| `business-logic.mjs` / `artifact.mjs` / `manifest.json` | the compiled flow (you rarely edit these directly here; corrections go through the patch path) |
+
+Tools: `flow_runs_start` / `flow_step` / `flow_runs_events` / `flow_runs_get` (run +
+inspect a real case), `flow_patch` / the revise path / `flowdown-compile` (apply a
+correction — see below), the contact tools (populate a test roster), `edit` (write
+`scenarios.test.mjs`, `REVIEW.md`, `TESTING.md`). Load `flowdown-tools` for exact
+method names; `flowdown-revise` when a correction is code-level.
+
+`scenarios.test.mjs` runs grounded but with external sends OFF
+(`FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1`): a scenario asserts the flow WOULD send /
+book / record (via `x.asked(...)`, `x.routedVia(...)`, `x.resultContains(...)`),
+without really sending. That is the "grounded, with side-effect assertions" bar.
+
+## The loop
+
+1. **Resume or start.** Read `TESTING.md` if it exists and continue from the open
+   item. Otherwise create it and seed it from `plan.md`'s Scenarios plus the user's
+   real cases (ask: "Give me a real example or two of what this flow will handle").
+2. **Run one real case, grounded.** Run it the way the shape demands:
+
+   | Shape | Run a case by |
+   |---|---|
+   | state-machine | fire the trigger or `flow_runs_start` with the case input; complete any operator/manager `ask` with the user's real answer |
+   | agent | drive the conversation: start it, inject the replies a real counterpart would send |
+   | llm-stepped | walk it with `flow_step` (`complete`/`branch`/…) step by step |
+
+   Ground it on real data: real contacts (populate the test list yourself if empty —
+   the operator authorised that for tests), real fixtures in `bindings.smoke.json`.
+3. **Show the user the decision AND the side effect, in plain language.** Not "routed
+   via awaiting_operator" — say what happened and what it would DO:
+   > "For invoice INV-204 (12 days overdue, £3,400) I'd send Maria a polite reminder.
+   > Because it's over £1,000 I'd check with you before it goes out. Shall I?"
+   Always surface the side effect (who gets emailed / what gets booked / what gets
+   recorded), because a right-looking decision with a side effect that never fires is
+   still broken.
+4. **Confirm or correct.** If the user says it's right, mark the case passed in
+   `TESTING.md`. If they correct it, go to 5.
+5. **Capture the correction durably, then apply it.**
+   - Write the correction to `REVIEW.md` in plain terms (what should happen instead,
+     and why). This is authoritative and survives any recompile.
+   - Add or adjust a scenario in `scenarios.test.mjs` that PINS the corrected
+     behaviour (the user's words become a named scenario + the side-effect assertion).
+   - Apply it through the right-sized path:
+
+     | Change | Path |
+     |---|---|
+     | a value (list id, threshold, tone, timeout, a data path) | `flow_patch` (~seconds) |
+     | code-level logic (a branch, a condition, wording in code) | the revise path ([[flowdown-revise]]) |
+     | structural (steps added/removed, a trigger kind, an ask-schema shape) | full `flowdown-compile` |
+
+   - Re-run the pinned scenario and re-test the case with the user.
+6. **Repeat** until every one of the user's real cases passes grounded with its side
+   effect asserted. Keep `TESTING.md` current after each case so the loop is
+   resumable.
+
+## Done — the bar is the user's cases, not the smoke
+
+A flow is ready when the user's real cases behave correctly, grounded, with the side
+effects asserted — NOT when the one-shot acceptance smoke passed. When you reach that,
+tell the user plainly, e.g. "This flow is ready. I tried your real examples and it did
+what you asked: routine reminders go out automatically, and anything over £1,000 comes
+to you first." Leave `TESTING.md` and `REVIEW.md` complete so the decision is auditable
+and the next session (or the next correction) starts from solid ground.
+
+## Resumable
+
+There is no live session to keep open. The durable position is `TESTING.md` in the flow
+dir: the case list, what passed, the corrections applied, the open item. If the user
+closes the tab and comes back tomorrow, re-loading this skill and reading `TESTING.md`
+continues the exact loop. (When the conductor backbone is wired, the same loop can run
+as a managed, auto-resuming run; until then, the durable log is the resume point.)
