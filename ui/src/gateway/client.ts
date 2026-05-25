@@ -232,9 +232,21 @@ export class GatewayClient {
       // onerror is always followed by onclose, so we handle there
     };
 
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       this.ws = null;
       this.clearTickTimer();
+
+      // The gateway closes with WebSocket code 1008 (policy violation)
+      // and reason "pairing required" when the device identity isn't
+      // approved yet. Surface this as the dedicated PairingPrompt screen
+      // rather than letting it fall through to the generic
+      // "Connection closed unexpectedly" error path — which is what was
+      // happening before this handler started reading the close event
+      // and looked like the gateway was down to the operator.
+      if (ev.code === 1008 && /pairing\s*required/i.test(ev.reason ?? "")) {
+        this.setStatus("pairing-required");
+        return;
+      }
 
       if (this._status === "connected" || this.wasConnected) {
         this.scheduleReconnect();

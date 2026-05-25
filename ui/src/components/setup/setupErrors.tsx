@@ -9,7 +9,7 @@ export interface ErrorInfo {
 const INSTANCE_UNAVAILABLE: ErrorInfo = {
   title: "Your instance is temporarily unavailable",
   description:
-    "Please wait and try again in 5–10 minutes, or contact support if this doesn't resolve itself.",
+    "Please wait and try again in 5 to 10 minutes, or contact support if this doesn't resolve itself.",
 };
 
 const GENERIC_SIGN_IN_FAILED: ErrorInfo = {
