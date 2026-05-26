@@ -51,6 +51,21 @@ const WORKSPACE_TRIGGER_TOOLS = new Set([
   "workspace_show",
 ]);
 
+// Per-browser flag so the first-discovery pulse on the right-panel
+// toggle plays exactly once — the operator opens the panel once and
+// the nudge stops forever on that browser. Stored as a literal "1"
+// because we only care about presence.
+const RIGHT_PANEL_OPENED_KEY = "aa:right-panel:opened-once";
+
+// Shortcut hint shown in the toggle's title attribute. We use the
+// Apple glyph on macOS and a textual "Ctrl + \" elsewhere so the
+// label matches the user's actual modifier — picking the wrong one
+// looks careless even though both bindings work at runtime.
+const PANEL_SHORTCUT_LABEL =
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform)
+    ? "⌘ \\"
+    : "Ctrl + \\";
+
 export interface WorkspaceTarget {
   workspaceId: string;
   path?: string;
@@ -1272,6 +1287,47 @@ function ChatArtifactWorkspaceView({
 
   const rightPanelVisible = state.mode !== "closed";
 
+  // First-discovery affordance for the edge-anchored Open-panel toggle.
+  // The old grey-on-white button was effectively invisible (a user's bug report). We
+  // now use a brand-accent fill PLUS a pulse animation while the
+  // operator has never opened the panel — once they do, we persist
+  // that fact in localStorage so the pulse never plays again on this
+  // browser. The flag is intentionally browser-local rather than
+  // user-scoped: it's a UX-discovery hint, not a preference.
+  const [hasOpenedPanel, setHasOpenedPanel] = useState<boolean>(() => {
+    try { return window.localStorage.getItem(RIGHT_PANEL_OPENED_KEY) === "1"; } catch { return true; }
+  });
+
+  // Cmd/Ctrl + \ toggles the right panel. Matches VS Code's binding
+  // for the same gesture so power users guess it without prompting.
+  // We also stamp the discovery flag so the pulse stops if they
+  // discover the panel via the keyboard before they ever click the
+  // tab.
+  useEffect(() => {
+    if (isMobile) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "\\") return;
+      if (!(e.metaKey || e.ctrlKey)) return;
+      // Don't hijack the shortcut when the operator is typing inside an
+      // input/textarea/contenteditable — they may be editing a backslash
+      // into a regex or a path string. The composer also lives in a
+      // contentEditable.
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || target.isContentEditable) return;
+      }
+      e.preventDefault();
+      try { window.localStorage.setItem(RIGHT_PANEL_OPENED_KEY, "1"); } catch { /* private mode */ }
+      setHasOpenedPanel(true);
+      if (rightPanelVisible) { close(); }
+      else if (hasWorkspace) { openTool("workspace"); }
+      else { openLauncher(); }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isMobile, rightPanelVisible, hasWorkspace, close, openTool, openLauncher]);
+
   useEffect(() => {
     if (isMobile) return;
     const panel = rightPanelRef.current;
@@ -1447,16 +1503,45 @@ function ChatArtifactWorkspaceView({
                   />
                   <button
                     type="button"
-                    onClick={() => rightPanelVisible ? close() : hasWorkspace ? openTool("workspace") : openLauncher()}
+                    onClick={() => {
+                      // First-discovery: mark the toggle as "found" so the
+                      // attention-grabbing pulse stops on subsequent reloads.
+                      try { window.localStorage.setItem(RIGHT_PANEL_OPENED_KEY, "1"); } catch { /* private mode etc. */ }
+                      setHasOpenedPanel(true);
+                      if (rightPanelVisible) { close(); }
+                      else if (hasWorkspace) { openTool("workspace"); }
+                      else { openLauncher(); }
+                    }}
                     className={cn(
-                      "absolute top-[20%] z-10 flex h-16 w-5 items-center justify-center rounded-lg border bg-muted hover:bg-accent text-muted-foreground hover:text-foreground transition-colors cursor-pointer",
-                      rightPanelVisible ? "left-1/2 -translate-x-1/2" : "right-0",
+                      // Brand-accent fill instead of `bg-muted` so the
+                      // toggle reads as an interactive surface against
+                      // the white chat background — a user flagged the
+                      // old grey-on-white tab as effectively invisible
+                      // and asked for "even a color change" to start.
+                      // Bookmark-tab geometry: when collapsed we sit
+                      // flush against the right edge and only round
+                      // the LEFT corners (so it visually "pokes out"
+                      // into the chat area rather than sitting on a
+                      // rounded pill); when expanded we straddle the
+                      // resize handle so all four corners round.
+                      "absolute top-[20%] z-10 flex h-20 w-7 items-center justify-center bg-[hsl(var(--brand-icon))] text-white shadow-md hover:bg-[hsl(var(--brand-icon))]/90 transition-all cursor-pointer",
+                      rightPanelVisible
+                        ? "left-1/2 -translate-x-1/2 rounded-lg"
+                        : "right-0 rounded-l-lg rounded-r-none",
+                      // Pulse + idle nudge for first-time users only.
+                      // Stops the moment the operator opens the panel
+                      // (or has opened it in any previous session per
+                      // the persisted flag) so it doesn't keep yelling
+                      // at returning users. Animation defined in
+                      // ui/src/index.css below as `pulse-soft`.
+                      !rightPanelVisible && !hasOpenedPanel && "animate-[pulse-soft_2.4s_ease-in-out_infinite] ring-2 ring-[hsl(var(--brand-icon))]/40",
                     )}
-                    title={rightPanelVisible ? "Close panel" : "Open panel"}
+                    title={rightPanelVisible ? `Close panel (${PANEL_SHORTCUT_LABEL})` : `Open panel (${PANEL_SHORTCUT_LABEL})`}
+                    aria-label={rightPanelVisible ? "Close right panel" : "Open right panel"}
                   >
                     {rightPanelVisible
-                      ? <ChevronRight className="h-4 w-4" />
-                      : <ChevronLeft className="h-4 w-4" />}
+                      ? <ChevronRight className="h-4 w-4" strokeWidth={2.5} />
+                      : <ChevronLeft className="h-4 w-4" strokeWidth={2.5} />}
                   </button>
                 </div>
 
