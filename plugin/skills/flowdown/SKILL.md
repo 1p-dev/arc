@@ -95,6 +95,12 @@ Direct invocation arguments (see below).
 ## What This Process Needs        (optional but preferred)
 - Plain-English capability, access, policy, or info the process relies on.
 
+## Setup                          (optional)
+Plain-English instructions for the AGENT to follow before the flow can run for
+the first time. One-time pre-flight steps the flow assumes have happened
+already, e.g. "Collect everyone's email address and add them to
+`contact-list:team`." or "Ask the operator for the renewal threshold."
+
 ## Business Rules                 (optional but preferred)
 - Plain-English policy, approval, or safety rule.
 
@@ -134,6 +140,30 @@ A flow needs at least ONE invocation source: a `## Trigger` (external provider �
 Aim for **two to six paragraphs**. Sub-headings encouraged for distinct facets ("How it handles replies", "When the operator gets pulled in", "Edge cases").
 
 The pass-2 linter (rule D2) is an LLM that compares your prose to the `## Trigger` / `## Steps` body and complains on disagreement, jargon (implementation language, backticked ids), or a description too short / too vague for a non-technical reader.
+
+## Setup (one-time pre-flight instructions to the agent)
+
+`## Setup` is the **plain-English to-do list the agent does before the flow can run the first time**. It's how the FLOW.md tells an agent (the compile coordinator on first compile, or any later caller via `flow_describe → setup`) what state has to exist before invocation: contacts to populate, credentials to configure, data files to seed, default thresholds to confirm with the operator.
+
+Treat it as instructions to a competent agent, not a script:
+
+```markdown
+## Setup
+
+- Collect everyone's work email and add each person to `contact-list:team`. If you don't have an email for someone, ask the operator before continuing.
+- Confirm with the operator what counts as "high-value" (a yearly renewal amount). The flow uses 1000 as a default — change it in `bindings.json` if the operator says otherwise.
+- Make sure the operator has an email account set up that the flow can send from.
+```
+
+When to use:
+- A roster/contact list the flow addresses that needs to be populated.
+- A default in `bindings.json` worth confirming with the operator up front.
+- A credential/account the flow needs to send / read / write through.
+- A data file the flow reads on first run.
+
+Not for: anything the steps themselves do at run time. Setup is **before the first run**, executed once by the agent; steps are **every run**, executed by the artifact.
+
+`flow_describe` surfaces this verbatim as `flow.setup`, so any agent about to invoke the flow can run setup first (or escalate to the operator) instead of having the first real run park on a missing dependency.
 
 ## Addressing people — always through contacts
 

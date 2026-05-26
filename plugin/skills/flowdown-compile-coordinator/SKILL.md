@@ -65,17 +65,21 @@ The plan agent + compile worker load their own skill sets in their spawned sessi
 Before dispatching:
 
 1. **Source + lint.** Source file exists, non-empty. Build chat should have linted; if not, stop and report.
-2. **Providers.** For each external source in `## Trigger`, call `flow.providers.list` and confirm a matching `eventType` is `state: "active"`. If missing/draft/disabled, stop and return the names. Don't author providers from the coordinator.
-3. **Sample events.** Confirm `trigger-providers/<name>/sample-events/` has a real captured sample. If not, return to build chat.
-4. **Credentials.** Confirm `<workspace>/config/credentials/` has files for each service the flow needs:
+2. **Load intent + requirements + setup from the FLOW.md.** Read these three sections (they are operator-authored, plain English, and the primary source of pre-flight knowledge):
+   - `## Description` — what the flow IS FOR. Frames every decision below; without it you're guessing.
+   - `## What This Process Needs` — the requirements the operator has DECLARED (lists, accounts, data files). Reconcile against checks 3–7 below; a declared requirement with no matching check is a gap to surface.
+   - `## Setup` — plain-English instructions to YOU about what must exist before the flow can run the first time (collect contacts onto a list, confirm a default with the operator, seed a data file). **EXECUTE these steps now** (or escalate any you can't do alone to the build chat in plain language: a missing email for a contact, a threshold the operator hasn't decided, a credential they must provide). Without this, the first real run will park on a dependency that should have been resolved at compile time. Setup is the operator's way of saying "this had to happen before run #1."
+3. **Providers.** For each external source in `## Trigger`, call `flow.providers.list` and confirm a matching `eventType` is `state: "active"`. If missing/draft/disabled, stop and return the names. Don't author providers from the coordinator.
+4. **Sample events.** Confirm `trigger-providers/<name>/sample-events/` has a real captured sample. If not, return to build chat.
+5. **Credentials.** Confirm `<workspace>/config/credentials/` has files for each service the flow needs:
    - Telegram bot → `telegram.json`
    - Inbound email monitoring → `imap.json`
    - Direct email outbound from artifact → `smtp.json`
    - Other services (Zendesk, Stripe, GitHub, Notion, ...) → `<service>.json`
 
    If the flow drafts replies in the operator's Drafts folder (template the `approval-request` reference (agent-classify shape) with IMAP APPEND), the artifact needs `imap.json` even if inbound is covered by the email channel-message provider. Operator-bound outbound through `rt.notify_human` / `rt.ask_human` does NOT need a credential file — runtime resolves via contacts directory. Missing file → return service name to build chat.
-5. **Contacts directory primary operator.** If FLOW.md uses generic operator refs (an `**ASK OPERATOR:**` without naming a contact), confirm directory has a `primary` contact for kind `operator` via `flow.runtime.contacts.primary`. Without one, `target:{kind:"operator"}` fails at runtime.
-6. **Plan task list.** Two downstream tasks in order: "write the compile plan" → "compile and accept the build". No setup/validate/accept split.
+6. **Contacts directory primary operator.** If FLOW.md uses generic operator refs (an `**ASK OPERATOR:**` without naming a contact), confirm directory has a `primary` contact for kind `operator` via `flow.runtime.contacts.primary`. Without one, `target:{kind:"operator"}` fails at runtime.
+7. **Plan task list.** Two downstream tasks in order: "write the compile plan" → "compile and accept the build". No setup/validate/accept split.
 
 If preflight clean, proceed to spawn flow below.
 
