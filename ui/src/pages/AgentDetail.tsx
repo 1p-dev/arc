@@ -2195,7 +2195,7 @@ function AvatarEditable({
           <img
             src={avatarUrl}
             alt="Avatar"
-            onError={handleAvatarError(agent ?? { name: agent?.name ?? "agent" })}
+            onError={handleAvatarError({ id: agentId, name: fallback })}
             className={`${sizeClasses.box} object-cover`}
           />
         ) : (

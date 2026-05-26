@@ -66,13 +66,24 @@ export class GatewayClient {
   get token(): string { return this.config?.token ?? ""; }
 
   /**
-   * HTTP base URL derived from the WebSocket URL.
-   * e.g. wss://host:port -> https://host:port
+   * HTTP base URL derived from the WebSocket URL — origin only.
+   *
+   * The sidecar returns the WS URL with a path (e.g. `wss://host/ws`) because
+   * Traefik / Ingress route the WebSocket through `/ws` with a stripPrefix
+   * middleware. Plugin HTTP routes (`/__avatars__`, `/__jobs__`, `/__files__`,
+   * `/__branding__`, `/oauth/*`) are mounted at the origin root, NOT under
+   * `/ws`. Stripping to the origin gives the correct base for all of them.
    */
   get httpBaseUrl(): string {
     const wsUrl = this.config?.url ?? "";
     if (!wsUrl) return "";
-    return wsUrl.replace(/^ws:\/\//i, "http://").replace(/^wss:\/\//i, "https://");
+    try {
+      const u = new URL(wsUrl);
+      const protocol = u.protocol === "ws:" ? "http:" : u.protocol === "wss:" ? "https:" : u.protocol;
+      return `${protocol}//${u.host}`;
+    } catch {
+      return wsUrl.replace(/^ws:\/\//i, "http://").replace(/^wss:\/\//i, "https://");
+    }
   }
 
   /**

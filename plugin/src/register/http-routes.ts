@@ -93,23 +93,35 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
       }
       // Resolve workspace dir and join with the configured avatar filename
       // from openclaw.json. Default to 'avatar.webp' if not specified.
-      // Uses the stateDir passed into registerHttpRoutes so --profile dev
-      // (which sets stateDir to ~/.openclaw-dev) finds the dev agents, not
-      // the prod ones. Previously hardcoded to ~/.openclaw which 404'd
-      // every avatar in dev profile.
-      const configPath = nodePath.join(stateDir, "openclaw.json");
+      //
+      // Try the plugin's stateDir first so `--profile dev`
+      // (stateDir=~/.openclaw-dev) finds dev agents. Then fall back to the
+      // OpenClaw home dir, because on K8s deployments OPENCLAW_STATE_DIR is
+      // set to a per-pod data volume (e.g. /data/state) but the gateway core
+      // still writes openclaw.json under $HOME/.openclaw — without this
+      // fallback the avatar handler 404s every agent on every tenant.
+      const openclawHome =
+        process.env.OPENCLAW_HOME?.trim() ||
+        nodePath.join(process.env.HOME || process.env.USERPROFILE || os.homedir(), ".openclaw");
+      const configCandidates = [nodePath.join(stateDir, "openclaw.json")];
+      const homeConfig = nodePath.join(openclawHome, "openclaw.json");
+      if (homeConfig !== configCandidates[0]) configCandidates.push(homeConfig);
       let avatarFilename = "avatar.webp";
       let workspaceDir: string | undefined;
-      try {
-        const config = JSON.parse(await fs.readFile(configPath, "utf-8"));
-        const agent = (config?.agents?.list ?? []).find(
-          (a: any) => a?.id === agentId || (a?.default && agentId === "main"),
-        );
-        if (agent?.workspace) workspaceDir = agent.workspace;
-        const configured =
-          typeof agent?.identity?.avatar === "string" ? agent.identity.avatar.trim() : "";
-        if (configured) avatarFilename = configured;
-      } catch { /* fall through to default */ }
+      for (const configPath of configCandidates) {
+        try {
+          const config = JSON.parse(await fs.readFile(configPath, "utf-8"));
+          const agent = (config?.agents?.list ?? []).find(
+            (a: any) => a?.id === agentId || (a?.default && agentId === "main"),
+          );
+          if (!agent) continue;
+          if (agent.workspace) workspaceDir = agent.workspace;
+          const configured =
+            typeof agent.identity?.avatar === "string" ? agent.identity.avatar.trim() : "";
+          if (configured) avatarFilename = configured;
+          if (workspaceDir) break;
+        } catch { /* try next candidate */ }
+      }
 
       // Fallback for "core" agents (engram, etc.) that aren't in
       // openclaw.json::agents.list. They live at
