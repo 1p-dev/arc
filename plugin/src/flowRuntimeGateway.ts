@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
@@ -1057,6 +1057,219 @@ export async function runFlowPatchConfig(params: {
   writeFlowBuildInfo(flowDir, build, acceptance, "flow.patch");
 
   return { patched: keys, bindingsPath, build, acceptance };
+}
+
+/** "Inherited from <source>" preamble we prepend to REVIEW.md / TESTING.md when
+ *  a variant is instantiated. Self-explanatory marker — any LLM reading the file
+ *  sees provenance + a clear "judge what still applies and prune" instruction. */
+function buildInheritedPreamble(kind: "REVIEW.md" | "TESTING.md", sourceFlowName: string, dateIso: string): string {
+  const label = kind === "REVIEW.md" ? "review" : "testing log";
+  const itemName = kind === "REVIEW.md" ? "amendments" : "case statuses";
+  return [
+    `> **Inherited from \`${sourceFlowName}\` on ${dateIso}.** This ${label} was`,
+    `> copied from the parent flow at instantiate time. Some of what's below`,
+    `> will still apply to this variant, some won't — anything tied to the`,
+    `> bindings the operator changed at instantiate-time may now be stale.`,
+    `> Treat as a starting point: keep what's still right, delete what isn't,`,
+    `> add new ${itemName} as you discover them. The content below this line is`,
+    `> the parent's, not yet vetted for this flow.`,
+  ].join("\n");
+}
+
+/**
+ * Fork a built flow to a new name with binding overrides. Source is untouched
+ * (immutability preserved); the variant is its own first-class flow with its own
+ * dir, its own build row, its own REVIEW.md / TESTING.md (inherited from the
+ * source with a "judge what applies" preamble), and its own scenarios. Reuses
+ * the source artifact as-is — no compile LLM, no plan, no worker spawn; just
+ * a copy + binding merge + re-accept via the same gate `flow_patch` uses.
+ * Seconds, not 15 minutes.
+ *
+ * Use when you want to RE-USE a flow's behaviour with different config (a
+ * second calendar flow for sales with a different list + threshold), keeping
+ * the original variant intact. Use `flow_patch` instead when you want to
+ * UPDATE the existing flow's config in place.
+ */
+export async function runFlowInstantiate(params: {
+  workspaceId: string;
+  sourceFlowName: string;
+  newFlowName: string;
+  bindings?: Record<string, unknown>;
+  note?: string;
+  smokeTimeoutMs?: number;
+}): Promise<{
+  build: ReturnType<typeof createFlowBuild>;
+  acceptance: Awaited<ReturnType<typeof runAcceptanceSmoke>>;
+  flowName: string;
+  flowPath: string;
+  flowDir: string;
+  inheritedFiles: string[];
+  overridesApplied: string[];
+}> {
+  const workspaceId = resolveWorkspaceId(requiredString(params.workspaceId, "workspaceId"));
+  const sourceFlowName = requiredString(params.sourceFlowName, "sourceFlowName");
+  const newFlowName = requiredString(params.newFlowName, "newFlowName");
+
+  // The new name becomes a directory name + a registry key; constrain it to a
+  // safe slug so we can't accidentally escape the flows dir or collide with
+  // shell-special characters.
+  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(newFlowName)) {
+    throw new Error(`flow_instantiate: invalid newFlowName "${newFlowName}" — use kebab-case (letters, digits, dot, dash, underscore).`);
+  }
+  if (sourceFlowName === newFlowName) {
+    throw new Error("flow_instantiate: newFlowName cannot match sourceFlowName. Use flow_patch to mutate the source in place.");
+  }
+
+  const prior = getLatestSuccessfulFlowBuild({ workspaceId, flowName: sourceFlowName });
+  if (!prior) {
+    throw new Error(`flow_instantiate: no accepted build exists for source "${sourceFlowName}". Compile the source first.`);
+  }
+  if (prior.shape !== "state-machine") {
+    throw new Error(
+      `flow_instantiate: variant support is state-machine builds; "${sourceFlowName}" is shape "${prior.shape}". ` +
+      "For agent/llm-stepped flows, recompile from FLOW.md.",
+    );
+  }
+
+  const sourceDir = dirname(prior.flowPath);
+  const flowsDir = dirname(sourceDir);
+  const newDir = join(flowsDir, newFlowName);
+  const newFlowPath = join(newDir, "FLOW.md");
+
+  if (existsSync(newDir)) {
+    throw new Error(
+      `flow_instantiate: a flow directory already exists at ${newDir}. ` +
+      "Choose a different newFlowName, or remove the existing one first.",
+    );
+  }
+  const conflicting = getLatestSuccessfulFlowBuild({ workspaceId, flowName: newFlowName });
+  if (conflicting) {
+    throw new Error(`flow_instantiate: a flow named "${newFlowName}" already has an accepted build. Choose a different name.`);
+  }
+
+  // Copy the source dir verbatim.
+  cpSync(sourceDir, newDir, { recursive: true });
+
+  // Patch '# Flow: <name>' line in FLOW.md so the source name doesn't shadow the
+  // folder/registry name (the flow-test session surfaced exactly this mismatch
+  // when I hand-copied a flow earlier — `main` had to reconcile it manually).
+  try {
+    const flowSrc = readFileSync(newFlowPath, "utf8");
+    const patched = flowSrc.replace(/^#\s+Flow:\s+\S+/m, `# Flow: ${newFlowName}`);
+    if (patched !== flowSrc) writeFileSync(newFlowPath, patched);
+  } catch {
+    // Missing FLOW.md will be caught by the gate below.
+  }
+
+  // Patch the manifest `name` field if present, for the same reason.
+  const manifestPath = join(newDir, "manifest.json");
+  if (existsSync(manifestPath)) {
+    try {
+      const m = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
+      if (typeof m.name === "string" && m.name !== newFlowName) {
+        m.name = newFlowName;
+        writeFileSync(manifestPath, `${JSON.stringify(m, null, 2)}\n`);
+      }
+    } catch { /* unparsable manifest -> skip */ }
+  }
+
+  // Apply binding overrides (merge into the copied bindings.json).
+  const bindingsPath = join(newDir, "bindings.json");
+  const overrides = isPlainObject(params.bindings) ? params.bindings : {};
+  const overrideKeys = Object.keys(overrides);
+  if (overrideKeys.length > 0) {
+    if (!existsSync(bindingsPath)) {
+      throw new Error(`flow_instantiate: "${sourceFlowName}" has no bindings.json to override at ${bindingsPath}.`);
+    }
+    try {
+      const current = JSON.parse(readFileSync(bindingsPath, "utf8")) as Record<string, unknown>;
+      const next = { ...current, ...overrides };
+      writeFileSync(bindingsPath, `${JSON.stringify(next, null, 2)}\n`);
+    } catch (e) {
+      throw new Error(`flow_instantiate: could not merge bindings overrides into ${bindingsPath}: ${(e as Error).message}`);
+    }
+  }
+
+  // Prepend "inherited from" preambles to REVIEW.md / TESTING.md if present.
+  const inheritedFiles: string[] = [];
+  const today = new Date().toISOString().slice(0, 10);
+  for (const kind of ["REVIEW.md", "TESTING.md"] as const) {
+    const path = join(newDir, kind);
+    if (!existsSync(path)) continue;
+    try {
+      const existing = readFileSync(path, "utf8");
+      const preamble = buildInheritedPreamble(kind, sourceFlowName, today);
+      writeFileSync(path, `${preamble}\n\n---\n\n${existing}`);
+      inheritedFiles.push(kind);
+    } catch { /* best-effort */ }
+  }
+
+  // Provenance amendment at the end of REVIEW.md.
+  const provenance = (() => {
+    const base = `instantiated from \`${sourceFlowName}\``;
+    const desc = overrideKeys.length > 0
+      ? `overrides: ${overrideKeys.map((k) => `${k}=${JSON.stringify(overrides[k])}`).join(", ")}`
+      : "no binding overrides";
+    const extra = typeof params.note === "string" ? params.note.trim() : "";
+    return extra ? `${base} (${desc}). ${extra}` : `${base} (${desc})`;
+  })();
+  try { appendReviewAmendment(newDir, provenance, overrideKeys); } catch { /* best-effort */ }
+
+  // Build the artifact spec pointing at the new dir (cwd swap; everything else
+  // is inherited from the source's accepted artifact).
+  const sourceArtifact = prior.artifact as FlowArtifactSpec;
+  const artifact: FlowArtifactSpec = { ...sourceArtifact, cwd: newDir };
+
+  // Re-run the gates against the variant. The same teeth apply — and a binding
+  // override that creates a missing-roster or missing-file situation MUST be
+  // rejected here, like any other build.
+  validateRecipientShapes({ flowPath: newFlowPath, artifactCwd: newDir });
+  validateRecipientResolution({ flowPath: newFlowPath, artifactCwd: newDir });
+  validateEntryPointSchema({ flowPath: newFlowPath, entryPointInputSchema: prior.entryPointInputSchema ?? null });
+  const groundedIssues = collectGroundedAcceptanceWarnings({ flowPath: newFlowPath, artifactCwd: newDir });
+  if (groundedIssues.length > 0) {
+    throw new Error(
+      `Flowdown build acceptance failed (grounded acceptance) on instantiated "${newFlowName}":\n` +
+      groundedIssues.map((w) => `  - ${w}`).join("\n") +
+      "\nResolve before re-instantiating: populate the contact list / provide the data file / adjust the bindings override.",
+    );
+  }
+
+  const acceptance = await runAcceptanceSmoke({
+    workspaceId,
+    flowName: newFlowName,
+    flowPath: newFlowPath,
+    artifact,
+    smokeInput: {},
+    smokeTape: [],
+    smokeTimeoutMs: params.smokeTimeoutMs,
+    credentialEnv: {},
+  });
+
+  const build = createFlowBuild({
+    workspaceId,
+    flowName: newFlowName,
+    flowPath: newFlowPath,
+    shape: prior.shape,
+    runtimeVersion: prior.runtimeVersion,
+    artifact,
+    compileReport: prior.compileReport,
+    specHashes: prior.specHashes,
+    status: "built",
+    entryPointInputSchema: prior.entryPointInputSchema ?? null,
+  });
+
+  writeFlowBuildInfo(newDir, build, acceptance, "flow.instantiate");
+
+  return {
+    build,
+    acceptance,
+    flowName: newFlowName,
+    flowPath: newFlowPath,
+    flowDir: newDir,
+    inheritedFiles,
+    overridesApplied: overrideKeys,
+  };
 }
 
 /** Write a `build-info.json` into the flow dir on each accepted build so the
