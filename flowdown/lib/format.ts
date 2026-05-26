@@ -79,6 +79,7 @@ interface JSONOutput {
 
 interface SerializedResult {
   rule: string;
+  description?: string; // From RULE_MAP, lets callers understand the rule without loading flowdown-lint.
   status: string;
   fix?: string;
   message: string;
@@ -106,6 +107,8 @@ export function formatJSON(
 
 function serialise(r: LintResult): SerializedResult {
   const out: SerializedResult = { rule: r.rule, status: r.status, message: r.message };
+  const description = RULE_MAP[r.rule]?.description;
+  if (description) out.description = description;
   if (r.step != null) out.step = r.step;
   if (r.line != null) out.line = r.line;
   if (r.fix) out.fix = r.fix;
