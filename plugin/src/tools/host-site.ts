@@ -1,0 +1,700 @@
+/**
+ * Tool: host_site
+ *
+ * Mounts a directory inside a workspace at a GUID-routed public URL. Reuses
+ * the existing /__files__ route so it works on every cluster/host without
+ * any new ingress rules -- Traefik, k8s ingress, and bare-metal nginx all
+ * already route /__files__ to the gateway:
+ *
+ *   /__files__/<guid>/<path...>
+ *
+ * The serve_file HTTP handler dispatches: if the token matches a site mount
+ * here, it delegates to tryServeMountedSite() below; otherwise it falls
+ * through to the ephemeral single-file logic. Token collisions are
+ * astronomically unlikely (16-byte random hex on both sides).
+ *
+ * Use for multi-file sites that need sibling assets (CSS, JS, images, fonts)
+ * to resolve relative to each other -- the case `workspace_preview` cannot
+ * cover (single-file only, sibling refs 404). Lighter than the full
+ * `website-builder` dev-server workflow when you just want to host static
+ * files the agent has written into a workspace.
+ *
+ * Security model: the 128-bit GUID in the path IS the access token, same as
+ * serve_file. Anyone with the URL can fetch. Pair with iframe `sandbox`
+ * and CSP on the embedding side if untrusted JS is a concern; the route
+ * itself serves whatever the agent wrote into the workspace.
+ *
+ * Persistence: mounts are stored in `<stateDir>/site-mounts.json` and survive
+ * gateway restart. Pass `ttlMinutes` to auto-expire; omit for indefinite.
+ */
+
+import * as fs from "fs/promises";
+import * as path from "path";
+import * as crypto from "crypto";
+
+import { workspaceGet } from "./workspace-manager.js";
+
+// ── Types ────────────────────────────────────────────────────────────────
+
+interface SiteMount {
+  id: string;
+  workspaceId: string;
+  /** Path inside the workspace, POSIX-style, no leading slash. Empty = workspace root. */
+  dirPath: string;
+  name?: string;
+  createdAt: number;
+  /** Epoch ms; absent = no expiry. */
+  expiresAt?: number;
+
+  /**
+   * Optional interactive-page wiring. When present, the mount exposes:
+   *   GET  /__files__/<id>/__easy.js   -- generated JS shim, token baked in
+   *   POST /__files__/<id>/__post__    -- accepts JSON, injects into the
+   *                                       owning session as a real turn
+   * Captured at mount time so the post can address exactly one session.
+   */
+  postToken?: string;
+  /** sessionKey of the agent that minted the mount (target for injection). */
+  ownerSessionKey?: string;
+  /** agentId of the owning agent (logged for audit). */
+  ownerAgentId?: string;
+}
+
+// ── State (file-backed, lazy-loaded, cached on globalThis) ───────────────
+
+const STATE_FILENAME = "site-mounts.json";
+
+interface GlobalState {
+  __hostSiteStateDir?: string;
+  __hostSiteMounts?: Map<string, SiteMount>;
+  /** OpenClawPluginApi captured at boot so the POST handler can wake agents. */
+  __hostSiteApi?: any;
+}
+
+function g(): GlobalState {
+  return globalThis as unknown as GlobalState;
+}
+
+function statePath(): string {
+  const dir = g().__hostSiteStateDir;
+  if (!dir) throw new Error("host-site: state dir not initialised (call initHostSite first)");
+  return path.join(dir, STATE_FILENAME);
+}
+
+async function loadMounts(): Promise<Map<string, SiteMount>> {
+  const cached = g().__hostSiteMounts;
+  if (cached) return cached;
+  const map = new Map<string, SiteMount>();
+  try {
+    const raw = await fs.readFile(statePath(), "utf-8");
+    const obj = JSON.parse(raw) as Record<string, unknown>;
+    for (const [id, entry] of Object.entries(obj)) {
+      if (
+        entry &&
+        typeof entry === "object" &&
+        typeof (entry as SiteMount).workspaceId === "string"
+      ) {
+        map.set(id, entry as SiteMount);
+      }
+    }
+  } catch {
+    // No file yet or unreadable -- start empty.
+  }
+  g().__hostSiteMounts = map;
+  return map;
+}
+
+async function persistMounts(map: Map<string, SiteMount>): Promise<void> {
+  const obj: Record<string, SiteMount> = {};
+  for (const [k, v] of map) obj[k] = v;
+  const filePath = statePath();
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(obj, null, 2) + "\n", "utf-8");
+  await fs.rename(tmp, filePath);
+}
+
+/** Call once during plugin register() so the first HTTP request doesn't race the file load. */
+export function initHostSite(stateDir: string, api?: any): void {
+  g().__hostSiteStateDir = stateDir;
+  if (api) g().__hostSiteApi = api;
+  void loadMounts();
+}
+
+async function getMount(id: string): Promise<SiteMount | undefined> {
+  const map = await loadMounts();
+  const mount = map.get(id);
+  if (!mount) return undefined;
+  if (mount.expiresAt && mount.expiresAt < Date.now()) {
+    map.delete(id);
+    void persistMounts(map);
+    return undefined;
+  }
+  return mount;
+}
+
+// ── HTTP handler ─────────────────────────────────────────────────────────
+
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".htm": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".map": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".otf": "font/otf",
+  ".eot": "application/vnd.ms-fontobject",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".ogg": "audio/ogg",
+  ".pdf": "application/pdf",
+  ".txt": "text/plain; charset=utf-8",
+  ".md": "text/markdown; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8",
+  ".wasm": "application/wasm",
+};
+
+function guessMime(filename: string): string {
+  return MIME[path.extname(filename).toLowerCase()] || "application/octet-stream";
+}
+
+/**
+ * Dispatch hook called from serve_file's HTTP handler. If the token is a site
+ * mount, serve the requested sub-path and return true. If not a site mount,
+ * return false so the caller can fall through to ephemeral-file logic.
+ *
+ *  - token:   the GUID parsed from /__files__/<token>/<...rest>
+ *  - restRaw: the remainder of the URL path after the token (may start with
+ *             "/" or be empty). The leading slash is required for relative
+ *             asset hrefs to resolve correctly; if missing, we redirect.
+ *  - urlPath: the full request pathname (used for the trailing-slash redirect).
+ */
+export async function tryServeMountedSite(
+  token: string,
+  restRaw: string | undefined,
+  urlPath: string,
+  res: any,
+): Promise<boolean> {
+  const mount = await getMount(token);
+  if (!mount) return false;
+
+  // /__files__/<token> without a trailing slash: relative refs in the served
+  // HTML would resolve against /__files__/, not /__files__/<token>/. Redirect.
+  if (restRaw === undefined || restRaw === "") {
+    res.writeHead(301, { Location: urlPath.replace(/\/?$/, "/") });
+    res.end();
+    return true;
+  }
+
+  const ws = await workspaceGet(mount.workspaceId);
+  if (!ws || !ws.localPath) {
+    res.writeHead(410, { "Content-Type": "text/plain" });
+    res.end("workspace gone");
+    return true;
+  }
+
+  const root = path.resolve(ws.localPath, mount.dirPath || ".");
+  let rel = decodeURIComponent(restRaw).replace(/^\/+/, "");
+  if (!rel || rel.endsWith("/")) {
+    rel = path.posix.join(rel, "index.html");
+  }
+
+  // Synthetic interactive-page paths (always virtual, never hit disk):
+  //   __easy.js    -- the JS shim, with this mount's post-token baked in
+  //   __post__     -- POST endpoint; GET returns 405
+  if (rel === "__easy.js") {
+    const js = buildEasyShim(mount);
+    res.writeHead(200, {
+      "Content-Type": "application/javascript; charset=utf-8",
+      "Content-Length": Buffer.byteLength(js, "utf-8"),
+      "Cache-Control": "no-cache",
+    });
+    res.end(js);
+    return true;
+  }
+  if (rel === "__post__") {
+    res.writeHead(405, { "Content-Type": "text/plain", Allow: "POST" });
+    res.end("POST only");
+    return true;
+  }
+
+  const target = path.resolve(root, rel);
+
+  if (!target.startsWith(root + path.sep) && target !== root) {
+    res.writeHead(400, { "Content-Type": "text/plain" });
+    res.end("bad path");
+    return true;
+  }
+
+  let data: Buffer;
+  let servedPath = target;
+  try {
+    const stat = await fs.stat(target);
+    if (stat.isDirectory()) {
+      if (!rel.endsWith("/")) {
+        res.writeHead(301, { Location: urlPath + "/" });
+        res.end();
+        return true;
+      }
+      servedPath = path.resolve(target, "index.html");
+      data = await fs.readFile(servedPath);
+    } else {
+      data = await fs.readFile(target);
+    }
+  } catch {
+    res.writeHead(404, { "Content-Type": "text/plain" });
+    res.end("file not found");
+    return true;
+  }
+
+  res.writeHead(200, {
+    "Content-Type": guessMime(servedPath),
+    "Content-Length": data.length,
+    "Cache-Control": "no-cache",
+  });
+  res.end(data);
+  return true;
+}
+
+// ── Interactive-page POST handler ────────────────────────────────────────
+
+const MAX_POST_BYTES = 256 * 1024; // 256 KB JSON body cap
+
+/**
+ * The JS shim served at /__files__/<id>/__easy.js. The mount's post-token is
+ * baked in at serve time (the page never sees the literal value -- it lives
+ * inside a module-local var, not on window.Easy itself).
+ */
+function buildEasyShim(mount: SiteMount): string {
+  const baseUrl = `/__files__/${mount.id}/`;
+  const token = mount.postToken ?? "";
+  const tokenJson = JSON.stringify(token);
+  const baseJson = JSON.stringify(baseUrl);
+  return `// Auto-generated by host_site for mount ${mount.id}
+// Provides window.Easy: post a message back to the agent's chat session.
+(function () {
+  "use strict";
+  var TOKEN = ${tokenJson};
+  var BASE = ${baseJson};
+  if (!TOKEN) {
+    console.warn("[easy] this mount was created without interactive-page wiring; posts will fail");
+  }
+  async function post(payload) {
+    if (!payload || typeof payload !== "object") {
+      throw new Error("Easy.post: payload must be an object");
+    }
+    var res = await fetch(BASE + "__post__", {
+      method: "POST",
+      credentials: "omit",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Easy-Post-Token": TOKEN,
+      },
+      body: JSON.stringify(payload),
+    });
+    var body = null;
+    try { body = await res.json(); } catch (_) { /* non-JSON error */ }
+    if (!res.ok) {
+      var msg = (body && body.message) || ("HTTP " + res.status);
+      throw new Error("Easy.post: " + msg);
+    }
+    return body;
+  }
+  window.Easy = {
+    /** Send a free-form message into the agent's chat as if the operator typed it. */
+    message: function (text, data) { return post({ kind: "message", text: String(text || ""), data: data }); },
+    /** Send a structured reply (e.g. answer to a question the agent asked via the page). */
+    reply:   function (text, data) { return post({ kind: "reply",   text: String(text || ""), data: data }); },
+    /** Raw post. payload must include { kind: "message" | "reply", text: string, data?: any }. */
+    post: post,
+  };
+})();
+`;
+}
+
+function isSameOrigin(req: any): boolean {
+  // Reject cross-origin POSTs. The page is served same-origin (under the
+  // gateway), so the Origin header should equal the gateway's own origin.
+  // Browsers send Origin on every POST; missing Origin means non-browser or
+  // very old client -- reject.
+  const origin = req.headers?.origin;
+  if (typeof origin !== "string" || !origin) return false;
+  const host = req.headers?.host;
+  if (typeof host !== "string" || !host) return false;
+  // Origin: "<scheme>://<host>". The scheme must be http or https; the host
+  // (with optional port) must match the Host header.
+  try {
+    const u = new URL(origin);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+    return u.host === host;
+  } catch {
+    return false;
+  }
+}
+
+async function readBody(req: any, maxBytes: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on("data", (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        reject(new Error("body_too_large"));
+        try { req.destroy(); } catch { /* ignore */ }
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", (err: Error) => reject(err));
+  });
+}
+
+function jsonError(res: any, status: number, code: string, message: string): void {
+  const body = JSON.stringify({ error: code, message });
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": Buffer.byteLength(body, "utf-8"),
+  });
+  res.end(body);
+}
+
+function jsonOk(res: any, data: Record<string, unknown>): void {
+  const body = JSON.stringify({ ok: true, ...data });
+  res.writeHead(200, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": Buffer.byteLength(body, "utf-8"),
+  });
+  res.end(body);
+}
+
+/**
+ * POST dispatch hook called from serve_file's HTTP handler when the request
+ * method is POST. Returns true if handled (whether successfully or with an
+ * error), false if the token isn't a site mount and the caller should fall
+ * through.
+ */
+export async function tryServeMountedSitePost(
+  token: string,
+  restRaw: string | undefined,
+  req: any,
+  res: any,
+): Promise<boolean> {
+  const mount = await getMount(token);
+  if (!mount) return false;
+
+  const rest = (restRaw || "").replace(/^\/+/, "");
+  if (rest !== "__post__") {
+    jsonError(res, 404, "not_found", "mount accepts POST only at /__post__");
+    return true;
+  }
+
+  if (!mount.postToken || !mount.ownerSessionKey) {
+    jsonError(res, 409, "not_interactive", "this mount was created without interactive-page wiring");
+    return true;
+  }
+
+  if (!isSameOrigin(req)) {
+    jsonError(res, 403, "bad_origin", "cross-origin posts are not allowed");
+    return true;
+  }
+
+  const provided = req.headers?.["x-easy-post-token"];
+  const headerToken = Array.isArray(provided) ? provided[0] : provided;
+  if (typeof headerToken !== "string" || headerToken.length === 0) {
+    jsonError(res, 401, "missing_token", "X-Easy-Post-Token header required");
+    return true;
+  }
+  // Constant-time compare to avoid timing side-channels (overkill given the
+  // GUID gate already protects us, but cheap and right).
+  const a = Buffer.from(headerToken);
+  const b = Buffer.from(mount.postToken);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    jsonError(res, 403, "bad_token", "post token does not match this mount");
+    return true;
+  }
+
+  let body: Buffer;
+  try {
+    body = await readBody(req, MAX_POST_BYTES);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "body_read_failed";
+    if (msg === "body_too_large") {
+      jsonError(res, 413, "too_large", `body exceeds ${MAX_POST_BYTES} bytes`);
+    } else {
+      jsonError(res, 400, "bad_body", msg);
+    }
+    return true;
+  }
+
+  let payload: { kind?: unknown; text?: unknown; data?: unknown };
+  try {
+    payload = JSON.parse(body.toString("utf-8"));
+  } catch {
+    jsonError(res, 400, "bad_json", "body must be JSON");
+    return true;
+  }
+
+  const kind = payload?.kind === "reply" ? "reply" : payload?.kind === "message" ? "message" : null;
+  if (!kind) {
+    jsonError(res, 400, "bad_kind", 'kind must be "message" or "reply"');
+    return true;
+  }
+  const text = typeof payload?.text === "string" ? payload.text : "";
+
+  // Format the injected turn. Free-form 'message' kind lands as a plain user
+  // turn so the agent treats it like normal chat input. The 'reply' kind
+  // wraps with the [[e:web-page-reply]] marker convention so the agent shape
+  // can recognise a structured response from a hosted page it created.
+  let injectedMessage: string;
+  if (kind === "message") {
+    injectedMessage = text.trim() || "(empty message from hosted page)";
+    if (payload.data !== undefined) {
+      injectedMessage += `\n\n[data from page]\n\`\`\`json\n${JSON.stringify(payload.data, null, 2)}\n\`\`\``;
+    }
+  } else {
+    const dataBlock =
+      payload.data !== undefined
+        ? `\n\n\`\`\`json\n${JSON.stringify(payload.data, null, 2)}\n\`\`\``
+        : "";
+    injectedMessage = `[[e:web-page-reply mount=${mount.id}]]\n${text}${dataBlock}`;
+  }
+
+  const api = g().__hostSiteApi;
+  if (!api?.runtime?.subagent?.run) {
+    jsonError(res, 503, "not_ready", "host-site API not initialised");
+    return true;
+  }
+
+  try {
+    const idempotencyKey = `host_site_post_${mount.id}_${crypto.randomBytes(8).toString("hex")}`;
+    await api.runtime.subagent.run({
+      sessionKey: mount.ownerSessionKey,
+      message: injectedMessage,
+      deliver: false,
+      idempotencyKey,
+    });
+    jsonOk(res, { kind, injected: true });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    api.logger?.warn?.(`[host_site] post inject failed for mount ${mount.id}: ${msg}`);
+    jsonError(res, 502, "inject_failed", msg);
+  }
+  return true;
+}
+
+// ── Tool ─────────────────────────────────────────────────────────────────
+
+const HostSiteInput = {
+  type: "object",
+  required: ["action"],
+  properties: {
+    action: {
+      type: "string",
+      enum: ["mount", "list", "unmount"],
+      description:
+        "mount: publish a workspace dir at a GUID URL. list: show all current mounts. unmount: revoke a mount.",
+    },
+    workspaceId: {
+      type: "string",
+      description: "Workspace ID (UUID or slug). Required for 'mount'.",
+    },
+    dirPath: {
+      type: "string",
+      description:
+        "Path inside the workspace to host. Empty/omitted = workspace root. Must stay inside the workspace.",
+    },
+    name: {
+      type: "string",
+      description: "Optional human-readable label shown in 'list'.",
+    },
+    ttlMinutes: {
+      type: "number",
+      description:
+        "Optional time-to-live in minutes. Omit (default) for an indefinite mount that survives gateway restart.",
+    },
+    interactive: {
+      type: "boolean",
+      description:
+        "When true (default), the mount exposes the interactive-page wiring: a /__easy.js shim and a /__post__ endpoint that lets the page send messages back into your chat session. Set false for a pure static site that should not be able to post.",
+    },
+    id: {
+      type: "string",
+      description: "Mount ID returned by 'mount'. Required for 'unmount'.",
+    },
+  },
+} as const;
+
+function ok(data: Record<string, unknown>) {
+  return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
+}
+
+function fail(code: string, message: string) {
+  return { content: [{ type: "text" as const, text: JSON.stringify({ error: code, message }) }] };
+}
+
+export function createHostSiteTool(ctx?: { sessionKey?: string; agentId?: string }) {
+  const ownerSessionKey = ctx?.sessionKey;
+  const ownerAgentId = ctx?.agentId;
+  return {
+    name: "host_site",
+    label: "Host Site",
+    description:
+      "Publish a workspace directory at a GUID-routed URL: /__files__/<guid>/. " +
+      "Use for multi-file sites (HTML + CSS + JS + images + fonts) where sibling assets need " +
+      "to resolve relative to each other -- the case workspace_preview cannot cover. The browser " +
+      "loads index.html by default; relative refs like <link href=\"style.css\"> and <img src=\"logo.png\"> " +
+      "resolve under the mount. JS runs in a real browser context (no preview-sandbox limitations). " +
+      "Mounts are persistent across gateway restart by default; pass ttlMinutes to auto-expire. " +
+      "Files are read live from the workspace on each request, so edits show up on browser reload. " +
+      "By default the mount exposes an interactive-page wiring: the page can <script src=\"__easy.js\"></script> " +
+      "and call Easy.message(text, data) / Easy.reply(text, data) to send something back into your chat session. " +
+      "See the interactive-page skill for the full pattern. Pass interactive:false for a pure static site. " +
+      "The GUID is the access token -- anyone with the URL can fetch. Hand it only to the operator.",
+    parameters: HostSiteInput,
+    async execute(_callId: string, params: Record<string, unknown>) {
+      const action = params.action as string;
+      try {
+        switch (action) {
+          case "mount": {
+            const workspaceId = (params.workspaceId as string | undefined)?.trim();
+            if (!workspaceId) return fail("missing_params", "workspaceId is required for mount");
+
+            const ws = await workspaceGet(workspaceId);
+            if (!ws) return fail("workspace_not_found", `No workspace with id/slug: ${workspaceId}`);
+            if (!ws.localPath) {
+              return fail("workspace_no_path", `Workspace ${workspaceId} has no localPath`);
+            }
+
+            // Normalise dirPath: strip leading slash, collapse traversal, reject escapes.
+            const rawDir = (params.dirPath as string | undefined)?.trim() ?? "";
+            const stripped = rawDir.replace(/^\/+/, "").replace(/\\/g, "/");
+            const normDir = path.posix.normalize(stripped || ".");
+            if (normDir === ".." || normDir.startsWith("../") || normDir.includes("/../")) {
+              return fail("bad_dir_path", "dirPath must stay inside the workspace");
+            }
+            const dirPath = normDir === "." ? "" : normDir;
+
+            const absDir = path.resolve(ws.localPath, dirPath);
+            const root = path.resolve(ws.localPath);
+            if (!(absDir === root || absDir.startsWith(root + path.sep))) {
+              return fail("bad_dir_path", "dirPath escapes the workspace");
+            }
+            try {
+              const stat = await fs.stat(absDir);
+              if (!stat.isDirectory()) {
+                return fail("not_a_directory", `Not a directory: ${dirPath || "(root)"}`);
+              }
+            } catch {
+              return fail("dir_not_found", `Directory does not exist: ${dirPath || "(root)"}`);
+            }
+
+            const id = crypto.randomBytes(16).toString("hex");
+            const now = Date.now();
+            const ttlMin = params.ttlMinutes as number | undefined;
+
+            // Interactive wiring is on by default. Skip it only when explicitly
+            // false, or when the registration context didn't surface a
+            // sessionKey (so we have nothing to inject INTO). Tools created
+            // outside an active session — none today, but defensive — get a
+            // static-only mount, never a dangling post token.
+            const interactiveRequested = params.interactive !== false;
+            const interactive = interactiveRequested && !!ownerSessionKey;
+
+            const mount: SiteMount = {
+              id,
+              workspaceId: ws.id,
+              dirPath,
+              name: (params.name as string | undefined)?.trim() || undefined,
+              createdAt: now,
+              expiresAt:
+                typeof ttlMin === "number" && ttlMin > 0
+                  ? now + ttlMin * 60_000
+                  : undefined,
+              postToken: interactive ? crypto.randomBytes(16).toString("hex") : undefined,
+              ownerSessionKey: interactive ? ownerSessionKey : undefined,
+              ownerAgentId: interactive ? ownerAgentId : undefined,
+            };
+
+            const map = await loadMounts();
+            map.set(id, mount);
+            await persistMounts(map);
+
+            return ok({
+              id,
+              url: `/__files__/${id}/`,
+              workspaceId: ws.id,
+              dirPath,
+              name: mount.name ?? null,
+              interactive,
+              expiresAt: mount.expiresAt ? new Date(mount.expiresAt).toISOString() : null,
+              hint:
+                "Give the operator the full URL: https://<gateway-host>/__files__/" +
+                id +
+                "/  --  index.html loads by default and sibling assets (CSS, JS, images) resolve relative to that path. " +
+                "The trailing slash matters: without it, relative refs in the HTML resolve one level too high." +
+                (interactive
+                  ? " Interactive wiring is ON: include <script src=\"__easy.js\"></script> in your HTML, then call Easy.message(text, data) or Easy.reply(text, data) from page JS to send something back into this chat. See the interactive-page skill."
+                  : interactiveRequested
+                    ? " Interactive wiring DISABLED -- no sessionKey was captured at tool registration."
+                    : " Interactive wiring disabled (interactive:false)."),
+            });
+          }
+
+          case "list": {
+            const map = await loadMounts();
+            const now = Date.now();
+            const items: unknown[] = [];
+            let pruned = false;
+            for (const [id, mount] of map) {
+              if (mount.expiresAt && mount.expiresAt < now) {
+                map.delete(id);
+                pruned = true;
+                continue;
+              }
+              items.push({
+                id: mount.id,
+                url: `/__files__/${mount.id}/`,
+                workspaceId: mount.workspaceId,
+                dirPath: mount.dirPath,
+                name: mount.name ?? null,
+                createdAt: new Date(mount.createdAt).toISOString(),
+                expiresAt: mount.expiresAt ? new Date(mount.expiresAt).toISOString() : null,
+              });
+            }
+            if (pruned) await persistMounts(map);
+            return ok({ mounts: items });
+          }
+
+          case "unmount": {
+            const id = (params.id as string | undefined)?.trim();
+            if (!id) return fail("missing_params", "id is required for unmount");
+            const map = await loadMounts();
+            const had = map.delete(id);
+            if (had) await persistMounts(map);
+            return ok({ removed: had });
+          }
+
+          default:
+            return fail("unknown_action", `Unknown action: ${action}`);
+        }
+      } catch (err) {
+        return fail("error", err instanceof Error ? err.message : String(err));
+      }
+    },
+  };
+}

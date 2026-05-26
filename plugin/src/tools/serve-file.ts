@@ -19,6 +19,8 @@ import * as path from "path";
 import * as crypto from "crypto";
 import * as os from "os";
 
+import { tryServeMountedSite, tryServeMountedSitePost } from "./host-site.js";
+
 // ── Types ────────────────────────────────────────────────────────────────
 
 interface ServedFile {
@@ -150,17 +152,32 @@ export function removeServedFile(token: string): boolean {
 
 // ── HTTP handler (registered as plugin route) ────────────────────────────
 
-export function serveFileHttpHandler(req: any, res: any) {
+export async function serveFileHttpHandler(req: any, res: any) {
   const url = new URL(req.url ?? "/", "http://localhost");
-  // Path: /__files__/<token>/<...rest>
-  const parts = url.pathname.replace(/^\/+/, "").split("/");
-  // parts[0] = "__files__", parts[1] = token, parts[2+] = filename or sub-path
-  const token = parts[1];
-  if (!token) {
+  // /__files__/<token>[/<...rest>]. Use a regex rather than split() so we
+  // preserve the trailing-slash state of the rest segment (host-site needs
+  // it for relative-link resolution).
+  const m = url.pathname.match(/^\/__files__\/([^/]+)(\/.*)?$/);
+  if (!m) {
     res.writeHead(404, { "Content-Type": "text/plain" });
     res.end("Not found");
     return;
   }
+  const token = decodeURIComponent(m[1] ?? "");
+  const rest = m[2];
+
+  // host_site mounts share the /__files__ namespace (same 16-byte hex token
+  // shape). Dispatch first; if the token isn't a site mount, fall through to
+  // the ephemeral single-file lookup below. POSTs go to a separate dispatcher
+  // -- only site mounts accept POST (at /__post__); ephemeral files are GET only.
+  const method = (req.method || "GET").toUpperCase();
+  if (method === "POST") {
+    if (await tryServeMountedSitePost(token, rest, req, res)) return;
+    res.writeHead(405, { "Content-Type": "text/plain", Allow: "GET" });
+    res.end("POST not supported for this path");
+    return;
+  }
+  if (await tryServeMountedSite(token, rest, url.pathname, res)) return;
 
   const entry = getServedFile(token);
   if (!entry) {

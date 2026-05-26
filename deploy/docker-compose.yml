@@ -86,7 +86,10 @@ services:
       - "traefik.http.routers.jobs.entrypoints=web"
       - "traefik.http.routers.jobs.service=gateway"
       - "traefik.http.routers.jobs.priority=10"
-      # Served files (serve_file tool -- ephemeral content, QR codes)
+      # Served files (serve_file + host_site tools). The /__files__ route
+      # carries two payload types on the same token namespace: ephemeral
+      # single files (QR codes, etc.) and multi-file site mounts from
+      # host_site. The plugin handler dispatches on token type.
       - "traefik.http.routers.files.rule=PathPrefix(`/__files__`)"
       - "traefik.http.routers.files.entrypoints=web"
       - "traefik.http.routers.files.service=gateway"

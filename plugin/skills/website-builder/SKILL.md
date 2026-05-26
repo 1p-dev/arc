@@ -44,11 +44,65 @@ How to offer:
 For single-file HTML artifacts (one-shot, no dev server needed), use `workspace_preview` with `mode="wide"` instead. This skill is for projects that benefit from a real dev server (hot reload, multiple files, npm dependencies, routing).
 
 **Hard boundary:**
-- `workspace_preview` = single self-contained file only
+- `workspace_preview` = single self-contained file only (no sibling CSS/JS/images)
+- `host_site` = multi-file static site (HTML + CSS + JS + images) served from a workspace dir at `/__files__/<guid>/`. Pick this when the page has sibling assets but does NOT need npm/HMR.
+- Full dev server (this skill, sections below) = npm dependencies, framework routing, HMR
 - `preview_url` = already-hosted/running site
-- If a page uses sibling assets, framework routing, or HMR, do not try to fake it with `workspace_preview`
 
-## Workflow
+## Choose your path before scaffolding
+
+| If the site needs… | Use | Why |
+|---|---|---|
+| One self-contained HTML file, no sibling files | `workspace_preview` | Zero infra, one tool call |
+| Multiple files (HTML + CSS + JS + images), no npm, no HMR | `host_site` (jump to "Static multi-file via host_site" below) | Real web server, sibling refs resolve, browser-native JS — no preview-sandbox gotchas |
+| npm packages, framework routing, hot reload | Dev-server workflow (sections 1–7 below) | Vite/serve, sidecar, full toolchain |
+| An already-running URL | `preview_url` | Just iframe it |
+
+## Static multi-file via host_site
+
+When the operator wants a multi-page or asset-rich site but you do NOT need a build step, this is the lightest option. Files live in a workspace; the gateway serves them at a GUID URL on the existing `/__files__/` route (no new ingress).
+
+```
+workspace_create("brochure-site")
+workspace_write_file(id, "index.html", "...")
+workspace_write_file(id, "style.css", "...")
+workspace_write_file(id, "logo.svg", "...")
+host_site({ action: "mount", workspaceId: id })
+# → { url: "/__files__/<guid>/", id: "<guid>" }
+preview_url("https://<gateway-host>/__files__/<guid>/")
+```
+
+### The one rule: always use relative links
+
+Hosted sites live under a path prefix (`/__files__/<guid>/`), not at the domain root. **Use relative paths in every `href`, `src`, `import`, and `fetch()`** so they resolve under the mount instead of flying past it.
+
+| Write | Not |
+|---|---|
+| `<link href="style.css">` | `<link href="/style.css">` |
+| `<img src="img/logo.svg">` | `<img src="/img/logo.svg">` |
+| `<script src="main.js">` | `<script src="/main.js">` |
+| `<a href="about.html">` | `<a href="/about.html">` |
+| `fetch("data.json")` | `fetch("/data.json")` |
+
+A leading slash means "from the domain root" and skips the GUID — the request goes to `https://<host>/style.css` and 404s. Relative paths (no leading slash) resolve against the current document URL, which is what you want.
+
+This is the only platform-specific footgun. The rest of the HTML/CSS/JS you write is normal.
+
+### Other host_site notes
+
+- `index.html` loads by default; subdirectories with their own `index.html` work the same way (`/__files__/<guid>/blog/` serves `blog/index.html`).
+- Edits to workspace files show up on next browser reload — files are read live on each request, no rebuild step.
+- Mounts are persistent across gateway restart. Pass `ttlMinutes` if you want auto-expiry, or call `host_site({ action: "unmount", id })` when done.
+- The GUID IS the access token — only hand the URL to the operator; do not paste it into shared logs.
+- JS runs normally in a real browser context, unlike `workspace_preview` where inline JS can misbehave in the preview sandbox.
+
+### Want the page to send results back to your chat?
+
+The mount also exposes an interactive-page wiring: include `<script src="__easy.js"></script>` and the page gets `window.Easy.message(text, data)` / `Easy.reply(text, data)` to post into your chat session. Use it for choice pages, custom forms, pickers, drop zones — anything where the operator interacts and you need the result. Full pattern lives in the **`interactive-page`** skill; load it when you want that behaviour.
+
+Continue below only if the operator needs npm/HMR/framework routing.
+
+## Dev-server workflow (npm / HMR / frameworks)
 
 ### 1. Set up the workspace
 

@@ -5,6 +5,7 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
 import { jobsHttpHandler } from "../http-handler.js";
 import { serveFileHttpHandler } from "../tools/serve-file.js";
+import { initHostSite } from "../tools/host-site.js";
 import { createBrandingHttpHandler } from "../site-settings.js";
 import { handleWorkspaceOAuthCallback } from "../tools/workspace-sync.js";
 import { nodeRedHttpHandler } from "../node-red-proxy.js";
@@ -16,7 +17,9 @@ import { avatarAssetsDir } from "../agent-provision.js";
  *   - `/__jobs__/...` — workspace file serving with range requests +
  *     chunked upload sessions + voice session/credential endpoints
  *   - `/__files__/...` — generic file-serve handler (skill assets,
- *     workspace media)
+ *     workspace media). The handler also dispatches host_site
+ *     directory mounts on a token-match, so multi-file static sites
+ *     piggy-back on this same route (see plugin/src/tools/host-site.ts).
  *   - `/__branding__/...` — operator-customisable branding assets
  *     (logo, favicon, theme) read from a stateDir-rooted directory
  *   - `/__avatars__/<agentId>` — agent avatar lookup. Replaces the
@@ -37,6 +40,7 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
     auth: "plugin",
     match: "prefix",
   });
+  initHostSite(stateDir, api);
   api.registerHttpRoute({
     path: "/__files__",
     handler: serveFileHttpHandler,
