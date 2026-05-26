@@ -60,6 +60,7 @@ const handleStart = async (rt) => {
   const store = useState(rt, "conductor");
   const run = {
     ref: STATE_KEY,
+    runId: rt.runId,         // surfaces in the injected briefing so an autonomous driver can quote it back in flow_step calls
     flowName,
     driverSessionKey,
     inputs: input.inputs ?? {},
@@ -173,11 +174,11 @@ const buildBriefing = (run, step, steps) => {
   if (stale) {
     run.stepShows[step.name] = { lastFullTurn: run.turn, lastFullAt: Date.now(), visits: (prior?.visits ?? 0) + 1 };
     return `Flow "${run.flowName}" — step ${n} of ${total}: **${step.name}**\n\n${step.body}${branchLine}\n\n` +
-      `Do ONLY this step. When done, report with flow_step({action:"complete", runId, result}) ` +
-      `(or "branch"/"fail"/"return"/"stop"). Lost the thread? flow_step({action:"whereami", runId}).`;
+      `runId: \`${run.runId}\`. Do ONLY this step. When done, report with flow_step({action:"complete", runId:"${run.runId}", result}) ` +
+      `(or "branch"/"fail"/"return"/"stop"). Lost the thread? flow_step({action:"whereami", runId:"${run.runId}"}).`;
   }
   run.stepShows[step.name] = { lastFullTurn: prior.lastFullTurn, lastFullAt: prior.lastFullAt, visits: prior.visits + 1 };
-  return `Now do step ${n}/${total}: **${step.name}**${branchLine}\n(You have the full step above; flow_step({action:"whereami", runId}) to re-show it.)`;
+  return `Now do step ${n}/${total}: **${step.name}**${branchLine}\n(runId \`${run.runId}\`. You have the full step above; flow_step({action:"whereami", runId:"${run.runId}"}) to re-show it.)`;
 };
 
 // --- helpers ------------------------------------------------------------------
