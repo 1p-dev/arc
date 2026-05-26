@@ -667,7 +667,16 @@ export default function Sidebar() {
   const { developmentMode } = useDevelopmentMode();
   const showDevelopmentMenu = DEVELOPMENT_ENABLED && developmentMode;
   const { resetChat } = useSession();
-  const { settings: siteSettings, initials } = useSiteSettings();
+  const { settings: siteSettings, initials, derivedAvatarUrl } = useSiteSettings();
+  // Component-local flag for "the Gravatar lookup 404'd or errored" so
+  // we fall through to initials cleanly instead of rendering a broken
+  // <img>. Reset whenever the underlying source changes so a new
+  // uploaded avatar or a renamed user gets a fresh chance to load.
+  const [gravatarFailed, setGravatarFailed] = useState(false);
+  useEffect(() => { setGravatarFailed(false); }, [siteSettings.userAvatarDataUrl, derivedAvatarUrl]);
+  const resolvedAvatarSrc =
+    siteSettings.userAvatarDataUrl
+    ?? (!gravatarFailed ? derivedAvatarUrl : null);
   const visibleNavItems = navItems;
 
   const toggleMenu = useCallback((key: string) => {
@@ -722,8 +731,14 @@ export default function Sidebar() {
             className={`shrink-0 rounded-full bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center overflow-hidden cursor-pointer transition-colors hover:bg-sidebar-primary/90 ${collapsed ? "w-9 h-9" : "w-10 h-10"}`}
             title={previewActive ? "Hide sidebar" : collapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
-            {siteSettings.userAvatarDataUrl ? (
-              <img src={siteSettings.userAvatarDataUrl} alt="" className="w-full h-full object-cover" draggable={false} />
+            {resolvedAvatarSrc ? (
+              <img
+                src={resolvedAvatarSrc}
+                alt=""
+                className="w-full h-full object-cover"
+                draggable={false}
+                onError={() => setGravatarFailed(true)}
+              />
             ) : (
               <span className="text-sm font-bold tracking-wider">{initials}</span>
             )}

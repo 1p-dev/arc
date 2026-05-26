@@ -10,6 +10,7 @@ import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
+import { colorToHslTriplet } from "@/lib/brand-color";
 import { GatewayContext } from "@/gateway/store";
 import OperatorInbox from "./OperatorInbox";
 import { NotesButton } from "./notes/NotesButton";
@@ -500,7 +501,16 @@ export default function Layout() {
   };
 
   const { activeSession, chatActive, resetChat, chatTitle, setChatTitle } = useSession();
-  const { settings: siteSettings, initials } = useSiteSettings();
+  const { settings: siteSettings, initials, derivedAvatarUrl } = useSiteSettings();
+  // Same precedence as the Sidebar user-card: uploaded avatar wins,
+  // then the Gravatar derived from userName, then initials. Tracking
+  // load failure locally so a 404 from Gravatar falls through to
+  // initials instead of showing a broken <img>.
+  const [topbarGravatarFailed, setTopbarGravatarFailed] = useState(false);
+  useEffect(() => { setTopbarGravatarFailed(false); }, [siteSettings.userAvatarDataUrl, derivedAvatarUrl]);
+  const mobileAvatarSrc =
+    siteSettings.userAvatarDataUrl
+    ?? (!topbarGravatarFailed ? derivedAvatarUrl : null);
 
   /*
    * Topbar color resolution. When `siteSettings.topbarColor` is unset
@@ -511,6 +521,25 @@ export default function Layout() {
    * contrast (dark icons/text). Hex parsing covers the common picker
    * output; anything else falls through to dark-mode contrast.
    */
+  // Accent-color runtime override. The operator's branding choice
+  // turns into an `H S% L%` triplet that we slap onto :root as
+  // `--brand-icon`, so every consumer that reads
+  // `hsl(var(--brand-icon))` (sidebar nav icons, pills, the right-
+  // panel toggle, voice button, sparkle FAB, status chips) picks up
+  // the brand without per-consumer rewires. Cleared on unmount or
+  // when the operator clears their accent setting so the default
+  // figma-token value (#5354D8 indigo) wins again.
+  useEffect(() => {
+    const triplet = colorToHslTriplet(siteSettings.accentColor);
+    const root = document.documentElement;
+    if (triplet) {
+      root.style.setProperty("--brand-icon", triplet);
+    } else {
+      root.style.removeProperty("--brand-icon");
+    }
+    return () => { root.style.removeProperty("--brand-icon"); };
+  }, [siteSettings.accentColor]);
+
   const topbarBg = siteSettings.topbarColor || "hsl(var(--brand-950))";
   const topbarIsDark = useMemo(() => {
     const color = siteSettings.topbarColor?.trim();
@@ -964,8 +993,14 @@ export default function Layout() {
             title={siteSettings.userName || "Profile"}
             aria-label={siteSettings.userName ? `Open profile (${siteSettings.userName})` : "Open profile"}
           >
-            {siteSettings.userAvatarDataUrl ? (
-              <img src={siteSettings.userAvatarDataUrl} alt="" className="w-full h-full object-cover" draggable={false} />
+            {mobileAvatarSrc ? (
+              <img
+                src={mobileAvatarSrc}
+                alt=""
+                className="w-full h-full object-cover"
+                draggable={false}
+                onError={() => setTopbarGravatarFailed(true)}
+              />
             ) : (
               <span className="text-xs font-bold tracking-wider">{initials}</span>
             )}

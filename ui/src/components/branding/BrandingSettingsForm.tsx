@@ -154,6 +154,7 @@ export function BrandingSettingsForm({
   const [logoDataUrl, setLogoDataUrl] = useState<string | undefined>(settings.siteLogoDataUrl);
   const [topbarLogoDataUrl, setTopbarLogoDataUrl] = useState<string | undefined>(settings.topbarLogoDataUrl);
   const [topbarColor, setTopbarColor] = useState<string | undefined>(settings.topbarColor);
+  const [accentColor, setAccentColor] = useState<string | undefined>(settings.accentColor);
   const [userName, setUserName] = useState(settings.userName || "");
   const [userRole, setUserRole] = useState(settings.userRole || "Head of AI");
   const [userAvatarDataUrl, setUserAvatarDataUrl] = useState<string | undefined>(settings.userAvatarDataUrl);
@@ -167,12 +168,13 @@ export function BrandingSettingsForm({
     setLogoDataUrl(settings.siteLogoDataUrl);
     setTopbarLogoDataUrl(settings.topbarLogoDataUrl);
     setTopbarColor(settings.topbarColor);
+    setAccentColor(settings.accentColor);
     setUserName(settings.userName || "");
     setUserRole(settings.userRole || "Head of AI");
     setUserAvatarDataUrl(settings.userAvatarDataUrl);
   }, [
     settings.siteName, settings.siteDescription, settings.siteLogoDataUrl,
-    settings.topbarLogoDataUrl, settings.topbarColor,
+    settings.topbarLogoDataUrl, settings.topbarColor, settings.accentColor,
     settings.userName, settings.userRole, settings.userAvatarDataUrl,
   ]);
 
@@ -212,6 +214,7 @@ export function BrandingSettingsForm({
         siteLogoDataUrl: logoDataUrl ?? null,
         topbarLogoDataUrl: topbarLogoDataUrl ?? null,
         topbarColor: topbarColor ?? null,
+        accentColor: accentColor ?? null,
         userName: nextUserName,
         userRole: nextUserRole,
         userAvatarDataUrl: userAvatarDataUrl ?? null,
@@ -224,7 +227,7 @@ export function BrandingSettingsForm({
       setSaving(false);
     }
   }, [
-    companyName, description, logoDataUrl, topbarLogoDataUrl, topbarColor,
+    companyName, description, logoDataUrl, topbarLogoDataUrl, topbarColor, accentColor,
     userName, userRole, userAvatarDataUrl,
     onComplete, settings.brandingCompletedAt, update,
   ]);
@@ -378,6 +381,73 @@ export function BrandingSettingsForm({
           >
             <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: getPreviewTextColor(topbarColor) }}>
               Preview
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* ----- Accent color picker -----
+           Drives the `--brand-icon` CSS variable at runtime via the
+           Layout effect, so every highlight surface in the app follows
+           the operator's brand: pills (Subagent toggle, In-app on-state
+           badge), sidebar nav icons, the right-panel toggle, voice
+           button, sparkle FABs, focus rings, status dots. */}
+      <div className="border-t border-border pt-5">
+        <div className="mb-3">
+          <h3 className="text-sm font-semibold text-foreground">Accent color</h3>
+          <p className="text-xs text-muted-foreground">
+            The highlight color used across pills, sidebar icons, buttons, and other accents.
+            Leave empty to use the default indigo.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="color"
+              value={accentColor && /^#[0-9a-fA-F]{6}$/.test(accentColor) ? accentColor : "#5354D8"}
+              onChange={(e) => setAccentColor(e.target.value)}
+              className="w-12 h-12 rounded-full border border-border cursor-pointer overflow-hidden p-0 bg-transparent"
+              aria-label="Accent color"
+            />
+            <span className="text-xs text-muted-foreground">Pick</span>
+          </label>
+          <input
+            type="text"
+            value={accentColor ?? ""}
+            onChange={(e) => setAccentColor(e.target.value.trim() || undefined)}
+            placeholder="#5354D8"
+            className="h-9 w-32 rounded-full border border-border bg-background px-4 text-xs font-mono text-foreground placeholder:text-muted-foreground outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
+            aria-label="Accent color hex"
+          />
+          {accentColor && (
+            <button
+              type="button"
+              onClick={() => setAccentColor(undefined)}
+              className="text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+            >
+              Reset to default
+            </button>
+          )}
+          {/* Live preview — three of the surfaces that pick up this
+              color so the operator sees the effect before saving. */}
+          <div className="ml-auto inline-flex items-center gap-2">
+            <span
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border"
+              style={{
+                backgroundColor: accentColor ? `${accentColor}1a` : "hsl(var(--brand-icon) / 0.1)",
+                color: accentColor || "hsl(var(--brand-icon))",
+                borderColor: accentColor ? `${accentColor}4d` : "hsl(var(--brand-icon) / 0.3)",
+              }}
+            >
+              <span className="inline-block w-1.5 h-1.5 rounded-full" style={{ backgroundColor: accentColor || "hsl(var(--brand-icon))" }} />
+              Pill
+            </span>
+            <span
+              className="inline-flex items-center justify-center w-7 h-7 rounded-md text-white"
+              style={{ backgroundColor: accentColor || "hsl(var(--brand-icon))" }}
+              aria-label="Button preview"
+            >
+              ✓
             </span>
           </div>
         </div>

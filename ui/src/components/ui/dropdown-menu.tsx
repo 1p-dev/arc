@@ -44,9 +44,17 @@ const DropdownMenuSubContent = React.forwardRef<
   <DropdownMenuPrimitive.SubContent
     ref={ref}
     className={cn(
-      "z-50 min-w-[8rem] overflow-hidden rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
+      // z-[60] sits one tier above the project's other z-50 sticky
+      // surfaces (sidebar restore overlay, search filter bar) so dropdown
+      // panes don't render visually behind them. collisionPadding gives
+      // Radix breathing room when the trigger sits near the edge of a
+      // scroll container — Zendesk #275 reported sub-menus rendering
+      // "underneath the file row" which is the exact symptom of a
+      // not-enough-flip-space collision.
+      "z-[60] min-w-[8rem] overflow-hidden rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
       className,
     )}
+    collisionPadding={8}
     {...props}
   />
 ));
@@ -61,10 +69,20 @@ const DropdownMenuContent = React.forwardRef<
       ref={ref}
       sideOffset={arrow ? 0 : sideOffset}
       arrowPadding={arrow ? 40 : undefined}
+      // collisionPadding=8 lets Radix flip the menu above the trigger
+      // when it would otherwise land off-screen past a scroll-container
+      // bottom edge. avoidCollisions is on by default but we set it
+      // explicitly so future-us doesn't accidentally remove the flip.
+      collisionPadding={8}
+      avoidCollisions
       className={cn(
+        // z-[60] for the same reason SubContent uses it — beats every
+        // other z-50 element on the page (sticky filter bars, the
+        // ReconnectingBanner overlay) so portal'd menus aren't visually
+        // covered.
         arrow
-          ? "z-50 min-w-[8rem] overflow-visible rounded-xl border bg-popover p-1 text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
-          : "z-50 min-w-[8rem] overflow-hidden rounded-xl border bg-popover p-1 text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
+          ? "z-[60] min-w-[8rem] overflow-visible rounded-xl border bg-popover p-1 text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+          : "z-[60] min-w-[8rem] overflow-hidden rounded-xl border bg-popover p-1 text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
         className,
       )}
       {...props}

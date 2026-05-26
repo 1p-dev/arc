@@ -629,6 +629,21 @@
   border-radius: 0.5rem;
 }
 
+/* Right-panel toggle "you haven't found me yet" nudge.
+   Subtler than the bell's alert-flash — gentle breathing scale +
+   shadow swell so it doesn't read as an error. Stops on first open
+   (see ChatArtifactWorkspace.tsx — flag persisted in localStorage). */
+@keyframes pulse-soft {
+  0%, 100% {
+    box-shadow: 0 0 0 0 hsl(var(--brand-icon) / 0.4);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 0 6px hsl(var(--brand-icon) / 0);
+    transform: scale(1.04);
+  }
+}
+
 /* User prompt card page transitions */
 @keyframes slide-in-right {
   from { transform: translateX(20px); opacity: 0; }

@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { updateAppIcons } from "../lib/generate-icon";
 import { setGatewayBaseUrl } from "../lib/agentAvatar";
+import { gravatarUrl, isEmailLike } from "../lib/gravatar";
 
 export interface SiteSettings {
   siteName: string;
@@ -19,6 +20,13 @@ export interface SiteSettings {
    *  to the default `hsl(var(--brand-950))` so the design stays the
    *  same out-of-the-box. Set via Settings → Branding → Topbar color. */
   topbarColor?: string;
+  /** Operator-chosen accent color. Hex string from a native color
+   *  picker by default. When set we override the `--brand-icon` CSS
+   *  variable on :root so every highlight surface in the app (pills,
+   *  sidebar nav icons, the right-panel toggle, voice button, sparkle
+   *  FAB) follows the operator's brand instead of the default
+   *  indigo #5354D8. */
+  accentColor?: string;
   /** The signed-in user's personal avatar. Distinct from the brand logo
    *  so the sidebar user-card doesn't conflate brand and user identity. */
   userAvatarDataUrl?: string;
@@ -47,6 +55,7 @@ function normaliseSettings(raw: unknown): SiteSettings {
   if (typeof value.siteLogoDataUrl === "string" && value.siteLogoDataUrl) settings.siteLogoDataUrl = value.siteLogoDataUrl;
   if (typeof value.topbarLogoDataUrl === "string" && value.topbarLogoDataUrl) settings.topbarLogoDataUrl = value.topbarLogoDataUrl;
   if (typeof value.topbarColor === "string" && value.topbarColor.trim()) settings.topbarColor = value.topbarColor.trim();
+  if (typeof value.accentColor === "string" && value.accentColor.trim()) settings.accentColor = value.accentColor.trim();
   if (typeof value.userAvatarDataUrl === "string" && value.userAvatarDataUrl) settings.userAvatarDataUrl = value.userAvatarDataUrl;
   if (typeof value.brandingCompletedAt === "string" && value.brandingCompletedAt) settings.brandingCompletedAt = value.brandingCompletedAt;
   if (typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt)) settings.updatedAt = value.updatedAt;
@@ -77,10 +86,20 @@ interface SiteSettingsContextValue {
   settings: SiteSettings;
   initials: string;
   ready: boolean;
+  /**
+   * Gravatar URL derived from `settings.userName` (treated as an email
+   * seed per product decision — see ui/src/lib/gravatar.ts for why).
+   * `null` when the username doesn't look like an email or before the
+   * SHA-256 has finished computing. Consumers use it as a fallback
+   * avatar source: uploaded `userAvatarDataUrl` always wins, otherwise
+   * this, otherwise initials.
+   */
+  derivedAvatarUrl: string | null;
   update: (patch: Partial<SiteSettings> & {
     siteLogoDataUrl?: string | null;
     topbarLogoDataUrl?: string | null;
     topbarColor?: string | null;
+    accentColor?: string | null;
     userAvatarDataUrl?: string | null;
   }) => Promise<void>;
 }
@@ -94,6 +113,31 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
 
   const initials = getInitials(settings.userName);
+
+  // Auto-derived Gravatar URL keyed off settings.userName. Treating the
+  // username as an email seed is the cheapest path (no sidecar schema
+  // change) — when it's a real email the operator's Gravatar serves;
+  // when it isn't (e.g. "admin"), `isEmailLike` short-circuits so we
+  // don't waste a network request on a guaranteed 404.
+  //
+  // The hash is computed via Web Crypto (async) so we keep the result
+  // in state. Recomputes only when `userName` changes — Gravatar URLs
+  // are content-addressed by hash, so a stable username produces a
+  // stable URL.
+  const [derivedAvatarUrl, setDerivedAvatarUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    if (!isEmailLike(settings.userName)) {
+      setDerivedAvatarUrl(null);
+      return;
+    }
+    gravatarUrl(settings.userName).then((url) => {
+      if (!cancelled) setDerivedAvatarUrl(url);
+    }).catch(() => {
+      if (!cancelled) setDerivedAvatarUrl(null);
+    });
+    return () => { cancelled = true; };
+  }, [settings.userName]);
 
   useEffect(() => {
     if (status !== "connected") {
@@ -125,6 +169,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     siteLogoDataUrl?: string | null;
     topbarLogoDataUrl?: string | null;
     topbarColor?: string | null;
+    accentColor?: string | null;
     userAvatarDataUrl?: string | null;
   }) => {
     let optimistic = normaliseSettings({ ...settings, ...patch });
@@ -172,7 +217,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   }, [gateway.httpBaseUrl, settings.siteName, settings.siteDescription, settings.siteLogoDataUrl, settings.updatedAt]);
 
   return (
-    <SiteSettingsContext.Provider value={{ settings, initials, ready, update }}>
+    <SiteSettingsContext.Provider value={{ settings, initials, ready, derivedAvatarUrl, update }}>
       {children}
     </SiteSettingsContext.Provider>
   );
