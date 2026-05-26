@@ -33,6 +33,11 @@ import * as path from "path";
 import * as crypto from "crypto";
 
 import { workspaceGet } from "./workspace-manager.js";
+import {
+  createPluginSubagentBackend,
+  createLoopbackGatewaySubagentBackend,
+  shouldFallbackToLoopbackSubagent,
+} from "../subagentRuntimeFallback.js";
 
 // ── Types ────────────────────────────────────────────────────────────────
 
@@ -480,19 +485,37 @@ export async function tryServeMountedSitePost(
     return true;
   }
 
+  // HTTP route handlers run outside a gateway request scope, so the
+  // in-process subagent backend will throw "subagent methods are only
+  // available during a gateway request". Same pattern injectMessageIntoSession
+  // uses for the flow-runtime injectIntoSession verb: try the in-process
+  // backend, fall back to a loopback gateway connection that re-enters with
+  // a proper scope.
+  const idempotencyKey = `host_site_post_${mount.id}_${crypto.randomBytes(8).toString("hex")}`;
+  const runRequest = {
+    sessionKey: mount.ownerSessionKey,
+    message: injectedMessage,
+    deliver: false,
+    idempotencyKey,
+  };
+
+  let backend = createPluginSubagentBackend(api);
   try {
-    const idempotencyKey = `host_site_post_${mount.id}_${crypto.randomBytes(8).toString("hex")}`;
-    await api.runtime.subagent.run({
-      sessionKey: mount.ownerSessionKey,
-      message: injectedMessage,
-      deliver: false,
-      idempotencyKey,
-    });
+    try {
+      await backend.run(runRequest);
+    } catch (err) {
+      if (!shouldFallbackToLoopbackSubagent(err)) throw err;
+      await backend.close().catch(() => undefined);
+      backend = await createLoopbackGatewaySubagentBackend();
+      await backend.run(runRequest);
+    }
     jsonOk(res, { kind, injected: true });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     api.logger?.warn?.(`[host_site] post inject failed for mount ${mount.id}: ${msg}`);
     jsonError(res, 502, "inject_failed", msg);
+  } finally {
+    await backend.close().catch(() => undefined);
   }
   return true;
 }

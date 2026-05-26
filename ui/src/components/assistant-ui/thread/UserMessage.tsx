@@ -9,6 +9,7 @@ import { WorkerTaskInitCard, parseWorkerTaskInitMarker } from "@/components/chat
 import { TaskEventCard, parseTaskEventMarker } from "@/components/chat/TaskEventCard";
 import { GatewayRestartCard, parseGatewayRestartMarker } from "@/components/chat/GatewayRestartCard";
 import { InboundEmailCard, InboundFlowMessageCard, parseInboundFlowMessageMarker } from "@/components/chat/InboundFlowMessageCard";
+import { WebPageReplyCard, parseWebPageReplyMarker } from "@/components/chat/WebPageReplyCard";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -147,6 +148,23 @@ export const UserMessage = memo(function UserMessage() {
           subject={inboundFlow.subject}
           auth={inboundFlow.auth}
           body={inboundFlow.body}
+        />
+      </MessagePrimitive.Root>
+    );
+  }
+
+  // Reply from a hosted interactive page: an `Easy.reply(text, data)` call
+  // from a `host_site` mount lands as `[[e:web-page-reply mount=<id>]]
+  // <text>\n\n```json\n<data>\n``` ` — swap the raw marker for a clean
+  // card with the source labelled and the body rendered as markdown.
+  const webPageReply = parseWebPageReplyMarker(rawText);
+  if (webPageReply) {
+    return (
+      <MessagePrimitive.Root>
+        <WebPageReplyCard
+          mountId={webPageReply.mountId}
+          text={webPageReply.text}
+          dataJson={webPageReply.dataJson}
         />
       </MessagePrimitive.Root>
     );

@@ -34,6 +34,29 @@ How to offer:
 - The task is trivial (single page, quick edit to an existing site)
 - You are already a dedicated coder/designer agent (you *are* the specialist)
 
+## Brief-gathering with an options page
+
+When the operator says "build me a website" or "make me a landing page" and the brief is open-ended, do NOT start writing HTML straight away. Use the `interactive-page` skill to build an **options page** that gathers the design brief visually, then build the actual site from the answers.
+
+This works much better than asking design questions in chat because:
+
+- The operator can SEE styles side-by-side instead of imagining "minimal vs. bold from words".
+- One submit returns the whole brief at once — no 20-message Q&A.
+- The answers come back as structured JSON, so you build from a clear spec.
+
+What to put on the options page (pick what fits, not all of them):
+
+- **Style shortlist** — 3-5 mood-board thumbnails (use `refero-styles` to fetch real ones), operator clicks the closest match. Show screenshots, fonts, colour swatches.
+- **Layout shortlist** — 3-4 layout sketches (hero+grid, sidebar, single-column long-scroll, full-bleed).
+- **Colour picker** — a few palettes to choose from, or a free-pick swatch grid.
+- **Type checklist** — what sections does the site need? Hero, features, pricing, FAQ, contact, blog, gallery.
+- **Tone questions** — formal/playful, dense/spacious, photo-led/illustration-led.
+- **Content prompts** — name, tagline, hero copy, what the visitor should do.
+
+When the operator hits "build it" on the page, `Easy.reply("Brief ready", { style: "...", layout: "...", palette: [...], sections: [...], copy: {...} })`. You unmount the options page, then scaffold the real site from the brief.
+
+Skip the options page when the operator already has a clear brief ("a one-page resume site in the [[refero-styles]] of Stripe"), is iterating on an existing site, or asked for a specific small page (a landing for a single product they described in detail).
+
 ## When to use this skill
 
 - The user says "build me a website", "make a landing page", "create a web app"

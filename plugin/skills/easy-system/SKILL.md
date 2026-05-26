@@ -41,6 +41,7 @@ Nothing below describes internal code or deploy ops. Detail of that nature is pr
 | **Flowdown tools** | `flowdown-tools` | **Concrete Flowdown CLI, SDK, and gateway method surface for runs, builds, providers, trigger subscriptions, events, approvals, and diagnostics.** |
 | **Flow webhooks** | `flow-webhooks` | **Per-run inbound HTTP at `/webhooks/{name}` for flows that need an external service to call back (Stripe charge cleared, OAuth callback, internal microservice ack). One-shot, path-is-secret. Different from the `webhooks` skill (OpenClaw's persistent agent-trigger hooks at `/hooks/<name>`). Read when the operator asks "can my flow get a callback from X" or when authoring a `webhook-then-approve`-shaped flow. Requires `OPENCLAW_PUBLIC_URL` set on the gateway — query `flow.runtime.capabilities`.** |
 | **User Prompts** | `user-prompt` | **`user_prompt` tool — structured input forms (text / select / multi-select / file / secret), vault-backed secrets, UserPromptCard in chat. Read before collecting structured input mid-run.** |
+| **Interactive pages** | `interactive-page` | **`host_site` tool + `__easy.js` shim — publish a multi-file HTML/CSS/JS page from a workspace at a GUID URL and let it post results back into chat via `Easy.message()` / `Easy.reply()`. Use when chat markdown isn't the right surface: choice pages, custom forms, pickers, drop zones, drawing pads — anything visual that the operator interacts with. Pairs with `preview_url` for inline display.** |
 | **Image Generation** | `image-generation` | **Native model image output vs. the `image_generate` tool, 4 formats, `media/generated/` save path. Read before generating images.** |
 | **Live Translator** | `live-translator` | **In-chat real-time translator for multi-language group conversations. Maintains a participant registry, declares per-language proficiency, supports @-direction targeting, catch-me-up summaries, formality matching, ambiguity flagging, and side-channel commands. Read when the operator wants to bridge a multilingual chat or meeting.** |
 | **Security** | `agent-security` | **Secret handling, credential safety, data protection. Force-loaded baseline; read on demand for the full ruleset.** |
@@ -57,13 +58,16 @@ Nothing below describes internal code or deploy ops. Detail of that nature is pr
 - **Communication.** Reach the operator via Telegram / Slack / WhatsApp / email / Discord / Signal / iMessage / LINE / in-app. `ASK OPERATOR:` and `operator_notify` route by urgency.
 - **Sandboxing.** Tool profiles, allow / deny lists, and security groups let you forge scoped customer-facing agents safely.
 - **Learning.** Skills can be edited; new skills can be authored. What the agent learns lands in the right store so future sessions already know.
-- **Interactive UI.** `user_prompt` for structured forms, `preview_url` for iframe previews, `panel_command` for steering the visualiser and provider approval panes, `workspace_preview` for the canvas.
+- **Interactive UI.** `user_prompt` for structured forms in chat, `preview_url` for iframe previews of any URL, `panel_command` for steering the visualiser and provider approval panes, `workspace_preview` for the canvas (single file), `host_site` for publishing a multi-file workspace dir at a GUID URL (with optional interactive-page wiring so the page can post back into chat via `Easy.message()` / `Easy.reply()`).
+- **Hosted pages with chat callback.** When chat text isn't enough — colour pickers, choice grids, custom forms, drag-rearrange, drop zones — write HTML/CSS/JS into a workspace, call `host_site`, and the page becomes a live UI that posts results back into the agent's session. See the `interactive-page` skill.
 
 ## Canvas / Live preview
 
 The platform has a live preview pane beside the chat. Use `workspace_preview(workspaceId, path, mode)` to open it.
 
-`workspace_preview` is for **single files**: documents, markdown, images, PDFs, code files, and self-contained HTML. If the page depends on multiple files, sibling assets, framework routing, or a running dev server, use `preview_url` instead.
+`workspace_preview` is for **single files**: documents, markdown, images, PDFs, code files, and self-contained HTML. If the page depends on multiple files, sibling assets, framework routing, or a running dev server, use `host_site` (to publish from a workspace) or `preview_url` (to point at an already-running URL) instead.
+
+For pages that the operator interacts with and that should post results back into chat (choice pages, custom forms, pickers, drop zones, drawing pads, anything visual), use `host_site` and include the `__easy.js` shim — full pattern in the `interactive-page` skill.
 
 **Always open wide preview (`mode="wide"`) when:**
 - The user asks to edit a document, letter, report, article, or any text
@@ -74,6 +78,8 @@ The platform has a live preview pane beside the chat. Use `workspace_preview(wor
 **Document editing**: the preview pane automatically constrains markdown and text to a readable width (720px, centred) in wide mode. For HTML files, include your own width styling.
 
 **Running websites**: use `preview_url(url)` to show any already-hosted URL in the iframe preview pane. Always opens in wide mode. Use for dev servers, deployed sites, framework apps, or any browser-accessible multi-file site that the user might be editing. `preview_url` does not host the site for you.
+
+**Hosting from a workspace**: `host_site` publishes a workspace directory at `/__files__/<guid>/` (multi-file, sibling assets resolve, JS runs in a real browser context). Pair with `preview_url` for inline display. Persistent across gateway restart; pass `ttlMinutes` to auto-expire. Default interactive-page wiring lets the page post results back to the agent's chat — see the `interactive-page` skill.
 
 **Auto-refresh**: after the first `workspace_preview` call, subsequent writes to the same file refresh the preview automatically — do not call preview again unless switching to a different file or changing mode.
 
