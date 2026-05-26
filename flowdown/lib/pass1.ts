@@ -1135,7 +1135,7 @@ CHECKERS.R7 = (flow, options) => {
   const services = options.availableServiceIds ? new Set(options.availableServiceIds.map((id) => id.toLowerCase())) : null;
 
   const errs: LintResult[] = [];
-  const RUN_LINE = /^\s*[->*\s]*\**\s*(?:RUN\s+SKILL|RUN\s+FLOW|RUN\s+SCRIPT|RUN\s+JOB|ASK\s+OPERATOR)\s*:/i;
+  const RUN_LINE = /^\s*[->*\s]*\**\s*(?:RUN\s+SKILL|RUN\s+FLOW|RUN\s+HELPER|RUN\s+SCRIPT|RUN\s+JOB|ASK\s+OPERATOR)\s*:/i;
   const ADVISORY = /^\s*>\s*(?:\*\*)?(?:Hint|Skills|Notes|ON\s+ERROR|ON\s+TIMEOUT|Smoke)/i;
   // Match every backticked token. Capture the content; we filter shape
   // and resolution inside the loop.
