@@ -82,6 +82,7 @@ import {
 } from "./src/runtime/flowRunsTool.js";
 import { createFlowBuildTool as createFlowBuildToolV4 } from "./src/runtime/flowBuildTool.js";
 import { createFlowPatchTool } from "./src/runtime/flowPatchTool.js";
+import { createFlowInstantiateTool } from "./src/runtime/flowInstantiateTool.js";
 import { createFlowStepTool } from "./src/tools/flow-step.js";
 import { createFlowResponseTool } from "./src/runtime/flowResponseTool.js";
 // The mediator scaffolding (ensureMediatorAgent / complete_ask / fail_ask /
@@ -242,6 +243,12 @@ const teamOrchestration = {
     // accept the existing artifact in seconds instead of a full recompile. See
     // flowPatchTool.ts + runFlowPatchConfig.
     api.registerTool((_ctx: any) => createFlowPatchTool());
+
+    // flow_instantiate: fork a built flow to a new name with binding overrides
+    // (the variant is its own first-class flow; source untouched, immutable).
+    // Reuses the source artifact + the same re-accept smoke as flow_patch; no
+    // compile LLM. See flowInstantiateTool.ts + runFlowInstantiate.
+    api.registerTool((_ctx: any) => createFlowInstantiateTool());
 
     // complete_ask / fail_ask / touch / extend used to be mediator-LLM
     // verbs. Now that ask resolution doesn't route through an LLM

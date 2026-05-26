@@ -151,6 +151,7 @@ For full explanations of these routes, read `easy-flows`.
 | Compile into executable artifact | `flowdown-compile` |
 | Accept or run a build | `flowdown-compile` (creates a managed compile job that smokes and accepts), then `flowdown-tools` for inspection |
 | **Test a built flow with the user** ("test it", "try it", "let's check it", "is it doing the right thing") | `flow-test` (the testing-phase loop: run real cases grounded, show decisions + side effects in plain language, capture corrections to REVIEW.md + scenarios, patch + re-test, resumable) |
+| **Variant of a built flow with different config** ("same flow but for sales", "a copy with these settings") | `flow_instantiate` (forks to a new name with binding overrides in seconds; source untouched; the variant is its own first-class flow) |
 | Manage CLI, SDK, gateway methods, runs, providers, or diagnostics | `flowdown-tools` |
 | **Flow needs an external service to call back** ("Stripe will tell me when the charge clears", "OAuth callback", "internal microservice ack", anything `webhook-then-approve`-shaped) | `flow-webhooks` (per-run one-shot URL at `/webhooks/{name}`). Distinct from `provider-setup` which configures persistent trigger sources, and from the `webhooks` skill which covers OpenClaw's persistent agent-trigger hooks at `/hooks/<name>`. |
 | Set up a trigger source the workspace doesn't have yet (Zendesk webhook, custom poller, IMAP mailbox, etc.) | `provider-setup` |
