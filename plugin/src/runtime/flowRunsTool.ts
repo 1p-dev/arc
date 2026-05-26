@@ -352,17 +352,48 @@ function actualType(value: unknown): string {
 // Pairs with flow_runs_start (the canonical invoke tool) — flow_describe
 // shows the shape, flow_runs_start passes the typed input.
 
+/**
+ * Pull a named `## <Heading>` section body out of the flow's source FLOW.md.
+ * Returns the prose between the heading and the next `##` heading (trimmed),
+ * or "" if the file/section is missing. Used by flow_describe to surface
+ * sections the manifest doesn't carry (the long Description, the Setup steps).
+ */
+function extractFlowMdSection(flowPath: string | null | undefined, heading: string): string {
+  if (!flowPath || typeof flowPath !== "string") return "";
+  try {
+    const src = nodeFs.readFileSync(flowPath, "utf8");
+    const safe = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(`^##\\s+${safe}\\s*$`, "im");
+    const start = src.search(re);
+    if (start < 0) return "";
+    const afterHeading = src.indexOf("\n", start) + 1;
+    if (afterHeading <= 0) return "";
+    const rest = src.slice(afterHeading);
+    const next = rest.search(/^##\s/m);
+    return (next >= 0 ? rest.slice(0, next) : rest).trim();
+  } catch {
+    return "";
+  }
+}
+
 export function createFlowDescribeTool() {
   return {
     name: "flow_describe",
     label: "Describe Flow",
     description:
-      "Discover-before-call. Returns {flow: {name, description, triggers, entryPoint?, directCallable, " +
-      "howToInvoke}}. Check `directCallable` FIRST — if false, the flow can't be started via " +
-      "flow_runs_start with input; read `howToInvoke` for what to do instead (usually: fire its trigger, " +
-      "or add a `## Entry Point` to the FLOW.md and recompile). If true, `entryPoint.inputSchema` is the " +
-      "input contract and `entryPoint.exampleCall` shows a natural-language model. Always run this before " +
-      "flow_runs_start on a flow you haven't called this session. See the `flowdown-invoke` skill.",
+      "Discover-before-call. Returns {flow: {name, description, longDescription, requirements, setup, " +
+      "triggers, entryPoint?, directCallable, howToInvoke}}. `description` is the one-line tagline; " +
+      "`longDescription` is the full `## Description` section (what the flow IS FOR, in the operator's own " +
+      "words); `requirements` is the `## What This Process Needs` section (external dependencies the flow " +
+      "expects to exist); `setup` is the `## Setup` section (plain-English instructions for YOU to follow " +
+      "before the flow can run for the first time — e.g. \"collect the team's emails and add them to " +
+      "`contact-list:team`\"). If `setup` is non-empty, do those steps (or escalate to the operator) BEFORE " +
+      "calling flow_runs_start; otherwise the flow will park or fail on its first real run. Check " +
+      "`directCallable` FIRST — if false, the flow can't be started via flow_runs_start with input; read " +
+      "`howToInvoke` for what to do instead (usually: fire its trigger, or add a `## Entry Point` to the " +
+      "FLOW.md and recompile). If true, `entryPoint.inputSchema` is the input contract and " +
+      "`entryPoint.exampleCall` shows a natural-language model. Always run this before flow_runs_start on " +
+      "a flow you haven't called this session. See the `flowdown-invoke` skill.",
     parameters: {
       type: "object",
       required: ["workspaceId", "flowName"],
@@ -392,6 +423,9 @@ export function createFlowDescribeTool() {
       const description = (isPlainObject(report) && typeof report.description === "string")
         ? report.description
         : "";
+      const longDescription = extractFlowMdSection(build.flowPath, "Description");
+      const setup = extractFlowMdSection(build.flowPath, "Setup");
+      const requirements = extractFlowMdSection(build.flowPath, "What This Process Needs");
       const entryPoint = build.entryPointInputSchema
         ? {
             inputSchema: build.entryPointInputSchema,
@@ -420,6 +454,9 @@ export function createFlowDescribeTool() {
           sourceHash: build.sourceHash,
           shape: build.shape,
           description,
+          longDescription,
+          requirements,
+          setup,
           triggers,
           ...(entryPoint ? { entryPoint } : {}),
           /** True iff this flow can be started directly via flow_runs_start with `input`. */
