@@ -845,27 +845,27 @@ export default function Sidebar() {
       {(!collapsed || mobileOpen) && <SidebarRecentChats />}
 
       {/*
-       * Bottom-pinned user card. Was previously at the top of the
-       * sidebar — moved here to give the prime top real-estate to the
-       * primary nav (Chat / Activity / etc.) and treat user identity
-       * as ambient (matching Slack / Discord / VS Code / Notion). The
-       * avatar still doubles as the collapse trigger so the gesture
-       * the operator already knows keeps working. `mt-auto` on this
-       * block anchors the card + footer pair to the bottom of the
-       * flex column.
+       * Bottom-pinned unified user card. One row: avatar + name/role
+       * stacked + settings + logout + collapse, all together so it
+       * reads as a single "you" block instead of a floating card with
+       * orphaned icons underneath (first iteration of this move had a
+       * gap between card and icon row — looked broken). Matches the
+       * Slack/Discord/VS Code pattern of one consolidated identity
+       * footer. Avatar click still doubles as collapse trigger so the
+       * gesture operators already know keeps working.
+       *
+       * `mt-auto` pins the whole block to the bottom of the flex
+       * column when the recent-chats list above is short.
        */}
-      <div className={`mt-auto shrink-0 border-t border-sidebar-border ${collapsed ? "px-2 pt-3 pb-2" : "px-4 pt-4 pb-2"}`}>
-        <div className={`flex items-center gap-3 ${collapsed ? "justify-center" : ""}`}>
+      <div className={`mt-auto shrink-0 border-t border-sidebar-border ${collapsed ? "py-3 px-2" : "py-3 px-3"}`}>
+        <div className={`flex items-center gap-2 ${collapsed ? "flex-col" : ""}`}>
           {/*
-           * User avatar precedence:
-           *   1. siteSettings.userAvatarDataUrl -- uploaded via Settings → Branding
-           *   2. derived Gravatar (from userName) if it looks like an email
-           *   3. initials in a navy-filled circle -- text fallback
-           *
-           * Brand logos do NOT show here -- the user card represents
-           * the signed-in person, not the company.
-           *
-           * Round avatar per Figma spec. 40px expanded / 36px collapsed.
+           * Avatar precedence:
+           *   1. siteSettings.userAvatarDataUrl -- uploaded
+           *   2. derivedAvatarUrl -- Gravatar from userName if email-shaped
+           *   3. initials in a navy circle -- text fallback
+           * Brand logos do NOT show here -- this card is the person,
+           * not the company.
            */}
           <button
             onClick={previewActive ? requestHide : () => setCollapsed(!collapsed)}
@@ -885,81 +885,66 @@ export default function Sidebar() {
             )}
           </button>
           {!collapsed && (
-            <>
-              <div className="min-w-0 flex-1">
-                <div className="font-semibold text-sm text-sidebar-foreground truncate leading-5 tracking-tight">{siteSettings.userName}</div>
-                {siteSettings.userRole && (
-                  <span className="inline-flex items-center px-1 py-0.5 mt-1 rounded-[4px] bg-[hsl(var(--brand-900))] text-white text-xs font-medium leading-4 tracking-tight">{siteSettings.userRole}</span>
-                )}
-              </div>
-              {/* Collapse button — Figma 24×24 icon in a 32×32 hit target. */}
-              <button
-                onClick={() => setCollapsed(true)}
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors hidden md:flex shrink-0"
-                title="Collapse sidebar"
-              >
-                <PanelLeftClose className="w-6 h-6" strokeWidth={1.75} />
-              </button>
-              <button
-                onClick={() => setMobileOpen(false)}
-                className="text-muted-foreground hover:text-sidebar-foreground transition-colors md:hidden shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </>
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold text-sm text-sidebar-foreground truncate leading-tight tracking-tight">{siteSettings.userName}</div>
+              {siteSettings.userRole && (
+                <div className="text-[11px] text-muted-foreground truncate leading-tight mt-0.5">{siteSettings.userRole}</div>
+              )}
+            </div>
+          )}
+          {/* Icon trio: settings, logout, collapse. Tight square hit
+              targets so they sit flush against the name without the
+              big circular buttons we had before — those felt too heavy
+              for a bottom utility row. */}
+          <NavLink
+            to="/settings"
+            title="Settings"
+            className={({ isActive }) =>
+              `shrink-0 w-8 h-8 flex items-center justify-center rounded-lg transition-colors ${
+                isActive
+                  ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90"
+                  : "text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent"
+              }`
+            }
+          >
+            <SlidersHorizontal className="w-4 h-4" strokeWidth={2} />
+          </NavLink>
+          <button
+            onClick={async () => {
+              if (!isDirectMode()) {
+                try {
+                  const config = loadConfig();
+                  const api = createSidecarApi(getApiUrl(), () => config.sidecarToken);
+                  await api.logout();
+                } catch { /* best-effort */ }
+              }
+              saveConfig({ ...defaultConfig });
+              gateway.disconnect();
+            }}
+            title="Log out"
+            className="shrink-0 w-8 h-8 flex items-center justify-center rounded-lg text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
+          >
+            <LogOut className="w-4 h-4" strokeWidth={2} />
+          </button>
+          {!collapsed && (
+            <button
+              onClick={() => setCollapsed(true)}
+              className="shrink-0 w-8 h-8 rounded-lg items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors hidden md:flex"
+              title="Collapse sidebar"
+            >
+              <PanelLeftClose className="w-4 h-4" strokeWidth={2} />
+            </button>
+          )}
+          {!collapsed && (
+            <button
+              onClick={() => setMobileOpen(false)}
+              className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors md:hidden"
+              title="Close menu"
+            >
+              <X className="w-4 h-4" strokeWidth={2} />
+            </button>
           )}
         </div>
-      </div>
-
-      {/*
-       * Slim icon-only footer for Settings + Log out. Sits directly
-       * under the user card now (was previously `mt-auto` because the
-       * user card wasn't here yet — kept the `shrink-0` but removed
-       * the auto-margin since the user card above already pins the
-       * group to the bottom of the column).
-       */}
-      <div
-        className={`shrink-0 ${
-          collapsed && !mobileOpen
-            ? "py-3 flex flex-col items-center gap-1"
-            : "px-3 py-2 flex items-center justify-end gap-1"
-        }`}
-      >
-        <NavLink
-          to="/settings"
-          title="Settings"
-          className={({ isActive }) =>
-            `w-9 h-9 flex items-center justify-center rounded-full transition-colors ${
-              isActive
-                ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90"
-                : "text-sidebar-foreground hover:bg-sidebar-accent"
-            }`
-          }
-        >
-          {({ isActive }) => (
-            <SlidersHorizontal
-              className={`w-[18px] h-[18px] ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`}
-              strokeWidth={2}
-            />
-          )}
-        </NavLink>
-        <button
-          onClick={async () => {
-            if (!isDirectMode()) {
-              try {
-                const config = loadConfig();
-                const api = createSidecarApi(getApiUrl(), () => config.sidecarToken);
-                await api.logout();
-              } catch { /* best-effort */ }
-            }
-            saveConfig({ ...defaultConfig });
-            gateway.disconnect();
-          }}
-          title="Log out"
-          className="w-9 h-9 flex items-center justify-center rounded-full text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
-        >
-          <LogOut className="w-[18px] h-[18px] text-brand-icon" strokeWidth={2} />
-        </button>
       </div>
     </>
   );
