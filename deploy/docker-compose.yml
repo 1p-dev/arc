@@ -91,6 +91,33 @@ services:
       - "traefik.http.routers.files.entrypoints=web"
       - "traefik.http.routers.files.service=gateway"
       - "traefik.http.routers.files.priority=10"
+      # Agent avatars (plugin/src/register/http-routes.ts:212 registers
+      # /__avatars__/<agentId>; without an explicit route here the UI
+      # catch-all swallows requests and returns the SPA HTML instead of
+      # the avatar bytes, which is exactly the "broken image" symptom
+      # a user reported. Same shape as /__jobs__ + /__files__: route
+      # high-priority to the gateway service.)
+      - "traefik.http.routers.avatars.rule=PathPrefix(`/__avatars__`)"
+      - "traefik.http.routers.avatars.entrypoints=web"
+      - "traefik.http.routers.avatars.service=gateway"
+      - "traefik.http.routers.avatars.priority=10"
+      # Brand assets (logos uploaded via Settings -> Branding). Same
+      # broken-route class as /__avatars__ -- the plugin registers
+      # /__branding__/<asset> but Traefik wasn't routing it, so
+      # operator-uploaded logos 404'd in K8s.
+      - "traefik.http.routers.branding.rule=PathPrefix(`/__branding__`)"
+      - "traefik.http.routers.branding.entrypoints=web"
+      - "traefik.http.routers.branding.service=gateway"
+      - "traefik.http.routers.branding.priority=10"
+      # Workspace OAuth callback (Google Drive, Dropbox). Plugin
+      # registers /oauth/callback (+ a legacy alias under
+      # /plugin/team-orchestration/oauth/callback) but Traefik wasn't
+      # routing them, so workspace-sync OAuth would silently land on
+      # the SPA and look broken on K8s.
+      - "traefik.http.routers.oauth.rule=PathPrefix(`/oauth/`) || PathPrefix(`/plugin/team-orchestration/oauth/`)"
+      - "traefik.http.routers.oauth.entrypoints=web"
+      - "traefik.http.routers.oauth.service=gateway"
+      - "traefik.http.routers.oauth.priority=10"
       # Services
       - "traefik.http.services.gateway.loadbalancer.server.port=18789"
       - "traefik.http.services.sidecar.loadbalancer.server.port=8080"
