@@ -1382,6 +1382,17 @@ function ChatArtifactWorkspaceView({
     }
   }, [isPreviewActive, isWidePreview, isMobile, requestHide, requestShow, setPreviewActive, rightPanelVisible]);
 
+  // SidebarCollapseProvider lives in Layout (above the route), so the
+  // hidden-sidebar state set for wide preview survives navigation. Reset
+  // it on unmount so leaving the page (e.g. via the topbar logo) doesn't
+  // strand the next route with the sidebar still hidden.
+  useEffect(() => {
+    return () => {
+      requestShow();
+      setPreviewActive(false);
+    };
+  }, [requestShow, setPreviewActive]);
+
   useEffect(() => {
     if (!isMobile) return;
     // Skip when a forge bootstrap is in flight — it synchronously sets
