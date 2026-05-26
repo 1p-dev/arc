@@ -120,6 +120,10 @@ export interface UserPromptResult {
 export interface UserPromptCardProps {
   /** Tool call args (the form schema). */
   args: UserPromptArgs;
+  /** Stable id of this tool call. Used as the dedup key for the module-level
+   *  submitted/secret maps so concurrent or sequential prompts don't collide
+   *  on an empty id while still unanswered (see #33). */
+  toolCallId?: string;
   /** Parsed tool result (if already answered). */
   result?: UserPromptResult;
   /** Whether the tool call is still running (no result yet). */
@@ -619,14 +623,21 @@ function formatRemaining(ms: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
-export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpBaseUrl, agentId }: UserPromptCardProps) {
+export function UserPromptCard({ args, toolCallId, result, isRunning, onSubmit, gatewayHttpBaseUrl, agentId }: UserPromptCardProps) {
   const fields = useMemo(() => args.fields ?? [], [args.fields]);
   const skippable = args.skippable !== false;
   const promptId = result?.promptId ?? "";
+  // Stable per-prompt key for the module-level submitted/secret maps. The
+  // response marker below still uses promptId (wire format), but dedup MUST key
+  // on the tool-call id: a running prompt has no result, so promptId is "" and
+  // every unanswered prompt would collide on the same empty key -- once one
+  // secret was submitted, later prompts rendered as already-answered (the
+  // read-only "Secret stored securely" padlock, with no input). #33
+  const stableKey = toolCallId || promptId;
 
   // Determine state: check persistent set (survives remounts) + result status
   const isAnswered = !!result && result.status !== "waiting";
-  const [localSubmitted, setLocalSubmitted] = useState(() => submittedPrompts.has(promptId));
+  const [localSubmitted, setLocalSubmitted] = useState(() => submittedPrompts.has(stableKey));
   const [localSkipped, setLocalSkipped] = useState(false);
   const submitted = isAnswered || localSubmitted || localSkipped;
 
@@ -634,7 +645,7 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
   // countdown. Re-hydrate from the module-scoped map so the countdown survives
   // streaming-induced remounts.
   const [storedSecrets, setStoredSecrets] = useState<StoredSecretEntry[]>(
-    () => submittedSecrets.get(promptId) ?? [],
+    () => submittedSecrets.get(stableKey) ?? [],
   );
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => {
@@ -712,8 +723,8 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
         }
       }
       if (newlyStored.length) {
-        const merged = [...(submittedSecrets.get(promptId) ?? []), ...newlyStored];
-        submittedSecrets.set(promptId, merged);
+        const merged = [...(submittedSecrets.get(stableKey) ?? []), ...newlyStored];
+        submittedSecrets.set(stableKey, merged);
         setStoredSecrets(merged);
       }
 
@@ -752,12 +763,12 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
       const messageText = `${readableText}\n\n<!-- user_prompt_response:${promptId} ${payload} -->`;
 
       onSubmit(messageText, displayText);
-      submittedPrompts.add(promptId);
+      submittedPrompts.add(stableKey);
       setLocalSubmitted(true);
     } finally {
       setSubmitting(false);
     }
-  }, [answers, fields, promptId, onSubmit, gatewayHttpBaseUrl, agentId, skippedFields, submitting, localSubmitted, persistFlags]);
+  }, [answers, fields, promptId, stableKey, onSubmit, gatewayHttpBaseUrl, agentId, skippedFields, submitting, localSubmitted, persistFlags]);
 
   const handleSkipField = useCallback(() => {
     if (submitting || localSubmitted || localSkipped) return; // guard against double-fire
@@ -775,10 +786,10 @@ export function UserPromptCard({ args, result, isRunning, onSubmit, gatewayHttpB
       const payload = JSON.stringify({ skipped: true, answers: {} });
       const messageText = `Skipped.\n\n<!-- user_prompt_response:${promptId} ${payload} -->`;
       onSubmit(messageText, "Skipped");
-      submittedPrompts.add(promptId);
+      submittedPrompts.add(stableKey);
       setLocalSkipped(true);
     }
-  }, [isPaginated, isLastPage, currentPage, fields, promptId, onSubmit, handleSubmit, submitting, localSubmitted, localSkipped]);
+  }, [isPaginated, isLastPage, currentPage, fields, promptId, stableKey, onSubmit, handleSubmit, submitting, localSubmitted, localSkipped]);
 
   // -----------------------------------------------------------------------
   // Keyboard navigation

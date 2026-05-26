@@ -69,6 +69,16 @@ A flow declares its choice in the `## Shape` section of its `FLOW.md`
 > `flow_step` stepper). State-machine remains the default for anything that can
 > be expressed deterministically.
 
+## After the build — test it with the user (all shapes)
+
+Compiling is not the finish line. Once a flow of ANY shape has an accepted build,
+the testing phase is the same packaged loop: load `flow-test`. It runs the user's
+real cases (the shape decides how), shows each decision + side effect in plain
+language, captures corrections to `REVIEW.md` + locked scenarios, applies the
+right-sized fix, re-tests, and is resumable via a durable `TESTING.md` in the flow
+dir. A flow is "done" when the user's real cases pass grounded, not when the
+one-shot smoke passes.
+
 ## Do not
 
 - Do not pick a shape from the operator's wording ("quick job", "every 10

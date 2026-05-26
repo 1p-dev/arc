@@ -24,7 +24,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
-import { getContactList, countContacts } from "./contacts.js";
+import { getContactList, countContacts, listContacts } from "./contacts.js";
 
 function resolveArtifactPath(params: { flowPath: string; artifactCwd?: string }): string | null {
   if (!params.flowPath) return null;
@@ -221,4 +221,85 @@ export function validateEntryPointSchema(params: { flowPath: string; entryPointI
       "types as string with description \"contact id\"). See flowdown-compiler-contacts § Entry Point.",
     );
   }
+}
+
+// ---------------------------------------------------------------------------
+// Grounded acceptance (Piece 4) — make "accepted" mean "right", not just
+// "runs". The build gate blocks only shapes that CRASH; these checks surface the
+// SEMANTIC gaps the acceptance smoke stubs over — recipients that resolve to
+// no-one, and grounding sources that aren't there. The functions stay PURE
+// (they return human-readable issues and never throw), so they're reusable by
+// the blast-radius report and unit tests; the build wiring (runFlowBuild)
+// decides severity. As of 2026-05-25 the wiring promotes any returned issue to
+// a hard build failure: the catalogue is clean (28/28) and this is a new system
+// with no fleet to migrate, so an accepted build must actually work. See
+// planning/flow-review/README.md → Piece 4.
+// ---------------------------------------------------------------------------
+
+/** Recipients-reachable: every contact-list the flow addresses must resolve to
+ *  at least one real contact WITH a usable channel. Warns (does not throw) on a
+ *  missing list, an empty list, or a list whose members have no channel — all of
+ *  which mean "the flow would contact no-one" at run time. Scoped to flows that
+ *  actually address a `contact-list:` (same gate as validateRecipientResolution). */
+export function collectRecipientWarnings(params: { flowPath: string; artifactCwd?: string }): string[] {
+  const warnings: string[] = [];
+  const flowSrc = existsSync(params.flowPath) ? readFileSync(params.flowPath, "utf8") : "";
+  if (!/contact-list:/.test(flowSrc)) return warnings;
+  for (const id of collectDeclaredListIds(params)) {
+    if (!getContactList(id)) { warnings.push(`recipient list "${id}" does not exist in the directory`); continue; }
+    const members = listContacts({ listId: id });
+    if (members.length === 0) { warnings.push(`recipient list "${id}" is EMPTY — the flow would contact no-one`); continue; }
+    const reachable = members.filter((m) => Array.isArray(m.channels) && m.channels.length > 0);
+    if (reachable.length === 0) {
+      warnings.push(`recipient list "${id}" has ${members.length} member(s) but NONE has a reachable channel (email/telegram/...)`);
+    }
+  }
+  return warnings;
+}
+
+/** A bindings VALUE names a real data/KB file the flow reads — vs an HTTP route
+ *  (`webhookPath:"/webhooks/x"`), a payload field selector (`eventTypePath:
+ *  "eventType"`), a template, or a URL. The signal that says "file" is a data
+ *  extension on the value, NOT the key name: real grounding sources observed in
+ *  the catalogue (`accountsDataPath:"…/overdue.json"`, `knowledgeBaseSource:"…
+ *  /knowledge-base.md"`, `zendeskCredentialsPath:"config/credentials/zendesk.json"`)
+ *  all end in one; the false positives (`webhookPath`, `eventTypePath`) never do.
+ *  Keying off the value's extension catches the former and drops the latter. */
+const DATA_FILE_EXT = /\.(json|jsonl|ndjson|md|markdown|csv|tsv|txt|ya?ml)$/i;
+function namesGroundingFile(value: string): boolean {
+  if (value.includes("${") || /^https?:\/\//i.test(value)) return false; // templates / URLs
+  return DATA_FILE_EXT.test(value.trim());
+}
+
+/** Grounding-sources-exist: a flow that reads a data/KB FILE declared in
+ *  bindings.json must have that file present, or its grounded decisions run on
+ *  nothing. Warns (does not throw) on a declared source that isn't found.
+ *  Best-effort path resolution: flow dir, the workspace root (flowDir/../..), or
+ *  absolute. Scoped by the value's data-file extension (see namesGroundingFile)
+ *  so webhook routes / payload-field selectors don't false-positive. */
+export function collectGroundingWarnings(params: { flowPath: string; artifactCwd?: string }): string[] {
+  const warnings: string[] = [];
+  const flowDir = params.artifactCwd && isAbsolute(params.artifactCwd) ? params.artifactCwd : dirname(params.flowPath);
+  const bindingsPath = join(flowDir, "bindings.json");
+  if (!existsSync(bindingsPath)) return warnings;
+  let bindings: Record<string, unknown>;
+  try { bindings = JSON.parse(readFileSync(bindingsPath, "utf8")) as Record<string, unknown>; } catch { return warnings; }
+  // workspace root: a flow dir is conventionally <wsRoot>/flows/<flow>.
+  const wsRoot = dirname(dirname(flowDir));
+  for (const [key, value] of Object.entries(bindings)) {
+    if (typeof value !== "string" || !value.trim()) continue;
+    if (!namesGroundingFile(value)) continue;
+    const candidates = [join(wsRoot, value), join(flowDir, value), value];
+    if (!candidates.some((p) => existsSync(p))) {
+      warnings.push(`grounding source "${key}" = "${value}" not found — the flow reads it at run time, so its decisions would run on nothing`);
+    }
+  }
+  return warnings;
+}
+
+/** Combined grounded-acceptance warnings (recipients-reachable + grounding-
+ *  sources-exist). Surfaced at build time (warn-logged, non-blocking) and by the
+ *  catalogue blast-radius report. */
+export function collectGroundedAcceptanceWarnings(params: { flowPath: string; artifactCwd?: string }): string[] {
+  return [...collectRecipientWarnings(params), ...collectGroundingWarnings(params)];
 }

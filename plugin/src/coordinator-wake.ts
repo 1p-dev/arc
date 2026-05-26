@@ -32,15 +32,11 @@ import { randomUUID } from "node:crypto";
 
 import { listRuns, listTasks } from "./registry.js";
 import { markAutoBumpPending } from "./tools/auto-bump-pending.js";
+import { type TaggedLogger } from "./log.js";
 
 export const TASK_EVENT_MARKER = "[[oc:task-event]]";
 
 type TaskEventType = "completed" | "failed" | "dropped";
-
-interface Logger {
-  info: (msg: string) => void;
-  warn: (msg: string) => void;
-}
 
 export type SubagentRunFn = (params: {
   sessionKey: string;
@@ -115,7 +111,7 @@ export function wakeCoordinatorForTaskEvent(input: {
   reason?: string;
   workerSessionKey?: string | null;
   subagentRun?: SubagentRunFn;
-  logger: Logger;
+  logger: TaggedLogger;
 }): void {
   const {
     jobId,
@@ -135,6 +131,7 @@ export function wakeCoordinatorForTaskEvent(input: {
     // ~5s. Log so the regression is visible if it starts happening in
     // prod.
     logger.warn(
+      { evt: "coord-wake-subagent-missing", job: jobId, task: taskId },
       `coordinator-wake: subagentRun unavailable for ${eventType} of task ${taskId}; falling back to orchestrator stale-active nudge`,
     );
     return;
@@ -154,12 +151,14 @@ export function wakeCoordinatorForTaskEvent(input: {
       coordinatorSessionKey = await findCoordinatorSessionForTask(jobId, taskId);
     } catch (err) {
       logger.warn(
+        { evt: "coord-wake-lookup-failed", job: jobId, task: taskId },
         `coordinator-wake: coordinator lookup failed for ${eventType} of task ${taskId}: ${(err as Error)?.message ?? err}`,
       );
       return;
     }
     if (!coordinatorSessionKey) {
       logger.info(
+        { evt: "coord-wake-no-coordinator", job: jobId, task: taskId },
         `coordinator-wake: no coordinator session for run owning task ${taskId}; skipping ${eventType} nudge`,
       );
       return;
@@ -174,10 +173,12 @@ export function wakeCoordinatorForTaskEvent(input: {
         idempotencyKey: `task-event:${jobId}:${taskId}:${eventType}:${randomUUID()}`,
       });
       logger.info(
+        { evt: "coord-wake-delivered", job: jobId, task: taskId, session: coordinatorSessionKey },
         `coordinator-wake: ${eventType} nudge delivered to ${coordinatorSessionKey} for task ${taskId}`,
       );
     } catch (err) {
       logger.warn(
+        { evt: "coord-wake-deliver-failed", job: jobId, task: taskId, session: coordinatorSessionKey },
         `coordinator-wake: ${eventType} nudge deliver failed for task ${taskId}: ${(err as Error)?.message ?? err}`,
       );
     }

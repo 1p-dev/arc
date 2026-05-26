@@ -7,29 +7,24 @@ driver's report. It is the step-coordination twin of the `concierge` backbone.
 
 ## Status
 
-**Draft / dormant.** `artifact.mjs` is written + syntax-checked and uses the vendored
-`flowdown-runtime/stepper` (parity-tested against the gateway copy). It is **not yet
-wired** — nothing spawns it. The remaining wiring (the cutover), kept dormant so the
-working *inline* llm-stepped path (`flow_step`, e2e 9/9) cannot regress:
+**Wired + proven live, behind an opt-in gate (2026-05-24).** `artifact.mjs` (Option A,
+vendored `flowdown-runtime/stepper`, parity-tested) is spawned by `flow_runs_start` for
+`shape: llm-stepped` when the caller opts in (`backbone:"conductor"` per call, or
+`FLOWDOWN_CONDUCTOR_SPAWN=1`). The default is still the inline `flow_step` path, so the
+working inline llm-stepped e2e (9/9) cannot regress. `flow_step` has a conductor mode (a
+report on a spawned run completes the conductor's open ask → resume), and
+`askHuman deliver:"inject"` delivers each step into the driver session. Live e2e
+`tests/e2e-conductor-cutover.mjs` passes 7/7 (spawn → inject step 1 → flow_step complete
+→ resume → step 2 → complete → result).
 
-1. Register a `conductorExecutor` in `plugin/src/flowShapeExecutor.ts`.
-2. `flow_runs_start`: for `shape: llm-stepped`, parse the FLOW.md and spawn this
-   backbone with `{ driverSessionKey, flowName, steps, inputs }` (gate behind opt-in
-   until tested; otherwise keep returning `use_flow_step`).
-   - **Instantiation is a clean reuse:** `instantiateAgentFlowArtifact({ workspaceId,
-     flowName, flowPath, backbone: "conductor" })` already copies a named backbone's
-     `artifact.mjs` into the flow dir + returns the artifact spec (it takes a `backbone`
-     arg, default "concierge"). Then `vendorRuntimeIntoFlow` + `startArtifactRun` with
-     the input above. `driverSessionKey` = the calling agent's sessionKey from the tool
-     context. So the spawn side is small; the new bits are the gate + step 3.
-3. `flow_step` (the tool): when `runId` is a conductor run, complete the conductor's
-   pending ask (mark + publish `ask.completed`) instead of driving the in-memory loop.
-4. Extend `flowdown-executor` + `llm-stepped-flow-router`: the start path becomes
-   inject-driven (you receive an injected step rather than calling `flow_step start`).
-5. Integration-test the spawn → inject → report → resume loop, then flip the cutover.
+**Remaining to make it the default:** (a) autonomous-driver skill polish, so a driver
+agent loaded with the llm-stepped / flowdown-executor skill calls `flow_step` per
+injected step on its own; and (b) the default flip (drop the opt-in), which is an
+operator call because it changes the default execution path. The plumbing is done and
+proven; only the skill polish + the flip remain.
 
-See `planning/flowdown-v6/conductor.md` for the full spec, the A/B decision, and the
-control-loop wiring.
+See `planning/flowdown-v6/conductor.md` for the full spec, the A/B decision, the
+control-loop wiring, and the live-cutover record.
 
 ## How it runs
 

@@ -111,6 +111,13 @@ actually fire. So a build flows into a **testing phase with the user**:
 A flow is "done" when the user's real cases behave correctly, grounded — not when a
 one-shot acceptance smoke passes.
 
+**This loop is packaged: load `flow-test`.** It owns the testing phase end to end —
+run the user's real cases (shape-appropriately), show each decision + side effect in
+plain language, capture every correction to `REVIEW.md` + a locked scenario, apply the
+right-sized fix (`flow_patch` / revise / compile), re-test, and keep a durable
+`TESTING.md` so the session resumes across tabs. Route here as soon as a build is
+accepted, or when the user says "test / try / check / is it right" on a built flow.
+
 ## How Tools Fit In
 
 Read `flowdown-tools` whenever the next action needs a concrete platform operation rather than just source editing or explanation.
@@ -143,6 +150,7 @@ For full explanations of these routes, read `easy-flows`.
 | **Inbound channel-message flow** ("when I get a Telegram/Slack/email/etc. message, do X") | `flowdown` then `flowdown-compile`. The channel adapter **already exists** at the OpenClaw plugin layer; messages flow into the EventDispatcher as `channel.message:<channel>` events. Author the FLOW.md, compile it, done. **Do NOT run `provider-setup` for already-configured channels. Do NOT load `communication` (that's for outbound to the operator). Do NOT grep OpenClaw internals for routing tables.** |
 | Compile into executable artifact | `flowdown-compile` |
 | Accept or run a build | `flowdown-compile` (creates a managed compile job that smokes and accepts), then `flowdown-tools` for inspection |
+| **Test a built flow with the user** ("test it", "try it", "let's check it", "is it doing the right thing") | `flow-test` (the testing-phase loop: run real cases grounded, show decisions + side effects in plain language, capture corrections to REVIEW.md + scenarios, patch + re-test, resumable) |
 | Manage CLI, SDK, gateway methods, runs, providers, or diagnostics | `flowdown-tools` |
 | **Flow needs an external service to call back** ("Stripe will tell me when the charge clears", "OAuth callback", "internal microservice ack", anything `webhook-then-approve`-shaped) | `flow-webhooks` (per-run one-shot URL at `/webhooks/{name}`). Distinct from `provider-setup` which configures persistent trigger sources, and from the `webhooks` skill which covers OpenClaw's persistent agent-trigger hooks at `/hooks/<name>`. |
 | Set up a trigger source the workspace doesn't have yet (Zendesk webhook, custom poller, IMAP mailbox, etc.) | `provider-setup` |

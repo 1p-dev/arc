@@ -3,6 +3,8 @@ import { appendActivity, buildActivity, getJob, listTasks, recordTaskSession, sa
 import { getTaggedLogger } from "../log.js";
 import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 
+const log = getTaggedLogger("task-drop");
+
 /**
  * Drop a task that is no longer needed. Distinct from `task_fail` because:
  *
