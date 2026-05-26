@@ -885,64 +885,117 @@ export default function Sidebar() {
             )}
           </button>
           {!collapsed && (
-            <div className="min-w-0 flex-1">
-              <div className="font-semibold text-sm text-sidebar-foreground truncate leading-tight tracking-tight">{siteSettings.userName}</div>
-              {siteSettings.userRole && (
-                <div className="text-[11px] text-muted-foreground truncate leading-tight mt-0.5">{siteSettings.userRole}</div>
-              )}
-            </div>
+            <>
+              {/*
+               * Name + role becomes the trigger for a labeled dropdown
+               * menu — feedback was that the bare LogOut door-glyph in
+               * the icon row left people asking "what is that". By
+               * moving Settings + Log out behind a click on the user
+               * card (with their full text labels in the menu), nobody
+               * has to guess what an icon means.
+               */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="min-w-0 flex-1 text-left rounded-md hover:bg-sidebar-accent/60 transition-colors px-1.5 py-1 -mx-1.5 -my-1 flex items-center gap-1.5"
+                    title="Account menu"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-sm text-sidebar-foreground truncate leading-tight tracking-tight">{siteSettings.userName}</div>
+                      {siteSettings.userRole && (
+                        <div className="text-[11px] text-muted-foreground truncate leading-tight mt-0.5">{siteSettings.userRole}</div>
+                      )}
+                    </div>
+                    <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" strokeWidth={2} />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" side="top" className="min-w-[200px]">
+                  <DropdownMenuItem onClick={() => navigate("/settings")}>
+                    <SlidersHorizontal className="w-4 h-4 mr-2 text-brand-icon" />
+                    Settings
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={async () => {
+                      if (!isDirectMode()) {
+                        try {
+                          const config = loadConfig();
+                          const api = createSidecarApi(getApiUrl(), () => config.sidecarToken);
+                          await api.logout();
+                        } catch { /* best-effort */ }
+                      }
+                      saveConfig({ ...defaultConfig });
+                      gateway.disconnect();
+                    }}
+                    className="text-destructive focus:text-destructive"
+                  >
+                    <LogOut className="w-4 h-4 mr-2" />
+                    Log out
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              {/* Collapse button stays explicit + iconic: the panel-
+                  close glyph is widely recognised, and burying it in
+                  the menu would slow down the one gesture power users
+                  use the most. */}
+              <button
+                onClick={() => setCollapsed(true)}
+                className="shrink-0 w-8 h-8 rounded-lg items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors hidden md:flex"
+                title="Collapse sidebar"
+              >
+                <PanelLeftClose className="w-4 h-4" strokeWidth={2} />
+              </button>
+              <button
+                onClick={() => setMobileOpen(false)}
+                className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors md:hidden"
+                title="Close menu"
+              >
+                <X className="w-4 h-4" strokeWidth={2} />
+              </button>
+            </>
           )}
-          {/* Icon trio: settings, logout, collapse. Tight square hit
-              targets so they sit flush against the name without the
-              big circular buttons we had before — those felt too heavy
-              for a bottom utility row. */}
-          <NavLink
-            to="/settings"
-            title="Settings"
-            className={({ isActive }) =>
-              `shrink-0 w-8 h-8 flex items-center justify-center rounded-lg transition-colors ${
-                isActive
-                  ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90"
-                  : "text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent"
-              }`
-            }
-          >
-            <SlidersHorizontal className="w-4 h-4" strokeWidth={2} />
-          </NavLink>
-          <button
-            onClick={async () => {
-              if (!isDirectMode()) {
-                try {
-                  const config = loadConfig();
-                  const api = createSidecarApi(getApiUrl(), () => config.sidecarToken);
-                  await api.logout();
-                } catch { /* best-effort */ }
-              }
-              saveConfig({ ...defaultConfig });
-              gateway.disconnect();
-            }}
-            title="Log out"
-            className="shrink-0 w-8 h-8 flex items-center justify-center rounded-lg text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
-          >
-            <LogOut className="w-4 h-4" strokeWidth={2} />
-          </button>
-          {!collapsed && (
-            <button
-              onClick={() => setCollapsed(true)}
-              className="shrink-0 w-8 h-8 rounded-lg items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors hidden md:flex"
-              title="Collapse sidebar"
-            >
-              <PanelLeftClose className="w-4 h-4" strokeWidth={2} />
-            </button>
-          )}
-          {!collapsed && (
-            <button
-              onClick={() => setMobileOpen(false)}
-              className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors md:hidden"
-              title="Close menu"
-            >
-              <X className="w-4 h-4" strokeWidth={2} />
-            </button>
+          {/*
+           * Collapsed state: same dropdown, anchored to a small chevron
+           * under the avatar (since there's no name text to click). The
+           * avatar above still toggles re-expand on click.
+           */}
+          {collapsed && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="shrink-0 w-7 h-6 rounded-md flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
+                  title="Account menu"
+                >
+                  <ChevronDown className="w-4 h-4" strokeWidth={2} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" side="right" className="min-w-[200px]">
+                <DropdownMenuItem onClick={() => navigate("/settings")}>
+                  <SlidersHorizontal className="w-4 h-4 mr-2 text-brand-icon" />
+                  Settings
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={async () => {
+                    if (!isDirectMode()) {
+                      try {
+                        const config = loadConfig();
+                        const api = createSidecarApi(getApiUrl(), () => config.sidecarToken);
+                        await api.logout();
+                      } catch { /* best-effort */ }
+                    }
+                    saveConfig({ ...defaultConfig });
+                    gateway.disconnect();
+                  }}
+                  className="text-destructive focus:text-destructive"
+                >
+                  <LogOut className="w-4 h-4 mr-2" />
+                  Log out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
         </div>
       </div>
