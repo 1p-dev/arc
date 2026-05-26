@@ -20,6 +20,13 @@ export interface SiteSettings {
    *  to the default `hsl(var(--brand-950))` so the design stays the
    *  same out-of-the-box. Set via Settings → Branding → Topbar color. */
   topbarColor?: string;
+  /** Operator-chosen accent color. Hex string from a native color
+   *  picker by default. When set we override the `--brand-icon` CSS
+   *  variable on :root so every highlight surface in the app (pills,
+   *  sidebar nav icons, the right-panel toggle, voice button, sparkle
+   *  FAB) follows the operator's brand instead of the default
+   *  indigo #5354D8. */
+  accentColor?: string;
   /** The signed-in user's personal avatar. Distinct from the brand logo
    *  so the sidebar user-card doesn't conflate brand and user identity. */
   userAvatarDataUrl?: string;
@@ -48,6 +55,7 @@ function normaliseSettings(raw: unknown): SiteSettings {
   if (typeof value.siteLogoDataUrl === "string" && value.siteLogoDataUrl) settings.siteLogoDataUrl = value.siteLogoDataUrl;
   if (typeof value.topbarLogoDataUrl === "string" && value.topbarLogoDataUrl) settings.topbarLogoDataUrl = value.topbarLogoDataUrl;
   if (typeof value.topbarColor === "string" && value.topbarColor.trim()) settings.topbarColor = value.topbarColor.trim();
+  if (typeof value.accentColor === "string" && value.accentColor.trim()) settings.accentColor = value.accentColor.trim();
   if (typeof value.userAvatarDataUrl === "string" && value.userAvatarDataUrl) settings.userAvatarDataUrl = value.userAvatarDataUrl;
   if (typeof value.brandingCompletedAt === "string" && value.brandingCompletedAt) settings.brandingCompletedAt = value.brandingCompletedAt;
   if (typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt)) settings.updatedAt = value.updatedAt;
@@ -91,6 +99,7 @@ interface SiteSettingsContextValue {
     siteLogoDataUrl?: string | null;
     topbarLogoDataUrl?: string | null;
     topbarColor?: string | null;
+    accentColor?: string | null;
     userAvatarDataUrl?: string | null;
   }) => Promise<void>;
 }
@@ -160,6 +169,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     siteLogoDataUrl?: string | null;
     topbarLogoDataUrl?: string | null;
     topbarColor?: string | null;
+    accentColor?: string | null;
     userAvatarDataUrl?: string | null;
   }) => {
     let optimistic = normaliseSettings({ ...settings, ...patch });

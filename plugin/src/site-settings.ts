@@ -21,6 +21,13 @@ export interface SiteSettings {
   /** Operator-chosen topbar background colour (hex, hsl, etc).
    *  Falls back to the brand navy when unset. */
   topbarColor?: string;
+  /** Operator-chosen accent colour. Applied at runtime as a CSS
+   *  variable override on `--brand-icon`, so every highlight
+   *  surface (pills, sidebar nav icons, the right-panel toggle,
+   *  the voice button, sparkle icons) follows the operator's
+   *  brand instead of the default indigo #5354D8. Falls back to
+   *  the figma-token default when unset. */
+  accentColor?: string;
   /** Signed-in user's avatar — distinct from the brand logo. */
   userAvatarDataUrl?: string;
   /** Role/title shown under the user's name in the sidebar card. */
@@ -106,6 +113,11 @@ function normaliseSiteSettings(raw: unknown): SiteSettings {
   if (topbarLogo) settings.topbarLogoDataUrl = topbarLogo;
   const topbarColor = cleanTopbarColor(value.topbarColor);
   if (topbarColor) settings.topbarColor = topbarColor;
+  // Same validation shape as topbarColor — short CSS-colour string
+  // accepted as-is. UI sends a 7-char hex from the native picker by
+  // default; operators may paste hsl()/rgb() from a brand guide.
+  const accentColor = cleanTopbarColor(value.accentColor);
+  if (accentColor) settings.accentColor = accentColor;
   const avatar = cleanLogoDataUrl(value.userAvatarDataUrl);
   if (avatar) settings.userAvatarDataUrl = avatar;
   const role = cleanOptionalString(value.userRole, 80);
