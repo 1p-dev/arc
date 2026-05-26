@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Cog, Contact, FileText, GitFork, HardDrive, Home, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, Pencil, Pin, PlugZap, Search, Settings, SlidersHorizontal, Sparkles, SquarePen, Trash2, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Cog, Contact, FileText, GitFork, HardDrive, Home, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Settings, SlidersHorizontal, Sparkles, SquarePen, Trash2, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { AdvancedIcon } from "./icons/SidebarIcons";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useDevMode } from "@/contexts/DevModeContext";
@@ -704,6 +704,23 @@ export default function Sidebar() {
 
   const sidebarContent = (
     <>
+      {/* Bookmark-tab collapse toggle. Sits half-out over the
+          sidebar's right edge so it reads as the divider's handle
+          rather than crowding the nav items. Neutral grey since the
+          sidebar toggle is a power-user gesture, not an attention
+          grab (the brand colour stays reserved for the chat panel
+          first-discovery affordance). */}
+      <button
+        type="button"
+        onClick={previewActive ? requestHide : () => setCollapsed(!collapsed)}
+        className="hidden md:flex absolute bottom-[66px] right-0 translate-x-1/2 z-30 items-center justify-center h-14 w-6 bg-zinc-400 text-white shadow-lg hover:bg-zinc-500 transition-all cursor-pointer rounded-lg"
+        title={previewActive ? "Hide sidebar" : collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+      >
+        {collapsed
+          ? <ChevronRight className="h-4 w-4" strokeWidth={3.5} />
+          : <ChevronLeft className="h-4 w-4" strokeWidth={3.5} />}
+      </button>
       <nav className={`${collapsed && !mobileOpen ? "py-3 px-1 space-y-1.5" : "py-2 px-3 space-y-1"} shrink-0`}>
         {visibleNavItems.map((item) => {
           const isActive = item.to === "/"
@@ -935,17 +952,6 @@ export default function Sidebar() {
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-              {/* Collapse button stays explicit + iconic: the panel-
-                  close glyph is widely recognised, and burying it in
-                  the menu would slow down the one gesture power users
-                  use the most. */}
-              <button
-                onClick={() => setCollapsed(true)}
-                className="shrink-0 w-8 h-8 rounded-lg items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors hidden md:flex"
-                title="Collapse sidebar"
-              >
-                <PanelLeftClose className="w-4 h-4" strokeWidth={2} />
-              </button>
               <button
                 onClick={() => setMobileOpen(false)}
                 className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors md:hidden"
@@ -1027,7 +1033,7 @@ export default function Sidebar() {
 
 
       {!overrideHidden && <aside
-        className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-full overflow-hidden relative shrink-0 transition-[width,border] duration-150 ${
+        className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-full relative shrink-0 transition-[width,border] duration-150 ${
           collapsed ? "w-[54px]" : ""
         }`}
         style={!collapsed ? { width: sidebarWidth } : undefined}

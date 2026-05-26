@@ -1524,18 +1524,14 @@ function ChatArtifactWorkspaceView({
                       else { openLauncher(); }
                     }}
                     className={cn(
-                      // Brand-accent fill instead of `bg-muted` so the
-                      // toggle reads as an interactive surface against
-                      // the white chat background — a user flagged the
-                      // old grey-on-white tab as effectively invisible
-                      // and asked for "even a color change" to start.
-                      // Bookmark-tab geometry: when collapsed we sit
-                      // flush against the right edge and only round
-                      // the LEFT corners (so it visually "pokes out"
-                      // into the chat area rather than sitting on a
-                      // rounded pill); when expanded we straddle the
-                      // resize handle so all four corners round.
-                      "absolute top-[20%] z-10 flex h-20 w-7 items-center justify-center bg-[hsl(var(--brand-icon))] text-white shadow-md hover:bg-[hsl(var(--brand-icon))]/90 transition-all cursor-pointer",
+                      // Brand-accent fill so the toggle reads clearly
+                      // against the white chat background. Bookmark-tab
+                      // geometry: when collapsed we sit flush against
+                      // the right edge with only LEFT corners rounded
+                      // (poking into the chat area). When expanded we
+                      // straddle the resize handle so all four corners
+                      // round.
+                      "absolute top-[20%] z-10 flex h-14 w-6 items-center justify-center bg-[hsl(var(--brand-icon))] text-white shadow-lg hover:bg-[hsl(var(--brand-icon))]/90 transition-all cursor-pointer",
                       rightPanelVisible
                         ? "left-1/2 -translate-x-1/2 rounded-lg"
                         : "right-0 rounded-l-lg rounded-r-none",
@@ -1551,8 +1547,8 @@ function ChatArtifactWorkspaceView({
                     aria-label={rightPanelVisible ? "Close right panel" : "Open right panel"}
                   >
                     {rightPanelVisible
-                      ? <ChevronRight className="h-4 w-4" strokeWidth={2.5} />
-                      : <ChevronLeft className="h-4 w-4" strokeWidth={2.5} />}
+                      ? <ChevronRight className="h-4 w-4" strokeWidth={3.5} />
+                      : <ChevronLeft className="h-4 w-4" strokeWidth={3.5} />}
                   </button>
                 </div>
 
