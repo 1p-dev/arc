@@ -704,80 +704,6 @@ export default function Sidebar() {
 
   const sidebarContent = (
     <>
-      {/*
-       * Figma user card — replaces the older "BrandMark + site name"
-       * header. Avatar (rounded square 40px) + name + "Head of AI"
-       * navy badge + collapse icon on the right. In collapsed state we
-       * keep just the avatar centered to mirror the Figma's
-       * `Homepage - chat-Collapsed` variant.
-       */}
-      <div className={`shrink-0 ${collapsed ? "px-2 pt-3 pb-3" : "px-4 pt-4 pb-3"}`}>
-        <div className={`flex items-center gap-3 ${collapsed ? "justify-center" : ""}`}>
-          {/*
-           * User avatar precedence:
-           *   1. siteSettings.userAvatarDataUrl  -- uploaded via Settings → Branding → Your profile
-           *   2. initials in a navy-filled square -- text fallback
-           *
-           * Brand logos (siteLogoDataUrl / topbarLogoDataUrl) explicitly
-           * do NOT show here -- the user card represents the signed-in
-           * person, not the company.
-           */}
-          {/*
-           * Round avatar per Figma spec (rounded-full not rounded-lg).
-           * Sized at 40px expanded / 36px collapsed.
-           */}
-          <button
-            onClick={previewActive ? requestHide : () => setCollapsed(!collapsed)}
-            className={`shrink-0 rounded-full bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center overflow-hidden cursor-pointer transition-colors hover:bg-sidebar-primary/90 ${collapsed ? "w-9 h-9" : "w-10 h-10"}`}
-            title={previewActive ? "Hide sidebar" : collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          >
-            {resolvedAvatarSrc ? (
-              <img
-                src={resolvedAvatarSrc}
-                alt=""
-                className="w-full h-full object-cover"
-                draggable={false}
-                onError={() => setGravatarFailed(true)}
-              />
-            ) : (
-              <span className="text-sm font-bold tracking-wider">{initials}</span>
-            )}
-          </button>
-          {!collapsed && (
-            <>
-              <div className="min-w-0 flex-1">
-                {/* Inter Semi Bold 14px / leading-20 / tracking -0.28px per Figma node 134:39754 */}
-                <div className="font-semibold text-sm text-sidebar-foreground truncate leading-5 tracking-tight">{siteSettings.userName}</div>
-                {siteSettings.userRole && (
-                  /* Tag: bg brand-900 (#35377A), white text, Inter Medium 12px, leading-16, tracking -0.24px, rounded-[4px], px-1 py-0.5 (Figma node 134:39755) */
-                  <span className="inline-flex items-center px-1 py-0.5 mt-1 rounded-[4px] bg-[hsl(var(--brand-900))] text-white text-xs font-medium leading-4 tracking-tight">{siteSettings.userRole}</span>
-                )}
-              </div>
-              {/*
-               * Collapse button — Figma spec: 24×24 icon, rounded corners.
-               * We size the icon to 24×24 (w-6 h-6) and wrap it in a 32×32
-               * rounded-xl hit target so the icon doesn't feel like a 24px
-               * dead-zone — the visual icon stays 24×24 but the click
-               * target gets a comfortable 4px halo.
-               */}
-              <button
-                onClick={() => setCollapsed(true)}
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors hidden md:flex shrink-0"
-                title="Collapse sidebar"
-              >
-                <PanelLeftClose className="w-6 h-6" strokeWidth={1.75} />
-              </button>
-              <button
-                onClick={() => setMobileOpen(false)}
-                className="text-muted-foreground hover:text-sidebar-foreground transition-colors md:hidden shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-
       <nav className={`${collapsed && !mobileOpen ? "py-3 px-1 space-y-1.5" : "py-2 px-3 space-y-1"} shrink-0`}>
         {visibleNavItems.map((item) => {
           const isActive = item.to === "/"
@@ -919,13 +845,81 @@ export default function Sidebar() {
       {(!collapsed || mobileOpen) && <SidebarRecentChats />}
 
       {/*
-       * Slim icon-only footer for Settings + Log out. `mt-auto` pins it
-       * to the bottom of the flex column when the recent-chats list is
-       * absent (collapsed state) so the row is always anchored, never
-       * floating mid-sidebar.
+       * Bottom-pinned user card. Was previously at the top of the
+       * sidebar — moved here to give the prime top real-estate to the
+       * primary nav (Chat / Activity / etc.) and treat user identity
+       * as ambient (matching Slack / Discord / VS Code / Notion). The
+       * avatar still doubles as the collapse trigger so the gesture
+       * the operator already knows keeps working. `mt-auto` on this
+       * block anchors the card + footer pair to the bottom of the
+       * flex column.
+       */}
+      <div className={`mt-auto shrink-0 border-t border-sidebar-border ${collapsed ? "px-2 pt-3 pb-2" : "px-4 pt-4 pb-2"}`}>
+        <div className={`flex items-center gap-3 ${collapsed ? "justify-center" : ""}`}>
+          {/*
+           * User avatar precedence:
+           *   1. siteSettings.userAvatarDataUrl -- uploaded via Settings → Branding
+           *   2. derived Gravatar (from userName) if it looks like an email
+           *   3. initials in a navy-filled circle -- text fallback
+           *
+           * Brand logos do NOT show here -- the user card represents
+           * the signed-in person, not the company.
+           *
+           * Round avatar per Figma spec. 40px expanded / 36px collapsed.
+           */}
+          <button
+            onClick={previewActive ? requestHide : () => setCollapsed(!collapsed)}
+            className={`shrink-0 rounded-full bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center overflow-hidden cursor-pointer transition-colors hover:bg-sidebar-primary/90 ${collapsed ? "w-9 h-9" : "w-10 h-10"}`}
+            title={previewActive ? "Hide sidebar" : collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            {resolvedAvatarSrc ? (
+              <img
+                src={resolvedAvatarSrc}
+                alt=""
+                className="w-full h-full object-cover"
+                draggable={false}
+                onError={() => setGravatarFailed(true)}
+              />
+            ) : (
+              <span className="text-sm font-bold tracking-wider">{initials}</span>
+            )}
+          </button>
+          {!collapsed && (
+            <>
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold text-sm text-sidebar-foreground truncate leading-5 tracking-tight">{siteSettings.userName}</div>
+                {siteSettings.userRole && (
+                  <span className="inline-flex items-center px-1 py-0.5 mt-1 rounded-[4px] bg-[hsl(var(--brand-900))] text-white text-xs font-medium leading-4 tracking-tight">{siteSettings.userRole}</span>
+                )}
+              </div>
+              {/* Collapse button — Figma 24×24 icon in a 32×32 hit target. */}
+              <button
+                onClick={() => setCollapsed(true)}
+                className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors hidden md:flex shrink-0"
+                title="Collapse sidebar"
+              >
+                <PanelLeftClose className="w-6 h-6" strokeWidth={1.75} />
+              </button>
+              <button
+                onClick={() => setMobileOpen(false)}
+                className="text-muted-foreground hover:text-sidebar-foreground transition-colors md:hidden shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/*
+       * Slim icon-only footer for Settings + Log out. Sits directly
+       * under the user card now (was previously `mt-auto` because the
+       * user card wasn't here yet — kept the `shrink-0` but removed
+       * the auto-margin since the user card above already pins the
+       * group to the bottom of the column).
        */}
       <div
-        className={`mt-auto shrink-0 ${
+        className={`shrink-0 ${
           collapsed && !mobileOpen
             ? "py-3 flex flex-col items-center gap-1"
             : "px-3 py-2 flex items-center justify-end gap-1"
