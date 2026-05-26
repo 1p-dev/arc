@@ -110,7 +110,7 @@ Not gaps (false positives — don't waste a round-trip):
 `flowdown_lint({ path })`. Authoritative.
 
 - `ok: true` → continue.
-- `ok: false` → fix against reported errors (route to `flowdown` if structural), then re-lint. ONE call per re-lint, NOT three in parallel.
+- `ok: false` → fix against reported errors (route to `flowdown` if structural), then re-lint. ONE call per re-lint, NOT three in parallel. **If a rule code (R7, Y1, K2, …) in the output is unfamiliar OR the finding seems wrong for what the source actually does, `skills_load({skill:"flowdown-lint"})` FIRST** to fetch the rule definitions — judge whether the finding is correct or the linter has a bug before "fixing" the source against a phantom rule. (2026-05-26: a session burned several turns reverse-engineering two real linter bugs from source because the rules weren't in context.)
 - Tool can't be invoked → stop, tell operator linter is unavailable. Don't show file as ready. Don't do a "manual structural pass".
 
 `flowdown_lint` is a gateway tool, not a shell binary — no `flowdown lint`. Your prose read is not a substitute (it checks Y7, R2, R6, R7, K1, K2, C2 rules that prose-eye misses).
