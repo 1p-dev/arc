@@ -37,6 +37,7 @@ import type { SessionMessage } from "@/contexts/SessionContext";
 import { useSearch } from "@/gateway/jobsApi";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { fuzzyMatch } from "@/lib/fuzzy-match";
+import { handleAvatarError } from "@/lib/agentAvatar";
 
 // -- File tabs we show in the Info view ----------------------------------------
 
@@ -2191,7 +2192,12 @@ function AvatarEditable({
         onClick={() => inputRef.current?.click()}
       >
         {avatarUrl ? (
-          <img src={avatarUrl} alt="Avatar" className={`${sizeClasses.box} object-cover`} />
+          <img
+            src={avatarUrl}
+            alt="Avatar"
+            onError={handleAvatarError(agent ?? { name: agent?.name ?? "agent" })}
+            className={`${sizeClasses.box} object-cover`}
+          />
         ) : (
           <div className={`${sizeClasses.box} ${color} flex items-center justify-center ${sizeClasses.text} font-bold text-foreground/60`}>
             {emoji || fallback}
