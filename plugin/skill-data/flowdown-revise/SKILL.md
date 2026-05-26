@@ -46,6 +46,7 @@ All in `flows/<flow>/`, alongside `FLOW.md`:
 | `bindings.json` | runtime config the artifact reads (config corrections go here via flow_patch) |
 | `scenarios.test.mjs` | behavioural tests |
 | `build-info.json` | the last accepted build's provenance |
+| `backups/<timestamp>.FLOW.md` | auto-snapshotted FLOW.md history — every accepted build writes one here if the FLOW.md content changed. Read-only audit trail; revert by copying back to `FLOW.md`. You don't manage this. |
 
 Tools: `edit` (targeted edits), `flow_build` (re-accept — same gate + smoke as a fresh
 build). Load `flowdown-tools` only if your edit touches `rt.*` runtime calls; a pure

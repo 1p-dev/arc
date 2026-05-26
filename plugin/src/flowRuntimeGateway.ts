@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
@@ -893,6 +893,7 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
   if (status === "built") {
     const infoDir = typeof artifact?.cwd === "string" && artifact.cwd.trim() ? artifact.cwd : dirname(flowPath);
     writeFlowBuildInfo(infoDir, build, acceptanceSmoke, "flow.build");
+    snapshotFlowMdIfChanged(dirname(flowPath));
   }
 
   const triggers = status === "built"
@@ -1055,8 +1056,55 @@ export async function runFlowPatchConfig(params: {
   });
 
   writeFlowBuildInfo(flowDir, build, acceptance, "flow.patch");
+  snapshotFlowMdIfChanged(flowDir);
 
   return { patched: keys, bindingsPath, build, acceptance };
+}
+
+/** Lowercase month abbreviations for the backup filename format
+ *  (`YYYY-mmm-DD-HH-MM-SS.FLOW.md` per the operator's convention). */
+const BACKUP_MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"] as const;
+
+function formatBackupStamp(d: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${BACKUP_MONTHS[d.getMonth()]}-${pad(d.getDate())}-${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`;
+}
+
+/**
+ * Snapshot the flow's FLOW.md into `<flowDir>/backups/<timestamp>.FLOW.md` if
+ * its content differs from the most recent backup. Idempotent — no-op when the
+ * source hasn't changed since the last snapshot. Called automatically on every
+ * accepted build (state-machine `flow_build`, `flow_patch`, `flow_instantiate`),
+ * so an operator always has a recoverable history of the FLOW.md the build was
+ * accepted against. Best-effort: a failed write never breaks the build.
+ */
+function snapshotFlowMdIfChanged(flowDir: string | null | undefined): void {
+  if (!flowDir) return;
+  try {
+    const sourcePath = join(flowDir, "FLOW.md");
+    if (!existsSync(sourcePath)) return;
+    const current = readFileSync(sourcePath, "utf8");
+    const backupsDir = join(flowDir, "backups");
+    if (existsSync(backupsDir)) {
+      const prior = readdirSync(backupsDir)
+        .filter((f) => f.endsWith(".FLOW.md"))
+        .sort()
+        .reverse();
+      for (const candidate of prior) {
+        try {
+          if (readFileSync(join(backupsDir, candidate), "utf8") === current) return; // unchanged → no-op
+          break; // first readable backup differed; we'll write a new one below
+        } catch {
+          // unreadable; try the next-most-recent
+        }
+      }
+    } else {
+      mkdirSync(backupsDir, { recursive: true });
+    }
+    writeFileSync(join(backupsDir, `${formatBackupStamp()}.FLOW.md`), current);
+  } catch {
+    // best-effort; never fail a build on a backup write error
+  }
 }
 
 /** "Inherited from <source>" preamble we prepend to REVIEW.md / TESTING.md when
@@ -1260,6 +1308,7 @@ export async function runFlowInstantiate(params: {
   });
 
   writeFlowBuildInfo(newDir, build, acceptance, "flow.instantiate");
+  snapshotFlowMdIfChanged(newDir);
 
   return {
     build,
