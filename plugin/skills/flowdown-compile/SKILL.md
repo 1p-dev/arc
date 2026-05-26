@@ -51,6 +51,13 @@ Call `workspace_list({})` and pick the operator's main workspace. Use the real U
 
 If FLOW.md exists: `workspace_read_file`. If it doesn't yet exist: stop — you're at design time, route to `flowdown`.
 
+**Read the FLOW.md sections that frame pre-flight per [[flow-build-chat]]** — the shape-agnostic read+resolve+record discipline:
+- `## Description` — what the flow IS FOR (frames every gap-closing call).
+- `## What This Process Needs` — the operator's DECLARED requirements (reconcile against the inventory in step 4).
+- `## Setup` — operator-authored pre-flight instructions to YOU; execute in step 5.
+
+This Step 3 then layers state-machine specifics (the defaultable/un-defaultable dependency split below) on top.
+
 **Also read `REVIEW.md` in the same flow dir if it exists.** It holds the operator's
 AUTHORITATIVE amendments — pre-flight dependency resolutions (e.g. *"the team" =
 contact list `list_main`*) and corrections from earlier testing rounds. Anything it
@@ -87,7 +94,8 @@ Output a single "have X / missing Y" summary to yourself (not yet shown to opera
 | **Missing connection** — provider/credential not set up | Run the `provider-setup` ritual IN THIS CHAT. Don't defer to coordinator. |
 | **Missing contact** — primary operator absent, or named contact missing | Load [[contacts-manage]] and use `contacts_manage` / `contact_lists_manage` IN THIS CHAT. For a batch, follow the "Batch add" recipe (parse, dedup against chosen list, surface collisions, confirm, write). If cohort is bounded (event/project/customer/campaign), suggest a new list per "Recommending a new list". |
 | **Missing skill** — `RUN SKILL:` target not in catalogue | `skills_refresh`. If still missing, install (workspace skills dir). |
-| **Operator choice** — business decision (which Gmail, what schedule, what threshold) | One `user_prompt` per gap. Plain English. Persist to `compilation-notes.md` BEFORE moving on. |
+| **Operator choice** — business decision (which Gmail, what schedule, what threshold) | One `user_prompt` per gap. Plain English. Persist to `compilation-notes.md` BEFORE moving on, AND record durably in `REVIEW.md` (the layer the compiler honours on any future recompile). |
+| **`## Setup` steps authored in FLOW.md** — operator's pre-flight to-do list (collect emails into a list, confirm a default, configure a credential, seed a data file) | Execute each WITH the operator per [[flow-build-chat]]: read the instruction, ask any answers it needs, take the actions you can. **Record every operator answer + action you took to `REVIEW.md`** before moving past it — same Piece 1 durability rule [[flowdown-revise]] enforces. For a binding change use `flow_patch({set, note})` (writes REVIEW.md automatically); otherwise append a one-line amendment directly. |
 
 Don't proceed to step 6 with any gap open.
 
