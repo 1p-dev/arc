@@ -1,7 +1,7 @@
 ---
 name: website-builder
-description: "Interactively build websites with live preview. Scaffolds projects, starts dev servers, exposes via sidecar or self-hosting, shows in preview pane. Use when user wants to build, design, or iterate on a website or web app with real-time visual feedback."
-keywords: ["website", "build website", "web app", "live preview", "vite", "dev server", "interactive", "iterate"]
+description: "Interactively build websites with live preview. DEFAULT BEHAVIOUR: always start with an interactive options page (host_site + interactive-page + refero-styles) — show real style thumbnails, layout sketches, palettes, sections checklist; let the operator pick visually and submit a structured brief. SKIP THE PICKER ONLY when the operator has named a concrete reference / style / spec up front. 'Build me a demo website', 'make a landing page', any topic-only or vibe-only brief → picker FIRST, code AFTER. Pre-flight skills_load: interactive-page, refero-styles, frontend-design."
+keywords: ["website", "build website", "web app", "live preview", "demo site", "landing page", "design brief", "style picker", "host_site", "interactive-page"]
 metadata:
   {"openclaw": {"emoji": "🏗️"}}
 disable-model-invocation: true
@@ -14,9 +14,87 @@ Interactive website building with live preview. This skill guides you through sc
 
 **This is a conversation-driven skill.** The operator sees the site in the preview pane and asks for changes. You edit files, the preview refreshes, they respond. The loop continues until they are satisfied.
 
-## Before you start: offer a dedicated agent
+## Pre-flight: load these skills before you start
 
-Website building is an interactive, long-running task that benefits from a dedicated agent with the right tools and focus. **Before doing any work yourself, ask the operator if they would like to use a dedicated agent.**
+Website building leans on three other skills hard. Load them now (one `skills_load` with the array) so they're attached before STEP 0:
+
+- **`interactive-page`** — for the options page in STEP 0 (the visual style/layout/sections picker that gathers the brief). Without it you won't know how to wire `host_site` + `__easy.js` + `Easy.reply()`.
+- **`refero-styles`** — for pulling real design references (screenshots, fonts, palettes) into the options page. The single most valuable element of the picker is a row of real brand thumbnails the operator can click; refero is how you get them.
+- **`frontend-design`** — for the aesthetic guardrails (typography, hierarchy, anti-AI-slop) that apply once you start writing the actual site. Loading early means STEP 0's options page itself looks intentional, not generic.
+
+```
+skills_load({ skills: ["interactive-page", "refero-styles", "frontend-design"] })
+```
+
+Skip this only if you've already loaded them in this session.
+
+## STEP 0 — Start with an interactive options page. Always. (almost)
+
+**Your default first move on any website request is to build an options page.** Not write HTML. Not pick a colour. Not scaffold. Build the picker, host it, hand the operator a URL, wait for their `Easy.reply()` with the structured brief, THEN build.
+
+This is the path 9 times out of 10. Don't think of it as "if the brief is open". Think of it as "unless they've already given me an exact style". Most briefs — even ones that sound clear in chat — are actually missing two or three decisions you'd otherwise have to invent. Imagined choices that diverge from the operator's taste are the #1 cause of "no, redo it from scratch".
+
+### Skip the picker ONLY when
+
+All of these must be true:
+
+- The operator named a **concrete reference** they want copied: a real site, a [[refero-styles]] entry, an attached screenshot, "exactly like Stripe", "like my existing X site".
+- They also gave you the **content** to put in it (or it's obvious — a one-pager about a specific topic with no design questions).
+- It's small enough that one round of "what do you think" beats a picker.
+
+If you're inventing the style, the layout, the palette, or the sections — you've drifted out of the skip case. Stop, build the picker.
+
+### Triggers that ALWAYS get a picker (do not skip)
+
+- "build me a website" / "make me a demo website" / "build me a quick site"
+- "make me a landing page" / "make me a portfolio"
+- topic-only briefs: "a site about X", "a page for my Y"
+- vibe-only briefs: "something modern", "something fun", "something serious"
+- the operator says "you decide" or "surprise me"
+- anything where you'd otherwise be guessing the style
+
+### How to build an options page
+
+Use `host_site` + the `interactive-page` skill. The page replaces the chat Q&A with a visual picker: the operator sees styles, layouts, palettes side by side, clicks the ones they want, fills any text fields, hits a submit button. One `Easy.reply("Brief ready", { … })` comes back as a structured brief.
+
+What goes on the page (pick what's relevant — don't overwhelm):
+
+- **Style shortlist** — 3-5 mood-board thumbnails. Use the `refero-styles` skill to pull real screenshots + fonts + palettes; render each as a clickable card. This is the single most valuable element — let the operator pick a vibe by looking at it.
+- **Layout shortlist** — 3-4 layout sketches (hero+grid, sidebar, single-column long-scroll, full-bleed). Inline SVG works.
+- **Colour picker** — a few palettes to choose from, or a free-pick swatch grid.
+- **Sections checklist** — what does the site need? Hero, features, pricing, FAQ, contact, blog, gallery, testimonials, footer.
+- **Tone questions** — formal/playful, dense/spacious, photo-led/illustration-led.
+- **Content prompts** — site name, tagline, hero copy, primary CTA.
+
+Why this works better than asking in chat: the operator can SEE styles side-by-side instead of imagining "minimal vs. bold" from words. One submit returns the whole brief at once. The answer comes back as structured JSON so you build from a clear spec.
+
+### The flow
+
+```
+operator: build me a demo website
+↓
+you:  workspace_create("design-brief")
+      workspace_write_file(id, "index.html", <options-page HTML>)
+      workspace_write_file(id, "style.css", ...)
+      <script src="__easy.js"></script>  // in the HTML, lets the page post back
+      host_site({ action: "mount", workspaceId: id })
+      preview_url(<the URL>)
+      "I've put a quick picker in the preview pane — pick a style and any
+       sections you want, then click Build."
+↓
+operator: clicks through, hits Build → Easy.reply("Brief ready", { ...brief... })
+↓
+you:  [[e:web-page-reply]] arrives in chat with the structured brief
+      host_site({ action: "unmount", id: <options-page id> })
+      workspace_create("the-real-site")  // or reuse, your call
+      ...scaffold the actual site from the brief...
+```
+
+Skip STEP 0 only when the brief is clearly CLOSED above. "Build me a demo website" is OPEN — the operator didn't tell you what kind. Don't guess.
+
+## Offer a dedicated agent (after STEP 0)
+
+Once you know the brief, decide whether to delegate. Website building is an interactive, long-running task that benefits from a dedicated agent with the right tools and focus.
 
 How to offer:
 
@@ -24,38 +102,15 @@ How to offer:
 2. Look for an agent with a **coder** or **designer** role -- these have the `website-builder` and `frontend-design` skills hinted by default.
 3. Suggest the dedicated agent to the operator:
 
-> "I can build this website for you right here, but for the best experience -- live preview, hot reload, iterative design -- I'd recommend switching to **[agent name]** who is set up for interactive website building. Want me to hand this off, or shall I handle it directly?"
+> "I can build this here, but for the best experience -- live preview, hot reload, iterative design -- I'd recommend handing off to **[agent name]**. Want me to do that, or shall I handle it directly?"
 
-4. If the operator says yes, create a job or delegate to the agent. Pass along the full brief (what kind of site, any design preferences, content requirements).
+4. If the operator says yes, create a job or delegate to the agent. Pass along the **brief you gathered in STEP 0**, not just the original prompt.
 5. If the operator says no, or there is no suitable agent, proceed with the workflow below.
 
 **Skip the offer when:**
 - The operator has already explicitly asked *you* to do it ("you build it", "do it here")
-- The task is trivial (single page, quick edit to an existing site)
+- The task really is trivial — a single self-contained HTML page they're not going to iterate on
 - You are already a dedicated coder/designer agent (you *are* the specialist)
-
-## Brief-gathering with an options page
-
-When the operator says "build me a website" or "make me a landing page" and the brief is open-ended, do NOT start writing HTML straight away. Use the `interactive-page` skill to build an **options page** that gathers the design brief visually, then build the actual site from the answers.
-
-This works much better than asking design questions in chat because:
-
-- The operator can SEE styles side-by-side instead of imagining "minimal vs. bold from words".
-- One submit returns the whole brief at once — no 20-message Q&A.
-- The answers come back as structured JSON, so you build from a clear spec.
-
-What to put on the options page (pick what fits, not all of them):
-
-- **Style shortlist** — 3-5 mood-board thumbnails (use `refero-styles` to fetch real ones), operator clicks the closest match. Show screenshots, fonts, colour swatches.
-- **Layout shortlist** — 3-4 layout sketches (hero+grid, sidebar, single-column long-scroll, full-bleed).
-- **Colour picker** — a few palettes to choose from, or a free-pick swatch grid.
-- **Type checklist** — what sections does the site need? Hero, features, pricing, FAQ, contact, blog, gallery.
-- **Tone questions** — formal/playful, dense/spacious, photo-led/illustration-led.
-- **Content prompts** — name, tagline, hero copy, what the visitor should do.
-
-When the operator hits "build it" on the page, `Easy.reply("Brief ready", { style: "...", layout: "...", palette: [...], sections: [...], copy: {...} })`. You unmount the options page, then scaffold the real site from the brief.
-
-Skip the options page when the operator already has a clear brief ("a one-page resume site in the [[refero-styles]] of Stripe"), is iterating on an existing site, or asked for a specific small page (a landing for a single product they described in detail).
 
 ## When to use this skill
 

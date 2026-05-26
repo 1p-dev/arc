@@ -303,6 +303,12 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     setPreviewUrl(null);
     setPreviewUrlBlock(null);
     if (mode) setPreviewMode(mode);
+    // Bump the refresh nonce so the preview pane reloads even when the operator
+    // re-opens the same file (same workspaceId + path). Without this, the
+    // FilePreviewPane fetch useEffect dedupes on the unchanged target strings
+    // and the pane keeps showing whatever state it was last in -- "click the
+    // reopen-preview link, get a blank pane" was the symptom.
+    setPreviewRefreshNonce((current) => current + 1);
     setState({ mode: "active", tool: "preview" });
   }, []);
 
@@ -312,6 +318,9 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
       setPreviewUrlBlock(block ?? null);
       setPreviewTarget(null);
       setPreviewMode(mode ?? "wide");
+      // Same reason as openPreview above -- guarantee a fresh iframe load on
+      // explicit re-open even when the URL is identical to the previous one.
+      setPreviewRefreshNonce((current) => current + 1);
       setState({ mode: "active", tool: "url-preview" });
     },
     [],
