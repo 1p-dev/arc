@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { updateAppIcons } from "../lib/generate-icon";
 import { setGatewayBaseUrl } from "../lib/agentAvatar";
+import { gravatarUrl, isEmailLike } from "../lib/gravatar";
 
 export interface SiteSettings {
   siteName: string;
@@ -77,6 +78,15 @@ interface SiteSettingsContextValue {
   settings: SiteSettings;
   initials: string;
   ready: boolean;
+  /**
+   * Gravatar URL derived from `settings.userName` (treated as an email
+   * seed per product decision — see ui/src/lib/gravatar.ts for why).
+   * `null` when the username doesn't look like an email or before the
+   * SHA-256 has finished computing. Consumers use it as a fallback
+   * avatar source: uploaded `userAvatarDataUrl` always wins, otherwise
+   * this, otherwise initials.
+   */
+  derivedAvatarUrl: string | null;
   update: (patch: Partial<SiteSettings> & {
     siteLogoDataUrl?: string | null;
     topbarLogoDataUrl?: string | null;
@@ -94,6 +104,31 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
 
   const initials = getInitials(settings.userName);
+
+  // Auto-derived Gravatar URL keyed off settings.userName. Treating the
+  // username as an email seed is the cheapest path (no sidecar schema
+  // change) — when it's a real email the operator's Gravatar serves;
+  // when it isn't (e.g. "admin"), `isEmailLike` short-circuits so we
+  // don't waste a network request on a guaranteed 404.
+  //
+  // The hash is computed via Web Crypto (async) so we keep the result
+  // in state. Recomputes only when `userName` changes — Gravatar URLs
+  // are content-addressed by hash, so a stable username produces a
+  // stable URL.
+  const [derivedAvatarUrl, setDerivedAvatarUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    if (!isEmailLike(settings.userName)) {
+      setDerivedAvatarUrl(null);
+      return;
+    }
+    gravatarUrl(settings.userName).then((url) => {
+      if (!cancelled) setDerivedAvatarUrl(url);
+    }).catch(() => {
+      if (!cancelled) setDerivedAvatarUrl(null);
+    });
+    return () => { cancelled = true; };
+  }, [settings.userName]);
 
   useEffect(() => {
     if (status !== "connected") {
@@ -172,7 +207,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   }, [gateway.httpBaseUrl, settings.siteName, settings.siteDescription, settings.siteLogoDataUrl, settings.updatedAt]);
 
   return (
-    <SiteSettingsContext.Provider value={{ settings, initials, ready, update }}>
+    <SiteSettingsContext.Provider value={{ settings, initials, ready, derivedAvatarUrl, update }}>
       {children}
     </SiteSettingsContext.Provider>
   );

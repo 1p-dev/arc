@@ -672,20 +672,40 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
 
   const downloadCurrentDirAsZip = async () => {
     if (!isNamed || !namedWorkspaceId) return;
+    // Per Zendesk #275: the action was reported as a silent no-op on a
+    // live customer instance. Adding explicit progress feedback +
+    // payload-shape validation + console.error so:
+    //   - the operator sees something happening (toast.loading)
+    //   - if the plugin returns an empty/truncated payload (the most
+    //     likely silent-failure mode — JSON-RPC frame size cap on a
+    //     large zip), we surface a real error instead of saving a 0-byte
+    //     file the user thinks "didn't work"
+    //   - support has enough breadcrumbs in the JS console to triage
+    const progressToast = toast.loading("Zipping folder…");
     try {
       const payload = await api.downloadNamedWorkspaceDir(namedWorkspaceId, currentPath || undefined);
+      if (!payload || typeof payload.contentBase64 !== "string" || payload.contentBase64.length === 0) {
+        throw new Error("The gateway returned an empty archive. The folder may be too large to zip in one response.");
+      }
       const bytes = decodeBase64(payload.contentBase64);
+      if (bytes.byteLength === 0) {
+        throw new Error("The decoded archive is empty — nothing was downloaded.");
+      }
       const blob = new Blob([bytes], { type: "application/zip" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = payload.fileName;
+      link.download = payload.fileName || "workspace.zip";
       document.body.appendChild(link);
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
+      toast.success(`Downloaded ${payload.fileName ?? "workspace.zip"}`, { id: progressToast });
     } catch (err) {
-      toast.error(friendlyError(err, "Unable to zip directory."));
+      // Log into the JS console too so support can grab a stack from a
+      // remote user's DevTools, not just the toast string.
+      console.error("[Files] downloadCurrentDirAsZip failed", err);
+      toast.error(friendlyError(err, "Unable to zip directory."), { id: progressToast });
     }
   };
 

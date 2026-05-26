@@ -500,7 +500,16 @@ export default function Layout() {
   };
 
   const { activeSession, chatActive, resetChat, chatTitle, setChatTitle } = useSession();
-  const { settings: siteSettings, initials } = useSiteSettings();
+  const { settings: siteSettings, initials, derivedAvatarUrl } = useSiteSettings();
+  // Same precedence as the Sidebar user-card: uploaded avatar wins,
+  // then the Gravatar derived from userName, then initials. Tracking
+  // load failure locally so a 404 from Gravatar falls through to
+  // initials instead of showing a broken <img>.
+  const [topbarGravatarFailed, setTopbarGravatarFailed] = useState(false);
+  useEffect(() => { setTopbarGravatarFailed(false); }, [siteSettings.userAvatarDataUrl, derivedAvatarUrl]);
+  const mobileAvatarSrc =
+    siteSettings.userAvatarDataUrl
+    ?? (!topbarGravatarFailed ? derivedAvatarUrl : null);
 
   /*
    * Topbar color resolution. When `siteSettings.topbarColor` is unset
@@ -964,8 +973,14 @@ export default function Layout() {
             title={siteSettings.userName || "Profile"}
             aria-label={siteSettings.userName ? `Open profile (${siteSettings.userName})` : "Open profile"}
           >
-            {siteSettings.userAvatarDataUrl ? (
-              <img src={siteSettings.userAvatarDataUrl} alt="" className="w-full h-full object-cover" draggable={false} />
+            {mobileAvatarSrc ? (
+              <img
+                src={mobileAvatarSrc}
+                alt=""
+                className="w-full h-full object-cover"
+                draggable={false}
+                onError={() => setTopbarGravatarFailed(true)}
+              />
             ) : (
               <span className="text-xs font-bold tracking-wider">{initials}</span>
             )}
