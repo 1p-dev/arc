@@ -146,6 +146,7 @@ export async function writeSiteSettings(
     siteLogoDataUrl?: string | null;
     topbarLogoDataUrl?: string | null;
     topbarColor?: string | null;
+    accentColor?: string | null;
     userAvatarDataUrl?: string | null;
     userRole?: string | null;
     brandingCompletedAt?: string | null;
@@ -178,6 +179,16 @@ export async function writeSiteSettings(
     const colour = cleanTopbarColor(raw.topbarColor);
     if (colour) merged.topbarColor = colour;
     else delete merged.topbarColor;
+  }
+
+  // Operator-chosen accent colour. Drives `--brand-icon` at runtime on
+  // the client (Layout.tsx effect). Empty/null reverts to the figma
+  // default indigo (#5354D8). Same validator as topbar — short CSS
+  // colour string accepted as-is.
+  if ("accentColor" in raw) {
+    const accent = cleanTopbarColor(raw.accentColor);
+    if (accent) merged.accentColor = accent;
+    else delete merged.accentColor;
   }
 
   if ("userAvatarDataUrl" in raw) {
