@@ -2,7 +2,7 @@ import { Fragment, useContext, useEffect, useState } from "react";
 import { ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, Loader2, Wrench } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAgentList } from "@/monitors/hooks";
-import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { GatewayContext } from "@/gateway/store";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 
@@ -485,6 +485,7 @@ export function SubagentInlineTranscript({
         <img
           src={avatarUrl}
           alt={displayName}
+          onError={handleAvatarError(agent ?? { name: displayName })}
           className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm"
           draggable={false}
         />
@@ -525,6 +526,7 @@ export function SubagentInlineTranscript({
             <img
               src={avatarUrl}
               alt={displayName}
+              onError={handleAvatarError(agent ?? { name: displayName })}
               className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm"
               draggable={false}
             />
@@ -547,6 +549,7 @@ export function SubagentInlineTranscript({
                 <img
                   src={avatarUrl}
                   alt={displayName}
+                  onError={handleAvatarError(agent ?? { name: displayName })}
                   className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm"
                   draggable={false}
                 />
@@ -662,6 +665,7 @@ export function HandoffCard({ targetAgentId, url, briefSummary, reason, isRunnin
           <img
             src={avatarUrl}
             alt={displayName}
+            onError={handleAvatarError(agent ?? { name: displayName })}
             className="w-5 h-5 rounded-full object-cover shrink-0"
             draggable={false}
           />
@@ -757,6 +761,7 @@ export function HandoffArrivalCard({ fromAgentId, briefText }: HandoffArrivalCar
       <img
         src={avatarUrl}
         alt={displayName}
+        onError={handleAvatarError(agent ?? { name: displayName })}
         className="w-6 h-6 rounded-full object-cover shrink-0 mt-0.5"
         draggable={false}
       />
@@ -789,6 +794,7 @@ export function SubagentWorkingPill({ agentId, label }: SubagentWorkingPillProps
       <img
         src={avatarUrl}
         alt={displayName}
+        onError={handleAvatarError(agent ?? { name: displayName })}
         className="w-5 h-5 rounded-full object-cover shrink-0"
         draggable={false}
       />

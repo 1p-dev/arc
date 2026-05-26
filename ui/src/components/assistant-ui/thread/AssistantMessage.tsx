@@ -11,7 +11,7 @@ import {
 } from "@/components/chat/CompactionRunningIndicator";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useAgentList } from "@/monitors/hooks";
-import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { ArtifactStreamingContext } from "./contexts";
 import { ActivityGroup, UserPromptCardWrapper, type ActivityPart } from "./activity";
 import {
@@ -177,6 +177,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
       <img
         src={senderAvatarUrl}
         alt={senderDisplayName}
+        onError={handleAvatarError(senderAgent ?? { name: senderDisplayName })}
         className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm"
         draggable={false}
       />

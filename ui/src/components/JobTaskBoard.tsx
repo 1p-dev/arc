@@ -6,6 +6,7 @@ import remarkGfm from "remark-gfm";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { useJobsApi, type Run, type Task } from "@/gateway/jobsApi";
 import type { AgentEntry } from "@/monitors/agents";
+import { handleAvatarError } from "@/lib/agentAvatar";
 
 interface Column {
   id: string;
@@ -306,7 +307,12 @@ export default function JobTaskBoard({
                                       title={agent?.name ?? task.assignedTo}
                                     >
                                       {avatarUrl ? (
-                                        <img src={avatarUrl} alt={task.assignedTo} className="w-full h-full object-cover" />
+                                        <img
+                                          src={avatarUrl}
+                                          alt={task.assignedTo}
+                                          onError={handleAvatarError(agent ?? { id: task.assignedTo, name: agent?.name })}
+                                          className="w-full h-full object-cover"
+                                        />
                                       ) : emoji ? (
                                         <span className="text-xl leading-none">{emoji}</span>
                                       ) : (
