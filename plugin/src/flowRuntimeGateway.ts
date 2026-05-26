@@ -769,6 +769,11 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
   // the smoke spawn resolves `flowdown-runtime` from the copy.
   let runtimeVersion: string | null = null;
   let agentEntryPoint: Record<string, unknown> | null = null;
+  // Capture the smoke params actually used so writeFlowBuildInfo can persist
+  // them on the build (so flow_instantiate can re-smoke a variant with the
+  // same shape). Hoisted out of the per-shape branches below.
+  let smokeInputUsed: Record<string, unknown> | null = null;
+  let smokeTapeUsed: unknown[] | null = null;
 
   // Agent shape: no compiler. When no artifact was supplied, instantiate the
   // shared backbone (copy its artifact.mjs into the flow dir + read its
@@ -788,13 +793,15 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
       runtimeVersion = vendorRuntimeIntoFlow(artifact.cwd).runtimeVersion;
     }
+    smokeInputUsed = (agentSmokeInput ?? {}) as Record<string, unknown>;
+    smokeTapeUsed = [];
     acceptanceSmoke = await runAcceptanceSmoke({
       workspaceId,
       flowName,
       flowPath,
       artifact,
-      smokeInput: (agentSmokeInput ?? {}) as Record<string, unknown>,
-      smokeTape: [],
+      smokeInput: smokeInputUsed,
+      smokeTape: smokeTapeUsed,
       smokeTimeoutMs: resolveSmokeTimeoutMs(params),
       credentialEnv: resolveCredentialEnv(params),
     });
@@ -810,12 +817,14 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
       runtimeVersion = vendorRuntimeIntoFlow(artifact.cwd).runtimeVersion;
     }
+    smokeInputUsed = (smokeInput ?? {}) as Record<string, unknown>;
+    smokeTapeUsed = Array.isArray(smokeTape) ? smokeTape : null;
     acceptanceSmoke = await runAcceptanceSmoke({
       workspaceId,
       flowName,
       flowPath,
       artifact,
-      smokeInput: (smokeInput ?? {}) as Record<string, unknown>,
+      smokeInput: smokeInputUsed,
       smokeTape,
       smokeTimeoutMs: resolveSmokeTimeoutMs(params),
       credentialEnv: resolveCredentialEnv(params),
@@ -864,12 +873,14 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
     if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
       runtimeVersion = vendorRuntimeIntoFlow(artifact.cwd).runtimeVersion;
     }
+    smokeInputUsed = (smokeInput ?? {}) as Record<string, unknown>;
+    smokeTapeUsed = Array.isArray(smokeTape) ? smokeTape : null;
     acceptanceSmoke = await runAcceptanceSmoke({
       workspaceId,
       flowName,
       flowPath,
       artifact,
-      smokeInput: (smokeInput ?? {}) as Record<string, unknown>,
+      smokeInput: smokeInputUsed,
       smokeTape,
       smokeTimeoutMs: resolveSmokeTimeoutMs(params),
       credentialEnv: resolveCredentialEnv(params),
@@ -892,7 +903,7 @@ export async function runFlowBuild(params: Record<string, unknown>): Promise<{
 
   if (status === "built") {
     const infoDir = typeof artifact?.cwd === "string" && artifact.cwd.trim() ? artifact.cwd : dirname(flowPath);
-    writeFlowBuildInfo(infoDir, build, acceptanceSmoke, "flow.build");
+    writeFlowBuildInfo(infoDir, build, acceptanceSmoke, "flow.build", { smokeInput: smokeInputUsed, smokeTape: smokeTapeUsed });
     snapshotFlowMdIfChanged(dirname(flowPath));
   }
 
@@ -1172,12 +1183,10 @@ export async function runFlowInstantiate(params: {
   if (!prior) {
     throw new Error(`flow_instantiate: no accepted build exists for source "${sourceFlowName}". Compile the source first.`);
   }
-  if (prior.shape !== "state-machine") {
-    throw new Error(
-      `flow_instantiate: variant support is state-machine builds; "${sourceFlowName}" is shape "${prior.shape}". ` +
-      "For agent/llm-stepped flows, recompile from FLOW.md.",
-    );
-  }
+  // All three shapes are supported. State-machine ships the heavy build-time
+  // validators (coverage, primitives, recipients); agent + llm-stepped have
+  // no compiled artifact to validate — they ride the same backbone the source
+  // built with, so the smoke alone is the acceptance gate. Mirrors flow_build.
 
   const sourceDir = dirname(prior.flowPath);
   const flowsDir = dirname(sourceDir);
@@ -1268,19 +1277,40 @@ export async function runFlowInstantiate(params: {
   const sourceArtifact = prior.artifact as FlowArtifactSpec;
   const artifact: FlowArtifactSpec = { ...sourceArtifact, cwd: newDir };
 
-  // Re-run the gates against the variant. The same teeth apply — and a binding
-  // override that creates a missing-roster or missing-file situation MUST be
-  // rejected here, like any other build.
-  validateRecipientShapes({ flowPath: newFlowPath, artifactCwd: newDir });
-  validateRecipientResolution({ flowPath: newFlowPath, artifactCwd: newDir });
-  validateEntryPointSchema({ flowPath: newFlowPath, entryPointInputSchema: prior.entryPointInputSchema ?? null });
-  const groundedIssues = collectGroundedAcceptanceWarnings({ flowPath: newFlowPath, artifactCwd: newDir });
-  if (groundedIssues.length > 0) {
-    throw new Error(
-      `Flowdown build acceptance failed (grounded acceptance) on instantiated "${newFlowName}":\n` +
-      groundedIssues.map((w) => `  - ${w}`).join("\n") +
-      "\nResolve before re-instantiating: populate the contact list / provide the data file / adjust the bindings override.",
-    );
+  // State-machine validators check the COMPILED artifact (artifact.mjs) — they
+  // exist for that shape only. Agent + llm-stepped have no codegen, so these
+  // would silently no-op anyway; gating them explicitly keeps the dispatch
+  // honest and mirrors how flow_build branches in this same file.
+  if (prior.shape === "state-machine") {
+    validateRecipientShapes({ flowPath: newFlowPath, artifactCwd: newDir });
+    validateRecipientResolution({ flowPath: newFlowPath, artifactCwd: newDir });
+    validateEntryPointSchema({ flowPath: newFlowPath, entryPointInputSchema: prior.entryPointInputSchema ?? null });
+    const groundedIssues = collectGroundedAcceptanceWarnings({ flowPath: newFlowPath, artifactCwd: newDir });
+    if (groundedIssues.length > 0) {
+      throw new Error(
+        `Flowdown build acceptance failed (grounded acceptance) on instantiated "${newFlowName}":\n` +
+        groundedIssues.map((w) => `  - ${w}`).join("\n") +
+        "\nResolve before re-instantiating: populate the contact list / provide the data file / adjust the bindings override.",
+      );
+    }
+  }
+
+  // Inherit the source's smoke input + tape so the variant smokes with the
+  // same shape the source smoked with (llm-stepped flows in particular
+  // depend on a scripted reply tape; running them with {}/[] would suspend
+  // forever or fail the live-resume check). Source of truth: the source's
+  // own build-info.json (writeFlowBuildInfo persists smoke params there);
+  // the variant inherits a COPY of that file from the cpSync, so just read
+  // the file in the variant dir.
+  let smokeInput: Record<string, unknown> = {};
+  let smokeTape: unknown[] = [];
+  const newBuildInfoPath = join(newDir, "build-info.json");
+  if (existsSync(newBuildInfoPath)) {
+    try {
+      const bi = JSON.parse(readFileSync(newBuildInfoPath, "utf8")) as Record<string, unknown>;
+      if (isPlainObject(bi.smokeInput)) smokeInput = bi.smokeInput as Record<string, unknown>;
+      if (Array.isArray(bi.smokeTape)) smokeTape = bi.smokeTape as unknown[];
+    } catch { /* unparsable -> fall back to {} / [] */ }
   }
 
   const acceptance = await runAcceptanceSmoke({
@@ -1288,8 +1318,8 @@ export async function runFlowInstantiate(params: {
     flowName: newFlowName,
     flowPath: newFlowPath,
     artifact,
-    smokeInput: {},
-    smokeTape: [],
+    smokeInput,
+    smokeTape,
     smokeTimeoutMs: params.smokeTimeoutMs,
     credentialEnv: {},
   });
@@ -1307,7 +1337,7 @@ export async function runFlowInstantiate(params: {
     entryPointInputSchema: prior.entryPointInputSchema ?? null,
   });
 
-  writeFlowBuildInfo(newDir, build, acceptance, "flow.instantiate");
+  writeFlowBuildInfo(newDir, build, acceptance, "flow.instantiate", { smokeInput, smokeTape });
   snapshotFlowMdIfChanged(newDir);
 
   return {
@@ -1332,9 +1362,10 @@ function writeFlowBuildInfo(
   build: ReturnType<typeof createFlowBuild>,
   acceptance: { status: string; runId?: string } | null,
   generatedBy: string,
+  smokeParams?: { smokeInput?: Record<string, unknown> | null; smokeTape?: unknown[] | null } | null,
 ): void {
   if (!flowDir) return;
-  const info = {
+  const info: Record<string, unknown> = {
     buildId: build.id,
     flowName: build.flowName,
     workspaceId: build.workspaceId,
@@ -1350,6 +1381,18 @@ function writeFlowBuildInfo(
     generatedBy,
     writtenAt: new Date().toISOString(),
   };
+  // Persist the smoke params used at acceptance so flow_instantiate can
+  // re-smoke a variant with the same shape the source smoked with. The DB row
+  // doesn't carry them; manifest.json is shape-conditional; build-info.json
+  // is the only on-disk artifact written for every accepted build.
+  if (smokeParams) {
+    if (smokeParams.smokeInput && typeof smokeParams.smokeInput === "object") {
+      info.smokeInput = smokeParams.smokeInput;
+    }
+    if (Array.isArray(smokeParams.smokeTape)) {
+      info.smokeTape = smokeParams.smokeTape;
+    }
+  }
   try {
     writeFileSync(join(flowDir, "build-info.json"), `${JSON.stringify(info, null, 2)}\n`);
   } catch (e) {
