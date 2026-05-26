@@ -1,7 +1,7 @@
 // User (and system-originated) message rendering: marker cards, attachments,
 // text bubbles, and the action row.
 
-import { memo, useContext, useMemo, type CSSProperties } from "react";
+import { memo, useContext } from "react";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import { HandoffArrivalCard } from "@/components/chat/HandoffCard";
 import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
@@ -45,17 +45,6 @@ export const UserMessage = memo(function UserMessage() {
   const rawText = typeof message.content === "string"
     ? message.content
     : extractMessageText(getUserContentParts(message.content));
-
-  // Stable per-message hue for the animated AI lightning border. Hashed
-  // from the message id (or a fallback) so the colour stays the same
-  // across re-renders but is different per bubble — gives the chat a
-  // varied, "alive" feel without flickering.
-  const glowHue = useMemo(() => {
-    const seed = message.id ?? String(message.createdAt ?? "");
-    let h = 0;
-    for (let i = 0; i < seed.length; i++) h = ((h << 5) - h + seed.charCodeAt(i)) >>> 0;
-    return h % 360;
-  }, [message.id, message.createdAt]);
 
   if (handoff.fromAgentId && rawText.startsWith("[handoff]")) {
     const briefText = rawText.replace(/^\[handoff\]\s*/, "");
@@ -323,8 +312,7 @@ export const UserMessage = memo(function UserMessage() {
         </span>
       )}
       <div
-        className="ai-message-glow mt-2 bg-card text-foreground rounded-lg px-4 py-2.5 text-base leading-relaxed max-w-[95vw] sm:max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-transparent"
-        style={{ "--glow-hue": glowHue } as CSSProperties}
+        className="mt-2 bg-card text-foreground rounded-lg px-4 py-2.5 text-base leading-relaxed max-w-[95vw] sm:max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-border"
       >
         {interruptedAt ? (
           <SmartText text={textContent} />
