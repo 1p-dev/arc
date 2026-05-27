@@ -167,7 +167,7 @@ On failure, record on the job, hand back to build chat with worker's error. Don'
 
 ## Acceptance review — checklist before declaring success
 
-**`[Internal task completion event]` is a HINT.** OpenClaw fires this on EVERY run-end, not just `task_complete`. Intermediate run-ends look identical to real completion. **Do NOT respawn based on a single announce.** Call `job_status({jobId})` first — if task is still `claimed` or `active`, the announce is false. Only react when `'done'` / `'failed'`. (Same rule across all spawn sites — see `job-coordinator` § "Internal task completion event is a HINT".)
+**`[Internal task completion event]` is a HINT.** Easy fires this on EVERY run-end, not just `task_complete`. Intermediate run-ends look identical to real completion. **Do NOT respawn based on a single announce.** Call `job_status({jobId})` first — if task is still `claimed` or `active`, the announce is false. Only react when `'done'` / `'failed'`. (Same rule across all spawn sites — see `job-coordinator` § "Internal task completion event is a HINT".)
 
 **One `flow_runs_get(smokeRunId)` is enough.** By worker's accept, the smoke run is terminal. Read once and reference across every checklist item. Same for `flow_runs_events` / `flow_runs_tree`. Build ids (`flow_build_*`) are NOT run ids — don't pass them to `flow_runs_get`.
 

@@ -45,7 +45,7 @@ Full-text search across all indexed content. Returns ranked results with highlig
 | `workspace_file` | Files in workspaces (text content indexed) |
 | `agent` | Agent definitions and configuration |
 | `openclaw_skill` | Skill definitions |
-| `openclaw_config` | OpenClaw configuration files |
+| `openclaw_config` | Gateway configuration files (`openclaw.json`) |
 
 **Filter examples:**
 - `type = "job"` -- only jobs
@@ -70,7 +70,7 @@ Returns:
 
 Trigger a full reindex of all content. No parameters.
 
-This re-reads all sources (plugin database, OpenClaw config) and syncs them to the search index. Documents that haven't changed are skipped. Stale documents are removed.
+This re-reads all sources (plugin database, gateway config) and syncs them to the search index. Documents that haven't changed are skipped. Stale documents are removed.
 
 Returns the run ID and counts of indexed/deleted documents, or `skipped: true` if nothing changed.
 
@@ -105,7 +105,7 @@ Content enters the search index through two paths:
 
 1. **Domain events** -- when jobs, tasks, or workspace files change, the event system pushes incremental updates to the search indexer via the `/ingest/replace` endpoint. Each update is scoped (e.g. `job:abc123`) so only the affected documents are replaced.
 
-2. **Periodic full reindex** -- every 12 hours (and on file watcher triggers), a full reindex collects all documents from the plugin database and OpenClaw config, compares them against the existing index using staleness keys and content hashes, and only upserts documents that have actually changed.
+2. **Periodic full reindex** -- every 12 hours (and on file watcher triggers), a full reindex collects all documents from the plugin database and gateway config, compares them against the existing index using staleness keys and content hashes, and only upserts documents that have actually changed.
 
 ## Important
 

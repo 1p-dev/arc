@@ -58,7 +58,7 @@ Note: workers MAY edit a skill's SKILL.md when saving a learning (per their memo
 
 - **`config.patch`** -- main, and only after reading `troubleshooting` (see `nano-config-safety`).
 - **Gateway settings, env vars, restart-affecting toggles** -- main.
-- **OpenClaw upgrades, migrations, Docker ops** -- main (or sysadmin-as-worker when assigned, but the *decision* to run is main's).
+- **Harness upgrades, migrations, Docker ops** -- main (or sysadmin-as-worker when assigned, but the *decision* to run is main's).
 
 ### Cross-workspace state
 

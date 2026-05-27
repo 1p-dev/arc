@@ -1,6 +1,6 @@
 # Plugin Skills
 
-Skills are lazy-loaded playbooks that tell agents how to handle specific tasks. OpenClaw injects a compact XML list of skill names and descriptions into the system prompt (~50-100 tokens each). The full SKILL.md content loads only when the agent reads it.
+Skills are lazy-loaded playbooks that tell agents how to handle specific tasks. Easy injects a compact XML list of skill names and descriptions into the system prompt (~50-100 tokens each). The full SKILL.md content loads only when the agent reads it.
 
 ## The problem
 
@@ -101,7 +101,7 @@ Returns the same results as the agent tool but includes tier information for dis
 
 ### Child skills
 
-Skills nested inside a parent skill directory (e.g. `google-workspace/gws-gmail/`) are synced to `~/.openclaw/skill-data/` (not `skills/`) to avoid OpenClaw's recursive scanner. They are excluded from the search index -- the parent skill acts as a router.
+Skills nested inside a parent skill directory (e.g. `google-workspace/gws-gmail/`) are synced to `~/.openclaw/skill-data/` (not `skills/`) to avoid the harness's recursive scanner. They are excluded from the search index -- the parent skill acts as a router.
 
 ## Per-agent skill preloading
 

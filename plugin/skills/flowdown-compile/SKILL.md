@@ -265,7 +265,7 @@ Use a 1500000ms (25 min) spawn timeout (or omit where push-based completion is a
 
 ### `[Internal task completion event]` is a HINT — verify before reacting
 
-OpenClaw fires this on EVERY subagent run-end — including intermediate ends that aren't real task completion (turn finished with no follow-up call, a tools_load auto-bump the suppression patch missed, a turn-budget end mid-thinking).
+Easy fires this on EVERY subagent run-end — including intermediate ends that aren't real task completion (turn finished with no follow-up call, a tools_load auto-bump the suppression patch missed, a turn-budget end mid-thinking).
 
 Before reacting (re-spawn, mark job done, tell operator "coordinator finished"):
 

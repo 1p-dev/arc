@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 # Easy at a glance
 
-Easy is a multi-agent platform built on a fork of OpenClaw. It gives the user a chat window, a team of named agents, a set of workspaces to work inside, a live preview canvas, a persistent memory, and a programmable flow language that can run scheduled or event-driven processes. All of this is wrapped in a single web UI.
+Easy is a multi-agent platform. It gives the user a chat window, a team of named agents, a set of workspaces to work inside, a live preview canvas, a persistent memory, and a programmable flow language that can run scheduled or event-driven processes. All of this is wrapped in a single web UI.
 
 ## The pieces a user sees
 

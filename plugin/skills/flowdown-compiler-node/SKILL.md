@@ -96,7 +96,7 @@ owns *how* to invoke claw (the `OPENAI_*` env vars, `--model openai/proxy`,
 handoff). Don't restate any of that here — load it and follow it.
 
 What's compile-specific is the **prompt** and the **read-list**. `claw`
-cannot load OpenClaw skills; it only reads files you point it at, in a
+cannot load Easy skills; it only reads files you point it at, in a
 fresh context, so the read-list IS its entire knowledge:
 
 - `<basePath>/plan.md` — the spec; implement exactly this (the plan already folds

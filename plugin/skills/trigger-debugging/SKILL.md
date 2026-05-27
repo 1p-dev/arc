@@ -66,7 +66,7 @@ If a cron trigger isn't firing:
 ### channel.message triggers
 
 Inbound chat messages from the operator's configured channels
-(Telegram bot, Slack, WhatsApp, etc.) reach flows through OpenClaw's
+(Telegram bot, Slack, WhatsApp, etc.) reach flows through Easy's
 `message_received` hook, then `dispatchChannelEvent` in
 `flowTriggerRuntime`. Matching uses `channelEventMatches`, which
 checks:
@@ -99,7 +99,7 @@ Locks are **opt-in**. A flow's artifact takes a conversation lock only
 when it calls `channel_send` with `awaitReply: true` (or `lock: true`).
 That writes a row to `flow_conversation_locks` keyed on
 `(channel, accountId, conversationId)` and binds the conversation to
-this plugin via OpenClaw's session-binding system. While the lock is
+this plugin via the gateway's session-binding system. While the lock is
 active:
 
 - The plugin's `inbound_claim` hook returns `{ handled: true }` for
@@ -127,7 +127,7 @@ FROM flow_conversation_locks;
 If a chat is unexpectedly muzzled, look for an active row. The
 operator can wait for TTL expiry, or
 `DELETE FROM flow_conversation_locks WHERE conversationId = '...'`
-clears it immediately. Stale OpenClaw bindings also need clearing
+clears it immediately. Stale gateway bindings also need clearing
 from `~/.openclaw/<channel>/thread-bindings-*.json` if the agent
 remains routed to the plugin after the DB row is gone.
 

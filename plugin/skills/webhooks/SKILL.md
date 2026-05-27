@@ -1,6 +1,6 @@
 ---
 name: webhooks
-description: "Set up and manage inbound HTTP webhooks for OpenClaw. Use when: configuring GitHub webhooks, wiring external services (CI, monitoring, forms) into the agent, enabling/disabling the hooks endpoint, creating custom hook mappings with transforms, or debugging webhook delivery. Covers auth, mappings, transforms, GitHub-specific setup, and security hardening."
+description: "Set up and manage inbound HTTP webhooks for Easy. Use when: configuring GitHub webhooks, wiring external services (CI, monitoring, forms) into the agent, enabling/disabling the hooks endpoint, creating custom hook mappings with transforms, or debugging webhook delivery. Covers auth, mappings, transforms, GitHub-specific setup, and security hardening."
 metadata:
   openclaw:
     emoji: "🪝"
@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Webhooks Skill
 
-Manage inbound HTTP webhooks that let external services (GitHub, CI, monitoring, etc.) trigger agent actions in OpenClaw.
+Manage inbound HTTP webhooks that let external services (GitHub, CI, monitoring, etc.) trigger agent actions in Easy.
 
 ## Architecture Overview
 
@@ -18,7 +18,7 @@ Manage inbound HTTP webhooks that let external services (GitHub, CI, monitoring,
 External service (e.g. GitHub)
     → HTTPS POST to <your-domain>/hooks/<name>
     → Reverse proxy (Traefik/Caddy/Cloudflare)
-    → OpenClaw gateway (port 18789)
+    → Easy gateway (port 18789)
     → Hook auth check (Bearer token)
     → Mapping resolution (match path/source → action)
     → Agent run or system event
@@ -345,7 +345,7 @@ In the GitHub repo settings → Webhooks → Add webhook:
 | Secret | *(leave blank — auth is via the token header, see below)* |
 | Events | Choose: Workflow runs, Pull requests, Issues (or "Send me everything") |
 
-**Important:** GitHub's built-in webhook secret uses HMAC-SHA256 signatures (`X-Hub-Signature-256`), which is a different mechanism from OpenClaw's Bearer token auth. You have two options:
+**Important:** GitHub's built-in webhook secret uses HMAC-SHA256 signatures (`X-Hub-Signature-256`), which is a different mechanism from Easy's Bearer token auth. You have two options:
 
 **Option A — Custom header (simplest):**
 GitHub webhooks don't support custom `Authorization` headers natively. Instead, configure a proxy/middleware (e.g. Cloudflare Worker) that adds the `Authorization: Bearer <token>` header before forwarding to your gateway.
@@ -374,7 +374,7 @@ export default function transform(payload, headers) {
 ```
 
 **Option C — Token in URL path (if supported by your proxy):**
-Some setups pass the token as part of the path, but OpenClaw explicitly rejects query-string tokens. This option requires proxy rewriting.
+Some setups pass the token as part of the path, but Easy explicitly rejects query-string tokens. This option requires proxy rewriting.
 
 ### Step 5: Test
 
@@ -387,7 +387,7 @@ Push a commit or trigger a workflow run. Check:
 
 ## Presets
 
-OpenClaw includes a built-in Gmail preset:
+Easy includes a built-in Gmail preset:
 
 ```json5
 { hooks: { presets: ["gmail"] } }
@@ -535,7 +535,7 @@ Use `match.source` for a single `/hooks/ingest` endpoint that routes by payload 
 ## Important Notes
 
 - **Internal hooks ≠ HTTP webhooks.** The `hooks.internal` config controls event-driven hooks (session-memory, command-logger, etc.). The `hooks.enabled` / `hooks.token` / `hooks.mappings` config controls the HTTP webhook endpoint. They coexist independently.
-- **Payloads are untrusted by default.** OpenClaw wraps external content with safety boundaries. Only disable this (`allowUnsafeExternalContent: true`) for fully trusted internal sources.
+- **Payloads are untrusted by default.** Easy wraps external content with safety boundaries. Only disable this (`allowUnsafeExternalContent: true`) for fully trusted internal sources.
 - **Transform modules must stay in `transformsDir`.** Absolute paths and directory traversal are rejected.
 - **TS transforms need a loader.** Use `bun` or `tsx` at runtime, or precompile to `.js`.
 - **Use a cheap model for webhook processing.** Haiku or similar is usually sufficient for parsing CI notifications.
