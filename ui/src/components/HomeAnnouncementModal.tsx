@@ -44,15 +44,15 @@ export default function HomeAnnouncementModal() {
     <Dialog open={open} onOpenChange={(next) => { if (!next) dismiss(); }}>
       <DialogContent className="sm:max-w-[520px]">
         <DialogHeader>
-          <DialogTitle>Easy is growing — with you</DialogTitle>
-          <DialogDescription className="sr-only">A short note about what's coming in the beta phase.</DialogDescription>
+          <DialogTitle>Easy is growing, with you</DialogTitle>
+          <DialogDescription className="sr-only">A quick note on what's coming in the beta.</DialogDescription>
         </DialogHeader>
         <div className="space-y-3 text-sm leading-relaxed text-muted-foreground">
           <p>
-            As part of this beta phase, we'll be inviting you to more support, collaboration and feedback in the coming month — including a new community we're launching for our first account members, and bi-weekly product use calls where we'll address specific use cases.
+            Over the next month, we're opening up more ways to get support, collaborate and share feedback. That includes a new community for our first account members, and fortnightly product calls focused on specific use cases.
           </p>
           <p>
-            More details coming soon. Thanks for being here early.
+            More details soon. Thanks for being here early.
           </p>
         </div>
         <DialogFooter>
