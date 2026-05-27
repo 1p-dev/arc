@@ -318,8 +318,10 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
       setPreviewUrlBlock(block ?? null);
       setPreviewTarget(null);
       setPreviewMode(mode ?? "wide");
-      // Same reason as openPreview above -- guarantee a fresh iframe load on
-      // explicit re-open even when the URL is identical to the previous one.
+      // Same as openPreview: bump the refresh nonce so the iframe reloads
+      // even when the URL is identical to the previous open. Without this,
+      // clicking a reopen-preview button or having the agent retry
+      // preview_url with the same URL was a silent no-op.
       setPreviewRefreshNonce((current) => current + 1);
       setState({ mode: "active", tool: "url-preview" });
     },

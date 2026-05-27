@@ -38,7 +38,7 @@ import {
 
 /** Renders a parsed subagent-context message as a structured card. */
 export const SubagentContextCard = ({ data }: { data: ParsedSubagentContext }) => {
-  const { onArtifactOpen, onWorkspaceOpen } = useContext(MessageCallbacksContext);
+  const { onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen } = useContext(MessageCallbacksContext);
   const storeKey = `subagent-${data.taskLabel || "default"}`;
   const [expandedIdx, setExpandedIdx] = useCardExpanded(storeKey);
   const [instructionsOpen, toggleInstructions] = useStableToggle(`${storeKey}-instructions`);
@@ -110,7 +110,7 @@ export const SubagentContextCard = ({ data }: { data: ParsedSubagentContext }) =
           </button>
           <AnimatedCollapse open={instructionsOpen}>
             <div className="mt-1.5 pl-4 text-sm leading-relaxed text-foreground/90 [&_p]:my-1">
-              <MarkdownText text={breakSentences(data.remainder)} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />
+              <MarkdownText text={breakSentences(data.remainder)} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} onPreviewUrlOpen={onPreviewUrlOpen} />
             </div>
           </AnimatedCollapse>
         </div>

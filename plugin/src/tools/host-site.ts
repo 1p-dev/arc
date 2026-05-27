@@ -665,11 +665,21 @@ export function createHostSiteTool(ctx?: { sessionKey?: string; agentId?: string
               name: mount.name ?? null,
               interactive,
               expiresAt: mount.expiresAt ? new Date(mount.expiresAt).toISOString() : null,
+              previewButtonMarkdown:
+                "[Open in wide preview](preview-url://" +
+                encodeURIComponent("https://<gateway-host>/__files__/" + id + "/") +
+                "?mode=wide)",
               hint:
-                "Give the operator the full URL: https://<gateway-host>/__files__/" +
-                id +
-                "/  --  index.html loads by default and sibling assets (CSS, JS, images) resolve relative to that path. " +
-                "The trailing slash matters: without it, relative refs in the HTML resolve one level too high." +
+                "TWO ways to surface this to the operator: " +
+                "(1) call `preview_url(<full URL>, mode=\"wide\")` to auto-open the pane right now, AND " +
+                "(2) ALSO emit a clickable chat button using the preview-url:// markdown convention -- " +
+                "`[Open in wide preview](preview-url://<url-encoded-full-URL>?mode=wide)`. " +
+                "The button matters because preview_url's auto-open is sometimes flaky and the operator may have " +
+                "closed the pane -- they need a chat-side way to reopen it on demand. A plain markdown link " +
+                "(https://...) opens a new tab, NOT the preview pane; only preview-url:// triggers the wide pane. " +
+                "Substitute <gateway-host> in the templated URL with the real public host (e.g. host.example.com, the " +
+                "tenant subdomain, etc). Index.html loads by default; sibling assets resolve relative to the " +
+                "mount; the trailing slash matters." +
                 (interactive
                   ? " Interactive wiring is ON: include <script src=\"__easy.js\"></script> in your HTML, then call Easy.message(text, data) or Easy.reply(text, data) from page JS to send something back into this chat. See the interactive-page skill."
                   : interactiveRequested

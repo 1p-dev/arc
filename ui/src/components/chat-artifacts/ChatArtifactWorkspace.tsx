@@ -903,6 +903,17 @@ function ChatArtifactWorkspaceView({
     if (isMobile) setMobileTab("canvas");
   }, [openTool, openPreview, openFlowdown, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget]);
 
+  // preview-url:// markdown links: an external URL the operator clicks in
+  // chat to open inside the wide/standard preview pane. The agent emits these
+  // for host_site mounts and other already-hosted URLs so the user gets a
+  // button-link that opens in the pane (not a new tab). Mirrors the
+  // workspace://...?preview=wide flow for workspace files.
+  const handlePreviewUrlOpen = useCallback((target: { url: string; mode?: "standard" | "wide" }) => {
+    openUrlPreview(target.url, target.mode ?? "wide");
+    deferExpandRef.current = !isMobile;
+    if (isMobile) setMobileTab("canvas");
+  }, [openUrlPreview, isMobile]);
+
   const transformAssistantText = useMemo<TransformAssistantText>(() => {
     return ({ text, runId, done }) => {
       const sanitized = stripPromptLeak(text);
@@ -1344,7 +1355,12 @@ function ChatArtifactWorkspaceView({
     if (rightPanelVisible) {
       if (deferExpandRef.current) {
         deferExpandRef.current = false;
-        const timer = setTimeout(() => animatePanel("expand"), 1000);
+        // Originally 1000ms to let the tool-result message paint before the
+        // panel pops open. That delay was perceptible as "preview_url did
+        // nothing" -- the operator gave up and asked again before the timer
+        // fired (see the gohost.example.com session 4b02185f). Tightened to 80ms:
+        // still avoids a same-frame jump but feels immediate.
+        const timer = setTimeout(() => animatePanel("expand"), 80);
         return () => clearTimeout(timer);
       }
       const t = animatePanel("expand");
@@ -1449,6 +1465,7 @@ function ChatArtifactWorkspaceView({
                     centerFooter={centerFooter}
                     onArtifactOpen={openArtifact}
                     onWorkspaceOpen={handleWorkspaceOpen}
+                    onPreviewUrlOpen={handlePreviewUrlOpen}
                     onNewChat={onNewChat}
                     onVoiceCall={onVoiceCall}
                     voiceMode={voiceMode}

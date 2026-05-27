@@ -73,8 +73,26 @@ document.querySelectorAll("button[data-color]").forEach(btn => {
 `)
 host_site({ action: "mount", workspaceId: id })
 // → { url: "/__files__/<guid>/", interactive: true }
-preview_url("https://<gateway-host>/__files__/<guid>/")
+preview_url("https://<gateway-host>/__files__/<guid>/", mode="wide")
+// ALSO give the operator a chat-button to reopen the wide preview on demand:
+// [Open in wide preview](preview-url://<url-encoded-full-URL>?mode=wide)
 ```
+
+### Hand the operator a reopen button (the `preview-url://` link)
+
+`preview_url` opens the pane right now, but the operator may close it and want to reopen it later. **A plain markdown link to the page URL opens in a new tab — it does NOT open the wide preview pane.** Use the `preview-url://` convention to render a clickable chat button that opens the wide pane on click:
+
+```
+[Open the picker in wide preview](preview-url://https%3A%2F%host.example.com%2F__files__%2F<guid>%2F?mode=wide)
+```
+
+The URL after `preview-url://` is URL-encoded. The optional `?mode=wide` (default) or `?mode=standard` controls pane width. The button uses a panel icon and clicking it calls the UI's `openUrlPreview` — same path `preview_url` triggers, but on the operator's terms.
+
+Always emit BOTH:
+1. `preview_url(...)` to auto-open now
+2. A `preview-url://` markdown button as a fallback the operator can reach for later
+
+Plain `https://...` links open in a new tab. They are NOT a substitute.
 
 ## What lands in your chat
 

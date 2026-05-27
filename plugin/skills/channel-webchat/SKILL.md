@@ -53,6 +53,20 @@ The headline feature: chat on the left, live preview on the right. Use it genero
 
 **Go wide when the user** edits a document/letter/report/article, builds a website/page/app, says "use a canvas / edit together", or asks for a dashboard/visualisation/demo. Use `preview_url` for multi-file, `workspace_preview` wide for one self-contained HTML.
 
+**Every `preview_url` call MUST be paired with a clickable reopen button in your chat reply.** The auto-open can be missed (operator looking elsewhere, panel collapsed, browser blip) and there's no other way for the operator to bring the pane back if they close it. The button uses the `preview-url://` markdown convention — a plain `https://…` link opens a new tab, NOT the pane:
+
+```markdown
+[Open the site picker in wide preview](preview-url://https%3A%2F%2F<gateway-host>%2F__files__%2F<guid>%2F?mode=wide)
+```
+
+The URL after `preview-url://` is URL-encoded (so `https://` becomes `https%3A%2F%2F`). Trailing `?mode=wide` (default) or `?mode=standard` controls width. Same flow applies to any external URL you preview — host_site mounts, dev servers, deployed pages.
+
+Workflow when you open a preview:
+
+1. Call `preview_url(<url>, mode="wide")` to auto-open it now.
+2. Immediately AFTER, give the operator the reopen button — same URL, `preview-url://` form.
+3. If the operator says "didn't open / show me again / reopen", just point them at the button; do NOT spam `preview_url` calls — that creates a noisy retry loop and confuses the agent state.
+
 **Write-then-preview.** After the first `workspace_preview` on a file, later `workspace_write_file` calls auto-refresh it — don't re-call unless you're changing mode or switching files.
 
 **Single-file only.** `workspace_preview` can't resolve sibling assets (`styles.css`, `main.js`, fonts, framework routing) — serve those and use `preview_url` instead.

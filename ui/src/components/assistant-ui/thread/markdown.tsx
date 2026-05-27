@@ -3,7 +3,7 @@
 
 import { Children, isValidElement, memo, useEffect, useMemo, useState, type ComponentPropsWithoutRef, type HTMLAttributes, type ReactNode } from "react";
 import type { Element as HastElement } from "hast";
-import { Check, Copy, FileText, Folder, ImageOff } from "lucide-react";
+import { Check, Copy, FileText, Folder, ImageOff, PanelRightOpen } from "lucide-react";
 import { Link } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import rehypeRaw from "rehype-raw";
@@ -128,7 +128,8 @@ const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreEleme
 
 const ARTIFACT_LINK_PREFIX = "artifact://";
 const WORKSPACE_LINK_PREFIX = "workspace://";
-const SAFE_URL_PREFIXES = ["http://", "https://", "mailto:", "tel:", ARTIFACT_LINK_PREFIX, WORKSPACE_LINK_PREFIX];
+const PREVIEW_URL_LINK_PREFIX = "preview-url://";
+const SAFE_URL_PREFIXES = ["http://", "https://", "mailto:", "tel:", ARTIFACT_LINK_PREFIX, WORKSPACE_LINK_PREFIX, PREVIEW_URL_LINK_PREFIX];
 
 function textFromNode(node: ReactNode): string {
   return Children.toArray(node)
@@ -181,6 +182,45 @@ export interface WorkspaceOpenTarget {
   workspaceId: string;
   path?: string;
   preview?: "standard" | "wide";
+}
+
+/**
+ * Target for a `preview-url://...` markdown link: an external URL the operator
+ * can click in chat to open in the wide (or standard) preview pane. Used by
+ * the host_site / interactive-page family — the agent emits a button-link, the
+ * UI calls openUrlPreview when clicked. Solves the "I want a button that opens
+ * in the preview, not a new tab" gap that workspace:// covers for local files
+ * but plain URLs do not.
+ */
+export interface PreviewUrlOpenTarget {
+  url: string;
+  mode?: "standard" | "wide";
+}
+
+function parsePreviewUrlHref(href: string): PreviewUrlOpenTarget | null {
+  const raw = href.slice(PREVIEW_URL_LINK_PREFIX.length);
+  if (!raw) return null;
+  // preview-url://<encoded-url>[?mode=wide|standard]
+  // The query string is appended AFTER the encoded URL; split on the LAST '?'
+  // so any '?' inside the encoded URL is preserved.
+  const lastQ = raw.lastIndexOf("?");
+  let urlPart = raw;
+  let queryPart = "";
+  if (lastQ !== -1 && /^mode=(wide|standard)\b/.test(raw.slice(lastQ + 1))) {
+    urlPart = raw.slice(0, lastQ);
+    queryPart = raw.slice(lastQ + 1);
+  }
+  let url: string;
+  try {
+    url = decodeURIComponent(urlPart);
+  } catch {
+    url = urlPart;
+  }
+  if (!url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith("/")) return null;
+  const params = new URLSearchParams(queryPart);
+  const modeRaw = params.get("mode");
+  const mode = modeRaw === "wide" || modeRaw === "standard" ? modeRaw : undefined;
+  return { url, mode };
 }
 
 function parseWorkspaceHref(href: string): WorkspaceOpenTarget {
@@ -306,6 +346,7 @@ interface MarkdownTextProps {
   text: string;
   onArtifactOpen?: (artifactId: string) => void;
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
+  onPreviewUrlOpen?: (target: PreviewUrlOpenTarget) => void;
 }
 
 /** HTML tags that ReactMarkdown swaps into a custom React component (audio
@@ -364,7 +405,7 @@ function hideIncompleteHtml(text: string): string {
  *  that drives ReactMarkdown's expensive re-parse on each streaming chunk —
  *  Frank's perf fix from ce47a703.
  */
-const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTextProps) => {
+const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen }: MarkdownTextProps) => {
   const cleanText = hideIncompleteHtml(text);
   return (
   <div className="prose prose-base dark:prose-invert max-w-none text-foreground prose-p:my-1 prose-p:leading-relaxed prose-headings:my-2 prose-headings:text-foreground prose-h1:text-xl prose-h2:text-lg prose-h3:text-base prose-ul:my-1 prose-ol:my-1 prose-li:my-0 prose-li:text-foreground prose-strong:text-foreground prose-pre:my-2 prose-pre:bg-muted prose-pre:text-foreground prose-code:text-sm prose-code:bg-muted prose-code:rounded prose-code:px-1.5 prose-code:py-0.5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 leading-relaxed">
@@ -424,6 +465,25 @@ const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen }: MarkdownTe
                 <span className="truncate text-foreground">{title}</span>
               </button>
             );
+          }
+
+          if (href?.startsWith(PREVIEW_URL_LINK_PREFIX)) {
+            const parsed = parsePreviewUrlHref(href);
+            if (parsed) {
+              const rawLabel = textFromNode(children);
+              const title = rawLabel || "Open preview";
+              return (
+                <button
+                  type="button"
+                  onClick={() => onPreviewUrlOpen?.(parsed)}
+                  className="not-prose my-1 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-2 py-1 no-underline transition-colors hover:bg-accent text-sm cursor-pointer"
+                  title={`Open ${parsed.url} in the ${parsed.mode === "standard" ? "standard" : "wide"} preview pane`}
+                >
+                  <PanelRightOpen className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <span className="truncate text-foreground">{title}</span>
+                </button>
+              );
+            }
           }
 
           if (!href) {

@@ -14,7 +14,7 @@ import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { ArtifactStreamingContext, HandoffContext, MessageCallbacksContext, type MessageCallbacks } from "./contexts";
-import type { WorkspaceOpenTarget } from "./markdown";
+import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
 import { UserMessage } from "./UserMessage";
 import { AssistantMessage } from "./AssistantMessage";
@@ -57,6 +57,9 @@ interface ThreadProps {
   topRight?: ReactNode;
   onArtifactOpen?: (artifactId: string) => void;
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
+  /** Called when the user clicks a `preview-url://...` markdown link --
+   *  opens the given external URL in the wide/standard preview pane. */
+  onPreviewUrlOpen?: (target: PreviewUrlOpenTarget) => void;
   onNewChat?: () => void;
   /** True when the assistant is streaming an artifact block (content stripped from chat). */
   artifactStreaming?: boolean;
@@ -135,6 +138,7 @@ const Thread = ({
   topRight,
   onArtifactOpen,
   onWorkspaceOpen,
+  onPreviewUrlOpen,
   onNewChat,
   artifactStreaming,
   centerOnEmpty,
@@ -161,8 +165,8 @@ const Thread = ({
   // The individual callbacks may change, but the context ref only updates
   // when they actually do -- avoiding message component remounts.
   const callbacks = useMemo<MessageCallbacks>(
-    () => ({ onArtifactOpen, onWorkspaceOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage }),
-    [onArtifactOpen, onWorkspaceOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage],
+    () => ({ onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage }),
+    [onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage],
   );
 
   // Track whether the thread is empty (no messages) for centered layout.
