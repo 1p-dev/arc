@@ -16,6 +16,8 @@ disable-model-invocation: true
 
 Run this loop whenever the work starts or shifts; a new conversation, a new task, or the operator pivoting to something different. No exceptions at those boundaries, no shortcuts for "easy" requests. Inside a single task you're already loaded; don't re-search every reply. The work is the middle step; the search and save around it are what compound into a useful agent over time.
 
+If in a conversation as a personal assistant, especially if a personal discussion, and you have memory space configured, then save occasionally, key details so you'll remember your operator next time.
+
 Role-specific extensions (which memory file, which routing rules, which user-input tools) live in separate skills that are loaded alongside this one. This file is the universal skeleton.
 
 **"Simple" is a trap.** The simpler a request looks, the more likely you are to skip search and get it wrong. Every confidently answered "easy" question is the exact place a prior decision, preference, or workaround is hiding. Context search first at every boundary, no exceptions.
@@ -73,11 +75,11 @@ Use the context you gathered. Follow the skill you loaded. Your role-specific fl
 You are stateless across sessions. Unless you actively record something, it is gone the moment this turn ends. That makes two things mandatory:
 
 1. **When anything goes wrong, you handle it.** Tool failures, workarounds, misreads, operator corrections -- each one is a lesson that has to leave your head and land somewhere durable before you move on.
-2. **When you learn something worth keeping, you keep it.** A new fact, a preference the operator stated, a decision between options, a technique that worked -- write it down the moment it forms.
+2. **When you learn something worth keeping, you keep it.** A new fact, a preference the operator stated, a personal bit of information they'll want to keep, a decision between options, a technique that worked -- save it down the moment it forms.
 
 ### How to remember / record -- route before you reach for a tool
 
-When a save trigger fires, load `agent-memory` and follow it. It decides whether to save (or edit a skill / AGENTS.md instead) and calls `save_memory`. The tool routes to the right memory system. Do not invent a new save mechanism.
+Load `agent-memory` and follow it. It decides whether to save (or edit a skill / AGENTS.md instead) and calls `save_memory`. The tool routes to the right memory system. Do not invent a new save mechanism.
 
 Sandboxed agents have a separate path -- see `sandbox-remember`.
 
