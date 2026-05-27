@@ -993,10 +993,29 @@ CHECKERS.Y6 = (_flow, options) => {
   const errs: LintResult[] = [];
   const lines = raw.split(/\r?\n/);
 
+  // The `## Requires` section legitimately holds backticked capability ids
+  // (`skill:foo`, `tool:bar`, …) AND C2's own fix-text tells the operator to
+  // write them there. Y6 must skip everything inside that section or it
+  // dead-locks the operator against C2. (Same class as the Y1/R7 RUN HELPER
+  // bug fixed 2026-05-26: a rule firing in a context where it shouldn't.)
+  // Same exemption for `## What This Process Needs`, the alternate operator-
+  // facing name for the same section.
+  let inRequires = false;
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const trimmed = line.trim();
+
+    // Track section: any `## Heading` line updates inRequires.
+    const headingMatch = trimmed.match(/^##\s+(.+?)\s*$/);
+    if (headingMatch) {
+      const heading = headingMatch[1].trim().toLowerCase();
+      inRequires = heading === 'requires' || heading === 'what this process needs';
+      continue;
+    }
+
     if (!trimmed) continue;
+    if (inRequires) continue;
     if (/^>\s*(?:Hint|Skills|\*\*Notes)/i.test(trimmed)) continue;
 
     for (const item of TECHNICAL_SOURCE_PATTERNS) {
