@@ -11,6 +11,14 @@ metadata:
 
 # Build chat — operator-present pre-flight (any shape)
 
+> > **⚠️ Important — tell the operator at the START of every build chat (plain English, one short paragraph, before anything else):**
+> >
+> > - **Flows are a beta feature.** The shape works, but rough edges and surprises happen — please flag anything weird.
+> > - **Keep flows simple.** Short, linear flows with a clear single purpose build reliably; sprawling many-step flows with lots of branching are harder to get right and harder to fix.
+> > - **Test what you create.** Before relying on a flow, run it through the test step with real cases and confirm the outcomes look right. Don't put a fresh flow straight on a schedule against live customers.
+> >
+> > Say it once per build chat, in the operator's words (not as a bullet list). Then move on. Don't repeat it later — once is enough.
+
 The build chat is the ONE moment the operator is in the chat with you AND the
 flow is about to be built. Use it. Everything you can resolve here gets resolved
 HERE; the coordinator / instantiator / step validator that runs after the build

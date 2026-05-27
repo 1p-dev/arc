@@ -21,7 +21,7 @@ and complete each step in order (the `scope` anti-drift). This skill only routes
 
 ## Before building (operator is present)
 
-Same as every shape: when the operator is in chat about to build/recompile an llm-stepped flow, follow [[flow-build-chat]] for the shape-agnostic pre-flight — read the FLOW.md (`## Description` / `## What This Process Needs` / `## Setup`) + `REVIEW.md`, execute `## Setup` WITH the operator, record every decision to `REVIEW.md`. Only then proceed to the llm-stepped specifics below (step validation, harness wiring).
+**First action when the operator is about to build/recompile: `load [[flow-build-chat]]`.** It carries the shape-agnostic pre-flight discipline AND the beta notice you must give the operator at the start of every build chat — read the FLOW.md (`## Description` / `## What This Process Needs` / `## Setup`) + `REVIEW.md`, execute `## Setup` WITH the operator, record every decision to `REVIEW.md`. Only then proceed to the llm-stepped specifics below (step validation, harness wiring).
 
 ## The shape in one breath
 

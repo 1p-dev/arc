@@ -31,6 +31,10 @@ Operator just asked you to compile / build / make-it-run a flow. You're in main 
 
 Each step is a gate: don't begin N until N-1 is complete. Spawning the coordinator with gaps in steps 1-6 produces a doomed compile (coordinator can't fix what's not wired).
 
+### Step 0 — Load `flow-build-chat` (BLOCKING)
+
+`load [[flow-build-chat]]` before doing anything else with the operator. It carries the shape-agnostic build-chat discipline AND the beta notice you must give the operator at the start of every build chat. Skipping this skips the notice — don't.
+
 ### Step 1 — Load all tools you'll need (BLOCKING)
 
 ```
