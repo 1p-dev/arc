@@ -91,6 +91,11 @@ export default function UrlPreviewPane({
   const [topOffset, setTopOffset] = useState(8);
 
   const onPointerDown = useCallback((e: React.PointerEvent) => {
+    // Only initiate a drag when the pointerdown lands on the pill background
+    // -- NOT on a button. Without this guard, setPointerCapture below routes
+    // the subsequent click to the pill (not the button), so the refresh and
+    // close buttons never fire. Same fix FilePreviewPane already had.
+    if ((e.target as HTMLElement).closest("button")) return;
     const el = controlsRef.current;
     if (!el) return;
     el.setPointerCapture(e.pointerId);
