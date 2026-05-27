@@ -6,6 +6,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import { Drawer, DrawerTrigger, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
@@ -203,6 +204,7 @@ function AgentSelector({
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const isMobile = useIsMobile();
 
   const selected = agents[selectedIndex];
   const color = agentColor(selectedIndex);
@@ -224,13 +226,13 @@ function AgentSelector({
   useEffect(() => {
     if (open) {
       // Don't auto-focus search on mobile -- it opens the keyboard
-      if (window.innerWidth >= 768) {
+      if (!isMobile) {
         setTimeout(() => inputRef.current?.focus(), 50);
       }
     } else {
       setSearch("");
     }
-  }, [open]);
+  }, [open, isMobile]);
 
   // Solo-agent setups: skip the popover trigger entirely. A chevron next to
   // a single-item picker is an empty-dropdown footgun ("dropdown with
@@ -250,6 +252,85 @@ function AgentSelector({
     );
   }
 
+  const searchBox = (
+    <div className="p-2 border-b border-border">
+      <div className="relative">
+        <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+        <input
+          ref={inputRef}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search agents..."
+          className="w-full bg-muted rounded-xl pl-7 pr-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring"
+        />
+      </div>
+    </div>
+  );
+
+  const agentList = (
+    <div className="py-1">
+      {filtered.map(({ agent, index }) => {
+        const aName = agentDisplayName(agent);
+        const isSelected = index === selectedIndex;
+        const profile = agent.profile;
+        return (
+          <button
+            key={agent.id}
+            onClick={() => { onSelect(index); setOpen(false); }}
+            className={`w-full flex items-start gap-3 px-3 py-3 text-left hover:bg-accent transition-colors ${
+              isSelected ? "bg-accent" : ""
+            }`}
+          >
+            <img src={getAgentAvatarUrl(agent)} alt={aName} className="w-9 h-9 rounded-full object-cover shrink-0 mt-0.5" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <span className="text-sm font-medium text-foreground">{aName}</span>
+                {isSelected && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
+                )}
+              </div>
+              <div className="text-[11px] text-muted-foreground line-clamp-1 mt-0.5">
+                {profile ? profile.strengths : agentSubtitle(agent)}
+              </div>
+            </div>
+          </button>
+        );
+      })}
+      {filtered.length === 0 && (
+        <div className="px-3 py-4 text-xs text-muted-foreground text-center">No agents found</div>
+      )}
+    </div>
+  );
+
+  // Mobile: a bottom sheet is far easier to tap + scroll than a tiny popover.
+  if (isMobile) {
+    return (
+      <Drawer open={open} onOpenChange={setOpen}>
+        <DrawerTrigger asChild>
+          <button
+            className="flex items-center gap-1.5 shrink-0 rounded-full pl-1 pr-2.5 py-1 bg-muted/60 hover:bg-accent transition-colors"
+            title={`Talking to ${name}`}
+          >
+            <img src={getAgentAvatarUrl(selected ?? { name })} alt={name} className="w-8 h-8 rounded-full object-cover" />
+            <span className="text-sm font-medium text-foreground max-w-[120px] truncate">{name}</span>
+            <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
+          </button>
+        </DrawerTrigger>
+        <DrawerContent className="max-h-[85vh]">
+          <DrawerHeader className="pb-2 text-left">
+            <DrawerTitle>Switch agent</DrawerTitle>
+            <DrawerDescription>Choose which agent to chat with.</DrawerDescription>
+          </DrawerHeader>
+          {searchBox}
+          <div className="overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+            {agentList}
+          </div>
+        </DrawerContent>
+      </Drawer>
+    );
+  }
+
+  // Desktop: compact popover anchored to the avatar.
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -260,53 +341,9 @@ function AgentSelector({
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" side="top" className="w-72 p-0">
-        <div className="p-2 border-b border-border">
-          <div className="relative">
-            <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-            <input
-              ref={inputRef}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search agents..."
-              className="w-full bg-muted rounded-xl pl-7 pr-3 py-1.5 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring"
-            />
-          </div>
-        </div>
-        <div className="py-1 max-h-72 overflow-y-auto">
-          {filtered.map(({ agent, index }) => {
-            const aName = agentDisplayName(agent);
-            const isSelected = index === selectedIndex;
-            const profile = agent.profile;
-            return (
-              <button
-                key={agent.id}
-                onClick={() => { onSelect(index); setOpen(false); }}
-                className={`w-full flex items-start gap-2.5 px-3 py-2 text-left hover:bg-accent transition-colors ${
-                  isSelected ? "bg-accent" : ""
-                }`}
-              >
-                <img src={getAgentAvatarUrl(agent)} alt={aName} className="w-7 h-7 rounded-full object-cover shrink-0 mt-0.5" />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-medium text-foreground">{aName}</span>
-                    {isSelected && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
-                    )}
-                  </div>
-                  {profile ? (
-                    <>
-                      <div className="text-[11px] text-muted-foreground line-clamp-1 mt-0.5">{profile.strengths}</div>
-                    </>
-                  ) : (
-                    <div className="text-[11px] text-muted-foreground">{agentSubtitle(agent)}</div>
-                  )}
-                </div>
-              </button>
-            );
-          })}
-          {filtered.length === 0 && (
-            <div className="px-3 py-4 text-xs text-muted-foreground text-center">No agents found</div>
-          )}
+        {searchBox}
+        <div className="max-h-72 overflow-y-auto">
+          {agentList}
         </div>
       </PopoverContent>
     </Popover>
