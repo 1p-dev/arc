@@ -1045,7 +1045,7 @@ export default function Sidebar() {
         <button
           onClick={() => setCollapsed(!collapsed)}
           style={{ left: collapsed ? 54 : sidebarWidth }}
-          className="fixed bottom-20 z-30 hidden md:flex h-10 w-5 items-center justify-center rounded-lg bg-[hsl(var(--brand-icon))] text-white shadow-md hover:bg-[hsl(var(--brand-icon))]/90 transition-all cursor-pointer"
+          className="fixed bottom-20 z-30 hidden md:flex h-10 w-5 items-center justify-center rounded-lg bg-card border border-[hsl(var(--brand-icon))] text-[hsl(var(--brand-icon))] shadow-md hover:bg-[hsl(var(--brand-icon))]/10 transition-all cursor-pointer"
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
