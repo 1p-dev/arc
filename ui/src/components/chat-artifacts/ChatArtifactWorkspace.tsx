@@ -650,11 +650,12 @@ function ChatArtifactWorkspaceView({
       const url = info.args?.url as string | undefined;
       if (!url) return;
       const mode = (info.args?.mode as "standard" | "wide") || undefined;
+      const workspaceId = typeof info.args?.workspaceId === "string" ? info.args.workspaceId : null;
       const parsed = parsePreviewUrlResult(info.result);
       const block = parsed && parsed.embeddable === false && parsed.blockReason
         ? { reason: parsed.blockReason, header: parsed.blockHeader }
         : null;
-      openUrlPreview(url, mode, block);
+      openUrlPreview(url, mode, block, workspaceId);
       deferExpandRef.current = !isMobile;
       if (isMobile) setMobileTab("canvas");
       return;
@@ -908,11 +909,16 @@ function ChatArtifactWorkspaceView({
   // for host_site mounts and other already-hosted URLs so the user gets a
   // button-link that opens in the pane (not a new tab). Mirrors the
   // workspace://...?preview=wide flow for workspace files.
-  const handlePreviewUrlOpen = useCallback((target: { url: string; mode?: "standard" | "wide" }) => {
-    openUrlPreview(target.url, target.mode ?? "wide");
-    deferExpandRef.current = !isMobile;
-    if (isMobile) setMobileTab("canvas");
-  }, [openUrlPreview, isMobile]);
+  // When the link encodes ?workspaceId=<id>, the pane will live-reload on
+  // file changes in that workspace.
+  const handlePreviewUrlOpen = useCallback(
+    (target: { url: string; mode?: "standard" | "wide"; workspaceId?: string }) => {
+      openUrlPreview(target.url, target.mode ?? "wide", null, target.workspaceId ?? null);
+      deferExpandRef.current = !isMobile;
+      if (isMobile) setMobileTab("canvas");
+    },
+    [openUrlPreview, isMobile],
+  );
 
   const transformAssistantText = useMemo<TransformAssistantText>(() => {
     return ({ text, runId, done }) => {

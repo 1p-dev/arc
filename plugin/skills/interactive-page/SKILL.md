@@ -73,10 +73,12 @@ document.querySelectorAll("button[data-color]").forEach(btn => {
 `)
 host_site({ action: "mount", workspaceId: id })
 // → { url: "/__files__/<guid>/", interactive: true }
-preview_url("https://<gateway-host>/__files__/<guid>/", mode="wide")
+preview_url({ url: "https://<gateway-host>/__files__/<guid>/", mode: "wide", workspaceId: id })
 // ALSO give the operator a chat-button to reopen the wide preview on demand:
-// [Open in wide preview](preview-url://<url-encoded-full-URL>?mode=wide)
+// [Open in wide preview](preview-url://<url-encoded-full-URL>?mode=wide&workspaceId=<id>)
 ```
+
+Passing `workspaceId` to `preview_url` enables **live-reload**: when you edit any file in that workspace, the iframe auto-refreshes so the operator sees your changes without clicking anything. Same `workspaceId` in the `preview-url://` button means a reopened pane also live-reloads. Always pass it for host_site mounts.
 
 ### Hand the operator a reopen button (the `preview-url://` link)
 

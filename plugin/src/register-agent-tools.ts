@@ -108,6 +108,7 @@ import {
   createWorkspaceListFilesTool,
   createWorkspaceReadFileTool,
   createWorkspaceWriteFileTool,
+  createWorkspaceEditFileTool,
   createWorkspaceSearchTool,
   createWorkspaceShowTool,
   createWorkspacePreviewTool,
@@ -274,6 +275,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((_ctx: any) => createWorkspaceListFilesTool());
   api.registerTool((_ctx: any) => createWorkspaceReadFileTool());
   api.registerTool((ctx: any) => createWorkspaceWriteFileTool(ctx.agentId));
+  api.registerTool((ctx: any) => createWorkspaceEditFileTool(ctx.agentId));
   api.registerTool((_ctx: any) => createWorkspaceSearchTool());
   api.registerTool((_ctx: any) => createWorkspaceShowTool());
   api.registerTool((_ctx: any) => createWorkspacePreviewTool());

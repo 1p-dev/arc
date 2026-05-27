@@ -56,18 +56,22 @@ The headline feature: chat on the left, live preview on the right. Use it genero
 **Every `preview_url` call MUST be paired with a clickable reopen button in your chat reply.** The auto-open can be missed (operator looking elsewhere, panel collapsed, browser blip) and there's no other way for the operator to bring the pane back if they close it. The button uses the `preview-url://` markdown convention — a plain `https://…` link opens a new tab, NOT the pane:
 
 ```markdown
-[Open the site picker in wide preview](preview-url://https%3A%2F%2F<gateway-host>%2F__files__%2F<guid>%2F?mode=wide)
+[Open the site picker in wide preview](preview-url://https%3A%2F%2F<gateway-host>%2F__files__%2F<guid>%2F?mode=wide&workspaceId=<workspaceId>)
 ```
 
-The URL after `preview-url://` is URL-encoded (so `https://` becomes `https%3A%2F%2F`). Trailing `?mode=wide` (default) or `?mode=standard` controls width. Same flow applies to any external URL you preview — host_site mounts, dev servers, deployed pages.
+The URL after `preview-url://` is URL-encoded (so `https://` becomes `https%3A%2F%2F`). Trailing `?mode=wide` (default) or `?mode=standard` controls width. The optional `&workspaceId=<id>` makes the pane live-reload on file changes in that workspace — pass it for host_site mounts so the operator sees your edits without manual refresh.
 
-Workflow when you open a preview:
+**`preview_url` accepts a `workspaceId` arg for the same reason.** When previewing a workspace-backed URL (any host_site mount), pass `workspaceId` so the auto-opened pane also live-reloads. Without it the operator is stuck on a frozen iframe.
 
-1. Call `preview_url(<url>, mode="wide")` to auto-open it now.
-2. Immediately AFTER, give the operator the reopen button — same URL, `preview-url://` form.
-3. If the operator says "didn't open / show me again / reopen", just point them at the button; do NOT spam `preview_url` calls — that creates a noisy retry loop and confuses the agent state.
+Workflow when you open a preview for a host_site mount:
 
-**Write-then-preview.** After the first `workspace_preview` on a file, later `workspace_write_file` calls auto-refresh it — don't re-call unless you're changing mode or switching files.
+1. Call `preview_url({ url, mode: "wide", workspaceId })` — auto-opens AND wires live-reload.
+2. Immediately AFTER, emit the reopen button with the same `workspaceId` in the link.
+3. If the operator says "didn't open / show me again / reopen", point them at the button; do NOT spam `preview_url` calls — that creates a noisy retry loop and confuses the agent state.
+
+**Write-then-preview.** After the first `workspace_preview` on a file, later `workspace_write_file` or `workspace_edit_file` calls auto-refresh it — don't re-call unless you're changing mode or switching files.
+
+**Edit, don't rewrite.** Once a file exists, every subsequent change goes through `workspace_edit_file` (exact `old_string` → `new_string` replacement). `workspace_write_file` is for creating new files or total rewrites only. Sending the full file content for a one-line tweak burns tokens and bandwidth and slows the agent loop — and a single character difference in indentation between your output and the existing file can corrupt the file on round-trip. The edit tool also makes the live preview refresh feel snappier because the gateway only writes the changed bytes.
 
 **Single-file only.** `workspace_preview` can't resolve sibling assets (`styles.css`, `main.js`, fonts, framework routing) — serve those and use `preview_url` instead.
 
