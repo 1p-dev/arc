@@ -271,62 +271,90 @@ export function BrandingSettingsForm({
         </div>
       </div>
 
-      <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
-        <ImageUploadSlot
-          value={logoDataUrl}
-          onFileChosen={(f) => validateAndStart(f, "site")}
-          onRemove={askRemoveLogo}
-          label="Logo"
-          hint="Used in the browser tab, install icons, and share preview (light surfaces)."
-        />
-
-        <div className="min-w-0 flex-1 max-w-[500px] space-y-4">
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-muted-foreground">Company or Brand Name</label>
-            <input
-              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
-              value={companyName}
-              onChange={(event) => setCompanyName(event.target.value)}
-              placeholder="Easy"
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+        {/* Left: brand logo + company info */}
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+            <ImageUploadSlot
+              value={logoDataUrl}
+              onFileChosen={(f) => validateAndStart(f, "site")}
+              onRemove={askRemoveLogo}
+              label="Logo"
+              hint="Used in the browser tab, install icons, and share preview (light surfaces)."
             />
-          </div>
 
-          {showDescriptionField ? (
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground">Description</label>
-              <textarea
-                rows={3}
-                className="w-full resize-none rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                placeholder="AI agent orchestration platform"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Used for the page meta description, social sharing description, PWA manifest, and generated sharing image.
-              </p>
+            <div className="min-w-0 flex-1 space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Company or Brand Name</label>
+                <input
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
+                  value={companyName}
+                  onChange={(event) => setCompanyName(event.target.value)}
+                  placeholder="Easy"
+                />
+              </div>
+
+              {showDescriptionField ? (
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-muted-foreground">Description</label>
+                  <textarea
+                    rows={3}
+                    className="w-full resize-none rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
+                    value={description}
+                    onChange={(event) => setDescription(event.target.value)}
+                    placeholder="AI agent orchestration platform"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Used for the page meta description, social sharing description, PWA manifest, and generated sharing image.
+                  </p>
+                </div>
+              ) : null}
             </div>
-          ) : null}
+          </div>
         </div>
-      </div>
 
-      {/* ----- Topbar logo (dark-bg variant) ----- */}
-      <div className="border-t border-border pt-5">
-        <div className="mb-3">
-          <h3 className="text-sm font-semibold text-foreground">Topbar logo</h3>
-          <p className="text-xs text-muted-foreground">
-            Shown on the navy topbar at the top of the app. Upload a light/white version of your brand mark
-            so it reads cleanly on the dark surface. Falls back to the brand logo above if empty.
-          </p>
+        {/* Right: your profile (sidebar user card) */}
+        <div className="min-w-0 flex-1 lg:border-l lg:border-border lg:pl-6">
+          <div className="mb-3">
+            <h3 className="text-sm font-semibold text-foreground">Your profile</h3>
+            <p className="text-xs text-muted-foreground">
+              Shown in the sidebar user card. Distinct from the brand assets on the left.
+            </p>
+          </div>
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+            <ImageUploadSlot
+              value={userAvatarDataUrl}
+              onFileChosen={(f) => validateAndStart(f, "user")}
+              onRemove={askRemoveUserAvatar}
+              label="Avatar"
+              sizeClassName="h-32 w-32"
+              hint="Square image (e.g. headshot). Falls back to your initials if empty."
+            />
+            <div className="min-w-0 flex-1 space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Name</label>
+                <input
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
+                  value={userName}
+                  onChange={(event) => setUserName(event.target.value)}
+                  placeholder="contributor"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Role / Title</label>
+                <input
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
+                  value={userRole}
+                  onChange={(event) => setUserRole(event.target.value)}
+                  placeholder="Head of AI"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Shown as a small navy badge under your name in the sidebar user card.
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
-        <ImageUploadSlot
-          value={topbarLogoDataUrl}
-          onFileChosen={(f) => validateAndStart(f, "topbar")}
-          onRemove={askRemoveTopbarLogo}
-          label="Topbar logo"
-          sizeClassName="h-24 w-56"
-          background={{ backgroundColor: topbarColor || "hsl(var(--brand-950))" }}
-          hint="Recommended: transparent PNG/SVG, ~200×60, white or light-coloured artwork."
-        />
       </div>
 
       {/* ----- Topbar color picker ----- */}
@@ -449,49 +477,6 @@ export function BrandingSettingsForm({
             >
               ✓
             </span>
-          </div>
-        </div>
-      </div>
-
-      {/* ----- User profile (avatar + name + role for sidebar user card) ----- */}
-      <div className="border-t border-border pt-5">
-        <div className="mb-3">
-          <h3 className="text-sm font-semibold text-foreground">Your profile</h3>
-          <p className="text-xs text-muted-foreground">
-            Shown in the sidebar user card. Distinct from the brand assets above.
-          </p>
-        </div>
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
-          <ImageUploadSlot
-            value={userAvatarDataUrl}
-            onFileChosen={(f) => validateAndStart(f, "user")}
-            onRemove={askRemoveUserAvatar}
-            label="Avatar"
-            sizeClassName="h-32 w-32"
-            hint="Square image (e.g. headshot). Falls back to your initials if empty."
-          />
-          <div className="min-w-0 flex-1 max-w-[500px] space-y-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground">Name</label>
-              <input
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
-                value={userName}
-                onChange={(event) => setUserName(event.target.value)}
-                placeholder="contributor"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground">Role / Title</label>
-              <input
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
-                value={userRole}
-                onChange={(event) => setUserRole(event.target.value)}
-                placeholder="Head of AI"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Shown as a small navy badge under your name in the sidebar user card.
-              </p>
-            </div>
           </div>
         </div>
       </div>

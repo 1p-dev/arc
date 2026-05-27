@@ -704,23 +704,6 @@ export default function Sidebar() {
 
   const sidebarContent = (
     <>
-      {/* Bookmark-tab collapse toggle. Sits half-out over the
-          sidebar's right edge so it reads as the divider's handle
-          rather than crowding the nav items. Neutral grey since the
-          sidebar toggle is a power-user gesture, not an attention
-          grab (the brand colour stays reserved for the chat panel
-          first-discovery affordance). */}
-      <button
-        type="button"
-        onClick={previewActive ? requestHide : () => setCollapsed(!collapsed)}
-        className="hidden md:flex absolute bottom-[66px] right-0 translate-x-1/2 z-30 items-center justify-center h-14 w-6 bg-zinc-400 text-white shadow-lg hover:bg-zinc-500 transition-all cursor-pointer rounded-lg"
-        title={previewActive ? "Hide sidebar" : collapsed ? "Expand sidebar" : "Collapse sidebar"}
-        aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-      >
-        {collapsed
-          ? <ChevronRight className="h-4 w-4" strokeWidth={3.5} />
-          : <ChevronLeft className="h-4 w-4" strokeWidth={3.5} />}
-      </button>
       <nav className={`${collapsed && !mobileOpen ? "py-3 px-1 space-y-1.5" : "py-2 px-3 space-y-1"} shrink-0`}>
         {visibleNavItems.map((item) => {
           const isActive = item.to === "/"
@@ -928,11 +911,6 @@ export default function Sidebar() {
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" side="top" className="min-w-[200px]">
-                  <DropdownMenuItem onClick={() => navigate("/settings")}>
-                    <SlidersHorizontal className="w-4 h-4 mr-2 text-brand-icon" />
-                    Settings
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
                   <DropdownMenuItem
                     onClick={async () => {
                       if (!isDirectMode()) {
@@ -952,6 +930,14 @@ export default function Sidebar() {
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+              {/* Settings moved here from the account dropdown. */}
+              <button
+                onClick={() => navigate("/settings")}
+                className="shrink-0 w-8 h-8 rounded-lg items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors hidden md:flex"
+                title="Settings"
+              >
+                <SlidersHorizontal className="w-4 h-4" strokeWidth={2} />
+              </button>
               <button
                 onClick={() => setMobileOpen(false)}
                 className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors md:hidden"
@@ -967,6 +953,15 @@ export default function Sidebar() {
            * avatar above still toggles re-expand on click.
            */}
           {collapsed && (
+            <>
+            {/* Settings stays reachable in the minimized rail. */}
+            <button
+              onClick={() => navigate("/settings")}
+              className="shrink-0 w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
+              title="Settings"
+            >
+              <SlidersHorizontal className="w-4 h-4" strokeWidth={2} />
+            </button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
@@ -978,11 +973,6 @@ export default function Sidebar() {
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" side="right" className="min-w-[200px]">
-                <DropdownMenuItem onClick={() => navigate("/settings")}>
-                  <SlidersHorizontal className="w-4 h-4 mr-2 text-brand-icon" />
-                  Settings
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={async () => {
                     if (!isDirectMode()) {
@@ -1002,6 +992,7 @@ export default function Sidebar() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            </>
           )}
         </div>
       </div>
@@ -1033,7 +1024,7 @@ export default function Sidebar() {
 
 
       {!overrideHidden && <aside
-        className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-full relative shrink-0 transition-[width,border] duration-150 ${
+        className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-full overflow-hidden relative shrink-0 transition-[width,border] duration-150 ${
           collapsed ? "w-[54px]" : ""
         }`}
         style={!collapsed ? { width: sidebarWidth } : undefined}
@@ -1046,6 +1037,23 @@ export default function Sidebar() {
           />
         )}
       </aside>}
+
+      {/* Edge toggle tab — mirrors the right-panel pill but smaller,
+          sits at the sidebar's right seam, follows branding via
+          --brand-icon. Replaces the in-header collapse button. */}
+      {!overrideHidden && (
+        <button
+          onClick={() => setCollapsed(!collapsed)}
+          style={{ left: collapsed ? 54 : sidebarWidth }}
+          className="fixed bottom-20 z-30 hidden md:flex h-10 w-5 items-center justify-center rounded-lg bg-[hsl(var(--brand-icon))] text-white shadow-md hover:bg-[hsl(var(--brand-icon))]/90 transition-all cursor-pointer"
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        >
+          {collapsed
+            ? <ChevronRight className="h-4 w-4" strokeWidth={2.5} />
+            : <ChevronLeft className="h-4 w-4" strokeWidth={2.5} />}
+        </button>
+      )}
     </>
   );
 }

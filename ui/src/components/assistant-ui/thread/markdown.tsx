@@ -496,14 +496,14 @@ const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen, onPreviewUrl
           // `//foo` is a protocol-relative external URL; explicitly excluded.
           if (href.startsWith("/") && !href.startsWith("//")) {
             return (
-              <Link {...props} to={href}>
+              <Link {...props} to={href} className="text-[hsl(var(--brand-icon))] underline underline-offset-2 hover:opacity-80">
                 {children}
               </Link>
             );
           }
 
           return (
-            <a {...props} href={href} target="_blank" rel="noreferrer">
+            <a {...props} href={href} target="_blank" rel="noreferrer" className="text-[hsl(var(--brand-icon))] underline underline-offset-2 hover:opacity-80">
               {children}
             </a>
           );

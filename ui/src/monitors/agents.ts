@@ -22,6 +22,8 @@ export interface AgentProfile {
   role: "worker" | "coordinator" | "orchestrator";
   capabilities: string[];
   strengths: string;
+  /** Clean, user-facing job description seeded at provisioning. May be absent on older runtime agents. */
+  description?: string;
   antiPatterns: string[];
   preloadSkills?: string[];
   /** Skills listed in openclaw.json (appear in <available_skills> in the system prompt). */
