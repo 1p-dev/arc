@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Cog, Contact, FileText, GitFork, HardDrive, Home, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MoreHorizontal, PanelLeft, PanelLeftClose, Pencil, Pin, PlugZap, Search, Settings, SlidersHorizontal, Sparkles, SquarePen, Trash2, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Cog, Contact, FileText, GitFork, HardDrive, Home, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Settings, SlidersHorizontal, Sparkles, SquarePen, Trash2, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { AdvancedIcon } from "./icons/SidebarIcons";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useDevMode } from "@/contexts/DevModeContext";
@@ -911,11 +911,6 @@ export default function Sidebar() {
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" side="top" className="min-w-[200px]">
-                  <DropdownMenuItem onClick={() => navigate("/settings")}>
-                    <SlidersHorizontal className="w-4 h-4 mr-2 text-brand-icon" />
-                    Settings
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
                   <DropdownMenuItem
                     onClick={async () => {
                       if (!isDirectMode()) {
@@ -935,16 +930,13 @@ export default function Sidebar() {
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-              {/* Collapse button stays explicit + iconic: the panel-
-                  close glyph is widely recognised, and burying it in
-                  the menu would slow down the one gesture power users
-                  use the most. */}
+              {/* Settings moved here from the account dropdown. */}
               <button
-                onClick={() => setCollapsed(true)}
+                onClick={() => navigate("/settings")}
                 className="shrink-0 w-8 h-8 rounded-lg items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors hidden md:flex"
-                title="Collapse sidebar"
+                title="Settings"
               >
-                <PanelLeftClose className="w-4 h-4" strokeWidth={2} />
+                <SlidersHorizontal className="w-4 h-4" strokeWidth={2} />
               </button>
               <button
                 onClick={() => setMobileOpen(false)}
@@ -961,6 +953,15 @@ export default function Sidebar() {
            * avatar above still toggles re-expand on click.
            */}
           {collapsed && (
+            <>
+            {/* Settings stays reachable in the minimized rail. */}
+            <button
+              onClick={() => navigate("/settings")}
+              className="shrink-0 w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
+              title="Settings"
+            >
+              <SlidersHorizontal className="w-4 h-4" strokeWidth={2} />
+            </button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
@@ -972,11 +973,6 @@ export default function Sidebar() {
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" side="right" className="min-w-[200px]">
-                <DropdownMenuItem onClick={() => navigate("/settings")}>
-                  <SlidersHorizontal className="w-4 h-4 mr-2 text-brand-icon" />
-                  Settings
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={async () => {
                     if (!isDirectMode()) {
@@ -996,6 +992,7 @@ export default function Sidebar() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            </>
           )}
         </div>
       </div>
@@ -1040,6 +1037,23 @@ export default function Sidebar() {
           />
         )}
       </aside>}
+
+      {/* Edge toggle tab — mirrors the right-panel pill but smaller,
+          sits at the sidebar's right seam, follows branding via
+          --brand-icon. Replaces the in-header collapse button. */}
+      {!overrideHidden && (
+        <button
+          onClick={() => setCollapsed(!collapsed)}
+          style={{ left: collapsed ? 54 : sidebarWidth }}
+          className="fixed bottom-20 z-30 hidden md:flex h-10 w-5 items-center justify-center rounded-lg bg-[hsl(var(--brand-icon))] text-white shadow-md hover:bg-[hsl(var(--brand-icon))]/90 transition-all cursor-pointer"
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        >
+          {collapsed
+            ? <ChevronRight className="h-4 w-4" strokeWidth={2.5} />
+            : <ChevronLeft className="h-4 w-4" strokeWidth={2.5} />}
+        </button>
+      )}
     </>
   );
 }

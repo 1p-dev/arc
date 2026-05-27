@@ -219,16 +219,7 @@ export default function Settings() {
     <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader>
       <div className="space-y-6">
         {activeTab === "Site" ? (
-          <SiteSection
-            uiVersion={UI_VERSION}
-            pluginVersion={pluginBuild?.version}
-            gatewayVersion={serverInfo?.version}
-            buildCommit={pluginBuild?.commit !== "unknown" ? pluginBuild?.commit : undefined}
-            buildTime={pluginBuild?.builtAt}
-            foldVersion={foldStatus?.version}
-            voiceVersion={voiceBotVersion}
-            searchVersion={searchStatus?.version}
-          />
+          <SiteSection />
         ) : null}
 
         {activeTab === "Gateway" ? (
@@ -706,73 +697,17 @@ export default function Settings() {
   );
 }
 
-type SiteSectionProps = {
-  uiVersion: string;
-  pluginVersion?: string;
-  gatewayVersion?: string;
-  buildCommit?: string;
-  buildTime?: string;
-  foldVersion?: string;
-  voiceVersion?: string | null;
-  searchVersion?: string;
-};
-
-function SiteSection({ uiVersion, pluginVersion, gatewayVersion, buildCommit, buildTime, foldVersion, voiceVersion, searchVersion }: SiteSectionProps) {
+function SiteSection() {
   const { settings, update } = useSiteSettings();
   const { devMode, setDevMode } = useDevMode();
   const { developmentMode, setDevelopmentMode } = useDevelopmentMode();
   const inputCls = "w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
 
-  const versionRows: { label: string; version?: string | null }[] = [
-    { label: "Gateway", version: gatewayVersion },
-    { label: "Orchestrator", version: pluginVersion },
-    { label: "UI", version: uiVersion },
-    { label: "Fold", version: foldVersion },
-    { label: "Voice", version: voiceVersion },
-    { label: "Search", version: searchVersion },
-  ];
-
   return (
     <div className="space-y-6">
 
-    {/* System Versions */}
-    <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-      <div>
-        <h2 className="text-base font-semibold text-foreground mb-0.5">System Versions</h2>
-        <p className="text-xs text-muted-foreground">
-          Component versions for the running instance.
-          {buildCommit && (
-            <span className="ml-1 font-mono">
-              Build {buildCommit}{buildTime ? ` (${formatDateTime(buildTime)})` : ""}
-            </span>
-          )}
-        </p>
-      </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        {versionRows.map(({ label, version }) => (
-          <div
-            key={label}
-            className="rounded-lg border border-border bg-muted/30 px-3 py-2.5"
-          >
-            <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</div>
-            <div className="text-sm font-mono font-medium text-foreground mt-0.5">
-              {version ? `v${version}` : <span className="text-muted-foreground italic font-sans text-xs">Not available</span>}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-
     {/* Branding */}
     <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-      <div>
-        <h2 className="text-base font-semibold text-foreground mb-0.5">Branding</h2>
-        <p className="text-xs text-muted-foreground">
-          Customise the company name, logo, browser icon, install icons, and sharing preview.
-        </p>
-      </div>
-
       <BrandingSettingsForm />
     </div>
 
