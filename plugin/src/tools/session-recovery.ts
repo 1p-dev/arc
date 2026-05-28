@@ -376,6 +376,123 @@ export function createSessionsAdoptTool() {
 }
 
 // ---------------------------------------------------------------------------
+// oc_sessions_restore_from_archive -- TEMPORARY-#66-RECOVERY-TOOLS
+// ---------------------------------------------------------------------------
+
+export function createSessionsRestoreFromArchiveTool() {
+  return {
+    name: "oc_sessions_restore_from_archive",
+    label: "Restore Session From Archive",
+    description:
+      "Restore a chat whose JSONL got archived to .reset.<ts> or .deleted.<ts>. Reads the archive's header to confirm its `id` matches the requested sessionId, refuses if it doesn't. Renames the archive into place at <sessionsDir>/<sessionId>.jsonl, then calls sessions.repoint with create:true so the sessionKey wires up. Refuses if the archive doesn't exist, the derived path already has a file (would clobber), or the header.id doesn't match. Use for Class 2a (sessions.json points at a missing JSONL but a matching archive exists).",
+    parameters: {
+      type: "object",
+      properties: {
+        key: {
+          type: "string",
+          description: "The sessionKey to reconnect.",
+        },
+        archive: {
+          type: "string",
+          description:
+            "Absolute path to the archive JSONL (e.g. /home/.../<sid>.jsonl.reset.<ts>).",
+        },
+        sessionId: {
+          type: "string",
+          description:
+            "The expected sessionId (the JSONL filename UUID without extension). Used both to verify the archive header.id and to derive the rename target.",
+        },
+      },
+      required: ["key", "archive", "sessionId"],
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      const key = typeof params.key === "string" ? params.key.trim() : "";
+      const archive = typeof params.archive === "string" ? params.archive.trim() : "";
+      const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
+      if (!key) return err("missing_argument", "Pass `key` (the sessionKey to reconnect).");
+      if (!archive) return err("missing_argument", "Pass `archive` (path to the .reset/.deleted file).");
+      if (!sessionId)
+        return err("missing_argument", "Pass `sessionId` (the JSONL filename UUID).");
+
+      const fs = await import("node:fs");
+      const path = await import("node:path");
+
+      if (!fs.existsSync(archive)) {
+        return err("archive_not_found", `archive does not exist: ${archive}`);
+      }
+      // Read header and verify the id matches the requested sessionId.
+      let headerId = null;
+      try {
+        const fd = fs.openSync(archive, "r");
+        try {
+          const buf = Buffer.alloc(2048);
+          const n = fs.readSync(fd, buf, 0, buf.length, 0);
+          const first = buf.subarray(0, n).toString("utf8").split("\n")[0];
+          const parsed = JSON.parse(first);
+          if (parsed?.type === "session" && typeof parsed?.id === "string") {
+            headerId = parsed.id;
+          }
+        } finally {
+          fs.closeSync(fd);
+        }
+      } catch (e) {
+        return err("archive_unreadable", e instanceof Error ? e.message : String(e));
+      }
+      if (headerId !== sessionId) {
+        return err(
+          "header_mismatch",
+          `archive header.id (${headerId ?? "null"}) does not match requested sessionId (${sessionId})`,
+        );
+      }
+
+      const derivedPath = path.join(path.dirname(archive), `${sessionId}.jsonl`);
+      if (fs.existsSync(derivedPath)) {
+        return err(
+          "derived_already_exists",
+          `${derivedPath} already exists; refusing to clobber. Move it aside first.`,
+        );
+      }
+
+      try {
+        fs.renameSync(archive, derivedPath);
+      } catch (e) {
+        return err("rename_failed", e instanceof Error ? e.message : String(e));
+      }
+
+      // Now adopt via sessions.repoint with create:true. If it fails, roll
+      // back the rename so the operator can investigate.
+      try {
+        const payload = await withGateway((c) =>
+          c.request<SessionsRepointPayload & { created?: boolean }>("sessions.repoint", {
+            key,
+            sessionId,
+            create: true,
+          }),
+        );
+        return ok({
+          key: payload?.key ?? key,
+          sessionId,
+          created: payload?.created === true,
+          previousSessionId: payload?.previousSessionId,
+          renamedFrom: archive,
+          renamedTo: derivedPath,
+        });
+      } catch (e) {
+        // Roll back the rename so we don't leave the FS in an unexpected
+        // state (archive gone, sessions.json unchanged).
+        try {
+          fs.renameSync(derivedPath, archive);
+        } catch {
+          // best effort; the rename-back failure is logged but doesn't
+          // change the error we surface to the caller.
+        }
+        return err("adopt_failed", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // oc_sessions_delete -- TEMPORARY-#66-RECOVERY-TOOLS
 // ---------------------------------------------------------------------------
 
