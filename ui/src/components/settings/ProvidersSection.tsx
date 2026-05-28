@@ -204,7 +204,12 @@ export function ProvidersSection() {
               const configPayload = configRes.payload as { config?: Record<string, unknown>; hash?: string };
               const baseHash = configPayload.hash;
               const raw = JSON.stringify({ models: { providers: { [provider.provider]: null } } });
-              const patchParams: Record<string, unknown> = { raw };
+              // [g1-patch] config.patch requires acknowledged_skills_loaded:true;
+              // the UI acknowledges on the operator's behalf (human-supervised).
+              const patchParams: Record<string, unknown> = {
+                raw,
+                acknowledged_skills_loaded: true,
+              };
               if (baseHash) patchParams.baseHash = baseHash;
               const patchRes = await gw.request("config.patch", patchParams);
               if (patchRes.ok) {

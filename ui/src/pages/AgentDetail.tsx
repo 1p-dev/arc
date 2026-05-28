@@ -367,7 +367,12 @@ export default function AgentDetail() {
         ? { primary: cfg.primary, ...(cfg.fallbacks?.length ? { fallbacks: cfg.fallbacks } : {}) }
         : null;
       const patch = { agents: { list: [{ id: agentId, model: modelValue }] } };
-      const patchParams: Record<string, unknown> = { raw: JSON.stringify(patch) };
+      // [g1-patch] config.patch requires acknowledged_skills_loaded:true;
+      // the UI acknowledges on the operator's behalf (human-supervised).
+      const patchParams: Record<string, unknown> = {
+        raw: JSON.stringify(patch),
+        acknowledged_skills_loaded: true,
+      };
       if (baseHash) patchParams.baseHash = baseHash;
       const patchRes = await gw.request("config.patch", patchParams);
       if (!patchRes.ok) throw new Error((patchRes.error as { message?: string })?.message ?? "Patch failed");
