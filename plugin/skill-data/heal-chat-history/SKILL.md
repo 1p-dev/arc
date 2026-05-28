@@ -1,0 +1,85 @@
+---
+name: heal-chat-history
+description: "How a chat session and its transcript are stored on disk, what indexes track them, what each lifecycle event (reset, archive, rotate) does to that state, and where the runtime keeps in-memory copies that diverge from disk. Load when the operator reports a transcript-level fault — history missing, stuck loading, new messages vanishing, two URLs showing the same chat, etc. — so you can reason about which surface is wrong and fix it. Includes a short common-problems table at the bottom."
+color: emerald
+emoji: "🧷"
+vibe: A chat is four surfaces — JSONL on disk, SQLite index, file-based index, runtime binding cache. When they disagree, the user sees the disagreement. Make them agree.
+metadata:
+  openclaw:
+    emoji: "🧷"
+    always: false
+tier: core
+tags: [heal, session, transcript, jsonl, session-index, recovery, knowledge]
+disable-model-invocation: true
+---
+
+# Chat history — what it actually is
+
+A "chat" in this system is a session whose state lives across **four surfaces**. The user sees a chat as broken when any two of them disagree.
+
+## The four surfaces
+
+1. **Transcript file (JSONL)** — the source of truth for *content*. One line per session event (header, message, model change, thinking, tool call, custom). Path: `$OPENCLAW_STATE_DIR/agents/<agentId>/sessions/<sessionId>.jsonl`. The first line is a `type: "session"` header containing `id: <sessionId>` and `timestamp` (the original creation time). Lines after that link by `parentId`, forming a single chain through the conversation.
+
+2. **SQLite session index** — `session_index` table in `$HOME/.openclaw/jobs/orchestration.db`. Row per session, keyed by **sessionKey** (the URL-facing identifier, form `agent:<agentId>:<scope>:<urlUUID>`). Holds metadata: `sessionId` (the JSONL filename UUID), `title`, `messageCount`, `createdAt`, `updatedAt`, `deletedAt`. This is what populates session lists, search, and pre-loads anywhere session metadata is shown.
+
+3. **File-based session index** — `sessions.json` at `$OPENCLAW_STATE_DIR/agents/<agentId>/sessions/sessions.json`. JSON object keyed by sessionKey. Each entry holds `sessionId`, **`sessionFile`** (an absolute path to the JSONL — redundant with `sessionId` but stored independently), `updatedAt`, `skillsSnapshot`, and accumulated session telemetry. The gateway reads this when resolving a sessionKey to its transcript. The two indexes (SQLite and JSON) must agree on `sessionId`, **and** within sessions.json `sessionFile` must equal `path.join(<sessions-dir>, sessionId + ".jsonl")` — if they don't, the runtime writes to the path and reads from the id, producing "messages appear then vanish on refresh".
+
+4. **In-process binding cache** — the gateway holds an in-memory `sessionKey → file-path` map populated at boot from sessions.json. **SIGUSR1 reload does not invalidate this cache.** A full in-process restart (via `site_admin(action: "restart")` from inside the tenant, or a pod restart from outside) does. If on-disk indexes are correct but this cache still holds an old path, new writes go to the cached path while reads come from disk — symptom is "messages appear then vanish on refresh".
+
+## Identifiers — sessionKey vs sessionId
+
+- **sessionKey** — `agent:<agentId>:<scope>:<urlUUID>`. URL-stable. The user's bookmark / address-bar UUID is the `urlUUID` segment. This identifier never changes for the lifetime of the URL.
+- **sessionId** — the JSONL filename UUID. Independent of sessionKey. When a session is reset/rotated, sessionKey stays the same but sessionId changes to point at a fresh JSONL. This is the architectural choice that makes a reset look like data loss to the user — the URL silently re-targets.
+
+The header *inside* a JSONL has its own `id` field equal to the sessionId at the time of creation. After a rename (e.g. recovering an archive) the filename and the header `id` will match again only if you restore the file at its original name.
+
+## Lifecycle events that mutate state
+
+- **Reset** — triggered by a user typing `/reset` or `/new` at the start of a message, or by channel auto-rotation. The current JSONL is renamed to `<sessionId>.jsonl.reset.<ISO-timestamp>` (archived, not deleted). A new `<newSessionId>.jsonl` is created. Both indexes (SQLite + sessions.json) are updated to point sessionKey at newSessionId. The binding cache in the gateway is repopulated at this point.
+
+- **Delete** — `<sessionId>.jsonl.deleted.<timestamp>`. Index entries get a `deletedAt` marker. UI hides the session.
+
+- **Rotate** — used by some channel paths when the session-store file itself exceeds a size threshold. Same archive convention.
+
+- **Auto-compact / truncate** — rewrites the JSONL in place, preserving the unsummarised tail and re-parenting orphaned entries. The filename does not change. If this fails mid-write you can end up with a truncated JSONL and a stale index.
+
+## Invariants
+
+Hold true when a session is healthy. Each broken invariant maps to a class of fault.
+
+- The JSONL referenced by `sessions.json[<sessionKey>].sessionId` exists on disk at the expected path.
+- `session_index.sessionId` and `sessions.json[<sessionKey>].sessionId` are equal.
+- The header `id` field inside the JSONL equals the filename UUID.
+- `session_index.messageCount` is the count the runtime computed last time it loaded the JSONL (cosmetic — stale after manual file swaps, refreshed on next load).
+- The binding cache in the running gateway is consistent with `sessions.json` (only checkable by restart, since the cache is not externally inspectable).
+
+## Recovery is restoring agreement
+
+Pure index/cache faults never destroy data — JSONLs are append-only and reset/delete operations rename rather than truncate. Recovery is making the surfaces agree again. The general shape:
+
+1. **Identify** which surface is wrong. Read the JSONL header, both indexes, list any `.reset.<ts>` archives matching the session's `createdAt` timestamp.
+2. **Decide** which version of `sessionId` should win. The archive-on-disk JSONL with matching `createdAt` is usually the truth. The fresh stub is usually the wrong-but-current pointer.
+3. **Make the surfaces agree**: rename the archive back to its live name, set both indexes to the same sessionId, never delete a stub (rename it aside in case you need to revert).
+4. **Force the gateway to drop its in-memory binding cache** — `site_admin(action: "restart")` from inside the tenant. Send a heads-up message before calling, because the call drops the WebSocket; further messages won't arrive until the gateway is back up. **SIGUSR1 is not enough for binding-cache faults.**
+5. **Verify** by hard-refreshing the chat in the operator's browser and checking that the live JSONL is the one with the history.
+
+## Common problems → solution path
+
+Each row is: the symptom the operator reports → which invariant is broken → what to do.
+
+| Symptom | Broken invariant | Solution path |
+| --- | --- | --- |
+| "I can't see my chat", "history disappeared" | A reset happened; sessionKey now points at a stub. The history is in a `<oldSessionId>.jsonl.reset.<ts>` archive whose timestamp matches the session's original `createdAt`. | Move the current stub aside (rename to `.post-reset-stub`, do not delete). Rename the archive back to its live name. Update **both** indexes' `sessionId` to the restored filename UUID. `site_admin(action: "restart")` to clear the binding cache. Ask the operator to hard-refresh. |
+| "Stuck loading", spinner doesn't resolve | The two indexes disagree on `sessionId`, OR `sessionId` is empty in one of them, OR the JSONL the indexes point at doesn't exist on disk. | Pick the correct sessionId by inspecting which JSONL has the matching `createdAt` in its header. Set both indexes to that value. Restart only needed if the gateway has already cached the wrong pointer for this session. |
+| "Messages appear, then vanish on refresh" | On-disk surfaces are correct, but the in-process binding cache is stale — writes land at the cached path, reads come from the disk path. | Full gateway restart via `site_admin(action: "restart")`. SIGUSR1 does **not** clear this cache. |
+| "My new messages went into the wrong chat" | A reset created a new JSONL but the operator kept typing in the old URL; the cached binding routed writes correctly but the JSONL the operator is reading is the archived one. | Same as row 1 — promote the active JSONL into the URL's sessionId, archive what isn't wanted. |
+| Two URLs show the same conversation | Index has duplicate `sessionId` values for different sessionKeys. | Decide which sessionKey owns the JSONL. Update the other one to a different sessionId (an empty stub) or mark `deletedAt`. Never leave two sessionKeys writing to the same JSONL — interleaved writes corrupt the parent chain. |
+| "My title is right but the chat is empty" | Index has correct metadata, but the JSONL is empty or truncated (e.g. compaction failed mid-write). | The transcript itself is gone or unreadable. Look in `.reset.<ts>` and `.deleted.<ts>` archives whose `createdAt` matches. If none, the conversation is genuinely lost — tell the operator. |
+
+## Guardrails (worth keeping in mind even if obvious)
+
+- **Never edit a JSONL while a session is actively being written to.** Interleaved writes from the gateway will lose messages. If the operator is actively chatting, ask them to stop, OR fix the session that is *not* being used.
+- **Never delete a stub or an archive during recovery.** Rename it aside. You may need to revert.
+- **Don't try to merge two JSONLs by hand.** The `parentId` chain has to stay consistent; a manual splice usually produces a hidden break that the runtime silently tolerates until weeks later.
+- **`messageCount` is cosmetic until the runtime re-counts on load.** Don't chase it after a recovery — confirm via the actual rendered chat.

@@ -1,0 +1,33 @@
+---
+name: heal
+description: "Router for the heal-* skill family — knowledge and procedures for recovering a broken or degraded instance. Load when the operator reports something is wrong (chat won't load, history gone, messages vanishing, instance unavailable, Fold not indexing, sessions failing to spawn, gateway crashed but pod looks healthy) or when you encounter an unexpected fault that needs diagnosis. Heal skills live in plugin/skill-data/heal-*/ and are not in the search index — this router is how you find them."
+tier: core
+tags: [heal, recovery, diagnostic, troubleshooting, debug, routing]
+---
+
+# Heal Router
+
+The heal-* family covers diagnosis and recovery for a broken or degraded tenant. Child skills live at `~/.openclaw/skill-data/heal-*/SKILL.md` after `skills-sync.ts` materialises them.
+
+## Order of operations
+
+1. **Read `heal-scan-evidence` first.** Read-only; it inspects gateway logs, session JSONL, indexes, fold state, and workspace size to identify which fault pattern matches the symptom. It tells you which heal-* skill to load next, with the IDs and paths you need.
+2. **Load the relevant knowledge / recovery skill** for the area:
+   - **Chat / session / transcript problems** (history missing, messages vanishing, stuck loading, two URLs showing the same chat) → `heal-chat-history`. Knowledge skill describing the four surfaces a session lives across and a common-problems → solution-path table.
+3. **If no pattern matches**, stop and tell the operator. Don't improvise on an unrecognised fault — surface the evidence and escalate.
+
+## Skill index
+
+| When | Load |
+| --- | --- |
+| First contact with any reported fault | `heal-scan-evidence` |
+| Chat / transcript / session-history issues | `heal-chat-history` |
+
+(More heal-* skills are added as patterns get formalised — see the open issues in agency-agent-admin for fault classes that don't yet have a knowledge skill.)
+
+## Rules
+
+- **Scan before you mutate.** Recovery skills assume you've identified the right pattern and gathered IDs.
+- **Read the knowledge skill before doing anything destructive.** Each skill documents the surfaces it touches and the invariants you must preserve. Skipping leads to partial recoveries that look fixed but break later (e.g. SIGUSR1 reload is not equivalent to a full restart for binding-cache faults — `heal-chat-history` explains why).
+- **Preserve evidence.** When recovery moves a file aside (e.g. a post-reset stub), don't delete it during the same incident — keep it as a reversion option until the operator confirms the fix.
+- **One fault at a time.** Don't bundle recoveries. Fix, verify, then move on.
