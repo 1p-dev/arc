@@ -91,6 +91,8 @@ import {
   createSessionsReloadTool,
   createSessionsCacheStatusTool,
   createSessionsDeleteTool,
+  createSessionsAdoptTool,
+  createSessionsBatchTool,
 } from "./src/tools/session-recovery.js";
 // The mediator scaffolding (ensureMediatorAgent / complete_ask / fail_ask /
 // touch / extend tools / spawnFreshMediator / the flow-ask-mediator skill /
@@ -228,6 +230,8 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createSessionsReloadTool());
     api.registerTool((_ctx: any) => createSessionsCacheStatusTool());
     api.registerTool((_ctx: any) => createSessionsDeleteTool());
+    api.registerTool((_ctx: any) => createSessionsAdoptTool());
+    api.registerTool((_ctx: any) => createSessionsBatchTool());
 
     // Flow run management — exposes flow.runs.start / get as agent
     // tools so an operator can fire a v4 flow from chat and watch it.

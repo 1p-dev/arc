@@ -180,6 +180,202 @@ export function createSessionsReloadTool() {
 }
 
 // ---------------------------------------------------------------------------
+// oc_sessions_batch -- TEMPORARY-#66-RECOVERY-TOOLS
+// ---------------------------------------------------------------------------
+
+interface BatchOp {
+  do: "repoint" | "adopt" | "delete";
+  key: string;
+  sessionId?: string;
+  skipExistenceCheck?: boolean;
+  deleteTranscript?: boolean;
+}
+
+interface BatchOpResult {
+  key: string;
+  do: BatchOp["do"];
+  ok: boolean;
+  error?: string;
+  sessionId?: string;
+  previousSessionId?: string;
+  created?: boolean;
+}
+
+const BATCH_MAX_OPS = 100;
+
+export function createSessionsBatchTool() {
+  return {
+    name: "oc_sessions_batch",
+    label: "Session Recovery Batch",
+    description:
+      `Run up to ${BATCH_MAX_OPS} session-recovery operations on a single gateway connection. Vastly faster than calling oc_sessions_repoint / adopt / delete one at a time when reconnecting hundreds of orphaned chats. Pass the \`actions\` array from scan-session-divergence.mjs's JSON output directly. Each op is processed sequentially; failures don't stop the loop -- the response \`results\` array reports per-op success/failure. Supported ops: "repoint" (existing entry, swap sessionId), "adopt" (no entry yet, create from existing JSONL), "delete" (mark deletedAt). For "restore_from_archive" ops use the dedicated rename + repoint flow; this batch tool doesn't move files.`,
+    parameters: {
+      type: "object",
+      properties: {
+        ops: {
+          type: "array",
+          maxItems: BATCH_MAX_OPS,
+          items: {
+            type: "object",
+            properties: {
+              do: { type: "string", enum: ["repoint", "adopt", "delete"] },
+              key: { type: "string" },
+              sessionId: { type: "string" },
+              skipExistenceCheck: { type: "boolean" },
+              deleteTranscript: { type: "boolean" },
+            },
+            required: ["do", "key"],
+          },
+          description: `Array of ops, up to ${BATCH_MAX_OPS} per call. Each op needs \`do\` and \`key\`; repoint/adopt also need \`sessionId\`. Pass actions verbatim from the scanner.`,
+        },
+      },
+      required: ["ops"],
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      const ops = Array.isArray(params.ops) ? (params.ops as BatchOp[]) : [];
+      if (ops.length === 0) {
+        return err("missing_argument", "Pass `ops` (an array of operations).");
+      }
+      if (ops.length > BATCH_MAX_OPS) {
+        return err(
+          "too_many_ops",
+          `Batch size cap is ${BATCH_MAX_OPS}; split into chunks (got ${ops.length}).`,
+        );
+      }
+      try {
+        const results = await withGateway(async (c) => {
+          const out: BatchOpResult[] = [];
+          for (const op of ops) {
+            const key = typeof op.key === "string" ? op.key.trim() : "";
+            if (!key) {
+              out.push({ key: "", do: op.do, ok: false, error: "missing key" });
+              continue;
+            }
+            try {
+              if (op.do === "repoint" || op.do === "adopt") {
+                const sessionId =
+                  typeof op.sessionId === "string" ? op.sessionId.trim() : "";
+                if (!sessionId) {
+                  out.push({
+                    key,
+                    do: op.do,
+                    ok: false,
+                    error: "missing sessionId",
+                  });
+                  continue;
+                }
+                const reqParams: Record<string, unknown> = { key, sessionId };
+                if (op.do === "adopt") reqParams.create = true;
+                if (op.skipExistenceCheck) reqParams.skipExistenceCheck = true;
+                const r = await c.request<SessionsRepointPayload & { created?: boolean }>(
+                  "sessions.repoint",
+                  reqParams,
+                );
+                out.push({
+                  key,
+                  do: op.do,
+                  ok: true,
+                  sessionId: r?.sessionId,
+                  previousSessionId: r?.previousSessionId,
+                  created: r?.created === true,
+                });
+              } else if (op.do === "delete") {
+                const reqParams: Record<string, unknown> = { key };
+                if (op.deleteTranscript) reqParams.deleteTranscript = true;
+                await c.request("sessions.delete", reqParams);
+                out.push({ key, do: "delete", ok: true });
+              } else {
+                out.push({
+                  key,
+                  do: op.do,
+                  ok: false,
+                  error: `unsupported op: ${op.do}`,
+                });
+              }
+            } catch (e) {
+              out.push({
+                key,
+                do: op.do,
+                ok: false,
+                error: e instanceof Error ? e.message : String(e),
+              });
+            }
+          }
+          return out;
+        });
+        const okCount = results.filter((r) => r.ok).length;
+        const failedCount = results.length - okCount;
+        return ok({
+          totals: { ok: okCount, failed: failedCount, total: results.length },
+          results,
+        });
+      } catch (e) {
+        return err("gateway_error", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// oc_sessions_adopt -- TEMPORARY-#66-RECOVERY-TOOLS
+// ---------------------------------------------------------------------------
+
+export function createSessionsAdoptTool() {
+  return {
+    name: "oc_sessions_adopt",
+    label: "Adopt Session (orphan recovery)",
+    description:
+      "Create or restore the sessions.json entry for a sessionKey that has no live entry but has a usable JSONL on disk. Use this for the 'broken chat URL' case where a previous bad bulk edit clobbered the sessions.json entry but the transcript file is still there. Also undeletes the entry if it had a stale deletedAt marker. The tool atomically: creates the entry (or clears deletedAt), drops any stale sessionFile, clears the in-process binding cache, and broadcasts sessions.changed so the UI re-renders. Refuses if the target JSONL is not on disk (pass skipExistenceCheck: true only when you've just renamed an archive into place).",
+    parameters: {
+      type: "object",
+      properties: {
+        key: {
+          type: "string",
+          description: "The sessionKey to adopt (e.g. 'agent:main:aa:<uuid>').",
+        },
+        sessionId: {
+          type: "string",
+          description:
+            "The JSONL filename UUID (without the .jsonl extension) that this sessionKey should point at. Read the JSONL header to confirm content before calling.",
+        },
+        skipExistenceCheck: {
+          type: "boolean",
+          description:
+            "Skip the on-disk existence check for the target JSONL. Use only when an archive was just renamed and the FS may race the call.",
+        },
+      },
+      required: ["key", "sessionId"],
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      const key = typeof params.key === "string" ? params.key.trim() : "";
+      const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
+      const skipExistenceCheck = params.skipExistenceCheck === true;
+      if (!key) return err("missing_argument", "Pass `key` (the sessionKey to adopt).");
+      if (!sessionId)
+        return err("missing_argument", "Pass `sessionId` (the target JSONL filename UUID).");
+      try {
+        const payload = await withGateway((c) =>
+          c.request<SessionsRepointPayload & { created?: boolean }>("sessions.repoint", {
+            key,
+            sessionId,
+            create: true,
+            ...(skipExistenceCheck ? { skipExistenceCheck: true } : {}),
+          }),
+        );
+        return ok({
+          key: payload?.key ?? key,
+          sessionId: payload?.sessionId ?? sessionId,
+          created: payload?.created === true,
+          previousSessionId: payload?.previousSessionId,
+        });
+      } catch (e) {
+        return err("gateway_error", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // oc_sessions_delete -- TEMPORARY-#66-RECOVERY-TOOLS
 // ---------------------------------------------------------------------------
 
