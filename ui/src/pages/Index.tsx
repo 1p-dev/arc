@@ -495,6 +495,15 @@ export default function Dashboard() {
       setFrozenRuntimeKey(null);
     }
   }, [sessionKeyFromPath, startedSessionKey]);
+
+  // Any caller of resetChat() bumps chatNonce. The Sidebar's "New chat" button
+  // and the topbar logo both go through resetChat() without touching the
+  // Index-local freeze, so without this the runtimeKey would stay pinned to
+  // the prior session's frozen value and CAW would not remount.
+  useEffect(() => {
+    setStartedSessionKey(null);
+    setFrozenRuntimeKey(null);
+  }, [chatNonce]);
   const [persistedSessionKind, setPersistedSessionKind] = useState<string | null>(null);
 
   useEffect(() => {
