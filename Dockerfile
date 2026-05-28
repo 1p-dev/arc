@@ -8,7 +8,7 @@
 # Global ARG -- must be before the first FROM to be usable in FROM instructions.
 # Pin to a specific commit tag (g1-<short-sha>) for reproducible builds.
 # Update OPENCLAW_COMMIT when upgrading the fork -- see SETUP.md.
-ARG OPENCLAW_COMMIT=0aee8fe
+ARG OPENCLAW_COMMIT=d7ce533
 
 # Claw binary image. CI passes the claw-code submodule short-sha; local builds
 # default to :latest. Published by .github/workflows/claw-code-build.yml.
@@ -157,6 +157,17 @@ RUN cd /app/team-orchestration \
     && sed -i 's/"entry": "index.ts"/"entry": "index.js"/' openclaw.plugin.json \
     && npm prune --omit=dev
 
+# Copy easy-models sibling plugin (owns curated catalogues for
+# anthropic/openai/openai-codex via api.registerProvider with unique ids
+# that don't collide with bundled provider plugin ids). team-orchestration's
+# boot adds it to plugins.allow/entries automatically (see ensure-easy-models-trust.ts).
+COPY --chown=node:node plugin/extensions/easy-models /app/easy-models
+# Symlink openclaw into easy-models so its `import "openclaw/plugin-sdk/plugin-entry"`
+# resolves at runtime via jiti. Reuses the openclaw package installed by
+# team-orchestration's `npm ci` step above. Mirrors the bare-metal deploy step.
+RUN mkdir -p /app/easy-models/node_modules \
+    && ln -s /app/team-orchestration/node_modules/openclaw /app/easy-models/node_modules/openclaw
+
 # Copy email channel plugin (directory name must match manifest id "email")
 COPY --chown=node:node plugin-email-channel /app/email
 
@@ -237,7 +248,7 @@ ENV NPM_CONFIG_PREFIX=/data/tools/npm
 # start-up from 26-112s to <2s.
 RUN mkdir -p /app/node_modules/.cache/jiti \
     && mkdir -p /home/node/.openclaw \
-    && echo '{"gateway":{"mode":"local"},"agents":{"list":[]},"plugins":{"allow":["team-orchestration","email"],"load":{"paths":["/app/team-orchestration","/app/email"]}}}' > /home/node/.openclaw/openclaw.json \
+    && echo '{"gateway":{"mode":"local"},"agents":{"list":[]},"plugins":{"allow":["team-orchestration","email","easy-models"],"entries":{"easy-models":{"enabled":true}},"load":{"paths":["/app/team-orchestration","/app/email","/app/easy-models"]}}}' > /home/node/.openclaw/openclaw.json \
     && chown -R node:node /home/node/.openclaw /app/node_modules/.cache
 # Start gateway, wait for warm-up to complete (/tmp/gateway-ready), then kill it.
 # The gateway runs the plugin register() which triggers loadModelCatalog() via

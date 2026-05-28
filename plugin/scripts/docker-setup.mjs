@@ -446,6 +446,47 @@ function ensureExtensionInConfig(ext, desiredPath) {
   }
 }
 
+// Ensure /app/easy-models is in plugins.load.paths so the curated model
+// catalogue plugin gets discovered + loaded by the gateway. Mirrors the
+// per-tenant-config helper in plugin/src/ensure-easy-models-trust.ts but
+// also adds the path itself (which the tenant-side helper does not).
+// Idempotent.
+function ensureEasyModelsInConfig() {
+  if (!fs.existsSync(CONFIG_FILE)) return;
+  const EASY_MODELS_PATH = "/app/easy-models";
+  if (!fs.existsSync(EASY_MODELS_PATH)) {
+    console.log("Extension easy-models: source not at /app/easy-models, skipping");
+    return;
+  }
+  const config = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf-8"));
+  let changed = false;
+
+  if (!config.plugins) config.plugins = {};
+  if (!config.plugins.load) config.plugins.load = {};
+  if (!Array.isArray(config.plugins.load.paths)) config.plugins.load.paths = [];
+  if (!config.plugins.load.paths.includes(EASY_MODELS_PATH)) {
+    config.plugins.load.paths.push(EASY_MODELS_PATH);
+    changed = true;
+  }
+
+  if (!config.plugins.entries) config.plugins.entries = {};
+  if (config.plugins.entries["easy-models"] === undefined) {
+    config.plugins.entries["easy-models"] = { enabled: true };
+    changed = true;
+  }
+
+  // Only append to allow if it already exists (don't introduce a new allowlist).
+  if (Array.isArray(config.plugins.allow) && !config.plugins.allow.includes("easy-models")) {
+    config.plugins.allow.push("easy-models");
+    changed = true;
+  }
+
+  if (changed) {
+    fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+    console.log("Extension easy-models: config updated (path=/app/easy-models)");
+  }
+}
+
 // ── Main ───────────────────────────────────────────────────────────
 
 const SETUP_MARKER = path.join(STATE_DIR, ".setup-done");
@@ -462,6 +503,7 @@ if (isFirstRun) {
 
   centraliseAuth();
   installExtensions();
+  ensureEasyModelsInConfig();
   seedTemplates();
 
   fs.writeFileSync(SETUP_MARKER, new Date().toISOString());
@@ -473,5 +515,6 @@ if (isFirstRun) {
   migrateConfig();
   centraliseAuth();
   installExtensions();
+  ensureEasyModelsInConfig();
   console.log("Pre-flight setup (fast path).");
 }
