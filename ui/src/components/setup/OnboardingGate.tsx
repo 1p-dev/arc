@@ -3,8 +3,6 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { Loader2, Radio } from "lucide-react";
 import { useGatewayReadiness, type GatewayReadiness } from "@/gateway/useGatewayReadiness";
 import { useGateway } from "@/gateway/hooks";
-import { useSiteSettings } from "@/contexts/SiteSettingsContext";
-import { BrandingSetupModal } from "@/components/branding/BrandingSettingsForm";
 import { ProviderSetupScreen } from "./ProviderSetupScreen";
 
 // ---------------------------------------------------------------------------
@@ -35,22 +33,8 @@ type OnboardingStatusPayload = {
 export function OnboardingGate({ children }: { children: ReactNode }) {
   const readiness = useGatewayReadiness();
   const gateway = useGateway();
-  const { settings, ready: siteSettingsReady } = useSiteSettings();
   const { loading, hasModels } = readiness;
-  const [forceBrandSetup, setForceBrandSetup] = useState(() => {
-    return new URLSearchParams(window.location.search).get("brandSetup") === "1";
-  });
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
-  const [brandGatePassed, setBrandGatePassed] = useState(false);
-
-  const handleBrandComplete = () => {
-    setBrandGatePassed(true);
-    if (!forceBrandSetup) return;
-    const url = new URL(window.location.href);
-    url.searchParams.delete("brandSetup");
-    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-    setForceBrandSetup(false);
-  };
 
   useEffect(() => {
     if (loading || hasModels === null || gateway.status !== "connected") return;
@@ -73,12 +57,8 @@ export function OnboardingGate({ children }: { children: ReactNode }) {
   }, [gateway, gateway.status, loading, hasModels]);
 
   // Still probing -- show a brief loading state.
-  if (loading || hasModels === null || onboarded === null || !siteSettingsReady) {
+  if (loading || hasModels === null || onboarded === null) {
     return <CheckingScreen />;
-  }
-
-  if ((forceBrandSetup || (onboarded === false && !settings.brandingCompletedAt)) && !brandGatePassed) {
-    return <BrandingSetupModal onComplete={handleBrandComplete} />;
   }
 
   // No credentials configured -- block with provider setup.

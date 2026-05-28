@@ -3,13 +3,6 @@ import { Camera, Check, Upload, X } from "lucide-react";
 import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 import { BrandMark } from "@/components/BrandMark";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { cn } from "@/lib/utils";
 
@@ -564,42 +557,3 @@ export function BrandingSettingsForm({
   );
 }
 
-export function BrandingSetupModal({
-  onComplete,
-  onCancel,
-  locked = true,
-}: {
-  onComplete: () => void;
-  onCancel?: () => void;
-  locked?: boolean;
-}) {
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !locked) onCancel?.();
-      }}
-    >
-      <DialogContent
-        className={cn("max-w-[760px]", locked ? "[&>button]:hidden" : "")}
-        onPointerDownOutside={(event) => {
-          if (locked) event.preventDefault();
-        }}
-        onEscapeKeyDown={(event) => {
-          if (locked) event.preventDefault();
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle>Set your company brand</DialogTitle>
-          <DialogDescription>
-            This name and logo are used in the sidebar, browser tab, install icons, and sharing preview.
-          </DialogDescription>
-        </DialogHeader>
-        <BrandingSettingsForm
-          onComplete={onComplete}
-          saveLabel="Continue"
-        />
-      </DialogContent>
-    </Dialog>
-  );
-}
