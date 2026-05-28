@@ -28,6 +28,6 @@ The heal-* family covers diagnosis and recovery for a broken or degraded tenant.
 ## Rules
 
 - **Scan before you mutate.** Recovery skills assume you've identified the right pattern and gathered IDs.
-- **Read the knowledge skill before doing anything destructive.** Each skill documents the surfaces it touches and the invariants you must preserve. Skipping leads to partial recoveries that look fixed but break later (e.g. SIGUSR1 reload does not clear the binding cache — use the `sessions.reload` RPC instead; `heal-chat-history` documents the cache surface and the atomic `sessions.repoint` recovery RPC).
+- **Read the knowledge skill before doing anything destructive.** Each skill documents the surfaces it touches and the invariants you must preserve. Skipping leads to partial recoveries that look fixed but break later (e.g. SIGUSR1 reload does not clear the binding cache — use the `oc_sessions_reload` tool instead; `heal-chat-history` documents the cache surface and the atomic `oc_sessions_repoint` recovery tool, both in the `temp-session-recovery-66` toolset).
 - **Preserve evidence.** When recovery moves a file aside (e.g. a post-reset stub), don't delete it during the same incident — keep it as a reversion option until the operator confirms the fix.
 - **One fault at a time.** Don't bundle recoveries. Fix, verify, then move on.

@@ -85,6 +85,13 @@ import { createFlowPatchTool } from "./src/runtime/flowPatchTool.js";
 import { createFlowInstantiateTool } from "./src/runtime/flowInstantiateTool.js";
 import { createFlowStepTool } from "./src/tools/flow-step.js";
 import { createFlowResponseTool } from "./src/runtime/flowResponseTool.js";
+// TEMPORARY-#66-RECOVERY-TOOLS -- see plugin/src/tools/session-recovery.ts.
+import {
+  createSessionsRepointTool,
+  createSessionsReloadTool,
+  createSessionsCacheStatusTool,
+  createSessionsDeleteTool,
+} from "./src/tools/session-recovery.js";
 // The mediator scaffolding (ensureMediatorAgent / complete_ask / fail_ask /
 // touch / extend tools / spawnFreshMediator / the flow-ask-mediator skill /
 // the auto-provisioned `mediator` system agent) is gone — see
@@ -210,6 +217,17 @@ const teamOrchestration = {
     // alongside contacts_manage so the LLM can create a list and then
     // populate it in two tool calls.
     api.registerTool((_ctx: any) => createContactListsManageToolV4("default"));
+
+    // TEMPORARY-#66-RECOVERY-TOOLS -- session-recovery tools wrapping the
+    // new sessions.repoint / sessions.reload / sessions.cache_status
+    // gateway RPCs. Toolset id `temp-session-recovery-66` for visual
+    // grouping. Remove once the gateway tool's enum is extended (g1 fork)
+    // or a plugin RPC namespace replaces them. See
+    // plugin/src/tools/session-recovery.ts for full context.
+    api.registerTool((_ctx: any) => createSessionsRepointTool());
+    api.registerTool((_ctx: any) => createSessionsReloadTool());
+    api.registerTool((_ctx: any) => createSessionsCacheStatusTool());
+    api.registerTool((_ctx: any) => createSessionsDeleteTool());
 
     // Flow run management — exposes flow.runs.start / get as agent
     // tools so an operator can fire a v4 flow from chat and watch it.
