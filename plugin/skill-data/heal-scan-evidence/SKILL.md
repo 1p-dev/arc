@@ -216,32 +216,43 @@ Look in the gateway logs for entries tagged `cron:` (or `[cron]`). The service e
 
 **Did the right agent run with the right skills/tools?**
 
-This is the critical "passthrough vs full agent" question. Two things to check, both already in surfaces you have:
+This is the critical "passthrough vs full agent" question. Three things to check, all in surfaces you already have:
 
 1. **Which agent was the cron bound to?** `jobs.json[<jobId>].agentId` — and cross-check it against `openclaw.json` (`agents.<id>` block) to confirm the agent exists with the configuration you expect. A missing `agentId` falls back to the default agent, which is often *not* what the user wanted. A typo'd `agentId` also falls back silently.
-2. **Did the run skip the workspace bootstrap?** `jobs.json[<jobId>].payload.lightContext` — when `true`, the cron runs in a **lightweight mode that does not inject the workspace bootstrap files** (AGENTS.md, SOUL.md, etc.). The agent still loads its configured skills + tools from `openclaw.json`, but the project-specific bootstrap context is gone. Symptom: cron behaves like a generic agent that doesn't know what project it's in. If `lightContext` is unset or `false`, full bootstrap is injected.
+2. **Did the run skip the workspace bootstrap?** `jobs.json[<jobId>].payload.lightContext` — when `true`, the cron runs in a **lightweight mode that does not inject the workspace bootstrap files** (AGENTS.md, ROLE.md, USER.md, SOUL.md, etc.). Symptom: cron behaves like a generic agent that doesn't know what project it's in. If `lightContext` is unset or `false`, full bootstrap is injected.
+3. **Were any skills actually loaded?** This is the trap. **Isolated cron sessions start with an EMPTY skill list** (`systemPromptReport.skills.entries: []`, `promptChars: 0`) even when the workspace bootstrap is fully injected. Project skills only appear in the prompt if the cron's `payload.message` explicitly calls `skills_load` (e.g. "MANDATORY FIRST STEP: skills_load([\"email-triage\", \"gws-gmail\"])"). A cron whose payload says "do X" without naming skills will execute X with only the workspace bootstrap as context — no domain skills, no project-specific behaviour rules. This is the most common shape of the user's "agent ran as a limited / passthrough agent" complaint.
 
 To confirm what the LLM actually saw on a given cron run:
 
-- Find the run in `runs/<jobId>.jsonl` → grab the `sessionKey`.
-- The workspace dir for that session contains a `.prompt-capture.json` written after the run — that's the **literal system prompt + tool definitions** the LLM received. If skills are missing from the prompt or the tool list is shorter than expected, the agent config or the `lightContext` flag is the cause.
-- `sessions.json[<sessionKey>].skillsSnapshot` holds the cached skill list for the agent in that session — useful for confirming which skills the runtime believes apply to this agent. A stale snapshot after a skill deploy is the usual "my new skill isn't being loaded" cause (see OPERATIONS.md "stale skill snapshots").
+- Find the run in `runs/<jobId>.jsonl` → grab the `sessionKey` and `sessionId`. The sessionKey is canonical (`cron:<jobId>` for isolated, the named form for custom, the main key for `main`).
+- `sessions.json[<sessionKey>].systemPromptReport` is the highest-signal surface here. Read directly:
+  - `systemPromptReport.skills.entries` — the actual skills the runtime loaded into this session's prompt. **An empty array is the smoking gun** for "the cron ran without skills".
+  - `systemPromptReport.injectedWorkspaceFiles` — confirms whether `lightContext` was on (empty list) or off (AGENTS.md, ROLE.md, etc.).
+  - `systemPromptReport.tools.entries` — exactly which tools the LLM had access to. Compare against the agent's configured `tools.allow` list to spot tool-clamp surprises.
+- The workspace dir for that session also contains a `.prompt-capture.json` written after the run — the literal system prompt + tool definitions the LLM received. Use this when `systemPromptReport` isn't enough and you want the verbatim prompt text.
+- `sessions.json[<sessionKey>].skillsSnapshot` holds the cached skill *catalogue* (which skills exist for this agent), not which ones were loaded into the prompt. A stale snapshot here is the "my new skill isn't being picked up" cause (OPERATIONS.md "stale skill snapshots") — separate from the "cron didn't bother to load any skill" case above.
 
 **Triggering a cron manually (to test it end-to-end):**
 
-A scheduled task can be fired on demand — useful for confirming "does it actually work?" without waiting for the next scheduled fire. Available surfaces:
+A scheduled task can be fired on demand — the cleanest way to confirm "does this actually work?" without waiting for the next scheduled fire. Available surfaces, easiest first:
 
-- **Gateway RPC: `cron.run`** — params `{ jobId, mode: "force" | "due" }`. `force` runs the job *now* even if disabled or not due (default). `due` only runs if the scheduler considers it currently due. Result includes a runId you can match against the next entry in `runs/<jobId>.jsonl`. Write-scope — needs a paired Ed25519 device identity (e.g. via `openclaw-test`), not the bare shared-token RPC client.
-- **Agent `cron` tool** — if the agent's tool policy includes the cron tool (see `cron-scheduling`), it can call `cron.run` directly via tool-use. This is the path for an in-tenant agent that wants to self-test a schedule.
-- **CLI: `openclaw cron run <jobId>`** — equivalent to `cron.run` with `mode: "force"`. Available if the `openclaw` binary is on PATH inside the container.
+- **Agent tool `oc_cron`** — the in-tenant agent tool that wraps the cron RPCs. Actions: `status`, `list`, `add`, `update`, `remove`, `run`, `wake`, `runs`. To fire a job: `oc_cron(action: "run", jobId: "...", runMode: "force")`. `runMode: "force"` runs even if disabled or not due (the default); `runMode: "due"` only fires if the scheduler considers it due now. If the tool isn't already loaded, find it via `tools_search(name: "oc_cron")` then `tools_load(tools: ["oc_cron"])`.
+- **Gateway RPC `cron.run`** — the underlying RPC. Params `{ jobId, mode: "force" | "due" }`. Write-scope — a bare shared-token `ws-rpc.cjs` client gets `operator.read` only and will be rejected; needs a paired Ed25519 device identity (e.g. via `openclaw-test`).
+- **CLI `openclaw cron run <jobId>`** — equivalent to `mode: "force"`. Available if the `openclaw` binary is on PATH inside the container.
 
-Related RPCs you'll usually want around a manual trigger:
+Companion reads (read-scope, all available via `oc_cron` actions or the matching RPCs):
 
-- `cron.list` — list jobs with their jobIds (filter by enabled/disabled, search by name). Read-scope.
-- `cron.status` — scheduler-level status. Read-scope.
-- `cron.runs` — page through the run log. Either `{ jobId, limit, status }` for one job or `{ scope: "all", limit }` across every job. Read-scope. This is the easiest way to confirm "did my forced run land, and what did it do?" without parsing the JSONL by hand.
+- `oc_cron(action: "list", includeDisabled: true)` — every job with its jobId, schedule, enabled flag, nextRunAtMs. Use this to find the jobId in the first place.
+- `oc_cron(action: "status")` — scheduler-level health.
+- `oc_cron(action: "runs", jobId: "...", limit: 10)` — page the run log for one job (or omit `jobId` for "across all jobs"). This is the easiest confirmation that "my forced run landed" and what its sessionKey was — read the top entry after the manual fire.
 
-The manual run goes through the same code path as a scheduled fire — it writes to the same `runs/<jobId>.jsonl`, opens the same `sessionTarget` session, applies the same `lightContext` setting. So once the manual run has a row in the run log, every surface in this skill applies to it identically.
+The manual run goes through the same code path as a scheduled fire — same `runs/<jobId>.jsonl` append, same `sessionTarget` resolution, same `lightContext` and skill-loading behaviour. So once the manual run has a row in the run log, **every surface in this skill applies to it identically**. The recommended end-to-end test flow:
+
+1. `oc_cron(action: "list", includeDisabled: true)` — find the jobId.
+2. `oc_cron(action: "run", jobId: "...", runMode: "force")` — fire it.
+3. `oc_cron(action: "runs", jobId: "...", limit: 1)` — get the new run row, including its `sessionKey`.
+4. `debug_session_read(sessionKey: "<from step 3>", fullSystemPrompt: true)` — read what the LLM actually saw and did, plus the literal prompt.
+5. If the run looks "empty-headed" (no skill knowledge, generic-agent behaviour) cross-check `sessions.json[<sessionKey>].systemPromptReport.skills.entries` — an empty array means the cron payload never called `skills_load`. The fix is at the cron config level (`payload.message`), not the runtime.
 
 **Config knobs worth knowing about during debug:**
 
