@@ -9,7 +9,7 @@ import {
 } from "../events/publishers.js";
 import type { SyncDirection, Workspace, WorkspaceMountPoint } from "../types.js";
 import { resolveWorkspaceBase } from "../workspace.js";
-import { workspaceSyncMount, workspaceSyncStatus } from "./workspace-sync.js";
+import { workspaceSyncMount, workspaceSyncStatus, workspaceRemoteMkdir, workspaceMountHasSuccessfulSync } from "./workspace-sync.js";
 import { foldDetach } from "./fold-manager.js";
 import { isFoldConfigured } from "./fold-client.js";
 
@@ -557,6 +557,26 @@ export async function workspaceMountAdd(params: {
 
   emitWorkspaceUpdated(params.workspaceId, { mountId: id, action: "add" });
 
+  // Pre-create both ends of the mount so the first bisync has somewhere to
+  // list. Without this, rclone aborts with `directory not found` and the
+  // mount sits in failed state until the operator manually creates the
+  // missing folder.
+  const wsRow = db.prepare("SELECT localPath FROM workspaces WHERE id = ?").get(params.workspaceId) as { localPath?: string } | undefined;
+  const localBasePath = wsRow?.localPath || "";
+  if (localBasePath) {
+    const localFull = localSubPath ? nodePath.join(localBasePath, localSubPath) : localBasePath;
+    await fs.mkdir(localFull, { recursive: true }).catch(() => {
+      // mkdir is best-effort; if it fails the sync layer will surface a real error
+    });
+  }
+  const remoteRowFull = db.prepare("SELECT remoteName FROM workspace_remotes WHERE id = ?").get(params.remoteId) as { remoteName?: string } | undefined;
+  if (remoteRowFull?.remoteName && remotePath) {
+    await workspaceRemoteMkdir({ remoteName: remoteRowFull.remoteName, path: remotePath }).catch(() => {
+      // Mkdir on the remote side is best-effort -- some providers auto-create
+      // on first write. A real auth/scope failure will resurface in the sync.
+    });
+  }
+
   // Fire-and-forget initial sync so the user doesn't have to trigger it manually.
   workspaceSyncAll({ workspaceId: params.workspaceId, jobId: params.workspaceId, mountId: id }).catch(() => {});
 
@@ -637,16 +657,26 @@ export async function workspaceSyncAll(params: {
         workspaceId: params.workspaceId,
         localBasePath,
         remoteId: mount.remoteId,
+        mountId: mount.id,
         remotePath: mount.remotePath,
         localSubPath: mount.localSubPath,
         direction: mount.direction,
       };
 
-      let { operationId } = await workspaceSyncMount(syncParams);
+      // Bisync's first run always needs --resync to seed the prior-listing
+      // files in rclone's cache. Detect "no successful sync ever" for this
+      // mount and force resync up front -- relying on the post-failure
+      // `needsResync` retry was fragile because the rclone job often gets
+      // evicted before the bisync error text lands in `sync_operations.error`.
+      const initialResync = mount.direction === "bisync" && !workspaceMountHasSuccessfulSync(mount.id);
+
+      let { operationId } = await workspaceSyncMount({ ...syncParams, resync: initialResync });
       let status = await pollToCompletion(operationId);
 
-      // Bisync needs --resync on first run (no prior listing files). Retry once.
-      if (status?.status === "failed" && needsResync(status.error)) {
+      // Belt-and-braces: a steady-state bisync can still demand --resync after
+      // a desync. If we didn't force it the first time and the failure looks
+      // like a resync request, retry once.
+      if (!initialResync && status?.status === "failed" && needsResync(status.error)) {
         ({ operationId } = await workspaceSyncMount({ ...syncParams, resync: true }));
         status = await pollToCompletion(operationId);
       }

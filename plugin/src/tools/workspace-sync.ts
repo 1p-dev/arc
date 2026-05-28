@@ -762,6 +762,9 @@ export async function workspaceSyncMount(params: {
   workspaceId: string;
   localBasePath: string;  // workspace.localPath
   remoteId: string;
+  mountId?: string;       // workspace_mount_points.id -- recorded so callers can
+                          // tell "this mount has never finished a successful sync"
+                          // and force --resync on the first attempt.
   remotePath: string;     // mount.remotePath  (cloud folder)
   localSubPath: string;   // mount.localSubPath (workspace sub-folder, may be "")
   direction: SyncDirection;
@@ -781,9 +784,9 @@ export async function workspaceSyncMount(params: {
   const startedAt = toIsoNow();
 
   db.prepare(
-    `INSERT INTO sync_operations (id, jobId, remoteId, direction, status, startedAt)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-  ).run(operationId, params.workspaceId, params.remoteId, params.direction, "running", startedAt);
+    `INSERT INTO sync_operations (id, jobId, remoteId, mountId, direction, status, startedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(operationId, params.workspaceId, params.remoteId, params.mountId ?? null, params.direction, "running", startedAt);
 
   let endpoint = "sync/sync";
   const payload: Record<string, unknown> = { _async: true };
@@ -814,6 +817,16 @@ export async function workspaceSyncMount(params: {
     ).run("failed", parseSyncError(error), toIsoNow(), operationId);
     throw error;
   }
+}
+
+// Has this mount point ever recorded a successful sync? Bisync's first run
+// always needs --resync, so callers consult this to decide whether to force it.
+export function workspaceMountHasSuccessfulSync(mountId: string): boolean {
+  const db = getDb();
+  const row = db
+    .prepare("SELECT 1 AS hit FROM sync_operations WHERE mountId = ? AND status = 'done' LIMIT 1")
+    .get(mountId) as { hit?: number } | undefined;
+  return Boolean(row?.hit);
 }
 
 export async function workspaceSyncStatus(params: { operationId: string }): Promise<SyncOperation | null> {
@@ -847,7 +860,20 @@ export async function pollRunningSyncOperations(logger?: Logger): Promise<void> 
         operation.id,
       );
     } catch (error) {
-      logger?.warn?.(`[workspace-sync] poll failed for operation ${operation.id}: ${parseSyncError(error)}`);
+      // rclone evicts finished jobs from in-memory state, so subsequent
+      // `core/job/status` calls return "job not found". Previously we just
+      // warned and left the row stuck on `running` forever -- which blocked
+      // the auto-resync retry in `workspaceSyncAll` from ever firing.
+      // Treat job-not-found as a terminal failure with a recognisable error
+      // string so the next sync attempt can decide what to do.
+      const message = parseSyncError(error);
+      if (/job not found/i.test(message)) {
+        db.prepare(
+          "UPDATE sync_operations SET status = ?, completedAt = ?, error = ? WHERE id = ?",
+        ).run("failed", toIsoNow(), "rclone_job_evicted_before_completion", operation.id);
+        continue;
+      }
+      logger?.warn?.(`[workspace-sync] poll failed for operation ${operation.id}: ${message}`);
     }
   }
 }
