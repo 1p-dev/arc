@@ -317,6 +317,191 @@ export function createSessionsBatchTool() {
 }
 
 // ---------------------------------------------------------------------------
+// oc_sessions_recover_all -- TEMPORARY-#66-RECOVERY-TOOLS
+// ---------------------------------------------------------------------------
+// Single-call wrapper around oc_sessions_batch that owns the
+// chunk-and-loop work the v0.2.15 procedure used to leave to the agent.
+// Reason: when a doc says "split into chunks of 100 and call this tool
+// repeatedly", agents tend to rewrite the loop as an exec'd node script
+// to avoid filling chat with N tool-call rows. See engram entry
+// `agents-rewrite-tools-that-loop-noisily`. This tool removes the
+// temptation: one call, whole `actions[]` array, one aggregated result.
+
+interface RecoverableAction {
+  do: BatchOp["do"] | "restore_from_archive";
+  key: string;
+  sessionId?: string;
+  skipExistenceCheck?: boolean;
+  deleteTranscript?: boolean;
+  reason?: string;
+}
+
+const RECOVER_ALL_HARD_CAP = 5_000;
+
+export function createSessionsRecoverAllTool() {
+  return {
+    name: "oc_sessions_recover_all",
+    label: "Recover All Sessions (one call)",
+    description:
+      `Take the full \`actions\` array from scan-session-divergence.mjs and recover every reconnectable chat in one call. Internally splits into ${BATCH_MAX_OPS}-op chunks on a single gateway connection (same lock-safe path as oc_sessions_batch) so the operator sees one tool call instead of a long row of batch calls. Filters by \`phase\`: "auto" (default) handles only repoint + adopt ops (the safe reconnect work); "delete" handles only delete ops (use this AFTER asking the operator about truly-gone entries); "all" runs everything. \`restore_from_archive\` ops are always skipped -- use the dedicated tool for those. Returns aggregated totals + per-key results. Prefer this over looping oc_sessions_batch yourself; do not write your own gateway loop in exec.`,
+    parameters: {
+      type: "object",
+      properties: {
+        actions: {
+          type: "array",
+          maxItems: RECOVER_ALL_HARD_CAP,
+          items: {
+            type: "object",
+            properties: {
+              do: {
+                type: "string",
+                enum: ["repoint", "adopt", "delete", "restore_from_archive"],
+              },
+              key: { type: "string" },
+              sessionId: { type: "string" },
+              skipExistenceCheck: { type: "boolean" },
+              deleteTranscript: { type: "boolean" },
+              reason: { type: "string" },
+            },
+            required: ["do", "key"],
+          },
+          description:
+            "The `actions` array verbatim from the scanner. Each entry has `do`, `key`, and (for repoint/adopt) `sessionId`. Pass the array unfiltered -- this tool selects ops by `phase`.",
+        },
+        phase: {
+          type: "string",
+          enum: ["auto", "delete", "all"],
+          description:
+            "Which class of ops to run. `auto` (default) = repoint + adopt only (safe reconnect work for steps 5-6 of the update procedure). `delete` = delete ops only (use after the operator answers in step 7). `all` = everything except restore_from_archive (rarely the right choice; phases exist so the delete batch is a separate, after-confirmation operation).",
+        },
+      },
+      required: ["actions"],
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      const actions = Array.isArray(params.actions)
+        ? (params.actions as RecoverableAction[])
+        : [];
+      const phaseRaw = typeof params.phase === "string" ? params.phase : "auto";
+      const phase: "auto" | "delete" | "all" =
+        phaseRaw === "delete" || phaseRaw === "all" ? phaseRaw : "auto";
+
+      if (actions.length === 0) {
+        return err("missing_argument", "Pass `actions` (the scanner's actions array).");
+      }
+      if (actions.length > RECOVER_ALL_HARD_CAP) {
+        return err(
+          "too_many_actions",
+          `Cap is ${RECOVER_ALL_HARD_CAP} actions per call; scanner produced ${actions.length}. Split by sessionKey prefix and call twice.`,
+        );
+      }
+
+      const allow = (op: RecoverableAction): boolean => {
+        if (op.do === "restore_from_archive") return false;
+        if (phase === "auto") return op.do === "repoint" || op.do === "adopt";
+        if (phase === "delete") return op.do === "delete";
+        return op.do === "repoint" || op.do === "adopt" || op.do === "delete";
+      };
+
+      const ops: BatchOp[] = actions
+        .filter(allow)
+        .map((a) => ({
+          do: a.do as BatchOp["do"],
+          key: a.key,
+          ...(a.sessionId ? { sessionId: a.sessionId } : {}),
+          ...(a.skipExistenceCheck ? { skipExistenceCheck: true } : {}),
+          ...(a.deleteTranscript ? { deleteTranscript: true } : {}),
+        }));
+
+      const skipped = actions.length - ops.length;
+
+      if (ops.length === 0) {
+        return ok({
+          phase,
+          totals: { ok: 0, failed: 0, total: 0, skipped },
+          chunks: 0,
+          results: [],
+        });
+      }
+
+      try {
+        const allResults = await withGateway(async (c) => {
+          const out: BatchOpResult[] = [];
+          for (let i = 0; i < ops.length; i += BATCH_MAX_OPS) {
+            const chunk = ops.slice(i, i + BATCH_MAX_OPS);
+            for (const op of chunk) {
+              const key = typeof op.key === "string" ? op.key.trim() : "";
+              if (!key) {
+                out.push({ key: "", do: op.do, ok: false, error: "missing key" });
+                continue;
+              }
+              try {
+                if (op.do === "repoint" || op.do === "adopt") {
+                  const sessionId =
+                    typeof op.sessionId === "string" ? op.sessionId.trim() : "";
+                  if (!sessionId) {
+                    out.push({
+                      key,
+                      do: op.do,
+                      ok: false,
+                      error: "missing sessionId",
+                    });
+                    continue;
+                  }
+                  const reqParams: Record<string, unknown> = { key, sessionId };
+                  if (op.do === "adopt") reqParams.create = true;
+                  if (op.skipExistenceCheck) reqParams.skipExistenceCheck = true;
+                  const r = await c.request<
+                    SessionsRepointPayload & { created?: boolean }
+                  >("sessions.repoint", reqParams);
+                  out.push({
+                    key,
+                    do: op.do,
+                    ok: true,
+                    sessionId: r?.sessionId,
+                    previousSessionId: r?.previousSessionId,
+                    created: r?.created === true,
+                  });
+                } else if (op.do === "delete") {
+                  const reqParams: Record<string, unknown> = { key };
+                  if (op.deleteTranscript) reqParams.deleteTranscript = true;
+                  await c.request("sessions.delete", reqParams);
+                  out.push({ key, do: "delete", ok: true });
+                }
+              } catch (e) {
+                out.push({
+                  key,
+                  do: op.do,
+                  ok: false,
+                  error: e instanceof Error ? e.message : String(e),
+                });
+              }
+            }
+          }
+          return out;
+        });
+
+        const okCount = allResults.filter((r) => r.ok).length;
+        const failedCount = allResults.length - okCount;
+        const chunks = Math.ceil(ops.length / BATCH_MAX_OPS);
+        return ok({
+          phase,
+          totals: {
+            ok: okCount,
+            failed: failedCount,
+            total: allResults.length,
+            skipped,
+          },
+          chunks,
+          results: allResults,
+        });
+      } catch (e) {
+        return err("gateway_error", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // oc_sessions_adopt -- TEMPORARY-#66-RECOVERY-TOOLS
 // ---------------------------------------------------------------------------
 

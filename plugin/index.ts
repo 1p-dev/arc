@@ -93,6 +93,7 @@ import {
   createSessionsDeleteTool,
   createSessionsAdoptTool,
   createSessionsBatchTool,
+  createSessionsRecoverAllTool,
   createSessionsRestoreFromArchiveTool,
 } from "./src/tools/session-recovery.js";
 // The mediator scaffolding (ensureMediatorAgent / complete_ask / fail_ask /
@@ -233,6 +234,7 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createSessionsDeleteTool());
     api.registerTool((_ctx: any) => createSessionsAdoptTool());
     api.registerTool((_ctx: any) => createSessionsBatchTool());
+    api.registerTool((_ctx: any) => createSessionsRecoverAllTool());
     api.registerTool((_ctx: any) => createSessionsRestoreFromArchiveTool());
 
     // Flow run management — exposes flow.runs.start / get as agent
