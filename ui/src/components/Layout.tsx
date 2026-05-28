@@ -120,7 +120,12 @@ function getProviderUsageSummaries(
 function usageColor(percent: number): string {
   if (percent >= 85) return "text-destructive";
   if (percent >= 60) return "text-[hsl(var(--status-warn))]";
-  return "text-foreground";
+  // Below the warn threshold the number is "normal" — render it in the
+  // same colour as the rest of the topbar icon cluster (the manual
+  // `topbarIconColor` override, or the accent-side auto contrast). Using
+  // plain `text-foreground` here picks the LEFT-side contrast which is
+  // wrong for the right-side gradient where these chips actually sit.
+  return "text-[hsl(var(--topbar-icon-color))]";
 }
 
 function usageBarColor(percent: number): string {
@@ -361,7 +366,7 @@ function ProviderUsageDropdown({
         ) : (
           <span className="text-[11px] uppercase tracking-wider opacity-70">{name}</span>
         )}
-        <div className={`text-sm font-bold tabular-nums ${tokenUsage && tokenUsage.day.totalTokens > 0 ? "text-foreground" : usageColor(max)}`}>
+        <div className={`text-sm font-bold tabular-nums ${tokenUsage && tokenUsage.day.totalTokens > 0 ? "text-[hsl(var(--topbar-icon-color))]" : usageColor(max)}`}>
           {tokenUsage && tokenUsage.day.totalTokens > 0
             ? formatTokenCount(tokenUsage.day.totalTokens)
             : percents.join("-")}
@@ -540,7 +545,54 @@ export default function Layout() {
     return () => { root.style.removeProperty("--brand-icon"); };
   }, [siteSettings.accentColor]);
 
+  // Auto-contrast for the frosted icon buttons. Unlike the rest of the
+  // topbar chrome (logo, title) which sits on the LEFT side where
+  // `topbarColor` dominates, the icon cluster sits on the RIGHT side
+  // where the gradient has resolved to `--brand-icon` (the accent
+  // colour). So contrast off the accent first, fall back to the
+  // topbar colour, then to "dark → white" for the default navy. The
+  // existing `topbar-dark` / `topbar-light` heuristic still drives the
+  // left-side chrome — this one is dedicated to the right-side cluster
+  // so the two ends of the gradient can disagree on contrast (e.g. a
+  // cream topbar with a dark purple accent) without one being unreadable.
+  const frostIconAutoTriplet = useMemo<string>(() => {
+    const candidates = [siteSettings.accentColor, siteSettings.topbarColor];
+    for (const color of candidates) {
+      if (!color) continue;
+      const trimmed = color.trim();
+      const hex = trimmed.startsWith("#") ? trimmed.slice(1) : null;
+      if (!hex || (hex.length !== 3 && hex.length !== 6)) continue;
+      const norm = hex.length === 3 ? hex.split("").map((c) => c + c).join("") : hex;
+      const r = parseInt(norm.slice(0, 2), 16) / 255;
+      const g = parseInt(norm.slice(2, 4), 16) / 255;
+      const b = parseInt(norm.slice(4, 6), 16) / 255;
+      if ([r, g, b].some((v) => Number.isNaN(v))) continue;
+      const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      // White vs the light-mode `--foreground` token (232 21% 6%) so
+      // dark icons stay design-token-consistent with the rest of the app.
+      return luminance < 0.72 ? "0 0% 100%" : "232 21% 6%";
+    }
+    return "0 0% 100%"; // default navy is dark → white text
+  }, [siteSettings.accentColor, siteSettings.topbarColor]);
+
+  // `--topbar-icon-color`: operator's manual pick wins; otherwise the
+  // auto triplet above. We always set the var (instead of removing it
+  // when there's no override) so `.topbar-frost` doesn't fall through
+  // to `--foreground` — that's the LEFT-side contrast and picks the
+  // wrong side of the gradient for these buttons.
+  useEffect(() => {
+    const triplet = colorToHslTriplet(siteSettings.topbarIconColor) ?? frostIconAutoTriplet;
+    const root = document.documentElement;
+    root.style.setProperty("--topbar-icon-color", triplet);
+    return () => { root.style.removeProperty("--topbar-icon-color"); };
+  }, [siteSettings.topbarIconColor, frostIconAutoTriplet]);
+
   const topbarBg = siteSettings.topbarColor || "hsl(var(--brand-950))";
+  // Founder request: the company's primary colour (the Topbar colour) fills the
+  // bar from the left edge (over the sidebar, "where the line stops" ~= the
+  // default sidebar width) and fades into the secondary colour (the Accent
+  // colour) toward the content side. Both are operator-chosen.
+  const topbarBackground = `linear-gradient(to right, ${topbarBg} 0px, ${topbarBg} 264px, hsl(var(--brand-icon)) 560px)`;
   const topbarIsDark = useMemo(() => {
     const color = siteSettings.topbarColor?.trim();
     if (!color) return true; // default navy is dark
@@ -551,9 +603,15 @@ export default function Layout() {
     const g = parseInt(norm.slice(2, 4), 16) / 255;
     const b = parseInt(norm.slice(4, 6), 16) / 255;
     if ([r, g, b].some((v) => Number.isNaN(v))) return true;
-    // Rec. 709 relative luminance; <0.55 reads as dark enough for white text.
+    // Rec. 709 relative luminance. Threshold raised from 0.55 to 0.72 so
+    // medium-saturated brand colours (purples, teals, indigos around the
+    // 0.55–0.7 luminance band) classify as "dark enough for white text"
+    // and stay readable. The previous 0.55 cutoff was the human midpoint
+    // for greys but flipped too easily on saturated colours, leaving the
+    // frosted icon buttons rendering with dark glyphs that disappear into
+    // the topbar gradient.
     const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    return luminance < 0.55;
+    return luminance < 0.72;
   }, [siteSettings.topbarColor]);
   const gw = useContext(GatewayContext);
   const { pins, pin, unpin } = usePinnedSessions();
@@ -781,7 +839,7 @@ export default function Layout() {
        */}
       <header
         className={`${topbarIsDark ? "topbar-dark" : "topbar-light"} relative h-[var(--topbar-height)] shrink-0 border-b border-border flex items-center px-4 md:px-6 gap-3 md:gap-4 z-20`}
-        style={{ backgroundColor: topbarBg }}
+        style={{ background: topbarBackground }}
       >
         {/*
          * Topbar logo. Sized against the 64px topbar token: max-h 40px
@@ -957,7 +1015,7 @@ export default function Layout() {
                   onChange={(e) => handleHeaderSearchChange(e.target.value)}
                   onFocus={() => { if (!isSearchActive) navigate(isChatRoute ? "/search?scope=sessions" : "/search"); }}
                   placeholder={searchPlaceholder}
-                  className={`relative z-[1] w-full h-10 rounded-xl pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground outline-none ${isOnSearch ? "bg-transparent cursor-text" : isFilterablePage ? "bg-muted cursor-text" : "bg-muted cursor-pointer"}`}
+                  className={`relative z-[1] w-full h-10 rounded-xl pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground outline-none ${isOnSearch ? "bg-transparent cursor-text" : isFilterablePage ? "topbar-frost cursor-text" : "topbar-frost cursor-pointer"}`}
                   readOnly={!isSearchActive}
                 />
                 <button
@@ -1015,7 +1073,7 @@ export default function Layout() {
           <button
             type="button"
             onClick={() => navigate("/jobs")}
-            className="hidden md:flex relative h-10 w-10 rounded-xl border border-border bg-card text-muted-foreground hover:bg-accent items-center justify-center transition-all"
+            className="hidden md:flex relative h-10 w-10 rounded-xl topbar-frost items-center justify-center transition-all"
             aria-label={`Active tasks${stats.runsActive > 0 ? ` (${stats.runsActive})` : ""}`}
             title="Open Jobs"
           >

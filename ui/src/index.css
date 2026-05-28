@@ -221,6 +221,31 @@
     color: hsl(var(--gray-900));
   }
 
+  /*
+   * Topbar control frost — the search box and the Notes / Inbox / Jobs
+   * icon buttons. Keyed off `--foreground` so it inherits the contrast
+   * swap that `topbar-dark` / `topbar-light` already perform, meaning
+   * the same class reads correctly against any operator-chosen topbar
+   * colour and lets the brand gradient bleed through instead of slapping
+   * opaque white/navy chrome on top of the bar.
+   */
+  .topbar-frost {
+    background-color: hsl(var(--foreground) / 0.08);
+    border: 1px solid hsl(var(--foreground) / 0.22);
+    /* Operator-overridable icon/text colour. `--topbar-icon-color` is
+       set on `:root` by Layout.tsx when Settings → Branding → Topbar
+       icon colour is filled in; otherwise we fall back to the
+       auto-contrast `--foreground` that `topbar-dark` / `topbar-light`
+       swap based on the topbar's relative luminance. */
+    color: hsl(var(--topbar-icon-color, var(--foreground)));
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+  .topbar-frost:hover {
+    background-color: hsl(var(--foreground) / 0.16);
+  }
+
   * {
     @apply border-border;
   }

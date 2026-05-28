@@ -451,12 +451,12 @@ export default function OperatorInbox() {
       <PopoverTrigger asChild>
         <button
           className={cn(
-            "relative h-10 w-10 rounded-xl border flex items-center justify-center transition-all",
+            "relative h-10 w-10 rounded-xl flex items-center justify-center transition-all",
             showFailed
-              ? "border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
+              ? "border border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
               : showDone
-              ? "border-[hsl(var(--status-done))] bg-[hsl(var(--status-done))] text-white shadow-sm hover:bg-[hsl(var(--status-done))]/90"
-              : "border-border bg-card text-muted-foreground hover:bg-accent",
+              ? "border border-[hsl(var(--status-done))] bg-[hsl(var(--status-done))] text-white shadow-sm hover:bg-[hsl(var(--status-done))]/90"
+              : "topbar-frost",
             shouldFlash && "alert-bell-flash",
           )}
           aria-label={
@@ -481,7 +481,11 @@ export default function OperatorInbox() {
                 ? "text-destructive-foreground"
                 : showDone
                 ? "text-white"
-                : "text-muted-foreground",
+                // Neutral state: inherit the frost's colour so the operator's
+                // manual `topbarIconColor` override (or the auto-contrast
+                // foreground) reaches the icon. Using `text-muted-foreground`
+                // here ignored the override entirely.
+                : undefined,
               shouldFlash && "alert-bell-icon-flash",
             )}
           />

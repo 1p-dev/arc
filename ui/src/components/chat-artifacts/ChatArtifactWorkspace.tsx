@@ -1,5 +1,5 @@
 import { type Dispatch, type ReactNode, useCallback, useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight, MessageSquareText } from "lucide-react";
 import { toast } from "sonner";
 import { useJobsApi, type WorkspaceRef } from "@/gateway/jobsApi";
@@ -367,6 +367,13 @@ function ChatArtifactWorkspaceView({
 }) {
   const isMobile = useIsMobile();
   const navigate = useNavigate();
+  // `forgeGallery` is true for BOTH a fresh `?forge=gallery` bootstrap and
+  // for any session previously persisted with `kind="forge"` in
+  // `session_index`. Only the first should force the Canvas tab; re-opening
+  // a previously-forge session should land on Chat so the operator sees
+  // the conversation. Canvas tab is still tappable either way.
+  const [searchParams] = useSearchParams();
+  const isForgeBootstrap = searchParams.get("forge") === "gallery";
   const gw = useContext(GatewayContext);
   const api = useJobsApi();
   const { forkSession, continueSession } = useSession();
@@ -388,8 +395,14 @@ function ChatArtifactWorkspaceView({
     // launcher slot takes over first and the operator sees a blank canvas.
     openForgeGallery();
     deferExpandRef.current = !isMobile;
-    if (isMobile) setMobileTab("canvas");
-  }, [forgeGallery, openForgeGallery, isMobile, gw, sessionKey]);
+    // Only auto-jump to Canvas on a fresh forge bootstrap. For re-opens of
+    // previously-forge sessions, the gallery activates in global state
+    // above (so skill injection and the Canvas tab content both still
+    // work) but the operator lands on Chat by default — re-opening a
+    // recent chat should show the conversation, not punt them back into
+    // the agent template gallery.
+    if (isMobile && isForgeBootstrap) setMobileTab("canvas");
+  }, [forgeGallery, openForgeGallery, isMobile, gw, sessionKey, isForgeBootstrap]);
 
   // Open the Flowdown visualiser when the parent marks this as a flow-edit session.
   // Also activate the server-side flow-editor context so main gets the flowdown
@@ -450,7 +463,23 @@ function ChatArtifactWorkspaceView({
   // gallery is the first thing the operator sees on mobile (previously the
   // `setTimeout(..., 60)` flip from the bootstrap effect could lose to a
   // user tap, leaving them in an empty "Write to the forge..." chat).
-  const [mobileTab, setMobileTab] = useState<"chat" | "canvas">(forgeGallery ? "canvas" : "chat");
+  const [mobileTab, setMobileTab] = useState<"chat" | "canvas">(isForgeBootstrap ? "canvas" : "chat");
+  // Re-sync the mobile tab when the chat session changes. Every canvas-
+  // related action calls `setMobileTab("canvas")` and nothing flips it
+  // back, so without this effect the tab ratchets toward Canvas and a
+  // re-opened previously-forge session would dump the operator on the
+  // template gallery instead of the conversation. We key off
+  // `isForgeBootstrap` (not `forgeGallery`) so fresh `?forge=gallery`
+  // URLs still open on Canvas, while re-opens of any session land on
+  // Chat — the global `forgeMode` carries over and only the URL bootstrap
+  // means "the operator wants the gallery right now."
+  const lastSyncedSessionRef = useRef<string | undefined>(sessionKey);
+  useEffect(() => {
+    if (!isMobile) return;
+    if (lastSyncedSessionRef.current === sessionKey) return;
+    lastSyncedSessionRef.current = sessionKey;
+    setMobileTab(isForgeBootstrap ? "canvas" : "chat");
+  }, [sessionKey, isMobile, isForgeBootstrap]);
   const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
   const panelGroupRef = useRef<HTMLDivElement | null>(null);
   const deferExpandRef = useRef(false);

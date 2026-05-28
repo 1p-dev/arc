@@ -231,7 +231,7 @@ function SessionActions({ isPinned, onAction, side = "right" }: { isPinned: bool
 const PINS_COLLAPSED = 6;
 const PINS_EXPANDED = 50;
 
-export function SidebarRecentChats() {
+export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } = {}) {
   const agents = useAgentList();
   const navigate = useNavigate();
   const { continueSession, forkSession } = useSession();
@@ -292,6 +292,11 @@ export function SidebarRecentChats() {
   const openSession = (key: string) => {
     void continueSession(key);
     navigate(`/chat/${key.split(":").join("/")}`, { replace: true });
+    // Tell the parent shell we've navigated so it can dismiss any
+    // overlay it's hosting us inside. On desktop the prop is unset
+    // and this is a no-op; on mobile the MobileMenuSheet passes
+    // its drawer-close so the chat isn't hidden behind the menu.
+    onNavigate?.();
   };
 
   const handlePin = (key: string, title: string) => {
@@ -329,6 +334,7 @@ export function SidebarRecentChats() {
       refetch();
       void continueSession(result.sessionKey);
       navigate(`/chat/${result.sessionKey.split(":").join("/")}`, { replace: true });
+      onNavigate?.();
     }).finally(() => {
       setBusyKeys((prev) => { const next = new Set(prev); next.delete(key); return next; });
     });

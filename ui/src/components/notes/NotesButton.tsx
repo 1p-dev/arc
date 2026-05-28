@@ -8,8 +8,7 @@ import { cn } from "@/lib/utils";
 
 const buttonClass = (ready: boolean) =>
   cn(
-    "relative h-10 w-10 rounded-xl border flex items-center justify-center transition-all",
-    "border-border bg-card text-muted-foreground hover:bg-accent",
+    "relative h-10 w-10 rounded-xl topbar-frost flex items-center justify-center transition-all",
     !ready && "opacity-50 cursor-not-allowed",
   );
 

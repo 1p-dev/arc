@@ -27,6 +27,14 @@ export interface SiteSettings {
    *  FAB) follows the operator's brand instead of the default
    *  indigo #5354D8. */
   accentColor?: string;
+  /** Optional manual override for the topbar icon / text colour. When
+   *  set, drives a `--topbar-icon-color` CSS variable that the frosted
+   *  search box and Notes / Inbox / Jobs buttons read instead of the
+   *  auto-contrast `--foreground`. Useful when the luminance heuristic
+   *  picks the wrong side for a medium-saturated brand colour (the
+   *  buttons render with near-black glyphs that disappear into the
+   *  topbar gradient). Hex string, same shape as accentColor. */
+  topbarIconColor?: string;
   /** The signed-in user's personal avatar. Distinct from the brand logo
    *  so the sidebar user-card doesn't conflate brand and user identity. */
   userAvatarDataUrl?: string;
@@ -56,6 +64,7 @@ function normaliseSettings(raw: unknown): SiteSettings {
   if (typeof value.topbarLogoDataUrl === "string" && value.topbarLogoDataUrl) settings.topbarLogoDataUrl = value.topbarLogoDataUrl;
   if (typeof value.topbarColor === "string" && value.topbarColor.trim()) settings.topbarColor = value.topbarColor.trim();
   if (typeof value.accentColor === "string" && value.accentColor.trim()) settings.accentColor = value.accentColor.trim();
+  if (typeof value.topbarIconColor === "string" && value.topbarIconColor.trim()) settings.topbarIconColor = value.topbarIconColor.trim();
   if (typeof value.userAvatarDataUrl === "string" && value.userAvatarDataUrl) settings.userAvatarDataUrl = value.userAvatarDataUrl;
   if (typeof value.brandingCompletedAt === "string" && value.brandingCompletedAt) settings.brandingCompletedAt = value.brandingCompletedAt;
   if (typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt)) settings.updatedAt = value.updatedAt;
@@ -82,6 +91,50 @@ function payloadSettings(payload: unknown): SiteSettings | null {
   return settings ? normaliseSettings(settings) : null;
 }
 
+/*
+ * Local-device stopgap for `topbarIconColor`. The gateway plugin needs
+ * a server-side change to accept and persist the field; until that
+ * plugin bundle is rebuilt + redeployed, the field gets stripped on
+ * save and the picker visibly reverts. Mirroring the operator's choice
+ * into localStorage means the picker sticks on this device immediately
+ * (survives reload, optimistic update doesn't revert), and the moment
+ * the plugin starts returning the field server-side, the server value
+ * wins via `mergeLocalOverrides` below — no migration step needed.
+ */
+const TOPBAR_ICON_COLOR_STORAGE_KEY = "easy:topbar-icon-color";
+
+function readLocalTopbarIconColor(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  try {
+    const raw = window.localStorage.getItem(TOPBAR_ICON_COLOR_STORAGE_KEY);
+    if (!raw) return undefined;
+    const trimmed = raw.trim();
+    return trimmed || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeLocalTopbarIconColor(value: string | null | undefined): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (value) window.localStorage.setItem(TOPBAR_ICON_COLOR_STORAGE_KEY, value);
+    else window.localStorage.removeItem(TOPBAR_ICON_COLOR_STORAGE_KEY);
+  } catch {
+    /* private-mode storage refusal, etc. — silently fall through */
+  }
+}
+
+function mergeLocalOverrides(s: SiteSettings): SiteSettings {
+  // Server value wins when present; localStorage fills the gap only
+  // when the gateway plugin hasn't been redeployed with the new field
+  // yet (it strips unknown keys on save, so `s.topbarIconColor` is
+  // `undefined` even after the operator picked one).
+  if (s.topbarIconColor) return s;
+  const local = readLocalTopbarIconColor();
+  return local ? { ...s, topbarIconColor: local } : s;
+}
+
 interface SiteSettingsContextValue {
   settings: SiteSettings;
   initials: string;
@@ -100,6 +153,7 @@ interface SiteSettingsContextValue {
     topbarLogoDataUrl?: string | null;
     topbarColor?: string | null;
     accentColor?: string | null;
+    topbarIconColor?: string | null;
     userAvatarDataUrl?: string | null;
   }) => Promise<void>;
 }
@@ -109,7 +163,7 @@ const SiteSettingsContext = createContext<SiteSettingsContextValue | null>(null)
 export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   const gateway = useGateway();
   const { status } = useGatewayStatus();
-  const [settings, setSettings] = useState<SiteSettings>(() => ({ ...defaults }));
+  const [settings, setSettings] = useState<SiteSettings>(() => mergeLocalOverrides({ ...defaults }));
   const [ready, setReady] = useState(false);
 
   const initials = getInitials(settings.userName);
@@ -153,7 +207,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         if (!res.ok) throw new Error(res.error?.message || "Could not load site settings");
         const next = payloadSettings(res.payload);
-        if (next) setSettings(next);
+        if (next) setSettings(mergeLocalOverrides(next));
         setReady(true);
       })
       .catch((error) => {
@@ -170,12 +224,21 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     topbarLogoDataUrl?: string | null;
     topbarColor?: string | null;
     accentColor?: string | null;
+    topbarIconColor?: string | null;
     userAvatarDataUrl?: string | null;
   }) => {
+    // Mirror the topbar icon-colour pick into localStorage so the
+    // operator's choice survives a reload even when the gateway plugin
+    // hasn't been redeployed with server-side support. See
+    // `mergeLocalOverrides` above.
+    if ("topbarIconColor" in patch) {
+      writeLocalTopbarIconColor(patch.topbarIconColor);
+    }
+
     let optimistic = normaliseSettings({ ...settings, ...patch });
     setSettings((prev) => {
       optimistic = normaliseSettings({ ...prev, ...patch });
-      return optimistic;
+      return mergeLocalOverrides(optimistic);
     });
 
     if (status !== "connected") {
@@ -188,7 +251,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     }
     const saved = payloadSettings(res.payload);
     if (saved) {
-      setSettings(saved);
+      setSettings(mergeLocalOverrides(saved));
     }
   }, [gateway, settings, status]);
 

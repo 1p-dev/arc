@@ -28,6 +28,12 @@ export interface SiteSettings {
    *  brand instead of the default indigo #5354D8. Falls back to
    *  the figma-token default when unset. */
   accentColor?: string;
+  /** Manual override for the topbar icon / text colour. UI plumbs this
+   *  through as a hex; the client reads it via the `--topbar-icon-color`
+   *  CSS variable so the frosted search box and Notes / Inbox / Jobs
+   *  buttons render with the operator's chosen colour instead of the
+   *  auto-contrast `--foreground` derived from the topbar luminance. */
+  topbarIconColor?: string;
   /** Signed-in user's avatar — distinct from the brand logo. */
   userAvatarDataUrl?: string;
   /** Role/title shown under the user's name in the sidebar card. */
@@ -118,6 +124,8 @@ function normaliseSiteSettings(raw: unknown): SiteSettings {
   // default; operators may paste hsl()/rgb() from a brand guide.
   const accentColor = cleanTopbarColor(value.accentColor);
   if (accentColor) settings.accentColor = accentColor;
+  const topbarIconColor = cleanTopbarColor(value.topbarIconColor);
+  if (topbarIconColor) settings.topbarIconColor = topbarIconColor;
   const avatar = cleanLogoDataUrl(value.userAvatarDataUrl);
   if (avatar) settings.userAvatarDataUrl = avatar;
   const role = cleanOptionalString(value.userRole, 80);
@@ -147,6 +155,7 @@ export async function writeSiteSettings(
     topbarLogoDataUrl?: string | null;
     topbarColor?: string | null;
     accentColor?: string | null;
+    topbarIconColor?: string | null;
     userAvatarDataUrl?: string | null;
     userRole?: string | null;
     brandingCompletedAt?: string | null;
@@ -189,6 +198,16 @@ export async function writeSiteSettings(
     const accent = cleanTopbarColor(raw.accentColor);
     if (accent) merged.accentColor = accent;
     else delete merged.accentColor;
+  }
+
+  // Operator-chosen topbar icon colour. Drives `--topbar-icon-color` at
+  // runtime on the client (Layout.tsx effect). Empty/null reverts to
+  // the auto-contrast heuristic that topbar-dark / topbar-light flip
+  // based on the topbar's relative luminance.
+  if ("topbarIconColor" in raw) {
+    const iconColour = cleanTopbarColor(raw.topbarIconColor);
+    if (iconColour) merged.topbarIconColor = iconColour;
+    else delete merged.topbarIconColor;
   }
 
   if ("userAvatarDataUrl" in raw) {

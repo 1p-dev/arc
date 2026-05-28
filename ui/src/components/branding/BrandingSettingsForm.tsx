@@ -155,6 +155,7 @@ export function BrandingSettingsForm({
   const [topbarLogoDataUrl, setTopbarLogoDataUrl] = useState<string | undefined>(settings.topbarLogoDataUrl);
   const [topbarColor, setTopbarColor] = useState<string | undefined>(settings.topbarColor);
   const [accentColor, setAccentColor] = useState<string | undefined>(settings.accentColor);
+  const [topbarIconColor, setTopbarIconColor] = useState<string | undefined>(settings.topbarIconColor);
   const [userName, setUserName] = useState(settings.userName || "");
   const [userRole, setUserRole] = useState(settings.userRole || "Head of AI");
   const [userAvatarDataUrl, setUserAvatarDataUrl] = useState<string | undefined>(settings.userAvatarDataUrl);
@@ -169,12 +170,13 @@ export function BrandingSettingsForm({
     setTopbarLogoDataUrl(settings.topbarLogoDataUrl);
     setTopbarColor(settings.topbarColor);
     setAccentColor(settings.accentColor);
+    setTopbarIconColor(settings.topbarIconColor);
     setUserName(settings.userName || "");
     setUserRole(settings.userRole || "Head of AI");
     setUserAvatarDataUrl(settings.userAvatarDataUrl);
   }, [
     settings.siteName, settings.siteDescription, settings.siteLogoDataUrl,
-    settings.topbarLogoDataUrl, settings.topbarColor, settings.accentColor,
+    settings.topbarLogoDataUrl, settings.topbarColor, settings.accentColor, settings.topbarIconColor,
     settings.userName, settings.userRole, settings.userAvatarDataUrl,
   ]);
 
@@ -215,6 +217,7 @@ export function BrandingSettingsForm({
         topbarLogoDataUrl: topbarLogoDataUrl ?? null,
         topbarColor: topbarColor ?? null,
         accentColor: accentColor ?? null,
+        topbarIconColor: topbarIconColor ?? null,
         userName: nextUserName,
         userRole: nextUserRole,
         userAvatarDataUrl: userAvatarDataUrl ?? null,
@@ -227,7 +230,7 @@ export function BrandingSettingsForm({
       setSaving(false);
     }
   }, [
-    companyName, description, logoDataUrl, topbarLogoDataUrl, topbarColor, accentColor,
+    companyName, description, logoDataUrl, topbarLogoDataUrl, topbarColor, accentColor, topbarIconColor,
     userName, userRole, userAvatarDataUrl,
     onComplete, settings.brandingCompletedAt, update,
   ]);
@@ -478,6 +481,52 @@ export function BrandingSettingsForm({
               ✓
             </span>
           </div>
+        </div>
+      </div>
+
+      {/* Topbar icon colour — manual override for the auto-contrast
+          icon/text colour inside the topbar. Layout.tsx normally picks
+          black or white via a relative-luminance check on the topbar
+          background; this override pins the colour for medium-saturated
+          brand colours (purples, teals) where that heuristic misfires
+          and leaves the icons unreadable. */}
+      <div className="border-t border-border pt-5">
+        <div className="mb-3">
+          <h3 className="text-sm font-semibold text-foreground">Topbar icon colour</h3>
+          <p className="text-xs text-muted-foreground">
+            Pins the icon and text colour for the search box and the
+            Notes / Inbox / Jobs buttons in the topbar. Leave empty to
+            auto-pick black or white based on your topbar colour.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="color"
+              value={topbarIconColor && /^#[0-9a-fA-F]{6}$/.test(topbarIconColor) ? topbarIconColor : "#FFFFFF"}
+              onChange={(e) => setTopbarIconColor(e.target.value)}
+              className="w-12 h-12 rounded-full border border-border cursor-pointer overflow-hidden p-0 bg-transparent"
+              aria-label="Topbar icon colour"
+            />
+            <span className="text-xs text-muted-foreground">Pick</span>
+          </label>
+          <input
+            type="text"
+            value={topbarIconColor ?? ""}
+            onChange={(e) => setTopbarIconColor(e.target.value.trim() || undefined)}
+            placeholder="auto"
+            className="h-9 w-32 rounded-full border border-border bg-background px-4 text-xs font-mono text-foreground placeholder:text-muted-foreground outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
+            aria-label="Topbar icon colour hex"
+          />
+          {topbarIconColor && (
+            <button
+              type="button"
+              onClick={() => setTopbarIconColor(undefined)}
+              className="text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+            >
+              Reset to auto
+            </button>
+          )}
         </div>
       </div>
 
