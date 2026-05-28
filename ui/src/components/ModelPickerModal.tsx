@@ -47,26 +47,18 @@ function credTypeBadge(meta: ProviderMeta): string {
 
 /**
  * Inline badge shown next to a model name in the picker. Used to steer
- * operators towards the stable default (Opus 4.6) and flag newer or
- * provisional releases without removing them from the list.
+ * operators towards the current default (Opus 4.8) without removing older
+ * releases from the list.
  */
 function getRecommendation(
   modelId: string,
 ): { label: string; tooltip: string; className: string } | null {
-  if (/(^|\/)claude-opus-4[.-]6(\b|$)/i.test(modelId)) {
+  if (/(^|\/)claude-opus-4[.-]8(\b|$)/i.test(modelId)) {
     return {
       label: "Recommended",
       tooltip:
-        "Opus 4.6 is the current recommended default. Stable behaviour with the full platform.",
+        "Opus 4.8 is the current recommended default. Anthropic's most capable model for complex reasoning and agentic coding.",
       className: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] dark:text-[hsl(var(--status-done))]",
-    };
-  }
-  if (/(^|\/)claude-opus-4[.-]7(\b|$)/i.test(modelId)) {
-    return {
-      label: "Preview",
-      tooltip:
-        "Opus 4.7 is available but not yet the recommended default -- behaviour is still stabilising. Use when you specifically need 4.7.",
-      className: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]",
     };
   }
   return null;
@@ -261,8 +253,8 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
     provider: /^openrouter$/,
     rules: [
       // -- Anthropic --
+      [/anthropic\/claude-opus-4[.-]8/, true],
       [/anthropic\/claude-opus-4[.-]7/, true],
-      [/anthropic\/claude-opus-4[.-]6/, true],
       [/anthropic\/claude-sonnet-4[.-]6/, true],
       [/anthropic\/claude-haiku-4[.-]5/, true],
       [/anthropic\/claude/, false],
