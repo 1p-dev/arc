@@ -25,7 +25,7 @@ A "chat" in this system is a session whose state lives across **four surfaces**.
 
 3. **File-based session index** — `sessions.json` at `$OPENCLAW_STATE_DIR/agents/<agentId>/sessions/sessions.json`. JSON object keyed by sessionKey. Each entry holds `sessionId`, **`sessionFile`** (an absolute path to the JSONL — redundant with `sessionId` but stored independently), `updatedAt`, `skillsSnapshot`, and accumulated session telemetry. The gateway reads this when resolving a sessionKey to its transcript. The two indexes (SQLite and JSON) must agree on `sessionId`, **and** within sessions.json `sessionFile` must equal `path.join(<sessions-dir>, sessionId + ".jsonl")` — if they don't, the runtime writes to the path and reads from the id, producing "messages appear then vanish on refresh".
 
-4. **In-process binding cache** — the gateway holds an in-memory `sessionKey → file-path` map populated at boot from sessions.json. **SIGUSR1 reload does not invalidate this cache.** A full in-process restart (via `site_admin(action: "restart")` from inside the tenant, or a pod restart from outside) does. If on-disk indexes are correct but this cache still holds an old path, new writes go to the cached path while reads come from disk — symptom is "messages appear then vanish on refresh".
+4. **In-process binding cache** — the gateway holds an in-memory `sessionKey → file-path` map populated lazily. **SIGUSR1 reload does not invalidate this cache.** Call the `sessions.reload` RPC to clear it without restarting the gateway, or `sessions.repoint` which clears the cache as part of an atomic update. A full in-process restart still works as a fallback but is no longer the only option. If on-disk indexes are correct but this cache still holds an old path, new writes go to the cached path while reads come from disk — symptom is "messages appear then vanish on refresh".
 
 ## Identifiers — sessionKey vs sessionId
 
@@ -60,9 +60,21 @@ Pure index/cache faults never destroy data — JSONLs are append-only and reset/
 
 1. **Identify** which surface is wrong. Read the JSONL header, both indexes, list any `.reset.<ts>` archives matching the session's `createdAt` timestamp.
 2. **Decide** which version of `sessionId` should win. The archive-on-disk JSONL with matching `createdAt` is usually the truth. The fresh stub is usually the wrong-but-current pointer.
-3. **Make the surfaces agree**: rename the archive back to its live name, set both indexes to the same sessionId, never delete a stub (rename it aside in case you need to revert).
-4. **Force the gateway to drop its in-memory binding cache** — `site_admin(action: "restart")` from inside the tenant. Send a heads-up message before calling, because the call drops the WebSocket; further messages won't arrive until the gateway is back up. **SIGUSR1 is not enough for binding-cache faults.**
-5. **Verify** by hard-refreshing the chat in the operator's browser and checking that the live JSONL is the one with the history.
+3. **If the correct JSONL is an archive** (`.reset.<ts>` / `.deleted.<ts>`), rename it back to its live name first so `sessions.repoint` can find it. Move any current stub aside (rename to `.post-reset-stub`, do not delete).
+4. **Call `sessions.repoint`** — the atomic recovery RPC. Updates `sessions.json`, drops the redundant `sessionFile` field, clears the in-process binding cache, and broadcasts `sessions.changed` so the UI re-renders. Replaces the SQL-edit + JSON-edit + pkill ritual the old procedure documented.
+
+   ```
+   gateway(method: "sessions.repoint", params: {
+     key: "<sessionKey>",
+     sessionId: "<file-uuid-of-correct-jsonl-without-extension>"
+   })
+   ```
+
+   On success: the response includes the previous and new `sessionId`, and `sessions.changed` fires. No gateway restart. No SIGUSR1. No WebSocket drop.
+
+   If the operator has *just* renamed an archive into place and the FS hasn't settled, pass `skipExistenceCheck: true` to bypass the safety check that confirms the target JSONL exists.
+
+5. **Verify** by hard-refreshing the chat in the operator's browser and checking that the live JSONL is the one with the history. Run `debug/scan-session-divergence.mjs` to confirm the sessionKey has dropped out of the divergence report.
 
 ## Common problems → solution path
 
@@ -70,12 +82,12 @@ Each row is: the symptom the operator reports → which invariant is broken → 
 
 | Symptom | Broken invariant | Solution path |
 | --- | --- | --- |
-| "I can't see my chat", "history disappeared" | A reset happened; sessionKey now points at a stub. The history is in a `<oldSessionId>.jsonl.reset.<ts>` archive whose timestamp matches the session's original `createdAt`. | Move the current stub aside (rename to `.post-reset-stub`, do not delete). Rename the archive back to its live name. Update **both** indexes' `sessionId` to the restored filename UUID. `site_admin(action: "restart")` to clear the binding cache. Ask the operator to hard-refresh. |
-| "Stuck loading", spinner doesn't resolve | The two indexes disagree on `sessionId`, OR `sessionId` is empty in one of them, OR the JSONL the indexes point at doesn't exist on disk. | Pick the correct sessionId by inspecting which JSONL has the matching `createdAt` in its header. Set both indexes to that value. Restart only needed if the gateway has already cached the wrong pointer for this session. |
-| "Messages appear, then vanish on refresh" | On-disk surfaces are correct, but the in-process binding cache is stale — writes land at the cached path, reads come from the disk path. | Full gateway restart via `site_admin(action: "restart")`. SIGUSR1 does **not** clear this cache. |
-| "My new messages went into the wrong chat" | A reset created a new JSONL but the operator kept typing in the old URL; the cached binding routed writes correctly but the JSONL the operator is reading is the archived one. | Same as row 1 — promote the active JSONL into the URL's sessionId, archive what isn't wanted. |
-| Two URLs show the same conversation | Index has duplicate `sessionId` values for different sessionKeys. | Decide which sessionKey owns the JSONL. Update the other one to a different sessionId (an empty stub) or mark `deletedAt`. Never leave two sessionKeys writing to the same JSONL — interleaved writes corrupt the parent chain. |
-| "My title is right but the chat is empty" | Index has correct metadata, but the JSONL is empty or truncated (e.g. compaction failed mid-write). | The transcript itself is gone or unreadable. Look in `.reset.<ts>` and `.deleted.<ts>` archives whose `createdAt` matches. If none, the conversation is genuinely lost — tell the operator. |
+| "I can't see my chat", "history disappeared" | A reset happened; sessionKey now points at a stub. The history is in a `<oldSessionId>.jsonl.reset.<ts>` archive whose timestamp matches the session's original `createdAt`. | Move the current stub aside (rename to `.post-reset-stub`, do not delete). Rename the archive back to its live name. Call `sessions.repoint(key, <restored-filename-uuid>)`. Ask the operator to hard-refresh. |
+| "Stuck loading", spinner doesn't resolve | The indexes disagree on `sessionId`, OR `sessionId` is empty in one of them, OR the JSONL the index points at doesn't exist on disk. | Pick the correct sessionId by inspecting which JSONL has the matching `createdAt` in its header. Call `sessions.repoint(key, <correct-sessionId>)`. The RPC clears the binding cache atomically; no restart needed. |
+| "Messages appear, then vanish on refresh" | On-disk surfaces are correct, but the in-process binding cache is stale — writes land at the cached path, reads come from the disk path. | Call `sessions.reload()` to clear the binding cache without restarting the gateway. (Pre-recovery RPC: SIGUSR1 still doesn't clear the cache; this RPC is what does.) |
+| "My new messages went into the wrong chat" | A reset created a new JSONL but the operator kept typing in the old URL; the cached binding routed writes correctly but the JSONL the operator is reading is the archived one. | Same as row 1 — promote the active JSONL into the URL's sessionId via `sessions.repoint`, archive what isn't wanted. |
+| Two URLs show the same conversation | sessions.json has duplicate `sessionId` values for different sessionKeys. | Decide which sessionKey owns the JSONL. `sessions.repoint(other-key, <different-sessionId>)` — point the other one at an empty stub, or mark `deletedAt`. Never leave two sessionKeys writing to the same JSONL — interleaved writes corrupt the parent chain. |
+| "My title is right but the chat is empty" | Indexes have correct metadata, but the JSONL is empty or truncated (e.g. compaction failed mid-write). | The transcript itself is gone or unreadable. Look in `.reset.<ts>` and `.deleted.<ts>` archives whose `createdAt` matches. If none, the conversation is genuinely lost — tell the operator. |
 
 ## Guardrails (worth keeping in mind even if obvious)
 

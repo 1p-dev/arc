@@ -197,7 +197,7 @@ A rough router — pick the smallest surface that can answer the question, then 
 | --- | --- |
 | "Chat URL loads to empty / spinner" | sessions.json + session_index (group 3 + 4) — see `heal-chat-history` |
 | "History gone after a reset" | session_index `createdAt`, JSONL `.reset.<ts>` archives (group 3 + 4) |
-| "Messages appear then vanish on refresh" | sessions.json `sessionFile` vs `<sessionId>.jsonl` agreement (group 3) — needs a real restart per `heal-chat-history` |
+| "Messages appear then vanish on refresh" | sessions.json `sessionFile` vs `<sessionId>.jsonl` agreement (group 3). Recovery uses `sessions.repoint` + `sessions.reload` RPCs — no gateway restart needed. See `heal-chat-history`. |
 | "Gateway alive, every request 502 / WS 1006" | Process logs for invalid-config / draining / OOM (group 1); sidecar /health vs gateway 18789 (group 5) |
 | "Everything is slow / no responses" | `debug.eventloop` first (group 2), then `[event-loop] blocked` lines (group 1), then `debug.profile.*` (group 2) |
 | "Token spend looks wrong" | `debug_job_trace` and `debug_session_read(tokenAnalysis: true)` (group 2); `.prompt-capture.json` for the literal prompt (group 3) |
