@@ -23,9 +23,17 @@ A "chat" in this system is a session whose state lives across **four surfaces**.
 
 2. **SQLite session index** — `session_index` table in `$HOME/.openclaw/jobs/orchestration.db`. Row per session, keyed by **sessionKey** (the URL-facing identifier, form `agent:<agentId>:<scope>:<urlUUID>`). Holds metadata: `sessionId` (the JSONL filename UUID), `title`, `messageCount`, `createdAt`, `updatedAt`, `deletedAt`. This is what populates session lists, search, and pre-loads anywhere session metadata is shown.
 
-3. **File-based session index** — `sessions.json` at `$OPENCLAW_STATE_DIR/agents/<agentId>/sessions/sessions.json`. JSON object keyed by sessionKey. Each entry holds `sessionId`, **`sessionFile`** (an absolute path to the JSONL — redundant with `sessionId` but stored independently), `updatedAt`, `skillsSnapshot`, and accumulated session telemetry. The gateway reads this when resolving a sessionKey to its transcript. The two indexes (SQLite and JSON) must agree on `sessionId`, **and** within sessions.json `sessionFile` must equal `path.join(<sessions-dir>, sessionId + ".jsonl")` — if they don't, the runtime writes to the path and reads from the id, producing "messages appear then vanish on refresh".
+3. **File-based session index** — `sessions.json` at `$OPENCLAW_STATE_DIR/agents/<agentId>/sessions/sessions.json`. JSON object keyed by sessionKey. Each entry holds `sessionId`, `updatedAt`, `skillsSnapshot`, and accumulated session telemetry. The gateway reads this when resolving a sessionKey to its transcript. The two indexes (SQLite and JSON) must agree on `sessionId`.
 
-4. **In-process binding cache** — the gateway holds an in-memory `sessionKey → file-path` map populated lazily. **SIGUSR1 reload does not invalidate this cache.** Call the `sessions.reload` RPC to clear it without restarting the gateway, or `sessions.repoint` which clears the cache as part of an atomic update. A full in-process restart still works as a fallback but is no longer the only option. If on-disk indexes are correct but this cache still holds an old path, new writes go to the cached path while reads come from disk — symptom is "messages appear then vanish on refresh".
+   Entries may also carry a `sessionFile` field (an absolute path to the JSONL — redundant with `sessionId` but stored independently). `sessions.repoint` drops this field whenever it touches an entry. New writes still set it for now; a follow-up patch will stop writing it entirely. If you see an entry where `sessionFile !== path.join(<sessions-dir>, sessionId + ".jsonl")`, that's the classic "messages appear then vanish on refresh" bug — `sessions.repoint(key, sessionId)` cleans it up as a side effect.
+
+4. **In-process binding cache** — the gateway holds a bounded LRU map (max 1024 entries) of resolved transcript paths → sessionKeys, populated lazily. **SIGUSR1 reload does not invalidate it.** Three new RPCs cover the operational gaps:
+
+   - `sessions.reload` — clear the cache without restarting the gateway. Returns the post-clear status.
+   - `sessions.repoint` — clears the cache as part of an atomic sessionId swap (preferred when you also need to repoint).
+   - `sessions.cache_status` — inspect size / hits / misses / evictions / hit rate without grepping logs. Use to spot a cache that's running hot or rolling its cap.
+
+   A full in-process restart still works as a fallback but is no longer the only option. If on-disk indexes are correct but the cache holds an old path, new writes go to the cached path while reads come from disk — symptom is "messages appear then vanish on refresh".
 
 ## Identifiers — sessionKey vs sessionId
 
