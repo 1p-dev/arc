@@ -24,7 +24,7 @@ You're an agent running inside the gateway container. You do not have the source
 | Path | What's there |
 | --- | --- |
 | `$OPENCLAW_STATE_DIR` | Agent state: sessions, transcripts, sessions.json, auth-profiles, workspaces |
-| `$HOME/.openclaw` | OpenClaw home: jobs DB, plugin state, skill-data snapshots |
+| `$HOME/.openclaw` | OpenClaw home: jobs DB, plugin state, skill-data snapshots, `cron/jobs.json`, `cron/runs/<jobId>.jsonl` |
 | Workspace dirs under `$HOME/.openclaw/workspaces/` | Per-workspace files, attachments, `.prompt-capture.json` |
 | `localhost:18789` (gateway) | The gateway WS endpoint (your own process) |
 | `localhost:3030` (fold) | Fold admin API (when fold is co-deployed) |
@@ -189,6 +189,50 @@ curl -s -H "Authorization: Bearer $ADMIN_API_KEY" \
 
 The WS endpoint — call it via a WS RPC client (e.g. `ws-rpc.cjs`) to reach the `debug.*` RPCs above. CLI-token auth gets `operator.read`; write-scope RPCs need a paired Ed25519 device identity. See OPERATIONS.md for that path.
 
+## Scheduled jobs (cron)
+
+Scheduled tasks ("crons") have their own state tree separate from regular sessions and add two questions to the usual triage: did the schedule fire? and once it fired, did it run as the right agent with the skills/tools it needed? The config / authoring rules live in the **`cron-scheduling`** skill — load that one for delivery modes, session targets, payload shapes, validation rules. This section is the read-only debug surface only.
+
+**Schedule store — `~/.openclaw/cron/jobs.json`:**
+
+The canonical list of scheduled jobs. Each entry carries the `jobId`, `name`, `schedule` (`at` / `every` / `cron` + tz), `agentId` (which agent the job is bound to — may be absent, in which case the gateway falls back to the default agent), `sessionTarget` (`main` / `isolated` / `current` / `session:<custom>`), `payload` (`systemEvent` for main, `agentTurn` for isolated/custom), `delivery` (`announce` / `webhook` / `none`), and `enabled`. Edit only with the gateway stopped — the gateway loads it into memory and writes it back on changes.
+
+**Per-job run log — `~/.openclaw/cron/runs/<jobId>.jsonl`:**
+
+Append-only JSONL of completed runs. Each line has `ts`, `runAtMs`, `durationMs`, `status` (`ok` / `error` / `skipped`), `summary`, `error`, `deliveryStatus`, `deliveryError`, **`sessionId`**, **`sessionKey`**, telemetry (`tokens`, `model`, `provider`), and `nextRunAtMs`. Capped at ~2 MB / 2000 lines by default (pruned in place). The `sessionId` + `sessionKey` fields are the bridge into groups 3 + 4: they tell you exactly which transcript the cron run wrote, and you can read it with `debug_session_read(sessionKey: "...")` or by following the JSONL on disk.
+
+**The session the cron actually runs in:**
+
+- `sessionTarget: "isolated"` — sessionKey is `cron:<jobId>`, resolved via the regular agent-store session-key logic. Each run starts a **fresh sessionId** (no conversation carry-over), so the JSONL is short and self-contained.
+- `sessionTarget: "session:<custom-id>"` — persistent named session. Subsequent runs reuse the sessionId until session reset policy kicks in (`session.ts` evaluates freshness on each run).
+- `sessionTarget: "main"` — the cron only enqueues a system event; the actual run is the next heartbeat in the main session. The main session's JSONL holds the work, not a separate cron one.
+- `sessionTarget: "current"` — resolved to `session:<sessionKey>` at job-creation time (the chat where the cron was created). Treat as a named session afterwards.
+
+Once you have the sessionKey from the run log, the rest of the inspection is the standard session-debug path (groups 2 + 3 + 4).
+
+**Did the schedule actually fire? — cron service logs (group 1):**
+
+Look in the gateway logs for entries tagged `cron:` (or `[cron]`). The service emits at arm time ("scheduled", with next fire), at fire time, and on completion. Absence of fire-time entries near the expected timestamp means the schedule itself did not arm — typical causes are a parse error in the cron expression (`openclaw doctor --fix` will surface this) or `enabled: false` on the job. The schedule's `staggerMs` (up to 5 min for top-of-hour patterns) shifts fires deterministically — don't conclude the timer is broken until you've accounted for that.
+
+**Did the right agent run with the right skills/tools?**
+
+This is the critical "passthrough vs full agent" question. Two things to check, both already in surfaces you have:
+
+1. **Which agent was the cron bound to?** `jobs.json[<jobId>].agentId` — and cross-check it against `openclaw.json` (`agents.<id>` block) to confirm the agent exists with the configuration you expect. A missing `agentId` falls back to the default agent, which is often *not* what the user wanted. A typo'd `agentId` also falls back silently.
+2. **Did the run skip the workspace bootstrap?** `jobs.json[<jobId>].payload.lightContext` — when `true`, the cron runs in a **lightweight mode that does not inject the workspace bootstrap files** (AGENTS.md, SOUL.md, etc.). The agent still loads its configured skills + tools from `openclaw.json`, but the project-specific bootstrap context is gone. Symptom: cron behaves like a generic agent that doesn't know what project it's in. If `lightContext` is unset or `false`, full bootstrap is injected.
+
+To confirm what the LLM actually saw on a given cron run:
+
+- Find the run in `runs/<jobId>.jsonl` → grab the `sessionKey`.
+- The workspace dir for that session contains a `.prompt-capture.json` written after the run — that's the **literal system prompt + tool definitions** the LLM received. If skills are missing from the prompt or the tool list is shorter than expected, the agent config or the `lightContext` flag is the cause.
+- `sessions.json[<sessionKey>].skillsSnapshot` holds the cached skill list for the agent in that session — useful for confirming which skills the runtime believes apply to this agent. A stale snapshot after a skill deploy is the usual "my new skill isn't being loaded" cause (see OPERATIONS.md "stale skill snapshots").
+
+**Config knobs worth knowing about during debug:**
+
+- `cron.store` — overrides the `~/.openclaw/cron/jobs.json` path. If `jobs.json` is empty where you expect crons, check `openclaw.json` for an override.
+- `cron.runLog.maxBytes` / `cron.runLog.keepLines` — controls run-log retention. If the runs JSONL is unexpectedly short, history was pruned, not lost to a fault.
+- `cron.sessionRetention` — how long completed cron sessions stick around before the session reaper clears them. A "missing" cron session JSONL may have been reaped.
+
 ## Picking the right surface for the symptom
 
 A rough router — pick the smallest surface that can answer the question, then expand if it doesn't.
@@ -205,6 +249,10 @@ A rough router — pick the smallest surface that can answer the question, then 
 | "Fold not indexing" | fold log + `/providers/embedding` (group 1 + 5) |
 | "Session spawn fails 1006 but other RPCs work" | workspace attachments size (group 3); event-loop blockage during the spawn (group 1 + 2) |
 | "Skill list is stale after a deploy" | `sessions.json.skillsSnapshot` (group 3); see OPERATIONS.md "stale skill snapshots" |
+| "Scheduled task didn't fire" | `jobs.json` (enabled? next fire? stagger?) + cron service log lines (group 1). Cross-check `openclaw doctor --fix` parse output if the cron expression is suspect. |
+| "Scheduled task fired but ran wrong / no answer / wrong tools" | `runs/<jobId>.jsonl` for `sessionKey` and `status` / `error`; then `debug_session_read(sessionKey: ...)` for the actual transcript and `.prompt-capture.json` for the literal prompt + tool list. See `cron-scheduling`. |
+| "Scheduled task ran as a 'limited' / generic agent" | `jobs.json[<jobId>].agentId` (correct? exists in `openclaw.json`?) and `payload.lightContext` (true skips workspace bootstrap). |
+| "Scheduled task delivered nothing / wrong channel" | `runs/<jobId>.jsonl` `deliveryStatus` + `deliveryError`; `jobs.json[<jobId>].delivery`. Multi-channel gateways require an explicit `delivery.channel`. See `cron-scheduling`. |
 
 If the symptom doesn't match anything here, look at logs (group 1) for the last 5 minutes and the running process state (group 5 sidecar /health, group 2 `debug.eventloop`) before guessing.
 
