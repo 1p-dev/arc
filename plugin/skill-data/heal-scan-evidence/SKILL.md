@@ -227,6 +227,22 @@ To confirm what the LLM actually saw on a given cron run:
 - The workspace dir for that session contains a `.prompt-capture.json` written after the run — that's the **literal system prompt + tool definitions** the LLM received. If skills are missing from the prompt or the tool list is shorter than expected, the agent config or the `lightContext` flag is the cause.
 - `sessions.json[<sessionKey>].skillsSnapshot` holds the cached skill list for the agent in that session — useful for confirming which skills the runtime believes apply to this agent. A stale snapshot after a skill deploy is the usual "my new skill isn't being loaded" cause (see OPERATIONS.md "stale skill snapshots").
 
+**Triggering a cron manually (to test it end-to-end):**
+
+A scheduled task can be fired on demand — useful for confirming "does it actually work?" without waiting for the next scheduled fire. Available surfaces:
+
+- **Gateway RPC: `cron.run`** — params `{ jobId, mode: "force" | "due" }`. `force` runs the job *now* even if disabled or not due (default). `due` only runs if the scheduler considers it currently due. Result includes a runId you can match against the next entry in `runs/<jobId>.jsonl`. Write-scope — needs a paired Ed25519 device identity (e.g. via `openclaw-test`), not the bare shared-token RPC client.
+- **Agent `cron` tool** — if the agent's tool policy includes the cron tool (see `cron-scheduling`), it can call `cron.run` directly via tool-use. This is the path for an in-tenant agent that wants to self-test a schedule.
+- **CLI: `openclaw cron run <jobId>`** — equivalent to `cron.run` with `mode: "force"`. Available if the `openclaw` binary is on PATH inside the container.
+
+Related RPCs you'll usually want around a manual trigger:
+
+- `cron.list` — list jobs with their jobIds (filter by enabled/disabled, search by name). Read-scope.
+- `cron.status` — scheduler-level status. Read-scope.
+- `cron.runs` — page through the run log. Either `{ jobId, limit, status }` for one job or `{ scope: "all", limit }` across every job. Read-scope. This is the easiest way to confirm "did my forced run land, and what did it do?" without parsing the JSONL by hand.
+
+The manual run goes through the same code path as a scheduled fire — it writes to the same `runs/<jobId>.jsonl`, opens the same `sessionTarget` session, applies the same `lightContext` setting. So once the manual run has a row in the run log, every surface in this skill applies to it identically.
+
 **Config knobs worth knowing about during debug:**
 
 - `cron.store` — overrides the `~/.openclaw/cron/jobs.json` path. If `jobs.json` is empty where you expect crons, check `openclaw.json` for an override.
