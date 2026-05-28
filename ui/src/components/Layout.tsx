@@ -978,7 +978,7 @@ export default function Layout() {
                  */
                 <div className="lg:hidden flex-1 min-w-0">
                   <div className="relative rounded-xl">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[hsl(var(--topbar-icon-color))]" />
                     <input
                       ref={inputRef}
                       type="search"
@@ -987,7 +987,7 @@ export default function Layout() {
                       onChange={(e) => handleHeaderSearchChange(e.target.value)}
                       onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
                       placeholder={searchPlaceholder}
-                      className="w-full h-9 rounded-xl pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground bg-muted outline-none"
+                      className="w-full h-9 rounded-xl pl-9 pr-3 text-sm text-[hsl(var(--topbar-icon-color))] placeholder:text-[hsl(var(--topbar-icon-color)/0.6)] bg-muted outline-none"
                       autoFocus
                     />
                   </div>
@@ -1008,18 +1008,18 @@ export default function Layout() {
             <div className="pointer-events-auto mx-auto">
               {/* Full input on lg+, hidden below */}
               <div className={`hidden lg:block relative rounded-xl ${isOnSearch ? "search-border-glow" : ""}`}>
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground z-[2]" />
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[hsl(var(--topbar-icon-color))] z-[2]" />
                 <input
                   type="text"
                   value={isSearchActive ? headerQuery : ""}
                   onChange={(e) => handleHeaderSearchChange(e.target.value)}
                   onFocus={() => { if (!isSearchActive) navigate(isChatRoute ? "/search?scope=sessions" : "/search"); }}
                   placeholder={searchPlaceholder}
-                  className={`relative z-[1] w-full h-10 rounded-xl pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground outline-none ${isOnSearch ? "bg-transparent cursor-text" : isFilterablePage ? "topbar-frost cursor-text" : "topbar-frost cursor-pointer"}`}
+                  className={`relative z-[1] w-full h-10 rounded-xl pl-9 pr-9 text-sm text-[hsl(var(--topbar-icon-color))] placeholder:text-[hsl(var(--topbar-icon-color)/0.6)] outline-none ${isOnSearch ? "bg-transparent cursor-text" : isFilterablePage ? "topbar-frost cursor-text" : "topbar-frost cursor-pointer"}`}
                   readOnly={!isSearchActive}
                 />
                 <button
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors z-[2]"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[hsl(var(--topbar-icon-color))] hover:opacity-80 transition-opacity z-[2]"
                   title="Search everything"
                   onClick={() => navigate("/search")}
                 >
@@ -1031,7 +1031,7 @@ export default function Layout() {
           <div className="flex-1" />
           <button
             onClick={() => navigate("/search")}
-            className={`lg:hidden flex items-center justify-center w-8 h-8 rounded-lg hover:bg-accent transition-colors text-muted-foreground hover:text-foreground ${isOnSearch ? "hidden" : ""}`}
+            className={`lg:hidden flex items-center justify-center w-8 h-8 rounded-lg hover:bg-accent transition-colors text-[hsl(var(--topbar-icon-color))] hover:opacity-80 ${isOnSearch ? "hidden" : ""}`}
           >
             <Search className="w-4 h-4" />
           </button>
