@@ -33,6 +33,13 @@ const UI_VERSION = (() => {
 const settingsTabs = ["Site", "Gateway", "Providers", "Appearance", "Search", "Fold", "Voice"] as const;
 type SettingsTab = (typeof settingsTabs)[number];
 
+// Tabs hidden from the visible tab bar. The full `settingsTabs` list is
+// still used for URL → tab resolution so saved deep links like
+// `/settings/gateway` still resolve their content; we just don't render
+// a chip for them. Move a tab back into the bar by deleting it from this
+// set.
+const HIDDEN_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set(["Gateway", "Search", "Fold"]);
+
 export default function Settings() {
   const gateway = useGateway();
   const jobsApi = useJobsApi();
@@ -196,7 +203,7 @@ export default function Settings() {
   const recentRuns = searchStatus?.runs?.recent ?? [];
   const stickyHeader = (
     <div className="flex items-center border-b border-border bg-card px-4 overflow-x-auto scrollbar-none">
-      {settingsTabs.map((tab) => {
+      {settingsTabs.filter((tab) => !HIDDEN_SETTINGS_TABS.has(tab)).map((tab) => {
         const isActive = activeTab === tab;
         return (
           <button
