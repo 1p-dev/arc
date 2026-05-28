@@ -65,7 +65,7 @@ const InlineCode = ({ children }: { children: ReactNode }) => {
             handleCopy();
           }
         }}
-        className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring text-[hsl(var(--brand-icon))] bg-[hsl(var(--brand-icon)/0.08)] border border-[hsl(var(--brand-icon)/0.18)] rounded px-1 py-0.5 font-mono text-[0.92em]"
       >
         {children}
       </code>
@@ -109,7 +109,7 @@ const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreEleme
       }}
       className="relative group/code cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
     >
-      <pre className={`${className ?? ""} max-w-full overflow-x-auto`} {...rest}>{children}</pre>
+      <pre className={`${className ?? ""} max-w-full overflow-x-auto text-[hsl(var(--brand-icon))]`} {...rest}>{children}</pre>
       <span
         aria-hidden="true"
         className="pointer-events-none absolute top-2 right-2 p-1.5 rounded-xl bg-background/80 border border-border text-muted-foreground opacity-0 group-hover/code:opacity-100 group-focus-visible/code:opacity-100 transition-opacity"
