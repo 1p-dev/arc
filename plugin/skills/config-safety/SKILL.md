@@ -1,0 +1,155 @@
+---
+name: config-safety
+description: "MANDATORY before any write to `~/.openclaw/openclaw.json` -- agent file-edit, `openclaw config set`, gateway `config.patch`/`config.apply` RPC, or any other path that mutates the config file. Read this skill AND the relevant `config-<section>` child skill BEFORE the write, not after. The schema is strict (`.strict()` zod on every section) -- one unknown key, one wrong enum value, and the gateway fails to start on next restart, taking the platform offline until someone with shell access edits the file by hand."
+tier: deferred
+tags: [config, openclaw, schema, validation, safety, providers, models]
+metadata:
+  openclaw:
+    emoji: "\U0001F6E1"
+    always: false
+disable-model-invocation: true
+---
+
+# Config Safety -- mandatory schema gate
+
+Read this **before** writing to `~/.openclaw/openclaw.json`. After is too late.
+
+## What "bad write" actually does
+
+The gateway re-reads `openclaw.json` on every restart and validates it against [openclaw/src/config/zod-schema.ts](../../../openclaw/src/config/zod-schema.ts). Every schema is `.strict()`. If validation fails:
+
+1. Gateway exits with code 1, printing `Config invalid` + the failing path.
+2. Sidecar startup probe fails. Pod stays `4/5`, deployment `0/1` Available.
+3. The dashboard shows "Error: Upgrade failed" -- misleading. The pod is in CrashLoopBackOff because the file you wrote is unloadable.
+4. Recovery needs shell on the host: scale deploy to 0, mount the PVC in a fix-pod, hand-edit the JSON, scale back. The customer cannot self-heal.
+
+This is GitHub issue [#63](https://github.com/agency-agent/agency-agent/issues/63). Treat any write as a potential platform shutdown.
+
+## The non-negotiables
+
+1. **Validate before write. Always.** Use `openclaw config set <path> <value> --dry-run` (or `--dry-run --json` for machine output) before any change. Dry-run runs schema validation + SecretRef resolvability checks against the post-change config. If `ok=false`, you have a bug -- fix the value, do not retry the write.
+2. **Strict mode means unknown keys are fatal.** Every zod schema uses `.strict()`. If you add a property that isn't in the schema for that section, the gateway refuses to start. There is no "merge tolerant of extra fields" mode. The #63 case was exactly this: an `output` key on a model entry that the schema does not accept.
+3. **Enums are closed.** If a field has a fixed set of values (provider `api`, `gateway.bind`, `logging.level`, `queue.mode`, etc.) and you write a value outside the enum, the gateway refuses to start. Look up the enum in the child skill for that section before guessing.
+4. **Restart is implicit.** Most config changes apply via the reload watcher in hybrid mode -- if the change is "hot-safe" it applies in-process; otherwise the gateway restarts. Either way, expect a restart window. Tell the operator first.
+5. **Never inline secrets.** API keys, tokens, OAuth secrets, passwords: write a `SecretRef` (`{source, provider, id}`), never a raw string. The `config-secrets` child has the contract.
+6. **The platform you're running on is the one you can break.** If the platform goes down, you cannot restore it from inside the chat that was running on it. Your own session ends.
+
+## How to actually write config
+
+Pick the safest path that works:
+
+| Surface | When | Validation |
+|---|---|---|
+| `openclaw config set <path> <value> --dry-run` then re-run without `--dry-run` | Anything except batch | Best -- runs schema + SecretRef resolvability |
+| `openclaw config set --batch-file f.json --dry-run` then re-run | Many related fields atomically | Best -- batch dry-run validates the whole transaction |
+| Gateway `config.patch` RPC | Programmatic from UI or another agent | Schema-validated server-side, rate-limited (3 per request) |
+| Direct file edit (Write/Edit tool on `~/.openclaw/openclaw.json`) | Last resort -- you need a shape the CLI can't express | No pre-validation. Run `openclaw config validate --json` immediately after, before any restart |
+
+`openclaw config validate` validates the current file against the schema without starting the gateway. Use it as a sanity check after any direct file edit.
+
+### Required flag on `config.patch` / `config.apply` / `config.set` (G1 gate)
+
+The G1 gateway fork refuses any of these RPCs unless the params include `acknowledged_skills_loaded: true`. Refusal is the gateway's way of forcing you back through this skill router before a write. The error names the skills to load and the field to set; once you've loaded `nano-config-safety` -> `config-safety` -> the right `config-<section>` child, call again with the flag.
+
+Examples (agent side, via the `gateway` tool):
+
+```
+gateway({ action: "config.patch", raw: "...", baseHash: "...", acknowledged_skills_loaded: true })
+gateway({ action: "config.apply", raw: "...", baseHash: "...", acknowledged_skills_loaded: true })
+```
+
+Raw RPC (UI / direct WS) -- include the flag in `params`:
+
+```
+{ method: "config.set", params: { raw, baseHash, acknowledged_skills_loaded: true } }
+```
+
+The flag is not a substitute for the rest of this skill -- dry-run, operator confirmation, and per-section gotchas still apply. The flag only asserts that you've loaded the safety material; the gateway still rejects schema-invalid writes.
+
+## Confirm with the operator before writing
+
+If the operator hasn't already confirmed this specific change in this conversation:
+
+1. State exactly which path(s) you will write and the value(s). One line: `models.providers.foo.api: openai-completions`.
+2. State the restart impact ("the gateway will restart and reconnect").
+3. State the failure mode ("if this is wrong, the gateway won't start and recovery needs shell on the host").
+4. Get explicit `yes` via `user_prompt` -- not a casual "ok?".
+5. **Only then** call `config.patch` / `openclaw config set` / file-edit.
+
+Routing rule from [nano-config-safety](../nano-config-safety/SKILL.md): if the operator is not technically advanced or hasn't been directed to make this change by an admin, **do not write**. Refer them to their admin.
+
+## Top-level section map -- load the right child skill
+
+Before any write, find the section you are touching and `skills_load skill="<child-name>"`. **Do not** open `~/.openclaw/skill-data/config-<name>/SKILL.md` with the file-reading tool -- children live in `skill-data/` and `skills_load` resolves hidden paths and attaches accumulated `NOTES.md` lessons.
+
+| Section | Child skill | What lives there |
+|---|---|---|
+| `models` | `config-models` | Providers, model definitions, `models.providers.*.api` enum (the #63 case), `bedrockDiscovery`, merge/replace |
+| `gateway` | `config-gateway` | `port`, `bind`, `auth.mode`, `tls`, `controlUi`, `http`, `reload`, `tailscale`, `remote`, `nodes`, `push`, `tools` |
+| `agents` | `config-agents` | `agents.defaults` + `agents.list[]`: model/imageModel/pdfModel, identity, workspace, memorySearch, compaction, sandbox, runtime (embedded/acp), per-agent tools |
+| `tools` | `config-tools` | Global `allow`/`deny`, `exec`, `web` (search/fetch), `media` (image/audio/video), `links`, `subagents`, `sandbox`, `agentToAgent`, `elevated`, `loopDetection`, `fs`, `sessions`, `message.crossContext`, `message.broadcast` |
+| `channels` | `config-channels` | Per-provider channel config: telegram, discord, slack, whatsapp, signal, imessage, msteams, matrix, mattermost, irc, zalo + per-channel reply runtime (history, chunking, queue, dm/group policy) |
+| `bindings` | `config-bindings` | `bindings[]` -- routing rules and ACP conversation bindings |
+| `plugins` | `config-plugins` | `enabled`, `allow`/`deny`, `load.paths`, `slots` (memory, contextEngine), `entries.*.config`/`subagent`/`hooks`, `installs` |
+| `secrets` | `config-secrets` | `secrets.providers` (env/file/exec), `secrets.defaults`, `secrets.resolution`, SecretRef shape contract, alias/id regex rules |
+| `hooks` | `config-hooks` | Lifecycle hook mappings (`before_prompt_build`, `before_agent_start`, etc.), gmail hooks, internal hooks |
+| `session`, `commands`, `messages`, `approvals` | `config-session-commands` | Session scope/reset/sendPolicy, slash commands, message envelope/queue/typing, exec approval routing |
+| `skills` | `config-skills` | `skills.load.watch`, `watchDebounceMs`, and skill enable policy |
+| `audio`, `talk`, `broadcast`, `tts` | `config-audio-talk` | Transcription command, Talk-mode voice, TTS providers (elevenlabs/openai/edge/microsoft), broadcast fan-out |
+| `browser`, `nodeHost.browserProxy`, `media` | `config-browser` | Browser launch/CDP, profiles, SSRF policy, snapshot defaults, media preserveFilenames/ttl |
+| `logging`, `diagnostics`, `cli` | `config-logging-diag` | Log levels, console style, redaction, OTel export, cacheTrace, CLI banner |
+| `memory`, `mcp`, `acp` | `config-memory-mcp-acp` | Memory backend (builtin/qmd), MCP server defs, ACP dispatch + stream + backend |
+| `auth` | `config-auth` | Auth profiles, failover order, billing cooldowns |
+| `env`, `ui`, `web`, `canvasHost`, `discovery`, `cron`, `update`, `wizard`, `meta` | `config-misc` | All other sections: small surfaces or system-managed |
+
+**`meta` and `wizard` are system-managed.** OpenClaw rewrites them on every config write. Don't touch them; the value will be overwritten and you'll only have introduced churn.
+
+## Per-section gotchas you must read before writing
+
+(Pulled from real failure modes. The child skill for each section has the full list.)
+
+- **`models.providers.*`** is `.strict()`. The `api` field must be one of `openai-completions`, `openai-responses`, `openai-codex-responses`, `anthropic-messages`, `google-generative-ai`, `github-copilot`, `bedrock-converse-stream`, `ollama`. Every model in `models[]` is also `.strict()` -- you can set `{id, name, api, reasoning, input, cost, contextWindow, maxTokens, headers, compat}` and **nothing else**. Adding `output` (the #63 case), `description`, `tags`, etc. fails the load.
+- **`gateway.bind: "custom"`** requires `gateway.customBindHost`. Together. Without the host, the gateway has nothing to bind to. Both go in one batch.
+- **`gateway.auth.mode`** changes can lock you out. If you set `"token"` without a working token, or `"trusted-proxy"` without a trustedProxies list, you can no longer authenticate to the gateway. Confirm the auth path works before the restart.
+- **`agents.list[].id`** must remain stable. Bindings, approvals, session routing, and the dashboard all key off it. Renaming is a major migration, not a config edit.
+- **`channels.<provider>.token`** -- always a SecretRef, never a raw string. Use the SecretRef builder mode of `openclaw config set` (`--ref-provider default --ref-source env --ref-id MY_TOKEN`).
+- **`tools.elevated.enabled: true`** without a narrow `tools.elevated.allowFrom` exposes elevated actions to any sender in the channel. Pair them.
+- **`bindings[]`** -- agent id must exist in `agents.list[]`. Otherwise routing silently fails at runtime (the binding loads but matches go to a non-existent agent).
+- **`plugins.entries.<id>.enabled: true`** requires the plugin to be installed (see `plugins.installs.<id>`). Enabling an uninstalled plugin fails on load.
+
+The full per-section gotcha list lives in each child skill.
+
+## After a write
+
+1. If you used `config.patch` RPC -- the gateway already validated and applied. Done.
+2. If you used `openclaw config set` -- the CLI already validated. Done.
+3. If you direct-edited the file -- run `openclaw config validate --json` IMMEDIATELY. If `ok` is false, revert your edit before any restart.
+4. State to the operator: "Wrote `<path>`. Gateway is restarting -- if your UI shows reconnecting for more than ~60s, ping me to roll back."
+
+## Source of truth
+
+If this skill or its children disagree with the actual schema, the schema wins. Authoritative sources, in order of preference:
+
+- [openclaw/src/config/zod-schema.ts](../../../openclaw/src/config/zod-schema.ts) -- root schema + sections that don't have their own file
+- [openclaw/src/config/zod-schema.core.ts](../../../openclaw/src/config/zod-schema.core.ts) -- models, secrets, SecretRef, queue/typing/reply enums, TTS, human delay, broadcast, media understanding, links
+- [openclaw/src/config/zod-schema.agents.ts](../../../openclaw/src/config/zod-schema.agents.ts) -- agents, audio, bindings, broadcast
+- [openclaw/src/config/zod-schema.providers.ts](../../../openclaw/src/config/zod-schema.providers.ts) -- channels
+- [openclaw/src/config/zod-schema.session.ts](../../../openclaw/src/config/zod-schema.session.ts) -- session, commands, messages, session.sendPolicy
+- [openclaw/src/config/zod-schema.hooks.ts](../../../openclaw/src/config/zod-schema.hooks.ts) -- hooks, gmail hooks, internal hooks
+- [openclaw/src/config/zod-schema.approvals.ts](../../../openclaw/src/config/zod-schema.approvals.ts) -- approvals
+- [openclaw/src/config/zod-schema.agent-runtime.ts](../../../openclaw/src/config/zod-schema.agent-runtime.ts) -- tools, agent runtime, heartbeat
+- [openclaw/src/config/types.openclaw.ts](../../../openclaw/src/config/types.openclaw.ts) -- root TypeScript type with the 35 top-level sections
+- [openclaw/src/config/schema.help.ts](../../../openclaw/src/config/schema.help.ts) -- per-field human-readable help (1639 entries)
+- [openclaw/docs/cli/config.md](../../../openclaw/docs/cli/config.md) -- full CLI reference for `openclaw config get/set/unset/validate`
+- [openclaw/docs/gateway/configuration.md](../../../openclaw/docs/gateway/configuration.md) -- hot reload and `config.patch`/`config.apply` RPC docs
+
+## Recovery -- if it's already broken
+
+If the gateway is in CrashLoopBackOff because of a bad config write you just made:
+
+1. You probably cannot fix it through Easy -- Easy is no longer running.
+2. Tell the operator: "The write failed validation and the gateway won't start. Recovery needs shell access to the box: `ssh <host>` then edit `~/.openclaw/openclaw.json` and revert your last edit, then restart the gateway."
+3. For k8s tenants: see the `k8s-tenant-fixes` skill's "fix-pod" PVC mount procedure.
+4. After recovery, identify what went wrong -- the gateway logs print the failing path verbatim.
+
+Do not retry the write. Find what the schema rejected first.

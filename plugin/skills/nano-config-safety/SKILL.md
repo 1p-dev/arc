@@ -1,6 +1,6 @@
 ---
 name: nano-config-safety
-description: Hard gate before any platform config change -- `config.patch`, gateway setting, or any restart-affecting toggle. Routes to the `troubleshooting` skill. A bad config change bricks the platform.
+description: "STOP gate before any platform config change -- `config.patch`, `config.apply`, `openclaw config set`, gateway setting edits, or any direct write to `~/.openclaw/openclaw.json`. Routes to `config-safety` (which then loads the right `config-<section>` child). A bad config change bricks the platform."
 metadata:
   openclaw:
     emoji: "\U0001F6D1"
@@ -8,8 +8,10 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Config changes -- non-negotiable
+# Config writes -- STOP. Read this.
 
-**Before you modify any platform configuration -- any `config.patch`, any gateway setting, any toggle that takes effect on restart -- you MUST read the `troubleshooting` skill first. Every time. No exceptions.**
+**Before you write to `~/.openclaw/openclaw.json` -- ANY write, ANY path -- you MUST `skills_load skill="config-safety"` first, then load the relevant `config-<section>` child skill (e.g. `config-models`, `config-gateway`, `config-agents`).**
 
-A bad config change permanently shuts the platform down. The gateway fails to start, Easy goes offline, and recovery requires shell access to the server. The operator cannot undo it from inside Easy because Easy is no longer running.
+This is not negotiable. A wrong write here bricks the gateway. The platform shuts down. Recovery requires shell access to the host -- you cannot fix it from inside Easy. Operators who can't reach an admin lose access until someone manually edits the file on disk and restarts.
+
+If you find yourself about to call `config.patch`, `config.apply`, `openclaw config set`, or write `openclaw.json` directly with `Write`/`Edit`, **stop, load `config-safety`, load the child skill for the section you're touching, dry-run, then write**. Every time. No exceptions.

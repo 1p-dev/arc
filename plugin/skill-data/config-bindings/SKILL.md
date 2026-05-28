@@ -1,0 +1,123 @@
+---
+name: config-bindings
+description: "Writing to `bindings[]` -- routing rules that map incoming traffic (channel + optional peer/account/guild/team/roles) to a specific `agents.list[].id`. Also covers ACP-typed bindings (`type: \"acp\"`) for persistent ACP conversation ownership. Read before adding a new agent to a chat, before changing default-agent routing, before troubleshooting 'why did the wrong agent respond'."
+parent: config-safety
+metadata:
+  openclaw:
+    emoji: "\U0001F500"
+disable-model-invocation: true
+---
+
+# `bindings[]` -- routing rules
+
+Schema: `BindingsSchema` in [openclaw/src/config/zod-schema.agents.ts](../../../openclaw/src/config/zod-schema.agents.ts).
+
+`bindings` is a top-level array of binding objects. Two types:
+
+- `type: "route"` (default if omitted) -- normal channel routing.
+- `type: "acp"` -- persistent ACP conversation binding (currently Discord, Telegram, Feishu only).
+
+Both shapes are `.strict()`.
+
+## Route binding
+
+```jsonc
+{
+  "type": "route",          // optional; omit to default to "route"
+  "agentId": "main",        // REQUIRED; must exist in agents.list[]
+  "comment": "...",         // optional
+  "match": {
+    "channel": "telegram",  // REQUIRED; the channel/provider key
+    "accountId": "acc1",    // optional; for multi-account channels
+    "peer": {               // optional; pin to one conversation
+      "kind": "direct",     // "direct" | "group" | "channel" | "dm" (deprecated alias for direct)
+      "id": "555000123"     // exact channel-native id
+    },
+    "guildId": "...",       // optional; Discord guild constraint
+    "teamId": "...",        // optional; provider-scoped team/workspace
+    "roles": ["admin"]      // optional; role filter
+  }
+}
+```
+
+## ACP binding
+
+```jsonc
+{
+  "type": "acp",            // REQUIRED literal
+  "agentId": "...",
+  "comment": "...",
+  "match": {
+    "channel": "telegram",  // must be one of: "discord", "telegram", "feishu"
+    "peer": {
+      "kind": "group",
+      "id": "-1001234567890:topic:42"   // Telegram requires canonical topic id
+    }
+  },
+  "acp": {                  // optional ACP-specific overrides
+    "mode": "persistent",   // "persistent" | "oneshot"
+    "label": "Engineering ACP",
+    "cwd": "/abs/path",
+    "backend": "acpx"
+  }
+}
+```
+
+### ACP-specific refinements (validated by zod)
+
+1. **Peer id required.** `match.peer.id` must be non-empty.
+2. **Channel allowlist.** Only `discord`, `telegram`, `feishu` are accepted. Other channels fail load.
+3. **Telegram topic id format.** `peer.id` must match `-1001234567890:topic:42` exactly. Bare chat ids do not work.
+4. **Feishu peer id formats.**
+   - Direct: any id not starting with `oc_` or `on_`.
+   - Group: `oc_<group>:topic:<root>` optionally with `:sender:ou_<sender>`.
+
+These checks happen at config load. A bad id fails the gateway start.
+
+## The unspoken rule: `agentId` must exist
+
+`bindings[].agentId` is validated as a string, **not** cross-checked against `agents.list[].id` at load time. If the id is wrong:
+
+- The binding loads successfully.
+- At runtime, the matching message hits a non-existent agent and silently does nothing (or falls through to the default agent in some configurations).
+
+**Before writing a binding, confirm the agent id is in `agents.list[]`.** If you just created the agent in the same change, batch the writes together so neither half is observable in isolation.
+
+## Order matters
+
+Bindings are evaluated top-to-bottom. The first match wins. Put narrow matches (specific peer) before broad matches (whole channel). Catch-all bindings go last.
+
+## Common writes
+
+### Pin one Telegram chat to a specific agent
+
+```bash
+openclaw config set bindings '[
+  {"type":"route","agentId":"designer","match":{"channel":"telegram","peer":{"kind":"direct","id":"555000123"}}},
+  {"type":"route","agentId":"main","match":{"channel":"telegram"}}
+]' --strict-json --dry-run
+```
+
+Note the narrower binding comes first.
+
+### Add an ACP binding for a Discord channel
+
+```bash
+openclaw config set bindings '[
+  {"type":"acp","agentId":"coder","acp":{"mode":"persistent","backend":"acpx"},"match":{"channel":"discord","guildId":"123","peer":{"kind":"channel","id":"456"}}}
+]' --strict-json --dry-run
+```
+
+Don't forget `acp.backend` -- it must match a registered backend, or fall back to the global `acp.backend`.
+
+## Restart impact
+
+Hot-reload friendly. New bindings take effect immediately for subsequent inbound messages.
+
+## Failure modes
+
+- **Telegram topic id without `:topic:` suffix.** ACP binding load fails.
+- **Bare chat id in a Feishu ACP binding.** Load fails with the Feishu peer-id refinement.
+- **`channel`** mismatched casing -- the schema lowercases for the ACP refinement, but for `type: "route"` casing must match the channel registration. Use the canonical lowercase id.
+- **Missing `agentId` in `agents.list[]`.** Validates fine. Runtime silently drops. Always verify the agent id exists.
+- **Forgetting `accountId` for multi-account channels.** A binding without `accountId` matches every account on that channel. Add `accountId` for per-identity scoping.

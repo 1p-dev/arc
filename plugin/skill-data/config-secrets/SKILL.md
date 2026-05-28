@@ -1,0 +1,186 @@
+---
+name: config-secrets
+description: "Writing to `secrets.*` -- secret provider definitions (env, file, exec), defaults, and the SecretRef shape used everywhere else in the config (`apiKey`, channel tokens, plugin secrets). Read before adding a credential source, before writing any SecretRef anywhere, before configuring a vault-style exec provider."
+parent: config-safety
+metadata:
+  openclaw:
+    emoji: "\U0001F511"
+disable-model-invocation: true
+---
+
+# `secrets.*` -- credential sources + the SecretRef contract
+
+Schema: [openclaw/src/config/zod-schema.core.ts](../../../openclaw/src/config/zod-schema.core.ts), specifically `SecretsConfigSchema`, `SecretRefSchema`, `SecretProviderSchema`.
+
+## The SecretRef shape (used everywhere)
+
+Anywhere a config field accepts a secret (`models.providers.*.apiKey`, `channels.discord.token`, `gateway.auth.token`, `plugins.entries.*.apiKey`, etc.), prefer a SecretRef object:
+
+```jsonc
+// env source
+{ "source": "env", "provider": "default", "id": "OPENAI_API_KEY" }
+
+// file source (absolute JSON pointer, or "value" for singleValue providers)
+{ "source": "file", "provider": "vaultfile", "id": "/providers/openai/apiKey" }
+
+// exec source
+{ "source": "exec", "provider": "vault", "id": "openai/api-key" }
+```
+
+`SecretRefSchema` is a discriminated union on `source`. Each variant is `.strict()`.
+
+### Id regex rules (load-failure-on-violation)
+
+- **`provider`** for any source: `/^[a-z][a-z0-9_-]{0,63}$/`. Example: `default`. Wrong format = load fail.
+- **`env.id`**: `/^[A-Z][A-Z0-9_]{0,127}$/`. Example: `OPENAI_API_KEY`. Lowercase, dashes, or leading digit = load fail.
+- **`file.id`**: absolute JSON pointer (e.g. `/providers/openai/apiKey`) OR the literal string `"value"` for `mode: "singleValue"` providers.
+- **`exec.id`**: provider-defined; validated by the exec provider's contract.
+
+## `secrets.providers.<alias>` -- the three provider types
+
+`<alias>` must match `/^[a-z][a-z0-9_-]{0,63}$/`. Pick stable aliases (`default`, `vault`, `prod`, ...).
+
+### `env` provider
+
+```jsonc
+"secrets.providers.default": {
+  "source": "env",
+  "allowlist": ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"]   // optional, max 256, must match env id regex
+}
+```
+
+`allowlist` (optional) restricts which env vars this provider can serve. Omit for full env access.
+
+### `file` provider
+
+```jsonc
+"secrets.providers.vaultfile": {
+  "source": "file",
+  "path": "/etc/openclaw/secrets.json",     // REQUIRED, non-empty
+  "mode": "json",                            // "singleValue" | "json" (default json)
+  "timeoutMs": 5000,                         // optional, 1..120000
+  "maxBytes": 1048576                        // optional, 1..20MB
+}
+```
+
+- `mode: "json"` -- the file is a JSON document, refs use JSON pointers (e.g. `/providers/openai/apiKey`).
+- `mode: "singleValue"` -- the file is a single secret; refs use the literal id `"value"`.
+
+### `exec` provider (most dangerous, most validated)
+
+```jsonc
+"secrets.providers.vault": {
+  "source": "exec",
+  "command": "/usr/local/bin/openclaw-vault",  // REQUIRED, absolute path, validated safe
+  "args": ["read", "openai/api-key"],          // optional, max 128 entries, each max 1024 chars
+  "timeoutMs": 5000,                           // 1..120000
+  "noOutputTimeoutMs": 3000,                   // 1..120000
+  "maxOutputBytes": 65536,                     // 1..20MB
+  "jsonOnly": true,                            // optional
+  "env": { "VAULT_NAMESPACE": "openai" },      // optional, key/value strings
+  "passEnv": ["VAULT_TOKEN"],                  // optional, each must match env id regex
+  "trustedDirs": ["/usr/local/bin"],           // optional, max 64, all absolute
+  "allowInsecurePath": false,                  // DANGEROUS override
+  "allowSymlinkCommand": false                 // DANGEROUS override
+}
+```
+
+Validation rules for exec:
+
+- `command` is checked for shell-injection / unsafe patterns by `isSafeExecutableValue` AND must be an absolute path.
+- `trustedDirs[]` entries must all be absolute paths.
+- `passEnv[]` entries must match the env id regex (uppercase).
+
+## `secrets.defaults`
+
+Default provider alias per source kind. Lets you write `{source: "env", id: "..."}` without `provider` and have it resolve to the configured default.
+
+```jsonc
+"secrets.defaults": {
+  "env": "default",
+  "file": "vaultfile",
+  "exec": "vault"
+}
+```
+
+Aliases must match the provider-alias regex (lowercase).
+
+## `secrets.resolution` -- batch tuning
+
+```
+secrets.resolution.maxProviderConcurrency (1..16)
+secrets.resolution.maxRefsPerProvider     (1..4096)
+secrets.resolution.maxBatchBytes          (1..5MB)
+```
+
+Keep defaults unless resolving many refs is a measurable bottleneck.
+
+## Writing a SecretRef anywhere -- use builder mode
+
+The CLI has dedicated builder flags so you can't accidentally inline a secret:
+
+```bash
+# Env ref
+openclaw config set models.providers.openai.apiKey \
+  --ref-provider default --ref-source env --ref-id OPENAI_API_KEY \
+  --dry-run
+
+# File ref
+openclaw config set models.providers.openai.apiKey \
+  --ref-provider vaultfile --ref-source file --ref-id /providers/openai/apiKey \
+  --dry-run
+
+# Exec ref
+openclaw config set models.providers.openai.apiKey \
+  --ref-provider vault --ref-source exec --ref-id openai/api-key \
+  --dry-run
+```
+
+`--dry-run` also runs SecretRef **resolvability checks** -- it actually tries to resolve the ref (except exec, unless you add `--allow-exec`). If a ref points at an unset env var, the resolvability check fails -- fix the env, don't fix the ref.
+
+## Defining a provider via the CLI
+
+Provider builder mode is dedicated to `secrets.providers.<alias>` paths:
+
+```bash
+openclaw config set secrets.providers.vault \
+  --provider-source exec \
+  --provider-command /usr/local/bin/openclaw-vault \
+  --provider-arg read \
+  --provider-arg openai/api-key \
+  --provider-json-only \
+  --provider-pass-env VAULT_TOKEN \
+  --provider-trusted-dir /usr/local/bin \
+  --provider-timeout-ms 5000 \
+  --dry-run
+```
+
+Or batch via JSON:
+
+```bash
+openclaw config set --batch-json '[
+  {"path":"secrets.providers.default","provider":{"source":"env"}},
+  {"path":"secrets.defaults.env","value":"default"}
+]' --dry-run
+```
+
+## Eager resolution at startup
+
+OpenClaw resolves SecretRefs eagerly at startup into an in-memory snapshot. If a ref doesn't resolve, the section that uses it may be degraded but the gateway should still start (secret resolution is decoupled from config validation). Bad refs surface as runtime auth failures, not load failures.
+
+## Failure modes
+
+- **Lowercase env id.** `id: "openai_api_key"` fails the env-id regex. Use uppercase.
+- **Relative command path on exec provider.** Always absolute (`/usr/local/bin/...`).
+- **Provider alias with uppercase or hyphen-prefix.** Aliases are lowercase, must start with a letter. `Vault` or `-vault` is rejected.
+- **`mode: "singleValue"` with a JSON-pointer id.** Mismatch. SingleValue refs always use `id: "value"`.
+- **Inlining a secret value as a string.** Schema accepts it (string union) but exposes the secret. Always SecretRef.
+- **Exec provider rejecting at startup.** Common: `command` is symlinked, in an un-trusted dir, or the binary has unsafe chars in its path. Use `allowSymlinkCommand` / `allowInsecurePath` only with explicit operator approval.
+
+## Why this matters
+
+A bad write here means either:
+- Secrets are exposed in plaintext config (worst), OR
+- The gateway can't authenticate to providers/channels (causes silent runtime failures across the whole platform).
+
+Always SecretRef. Always dry-run. Always check the env id regex before writing.

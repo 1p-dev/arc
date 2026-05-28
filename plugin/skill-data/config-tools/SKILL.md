@@ -1,0 +1,217 @@
+---
+name: config-tools
+description: "Writing to `tools.*` -- global tool allowlists, exec policy, web search/fetch, media understanding (image/audio/video), links, subagents, sandbox, agent-to-agent, elevated, loop detection, filesystem, sessions visibility, message cross-context. Also covers per-agent overrides at `agents.list[].tools.*` (same shape). Read before changing what any agent can or cannot do."
+parent: config-safety
+metadata:
+  openclaw:
+    emoji: "\U0001F527"
+disable-model-invocation: true
+---
+
+# `tools.*` -- global and per-agent tool policy
+
+Schemas: parts of [openclaw/src/config/zod-schema.ts](../../../openclaw/src/config/zod-schema.ts), media/links in [openclaw/src/config/zod-schema.core.ts](../../../openclaw/src/config/zod-schema.core.ts), agent-runtime ToolsSchema in [openclaw/src/config/zod-schema.agent-runtime.ts](../../../openclaw/src/config/zod-schema.agent-runtime.ts).
+
+## Resolution order (most agents are surprised by this)
+
+For any given tool call:
+1. `tools.deny` (global) -- absolute block
+2. `gateway.tools.deny` -- gateway-wide block
+3. `agents.list[].tools.deny` -- per-agent block
+4. `tools.allow` (global) -- absolute allowlist if set (overrides profile)
+5. `tools.alsoAllow` -- additive on top of profile
+6. `agents.list[].tools.alsoAllow` -- additive per agent
+7. `tools.byProvider.<provider>` -- per-channel/provider scope
+
+Per-agent `allow`/`deny`/`alsoAllow`/`profile` lives at `agents.list[].tools.*` with the same shape as `tools.*`.
+
+## Tool profile system
+
+```
+tools.profile               -- named global baseline
+agents.list[].tools.profile -- per-agent override
+```
+
+Profile names are managed by the platform's tool-group system (`main`, `coordinator`, `worker`, `support`, `passthrough`). See the `agent-tool-groups` engram entry for the taxonomy.
+
+## `tools.exec` -- shell execution
+
+```
+tools.exec.host          -- execution host strategy (local vs delegated)
+tools.exec.security      -- sandbox/approval posture selector
+tools.exec.ask           -- approval strategy
+tools.exec.node          -- node binding (for delegated exec)
+tools.exec.applyPatch.enabled                        (experimental, OpenAI models)
+tools.exec.applyPatch.workspaceOnly                  -- default true; false is dangerous
+tools.exec.applyPatch.allowModels                    -- e.g. ["gpt-5.2", "openai/gpt-5.2"]
+tools.exec.notifyOnExit (default: true)
+tools.exec.notifyOnExitEmptySuccess (default: false)
+tools.exec.pathPrepend                               -- prepend dirs to PATH
+tools.exec.safeBins                                  -- allow stdin-only safe binaries without allowlist
+tools.exec.strictInlineEval                          -- require approval for `python -c`, `node -e`, etc.
+tools.exec.safeBinTrustedDirs                        -- extra trusted dirs (PATH entries are NEVER auto-trusted)
+tools.exec.safeBinProfiles                           -- per-binary positional limits + allowed/denied flags
+tools.exec.approvalRunningNoticeMs
+```
+
+**`tools.exec.strictInlineEval: true`** is a sensible hardening default. It downgrades blanket allowlists to ask-each-time for inline-eval forms.
+
+## `tools.web` -- search and fetch
+
+```
+tools.web.search.enabled
+tools.web.search.provider              -- auto-detected from API keys if omitted
+tools.web.search.maxResults (1-10)
+tools.web.search.timeoutSeconds
+tools.web.search.cacheTtlMinutes
+
+tools.web.fetch.enabled
+tools.web.fetch.maxChars
+tools.web.fetch.maxCharsCap            -- hard cap (config + tool calls)
+tools.web.fetch.timeoutSeconds
+tools.web.fetch.cacheTtlMinutes
+tools.web.fetch.maxRedirects (default 3)
+tools.web.fetch.userAgent
+tools.web.fetch.readability            -- Readability HTML extraction
+tools.web.fetch.firecrawl.enabled
+tools.web.fetch.firecrawl.apiKey       -- SecretRef preferred; fallback FIRECRAWL_API_KEY env
+tools.web.fetch.firecrawl.baseUrl
+tools.web.fetch.firecrawl.onlyMainContent (default: true)
+tools.web.fetch.firecrawl.maxAgeMs
+tools.web.fetch.firecrawl.timeoutSeconds
+```
+
+## `tools.media` -- image/audio/video understanding
+
+`tools.media.models[]` is the shared fallback list for media tools. Each entry follows `MediaUnderstandingModelSchema` (`.strict()`): `provider`, `model`, `capabilities` (array of `"image"|"audio"|"video"`), `type` (`"provider"|"cli"`), `command`, `args`, `maxChars`, `maxBytes`, `prompt`, `timeoutSeconds`, `language`, `providerOptions`, `deepgram`, `baseUrl`, `headers`, `profile`, `preferredProfile`.
+
+Per-modality:
+
+```
+tools.media.image.{enabled,maxBytes,maxChars,prompt,timeoutSeconds,attachments,models,scope}
+tools.media.audio.{enabled,maxBytes,maxChars,prompt,timeoutSeconds,attachments,models,scope}
+tools.media.video.{enabled,maxBytes,maxChars,prompt,timeoutSeconds,attachments,models,scope}
+tools.media.concurrency
+```
+
+`attachments` -- shape: `{mode: "first"|"all", maxAttachments, prefer: "first"|"last"|"path"|"url"}`.
+
+## `tools.links` -- link understanding pre-processing
+
+```
+tools.links.enabled
+tools.links.maxLinks
+tools.links.timeoutSeconds
+tools.links.models[]                  -- LinkModelSchema: {type: "cli", command, args, timeoutSeconds}
+tools.links.scope                     -- allow/deny channel rules
+```
+
+## `tools.subagents`
+
+```
+tools.subagents.tools.{allow,alsoAllow,deny}
+agents.list[].subagentTools.{allow,alsoAllow,deny}
+```
+
+## `tools.sandbox`
+
+```
+tools.sandbox.tools.{allow,alsoAllow,deny}
+```
+
+## `tools.agentToAgent`
+
+Cross-agent calls.
+
+```
+tools.agentToAgent.enabled            -- default off
+tools.agentToAgent.allow[]            -- target agent IDs permitted
+```
+
+Default off. Don't enable lightly -- uncontrolled cross-agent graphs are hard to reason about.
+
+## `tools.elevated`
+
+Privileged tools (host shell, config edit, etc.).
+
+```
+tools.elevated.enabled
+tools.elevated.allowFrom[]            -- channel-native sender IDs (e.g. "whatsapp:+15551234567")
+```
+
+**Pair them.** Enabling without a narrow `allowFrom` exposes elevated actions to any sender in the channel. `'*'` is ignored in `allowFrom` -- you must use explicit identities.
+
+## `tools.loopDetection`
+
+```
+tools.loopDetection.enabled (default false)
+tools.loopDetection.historySize (default 30)
+tools.loopDetection.warningThreshold (default 10)
+tools.loopDetection.criticalThreshold (default 20)
+tools.loopDetection.globalCircuitBreakerThreshold (default 30)
+tools.loopDetection.detectors.genericRepeat (default true)
+tools.loopDetection.detectors.knownPollNoProgress (default true)
+tools.loopDetection.detectors.pingPong (default true)
+```
+
+## `tools.fs` -- filesystem tool restrictions
+
+```
+tools.fs.workspaceOnly (default false)   -- restrict read/write/edit/apply_patch to workspace
+```
+
+Set true in any deployment where agents shouldn't touch files outside the workspace.
+
+## `tools.sessions.visibility`
+
+```
+tools.sessions.visibility -- "tree" (default) | "self" | "agent" | "all"
+```
+
+`"tree"` = current session + spawned subagent sessions. `"all"` cross-agent reads still require `tools.agentToAgent` to be enabled.
+
+## `tools.message.crossContext`
+
+```
+tools.message.allowCrossContextSend             -- legacy override
+tools.message.crossContext.allowWithinProvider (default true)
+tools.message.crossContext.allowAcrossProviders (default false)
+tools.message.crossContext.marker.enabled (default true)
+tools.message.crossContext.marker.prefix         -- supports "{channel}"
+tools.message.crossContext.marker.suffix         -- supports "{channel}"
+tools.message.broadcast.enabled (default true)
+```
+
+## Common writes
+
+### Disable a tool everywhere
+
+```bash
+openclaw config set tools.deny '["risky_tool"]' --strict-json --dry-run
+```
+
+### Allow elevated bash from one specific operator
+
+```bash
+openclaw config set --batch-json '[
+  {"path":"tools.elevated.enabled","value":true},
+  {"path":"tools.elevated.allowFrom","value":["telegram:555000123"]},
+  {"path":"commands.bash","value":true}
+]' --strict-json --dry-run
+```
+
+### Tighten an agent's tools
+
+```bash
+openclaw config set 'agents.list[1].tools.deny' '["exec","fs.write"]' --strict-json --dry-run
+```
+
+## Restart impact
+
+Most changes are hot-applied. `tools.exec.host` / `tools.exec.security` changes apply to subsequent exec calls.
+
+## Failure modes
+
+- **Loop detection too tight.** Setting `criticalThreshold: 5` means most tool sequences look like loops. Start with defaults; tune only if you see actual runaway loops.
+- **`safeBinTrustedDirs` widened too far.** Adding generic dirs (e.g. `/usr/local/bin`) effectively whitelists everything in them. Use narrow, dedicated dirs.
+- **`tools.elevated.enabled: true` without `allowFrom`.** Elevated actions reach any sender. Lock down or revert immediately.

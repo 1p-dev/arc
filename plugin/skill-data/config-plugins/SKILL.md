@@ -1,0 +1,152 @@
+---
+name: config-plugins
+description: "Writing to `plugins.*` -- enabling/disabling extensions, allow/deny lists, load paths, plugin-managed slots (memory, contextEngine), per-plugin config payloads, plugin hooks policy, subagent model-override trust, and the install records that `openclaw plugins update` reads. Read before enabling, configuring, or upgrading any plugin."
+parent: config-safety
+metadata:
+  openclaw:
+    emoji: "\U0001F50C"
+disable-model-invocation: true
+---
+
+# `plugins.*` -- extension policy and per-plugin config
+
+## Shape
+
+```jsonc
+{
+  "plugins": {
+    "enabled": true,                       // global gate (default: true)
+    "allow": ["team-orchestration", "email"],  // optional allowlist of plugin ids
+    "deny": ["legacy-foo"],                // optional denylist (wins over allow)
+    "load": {
+      "paths": ["/abs/path/to/extra/plugins"]  // additional discovery roots
+    },
+    "slots": {
+      "memory": "engram-plugin",           // exclusive runtime slot owner
+      "contextEngine": "context-search-plugin"
+    },
+    "entries": {
+      "team-orchestration": {
+        "enabled": true,                   // per-plugin override of global policy
+        "hooks": {
+          "allowPromptInjection": true     // gate for before_prompt_build hook
+        },
+        "subagent": {
+          "allowModelOverride": false,     // can this plugin steer subagent model selection?
+          "allowedModels": ["openai/gpt-5.4", "anthropic/sonnet-4.6"]
+        },
+        "apiKey": "...",                   // SecretRef preferred
+        "env": { "PLUGIN_DEBUG": "1" },
+        "config": { /* plugin-defined payload */ }
+      }
+    },
+    "installs": { /* see below */ }
+  }
+}
+```
+
+`plugins.entries.*.config` is a free-form payload validated by the plugin itself, not the gateway. The gateway's strict schema only constrains the wrapper keys (`enabled`, `hooks`, `subagent`, `apiKey`, `env`, `config`).
+
+## Enabling a plugin requires the install record
+
+Setting `plugins.entries.<id>.enabled: true` only works if:
+
+1. The plugin is discoverable (built-in, under one of `plugins.load.paths`, or installed under `~/.openclaw/extensions/<id>`).
+2. The plugin is not in `plugins.deny[]`.
+3. If `plugins.allow[]` is set, the plugin id is in it.
+
+If the plugin is not discovered, enablement fails at load. Use `openclaw plugins list` (or the `/plugins` chat command if enabled) to see what's available.
+
+## `plugins.slots` -- exclusive ownership
+
+```
+plugins.slots.memory          -- plugin id of the active memory provider, or "none"
+plugins.slots.contextEngine   -- plugin id of the active context engine
+```
+
+Only one plugin owns each slot. Switching the memory slot can change how `context_search` resolves -- coordinate with the operator.
+
+## Hooks policy
+
+Per-plugin gate for typed hooks:
+
+```
+plugins.entries.<id>.hooks.allowPromptInjection (default: depends on plugin)
+```
+
+`false` blocks `before_prompt_build` and ignores prompt-mutating fields from legacy `before_agent_start`. `modelOverride` and `providerOverride` are still respected because they are stable.
+
+If a plugin needs to mutate prompts (system prompt, message envelope), this gate must be true.
+
+## Subagent model override trust
+
+```
+plugins.entries.<id>.subagent.allowModelOverride  (default false)
+plugins.entries.<id>.subagent.allowedModels[]     -- "provider/model" refs, or ["*"] for any
+```
+
+Keep `allowModelOverride: false` unless the plugin is trusted to steer model selection in background subagent runs.
+
+## `plugins.installs` -- managed by the CLI
+
+```
+plugins.installs.<id>.source           -- "npm" | "archive" | "path"
+plugins.installs.<id>.spec             -- npm spec (if source=npm)
+plugins.installs.<id>.sourcePath       -- archive/path
+plugins.installs.<id>.installPath      -- usually ~/.openclaw/extensions/<id>
+plugins.installs.<id>.version
+plugins.installs.<id>.resolvedName
+plugins.installs.<id>.resolvedVersion
+plugins.installs.<id>.resolvedSpec     -- <name>@<version>
+plugins.installs.<id>.integrity        -- npm dist integrity
+plugins.installs.<id>.shasum
+plugins.installs.<id>.resolvedAt       -- ISO timestamp
+plugins.installs.<id>.installedAt      -- ISO timestamp
+plugins.installs.<id>.marketplaceName / marketplaceSource / marketplacePlugin
+```
+
+**Don't write these by hand.** They are managed by `openclaw plugins install` and `openclaw plugins update`. Editing them invites version drift -- the install command will fight your edits.
+
+## Common writes
+
+### Enable a plugin
+
+```bash
+openclaw config set plugins.entries.team-orchestration.enabled true --dry-run
+```
+
+### Restrict to a strict allowlist
+
+```bash
+openclaw config set --batch-json '[
+  {"path":"plugins.allow","value":["team-orchestration","email"]},
+  {"path":"plugins.deny","value":[]}
+]' --strict-json --dry-run
+```
+
+### Hand a plugin an API key
+
+```bash
+openclaw config set plugins.entries.firecrawl.apiKey \
+  --ref-provider default --ref-source env --ref-id FIRECRAWL_API_KEY \
+  --dry-run
+```
+
+### Change the memory slot
+
+```bash
+openclaw config set plugins.slots.memory "engram-plugin" --dry-run
+```
+
+(Memory slot changes are restart-triggering for memory-using agents.)
+
+## Restart impact
+
+Most plugin changes require gateway restart -- enable/disable, hooks policy, slot ownership. The "restart required" note is explicit in `plugins.entries.*.enabled` help text. Tell the operator.
+
+## Failure modes
+
+- **Enabling an undiscovered plugin.** Load fails with `plugin not found`. Install it first.
+- **Slot owner doesn't exist.** Setting `plugins.slots.memory: "nope"` makes memory unavailable. Use `"none"` to explicitly disable, or a real plugin id.
+- **Plugin config payload schema violation.** The wrapper validates; the plugin validates its own `config`. A bad payload fails when the plugin loads, not when the file does. Check the plugin's own docs.
+- **`allowedModels` overly broad.** `["*"]` allows the plugin to swap any model. Keep it narrow.
