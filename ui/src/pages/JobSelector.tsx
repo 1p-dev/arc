@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Briefcase, ChevronLeft, ChevronRight } from "lucide-react";
+import { Archive, Briefcase, CheckCheck, ChevronLeft, ChevronRight, Coffee, PartyPopper, Search, Sparkles } from "lucide-react";
 import PageShell from "@/components/PageShell";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { useJobList, type Job, type ListJobsParams } from "@/gateway/jobsApi";
@@ -32,9 +32,13 @@ import { JobStateBadge } from "@/components/JobStateBadge";
 const PAGE_SIZE = 10;
 const RECENT_LIMIT = 8;
 
-type FilterKey = "all" | "working" | "needs_input" | "paused" | "completed" | "archived";
+type FilterKey = "active" | "all" | "working" | "needs_input" | "paused" | "completed" | "archived";
 
 const filterTabs: Array<{ key: FilterKey; label: string }> = [
+  // "Active" is the default landing view: working jobs plus anything that
+  // needs the operator (pendingReview or bailedOutAt). It's a roll-up of
+  // the two "live" tabs that the operator usually cares about together.
+  { key: "active",      label: "Active" },
   { key: "all",         label: "All" },
   { key: "working",     label: "Working now" },
   { key: "needs_input", label: "Needs input" },
@@ -56,7 +60,7 @@ function relativeTime(iso: string): string {
 }
 
 function statusForFilter(key: FilterKey): Job["status"] | undefined {
-  if (key === "working" || key === "paused" || key === "needs_input") return "active";
+  if (key === "active" || key === "working" || key === "paused" || key === "needs_input") return "active";
   if (key === "completed") return "completed";
   if (key === "archived") return "archived";
   return undefined;
@@ -217,7 +221,7 @@ export default function JobSelector() {
     return map;
   }, [agentsData]);
 
-  const [filter, setFilter] = useState<FilterKey>("all");
+  const [filter, setFilter] = useState<FilterKey>("active");
   const [page, setPage] = useState(0);
 
   // Reset page when search query changes
@@ -229,7 +233,11 @@ export default function JobSelector() {
     }
   }, [search]);
 
-  const hasFilters = !!(search || filter !== "all");
+  // "Has user narrowed from the default landing view?" -- used to choose
+  // between the no-jobs empty state and the no-results-for-this-filter
+  // empty state. Default is now "active", so anything other than that
+  // (or any search) counts as a narrowing.
+  const hasFilters = !!(search || filter !== "active");
 
   // Main list query — drives the primary column.
   const listParams: ListJobsParams = useMemo(
@@ -241,7 +249,35 @@ export default function JobSelector() {
     }),
     [search, filter, page],
   );
-  const { jobs, total, loading } = useJobList(listParams);
+  const { jobs, total, loading, allJobs } = useJobList(listParams);
+
+  // Declared early because both the tab-count memo and the visibleJobs
+  // memo below read it (const TDZ -- the reference must precede the use).
+  const needsOperatorAction = (j: Job): boolean =>
+    !!j.orchestrator?.pendingReview || !!j.orchestrator?.bailedOutAt;
+
+  // Per-tab counts. Derived from the full job list (allJobs) so every
+  // tab knows its size without an extra round-trip per filter. Used to
+  // render a "(N)" suffix on each tab and to mute tabs that are empty.
+  const tabCounts = useMemo<Record<FilterKey, number>>(() => {
+    const counts: Record<FilterKey, number> = {
+      active: 0, all: allJobs.length, working: 0, needs_input: 0,
+      paused: 0, completed: 0, archived: 0,
+    };
+    for (const j of allJobs) {
+      if (j.status === "completed") counts.completed += 1;
+      else if (j.status === "archived") counts.archived += 1;
+      else if (j.status === "active") {
+        const needsAction = needsOperatorAction(j);
+        const running = isActuallyRunning(j);
+        if (needsAction) counts.needs_input += 1;
+        if (running) counts.working += 1;
+        if (running || needsAction) counts.active += 1;
+        else counts.paused += 1;
+      }
+    }
+    return counts;
+  }, [allJobs]);
 
   // Recent list (right column) — only meaningful on "All" filter.
   const recentParams: ListJobsParams = useMemo(
@@ -255,14 +291,27 @@ export default function JobSelector() {
   );
 
   // Apply the UI-only subdivisions of status="active" (server returns all
-  // active jobs; we split them by derived state client-side).
+  // active jobs; we split them by derived state client-side). "Needs input"
+  // is the operator's mental model: anything that won't progress without
+  // them. That covers both `pendingReview` (coordinator asked a question)
+  // and `bailedOutAt` (orchestrator gave up and needs manual rescue) --
+  // both surfaced together in `deriveJobState` as the "operator must act"
+  // tones (input, failed). Listing only pendingReview hid bailed-out jobs
+  // from the tab the operator was looking at for stuck work.
   const visibleJobs = useMemo(() => {
-    if (filter === "needs_input") return jobs.filter((j) => !!j.orchestrator?.pendingReview);
+    if (filter === "active") {
+      // The combined "live" view: anything currently running OR waiting
+      // on the operator. Paused jobs are deliberately excluded -- they're
+      // idle without anyone needing to act.
+      return jobs.filter((j) => isActuallyRunning(j) || needsOperatorAction(j));
+    }
+    if (filter === "needs_input") return jobs.filter(needsOperatorAction);
     if (filter === "working") return jobs.filter(isActuallyRunning);
     if (filter === "paused") {
-      // Paused = active, not running, and not awaiting operator input
-      // (needs_input has its own tab; don't double-list it as paused).
-      return jobs.filter((j) => !isActuallyRunning(j) && !j.orchestrator?.pendingReview);
+      // Paused = active, not running, and not awaiting operator action.
+      // The needs_input tab covers BOTH pendingReview and bailedOutAt;
+      // exclude both here so a stuck job doesn't double-list as paused.
+      return jobs.filter((j) => !isActuallyRunning(j) && !needsOperatorAction(j));
     }
     return jobs;
   }, [jobs, filter]);
@@ -304,17 +353,35 @@ export default function JobSelector() {
       <div className="flex items-center gap-1.5">
         {filterTabs.map((tab) => {
           const isActive = filter === tab.key;
+          const count = tabCounts[tab.key];
+          const isEmpty = count === 0;
+          // Empty + not-currently-selected -> mute the chip (lower contrast,
+          // dim count pill, suppress hover lift). Still clickable so the
+          // operator can confirm "nothing here" rather than wondering why
+          // a tab is missing.
+          const baseClasses = isActive
+            ? "bg-primary text-primary-foreground shadow-sm"
+            : isEmpty
+              ? "text-muted-foreground/50 hover:text-muted-foreground hover:bg-accent/50"
+              : "text-muted-foreground hover:text-foreground hover:bg-accent";
           return (
             <button
               key={tab.key}
               onClick={() => { setFilter(tab.key); setPage(0); }}
-              className={`px-4 py-1.5 rounded-full text-sm font-medium transition-colors ${
-                isActive
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground hover:bg-accent"
-              }`}
+              className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-medium transition-colors ${baseClasses}`}
             >
               {tab.label}
+              <span
+                className={`text-[11px] px-1.5 py-px rounded-full font-medium ${
+                  isActive
+                    ? "bg-white/15 text-primary-foreground"
+                    : isEmpty
+                      ? "bg-muted/40 text-muted-foreground/60"
+                      : "bg-muted text-muted-foreground"
+                }`}
+              >
+                {count}
+              </span>
             </button>
           );
         })}
@@ -362,9 +429,54 @@ export default function JobSelector() {
   return (
     <PageShell maxWidth="full" stickyHeader={stickyHeader}>
       <div className="space-y-3">
-        {visibleJobs.length === 0 && !loading && (
-          <p className="text-sm text-muted-foreground py-8 text-center">No jobs match your filters.</p>
-        )}
+        {visibleJobs.length === 0 && !loading && (() => {
+          // Tab-aware friendly empty state. Search beats the tab message --
+          // if the operator typed something, the "nothing matches" is about
+          // their query, not the tab.
+          let Icon = Sparkles;
+          let title = "Nothing here yet.";
+          let body = "";
+          if (search) {
+            Icon = Search;
+            title = "Nothing matches that search.";
+            body = "Try a shorter or different term.";
+          } else if (filter === "active") {
+            Icon = Coffee;
+            title = "Nothing on the go.";
+            body = "No jobs are running and nothing's waiting on you.";
+          } else if (filter === "working") {
+            Icon = Coffee;
+            title = "No one's working right now.";
+            body = "Start a new job and your team will pick it up.";
+          } else if (filter === "needs_input") {
+            Icon = CheckCheck;
+            title = "All caught up.";
+            body = "Nothing's waiting on you right now.";
+          } else if (filter === "paused") {
+            Icon = Coffee;
+            title = "Nothing's parked.";
+            body = "No active jobs are sitting idle.";
+          } else if (filter === "completed") {
+            Icon = PartyPopper;
+            title = "No finished jobs yet.";
+            body = "Once a job wraps up, it'll show up here.";
+          } else if (filter === "archived") {
+            Icon = Archive;
+            title = "Archive's empty.";
+            body = "Jobs you tuck away will land here.";
+          }
+          return (
+            <div className="flex items-center justify-center py-16">
+              <div className="text-center max-w-sm">
+                <div className="mx-auto w-20 h-20 rounded-2xl bg-muted/40 flex items-center justify-center mb-4">
+                  <Icon className="w-10 h-10 text-muted-foreground/60" strokeWidth={1.5} />
+                </div>
+                <h2 className="text-base font-semibold text-foreground mb-1">{title}</h2>
+                {body && <p className="text-sm text-muted-foreground leading-relaxed">{body}</p>}
+              </div>
+            </div>
+          );
+        })()}
 
         {visibleJobs.map((job) => (
           <FullJobCard key={job.id} job={job} agentMap={agentMap} onOpen={() => navigate(`/jobs/${job.id}`)} />

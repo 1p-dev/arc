@@ -1607,7 +1607,10 @@ export function useJobList(params?: ListJobsParams) {
   const total = filtered.length;
   const jobs = useMemo(() => filtered.slice(offset, offset + limit), [filtered, offset, limit]);
 
-  return { jobs, total, loading, refresh };
+  // `allJobs` exposed so callers can derive per-tab counts client-side
+  // without an extra fetch (e.g. JobSelector grays out empty filter
+  // tabs and shows "(N)" counts).
+  return { jobs, total, loading, refresh, allJobs };
 }
 
 export function useJobDetail(jobId: string | null) {
