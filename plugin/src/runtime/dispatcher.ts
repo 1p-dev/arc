@@ -37,63 +37,75 @@ const SWEEP_INTERVAL_MS = 10_000;
 export function startDispatcher(api: OpenClawPluginApi): void {
   _api = api;
 
-  // Listen for INTERNAL events (mediator/agent/sub-flow/webhook/timer).
-  // Internal providers publish via the in-process EventEmitter
-  // exported by eventBus.ts (getInternalBus()). The OpenClaw plugin
-  // SDK does NOT expose an `api.emit` primitive, so an earlier
-  // attempt to publish via api.emit("runtime_v4.event", ...) silently
-  // failed and the dispatcher never woke. The shared EventEmitter is
-  // process-local and stashed on globalThis so plugin double-eval
-  // doesn't end up with two competing instances.
-  getInternalBus().on("runtime_v4.event", (payload: unknown) => {
-    const event = (payload as { event?: FlowEvent } | undefined)?.event;
-    if (event) void dispatch(event);
-  });
+  // Subscribe-once guard. OpenClaw re-evaluates the plugin module per
+  // context (hook / gateway / per-agent — see plugin/src/boot/init.ts),
+  // and the bus from getInternalBus() is globalThis-shared. Without this
+  // guard each re-eval added another `runtime_v4.event` listener, so
+  // every published event fanned out to N listeners — each running a
+  // full listOpenWaits SQLite scan. Past ~50 listeners node fired
+  // MaxListenersExceededWarning and the event loop stalled enough to
+  // freeze chat by mid-session.
+  if (!(globalThis as any).__dispatcherV4Started) {
+    (globalThis as any).__dispatcherV4Started = true;
 
-  // Listen for EXTERNAL events. Today only channel.message is in scope;
-  // additional event types (channel.reaction, etc.) become matchable here
-  // as their plugins surface them.
-  (api as any).on?.("message_received", async (event: unknown, context: unknown) => {
-    const e = normaliseChannelMessage(event, context);
-    if (!e) return;
-    // Inbound enrichment: attach contact info (if the sender's address
-    // is in the contacts directory) so flows/agents see "from Alice
-    // (customer)" rather than just an opaque channel address.
-    enrichInboundWithContact(e);
+    // Listen for INTERNAL events (mediator/agent/sub-flow/webhook/timer).
+    // Internal providers publish via the in-process EventEmitter
+    // exported by eventBus.ts (getInternalBus()). The OpenClaw plugin
+    // SDK does NOT expose an `api.emit` primitive, so an earlier
+    // attempt to publish via api.emit("runtime_v4.event", ...) silently
+    // failed and the dispatcher never woke. The shared EventEmitter is
+    // process-local and stashed on globalThis so plugin double-eval
+    // doesn't end up with two competing instances.
+    getInternalBus().on("runtime_v4.event", (payload: unknown) => {
+      const event = (payload as { event?: FlowEvent } | undefined)?.event;
+      if (event) void dispatch(event);
+    });
 
-    // FIRST: check whether this inbound is the reply to a pending ask.
-    // Per planning/flowdown-v5/SKELETON.md, `ask` is "send + await
-    // matching inbound on the destination conversation". If there's an
-    // open ask whose resolved destination matches this inbound's
-    // (channel, accountId, senderAddress), the inbound IS the reply —
-    // we complete the ask and DO NOT also fire normal channel.message
-    // triggers on the same message (that would double-process).
-    try {
-      const completed = await tryCompletePendingAskFromInbound(api, e);
-      if (completed) {
-        api.logger?.info?.(
-          `[runtime ask_human] inbound completed ask correlationId=${completed.correlationId} ` +
-          `runId=${completed.ownerRunId} from=${(e.payload as { senderId?: string }).senderId}`,
-        );
-        // Publish ask.completed so the awaiting run's matcher fires.
-        return; // skip channel.message dispatch — this message was a reply.
+    // Listen for EXTERNAL events. Today only channel.message is in scope;
+    // additional event types (channel.reaction, etc.) become matchable here
+    // as their plugins surface them.
+    (api as any).on?.("message_received", async (event: unknown, context: unknown) => {
+      const e = normaliseChannelMessage(event, context);
+      if (!e) return;
+      // Inbound enrichment: attach contact info (if the sender's address
+      // is in the contacts directory) so flows/agents see "from Alice
+      // (customer)" rather than just an opaque channel address.
+      enrichInboundWithContact(e);
+
+      // FIRST: check whether this inbound is the reply to a pending ask.
+      // Per planning/flowdown-v5/SKELETON.md, `ask` is "send + await
+      // matching inbound on the destination conversation". If there's an
+      // open ask whose resolved destination matches this inbound's
+      // (channel, accountId, senderAddress), the inbound IS the reply —
+      // we complete the ask and DO NOT also fire normal channel.message
+      // triggers on the same message (that would double-process).
+      try {
+        const completed = await tryCompletePendingAskFromInbound(api, e);
+        if (completed) {
+          api.logger?.info?.(
+            `[runtime ask_human] inbound completed ask correlationId=${completed.correlationId} ` +
+            `runId=${completed.ownerRunId} from=${(e.payload as { senderId?: string }).senderId}`,
+          );
+          // Publish ask.completed so the awaiting run's matcher fires.
+          return; // skip channel.message dispatch — this message was a reply.
+        }
+      } catch (err) {
+        api.logger?.warn?.(`[runtime ask-match] ${(err as Error).message}`);
       }
-    } catch (err) {
-      api.logger?.warn?.(`[runtime ask-match] ${(err as Error).message}`);
-    }
 
-    // Auto-touch any open asks bound to the session that owns this
-    // inbound conversation. The host LLM hasn't acted on the ask yet
-    // (it'll see the inbound on its next turn), but the operator IS
-    // engaging with the conversation — so idleDeadline should reset.
-    // SURFACE.md § 7.
-    try {
-      autoTouchForInbound(e);
-    } catch (err) {
-      api.logger?.warn?.(`[runtime auto-touch] ${(err as Error).message}`);
-    }
-    void dispatch(e);
-  });
+      // Auto-touch any open asks bound to the session that owns this
+      // inbound conversation. The host LLM hasn't acted on the ask yet
+      // (it'll see the inbound on its next turn), but the operator IS
+      // engaging with the conversation — so idleDeadline should reset.
+      // SURFACE.md § 7.
+      try {
+        autoTouchForInbound(e);
+      } catch (err) {
+        api.logger?.warn?.(`[runtime auto-touch] ${(err as Error).message}`);
+      }
+      void dispatch(e);
+    });
+  }
 
   // Start the sweep tick for timer-based wakes and ask deadline timeouts.
   if (_sweepTimer) clearInterval(_sweepTimer);

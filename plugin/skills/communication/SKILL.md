@@ -28,7 +28,7 @@ inbound messages.** Examples that are NOT this skill's job:
 
 Those are flow-shaped requests with a channel-message (or webhook)
 trigger. Telegram / Slack / WhatsApp / email channel adapters
-**already exist** at the OpenClaw plugin layer; inbound messages
+**already exist** at the Easy channel layer; inbound messages
 already flow through `message_received` into the EventDispatcher as
 `channel.message:<channel>` events. The build chat just needs to
 author a `FLOW.md` and dispatch a compile job — no provider setup
@@ -76,7 +76,7 @@ Agent / flow / cron / webhook
            ├─────────────► In-app bell (always mirrored)
            ├─────────────► Telegram  (if configured)
            ├─────────────► Slack     (if configured)
-           └─────────────► ...any OpenClaw channel plugin
+           └─────────────► ...any Easy channel plugin
 
 Operator replies from any channel ────────► inbound_claim hook
                                               │ matches #OP-<token>
@@ -126,7 +126,7 @@ operator_notify({
 
 ### `operator_channel_config({ action, ... })`
 
-Reads and writes the operator's channel configuration in `~/.openclaw/operator.json`. Use this when the operator tells you to set up / change / remove a channel. (Note: this is a sibling file next to `openclaw.json`, not a section of it -- OpenClaw's own config schema rejects unknown keys.)
+Reads and writes the operator's channel configuration in `~/.openclaw/operator.json`. Use this when the operator tells you to set up / change / remove a channel. (Note: this is a sibling file next to `openclaw.json`, not a section of it -- the underlying config schema rejects unknown keys.)
 
 Actions:
 - `get` -- return current config (channels + routing)
@@ -180,20 +180,20 @@ The capability is satisfied iff the operator has at least one channel configured
 
 ## Connecting individual channels
 
-The operator-channel layer uses OpenClaw's existing channel plugins. Each channel plugin has its own setup (auth tokens, QR codes, bot credentials) -- you do NOT set that up through `operator_channel_config`. You set it up via the channel's own skill or OpenClaw config first, and then you point `operator_channel_config` at the credentialled account.
+The operator-channel layer uses Easy's existing channel plugins. Each channel plugin has its own setup (auth tokens, QR codes, bot credentials) -- you do NOT set that up through `operator_channel_config`. You set it up via the channel's own skill or the gateway config first, and then you point `operator_channel_config` at the credentialled account.
 
-Supported channels on the current OpenClaw build (others exist in the codebase but the runtime doesn't expose a send function to plugins):
+Supported channels on the current Easy build (others exist in the codebase but the runtime doesn't expose a send function to plugins):
 
 | Channel | Channel-plugin setup | Target to save in operator config |
 |---------|---------------------|-----------------------------------|
 | `in-app` | No setup -- always available | Nothing to configure; mirrored automatically on every send |
-| `telegram` | Configure a Telegram bot in OpenClaw config. Ask the operator for their Telegram chat id (DM `@userinfobot` on Telegram to find it). | `{ chat_id: "<numeric id>", label?: "…", account?: "<bot>" }` |
-| `slack` | Configure a Slack workspace account in OpenClaw config | `{ user_id: "U0…", label?: "…", account?: "<workspace>" }` |
+| `telegram` | Configure a Telegram bot in the gateway config. Ask the operator for their Telegram chat id (DM `@userinfobot` on Telegram to find it). | `{ chat_id: "<numeric id>", label?: "…", account?: "<bot>" }` |
+| `slack` | Configure a Slack workspace account in the gateway config | `{ user_id: "U0…", label?: "…", account?: "<workspace>" }` |
 | `whatsapp` | **Read the `whatsapp-connect` skill first** -- it walks through QR setup and security policy | `{ jid: "<number>@c.us", label?: "…", account?: "…" }` |
-| `signal` | Configure Signal account in OpenClaw config | `{ to: "<phone or UUID>", label?: "…" }` |
-| `discord` | Configure Discord account in OpenClaw config | `{ user_id: "…", label?: "…", account?: "…" }` |
+| `signal` | Configure Signal account in the gateway config | `{ to: "<phone or UUID>", label?: "…" }` |
+| `discord` | Configure Discord account in the gateway config | `{ user_id: "…", label?: "…", account?: "…" }` |
 | `imessage` | Requires a macOS/BlueBubbles bridge that exposes the iMessage channel plugin | `{ to: "<phone or Apple ID>", label?: "…" }` |
-| `line` | Configure LINE account in OpenClaw config | `{ user_id: "…", label?: "…" }` |
+| `line` | Configure LINE account in the gateway config | `{ user_id: "…", label?: "…" }` |
 | `email` | **Read the `email-connect` skill first** -- it walks through Gmail / Fastmail / iCloud / Outlook / Proton / custom IMAP+SMTP setup with app-password guidance and SecretRef-backed credentials | `{ to: "<address>", label?: "…", account?: "<accountId>" }` |
 
 If the operator says "set up X", first ask what they have ready (credentials, account, target id). If a per-channel skill exists for X (e.g. `whatsapp-connect`, `email-connect`), read it before touching the config.

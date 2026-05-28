@@ -16,6 +16,7 @@ import type { AgentEntry } from "@/monitors/agents";
 import { ChatHomeTabs } from "@/components/chat-home/ChatHomeTabs";
 import { ChatSuggestionsRow } from "@/components/chat-home/ChatSuggestionsRow";
 import { RecentChatsGrid } from "@/components/chat-home/RecentChatsGrid";
+import HomeAnnouncementModal from "@/components/HomeAnnouncementModal";
 
 
 const PHRASES = [
@@ -626,6 +627,7 @@ export default function Dashboard() {
               </div>
             ) : (
               <div className="w-full space-y-6 pb-6">
+                <HomeAnnouncementModal />
                 <ChatHomeTabs activeKey="all" />
                 <div className="w-full max-w-[795px] mx-auto px-3 text-center">
                   <h2 className="text-sm font-medium text-muted-foreground">

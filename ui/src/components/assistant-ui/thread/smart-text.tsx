@@ -17,7 +17,7 @@ import { UserFilePart, UserImagePart } from "./message-parts";
 import { getUserContentParts } from "./message-helpers";
 
 const SmartTextInner = ({ text }: { text: string }) => {
-  const { onArtifactOpen, onWorkspaceOpen } = useContext(MessageCallbacksContext);
+  const { onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen } = useContext(MessageCallbacksContext);
   const masked = maskSecrets(text);
   const eventCard = parseSystemEventCard(masked);
   if (eventCard) return eventCard;
@@ -29,7 +29,7 @@ const SmartTextInner = ({ text }: { text: string }) => {
   if (internal) {
     return <InternalEventCard data={internal} />;
   }
-  return <MarkdownText text={masked} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} />;
+  return <MarkdownText text={masked} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} onPreviewUrlOpen={onPreviewUrlOpen} />;
 };
 
 // Frank's ce47a703 perf fix: memo on text-only equality skips ReactMarkdown's

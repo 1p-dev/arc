@@ -1,47 +1,25 @@
-// Minimal service worker -- required for Safari PWA install prompt.
-// Uses a network-first strategy: serve from network when available,
-// fall back to cache for offline support.
+// Minimal service worker -- registered only so Safari treats the app as
+// installable. The previous version did network-first caching with a
+// `caches.match("/")` offline fallback, which surfaced stale index.html
+// referencing deleted hashed-asset filenames after a deploy and forced
+// users to ctrl+shift+r. We do not cache anything here; freshness is
+// the browser HTTP cache's job, validated by gateway response headers.
 
-const CACHE_NAME = "agency-v1";
-const PRECACHE = ["/"];
-
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE))
-  );
+self.addEventListener("install", () => {
   self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
-      )
-    )
-  );
-  self.clients.claim();
-});
-
-self.addEventListener("fetch", (event) => {
-  // Only handle same-origin navigation and asset requests.
-  if (event.request.method !== "GET") return;
-  const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin) return;
-
-  // Skip API and voice-bot proxy routes -- always go to network.
-  if (url.pathname.startsWith("/api") || url.pathname.startsWith("/voice-bot")) return;
-
-  event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        // Cache successful navigations and assets.
-        if (response.ok && (event.request.mode === "navigate" || url.pathname.match(/\.(js|css|svg|png|woff2?)$/))) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        }
-        return response;
-      })
-      .catch(() => caches.match(event.request).then((cached) => cached || caches.match("/")))
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+      await self.clients.claim();
+    })(),
   );
 });
+
+// Safari's PWA install heuristic requires a `fetch` event listener to be
+// present. Returning without calling event.respondWith() lets the request
+// go through the browser's normal HTTP cache + network path.
+self.addEventListener("fetch", () => {});

@@ -19,6 +19,10 @@ Read this after `flow-select` picks the **llm-stepped** shape — the middle
 ground: the LLM does the work of each step, but a harness forces it to declare
 and complete each step in order (the `scope` anti-drift). This skill only routes.
 
+## Before building (operator is present)
+
+**First action when the operator is about to build/recompile: `load [[flow-build-chat]]`.** It carries the shape-agnostic pre-flight discipline AND the beta notice you must give the operator at the start of every build chat — read the FLOW.md (`## Description` / `## What This Process Needs` / `## Setup`) + `REVIEW.md`, execute `## Setup` WITH the operator, record every decision to `REVIEW.md`. Only then proceed to the llm-stepped specifics below (step validation, harness wiring).
+
 ## The shape in one breath
 
 The harness owns control flow; the LLM is a step executor that NEVER picks the

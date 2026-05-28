@@ -127,10 +127,13 @@ function UpdateChat({
           welcomeMessage={
             <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
               <h2 className="text-lg font-semibold text-foreground">
-                Platform update
+                Let&apos;s get you up to date
               </h2>
-              <p className="text-sm text-muted-foreground mt-1">
-                Catching up from {from} to {to}.
+              <p className="text-sm text-muted-foreground mt-1 flex items-center justify-center gap-2 flex-wrap">
+                <span>A new version of Easy is ready.</span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold tabular-nums">
+                  {from} <span aria-hidden="true">→</span> {to}
+                </span>
               </p>
             </div>
           }
@@ -164,11 +167,14 @@ function UpdateBanner({
       <div className="max-w-3xl mx-auto flex items-center gap-3">
         <RefreshCw className="w-4 h-4 text-muted-foreground shrink-0" />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-foreground">
-            Platform update pending
+          <p className="text-sm font-medium text-foreground flex items-center gap-2 flex-wrap">
+            <span>Your platform is ready to update:</span>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold tabular-nums">
+              {from} <span aria-hidden="true">→</span> {to}
+            </span>
           </p>
-          <p className="text-xs text-muted-foreground truncate">
-            Catching up from {from} to {to}. Work through the chat below, or skip.
+          <p className="text-xs text-muted-foreground">
+            Your Easy installation runs on a server dedicated to you, so you&apos;re in full control of when updates happen. Follow the prompts below to apply these updates, or skip for now.
           </p>
         </div>
         <button

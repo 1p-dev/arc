@@ -236,8 +236,8 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
   Keywords: *troubleshooting checklist, refresh, reconnect*
 - **Run pending platform updates.**
   Keywords: *platform updates, version updates, release notes*
-- **Explain what Easy / OpenClaw is and how it works.**
-  Keywords: *agency agent platform, openclaw, architecture*
+- **Explain what Easy is and how it works.**
+  Keywords: *easy platform, architecture, agentic harness*
 
 ---
 

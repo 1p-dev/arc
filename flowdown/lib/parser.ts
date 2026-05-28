@@ -572,7 +572,7 @@ export function scanKeywords(bodyLines: BodyLine[]): StepKeywords {
         text: rawTrimmed,
         target: stripBt(rscM[1]),
         timeoutMs: extractScriptTimeout(rscM[2]),
-        uppercase: /RUN\s+SCRIPT:/.test(trimmed),
+        uppercase: /RUN\s+HELPER:/.test(trimmed),
         bold: isBold('RUN HELPER:'),
       });
     }

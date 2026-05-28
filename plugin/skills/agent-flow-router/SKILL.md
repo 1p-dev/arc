@@ -19,6 +19,10 @@ Read this after `flow-select` picks the **agent** shape (the LLM owns the loop
 over a durable backbone — the concierge pattern). This skill only routes; the
 parts it points at carry the detail.
 
+## Before building (operator is present)
+
+**First action when the operator is about to build/recompile: `load [[flow-build-chat]]`.** It carries the shape-agnostic pre-flight discipline AND the beta notice you must give the operator at the start of every build chat — read the FLOW.md (`## Description` / `## What This Process Needs` / `## Setup`) + `REVIEW.md`, execute `## Setup` WITH the operator, record every decision to `REVIEW.md`. Only then proceed to the agent-specific bits below (charter wiring, backbone instantiation).
+
 ## The agent shape in one breath
 
 The LLM is the program; the flow is durable plumbing — it reaches each contact

@@ -679,11 +679,12 @@ function ChatArtifactWorkspaceView({
       const url = info.args?.url as string | undefined;
       if (!url) return;
       const mode = (info.args?.mode as "standard" | "wide") || undefined;
+      const workspaceId = typeof info.args?.workspaceId === "string" ? info.args.workspaceId : null;
       const parsed = parsePreviewUrlResult(info.result);
       const block = parsed && parsed.embeddable === false && parsed.blockReason
         ? { reason: parsed.blockReason, header: parsed.blockHeader }
         : null;
-      openUrlPreview(url, mode, block);
+      openUrlPreview(url, mode, block, workspaceId);
       deferExpandRef.current = !isMobile;
       if (isMobile) setMobileTab("canvas");
       return;
@@ -931,6 +932,22 @@ function ChatArtifactWorkspaceView({
     openTool("workspace");
     if (isMobile) setMobileTab("canvas");
   }, [openTool, openPreview, openFlowdown, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget]);
+
+  // preview-url:// markdown links: an external URL the operator clicks in
+  // chat to open inside the wide/standard preview pane. The agent emits these
+  // for host_site mounts and other already-hosted URLs so the user gets a
+  // button-link that opens in the pane (not a new tab). Mirrors the
+  // workspace://...?preview=wide flow for workspace files.
+  // When the link encodes ?workspaceId=<id>, the pane will live-reload on
+  // file changes in that workspace.
+  const handlePreviewUrlOpen = useCallback(
+    (target: { url: string; mode?: "standard" | "wide"; workspaceId?: string }) => {
+      openUrlPreview(target.url, target.mode ?? "wide", null, target.workspaceId ?? null);
+      deferExpandRef.current = !isMobile;
+      if (isMobile) setMobileTab("canvas");
+    },
+    [openUrlPreview, isMobile],
+  );
 
   const transformAssistantText = useMemo<TransformAssistantText>(() => {
     return ({ text, runId, done }) => {
@@ -1373,7 +1390,12 @@ function ChatArtifactWorkspaceView({
     if (rightPanelVisible) {
       if (deferExpandRef.current) {
         deferExpandRef.current = false;
-        const timer = setTimeout(() => animatePanel("expand"), 1000);
+        // Originally 1000ms to let the tool-result message paint before the
+        // panel pops open. That delay was perceptible as "preview_url did
+        // nothing" -- the operator gave up and asked again before the timer
+        // fired (see the gohost.example.com session 4b02185f). Tightened to 80ms:
+        // still avoids a same-frame jump but feels immediate.
+        const timer = setTimeout(() => animatePanel("expand"), 80);
         return () => clearTimeout(timer);
       }
       const t = animatePanel("expand");
@@ -1410,6 +1432,17 @@ function ChatArtifactWorkspaceView({
       if (rightPanelVisible) animateResize(rightPanelRef.current, 40);
     }
   }, [isPreviewActive, isWidePreview, isMobile, requestHide, requestShow, setPreviewActive, rightPanelVisible]);
+
+  // SidebarCollapseProvider lives in Layout (above the route), so the
+  // hidden-sidebar state set for wide preview survives navigation. Reset
+  // it on unmount so leaving the page (e.g. via the topbar logo) doesn't
+  // strand the next route with the sidebar still hidden.
+  useEffect(() => {
+    return () => {
+      requestShow();
+      setPreviewActive(false);
+    };
+  }, [requestShow, setPreviewActive]);
 
   useEffect(() => {
     if (!isMobile) return;
@@ -1467,6 +1500,7 @@ function ChatArtifactWorkspaceView({
                     centerFooter={centerFooter}
                     onArtifactOpen={openArtifact}
                     onWorkspaceOpen={handleWorkspaceOpen}
+                    onPreviewUrlOpen={handlePreviewUrlOpen}
                     onNewChat={onNewChat}
                     onVoiceCall={onVoiceCall}
                     voiceMode={voiceMode}
@@ -1542,18 +1576,14 @@ function ChatArtifactWorkspaceView({
                       else { openLauncher(); }
                     }}
                     className={cn(
-                      // Brand-accent fill instead of `bg-muted` so the
-                      // toggle reads as an interactive surface against
-                      // the white chat background — a user flagged the
-                      // old grey-on-white tab as effectively invisible
-                      // and asked for "even a color change" to start.
-                      // Bookmark-tab geometry: when collapsed we sit
-                      // flush against the right edge and only round
-                      // the LEFT corners (so it visually "pokes out"
-                      // into the chat area rather than sitting on a
-                      // rounded pill); when expanded we straddle the
-                      // resize handle so all four corners round.
-                      "absolute top-[20%] z-10 flex h-20 w-7 items-center justify-center bg-[hsl(var(--brand-icon))] text-white shadow-md hover:bg-[hsl(var(--brand-icon))]/90 transition-all cursor-pointer",
+                      // Brand-accent fill so the toggle reads clearly
+                      // against the white chat background. Bookmark-tab
+                      // geometry: when collapsed we sit flush against
+                      // the right edge with only LEFT corners rounded
+                      // (poking into the chat area). When expanded we
+                      // straddle the resize handle so all four corners
+                      // round.
+                      "absolute top-[20%] z-10 flex h-14 w-6 items-center justify-center bg-[hsl(var(--brand-icon))] text-white shadow-lg hover:bg-[hsl(var(--brand-icon))]/90 transition-all cursor-pointer",
                       rightPanelVisible
                         ? "left-1/2 -translate-x-1/2 rounded-lg"
                         : "right-0 rounded-l-lg rounded-r-none",
@@ -1569,8 +1599,8 @@ function ChatArtifactWorkspaceView({
                     aria-label={rightPanelVisible ? "Close right panel" : "Open right panel"}
                   >
                     {rightPanelVisible
-                      ? <ChevronRight className="h-4 w-4" strokeWidth={2.5} />
-                      : <ChevronLeft className="h-4 w-4" strokeWidth={2.5} />}
+                      ? <ChevronRight className="h-4 w-4" strokeWidth={3.5} />
+                      : <ChevronLeft className="h-4 w-4" strokeWidth={3.5} />}
                   </button>
                 </div>
 

@@ -36,8 +36,9 @@ export function createFlowInstantiateTool() {
       "variant's REVIEW.md alongside the auto-generated 'instantiated from X' provenance line). " +
       "Returns `{flowName, flowPath, flowDir, build, acceptance, inheritedFiles, overridesApplied}`. " +
       "The same build gate applies — if your overrides point at a missing roster or data file the " +
-      "grounded-acceptance gate will reject, like any other build. Only supports state-machine flows " +
-      "today (agent / llm-stepped flows need a recompile from FLOW.md).",
+      "grounded-acceptance gate will reject, like any other build. Works for all three shapes " +
+      "(state-machine, agent, llm-stepped); state-machine variants run the full validator suite, " +
+      "agent + llm-stepped variants ride the source's backbone and re-accept via the smoke alone.",
     parameters: {
       type: "object",
       required: ["workspaceId", "sourceFlowName", "newFlowName"],

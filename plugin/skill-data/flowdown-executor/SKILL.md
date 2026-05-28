@@ -20,13 +20,39 @@ step; the **harness owns control flow**. You NEVER pick the next step, skip a
 step, reorder, or improvise an alternative path. Drive it with the `flow_step`
 tool.
 
-## The loop
+## Two modes (read this first — the bootstrap differs)
 
-1. `flow_step({ action: "start", flowName, inputs })` → the first **StepBriefing**.
-2. Do exactly the current step (see the briefing), using your normal tools/skills.
-3. Report the outcome with **one** terminal `flow_step` call (below). The harness
-   resolves branching and returns the next StepBriefing — or a terminal status.
-4. Repeat until the harness returns `status: completed | stopped | failed`.
+There are two ways an llm-stepped flow reaches you. The terminal calls are the
+same; only the FIRST step's arrival is different.
+
+- **Conductor (injected push)** — `flow_runs_start({backbone:"conductor", …})`
+  spawned the conductor backbone, which **injects step 1 directly into your
+  session** as a message. You'll see a message that starts roughly: *Flow "X" —
+  step 1 of N: **<step name>** … runId: `<id>` …* You did not type for this; it
+  appeared. **Do NOT call `flow_step({action:"start"})`** — the run already
+  started, you missed nothing. Just do the step and call the terminal action
+  (`complete`/`branch`/…) with the `runId` quoted in the briefing. Each
+  subsequent step arrives the same way after your terminal call.
+
+- **Inline (pull)** — the operator asked you to run the flow yourself, no
+  backbone. Start the loop:
+  `flow_step({ action: "start", flowName, inputs })` → first StepBriefing.
+
+If the conversation already contains an injected briefing carrying a `runId`,
+you're in conductor mode. If you're being asked to invoke a flow and nothing's
+been injected, you're in inline mode. When unsure, prefer responding to what's
+already in front of you over kicking off a new loop.
+
+## The loop (both modes, after the first step arrives)
+
+1. Do exactly the current step (see the briefing), using your normal tools/skills.
+2. Report the outcome with **one** terminal `flow_step` call (below) — quote the
+   `runId` from the briefing. The harness resolves branching; in conductor mode
+   it injects the next step into your session, in inline mode the call returns
+   the next StepBriefing inline.
+3. Repeat until the run reaches a terminal status (`completed | stopped | failed`)
+   — in inline mode the tool returns it; in conductor mode the injected stream
+   stops + a `result_saved` event closes the run.
 
 ## The StepBriefing — read it fully
 

@@ -20,6 +20,7 @@ import {
 import {
   PanelCommandInput,
   PreviewUrlInput,
+  WorkspaceEditFileInput,
   WorkspaceListFilesInput,
   WorkspacePreviewInput,
   WorkspaceReadFileInput,
@@ -274,7 +275,7 @@ export function createWorkspaceWriteFileTool(callerAgentId: string = "") {
     name: "workspace_write_file",
     label: "Write Workspace File",
     description:
-      "Write a file to a workspace and get a workspace:// link to share with the user. This is the primary way to deliver files (images, videos, PDFs, documents, code, etc.) to the user -- the UI renders workspace:// links as clickable cards that open a full viewer with video player, audio player, PDF viewer, etc. Creates parent directories automatically.",
+      "Write a file to a workspace and get a workspace:// link to share with the user. Use this to CREATE a new file or for total rewrites of an existing file. For partial changes to an existing file (renaming an identifier, tweaking one section, fixing a line), use `workspace_edit_file` instead -- it sends only the substring you're changing, which is far cheaper in tokens and bandwidth than re-sending the whole file. The UI renders workspace:// links as clickable cards that open a full viewer with video player, audio player, PDF viewer, etc. Creates parent directories automatically.",
     parameters: WorkspaceWriteFileInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspaceId: rawWsId, basePath: rawBasePath, path: relPath, content, source_path: sourcePath, temp } = params as {
@@ -367,6 +368,130 @@ export function createWorkspaceWriteFileTool(callerAgentId: string = "") {
         });
       } catch (error) {
         return err("workspace_write_file_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_edit_file — surgical string-replacement edit (cheaper than rewrite)
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceEditFileTool(callerAgentId: string = "") {
+  return {
+    name: "workspace_edit_file",
+    label: "Edit Workspace File",
+    description:
+      "Edit an existing workspace text file by exact string replacement. Far cheaper than rewriting the whole file with workspace_write_file -- only send the substring you're changing plus its replacement. Prefer this over workspace_write_file for ANY modification to an existing file. Use workspace_write_file only to CREATE new files or for total rewrites. old_string must match the file VERBATIM (whitespace included) and must be unique unless replace_all is set. Returns the updated workspace link + the count of replacements.",
+    parameters: WorkspaceEditFileInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const {
+        workspaceId: rawWsId,
+        basePath: rawBasePath,
+        path: relPath,
+        old_string: oldString,
+        new_string: newString,
+        replace_all: replaceAll,
+      } = params as {
+        workspaceId?: string;
+        basePath?: string;
+        path: string;
+        old_string: string;
+        new_string: string;
+        replace_all?: boolean;
+      };
+
+      if (!rawWsId) return err("missing_workspace_id", "workspaceId is required.");
+      if (!relPath) return err("missing_path", "path is required.");
+      if (typeof oldString !== "string") return err("missing_old_string", "old_string is required.");
+      if (typeof newString !== "string") return err("missing_new_string", "new_string is required.");
+      if (oldString === newString) {
+        return err("noop", "old_string and new_string are identical -- nothing to do.");
+      }
+      if (oldString.length === 0) {
+        return err("empty_old_string", "old_string cannot be empty. Use workspace_write_file to create a new file.");
+      }
+
+      // Protected paths: same rule as workspace_write_file. Sandboxed agents
+      // can't touch their own identity/knowledge/suggestions files via edit
+      // either.
+      if (callerAgentId) {
+        try {
+          const { isAgentSandboxed } = await import("../agent-sandbox.js");
+          if (isAgentSandboxed(callerAgentId) && isProtectedSandboxPath(relPath)) {
+            return err(
+              "protected_path",
+              `'${relPath}' is owner-maintained. Use suggestion_record to note things you'd like changed.`,
+            );
+          }
+        } catch { /* fail open, same as write */ }
+      }
+
+      try {
+        const ref = await resolveRef(rawWsId, rawBasePath);
+
+        // Read current content. readWorkspaceFileForDownload returns base64
+        // regardless of MIME -- decode as UTF-8 for editing. (Binary files are
+        // out of scope for this tool; an edit on a binary file would corrupt
+        // it on round-trip. We do not try to detect that here -- the agent
+        // should only point this tool at text files.)
+        let current: string;
+        try {
+          const fileResult = await readWorkspaceFileForDownload(ref, relPath);
+          current = Buffer.from(fileResult.contentBase64, "base64").toString("utf-8");
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          if (msg === "workspace_path_not_file" || msg === "workspace_path_outside") {
+            return err("file_not_found", `Cannot edit '${relPath}': ${msg}`);
+          }
+          return err("read_failed", `Could not read '${relPath}': ${msg}`);
+        }
+
+        // Count occurrences. indexOf-based scan avoids regex escaping pitfalls
+        // and is fine for the file sizes this tool handles.
+        let count = 0;
+        let pos = 0;
+        while (true) {
+          const idx = current.indexOf(oldString, pos);
+          if (idx === -1) break;
+          count += 1;
+          pos = idx + oldString.length;
+        }
+
+        if (count === 0) {
+          return err("not_found", `old_string not found in '${relPath}'. Whitespace, indentation, and line endings must match exactly. Read the file first to copy the substring verbatim.`);
+        }
+        if (count > 1 && !replaceAll) {
+          return err(
+            "not_unique",
+            `old_string occurs ${count} times in '${relPath}'. Either add more surrounding context to make it unique, or pass replace_all:true to replace every occurrence.`,
+          );
+        }
+
+        const updated = replaceAll
+          ? current.split(oldString).join(newString)
+          : current.replace(oldString, newString);
+
+        const replacements = replaceAll ? count : 1;
+
+        const contentBase64 = Buffer.from(updated, "utf-8").toString("base64");
+        const result = await writeWorkspaceFileFromBase64(ref, relPath, contentBase64, true);
+
+        const linkPath = rawBasePath ? `${rawBasePath}/${relPath}` : relPath;
+        emitWorkspaceFilesUpdated(rawWsId, { action: "write", path: linkPath });
+        const workspaceLink = `[${path.basename(relPath)}](workspace://${rawWsId}/${linkPath})`;
+
+        return ok({
+          path: result.path,
+          size: result.size,
+          modifiedAt: result.modifiedAt,
+          replacements,
+          replaceAll: !!replaceAll,
+          workspaceLink,
+          message: `Edited ${result.path} (${replacements} replacement${replacements === 1 ? "" : "s"}).`,
+        });
+      } catch (error) {
+        return err("workspace_edit_file_failed", (error as Error).message);
       }
     },
   };

@@ -59,6 +59,15 @@ Opens any already-hosted URL in the iframe preview pane. Always wide. Use for ru
 - **Hosted-site rule** — if the experience depends on multiple files, routing, a framework dev server, or HMR, use `preview_url`, not `workspace_preview`.
 - `preview_url` does **not** host files for you. Start or expose the site first, then preview the resulting URL.
 
+### `host_site(action, workspaceId, dirPath?, ttlMinutes?, interactive?)`
+
+Publishes a workspace directory at `/__files__/<guid>/`. Multi-file HTML/CSS/JS/images served live from the workspace — edits show up on next browser reload, no rebuild step. Pair with `preview_url(<the-returned-url>)` to display it inline.
+
+- **When to use over `workspace_preview`** — the page needs sibling files (CSS, JS, images, fonts) that resolve relative to each other, OR you want the page to post results back into chat.
+- **Always-relative paths** — the page lives under `/__files__/<guid>/`, not at the domain root. Every `href`, `src`, `import`, and `fetch()` must be relative (no leading slash) or it 404s.
+- **Persistent by default** — survives gateway restart. Pass `ttlMinutes` for auto-expiry. `host_site({ action: "unmount", id })` to revoke.
+- **Interactive page wiring (on by default)** — the mount exposes `/__easy.js` (a generated JS shim) and `/__post__` (POST endpoint). Include `<script src="__easy.js"></script>` and the page can call `Easy.message(text, data?)` or `Easy.reply(text, data?)` to send a turn into the agent's chat session. Use for choice pages, custom forms, pickers, drop zones — anything where the operator interacts and you need the result. Pass `interactive: false` for a pure static mount. Full pattern in the `interactive-page` skill.
+
 ### `workspace_show(workspaceId, path?)`
 
 Opens the workspace file browser in the UI for the operator.
@@ -68,9 +77,10 @@ Opens the workspace file browser in the UI for the operator.
 Always open wide preview when the user:
 
 - Asks to edit a **document, letter, report, article** or any written text → `workspace_preview` wide
-- Asks to build a **website, page, landing page, or web app** → `preview_url` for real/multi-file builds, `workspace_preview` wide only for a single self-contained HTML file
+- Asks to build a **website, page, landing page, or web app** → `host_site` then `preview_url` for multi-file; `workspace_preview` wide only for a single self-contained HTML file
 - Says **"use a canvas", "let's edit together", "we'll work on this together"**, or similar → `workspace_preview` wide
-- Asks to build a **dashboard, visualisation, or interactive demo** → `preview_url` if multi-file, `workspace_preview` wide if single file
+- Asks to build a **dashboard, visualisation, or interactive demo** → `host_site` if multi-file, `workspace_preview` wide if single file
+- Asks for a **choice page, custom form, picker, drop zone, or other interactive UI** that needs to send results back → `host_site` (default interactive wiring) + the `interactive-page` skill
 
 Not optional. These phrases always result in wide preview.
 

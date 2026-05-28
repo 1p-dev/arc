@@ -254,7 +254,7 @@ either way.
 
 ### `[Internal task completion event]` is a HINT — verify before reacting
 
-OpenClaw fires `[Internal task completion event] status: completed
+Easy fires `[Internal task completion event] status: completed
 successfully` to you on EVERY child run-end, including intermediate
 ones that aren't real task completion (model finished a turn with no
 follow-up tool call, tools_load auto-bump that slipped past

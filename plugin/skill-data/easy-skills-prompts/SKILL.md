@@ -45,7 +45,7 @@ When multiple sources supply the same skill name, higher priority wins:
 1. **Workspace skills** (inside the current workspace's `skills/`)
 2. **Agent skills** (the agent's own `skills/`)
 3. **Managed skills** (shipped with the platform)
-4. **Built-in OpenClaw skills**
+4. **Built-in harness skills**
 
 This lets the operator override a managed skill per-workspace or per-agent without forking the platform.
 

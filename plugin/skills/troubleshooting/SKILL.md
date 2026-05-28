@@ -88,9 +88,9 @@ If you're unsure which category the operator falls into, default to non-technica
 
 ### Do not touch config that isn't ours
 
-**The OpenClaw Control UI is not part of Easy.** It's an upstream OpenClaw admin feature. If the operator is using the Easy UI (`ui/`), `gateway.controlUi.*` has nothing to do with their experience. **Do not enable, disable, or even mention the Control UI in response to an Easy UI symptom.** You'll be "fixing" something that isn't the problem and risking a restart for nothing.
+**The harness Control UI is not part of Easy.** It's an upstream admin feature of the underlying agentic harness. If the operator is using the Easy UI (`ui/`), `gateway.controlUi.*` has nothing to do with their experience. **Do not enable, disable, or even mention the Control UI in response to an Easy UI symptom.** You'll be "fixing" something that isn't the problem and risking a restart for nothing.
 
-More generally: before proposing to change a config key, confirm the key actually drives the thing the operator is asking about. Symptom in Easy + guess that a matching-sounding OpenClaw setting is to blame = wrong fix. Read `system-knowledge` if you are unsure whether a feature is base OpenClaw or an Easy extension.
+More generally: before proposing to change a config key, confirm the key actually drives the thing the operator is asking about. Symptom in Easy + guess that a matching-sounding harness setting is to blame = wrong fix. Read `system-knowledge` if you are unsure whether a feature is base-harness behaviour or an Easy subsystem.
 
 ## 6. When you genuinely don't know
 

@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, GripVertical, Loader2, RefreshCw, ShieldAlert, X } from "lucide-react";
+import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
+
+const FILE_EVENT_DEBOUNCE_MS = 300;
 
 interface UrlPreviewPaneProps {
   url: string;
@@ -12,6 +15,15 @@ interface UrlPreviewPaneProps {
    * instead of letting the browser fail silently.
    */
   block?: { reason: string; header?: string } | null;
+  /**
+   * Optional workspace to watch for `workspace.files.updated` events while
+   * this URL is displayed. When set, every file change in that workspace
+   * (debounced) bumps the iframe's reload key so the operator sees agent
+   * edits without manually refreshing. Used for host_site mounts where the
+   * URL is backed by a workspace dir. Null = no live-reload (arbitrary
+   * external URLs).
+   */
+  watchWorkspaceId?: string | null;
 }
 
 export default function UrlPreviewPane({
@@ -19,6 +31,7 @@ export default function UrlPreviewPane({
   onClose,
   refreshNonce = 0,
   block,
+  watchWorkspaceId,
 }: UrlPreviewPaneProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [loading, setLoading] = useState(true);
@@ -27,6 +40,7 @@ export default function UrlPreviewPane({
   // params (HTTP cache short-circuits) or strip them via redirects.
   const [reloadCounter, setReloadCounter] = useState(0);
   const seenRefreshNonceRef = useRef(refreshNonce);
+  const fileEventTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleRefresh = useCallback(() => {
     setLoading(true);
@@ -43,6 +57,33 @@ export default function UrlPreviewPane({
     handleRefresh();
   }, [refreshNonce, handleRefresh]);
 
+  // Live-reload: when the operator is previewing a workspace-backed URL
+  // (typically a host_site mount), debounce file-change events for that
+  // workspace and remount the iframe so the operator sees agent edits
+  // without manual refresh. Mirrors FilePreviewPane's pattern, scoped to
+  // the specific workspace passed in via the open-preview action.
+  const handleFileEvent = useCallback(
+    (event: { type: string; workspaceId?: string }) => {
+      if (!watchWorkspaceId) return;
+      if (event.type !== "workspace.files.updated") return;
+      if (event.workspaceId !== watchWorkspaceId) return;
+      if (fileEventTimerRef.current) clearTimeout(fileEventTimerRef.current);
+      fileEventTimerRef.current = setTimeout(() => {
+        fileEventTimerRef.current = null;
+        handleRefresh();
+      }, FILE_EVENT_DEBOUNCE_MS);
+    },
+    [watchWorkspaceId, handleRefresh],
+  );
+
+  useOrchestrationEvents(handleFileEvent);
+
+  useEffect(() => {
+    return () => {
+      if (fileEventTimerRef.current) clearTimeout(fileEventTimerRef.current);
+    };
+  }, []);
+
   // Draggable controls (same pattern as FilePreviewPane)
   const controlsRef = useRef<HTMLDivElement>(null);
   const dragState = useRef<{ startX: number; startY: number; startRight: number; startTop: number } | null>(null);
@@ -50,6 +91,11 @@ export default function UrlPreviewPane({
   const [topOffset, setTopOffset] = useState(8);
 
   const onPointerDown = useCallback((e: React.PointerEvent) => {
+    // Only initiate a drag when the pointerdown lands on the pill background
+    // -- NOT on a button. Without this guard, setPointerCapture below routes
+    // the subsequent click to the pill (not the button), so the refresh and
+    // close buttons never fire. Same fix FilePreviewPane already had.
+    if ((e.target as HTMLElement).closest("button")) return;
     const el = controlsRef.current;
     if (!el) return;
     el.setPointerCapture(e.pointerId);

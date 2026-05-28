@@ -1,7 +1,7 @@
 ---
 name: website-builder
-description: "Interactively build websites with live preview. Scaffolds projects, starts dev servers, exposes via sidecar or self-hosting, shows in preview pane. Use when user wants to build, design, or iterate on a website or web app with real-time visual feedback."
-keywords: ["website", "build website", "web app", "live preview", "vite", "dev server", "interactive", "iterate"]
+description: "Interactively build websites with live preview. DEFAULT BEHAVIOUR: always start with an interactive options page (host_site + interactive-page + refero-styles) — show real style thumbnails, layout sketches, palettes, sections checklist; let the operator pick visually and submit a structured brief. SKIP THE PICKER ONLY when the operator has named a concrete reference / style / spec up front. 'Build me a demo website', 'make a landing page', any topic-only or vibe-only brief → picker FIRST, code AFTER. Pre-flight skills_load: interactive-page, refero-styles, frontend-design."
+keywords: ["website", "build website", "web app", "live preview", "demo site", "landing page", "design brief", "style picker", "host_site", "interactive-page"]
 metadata:
   {"openclaw": {"emoji": "🏗️"}}
 disable-model-invocation: true
@@ -14,9 +14,87 @@ Interactive website building with live preview. This skill guides you through sc
 
 **This is a conversation-driven skill.** The operator sees the site in the preview pane and asks for changes. You edit files, the preview refreshes, they respond. The loop continues until they are satisfied.
 
-## Before you start: offer a dedicated agent
+## Pre-flight: load these skills before you start
 
-Website building is an interactive, long-running task that benefits from a dedicated agent with the right tools and focus. **Before doing any work yourself, ask the operator if they would like to use a dedicated agent.**
+Website building leans on three other skills hard. Load them now (one `skills_load` with the array) so they're attached before STEP 0:
+
+- **`interactive-page`** — for the options page in STEP 0 (the visual style/layout/sections picker that gathers the brief). Without it you won't know how to wire `host_site` + `__easy.js` + `Easy.reply()`.
+- **`refero-styles`** — for pulling real design references (screenshots, fonts, palettes) into the options page. The single most valuable element of the picker is a row of real brand thumbnails the operator can click; refero is how you get them.
+- **`frontend-design`** — for the aesthetic guardrails (typography, hierarchy, anti-AI-slop) that apply once you start writing the actual site. Loading early means STEP 0's options page itself looks intentional, not generic.
+
+```
+skills_load({ skills: ["interactive-page", "refero-styles", "frontend-design"] })
+```
+
+Skip this only if you've already loaded them in this session.
+
+## STEP 0 — Start with an interactive options page. Always. (almost)
+
+**Your default first move on any website request is to build an options page.** Not write HTML. Not pick a colour. Not scaffold. Build the picker, host it, hand the operator a URL, wait for their `Easy.reply()` with the structured brief, THEN build.
+
+This is the path 9 times out of 10. Don't think of it as "if the brief is open". Think of it as "unless they've already given me an exact style". Most briefs — even ones that sound clear in chat — are actually missing two or three decisions you'd otherwise have to invent. Imagined choices that diverge from the operator's taste are the #1 cause of "no, redo it from scratch".
+
+### Skip the picker ONLY when
+
+All of these must be true:
+
+- The operator named a **concrete reference** they want copied: a real site, a [[refero-styles]] entry, an attached screenshot, "exactly like Stripe", "like my existing X site".
+- They also gave you the **content** to put in it (or it's obvious — a one-pager about a specific topic with no design questions).
+- It's small enough that one round of "what do you think" beats a picker.
+
+If you're inventing the style, the layout, the palette, or the sections — you've drifted out of the skip case. Stop, build the picker.
+
+### Triggers that ALWAYS get a picker (do not skip)
+
+- "build me a website" / "make me a demo website" / "build me a quick site"
+- "make me a landing page" / "make me a portfolio"
+- topic-only briefs: "a site about X", "a page for my Y"
+- vibe-only briefs: "something modern", "something fun", "something serious"
+- the operator says "you decide" or "surprise me"
+- anything where you'd otherwise be guessing the style
+
+### How to build an options page
+
+Use `host_site` + the `interactive-page` skill. The page replaces the chat Q&A with a visual picker: the operator sees styles, layouts, palettes side by side, clicks the ones they want, fills any text fields, hits a submit button. One `Easy.reply("Brief ready", { … })` comes back as a structured brief.
+
+What goes on the page (pick what's relevant — don't overwhelm):
+
+- **Style shortlist** — 3-5 mood-board thumbnails. Use the `refero-styles` skill to pull real screenshots + fonts + palettes; render each as a clickable card. This is the single most valuable element — let the operator pick a vibe by looking at it.
+- **Layout shortlist** — 3-4 layout sketches (hero+grid, sidebar, single-column long-scroll, full-bleed). Inline SVG works.
+- **Colour picker** — a few palettes to choose from, or a free-pick swatch grid.
+- **Sections checklist** — what does the site need? Hero, features, pricing, FAQ, contact, blog, gallery, testimonials, footer.
+- **Tone questions** — formal/playful, dense/spacious, photo-led/illustration-led.
+- **Content prompts** — site name, tagline, hero copy, primary CTA.
+
+Why this works better than asking in chat: the operator can SEE styles side-by-side instead of imagining "minimal vs. bold" from words. One submit returns the whole brief at once. The answer comes back as structured JSON so you build from a clear spec.
+
+### The flow
+
+```
+operator: build me a demo website
+↓
+you:  workspace_create("design-brief")
+      workspace_write_file(id, "index.html", <options-page HTML>)
+      workspace_write_file(id, "style.css", ...)
+      <script src="__easy.js"></script>  // in the HTML, lets the page post back
+      host_site({ action: "mount", workspaceId: id })
+      preview_url(<the URL>)
+      "I've put a quick picker in the preview pane — pick a style and any
+       sections you want, then click Build."
+↓
+operator: clicks through, hits Build → Easy.reply("Brief ready", { ...brief... })
+↓
+you:  [[e:web-page-reply]] arrives in chat with the structured brief
+      host_site({ action: "unmount", id: <options-page id> })
+      workspace_create("the-real-site")  // or reuse, your call
+      ...scaffold the actual site from the brief...
+```
+
+Skip STEP 0 only when the brief is clearly CLOSED above. "Build me a demo website" is OPEN — the operator didn't tell you what kind. Don't guess.
+
+## Offer a dedicated agent (after STEP 0)
+
+Once you know the brief, decide whether to delegate. Website building is an interactive, long-running task that benefits from a dedicated agent with the right tools and focus.
 
 How to offer:
 
@@ -24,14 +102,14 @@ How to offer:
 2. Look for an agent with a **coder** or **designer** role -- these have the `website-builder` and `frontend-design` skills hinted by default.
 3. Suggest the dedicated agent to the operator:
 
-> "I can build this website for you right here, but for the best experience -- live preview, hot reload, iterative design -- I'd recommend switching to **[agent name]** who is set up for interactive website building. Want me to hand this off, or shall I handle it directly?"
+> "I can build this here, but for the best experience -- live preview, hot reload, iterative design -- I'd recommend handing off to **[agent name]**. Want me to do that, or shall I handle it directly?"
 
-4. If the operator says yes, create a job or delegate to the agent. Pass along the full brief (what kind of site, any design preferences, content requirements).
+4. If the operator says yes, create a job or delegate to the agent. Pass along the **brief you gathered in STEP 0**, not just the original prompt.
 5. If the operator says no, or there is no suitable agent, proceed with the workflow below.
 
 **Skip the offer when:**
 - The operator has already explicitly asked *you* to do it ("you build it", "do it here")
-- The task is trivial (single page, quick edit to an existing site)
+- The task really is trivial — a single self-contained HTML page they're not going to iterate on
 - You are already a dedicated coder/designer agent (you *are* the specialist)
 
 ## When to use this skill
@@ -44,11 +122,65 @@ How to offer:
 For single-file HTML artifacts (one-shot, no dev server needed), use `workspace_preview` with `mode="wide"` instead. This skill is for projects that benefit from a real dev server (hot reload, multiple files, npm dependencies, routing).
 
 **Hard boundary:**
-- `workspace_preview` = single self-contained file only
+- `workspace_preview` = single self-contained file only (no sibling CSS/JS/images)
+- `host_site` = multi-file static site (HTML + CSS + JS + images) served from a workspace dir at `/__files__/<guid>/`. Pick this when the page has sibling assets but does NOT need npm/HMR.
+- Full dev server (this skill, sections below) = npm dependencies, framework routing, HMR
 - `preview_url` = already-hosted/running site
-- If a page uses sibling assets, framework routing, or HMR, do not try to fake it with `workspace_preview`
 
-## Workflow
+## Choose your path before scaffolding
+
+| If the site needs… | Use | Why |
+|---|---|---|
+| One self-contained HTML file, no sibling files | `workspace_preview` | Zero infra, one tool call |
+| Multiple files (HTML + CSS + JS + images), no npm, no HMR | `host_site` (jump to "Static multi-file via host_site" below) | Real web server, sibling refs resolve, browser-native JS — no preview-sandbox gotchas |
+| npm packages, framework routing, hot reload | Dev-server workflow (sections 1–7 below) | Vite/serve, sidecar, full toolchain |
+| An already-running URL | `preview_url` | Just iframe it |
+
+## Static multi-file via host_site
+
+When the operator wants a multi-page or asset-rich site but you do NOT need a build step, this is the lightest option. Files live in a workspace; the gateway serves them at a GUID URL on the existing `/__files__/` route (no new ingress).
+
+```
+workspace_create("brochure-site")
+workspace_write_file(id, "index.html", "...")
+workspace_write_file(id, "style.css", "...")
+workspace_write_file(id, "logo.svg", "...")
+host_site({ action: "mount", workspaceId: id })
+# → { url: "/__files__/<guid>/", id: "<guid>" }
+preview_url("https://<gateway-host>/__files__/<guid>/")
+```
+
+### The one rule: always use relative links
+
+Hosted sites live under a path prefix (`/__files__/<guid>/`), not at the domain root. **Use relative paths in every `href`, `src`, `import`, and `fetch()`** so they resolve under the mount instead of flying past it.
+
+| Write | Not |
+|---|---|
+| `<link href="style.css">` | `<link href="/style.css">` |
+| `<img src="img/logo.svg">` | `<img src="/img/logo.svg">` |
+| `<script src="main.js">` | `<script src="/main.js">` |
+| `<a href="about.html">` | `<a href="/about.html">` |
+| `fetch("data.json")` | `fetch("/data.json")` |
+
+A leading slash means "from the domain root" and skips the GUID — the request goes to `https://<host>/style.css` and 404s. Relative paths (no leading slash) resolve against the current document URL, which is what you want.
+
+This is the only platform-specific footgun. The rest of the HTML/CSS/JS you write is normal.
+
+### Other host_site notes
+
+- `index.html` loads by default; subdirectories with their own `index.html` work the same way (`/__files__/<guid>/blog/` serves `blog/index.html`).
+- Edits to workspace files show up on next browser reload — files are read live on each request, no rebuild step.
+- Mounts are persistent across gateway restart. Pass `ttlMinutes` if you want auto-expiry, or call `host_site({ action: "unmount", id })` when done.
+- The GUID IS the access token — only hand the URL to the operator; do not paste it into shared logs.
+- JS runs normally in a real browser context, unlike `workspace_preview` where inline JS can misbehave in the preview sandbox.
+
+### Want the page to send results back to your chat?
+
+The mount also exposes an interactive-page wiring: include `<script src="__easy.js"></script>` and the page gets `window.Easy.message(text, data)` / `Easy.reply(text, data)` to post into your chat session. Use it for choice pages, custom forms, pickers, drop zones — anything where the operator interacts and you need the result. Full pattern lives in the **`interactive-page`** skill; load it when you want that behaviour.
+
+Continue below only if the operator needs npm/HMR/framework routing.
+
+## Dev-server workflow (npm / HMR / frameworks)
 
 ### 1. Set up the workspace
 

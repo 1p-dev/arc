@@ -56,7 +56,7 @@ skills, web search. Don't outsource that question to the operator.
 | `webhook` | Workspace-wide HTTP endpoint, signature-verified | Zendesk, Stripe, GitHub |
 | `poller` | URL + interval; dedup; emit one event per new item | RSS, public REST |
 | `imap` | Mailbox watcher with durable cursor | Support inbox, sales inbox |
-| `channel-message` | Wraps an existing OpenClaw channel adapter | Telegram bot, Slack, WhatsApp, email channel |
+| `channel-message` | Wraps an existing Easy channel adapter | Telegram bot, Slack, WhatsApp, email channel |
 | `cron` | Runtime-owned schedule | "Every weekday 09:00 Europe/Malta" |
 | `listener` | Long-running custom process — last resort | IMAP IDLE, raw sockets |
 

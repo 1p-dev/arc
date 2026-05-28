@@ -638,6 +638,36 @@ export default function Jobs() {
     );
   })();
 
+  // Pending-review banner: the coordinator escalated an operator-only
+  // decision (job_request_input). Built once here so both the PageShell
+  // tabs and the Team tab's full-height layout can render it -- previously
+  // it was inlined inside the PageShell branch only and never appeared on
+  // the Team tab.
+  const pendingReviewBanner = job.orchestrator?.pendingReview && (
+    <div className="rounded-lg border border-warning/40 bg-warning/10 p-4">
+      <div className="flex items-center gap-2">
+        <span className="w-2 h-2 rounded-full bg-warning shadow-[0_0_4px_hsl(var(--warning))]" aria-hidden />
+        <h3 className="text-sm font-semibold text-warning">Needs your input</h3>
+        <span className="ml-auto text-[11px] text-muted-foreground">
+          Asked {new Date(job.orchestrator.pendingReview.requestedAt).toLocaleString()}
+        </span>
+      </div>
+      {job.orchestrator.pendingReview.summary && (
+        <p className="text-sm text-foreground/90 mt-2">{job.orchestrator.pendingReview.summary}</p>
+      )}
+      {job.orchestrator.pendingReview.questions.length > 0 && (
+        <ol className="list-decimal ml-5 mt-2 space-y-1 text-sm text-foreground/80">
+          {job.orchestrator.pendingReview.questions.map((q, i) => (
+            <li key={i}>{q}</li>
+          ))}
+        </ol>
+      )}
+      <p className="text-[11px] text-muted-foreground mt-3">
+        Answer in the originating chat. The coordinator resumes automatically once you do.
+      </p>
+    </div>
+  );
+
   // Team tab: full-height two-pane layout (sidebar + selected session chat).
   // Replaces the old Coordinator tab; the coordinator is now the pinned
   // first row in the sidebar alongside every worker session that's touched
@@ -658,6 +688,7 @@ export default function Jobs() {
             tasks={tasks}
             initialTaskId={pathTaskId}
             initialSessionId={pathSessionId}
+            chatHeaderBanner={pendingReviewBanner || null}
           />
         </div>
 
@@ -682,33 +713,8 @@ export default function Jobs() {
   return (
     <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader scrollRef={pageScrollRef}>
       <div className="space-y-5">
-      {/* Pending-review banner: the coordinator escalated an operator-only
-          decision (job_request_input). Shown across all tabs so the operator
-          sees the question and knows the job is parked, not finished. */}
-      {job.orchestrator?.pendingReview && (
-        <div className="rounded-lg border border-warning/40 bg-warning/10 p-4">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-warning shadow-[0_0_4px_hsl(var(--warning))]" aria-hidden />
-            <h3 className="text-sm font-semibold text-warning">Needs your input</h3>
-            <span className="ml-auto text-[11px] text-muted-foreground">
-              Asked {new Date(job.orchestrator.pendingReview.requestedAt).toLocaleString()}
-            </span>
-          </div>
-          {job.orchestrator.pendingReview.summary && (
-            <p className="text-sm text-foreground/90 mt-2">{job.orchestrator.pendingReview.summary}</p>
-          )}
-          {job.orchestrator.pendingReview.questions.length > 0 && (
-            <ol className="list-decimal ml-5 mt-2 space-y-1 text-sm text-foreground/80">
-              {job.orchestrator.pendingReview.questions.map((q, i) => (
-                <li key={i}>{q}</li>
-              ))}
-            </ol>
-          )}
-          <p className="text-[11px] text-muted-foreground mt-3">
-            Answer in the originating chat. The coordinator resumes automatically once you do.
-          </p>
-        </div>
-      )}
+      {/* Pending-review banner -- shared with the Team-tab layout above. */}
+      {pendingReviewBanner}
       {activeTab === "Tasks" && (
         <JobTaskBoard
           tasks={tasks}

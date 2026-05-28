@@ -144,6 +144,14 @@ export interface RightPanelContextValue {
    * iframe — otherwise the browser would block the load silently.
    */
   previewUrlBlock: { reason: string; header?: string } | null;
+  /**
+   * Optional workspaceId to watch for file changes while this URL is being
+   * previewed. When set, `UrlPreviewPane` subscribes to
+   * `workspace.files.updated` events for that workspace and reloads the
+   * iframe (debounced) on each change — so host_site mounts auto-refresh
+   * when the agent edits backing files. Null = no live-reload.
+   */
+  previewUrlWatchWorkspaceId: string | null;
   /** Preview display mode: standard (60/40) or wide (20/80 + sidebar collapse). */
   previewMode: PreviewMode;
   /** Incrementing token used to force the active preview pane to reload. */
@@ -154,11 +162,14 @@ export interface RightPanelContextValue {
    * Open a URL in an iframe preview pane (wide by default, or standard if
    * specified). `block` marks the URL as known-unembeddable up front, so the
    * pane skips the iframe and shows the operator an explicit fallback card.
+   * `watchWorkspaceId` enables live-reload on workspace edits (for
+   * workspace-backed URLs like host_site mounts).
    */
   openUrlPreview: (
     url: string,
     mode?: PreviewMode,
     block?: { reason: string; header?: string } | null,
+    watchWorkspaceId?: string | null,
   ) => void;
   refreshPreview: () => void;
   setPreviewMode: (mode: PreviewMode) => void;
@@ -237,6 +248,7 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewUrlBlock, setPreviewUrlBlock] = useState<{ reason: string; header?: string } | null>(null);
+  const [previewUrlWatchWorkspaceId, setPreviewUrlWatchWorkspaceId] = useState<string | null>(null);
   const [previewMode, setPreviewMode] = useState<PreviewMode>("standard");
   const [previewRefreshNonce, setPreviewRefreshNonce] = useState(0);
   const [flowdownTarget, setFlowdownTarget] = useState<FlowdownTarget | null>(null);
@@ -303,15 +315,32 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     setPreviewUrl(null);
     setPreviewUrlBlock(null);
     if (mode) setPreviewMode(mode);
+    // Bump the refresh nonce so the preview pane reloads even when the operator
+    // re-opens the same file (same workspaceId + path). Without this, the
+    // FilePreviewPane fetch useEffect dedupes on the unchanged target strings
+    // and the pane keeps showing whatever state it was last in -- "click the
+    // reopen-preview link, get a blank pane" was the symptom.
+    setPreviewRefreshNonce((current) => current + 1);
     setState({ mode: "active", tool: "preview" });
   }, []);
 
   const openUrlPreview = useCallback(
-    (url: string, mode?: PreviewMode, block?: { reason: string; header?: string } | null) => {
+    (
+      url: string,
+      mode?: PreviewMode,
+      block?: { reason: string; header?: string } | null,
+      watchWorkspaceId?: string | null,
+    ) => {
       setPreviewUrl(url);
       setPreviewUrlBlock(block ?? null);
+      setPreviewUrlWatchWorkspaceId(watchWorkspaceId ?? null);
       setPreviewTarget(null);
       setPreviewMode(mode ?? "wide");
+      // Same as openPreview: bump the refresh nonce so the iframe reloads
+      // even when the URL is identical to the previous open. Without this,
+      // clicking a reopen-preview button or having the agent retry
+      // preview_url with the same URL was a silent no-op.
+      setPreviewRefreshNonce((current) => current + 1);
       setState({ mode: "active", tool: "url-preview" });
     },
     [],
@@ -416,6 +445,7 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     previewTarget,
     previewUrl,
     previewUrlBlock,
+    previewUrlWatchWorkspaceId,
     previewMode,
     previewRefreshNonce,
     openPreview,
@@ -451,6 +481,7 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     previewTarget,
     previewUrl,
     previewUrlBlock,
+    previewUrlWatchWorkspaceId,
     previewMode,
     previewRefreshNonce,
     openPreview,

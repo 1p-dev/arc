@@ -44,6 +44,7 @@ import { createOnboardingCompleteTool } from "./tools/onboarding-complete.js";
 import { createVoiceCredentialSaveTool } from "./tools/voice-credential-save.js";
 import { createAudioSayTool } from "./tools/audio-say.js";
 import { createServeFileTool } from "./tools/serve-file.js";
+import { createHostSiteTool } from "./tools/host-site.js";
 import { createWhatsAppConnectTool } from "./tools/whatsapp-connect.js";
 import { createSiteAdminTool } from "./tools/site-admin.js";
 import { createDebugSessionListTool } from "./tools/debug-session-list.js";
@@ -107,6 +108,7 @@ import {
   createWorkspaceListFilesTool,
   createWorkspaceReadFileTool,
   createWorkspaceWriteFileTool,
+  createWorkspaceEditFileTool,
   createWorkspaceSearchTool,
   createWorkspaceShowTool,
   createWorkspacePreviewTool,
@@ -262,6 +264,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createAudioSayTool(ctx.agentId));
   api.registerTool((_ctx: any) => createSiteAdminTool());
   api.registerTool((_ctx: any) => createServeFileTool());
+  api.registerTool((ctx: any) => createHostSiteTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
   api.registerTool((ctx: any) => createWhatsAppConnectTool(ctx.sessionKey));
 
   // --- Workspace management (agent tools) ---
@@ -272,6 +275,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((_ctx: any) => createWorkspaceListFilesTool());
   api.registerTool((_ctx: any) => createWorkspaceReadFileTool());
   api.registerTool((ctx: any) => createWorkspaceWriteFileTool(ctx.agentId));
+  api.registerTool((ctx: any) => createWorkspaceEditFileTool(ctx.agentId));
   api.registerTool((_ctx: any) => createWorkspaceSearchTool());
   api.registerTool((_ctx: any) => createWorkspaceShowTool());
   api.registerTool((_ctx: any) => createWorkspacePreviewTool());

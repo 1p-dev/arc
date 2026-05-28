@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronLeft } from "lucide-react";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
@@ -36,6 +36,13 @@ interface Props {
    * on exactly that conversation rather than the first one for the task.
    */
   initialSessionId: string | null;
+  /**
+   * Optional banner rendered above the selected session's chat (e.g. the
+   * job's "Needs your input" pending-review notice). Lives in the chat
+   * column, not the sidebar, so it's visible alongside the conversation
+   * but doesn't waste sidebar space.
+   */
+  chatHeaderBanner?: ReactNode;
 }
 
 /** Trailing UUID of a sessionKey, used as the URL session disambiguator. */
@@ -86,7 +93,7 @@ function rowIdleLabel(session: JobSession): { text: string; stale: boolean } | n
   return { text, stale: ageMs >= 15 * 60_000 };
 }
 
-export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorAgentId, runs, tasks, initialTaskId, initialSessionId }: Props) {
+export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorAgentId, runs, tasks, initialTaskId, initialSessionId, chatHeaderBanner }: Props) {
   const api = useJobsApi();
   const navigate = useNavigate();
   const isMobile = useIsMobile();
@@ -398,6 +405,11 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
 
       {/* Chat pane */}
       <div className={`${showChat ? "flex" : "hidden"} flex-1 min-w-0 min-h-0 relative flex-col`}>
+        {chatHeaderBanner && (
+          <div className="shrink-0 border-b border-border bg-background px-4 py-3">
+            {chatHeaderBanner}
+          </div>
+        )}
         {isMobile && selected && (
           <button
             type="button"

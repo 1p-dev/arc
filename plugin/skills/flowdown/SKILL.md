@@ -1,4 +1,4 @@
----
+when ---
 name: flowdown
 description: "Author, review, lint, and preview Flowdown FLOW.md business-process specifications after flow-router has selected the source workflow. Use for readable FLOW.md authoring/editing and source validation only."
 color: emerald
@@ -164,6 +164,8 @@ When to use:
 Not for: anything the steps themselves do at run time. Setup is **before the first run**, executed once by the agent; steps are **every run**, executed by the artifact.
 
 `flow_describe` surfaces this verbatim as `flow.setup`, so any agent about to invoke the flow can run setup first (or escalate to the operator) instead of having the first real run park on a missing dependency.
+
+**Who executes it.** The BUILD CHAT (the chat session where the operator is present, before the compile job is created) — see [[flow-build-chat]] for the shape-agnostic discipline. Each per-shape build skill (`flowdown-compile` for state-machine; `agent-flow-router` and `llm-stepped-flow-router` for the other two shapes) wraps that discipline with its own specifics. Every Setup decision lands in `REVIEW.md` so a future from-scratch recompile honours it instead of re-asking.
 
 ## Addressing people — always through contacts
 

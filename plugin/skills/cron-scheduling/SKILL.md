@@ -116,6 +116,6 @@ Currently, if the agent turn succeeds but delivery fails, the entire cron run is
 - `ui/src/components/cron/CronJobForm.tsx` -- UI form for creating/editing cron jobs
 - `ui/src/components/cron/cron-utils.ts` -- types, validation, presets
 - `ui/src/components/cron/CronRunHistory.tsx` -- run history display
-- OpenClaw `src/cron/delivery.ts` -- delivery plan resolution
-- OpenClaw `src/cron/isolated-agent/run.ts` -- isolated agent execution
-- OpenClaw `src/cron/isolated-agent/delivery-dispatch.ts` -- delivery dispatch with retry
+- Harness source `src/cron/delivery.ts` -- delivery plan resolution
+- Harness source `src/cron/isolated-agent/run.ts` -- isolated agent execution
+- Harness source `src/cron/isolated-agent/delivery-dispatch.ts` -- delivery dispatch with retry

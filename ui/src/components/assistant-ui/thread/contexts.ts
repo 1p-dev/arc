@@ -4,7 +4,7 @@
 // messages.
 
 import { createContext } from "react";
-import type { WorkspaceOpenTarget } from "./markdown";
+import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 
 export const ArtifactStreamingContext = createContext(false);
 export const HandoffContext = createContext<{ fromAgentId: string | null }>({ fromAgentId: null });
@@ -12,6 +12,10 @@ export const HandoffContext = createContext<{ fromAgentId: string | null }>({ fr
 export interface MessageCallbacks {
   onArtifactOpen?: (artifactId: string) => void;
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
+  /** Open an external URL in the wide/standard preview pane (the
+   *  `preview-url://` markdown link convention). Distinct from workspace://
+   *  which opens local workspace files. */
+  onPreviewUrlOpen?: (target: PreviewUrlOpenTarget) => void;
   /** Fork the chat keeping all messages up to (and including) the given transcript seqs. */
   onForkAtMessage?: (transcriptSeqs: number[]) => void;
   /** Delete the message(s) identified by their transcript seq number(s). */
