@@ -27,6 +27,7 @@ import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useVoiceEnabled } from "@/gateway/voiceGatewayApi";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
 import { useChatComposer, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useAgentSessions } from "@/monitors/hooks";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import {
   CLIPBOARD_PASTE_CHAR_THRESHOLD,
@@ -334,8 +335,17 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall
   const uploadProgress = useChatUploadProgress();
   const composerIsEmpty = useAuiState((s) => s.composer.isEmpty);
   const isRunning = useAuiState((s) => s.thread.isRunning);
-  const { queuedCount, sessionKey: composerSessionKey } = useChatComposer();
+  const { queuedCount, sessionKey: composerSessionKey, agentName: composerAgentName } = useChatComposer();
   const queueComposerDraft = useQueueComposerDraft();
+  // Look up the current session's input-token usage so the model picker can
+  // hard-disable models whose context window can't hold this thread. Reads
+  // from the agent's recent sessions list (page 1, ordered by lastTextAt
+  // desc) -- the live chat is almost always there. Misses on deep-archive
+  // sessions and sub-agent routes degrade gracefully: the prop falls back
+  // to undefined and the picker drops the disable hint. The server-side
+  // guard remains the source of truth either way.
+  const { sessions: agentSessions } = useAgentSessions(composerAgentName);
+  const currentSessionTokens = agentSessions.find((s) => s.key === composerSessionKey)?.inputTokens;
 
   // Allow Enter to queue messages while the LLM is running.
   // The library's ComposerInput blocks Enter when isRunning, so we intercept first.
@@ -563,7 +573,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1 shrink-0">
                 {extra}
-                <ModelMenuPopover />
+                <ModelMenuPopover currentSessionTokens={currentSessionTokens} />
                 {!hideAttachments && <ComposerAddAttachmentButton />}
               </div>
               <div className="flex items-center gap-1 shrink-0">
