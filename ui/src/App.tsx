@@ -134,9 +134,6 @@ const App = () => (
                     <Route path="/backups" element={<Backups />} />
                     <Route path="/manage/automations" element={<Automations />} />
                     <Route path="/automations" element={<AutomationsHub />} />
-                    <Route path="/automations/flows" element={<AutomationsHub />} />
-                    <Route path="/automations/jobs" element={<AutomationsHub />} />
-                    <Route path="/automations/scheduled" element={<AutomationsHub />} />
                     <Route path="/manage/observe" element={<Observe />} />
                     <Route path="/settings/*" element={<Settings />} />
                   </Route>

@@ -568,12 +568,14 @@ const navItems: NavGroup[] = [
     icon: Zap,
     children: [
       { to: "/automations", label: "Active", icon: Activity },
-      { to: "/automations/flows", label: "Flows", icon: Workflow },
-      { to: "/automations/jobs", label: "Jobs", icon: Briefcase },
-      { to: "/automations/scheduled", label: "Scheduled", icon: Clock },
+      { to: "/manage/flows", label: "Flows", icon: Workflow },
+      { to: "/jobs", label: "Jobs", icon: Briefcase },
+      { to: "/cron", label: "Scheduled", icon: Clock },
     ],
   },
 ];
+
+const AUTOMATIONS_PATHS = ["/automations", "/manage/flows", "/jobs", "/cron"] as const;
 
 const manageNavItems: NavItem[] = [
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
@@ -720,19 +722,15 @@ export default function Sidebar() {
   const [gravatarFailed, setGravatarFailed] = useState(false);
   useEffect(() => { setGravatarFailed(false); }, [siteSettings.userAvatarDataUrl, derivedAvatarUrl]);
 
-  // Auto-expand the parent group whose route the operator just landed on, so
-  // sub-tabs are visible without an extra click.
   useEffect(() => {
-    const group = visibleNavItems.find(
-      (it) =>
-        it.children &&
-        (location.pathname === it.to || location.pathname.startsWith(it.to + "/")),
+    const onAutomations = AUTOMATIONS_PATHS.some(
+      (p) => location.pathname === p || location.pathname.startsWith(p + "/"),
     );
-    if (group) {
-      setOpenMenu(group.to);
-      localStorage.setItem(OPEN_MENU_KEY, group.to);
+    if (onAutomations) {
+      setOpenMenu("/automations");
+      localStorage.setItem(OPEN_MENU_KEY, "/automations");
     }
-  }, [location.pathname, visibleNavItems]);
+  }, [location.pathname]);
   const resolvedAvatarSrc =
     siteSettings.userAvatarDataUrl
     ?? (!gravatarFailed ? derivedAvatarUrl : null);
@@ -768,7 +766,7 @@ export default function Sidebar() {
           const isActive = item.to === "/"
             ? location.pathname === "/" || location.pathname.startsWith("/chat/")
             : item.to === "/automations"
-              ? location.pathname === "/automations" || location.pathname.startsWith("/automations/")
+              ? AUTOMATIONS_PATHS.some((p) => location.pathname === p || location.pathname.startsWith(p + "/"))
               : location.pathname === item.to;
           const newChatClasses = isActive
             ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 shadow-sm"
