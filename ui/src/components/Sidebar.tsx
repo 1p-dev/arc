@@ -562,7 +562,17 @@ const navItems: NavGroup[] = [
   { to: "/dashboard", label: "Dashboard", icon: Home },
   { to: "/", label: "New chat", icon: MessageSquare },
   { to: "/agents", label: "Agents", icon: MessageCircle },
-  { to: "/automations", label: "Automations", icon: Zap },
+  {
+    to: "/automations",
+    label: "Automations",
+    icon: Zap,
+    children: [
+      { to: "/automations", label: "Active", icon: Activity },
+      { to: "/automations/flows", label: "Flows", icon: Workflow },
+      { to: "/automations/jobs", label: "Jobs", icon: Briefcase },
+      { to: "/automations/scheduled", label: "Scheduled", icon: Clock },
+    ],
+  },
 ];
 
 const manageNavItems: NavItem[] = [
@@ -709,6 +719,20 @@ export default function Sidebar() {
   // uploaded avatar or a renamed user gets a fresh chance to load.
   const [gravatarFailed, setGravatarFailed] = useState(false);
   useEffect(() => { setGravatarFailed(false); }, [siteSettings.userAvatarDataUrl, derivedAvatarUrl]);
+
+  // Auto-expand the parent group whose route the operator just landed on, so
+  // sub-tabs are visible without an extra click.
+  useEffect(() => {
+    const group = visibleNavItems.find(
+      (it) =>
+        it.children &&
+        (location.pathname === it.to || location.pathname.startsWith(it.to + "/")),
+    );
+    if (group) {
+      setOpenMenu(group.to);
+      localStorage.setItem(OPEN_MENU_KEY, group.to);
+    }
+  }, [location.pathname, visibleNavItems]);
   const resolvedAvatarSrc =
     siteSettings.userAvatarDataUrl
     ?? (!gravatarFailed ? derivedAvatarUrl : null);
@@ -743,8 +767,9 @@ export default function Sidebar() {
         {visibleNavItems.map((item) => {
           const isActive = item.to === "/"
             ? location.pathname === "/" || location.pathname.startsWith("/chat/")
-            : location.pathname === item.to;
-          const isNewChat = item.to === "/";
+            : item.to === "/automations"
+              ? location.pathname === "/automations" || location.pathname.startsWith("/automations/")
+              : location.pathname === item.to;
           const newChatClasses = isActive
             ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 shadow-sm"
             : "text-sidebar-foreground hover:bg-sidebar-accent";
@@ -773,13 +798,11 @@ export default function Sidebar() {
                           {activeFlowRunCount}
                         </span>
                       )}
-                      {item.children ? (
+                      {item.children && (
                         <ChevronDown
                           className={`w-4 h-4 opacity-60 transition-transform ${(openMenu === item.to) ? "" : "-rotate-90"}`}
                         />
-                      ) : !isNewChat ? (
-                        <ChevronRight className="w-4 h-4 opacity-60" />
-                      ) : null}
+                      )}
                     </>
                   )}
                 </NavLink>
@@ -791,7 +814,7 @@ export default function Sidebar() {
                 )}
               </div>
               {item.children && (openMenu === item.to) && (!collapsed || mobileOpen) && item.children.map((child) => {
-                const childActive = location.pathname === child.to || location.pathname.startsWith(child.to + "/");
+                const childActive = location.pathname === child.to;
                 return (
                   <NavLink
                     key={child.to}
