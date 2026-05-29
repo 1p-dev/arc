@@ -54,6 +54,7 @@ import Messaging from "./pages/Messaging";
 import LogViewer from "./pages/LogViewer";
 import Backups from "./pages/Backups";
 import Automations from "./pages/Automations";
+import AutomationsHub from "./pages/AutomationsHub";
 import Observe from "./pages/Observe";
 import { useAutomationsBrandSync } from "./hooks/useAutomationsBrandSync";
 
@@ -132,6 +133,17 @@ const App = () => (
                     <Route path="/debug/logs" element={<LogViewer />} />
                     <Route path="/backups" element={<Backups />} />
                     <Route path="/manage/automations" element={<Automations />} />
+                    {/*
+                     * New top-level Automations hub (Frank's customer feedback
+                     * 2026-05-29). Single landing for Active / Flows / Jobs /
+                     * Scheduled with the Active aggregator as the default.
+                     * /manage/automations above stays for the Node-RED control
+                     * plane so deep links keep resolving.
+                     */}
+                    <Route path="/automations" element={<AutomationsHub />} />
+                    <Route path="/automations/flows" element={<AutomationsHub />} />
+                    <Route path="/automations/jobs" element={<AutomationsHub />} />
+                    <Route path="/automations/scheduled" element={<AutomationsHub />} />
                     <Route path="/manage/observe" element={<Observe />} />
                     <Route path="/settings/*" element={<Settings />} />
                   </Route>

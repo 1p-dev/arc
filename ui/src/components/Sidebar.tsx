@@ -1,7 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Cog, Contact, FileText, GitFork, HardDrive, Home, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Settings, SlidersHorizontal, Sparkles, SquarePen, Trash2, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
-import { AdvancedIcon } from "./icons/SidebarIcons";
+import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, FileText, FlaskConical, GitFork, HardDrive, HelpCircle, Home, LayoutGrid, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Settings, Sparkles, SquarePen, Trash2, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
@@ -563,19 +562,18 @@ const navItems: NavGroup[] = [
   { to: "/dashboard", label: "Dashboard", icon: Home },
   { to: "/", label: "New chat", icon: MessageSquare },
   { to: "/agents", label: "Agents", icon: MessageCircle },
+  // Top-level Automations hub (Frank's 2026-05-29 customer-feedback ask):
+  // consolidated landing page with Active / Flows / Jobs / Scheduled sub-
+  // tabs, so operators don't have to dig under "Manage" to find what's
+  // running. The four sibling entries that used to live in manageNavItems
+  // (Flows / Jobs / Automations / Scheduled Jobs) were removed below so
+  // there's a single, obvious entry point.
+  { to: "/automations", label: "Automations", icon: Zap },
 ];
 
 const manageNavItems: NavItem[] = [
-  { to: "/jobs", label: "Jobs", icon: Briefcase },
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
   { to: "/manage/memories", label: "Memories", icon: Brain },
-  { to: "/manage/flows", label: "Flows", icon: Workflow },
-  // Node-RED automations editor. Desktop sidebar only; the MobileMenuSheet
-  // omits it because the editor needs >1024px and doesn't translate to a
-  // phone screen. Was previously gated behind the Development toggle but
-  // that hid it from every laptop where the toggle hadn't been flipped on.
-  { to: "/manage/automations", label: "Automations", icon: Zap },
-  { to: "/cron", label: "Scheduled Jobs", icon: Clock },
   { to: "/manage/alerts", label: "Alerts", icon: MessageSquare },
   { to: "/manage/contacts", label: "Contacts", icon: Contact },
   { to: "/manage/webhooks", label: "Webhooks", icon: Webhook },
@@ -609,6 +607,57 @@ const SIDEBAR_WIDTH_KEY = "aa:sidebarWidth";
 const SIDEBAR_DEFAULT_WIDTH = 264;
 const SIDEBAR_MIN_WIDTH = 220;
 const SIDEBAR_MAX_WIDTH = 340;
+
+/**
+ * Help link target — the customer-support docs. Pinned constant so
+ * the URL change lives in one place if it ever moves.
+ */
+const HELP_URL = "https://host.example.com/help/";
+
+/**
+ * Shared account-menu content rendered by both the expanded and collapsed
+ * sidebar account triggers. Modeled on the ChatGPT bottom-left avatar menu:
+ * Settings, Help, separator, Log out. Replaces the prior split UI where
+ * Settings was a free-floating cog button next to a Log-out-only dropdown
+ * (people did not know where to look).
+ */
+function AccountMenuContent({
+  side,
+  align,
+  onSettings,
+  onLogout,
+}: {
+  side: "top" | "right";
+  align: "start" | "end";
+  onSettings: () => void;
+  onLogout: () => void | Promise<void>;
+}) {
+  return (
+    <DropdownMenuContent align={align} side={side} className="min-w-[220px]">
+      <DropdownMenuItem onClick={onSettings}>
+        <Settings className="w-4 h-4 mr-2" strokeWidth={2} />
+        Settings
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        onClick={() => {
+          // Open in a new tab so the docs site doesn't take over the chat.
+          window.open(HELP_URL, "_blank", "noopener,noreferrer");
+        }}
+      >
+        <HelpCircle className="w-4 h-4 mr-2" strokeWidth={2} />
+        Help
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        onClick={() => { void onLogout(); }}
+        className="text-destructive focus:text-destructive"
+      >
+        <LogOut className="w-4 h-4 mr-2" strokeWidth={2} />
+        Log out
+      </DropdownMenuItem>
+    </DropdownMenuContent>
+  );
+}
 
 export default function Sidebar() {
   const { overrideHidden, previewActive, requestHide, requestShow } = useSidebarCollapse();
@@ -739,6 +788,18 @@ export default function Sidebar() {
                   {(!collapsed || mobileOpen) && (
                     <>
                       <span className="flex-1">{item.label}</span>
+                      {/*
+                       * Active-flow badge moved up here from the old Manage →
+                       * Flows entry: now that Automations is the top-level
+                       * landing for anything running, the badge belongs on
+                       * the parent entry so operators see it without
+                       * expanding Manage.
+                       */}
+                      {item.to === "/automations" && activeFlowRunCount > 0 && (
+                        <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))] text-[10px] font-semibold tabular-nums">
+                          {activeFlowRunCount}
+                        </span>
+                      )}
                       {item.children ? (
                         <ChevronDown
                           className={`w-4 h-4 opacity-60 transition-transform ${(openMenu === item.to) ? "" : "-rotate-90"}`}
@@ -781,7 +842,12 @@ export default function Sidebar() {
             isManageItemActive && !manageMenuOpen ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
           }`}
         >
-          <Cog className="w-[22px] h-[22px] shrink-0 text-brand-icon" strokeWidth={2} />
+          {/*
+           * Swapped Cog → LayoutGrid (user feedback). The
+           * cog made operators mistake this for Settings; LayoutGrid reads
+           * as "panel of things to manage" instead of "configuration".
+           */}
+          <LayoutGrid className="w-[22px] h-[22px] shrink-0 text-brand-icon" strokeWidth={2} />
           {(!collapsed || mobileOpen) && (
             <>
               <span className="flex-1 text-left">Manage</span>
@@ -791,7 +857,6 @@ export default function Sidebar() {
         </button>
         {manageMenuOpen && (!collapsed || mobileOpen) && manageNavItems.map((item) => {
           const isActive = location.pathname === item.to || location.pathname.startsWith(item.to + "/");
-          const showFlowBadge = item.to === "/manage/flows" && activeFlowRunCount > 0;
           return (
             <NavLink
               key={item.to}
@@ -802,11 +867,6 @@ export default function Sidebar() {
             >
               <item.icon className="w-[18px] h-[18px] shrink-0 text-brand-icon" strokeWidth={2} />
               <span className="flex-1">{item.label}</span>
-              {showFlowBadge && (
-                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))] text-[10px] font-semibold tabular-nums">
-                  {activeFlowRunCount}
-                </span>
-              )}
             </NavLink>
           );
         })}
@@ -819,7 +879,13 @@ export default function Sidebar() {
                 isDevItemActive && !devMenuOpen ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
               }`}
             >
-              <AdvancedIcon className="w-[22px] h-[22px] shrink-0 text-brand-icon" />
+              {/*
+               * Swapped the custom AdvancedIcon (concentric circles, gear-
+               * like) for a chemistry flask — same customer-call feedback:
+               * the old icon read as another Settings cog. Flask signals
+               * "experimental / power-user" without overlapping Settings.
+               */}
+              <FlaskConical className="w-[22px] h-[22px] shrink-0 text-brand-icon" strokeWidth={2} />
               {(!collapsed || mobileOpen) && (
                 <>
                   <span className="flex-1 text-left">Advanced</span>
@@ -900,6 +966,14 @@ export default function Sidebar() {
                * card (with their full text labels in the menu), nobody
                * has to guess what an icon means.
                */}
+              {/*
+               * ChatGPT-style account menu: clicking the name/role opens a
+               * dropdown with Settings, Help, Log out. Previously Settings
+               * sat as a separate cog button outside the dropdown — user feedback was that operators couldn't find
+               * Settings because they expected it inside the account menu
+               * (ChatGPT pattern), not as a free-floating icon next to it.
+               * Help is brand-new; it deep-links to host.example.com/help.
+               */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
@@ -916,34 +990,23 @@ export default function Sidebar() {
                     <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" strokeWidth={2} />
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" side="top" className="min-w-[200px]">
-                  <DropdownMenuItem
-                    onClick={async () => {
-                      if (!isDirectMode()) {
-                        try {
-                          const config = loadConfig();
-                          const api = createSidecarApi(getApiUrl(), () => config.sidecarToken);
-                          await api.logout();
-                        } catch { /* best-effort */ }
-                      }
-                      saveConfig({ ...defaultConfig });
-                      gateway.disconnect();
-                    }}
-                    className="text-destructive focus:text-destructive"
-                  >
-                    <LogOut className="w-4 h-4 mr-2" />
-                    Log out
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
+                <AccountMenuContent
+                  side="top"
+                  align="start"
+                  onSettings={() => navigate("/settings")}
+                  onLogout={async () => {
+                    if (!isDirectMode()) {
+                      try {
+                        const config = loadConfig();
+                        const api = createSidecarApi(getApiUrl(), () => config.sidecarToken);
+                        await api.logout();
+                      } catch { /* best-effort */ }
+                    }
+                    saveConfig({ ...defaultConfig });
+                    gateway.disconnect();
+                  }}
+                />
               </DropdownMenu>
-              {/* Settings moved here from the account dropdown. */}
-              <button
-                onClick={() => navigate("/settings")}
-                className="shrink-0 w-8 h-8 rounded-lg items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors hidden md:flex"
-                title="Settings"
-              >
-                <SlidersHorizontal className="w-4 h-4" strokeWidth={2} />
-              </button>
               <button
                 onClick={() => setMobileOpen(false)}
                 className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors md:hidden"
@@ -959,15 +1022,6 @@ export default function Sidebar() {
            * avatar above still toggles re-expand on click.
            */}
           {collapsed && (
-            <>
-            {/* Settings stays reachable in the minimized rail. */}
-            <button
-              onClick={() => navigate("/settings")}
-              className="shrink-0 w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
-              title="Settings"
-            >
-              <SlidersHorizontal className="w-4 h-4" strokeWidth={2} />
-            </button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
@@ -978,27 +1032,23 @@ export default function Sidebar() {
                   <ChevronDown className="w-4 h-4" strokeWidth={2} />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" side="right" className="min-w-[200px]">
-                <DropdownMenuItem
-                  onClick={async () => {
-                    if (!isDirectMode()) {
-                      try {
-                        const config = loadConfig();
-                        const api = createSidecarApi(getApiUrl(), () => config.sidecarToken);
-                        await api.logout();
-                      } catch { /* best-effort */ }
-                    }
-                    saveConfig({ ...defaultConfig });
-                    gateway.disconnect();
-                  }}
-                  className="text-destructive focus:text-destructive"
-                >
-                  <LogOut className="w-4 h-4 mr-2" />
-                  Log out
-                </DropdownMenuItem>
-              </DropdownMenuContent>
+              <AccountMenuContent
+                side="right"
+                align="start"
+                onSettings={() => navigate("/settings")}
+                onLogout={async () => {
+                  if (!isDirectMode()) {
+                    try {
+                      const config = loadConfig();
+                      const api = createSidecarApi(getApiUrl(), () => config.sidecarToken);
+                      await api.logout();
+                    } catch { /* best-effort */ }
+                  }
+                  saveConfig({ ...defaultConfig });
+                  gateway.disconnect();
+                }}
+              />
             </DropdownMenu>
-            </>
           )}
         </div>
       </div>
