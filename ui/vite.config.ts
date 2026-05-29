@@ -4,6 +4,30 @@ import path from "path";
 import { componentTagger } from "lovable-tagger";
 import fs from "fs";
 
+// Frank wanted version numbers back at the bottom of the site for
+// debugging — inject the UI build version (package.json) + a short git
+// SHA so the footer in Sidebar.tsx can render `ui v<x> · gw v<y>`
+// without any runtime fetch. Gateway version is surfaced separately
+// via the hello-ok handshake (useServerInfo) so we don't try to read
+// it here.
+const pkgJson = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, "package.json"), "utf8"),
+) as { version?: string };
+let uiCommit = "";
+try {
+  const headPath = path.resolve(__dirname, "../.git/HEAD");
+  if (fs.existsSync(headPath)) {
+    const head = fs.readFileSync(headPath, "utf8").trim();
+    const refMatch = head.match(/^ref:\s*(.+)$/);
+    if (refMatch) {
+      const refFile = path.resolve(__dirname, "../.git", refMatch[1]);
+      if (fs.existsSync(refFile)) uiCommit = fs.readFileSync(refFile, "utf8").trim().slice(0, 7);
+    } else {
+      uiCommit = head.slice(0, 7);
+    }
+  }
+} catch { /* best-effort, footer just hides commit */ }
+
 // Load dev certs only in development mode
 const loadDevCerts = (mode: string) => {
   if (mode !== "development") return undefined;
@@ -18,6 +42,10 @@ const loadDevCerts = (mode: string) => {
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
+  define: {
+    __APP_VERSION__: JSON.stringify(pkgJson.version || "dev"),
+    __APP_COMMIT__: JSON.stringify(uiCommit),
+  },
   optimizeDeps: {
     exclude: [
       "@pipecat-ai/client-js",

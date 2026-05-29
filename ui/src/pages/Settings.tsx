@@ -233,7 +233,16 @@ export default function Settings() {
     <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader>
       <div className="space-y-6">
         {activeTab === "Site" ? (
-          <SiteSection />
+          <SiteSection
+            uiVersion={UI_VERSION}
+            pluginVersion={pluginBuild?.version}
+            gatewayVersion={serverInfo?.version}
+            buildCommit={pluginBuild && pluginBuild.commit !== "unknown" ? pluginBuild.commit : undefined}
+            buildTime={pluginBuild?.builtAt}
+            foldVersion={foldStatus?.version}
+            voiceVersion={voiceBotVersion}
+            searchVersion={searchStatus?.version}
+          />
         ) : null}
 
         {activeTab === "Gateway" ? (
@@ -711,11 +720,44 @@ export default function Settings() {
   );
 }
 
-function SiteSection() {
+type SiteSectionProps = {
+  uiVersion: string;
+  pluginVersion?: string;
+  gatewayVersion?: string;
+  buildCommit?: string;
+  buildTime?: string;
+  foldVersion?: string;
+  voiceVersion?: string | null;
+  searchVersion?: string;
+};
+
+function SiteSection({
+  uiVersion,
+  pluginVersion,
+  gatewayVersion,
+  buildCommit,
+  buildTime,
+  foldVersion,
+  voiceVersion,
+  searchVersion,
+}: SiteSectionProps) {
   const { settings, update } = useSiteSettings();
   const { devMode, setDevMode } = useDevMode();
   const { developmentMode, setDevelopmentMode } = useDevelopmentMode();
   const inputCls = "w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
+
+  // Restored from aa9047f9 "feat(ui): move version panel to Site tab with
+  // improved layout". The original sat at the top and was always shown;
+  // per Antoine + Frank we now gate it behind Development and pin it to
+  // the bottom of the Site tab so it reads as debug info, not chrome.
+  const versionRows: Array<{ label: string; version?: string | null }> = [
+    { label: "Gateway", version: gatewayVersion },
+    { label: "Orchestrator", version: pluginVersion },
+    { label: "UI", version: uiVersion },
+    { label: "Fold", version: foldVersion },
+    { label: "Voice", version: voiceVersion },
+    { label: "Search", version: searchVersion },
+  ];
 
   return (
     <div className="space-y-6">
@@ -779,6 +821,46 @@ function SiteSection() {
         )}
       </div>
     </div>
+
+    {/*
+     * System Versions panel — restored from aa9047f9 (April 2026).
+     * Six labelled containers in a 2-col (sm: 3-col) grid: Gateway,
+     * Orchestrator, UI, Fold, Voice, Search. Each value falls back to
+     * an italic "Not available" when the upstream RPC hasn't reported
+     * yet. Build commit + builtAt are surfaced as a subtitle when the
+     * plugin reports them (eg `Build a1b2c3d (5/29/2026, 10:54 AM)`).
+     * Bottom of the Site tab, gated by Development to match Frank's
+     * "put it at the bottom" debug ask.
+     */}
+    {developmentMode && (
+      <div className="bg-card border border-border rounded-xl p-6 space-y-5">
+        <div>
+          <h2 className="text-base font-semibold text-foreground mb-0.5">System Versions</h2>
+          <p className="text-xs text-muted-foreground">
+            Component versions for the running instance.
+            {buildCommit && (
+              <span className="ml-1 font-mono">
+                Build {buildCommit}{buildTime ? ` (${formatDateTime(buildTime)})` : ""}
+              </span>
+            )}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {versionRows.map(({ label, version }) => (
+            <div
+              key={label}
+              className="rounded-lg border border-border bg-muted/30 px-3 py-2.5"
+            >
+              <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</div>
+              <div className="text-sm font-mono font-medium text-foreground mt-0.5">
+                {version ? `v${version}` : <span className="text-muted-foreground italic font-sans text-xs">Not available</span>}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    )}
     </div>
   );
 }
