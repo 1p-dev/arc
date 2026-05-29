@@ -563,7 +563,14 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall
               placeholder={placeholder ?? "Ask anything"}
               className="w-full min-w-0 resize-none bg-transparent px-2 py-1 text-base text-foreground placeholder:text-muted-foreground outline-none"
               minRows={minRows}
-              maxRows={16}
+              // Cap visible rows before the textarea scrolls internally.
+              // 16 was too tall — on a laptop or phone the composer would
+              // grow into ~half the viewport for a long paste and obscure
+              // the conversation behind it (no scroll-behind permitted).
+              // 8 rows keeps the conversation visible and matches the
+              // composer cap most chat apps settle on; further text
+              // scrolls inside the textarea itself.
+              maxRows={8}
               autoFocus
               enterKeyHint="send"
               onKeyDown={handleComposerKeyDown}
