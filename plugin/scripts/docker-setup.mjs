@@ -398,13 +398,18 @@ function ensureExtensionInConfig(ext, desiredPath) {
 
   if (!config.plugins) config.plugins = {};
 
-  // Remove plugins.allow if it exists -- it blocks non-listed plugins
-  // (e.g. team-orchestration) and built-in extensions auto-discover
-  // without needing an allowlist.
-  if (Array.isArray(config.plugins.allow)) {
-    delete config.plugins.allow;
-    changed = true;
-  }
+  // NOTE: this used to `delete config.plugins.allow` here, because an
+  // operator's stale allow list would block other plugins from loading.
+  // But that deletion also strips easy-models from allow, and openclaw's
+  // catalog-hook iteration (`resolveProviderPluginsForCatalogHooks`)
+  // passes `bundledProviderAllowlistCompat: true` which silently filters
+  // every non-bundled plugin out unless it's named in allow. The
+  // symptom: easy-models loads and registers hooks, but neither
+  // augmentModelCatalog nor suppressBuiltInModel ever fire, so the
+  // picker shows the full pi-ai bundled catalogue (25 anthropic, 43
+  // openai). See ensurePluginsAllowIsComplete() below for the
+  // self-healing replacement -- it MERGES discovered + required plugin
+  // ids into allow instead of deleting the list.
 
   if (!config.plugins.load) config.plugins.load = {};
   if (!Array.isArray(config.plugins.load.paths)) config.plugins.load.paths = [];
@@ -475,16 +480,64 @@ function ensureEasyModelsInConfig() {
     changed = true;
   }
 
-  // Only append to allow if it already exists (don't introduce a new allowlist).
-  if (Array.isArray(config.plugins.allow) && !config.plugins.allow.includes("easy-models")) {
-    config.plugins.allow.push("easy-models");
-    changed = true;
-  }
-
   if (changed) {
     fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
     console.log("Extension easy-models: config updated (path=/app/easy-models)");
   }
+}
+
+// Ensure plugins.allow is the union of (existing allow) ∪ (every plugin
+// id discoverable from plugins.load.paths manifests) ∪ ["easy-models"].
+//
+// Required so that openclaw's catalog-hook iteration -- which runs with
+// `bundledProviderAllowlistCompat: true` and ONLY iterates plugins in
+// allow -- includes our non-bundled easy-models provider. Without
+// easy-models in allow, the picker shows the full bundled catalogue
+// even though the plugin hooks are registered.
+//
+// Idempotent. Never removes an id (operator additions are preserved).
+// Never introduces an allowlist out of thin air for a "no plugins"
+// install: only writes when there's at least one discovered manifest,
+// matching the historical behaviour of leaving stock openclaw alone.
+function ensurePluginsAllowIsComplete() {
+  if (!fs.existsSync(CONFIG_FILE)) return;
+  const config = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf-8"));
+  if (!config.plugins) config.plugins = {};
+
+  const discovered = new Set();
+  for (const p of config.plugins.load?.paths ?? []) {
+    if (typeof p !== "string") continue;
+    const manifest = path.join(p, "openclaw.plugin.json");
+    if (!fs.existsSync(manifest)) continue;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(manifest, "utf-8"));
+      if (typeof parsed?.id === "string" && parsed.id) discovered.add(parsed.id);
+    } catch {
+      // skip unreadable manifest -- don't drop other ids because of it
+    }
+  }
+  // Always require easy-models so its catalog hooks survive the
+  // bundledProviderAllowlistCompat filter even before its manifest is
+  // physically discovered (covers the cold-start window).
+  if (fs.existsSync("/app/easy-models/openclaw.plugin.json")) {
+    discovered.add("easy-models");
+  }
+
+  if (discovered.size === 0) return;
+
+  const current = Array.isArray(config.plugins.allow) ? config.plugins.allow : [];
+  const merged = new Set([...current, ...discovered]);
+  const next = [...merged].sort();
+  const isUnchanged =
+    Array.isArray(config.plugins.allow) &&
+    config.plugins.allow.length === next.length &&
+    [...config.plugins.allow].sort().every((id, i) => id === next[i]);
+
+  if (isUnchanged) return;
+
+  config.plugins.allow = next;
+  fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+  console.log(`plugins.allow: ensured ${next.length} id(s) -> [${next.join(", ")}]`);
 }
 
 // ── Main ───────────────────────────────────────────────────────────
@@ -504,6 +557,7 @@ if (isFirstRun) {
   centraliseAuth();
   installExtensions();
   ensureEasyModelsInConfig();
+  ensurePluginsAllowIsComplete();
   seedTemplates();
 
   fs.writeFileSync(SETUP_MARKER, new Date().toISOString());
@@ -516,5 +570,6 @@ if (isFirstRun) {
   centraliseAuth();
   installExtensions();
   ensureEasyModelsInConfig();
+  ensurePluginsAllowIsComplete();
   console.log("Pre-flight setup (fast path).");
 }
