@@ -638,35 +638,67 @@ export default function Jobs() {
     );
   })();
 
-  // Pending-review banner: the coordinator escalated an operator-only
-  // decision (job_request_input). Built once here so both the PageShell
-  // tabs and the Team tab's full-height layout can render it -- previously
-  // it was inlined inside the PageShell branch only and never appeared on
-  // the Team tab.
-  const pendingReviewBanner = job.orchestrator?.pendingReview && (
-    <div className="rounded-lg border border-warning/40 bg-warning/10 p-4">
-      <div className="flex items-center gap-2">
-        <span className="w-2 h-2 rounded-full bg-warning shadow-[0_0_4px_hsl(var(--warning))]" aria-hidden />
-        <h3 className="text-sm font-semibold text-warning">Needs your input</h3>
-        <span className="ml-auto text-[11px] text-muted-foreground">
-          Asked {new Date(job.orchestrator.pendingReview.requestedAt).toLocaleString()}
-        </span>
-      </div>
-      {job.orchestrator.pendingReview.summary && (
-        <p className="text-sm text-foreground/90 mt-2">{job.orchestrator.pendingReview.summary}</p>
-      )}
-      {job.orchestrator.pendingReview.questions.length > 0 && (
-        <ol className="list-decimal ml-5 mt-2 space-y-1 text-sm text-foreground/80">
-          {job.orchestrator.pendingReview.questions.map((q, i) => (
-            <li key={i}>{q}</li>
-          ))}
-        </ol>
-      )}
-      <p className="text-[11px] text-muted-foreground mt-3">
-        Answer in the originating chat. The coordinator resumes automatically once you do.
-      </p>
-    </div>
-  );
+  // Attention banner: surfaces both "Needs input" (operator decision
+  // pending, amber) and "Needs attention" (orchestrator bailed out after
+  // repeated resume attempts, red). Built once here so the PageShell tabs
+  // and the Team tab's full-height chat column can share it. Lower-
+  // priority orchestrator states (recovering, paused) intentionally don't
+  // get a banner -- the chip in the page header is enough; we only banner
+  // states the operator must actually act on.
+  const attentionBanner = (() => {
+    const orch = job.orchestrator;
+    if (orch?.bailedOutAt) {
+      // Orchestrator gave up after repeated resume attempts. Red banner --
+      // this is the most urgent live state a job can be in short of failed.
+      return (
+        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-destructive" aria-hidden />
+            <h3 className="text-sm font-semibold text-destructive">Needs attention</h3>
+            <span className="ml-auto text-[11px] text-muted-foreground">
+              Bailed {new Date(orch.bailedOutAt).toLocaleString()}
+            </span>
+          </div>
+          <p className="text-sm text-foreground/90 mt-2">
+            The orchestrator gave up after repeated resume attempts. Manual intervention is needed -- inspect the runs and tasks, fix the underlying issue, then resume the job.
+          </p>
+          {orch.needsResumeReason && (
+            <p className="text-[11px] text-muted-foreground mt-2">
+              Last resume reason: {orch.needsResumeReason}
+            </p>
+          )}
+        </div>
+      );
+    }
+    if (orch?.pendingReview) {
+      // Coordinator escalated an operator-only decision (job_request_input).
+      return (
+        <div className="rounded-lg border border-warning/40 bg-warning/10 p-4">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-warning shadow-[0_0_4px_hsl(var(--warning))]" aria-hidden />
+            <h3 className="text-sm font-semibold text-warning">Needs your input</h3>
+            <span className="ml-auto text-[11px] text-muted-foreground">
+              Asked {new Date(orch.pendingReview.requestedAt).toLocaleString()}
+            </span>
+          </div>
+          {orch.pendingReview.summary && (
+            <p className="text-sm text-foreground/90 mt-2">{orch.pendingReview.summary}</p>
+          )}
+          {orch.pendingReview.questions.length > 0 && (
+            <ol className="list-decimal ml-5 mt-2 space-y-1 text-sm text-foreground/80">
+              {orch.pendingReview.questions.map((q, i) => (
+                <li key={i}>{q}</li>
+              ))}
+            </ol>
+          )}
+          <p className="text-[11px] text-muted-foreground mt-3">
+            Answer in the originating chat. The coordinator resumes automatically once you do.
+          </p>
+        </div>
+      );
+    }
+    return null;
+  })();
 
   // Team tab: full-height two-pane layout (sidebar + selected session chat).
   // Replaces the old Coordinator tab; the coordinator is now the pinned
@@ -688,7 +720,7 @@ export default function Jobs() {
             tasks={tasks}
             initialTaskId={pathTaskId}
             initialSessionId={pathSessionId}
-            chatHeaderBanner={pendingReviewBanner || null}
+            chatHeaderBanner={attentionBanner}
           />
         </div>
 
@@ -713,8 +745,8 @@ export default function Jobs() {
   return (
     <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader scrollRef={pageScrollRef}>
       <div className="space-y-5">
-      {/* Pending-review banner -- shared with the Team-tab layout above. */}
-      {pendingReviewBanner}
+      {/* Attention banner (Needs input / Needs attention) -- shared with the Team-tab layout above. */}
+      {attentionBanner}
       {activeTab === "Tasks" && (
         <JobTaskBoard
           tasks={tasks}

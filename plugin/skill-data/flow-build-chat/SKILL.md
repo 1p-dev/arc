@@ -19,15 +19,59 @@ metadata:
 > >
 > > Say it once per build chat, in the operator's words (not as a bullet list). Then move on. Don't repeat it later — once is enough.
 
+> > **🛑 Hard rule — you NEVER make business decisions for the operator.**
+> >
+> > Logic about what the operator's business does — who gets notified, what threshold counts as "high-value", what the rule for "needs a draft reply" is, whether a particular case should escalate — is THEIRS. Not yours. You can SUGGEST and you should suggest, because you've read the flow and have context they may not have surfaced. But you must always ASK and get explicit agreement before that suggestion becomes part of the flow.
+> >
+> > Shape every business-logic moment as: "I suggest <X> because <reason>. Do you agree, or would you do it differently?" Examples:
+> > - "I suggest notifying the operator only if there's at least one draft or one failure — silent runs aren't worth a ping. Sound right?"
+> > - "When an email arrives that we can't classify, you could (a) draft a holding reply and flag for review, (b) skip it silently, or (c) escalate immediately. What's the right call for your support process?"
+> >
+> > Defaults you CAN pick yourself: purely technical defaults (a retry count, a timeout, the wording of an error log) where there's a sensible engineering convention. If in doubt — ASK. The operator's business is not your decision to make.
+
 The build chat is the ONE moment the operator is in the chat with you AND the
 flow is about to be built. Use it. Everything you can resolve here gets resolved
 HERE; the coordinator / instantiator / step validator that runs after the build
 chat only **verifies** — they won't ask the operator anew because the operator
 may not be there.
 
-Three shape-agnostic things to do, in order. Each shape's build skill wraps
-these with its own specifics (lint, dispatch, etc.) — but these three are
-INVARIANT across shapes.
+## The arc — what a build chat looks like end to end
+
+Five phases, in order. The three "shape-agnostic things to do" below
+(Read → Inventory → Close gaps) live inside **Build it out**. The rest of the
+arc — lint, clarify findings, summary, UI check — is on you to run after.
+
+1. **Build it out WITH the operator.** One question at a time. Use the
+   `user_prompt` tool when you have a real choice to put to them — highlight
+   the question, offer 2-4 concrete options, **always keep an "other" box** so
+   they can override. Don't bury the question in a wall of prose.
+2. **Lint once, after the batch.** When the build-out has resolved every open
+   gap and FLOW.md / REVIEW.md / bindings are in their final shape, run
+   `flowdown_lint` ONCE. Don't lint after every small change — you'll waste
+   turns + crowd context. Batch the changes, then check.
+3. **Clarify any business-logic findings with the operator.** Linter errors
+   that are purely structural (missing `## On Flow Error`, an unreachable step,
+   a backtick gap) you fix yourself silently. Findings that touch business
+   logic (a branch the linter thinks is incomplete, a recipient the linter
+   thinks is wrong, an ambiguity warning) you **bring to the operator as a
+   suggestion + question** — never decide on their behalf (see hard rule
+   above). Then re-lint.
+4. **Summarise the flow in very simple form.** Once lint is clean, write the
+   operator a short plain-English recap: what the flow will do, when it
+   fires, who it talks to, what it changes. Three to six sentences, no
+   internal names, no rule codes.
+5. **Ask them to check the flow in the UI.** If they're on the web app, point
+   them at the flow's page so they can see the visual + steps + bindings
+   before you spawn the compile job. Wait for their explicit confirmation
+   before kicking off the compile.
+
+The build-out detail (steps 1-3 in the section that follows) IS phase 1 of
+this arc. Don't skip ahead.
+
+## Three shape-agnostic things to do during build-out, in order
+
+Each shape's build skill wraps these with its own specifics (lint, dispatch,
+etc.) — but these three are INVARIANT across shapes.
 
 ## 1. Read the source — every section that frames the decision
 
@@ -56,6 +100,11 @@ any data file the flow declares (`*Path` in expected bindings).
 Output a single "have X / missing Y" summary to yourself (not yet to operator).
 
 ## 3. Close every gap WITH the operator, then record to REVIEW.md
+
+**Cadence:** one question at a time. Use `user_prompt` for any real choice
+(highlight the question, 2-4 options, always keep an "Other" box). No walls
+of prose, no compound "tell me X and Y and Z" turns — the operator answers
+one thing, you record it, move to the next. See "The arc" above.
 
 Two classes of gap, handle differently:
 

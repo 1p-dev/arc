@@ -1,0 +1,196 @@
+// Boot-time scan that rewrites stale model-routing pins in openclaw.json
+// to the provider's current flagship.
+//
+// The plugin's curated catalogue lists (anthropic-catalog.ts,
+// openai-catalog.ts, openai-codex-catalog.ts) are the source of truth for
+// what's currently "available". Anything pinned in
+// agents.defaults.model.*, agents.list[*].*, channels.modelByChannel.*,
+// compaction.model, heartbeat.model, etc. that references a curated
+// provider but a model id not in that provider's CURATED_* list is
+// considered stale and gets rewritten to the provider's flagship (first
+// entry in CURATED_*_MODELS).
+//
+// Why this exists: when Anthropic deprecates 4.6 or OpenAI retires gpt-5,
+// any agent or channel pinned to that id would fail at request time. Auto-
+// rewriting at boot keeps installs current without operator intervention.
+//
+// Scope:
+//  - Only rewrites strings of the form `<curated-provider>/<id>`
+//    where the provider is one we curate (anthropic, openai, openai-codex).
+//  - Custom providers, openrouter, bare ids, aliases left alone.
+//  - Fallback arrays: stale entries are DROPPED, not replaced (avoids
+//    duplicating with the primary or flagship).
+//  - Scalar slots (primary, compaction.model, heartbeat.model, channel
+//    overrides): stale value REPLACED with provider flagship.
+//
+// Idempotent: subsequent runs on a fresh config are no-ops.
+
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+
+import { CURATED_ANTHROPIC_MODELS } from "./anthropic-catalog.js";
+import { CURATED_CODEX_MODELS } from "./openai-codex-catalog.js";
+import { CURATED_OPENAI_MODELS } from "./openai-catalog.js";
+
+// --- Provider flagship + curated lookup ------------------------------------
+
+interface ProviderInfo {
+  curated: ReadonlySet<string>;
+  flagship: string | null;
+}
+
+const PROVIDERS: Record<string, ProviderInfo> = {
+  anthropic: {
+    curated: new Set(CURATED_ANTHROPIC_MODELS),
+    flagship: [...CURATED_ANTHROPIC_MODELS][0] ?? null,
+  },
+  openai: {
+    curated: new Set(CURATED_OPENAI_MODELS),
+    flagship: CURATED_OPENAI_MODELS[0] ?? null,
+  },
+  "openai-codex": {
+    curated: new Set(CURATED_CODEX_MODELS),
+    flagship: CURATED_CODEX_MODELS[0] ?? null,
+  },
+};
+
+type ReplacementDecision =
+  | { kind: "fresh" }
+  | { kind: "not-curated" }
+  | { kind: "stale"; replacement: string | null };
+
+function classify(modelRef: string): ReplacementDecision {
+  const slashIdx = modelRef.indexOf("/");
+  if (slashIdx <= 0) return { kind: "not-curated" };
+  const provider = modelRef.slice(0, slashIdx);
+  const id = modelRef.slice(slashIdx + 1);
+  const info = PROVIDERS[provider];
+  if (!info) return { kind: "not-curated" };
+  if (info.curated.has(id)) return { kind: "fresh" };
+  return {
+    kind: "stale",
+    replacement: info.flagship ? `${provider}/${info.flagship}` : null,
+  };
+}
+
+// --- Walk -------------------------------------------------------------------
+
+type Edit =
+  | { path: string; before: string; after: string; action: "replace" }
+  | { path: string; before: string; after: null; action: "drop" };
+
+function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
+  if (Array.isArray(node)) {
+    // Iterate in reverse so splice indices stay valid.
+    for (let i = node.length - 1; i >= 0; i--) {
+      const v = node[i];
+      if (typeof v === "string") {
+        const decision = classify(v);
+        if (decision.kind !== "stale") continue;
+        // For arrays (typically `fallbacks: []`) drop the stale entry
+        // rather than substitute -- the flagship is almost certainly
+        // already listed elsewhere, and dedup is the safer default.
+        edits.push({ path: `${breadcrumbs}[${i}]`, before: v, after: null, action: "drop" });
+        node.splice(i, 1);
+      } else if (v && typeof v === "object") {
+        walk(v, `${breadcrumbs}[${i}]`, edits);
+      }
+    }
+    return;
+  }
+  if (node && typeof node === "object") {
+    const obj = node as Record<string, unknown>;
+    for (const key of Object.keys(obj)) {
+      const v = obj[key];
+      const childPath = breadcrumbs ? `${breadcrumbs}.${key}` : key;
+      if (typeof v === "string") {
+        const decision = classify(v);
+        if (decision.kind !== "stale") continue;
+        if (decision.replacement === null) {
+          // No flagship available for this provider -- drop the key so
+          // the resolver falls back to the system default.
+          edits.push({ path: childPath, before: v, after: null, action: "drop" });
+          delete obj[key];
+        } else {
+          edits.push({
+            path: childPath,
+            before: v,
+            after: decision.replacement,
+            action: "replace",
+          });
+          obj[key] = decision.replacement;
+        }
+      } else if (v && typeof v === "object") {
+        walk(v, childPath, edits);
+      }
+    }
+  }
+}
+
+// --- Public surface ---------------------------------------------------------
+
+export interface ModelRoutingCheckResult {
+  scanned: boolean;
+  edits: Edit[];
+  written: boolean;
+}
+
+export async function checkAndFixModelRouting(params: {
+  stateDir: string;
+  logger: { info: (msg: string) => void; warn: (msg: string) => void };
+  apply?: boolean;
+}): Promise<ModelRoutingCheckResult> {
+  const apply = params.apply ?? true;
+  const configPath = path.join(params.stateDir, "openclaw.json");
+
+  let raw: string;
+  try {
+    raw = await fs.readFile(configPath, "utf-8");
+  } catch {
+    // Pre-onboarding: no config yet. Nothing to do.
+    return { scanned: false, edits: [], written: false };
+  }
+
+  let config: unknown;
+  try {
+    config = JSON.parse(raw);
+  } catch (err) {
+    params.logger.warn(`[model-routing] could not parse ${configPath}: ${String(err)}`);
+    return { scanned: false, edits: [], written: false };
+  }
+
+  const edits: Edit[] = [];
+  walk(config, "", edits);
+
+  if (edits.length === 0) {
+    return { scanned: true, edits: [], written: false };
+  }
+
+  for (const edit of edits) {
+    if (edit.action === "replace") {
+      params.logger.warn(
+        `[model-routing] stale pin ${edit.path}: ${edit.before} -> ${edit.after}`,
+      );
+    } else {
+      params.logger.warn(
+        `[model-routing] stale pin ${edit.path}: ${edit.before} (dropped, no flagship available)`,
+      );
+    }
+  }
+
+  if (!apply) {
+    params.logger.info(`[model-routing] dry-run: ${edits.length} stale pin(s) found, not written`);
+    return { scanned: true, edits, written: false };
+  }
+
+  try {
+    await fs.writeFile(configPath, JSON.stringify(config, null, 2) + "\n", "utf-8");
+    params.logger.info(`[model-routing] rewrote ${edits.length} stale pin(s) in ${configPath}`);
+    return { scanned: true, edits, written: true };
+  } catch (err) {
+    params.logger.warn(
+      `[model-routing] failed to write ${configPath}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return { scanned: true, edits, written: false };
+  }
+}

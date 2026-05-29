@@ -116,7 +116,13 @@ export async function createLoopbackGatewaySubagentBackend(params: {
   };
 }
 
-async function connectGatewayClient(params: {
+/**
+ * Open a one-shot loopback gateway client authenticated as an admin operator.
+ * Exposed for the temporary session-recovery tools in `tools/session-recovery.ts`
+ * (agency-agent/agency-agent#66). Drop the `export` back to default visibility
+ * when those tools are removed.
+ */
+export async function connectGatewayClient(params: {
   url: string;
   token?: string;
   requestTimeoutMs: number;
@@ -126,7 +132,7 @@ async function connectGatewayClient(params: {
   return client;
 }
 
-class LoopbackGatewayClient {
+export class LoopbackGatewayClient {
   private ws: WebSocket | null = null;
   private connected = false;
   private pending = new Map<string, {

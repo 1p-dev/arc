@@ -17,6 +17,7 @@ import {
   saveJob,
   saveMessages,
   saveTasks,
+  updateRun,
 } from "./registry.js";
 import { ensureJobWorkspace, makeCoordinationSessionKey } from "./coordination-context.js";
 import { buildJobResumePrompt } from "./job-prompt.js";
@@ -469,7 +470,107 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
   return true;
 }
 
-export async function checkJob(job: Job, log: TaggedLogger): Promise<void> {
+/**
+ * Detect runs that went zombie because the coordinator spawn never landed:
+ * `run.status === "active"` + a `coordinatorSessionKey` was written + age >
+ * grace period + zero tasks ever attached + no session file on disk for the
+ * recorded key. That combination is the issue-#69 invariant violation -- the
+ * orchestrator pre-allocated the session key, the spawn call silently failed
+ * (or no browser tab was open to drive it), and the run has been parked
+ * "active with nothing in it" forever.
+ *
+ * On detection: fail the run with a clear summary, then bubble a
+ * `[[e:job-needs-input]]` message back to the job's creating session via
+ * subagentRun. That makes the failure visible in the SAME chat the operator
+ * is sitting in (not just the job's in-app message tray) and reuses main's
+ * existing prompt-skill handling for that marker -- the operator can choose
+ * to close or recreate, same affordance as any other coordinator escalation.
+ * The existing auto-complete branch closes the job naturally on the next
+ * tick because the only run is now terminal.
+ *
+ * Returns true if a zombie run was reaped (caller should skip the rest of
+ * the checks for this tick -- the state has changed and we want a fresh
+ * read on the next pass).
+ */
+async function reapZombieRuns(
+  job: Job,
+  runs: import("./types.js").Run[],
+  tasks: Task[],
+  subagentRun: SubagentRun | undefined,
+  log: TaggedLogger,
+): Promise<boolean> {
+  const now = Date.now();
+  for (const run of runs) {
+    if (run.status !== "active") continue;
+    if (!run.coordinatorSessionKey) continue;
+    const ageMs = now - new Date(run.createdAt).getTime();
+    if (ageMs < STALE_RUN_GRACE_MS) continue;
+    if (tasks.some((t) => t.runId === run.id)) continue;
+    // Final gate: a real (even if briefly idle) coordinator would have a
+    // session file on disk. transcriptAgeMs returns null when sessions.json
+    // has no entry for the key -- i.e. the spawn never produced a session.
+    if (transcriptAgeMs(run.coordinatorSessionKey) !== null) continue;
+
+    const ageMin = Math.round(ageMs / 60_000);
+    const reason =
+      `Coordinator spawn never started (run ${run.id}, age ${ageMin}m, no session, no tasks).`;
+    log.warn(
+      { evt: "zombie-active-run", job: job.id, run: run.id, ageMin: String(ageMin) },
+      reason,
+    );
+    await updateRun(run.id, {
+      status: "failed",
+      summary: "Coordinator spawn never started -- run produced no work.",
+    });
+
+    // Bubble to the calling session using the same marker + shape
+    // job_request_input uses. Main's prompt-skill already knows how to
+    // surface that marker as an actionable card to the operator; reusing
+    // it means zero new UI work and identical UX to a healthy coordinator
+    // escalation. We do NOT set pendingReview here because pendingReview
+    // is for "coordinator alive, waiting on a decision" -- a dead coord
+    // can't be resumed, so the next tick's auto-complete is what closes
+    // the job; the operator's choice is to either let it close or
+    // recreate from chat.
+    const callingSession = job.createdBySession;
+    if (subagentRun && callingSession) {
+      const body =
+        `[[e:job-needs-input]] {"jobId":"${job.id}"}\n\n` +
+        `**Job "${job.title}" could not start.**\n\n` +
+        `${reason}\n\n` +
+        `The run has been marked failed and the job will close. Tell the operator and ask:\n` +
+        `1. Recreate the job with the same instruction? (call job_create again)\n` +
+        `2. Or drop it?\n\n` +
+        `Do NOT call job_provide_input for this -- there is no live coordinator to resume.`;
+      void subagentRun({
+        sessionKey: callingSession,
+        message: body,
+        deliver: false,
+        idempotencyKey: `zombie-run:${run.id}:${randomUUID()}`,
+      }).catch((err: any) => {
+        log.warn(
+          { evt: "zombie-run-bubble-failed", job: job.id, run: run.id, calling: callingSession },
+          err?.message ?? String(err),
+        );
+      });
+    } else if (!callingSession) {
+      // No calling session recorded -- fall back to the in-job operator
+      // alert tray so the failure isn't silent.
+      await alertOperator(
+        job,
+        `Job "${job.title}" could not start: ${reason}. No calling session was recorded, so this notice goes only to the job's message tray.`,
+      );
+    }
+    return true;
+  }
+  return false;
+}
+
+export async function checkJob(
+  job: Job,
+  log: TaggedLogger,
+  subagentRun?: SubagentRun,
+): Promise<void> {
   // Hard stop: the orchestrator already gave up on this job. Do not poll,
   // do not spawn, do not log "idle coordinator" once per tick (that line
   // alone burned through one instance's quota overnight). Sticky across restarts;
@@ -503,6 +604,12 @@ export async function checkJob(job: Job, log: TaggedLogger): Promise<void> {
     log.info({ evt: "job-auto-completed", job: job.id }, "all runs terminal");
     return;
   }
+
+  // Zombie-run watchdog (issue #69). If a run has been parked active with
+  // a coordinator session key but no on-disk session and no tasks past the
+  // grace period, fail it and bubble the failure to the creating chat.
+  // Returning here lets the next tick see the updated state cleanly.
+  if (await reapZombieRuns(job, runs, tasks, subagentRun, log)) return;
 
   let needsResume = false;
   let resumeReason = "";
@@ -832,7 +939,7 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
             }
 
             if (job.status !== "active") continue;
-            await checkJob(job, log);
+            await checkJob(job, log, deps.subagentRun);
 
             // Server-side resume: as soon as a check flagged needsResume
             // and the cooldown allows, dispatch the resume in-process.

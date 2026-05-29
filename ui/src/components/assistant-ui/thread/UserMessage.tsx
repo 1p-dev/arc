@@ -9,6 +9,7 @@ import { WorkerTaskInitCard, parseWorkerTaskInitMarker } from "@/components/chat
 import { TaskEventCard, parseTaskEventMarker } from "@/components/chat/TaskEventCard";
 import { GatewayRestartCard, parseGatewayRestartMarker } from "@/components/chat/GatewayRestartCard";
 import { InboundEmailCard, InboundFlowMessageCard, parseInboundFlowMessageMarker } from "@/components/chat/InboundFlowMessageCard";
+import { JobNeedsInputCard, parseJobNeedsInputMarker } from "@/components/chat/JobNeedsInputCard";
 import { WebPageReplyCard, parseWebPageReplyMarker } from "@/components/chat/WebPageReplyCard";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
@@ -149,6 +150,19 @@ export const UserMessage = memo(function UserMessage() {
           auth={inboundFlow.auth}
           body={inboundFlow.body}
         />
+      </MessagePrimitive.Root>
+    );
+  }
+
+  // Coordinator asking the operator a question (job_request_input). Render
+  // as an amber attention card with the body as markdown and a link to the
+  // job page. The "call job_provide_input(...)" how-to-resume footer is
+  // hidden -- it's the LLM's reminder, not operator content.
+  const jobNeedsInput = parseJobNeedsInputMarker(rawText);
+  if (jobNeedsInput) {
+    return (
+      <MessagePrimitive.Root>
+        <JobNeedsInputCard jobId={jobNeedsInput.jobId} body={jobNeedsInput.body} />
       </MessagePrimitive.Root>
     );
   }

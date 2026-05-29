@@ -34,7 +34,9 @@ type SubagentRunFn = (params: {
   idempotencyKey?: string;
 }) => Promise<{ runId?: string }>;
 
-const REQUEST_MARKER = "[[oc:job-needs-input]]";
+// Operator-facing notification (the `[[e:*]]` marker family) -- this is the
+// coordinator asking the human a question, not an LLM-to-LLM signal.
+const REQUEST_MARKER = "[[e:job-needs-input]]";
 
 export const JobRequestInputInput = {
   type: "object",

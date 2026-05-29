@@ -1,0 +1,749 @@
+/**
+ * Session-recovery tools (agency-agent/agency-agent#66).
+ *
+ * !!! TEMPORARY (TEMPORARY-#66-RECOVERY-TOOLS) !!!
+ *
+ * These three tools (oc_sessions_repoint, oc_sessions_reload,
+ * oc_sessions_cache_status) exist for one reason: the v0.2.15 update flow
+ * needs the LLM to call the new gateway RPCs sessions.repoint, sessions.reload,
+ * and sessions.cache_status, and the bundled OpenClaw `gateway` tool's
+ * GATEWAY_ACTIONS enum (in openclaw/src/agents/tools/gateway-tool.ts) is a
+ * fixed allowlist that doesn't include them. Driving the same RPCs from
+ * a node script via the loopback WebSocket proved unreliable (connection
+ * races, auth-challenge edge cases on a freshly-restarted gateway), so we
+ * register them as proper plugin tools that share the well-tested
+ * LoopbackGatewayClient.
+ *
+ * When to remove these tools:
+ * - Once the v0.2.15 self-clean has propagated across all tenant installs
+ *   AND the heal-chat-history skill is the only remaining caller, AND
+ *   either:
+ *     (a) we extend GATEWAY_ACTIONS in the g1 fork to include sessions.*
+ *         mutators (cleanest long-term path), or
+ *     (b) we add a `sessions.recovery.*` namespace on the plugin's own RPC
+ *         surface and update the skill to call that instead.
+ * - Either way, grep for `TEMPORARY-#66-RECOVERY-TOOLS` to find the three
+ *   removal sites: this file, the register lines in plugin/index.ts, and
+ *   the `export` markers in plugin/src/subagentRuntimeFallback.ts.
+ *
+ * Authentication: the plugin process is given OPENCLAW_GATEWAY_TOKEN at
+ * boot. Using the same loopback pattern as subagentRuntimeFallback keeps
+ * the auth path identical and avoids reinventing the device-key dance.
+ */
+
+import { connectGatewayClient, type LoopbackGatewayClient } from "../subagentRuntimeFallback.js";
+
+function ok(data: Record<string, unknown>) {
+  return { status: "ok", ...data };
+}
+
+function err(code: string, message: string) {
+  return { status: "error", error: code, message };
+}
+
+interface SessionsCacheStatusPayload {
+  ok?: boolean;
+  cache?: {
+    size: number;
+    maxSize: number;
+    hits: number;
+    misses: number;
+    evictions: number;
+    hitRate: number | null;
+  };
+}
+
+interface SessionsRepointPayload {
+  ok?: boolean;
+  path?: string;
+  key?: string;
+  previousSessionId?: string;
+  sessionId?: string;
+  entry?: Record<string, unknown>;
+}
+
+interface SessionsReloadPayload {
+  ok?: boolean;
+  clearedAt?: number;
+  cache?: SessionsCacheStatusPayload["cache"];
+}
+
+/**
+ * Open a loopback client, run the supplied call, close. Single-shot per
+ * tool invocation; if the agent fires several repoint calls in a row
+ * each opens its own connection. Acceptable for the cleanup workload
+ * (low single-digit calls per session); revisit if this turns into a
+ * hot path.
+ */
+async function withGateway<T>(fn: (client: LoopbackGatewayClient) => Promise<T>): Promise<T> {
+  const port = process.env.OPENCLAW_GATEWAY_PORT?.trim() || "18789";
+  const url = process.env.OPENCLAW_GATEWAY_URL?.trim() || `ws://127.0.0.1:${port}`;
+  const token =
+    process.env.OPENCLAW_GATEWAY_TOKEN?.trim() ||
+    process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN?.trim();
+  if (!token) {
+    throw new Error("OPENCLAW_GATEWAY_TOKEN is not set in the plugin environment");
+  }
+  const client = await connectGatewayClient({ url, token, requestTimeoutMs: 30_000 });
+  try {
+    return await fn(client);
+  } finally {
+    client.close();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// oc_sessions_repoint -- TEMPORARY-#66-RECOVERY-TOOLS
+// ---------------------------------------------------------------------------
+
+export function createSessionsRepointTool() {
+  return {
+    name: "oc_sessions_repoint",
+    label: "Repoint Session",
+    description:
+      "Atomically repoint a chat session at a different (or the same) transcript file. Drops the redundant `sessionFile` field if set, clears the in-process binding cache, and broadcasts `sessions.changed` so the UI re-renders. Use to clean up legacy `sessionFile` drift (same sessionId is intentional and idempotent), or to restore a session after manually renaming an archive into place. The gateway refuses if the target JSONL is not on disk; pass `skipExistenceCheck: true` only when the rename literally just happened and the file system may race.",
+    parameters: {
+      type: "object",
+      properties: {
+        key: {
+          type: "string",
+          description: "The sessionKey to repoint (e.g. 'agent:main:cron:abc-...').",
+        },
+        sessionId: {
+          type: "string",
+          description:
+            "The target JSONL filename UUID (without the .jsonl extension). Pass the same value the entry already has to drop a stale sessionFile field as a side effect.",
+        },
+        skipExistenceCheck: {
+          type: "boolean",
+          description:
+            "Skip the on-disk existence check for the target JSONL. Use only when an archive was just renamed and the FS may race the call.",
+        },
+      },
+      required: ["key", "sessionId"],
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      const key = typeof params.key === "string" ? params.key.trim() : "";
+      const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
+      const skipExistenceCheck = params.skipExistenceCheck === true;
+      if (!key) return err("missing_argument", "Pass `key` (the sessionKey to repoint).");
+      if (!sessionId)
+        return err("missing_argument", "Pass `sessionId` (the target JSONL filename UUID).");
+      try {
+        const payload = await withGateway((c) =>
+          c.request<SessionsRepointPayload>("sessions.repoint", {
+            key,
+            sessionId,
+            ...(skipExistenceCheck ? { skipExistenceCheck: true } : {}),
+          }),
+        );
+        return ok({
+          key: payload?.key ?? key,
+          previousSessionId: payload?.previousSessionId,
+          sessionId: payload?.sessionId ?? sessionId,
+          sessionFileDropped: payload?.entry
+            ? (payload.entry as { sessionFile?: unknown }).sessionFile === undefined
+            : undefined,
+        });
+      } catch (e) {
+        return err("gateway_error", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// oc_sessions_reload -- TEMPORARY-#66-RECOVERY-TOOLS
+// ---------------------------------------------------------------------------
+
+export function createSessionsReloadTool() {
+  return {
+    name: "oc_sessions_reload",
+    label: "Reload Session Cache",
+    description:
+      "Clear the in-process binding cache that maps transcript paths to session keys. Use after a manual edit to sessions.json or when a chat appears to be reading the wrong transcript file. SIGUSR1 does not clear this cache; this tool is what does. Returns the post-clear cache shape so you can confirm size dropped to zero.",
+    parameters: {
+      type: "object",
+      properties: {},
+    },
+    async execute(_id: string, _params: Record<string, unknown>) {
+      try {
+        const payload = await withGateway((c) =>
+          c.request<SessionsReloadPayload>("sessions.reload", {}),
+        );
+        return ok({ clearedAt: payload?.clearedAt, cache: payload?.cache });
+      } catch (e) {
+        return err("gateway_error", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// oc_sessions_batch -- TEMPORARY-#66-RECOVERY-TOOLS
+// ---------------------------------------------------------------------------
+
+interface BatchOp {
+  do: "repoint" | "adopt" | "delete";
+  key: string;
+  sessionId?: string;
+  skipExistenceCheck?: boolean;
+  deleteTranscript?: boolean;
+}
+
+interface BatchOpResult {
+  key: string;
+  do: BatchOp["do"];
+  ok: boolean;
+  error?: string;
+  sessionId?: string;
+  previousSessionId?: string;
+  created?: boolean;
+}
+
+const BATCH_MAX_OPS = 100;
+
+export function createSessionsBatchTool() {
+  return {
+    name: "oc_sessions_batch",
+    label: "Session Recovery Batch",
+    description:
+      `Run up to ${BATCH_MAX_OPS} session-recovery operations on a single gateway connection. Vastly faster than calling oc_sessions_repoint / adopt / delete one at a time when reconnecting hundreds of orphaned chats. Pass the \`actions\` array from scan-session-divergence.mjs's JSON output directly. Each op is processed sequentially; failures don't stop the loop -- the response \`results\` array reports per-op success/failure. Supported ops: "repoint" (existing entry, swap sessionId), "adopt" (no entry yet, create from existing JSONL), "delete" (mark deletedAt). For "restore_from_archive" ops use the dedicated rename + repoint flow; this batch tool doesn't move files.`,
+    parameters: {
+      type: "object",
+      properties: {
+        ops: {
+          type: "array",
+          maxItems: BATCH_MAX_OPS,
+          items: {
+            type: "object",
+            properties: {
+              do: { type: "string", enum: ["repoint", "adopt", "delete"] },
+              key: { type: "string" },
+              sessionId: { type: "string" },
+              skipExistenceCheck: { type: "boolean" },
+              deleteTranscript: { type: "boolean" },
+            },
+            required: ["do", "key"],
+          },
+          description: `Array of ops, up to ${BATCH_MAX_OPS} per call. Each op needs \`do\` and \`key\`; repoint/adopt also need \`sessionId\`. Pass actions verbatim from the scanner.`,
+        },
+      },
+      required: ["ops"],
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      const ops = Array.isArray(params.ops) ? (params.ops as BatchOp[]) : [];
+      if (ops.length === 0) {
+        return err("missing_argument", "Pass `ops` (an array of operations).");
+      }
+      if (ops.length > BATCH_MAX_OPS) {
+        return err(
+          "too_many_ops",
+          `Batch size cap is ${BATCH_MAX_OPS}; split into chunks (got ${ops.length}).`,
+        );
+      }
+      try {
+        const results = await withGateway(async (c) => {
+          const out: BatchOpResult[] = [];
+          for (const op of ops) {
+            const key = typeof op.key === "string" ? op.key.trim() : "";
+            if (!key) {
+              out.push({ key: "", do: op.do, ok: false, error: "missing key" });
+              continue;
+            }
+            try {
+              if (op.do === "repoint" || op.do === "adopt") {
+                const sessionId =
+                  typeof op.sessionId === "string" ? op.sessionId.trim() : "";
+                if (!sessionId) {
+                  out.push({
+                    key,
+                    do: op.do,
+                    ok: false,
+                    error: "missing sessionId",
+                  });
+                  continue;
+                }
+                const reqParams: Record<string, unknown> = { key, sessionId };
+                if (op.do === "adopt") reqParams.create = true;
+                if (op.skipExistenceCheck) reqParams.skipExistenceCheck = true;
+                const r = await c.request<SessionsRepointPayload & { created?: boolean }>(
+                  "sessions.repoint",
+                  reqParams,
+                );
+                out.push({
+                  key,
+                  do: op.do,
+                  ok: true,
+                  sessionId: r?.sessionId,
+                  previousSessionId: r?.previousSessionId,
+                  created: r?.created === true,
+                });
+              } else if (op.do === "delete") {
+                const reqParams: Record<string, unknown> = { key };
+                if (op.deleteTranscript) reqParams.deleteTranscript = true;
+                await c.request("sessions.delete", reqParams);
+                out.push({ key, do: "delete", ok: true });
+              } else {
+                out.push({
+                  key,
+                  do: op.do,
+                  ok: false,
+                  error: `unsupported op: ${op.do}`,
+                });
+              }
+            } catch (e) {
+              out.push({
+                key,
+                do: op.do,
+                ok: false,
+                error: e instanceof Error ? e.message : String(e),
+              });
+            }
+          }
+          return out;
+        });
+        const okCount = results.filter((r) => r.ok).length;
+        const failedCount = results.length - okCount;
+        return ok({
+          totals: { ok: okCount, failed: failedCount, total: results.length },
+          results,
+        });
+      } catch (e) {
+        return err("gateway_error", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// oc_sessions_recover_all -- TEMPORARY-#66-RECOVERY-TOOLS
+// ---------------------------------------------------------------------------
+// Single-call wrapper around oc_sessions_batch that owns the
+// chunk-and-loop work the v0.2.15 procedure used to leave to the agent.
+// Reason: when a doc says "split into chunks of 100 and call this tool
+// repeatedly", agents tend to rewrite the loop as an exec'd node script
+// to avoid filling chat with N tool-call rows. See engram entry
+// `agents-rewrite-tools-that-loop-noisily`. This tool removes the
+// temptation: one call, whole `actions[]` array, one aggregated result.
+
+interface RecoverableAction {
+  do: BatchOp["do"] | "restore_from_archive";
+  key: string;
+  sessionId?: string;
+  skipExistenceCheck?: boolean;
+  deleteTranscript?: boolean;
+  reason?: string;
+}
+
+const RECOVER_ALL_HARD_CAP = 5_000;
+
+export function createSessionsRecoverAllTool() {
+  return {
+    name: "oc_sessions_recover_all",
+    label: "Recover All Sessions (one call)",
+    description:
+      `Take the full \`actions\` array from scan-session-divergence.mjs and recover every reconnectable chat in one call. Internally splits into ${BATCH_MAX_OPS}-op chunks on a single gateway connection (same lock-safe path as oc_sessions_batch) so the operator sees one tool call instead of a long row of batch calls. Filters by \`phase\`: "auto" (default) handles only repoint + adopt ops (the safe reconnect work); "delete" handles only delete ops (use this AFTER asking the operator about truly-gone entries); "all" runs everything. \`restore_from_archive\` ops are always skipped -- use the dedicated tool for those. Returns aggregated totals + per-key results. Prefer this over looping oc_sessions_batch yourself; do not write your own gateway loop in exec.`,
+    parameters: {
+      type: "object",
+      properties: {
+        actions: {
+          type: "array",
+          maxItems: RECOVER_ALL_HARD_CAP,
+          items: {
+            type: "object",
+            properties: {
+              do: {
+                type: "string",
+                enum: ["repoint", "adopt", "delete", "restore_from_archive"],
+              },
+              key: { type: "string" },
+              sessionId: { type: "string" },
+              skipExistenceCheck: { type: "boolean" },
+              deleteTranscript: { type: "boolean" },
+              reason: { type: "string" },
+            },
+            required: ["do", "key"],
+          },
+          description:
+            "The `actions` array verbatim from the scanner. Each entry has `do`, `key`, and (for repoint/adopt) `sessionId`. Pass the array unfiltered -- this tool selects ops by `phase`.",
+        },
+        phase: {
+          type: "string",
+          enum: ["auto", "delete", "all"],
+          description:
+            "Which class of ops to run. `auto` (default) = repoint + adopt only (safe reconnect work for steps 5-6 of the update procedure). `delete` = delete ops only (use after the operator answers in step 7). `all` = everything except restore_from_archive (rarely the right choice; phases exist so the delete batch is a separate, after-confirmation operation).",
+        },
+      },
+      required: ["actions"],
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      const actions = Array.isArray(params.actions)
+        ? (params.actions as RecoverableAction[])
+        : [];
+      const phaseRaw = typeof params.phase === "string" ? params.phase : "auto";
+      const phase: "auto" | "delete" | "all" =
+        phaseRaw === "delete" || phaseRaw === "all" ? phaseRaw : "auto";
+
+      if (actions.length === 0) {
+        return err("missing_argument", "Pass `actions` (the scanner's actions array).");
+      }
+      if (actions.length > RECOVER_ALL_HARD_CAP) {
+        return err(
+          "too_many_actions",
+          `Cap is ${RECOVER_ALL_HARD_CAP} actions per call; scanner produced ${actions.length}. Split by sessionKey prefix and call twice.`,
+        );
+      }
+
+      const allow = (op: RecoverableAction): boolean => {
+        if (op.do === "restore_from_archive") return false;
+        if (phase === "auto") return op.do === "repoint" || op.do === "adopt";
+        if (phase === "delete") return op.do === "delete";
+        return op.do === "repoint" || op.do === "adopt" || op.do === "delete";
+      };
+
+      const ops: BatchOp[] = actions
+        .filter(allow)
+        .map((a) => ({
+          do: a.do as BatchOp["do"],
+          key: a.key,
+          ...(a.sessionId ? { sessionId: a.sessionId } : {}),
+          ...(a.skipExistenceCheck ? { skipExistenceCheck: true } : {}),
+          ...(a.deleteTranscript ? { deleteTranscript: true } : {}),
+        }));
+
+      const skipped = actions.length - ops.length;
+
+      if (ops.length === 0) {
+        return ok({
+          phase,
+          totals: { ok: 0, failed: 0, total: 0, skipped },
+          chunks: 0,
+          results: [],
+        });
+      }
+
+      try {
+        const allResults = await withGateway(async (c) => {
+          const out: BatchOpResult[] = [];
+          for (let i = 0; i < ops.length; i += BATCH_MAX_OPS) {
+            const chunk = ops.slice(i, i + BATCH_MAX_OPS);
+            for (const op of chunk) {
+              const key = typeof op.key === "string" ? op.key.trim() : "";
+              if (!key) {
+                out.push({ key: "", do: op.do, ok: false, error: "missing key" });
+                continue;
+              }
+              try {
+                if (op.do === "repoint" || op.do === "adopt") {
+                  const sessionId =
+                    typeof op.sessionId === "string" ? op.sessionId.trim() : "";
+                  if (!sessionId) {
+                    out.push({
+                      key,
+                      do: op.do,
+                      ok: false,
+                      error: "missing sessionId",
+                    });
+                    continue;
+                  }
+                  const reqParams: Record<string, unknown> = { key, sessionId };
+                  if (op.do === "adopt") reqParams.create = true;
+                  if (op.skipExistenceCheck) reqParams.skipExistenceCheck = true;
+                  const r = await c.request<
+                    SessionsRepointPayload & { created?: boolean }
+                  >("sessions.repoint", reqParams);
+                  out.push({
+                    key,
+                    do: op.do,
+                    ok: true,
+                    sessionId: r?.sessionId,
+                    previousSessionId: r?.previousSessionId,
+                    created: r?.created === true,
+                  });
+                } else if (op.do === "delete") {
+                  const reqParams: Record<string, unknown> = { key };
+                  if (op.deleteTranscript) reqParams.deleteTranscript = true;
+                  await c.request("sessions.delete", reqParams);
+                  out.push({ key, do: "delete", ok: true });
+                }
+              } catch (e) {
+                out.push({
+                  key,
+                  do: op.do,
+                  ok: false,
+                  error: e instanceof Error ? e.message : String(e),
+                });
+              }
+            }
+          }
+          return out;
+        });
+
+        const okCount = allResults.filter((r) => r.ok).length;
+        const failedCount = allResults.length - okCount;
+        const chunks = Math.ceil(ops.length / BATCH_MAX_OPS);
+        return ok({
+          phase,
+          totals: {
+            ok: okCount,
+            failed: failedCount,
+            total: allResults.length,
+            skipped,
+          },
+          chunks,
+          results: allResults,
+        });
+      } catch (e) {
+        return err("gateway_error", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// oc_sessions_adopt -- TEMPORARY-#66-RECOVERY-TOOLS
+// ---------------------------------------------------------------------------
+
+export function createSessionsAdoptTool() {
+  return {
+    name: "oc_sessions_adopt",
+    label: "Adopt Session (orphan recovery)",
+    description:
+      "Create or restore the sessions.json entry for a sessionKey that has no live entry but has a usable JSONL on disk. Use this for the 'broken chat URL' case where a previous bad bulk edit clobbered the sessions.json entry but the transcript file is still there. Also undeletes the entry if it had a stale deletedAt marker. The tool atomically: creates the entry (or clears deletedAt), drops any stale sessionFile, clears the in-process binding cache, and broadcasts sessions.changed so the UI re-renders. Refuses if the target JSONL is not on disk (pass skipExistenceCheck: true only when you've just renamed an archive into place).",
+    parameters: {
+      type: "object",
+      properties: {
+        key: {
+          type: "string",
+          description: "The sessionKey to adopt (e.g. 'agent:main:aa:<uuid>').",
+        },
+        sessionId: {
+          type: "string",
+          description:
+            "The JSONL filename UUID (without the .jsonl extension) that this sessionKey should point at. Read the JSONL header to confirm content before calling.",
+        },
+        skipExistenceCheck: {
+          type: "boolean",
+          description:
+            "Skip the on-disk existence check for the target JSONL. Use only when an archive was just renamed and the FS may race the call.",
+        },
+      },
+      required: ["key", "sessionId"],
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      const key = typeof params.key === "string" ? params.key.trim() : "";
+      const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
+      const skipExistenceCheck = params.skipExistenceCheck === true;
+      if (!key) return err("missing_argument", "Pass `key` (the sessionKey to adopt).");
+      if (!sessionId)
+        return err("missing_argument", "Pass `sessionId` (the target JSONL filename UUID).");
+      try {
+        const payload = await withGateway((c) =>
+          c.request<SessionsRepointPayload & { created?: boolean }>("sessions.repoint", {
+            key,
+            sessionId,
+            create: true,
+            ...(skipExistenceCheck ? { skipExistenceCheck: true } : {}),
+          }),
+        );
+        return ok({
+          key: payload?.key ?? key,
+          sessionId: payload?.sessionId ?? sessionId,
+          created: payload?.created === true,
+          previousSessionId: payload?.previousSessionId,
+        });
+      } catch (e) {
+        return err("gateway_error", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// oc_sessions_restore_from_archive -- TEMPORARY-#66-RECOVERY-TOOLS
+// ---------------------------------------------------------------------------
+
+export function createSessionsRestoreFromArchiveTool() {
+  return {
+    name: "oc_sessions_restore_from_archive",
+    label: "Restore Session From Archive",
+    description:
+      "Restore a chat whose JSONL got archived to .reset.<ts> or .deleted.<ts>. Reads the archive's header to confirm its `id` matches the requested sessionId, refuses if it doesn't. Renames the archive into place at <sessionsDir>/<sessionId>.jsonl, then calls sessions.repoint with create:true so the sessionKey wires up. Refuses if the archive doesn't exist, the derived path already has a file (would clobber), or the header.id doesn't match. Use for Class 2a (sessions.json points at a missing JSONL but a matching archive exists).",
+    parameters: {
+      type: "object",
+      properties: {
+        key: {
+          type: "string",
+          description: "The sessionKey to reconnect.",
+        },
+        archive: {
+          type: "string",
+          description:
+            "Absolute path to the archive JSONL (e.g. /home/.../<sid>.jsonl.reset.<ts>).",
+        },
+        sessionId: {
+          type: "string",
+          description:
+            "The expected sessionId (the JSONL filename UUID without extension). Used both to verify the archive header.id and to derive the rename target.",
+        },
+      },
+      required: ["key", "archive", "sessionId"],
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      const key = typeof params.key === "string" ? params.key.trim() : "";
+      const archive = typeof params.archive === "string" ? params.archive.trim() : "";
+      const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
+      if (!key) return err("missing_argument", "Pass `key` (the sessionKey to reconnect).");
+      if (!archive) return err("missing_argument", "Pass `archive` (path to the .reset/.deleted file).");
+      if (!sessionId)
+        return err("missing_argument", "Pass `sessionId` (the JSONL filename UUID).");
+
+      const fs = await import("node:fs");
+      const path = await import("node:path");
+
+      if (!fs.existsSync(archive)) {
+        return err("archive_not_found", `archive does not exist: ${archive}`);
+      }
+      // Read header and verify the id matches the requested sessionId.
+      let headerId = null;
+      try {
+        const fd = fs.openSync(archive, "r");
+        try {
+          const buf = Buffer.alloc(2048);
+          const n = fs.readSync(fd, buf, 0, buf.length, 0);
+          const first = buf.subarray(0, n).toString("utf8").split("\n")[0];
+          const parsed = JSON.parse(first);
+          if (parsed?.type === "session" && typeof parsed?.id === "string") {
+            headerId = parsed.id;
+          }
+        } finally {
+          fs.closeSync(fd);
+        }
+      } catch (e) {
+        return err("archive_unreadable", e instanceof Error ? e.message : String(e));
+      }
+      if (headerId !== sessionId) {
+        return err(
+          "header_mismatch",
+          `archive header.id (${headerId ?? "null"}) does not match requested sessionId (${sessionId})`,
+        );
+      }
+
+      const derivedPath = path.join(path.dirname(archive), `${sessionId}.jsonl`);
+      if (fs.existsSync(derivedPath)) {
+        return err(
+          "derived_already_exists",
+          `${derivedPath} already exists; refusing to clobber. Move it aside first.`,
+        );
+      }
+
+      try {
+        fs.renameSync(archive, derivedPath);
+      } catch (e) {
+        return err("rename_failed", e instanceof Error ? e.message : String(e));
+      }
+
+      // Now adopt via sessions.repoint with create:true. If it fails, roll
+      // back the rename so the operator can investigate.
+      try {
+        const payload = await withGateway((c) =>
+          c.request<SessionsRepointPayload & { created?: boolean }>("sessions.repoint", {
+            key,
+            sessionId,
+            create: true,
+          }),
+        );
+        return ok({
+          key: payload?.key ?? key,
+          sessionId,
+          created: payload?.created === true,
+          previousSessionId: payload?.previousSessionId,
+          renamedFrom: archive,
+          renamedTo: derivedPath,
+        });
+      } catch (e) {
+        // Roll back the rename so we don't leave the FS in an unexpected
+        // state (archive gone, sessions.json unchanged).
+        try {
+          fs.renameSync(derivedPath, archive);
+        } catch {
+          // best effort; the rename-back failure is logged but doesn't
+          // change the error we surface to the caller.
+        }
+        return err("adopt_failed", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// oc_sessions_delete -- TEMPORARY-#66-RECOVERY-TOOLS
+// ---------------------------------------------------------------------------
+
+export function createSessionsDeleteTool() {
+  return {
+    name: "oc_sessions_delete",
+    label: "Delete Session (atomic)",
+    description:
+      "Atomically mark a session as deleted across both sessions.json and session_index. Sets `deletedAt`, hides the chat from the UI sidebar, and leaves the transcript JSONL untouched on disk. Use for Class 2 cleanup (chats whose transcript is missing) when the operator has said to tidy them out of the sidebar. NEVER edit sessions.json or session_index by hand for this purpose -- raw edits race the gateway's live writes and corrupt unrelated active sessions. Pass `deleteTranscript: true` to also archive the JSONL (rare; not for Class 2 cleanup).",
+    parameters: {
+      type: "object",
+      properties: {
+        key: {
+          type: "string",
+          description: "The sessionKey to mark deleted.",
+        },
+        deleteTranscript: {
+          type: "boolean",
+          description:
+            "Also archive the JSONL on disk (renames it to <sessionId>.jsonl.deleted.<ts>). Default false; the entry just gets a `deletedAt` marker which is reversible.",
+        },
+      },
+      required: ["key"],
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      const key = typeof params.key === "string" ? params.key.trim() : "";
+      const deleteTranscript = params.deleteTranscript === true;
+      if (!key) return err("missing_argument", "Pass `key` (the sessionKey to delete).");
+      try {
+        const payload = await withGateway((c) =>
+          c.request<{ ok?: boolean; key?: string }>("sessions.delete", {
+            key,
+            ...(deleteTranscript ? { deleteTranscript: true } : {}),
+          }),
+        );
+        return ok({ key: payload?.key ?? key, deleteTranscript });
+      } catch (e) {
+        return err("gateway_error", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// oc_sessions_cache_status -- TEMPORARY-#66-RECOVERY-TOOLS
+// ---------------------------------------------------------------------------
+
+export function createSessionsCacheStatusTool() {
+  return {
+    name: "oc_sessions_cache_status",
+    label: "Session Cache Status",
+    description:
+      "Read-only inspection of the in-process binding cache. Returns size, maxSize, hits, misses, evictions, and hit rate. Use to spot a cache that's running hot (low hit rate = lots of churn) or filling up (evictions > 0 means we've hit the cap and started rolling).",
+    parameters: {
+      type: "object",
+      properties: {},
+    },
+    async execute(_id: string, _params: Record<string, unknown>) {
+      try {
+        const payload = await withGateway((c) =>
+          c.request<SessionsCacheStatusPayload>("sessions.cache_status", {}),
+        );
+        return ok({ cache: payload?.cache });
+      } catch (e) {
+        return err("gateway_error", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}

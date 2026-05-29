@@ -47,26 +47,18 @@ function credTypeBadge(meta: ProviderMeta): string {
 
 /**
  * Inline badge shown next to a model name in the picker. Used to steer
- * operators towards the stable default (Opus 4.6) and flag newer or
- * provisional releases without removing them from the list.
+ * operators towards the current default (Opus 4.8) without removing older
+ * releases from the list.
  */
 function getRecommendation(
   modelId: string,
 ): { label: string; tooltip: string; className: string } | null {
-  if (/(^|\/)claude-opus-4[.-]6(\b|$)/i.test(modelId)) {
+  if (/(^|\/)claude-opus-4[.-]8(\b|$)/i.test(modelId)) {
     return {
       label: "Recommended",
       tooltip:
-        "Opus 4.6 is the current recommended default. Stable behaviour with the full platform.",
+        "Opus 4.8 is the current recommended default. Anthropic's most capable model for complex reasoning and agentic coding.",
       className: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] dark:text-[hsl(var(--status-done))]",
-    };
-  }
-  if (/(^|\/)claude-opus-4[.-]7(\b|$)/i.test(modelId)) {
-    return {
-      label: "Preview",
-      tooltip:
-        "Opus 4.7 is available but not yet the recommended default -- behaviour is still stabilising. Use when you specifically need 4.7.",
-      className: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]",
     };
   }
   return null;
@@ -94,6 +86,41 @@ function writeGcpCookie(enabled: boolean): void {
 
 function isVertexProvider(provider: string): boolean {
   return provider === "google-vertex";
+}
+
+// ---------------------------------------------------------------------------
+// Context-window fit check
+// ---------------------------------------------------------------------------
+
+/**
+ * Multiplier applied on top of the candidate model's published context window
+ * before comparing to the current thread's input-token usage. Matches the
+ * server-side guard in `assertSessionFitsCandidateModel`: a switch is refused
+ * when `currentSessionTokens * MODEL_FIT_MARGIN >= contextWindow`. The 15%
+ * headroom leaves room for one reply + system prompt additions per run.
+ */
+const MODEL_FIT_MARGIN = 1.15;
+
+export type ModelFitStatus = "fits" | "too-small" | "unknown";
+
+export function getModelFitStatus(
+  model: { contextWindow?: number },
+  currentSessionTokens: number | undefined,
+): ModelFitStatus {
+  if (currentSessionTokens === undefined || currentSessionTokens <= 0) return "fits";
+  const ctx = model.contextWindow;
+  if (!ctx || ctx <= 0) return "unknown";
+  return ctx >= currentSessionTokens * MODEL_FIT_MARGIN ? "fits" : "too-small";
+}
+
+/** Human-readable context window: "1M", "200k", or "?" when missing. */
+export function formatContextWindow(n: number | undefined): string {
+  if (!n || n <= 0) return "?";
+  if (n >= 1_000_000) {
+    const m = n / 1_000_000;
+    return Number.isInteger(m) ? `${m}M` : `${m.toFixed(1).replace(/\.0$/, "")}M`;
+  }
+  return `${Math.round(n / 1000)}k`;
 }
 
 // ---------------------------------------------------------------------------
@@ -180,10 +207,25 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
   // the gateway returns is already filtered to the allowlist, so UI-side
   // rules would just add redundancy. See plugin/src/anthropic-catalog.ts.
   {
+    provider: /^openai$/,
+    rules: [
+      // Keep GPT-5.3 and newer; drop everything else (gpt-5.2, gpt-5,
+      // gpt-5-mini/nano, gpt-4*, gpt-3*, etc.).
+      [/gpt-5[.-]5/, true],
+      [/gpt-5[.-]4/, true],
+      [/gpt-5[.-]3/, true],
+      [/gpt-/, false],
+    ],
+  },
+  {
     provider: /^openai-codex$/,
     rules: [
       [/spark/, false],
-      [/gpt-5.1|gpt-5-1/, false],
+      // Keep GPT-5.3 and newer Codex variants; drop the rest.
+      [/gpt-5[.-]5/, true],
+      [/gpt-5[.-]4/, true],
+      [/gpt-5[.-]3/, true],
+      [/gpt-/, false],
     ],
   },
   {
@@ -211,8 +253,8 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
     provider: /^openrouter$/,
     rules: [
       // -- Anthropic --
+      [/anthropic\/claude-opus-4[.-]8/, true],
       [/anthropic\/claude-opus-4[.-]7/, true],
-      [/anthropic\/claude-opus-4[.-]6/, true],
       [/anthropic\/claude-sonnet-4[.-]6/, true],
       [/anthropic\/claude-haiku-4[.-]5/, true],
       [/anthropic\/claude/, false],
@@ -220,7 +262,7 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
       // -- OpenAI --
       [/openai\/gpt-5[.-]5/, true],
       [/openai\/gpt-5[.-]4/, true],
-      [/openai\/gpt-5-nano/, true],
+      [/openai\/gpt-5[.-]3/, true],
       [/openai\/gpt-audio/, true],
       [/openai\/gpt-oss-120b/, true],
       [/openai\/o3/, true],
@@ -391,6 +433,7 @@ export function ModelPickerModal({
   models,
   connectedProviders,
   currentModel,
+  currentSessionTokens,
   onSelect,
   onClear,
   onClose,
@@ -398,6 +441,14 @@ export function ModelPickerModal({
   models: ModelChoice[];
   connectedProviders?: ProviderMeta[];
   currentModel?: string;
+  /**
+   * Current thread's input-token usage. When set, models whose published
+   * context window can't hold this thread (with the same 1.15x margin as the
+   * server guard) are rendered disabled with a "Too small for this thread"
+   * caption. The server is the source of truth — this is a UX hint that
+   * prevents a round-trip refusal.
+   */
+  currentSessionTokens?: number;
   onSelect: (modelId: string) => void;
   /** Called when the user clicks the already-selected model (toggle off). */
   onClear?: () => void;
@@ -482,7 +533,9 @@ export function ModelPickerModal({
     return list;
   }, [models, search, providerFilter, showGcp]);
 
-  // Group filtered models by display name, sorted within each group
+  // Group filtered models by display name, sorted within each group.
+  // When a current-session size is known, sink "too small" models below
+  // the fitting ones so the user sees viable options first.
   const grouped = useMemo(() => {
     const map = new Map<string, ModelChoice[]>();
     for (const m of filtered) {
@@ -492,10 +545,21 @@ export function ModelPickerModal({
       map.set(display, group);
     }
     for (const [key, group] of map) {
-      map.set(key, sortModels(group));
+      const tierSorted = sortModels(group);
+      if (currentSessionTokens === undefined || currentSessionTokens <= 0) {
+        map.set(key, tierSorted);
+        continue;
+      }
+      const fits: ModelChoice[] = [];
+      const tooSmall: ModelChoice[] = [];
+      for (const m of tierSorted) {
+        if (getModelFitStatus(m, currentSessionTokens) === "too-small") tooSmall.push(m);
+        else fits.push(m);
+      }
+      map.set(key, [...fits, ...tooSmall]);
     }
     return map;
-  }, [filtered]);
+  }, [filtered, currentSessionTokens]);
 
   /*
    * Vibrant Figma mirror for the model picker:
@@ -553,6 +617,21 @@ export function ModelPickerModal({
           <X className="w-4 h-4" />
         </button>
       </div>
+
+      {/*
+       * Thread-size banner — surfaces the number that explains why some
+       * models are disabled. Only shown when the caller knows the current
+       * session's token usage.
+       */}
+      {currentSessionTokens !== undefined && currentSessionTokens > 0 && (
+        <div className="shrink-0 border-b border-border bg-muted/40 px-6 py-2 text-[12px] text-muted-foreground">
+          This thread holds about{" "}
+          <span className="font-semibold text-foreground">
+            {formatContextWindow(currentSessionTokens)}
+          </span>{" "}
+          tokens — models with a smaller context window are disabled.
+        </div>
+      )}
 
       {/* Provider filter chips */}
       {allProviders.length > 1 && (
@@ -639,20 +718,37 @@ export function ModelPickerModal({
                         currentModel === qualifiedId ||
                         currentModel === m.id;
                       const recommendation = getRecommendation(m.id);
+                      const fit = getModelFitStatus(m, currentSessionTokens);
+                      // Never disable the currently-active model: if the
+                      // thread grew past its window after selection, the user
+                      // still needs the row clickable to switch away or clear.
+                      const tooSmall = fit === "too-small" && !selected;
                       return (
                         <button
                           key={m.id}
                           type="button"
-                          onClick={() => selected && onClear ? onClear() : onSelect(qualifiedId)}
+                          disabled={tooSmall}
+                          onClick={() => {
+                            if (tooSmall) return;
+                            if (selected && onClear) onClear();
+                            else onSelect(qualifiedId);
+                          }}
+                          title={
+                            tooSmall && currentSessionTokens
+                              ? `Too small: this thread is ~${formatContextWindow(currentSessionTokens)}; ${m.name}'s window is ${formatContextWindow(m.contextWindow)}.`
+                              : undefined
+                          }
                           className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-left transition-all ${
-                            selected
-                              ? "bg-brand-icon/10 border-2 border-brand-icon shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.35)]"
-                              : "hover:bg-muted border border-transparent hover:border-brand-icon/30"
+                            tooSmall
+                              ? "opacity-50 cursor-not-allowed border border-transparent"
+                              : selected
+                                ? "bg-brand-icon/10 border-2 border-brand-icon shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.35)]"
+                                : "hover:bg-muted border border-transparent hover:border-brand-icon/30"
                           }`}
                         >
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className={`text-[14px] truncate ${selected ? "font-bold text-brand-icon" : "font-semibold text-foreground"}`}>
+                              <span className={`text-[14px] truncate ${selected && !tooSmall ? "font-bold text-brand-icon" : "font-semibold text-foreground"}`}>
                                 {m.name}
                               </span>
                               {m.reasoning && (
@@ -671,14 +767,27 @@ export function ModelPickerModal({
                               <span className="text-[11px] text-muted-foreground font-mono truncate">
                                 {m.id}
                               </span>
-                              {m.contextWindow && (
-                                <span className="text-[10px] text-muted-foreground/60 shrink-0 px-1.5 py-0.5 rounded-full bg-muted">
-                                  {Math.round(m.contextWindow / 1000)}k
+                              {/*
+                               * Always render the context-window pill. When the
+                               * catalogue lacks the field we show "?" so the
+                               * gap is visible instead of silently hidden.
+                               */}
+                              <span
+                                className={`text-[11px] shrink-0 px-1.5 py-0.5 rounded-full bg-muted font-medium ${
+                                  tooSmall ? "text-destructive" : "text-muted-foreground"
+                                }`}
+                                title={m.contextWindow ? `Context window: ${m.contextWindow.toLocaleString()} tokens` : "Context window unknown"}
+                              >
+                                {formatContextWindow(m.contextWindow)}
+                              </span>
+                              {tooSmall && (
+                                <span className="text-[10px] font-semibold text-destructive shrink-0">
+                                  Too small for this thread
                                 </span>
                               )}
                             </div>
                           </div>
-                          {selected && (
+                          {selected && !tooSmall && (
                             <div className="w-6 h-6 rounded-full bg-brand-icon text-white flex items-center justify-center shrink-0 shadow-sm">
                               <Check className="w-3.5 h-3.5" strokeWidth={3} />
                             </div>
