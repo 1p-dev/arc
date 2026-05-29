@@ -33,14 +33,21 @@ const UI_VERSION = (() => {
 const settingsTabs = ["Site", "Gateway", "Providers", "Appearance", "Search", "Fold", "Voice"] as const;
 type SettingsTab = (typeof settingsTabs)[number];
 
-// Tabs hidden from the visible tab bar. The full `settingsTabs` list is
-// still used for URL → tab resolution so saved deep links like
-// `/settings/gateway` still resolve their content; we just don't render
-// a chip for them. Move a tab back into the bar by deleting it from this
-// set.
+// Tabs hidden from the visible tab bar UNLESS Development mode is on.
+// The full `settingsTabs` list is still used for URL → tab resolution so
+// saved deep links like `/settings/gateway` still resolve their content;
+// we just don't render the chip in the bar by default. Flip the
+// Development toggle in Settings → Site to reveal Gateway / Search /
+// Fold — those panels expose internal-leaning diagnostics
+// (build versions, search-indexer status, Fold provenance) that we want
+// available to power users without crowding the default chrome.
 const HIDDEN_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set(["Gateway", "Search", "Fold"]);
 
 export default function Settings() {
+  // Development mode reveals the diagnostic tabs (Gateway / Search /
+  // Fold) and the Development sidebar items. Persisted in localStorage
+  // via DevelopmentModeContext; toggled in Settings → Site.
+  const { developmentMode } = useDevelopmentMode();
   const gateway = useGateway();
   const jobsApi = useJobsApi();
   const { status, error } = useGatewayStatus();
@@ -203,7 +210,7 @@ export default function Settings() {
   const recentRuns = searchStatus?.runs?.recent ?? [];
   const stickyHeader = (
     <div className="flex items-center border-b border-border bg-card px-4 overflow-x-auto scrollbar-none">
-      {settingsTabs.filter((tab) => !HIDDEN_SETTINGS_TABS.has(tab)).map((tab) => {
+      {settingsTabs.filter((tab) => developmentMode || !HIDDEN_SETTINGS_TABS.has(tab)).map((tab) => {
         const isActive = activeTab === tab;
         return (
           <button
