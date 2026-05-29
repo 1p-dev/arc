@@ -19,3 +19,5 @@ disable-model-invocation: true
 - Check if a tool is loaded → `tools_search({name})`. Reads `loaded: true|false`. Don't probe by calling the tool with fake args — that fires the real RPC and pollutes notes with nothing.
 
 - Tool returns "not found" → `tools_load({ tools: ["<name>"] })`, reply `NO_REPLY`, retry next turn. Routine, not a bug.
+
+- When the user uploads a file, do a quick context search for any tools that may help with that file (eg: markitdown for certain doc types like office/pdf)
