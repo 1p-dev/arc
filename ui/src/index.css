@@ -136,9 +136,10 @@
     --highlight: oklch(0.852 0.199 91.936);
     --brand: oklch(0.275 0.077 273.66);        /* navy #232351 as oklch    */
 
-    /* Typography */
-    --font-size-sidebar: 0.9375rem; /* 15px */
-    --font-size-body: 1.0625rem;    /* 17px */
+    /* Typography — ChatGPT parity (16px body, 14px sidebar, 1.5 line-height) */
+    --font-size-sidebar: 0.875rem;  /* 14px */
+    --font-size-body: 1rem;         /* 16px */
+    --font-size-body-line-height: 1.5;
   }
 
   .dark {
@@ -266,8 +267,7 @@
   body {
     @apply bg-background text-foreground font-sans;
     font-size: var(--font-size-body);
-    /* Inter glyph + tracking tuning — matches the SiGMA Figma typography
-     * (Inter Regular/Medium/SemiBold with subtle negative letter-spacing). */
+    line-height: var(--font-size-body-line-height);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11", "ss01";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;

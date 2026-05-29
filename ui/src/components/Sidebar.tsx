@@ -415,10 +415,10 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
                 <div key={s.key} className="group relative rounded-full hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent transition-colors">
                   <button
                     onClick={() => openSession(s.key)}
-                    className="w-full text-left px-3 py-2 text-[14px] font-semibold text-sidebar-foreground flex items-center gap-2.5 min-w-0"
+                    className="w-full text-left px-2.5 py-1.5 text-sm font-normal text-sidebar-foreground flex items-center gap-2.5 min-w-0"
                     title={title}
                   >
-                    <MessageSquare className="w-[18px] h-[18px] shrink-0 text-brand-icon" strokeWidth={2} />
+                    <MessageSquare className="w-4 h-4 shrink-0 text-brand-icon" strokeWidth={2} />
                     <span className="truncate flex-1">{title}</span>
                   </button>
                   {busyKeys.has(s.key) ? (
@@ -482,7 +482,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
                   <div key={s.key} className="group relative rounded-full hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent transition-colors">
                     <button
                       onClick={() => openSession(s.key)}
-                      className="w-full text-left px-3 py-2 text-[14px] font-semibold text-sidebar-foreground flex items-center gap-2.5 min-w-0"
+                      className="w-full text-left px-2.5 py-1.5 text-sm font-normal text-sidebar-foreground flex items-center gap-2.5 min-w-0"
                       title={title}
                     >
                       {/*
@@ -492,7 +492,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
                        * makes the list read as "chat thread with a
                        * timestamp" rather than just a clickable string.
                        */}
-                      <MessageSquare className="w-[18px] h-[18px] shrink-0 text-brand-icon" strokeWidth={2} />
+                      <MessageSquare className="w-4 h-4 shrink-0 text-brand-icon" strokeWidth={2} />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 min-w-0">
                           {isPinned && <Pin className="w-3 h-3 text-muted-foreground shrink-0" />}
@@ -598,7 +598,7 @@ const OPEN_MENU_KEY = "aa:openMenu";
 // match the design. Persisted values from older builds (typically ~256)
 // fall outside the new clamp and gracefully reset to the new default.
 const SIDEBAR_WIDTH_KEY = "aa:sidebarWidth";
-const SIDEBAR_DEFAULT_WIDTH = 264;
+const SIDEBAR_DEFAULT_WIDTH = 260;
 const SIDEBAR_MIN_WIDTH = 220;
 const SIDEBAR_MAX_WIDTH = 340;
 
@@ -761,10 +761,10 @@ export default function Sidebar() {
                       navigate("/");
                     }
                   }}
-                  className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center" : "px-4 py-2 gap-2"} flex items-center rounded-full text-[15px] font-semibold transition-colors ${newChatClasses}`}
+                  className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center" : "px-2.5 py-1.5 gap-2"} flex items-center rounded-full text-sm font-normal transition-colors ${newChatClasses}`}
                   title={collapsed && !mobileOpen ? item.label : undefined}
                 >
-                  <item.icon className={`w-[22px] h-[22px] shrink-0 ${iconColorClass}`} strokeWidth={2} />
+                  <item.icon className={`w-5 h-5 shrink-0 ${iconColorClass}`} strokeWidth={2} />
                   {(!collapsed || mobileOpen) && (
                     <>
                       <span className="flex-1">{item.label}</span>
@@ -796,11 +796,11 @@ export default function Sidebar() {
                   <NavLink
                     key={child.to}
                     to={child.to}
-                    className={`flex items-center gap-3 pl-9 pr-4 py-2 rounded-full text-sm font-semibold transition-colors ${
+                    className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-full text-sm font-normal transition-colors ${
                       childActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
                     }`}
                   >
-                    <child.icon className="w-[18px] h-[18px] shrink-0 text-brand-icon" strokeWidth={2} />
+                    <child.icon className="w-4 h-4 shrink-0 text-brand-icon" strokeWidth={2} />
                     <span>{child.label}</span>
                   </NavLink>
                 );
@@ -811,11 +811,11 @@ export default function Sidebar() {
         <button
           onClick={() => toggleMenu("manage")}
           title={collapsed && !mobileOpen ? "Manage" : undefined}
-          className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center" : "px-4 py-2 gap-2 w-full"} flex items-center rounded-full text-[15px] font-semibold transition-colors ${
+          className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center" : "px-2.5 py-1.5 gap-2 w-full"} flex items-center rounded-full text-sm font-normal transition-colors ${
             isManageItemActive && !manageMenuOpen ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
           }`}
         >
-          <LayoutGrid className="w-[22px] h-[22px] shrink-0 text-brand-icon" strokeWidth={2} />
+          <LayoutGrid className="w-5 h-5 shrink-0 text-brand-icon" strokeWidth={2} />
           {(!collapsed || mobileOpen) && (
             <>
               <span className="flex-1 text-left">Manage</span>
@@ -829,11 +829,11 @@ export default function Sidebar() {
             <NavLink
               key={item.to}
               to={item.to}
-              className={`flex items-center gap-3 pl-9 pr-4 py-2 rounded-full text-sm font-semibold transition-colors ${
+              className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-full text-sm font-normal transition-colors ${
                 isActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
               }`}
             >
-              <item.icon className="w-[18px] h-[18px] shrink-0 text-brand-icon" strokeWidth={2} />
+              <item.icon className="w-4 h-4 shrink-0 text-brand-icon" strokeWidth={2} />
               <span className="flex-1">{item.label}</span>
             </NavLink>
           );
@@ -843,11 +843,11 @@ export default function Sidebar() {
             <button
               onClick={() => toggleMenu("dev")}
               title={collapsed && !mobileOpen ? "Advanced" : undefined}
-              className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center" : "px-4 py-2 gap-2 w-full"} flex items-center rounded-full text-[15px] font-semibold transition-colors ${
+              className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center" : "px-2.5 py-1.5 gap-2 w-full"} flex items-center rounded-full text-sm font-normal transition-colors ${
                 isDevItemActive && !devMenuOpen ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
               }`}
             >
-              <FlaskConical className="w-[22px] h-[22px] shrink-0 text-brand-icon" strokeWidth={2} />
+              <FlaskConical className="w-5 h-5 shrink-0 text-brand-icon" strokeWidth={2} />
               {(!collapsed || mobileOpen) && (
                 <>
                   <span className="flex-1 text-left">Advanced</span>
@@ -861,11 +861,11 @@ export default function Sidebar() {
                 <NavLink
                   key={item.to}
                   to={item.to}
-                  className={`flex items-center gap-3 pl-9 pr-4 py-2 rounded-full text-sm font-semibold transition-colors ${
+                  className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-full text-sm font-normal transition-colors ${
                     isActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
                   }`}
                 >
-                  <item.icon className="w-[18px] h-[18px] shrink-0 text-brand-icon" strokeWidth={2} />
+                  <item.icon className="w-4 h-4 shrink-0 text-brand-icon" strokeWidth={2} />
                   <span>{item.label}</span>
                 </NavLink>
               );
@@ -920,14 +920,6 @@ export default function Sidebar() {
           </button>
           {!collapsed && (
             <>
-              {/*
-               * Name + role becomes the trigger for a labeled dropdown
-               * menu — feedback was that the bare LogOut door-glyph in
-               * the icon row left people asking "what is that". By
-               * moving Settings + Log out behind a click on the user
-               * card (with their full text labels in the menu), nobody
-               * has to guess what an icon means.
-               */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
@@ -962,6 +954,13 @@ export default function Sidebar() {
                 />
               </DropdownMenu>
               <button
+                onClick={() => navigate("/settings")}
+                className="shrink-0 w-8 h-8 rounded-lg items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors hidden md:flex"
+                title="Settings"
+              >
+                <Settings className="w-4 h-4" strokeWidth={2} />
+              </button>
+              <button
                 onClick={() => setMobileOpen(false)}
                 className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors md:hidden"
                 title="Close menu"
@@ -970,12 +969,15 @@ export default function Sidebar() {
               </button>
             </>
           )}
-          {/*
-           * Collapsed state: same dropdown, anchored to a small chevron
-           * under the avatar (since there's no name text to click). The
-           * avatar above still toggles re-expand on click.
-           */}
           {collapsed && (
+            <>
+            <button
+              onClick={() => navigate("/settings")}
+              className="shrink-0 w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
+              title="Settings"
+            >
+              <Settings className="w-4 h-4" strokeWidth={2} />
+            </button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
@@ -1003,6 +1005,7 @@ export default function Sidebar() {
                 }}
               />
             </DropdownMenu>
+            </>
           )}
         </div>
       </div>
