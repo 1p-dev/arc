@@ -562,12 +562,6 @@ const navItems: NavGroup[] = [
   { to: "/dashboard", label: "Dashboard", icon: Home },
   { to: "/", label: "New chat", icon: MessageSquare },
   { to: "/agents", label: "Agents", icon: MessageCircle },
-  // Top-level Automations hub (Frank's 2026-05-29 customer-feedback ask):
-  // consolidated landing page with Active / Flows / Jobs / Scheduled sub-
-  // tabs, so operators don't have to dig under "Manage" to find what's
-  // running. The four sibling entries that used to live in manageNavItems
-  // (Flows / Jobs / Automations / Scheduled Jobs) were removed below so
-  // there's a single, obvious entry point.
   { to: "/automations", label: "Automations", icon: Zap },
 ];
 
@@ -608,19 +602,8 @@ const SIDEBAR_DEFAULT_WIDTH = 264;
 const SIDEBAR_MIN_WIDTH = 220;
 const SIDEBAR_MAX_WIDTH = 340;
 
-/**
- * Help link target — the customer-support docs. Pinned constant so
- * the URL change lives in one place if it ever moves.
- */
 const HELP_URL = "https://host.example.com/help/";
 
-/**
- * Shared account-menu content rendered by both the expanded and collapsed
- * sidebar account triggers. Modeled on the ChatGPT bottom-left avatar menu:
- * Settings, Help, separator, Log out. Replaces the prior split UI where
- * Settings was a free-floating cog button next to a Log-out-only dropdown
- * (people did not know where to look).
- */
 function AccountMenuContent({
   side,
   align,
@@ -639,10 +622,7 @@ function AccountMenuContent({
         Settings
       </DropdownMenuItem>
       <DropdownMenuItem
-        onClick={() => {
-          // Open in a new tab so the docs site doesn't take over the chat.
-          window.open(HELP_URL, "_blank", "noopener,noreferrer");
-        }}
+        onClick={() => window.open(HELP_URL, "_blank", "noopener,noreferrer")}
       >
         <HelpCircle className="w-4 h-4 mr-2" strokeWidth={2} />
         Help
@@ -788,13 +768,6 @@ export default function Sidebar() {
                   {(!collapsed || mobileOpen) && (
                     <>
                       <span className="flex-1">{item.label}</span>
-                      {/*
-                       * Active-flow badge moved up here from the old Manage →
-                       * Flows entry: now that Automations is the top-level
-                       * landing for anything running, the badge belongs on
-                       * the parent entry so operators see it without
-                       * expanding Manage.
-                       */}
                       {item.to === "/automations" && activeFlowRunCount > 0 && (
                         <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))] text-[10px] font-semibold tabular-nums">
                           {activeFlowRunCount}
@@ -842,11 +815,6 @@ export default function Sidebar() {
             isManageItemActive && !manageMenuOpen ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
           }`}
         >
-          {/*
-           * Swapped Cog → LayoutGrid (user feedback). The
-           * cog made operators mistake this for Settings; LayoutGrid reads
-           * as "panel of things to manage" instead of "configuration".
-           */}
           <LayoutGrid className="w-[22px] h-[22px] shrink-0 text-brand-icon" strokeWidth={2} />
           {(!collapsed || mobileOpen) && (
             <>
@@ -879,12 +847,6 @@ export default function Sidebar() {
                 isDevItemActive && !devMenuOpen ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
               }`}
             >
-              {/*
-               * Swapped the custom AdvancedIcon (concentric circles, gear-
-               * like) for a chemistry flask — same customer-call feedback:
-               * the old icon read as another Settings cog. Flask signals
-               * "experimental / power-user" without overlapping Settings.
-               */}
               <FlaskConical className="w-[22px] h-[22px] shrink-0 text-brand-icon" strokeWidth={2} />
               {(!collapsed || mobileOpen) && (
                 <>
@@ -965,14 +927,6 @@ export default function Sidebar() {
                * moving Settings + Log out behind a click on the user
                * card (with their full text labels in the menu), nobody
                * has to guess what an icon means.
-               */}
-              {/*
-               * ChatGPT-style account menu: clicking the name/role opens a
-               * dropdown with Settings, Help, Log out. Previously Settings
-               * sat as a separate cog button outside the dropdown — user feedback was that operators couldn't find
-               * Settings because they expected it inside the account menu
-               * (ChatGPT pattern), not as a free-floating icon next to it.
-               * Help is brand-new; it deep-links to host.example.com/help.
                */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

@@ -4,12 +4,6 @@ import path from "path";
 import { componentTagger } from "lovable-tagger";
 import fs from "fs";
 
-// Frank wanted version numbers back at the bottom of the site for
-// debugging — inject the UI build version (package.json) + a short git
-// SHA so the footer in Sidebar.tsx can render `ui v<x> · gw v<y>`
-// without any runtime fetch. Gateway version is surfaced separately
-// via the hello-ok handshake (useServerInfo) so we don't try to read
-// it here.
 const pkgJson = JSON.parse(
   fs.readFileSync(path.resolve(__dirname, "package.json"), "utf8"),
 ) as { version?: string };
@@ -26,7 +20,7 @@ try {
       uiCommit = head.slice(0, 7);
     }
   }
-} catch { /* best-effort, footer just hides commit */ }
+} catch { /* missing .git — leave commit blank */ }
 
 // Load dev certs only in development mode
 const loadDevCerts = (mode: string) => {

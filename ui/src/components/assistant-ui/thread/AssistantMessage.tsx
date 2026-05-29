@@ -111,22 +111,6 @@ function useMessageSegments(message: ReturnType<typeof useMessage>) {
   return { segments, isRunning: !!isRunning };
 }
 
-/**
- * Server emits a short ack ("Model set to anthropic/claude-opus-4-8.") as a
- * gateway-injected assistant message after every `/model` directive. The
- * model is already shown on the picker button + the next assistant reply's
- * model badge, so the ack just pushes the chat down on every switch. Match
- * the directive-handling.impl.ts formats exactly and suppress only those.
- *
- * Pattern matches:
- *   "Model set to <provider>/<model>."
- *   "Model set to <alias> (<provider>/<model>)."
- *   "Model reset to default (<provider>/<model>)."
- *
- * Multi-directive acks (model + queue + thinking, separated by blank lines)
- * still render so the operator sees the other changes. Only suppresses
- * single-line model-only acks.
- */
 const MODEL_DIRECTIVE_ACK_RE = /^Model (set to|reset to default)\s.+\.\s*$/;
 
 export const AssistantMessage = memo(function AssistantMessage() {
@@ -134,15 +118,12 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const artifactStreaming = useContext(ArtifactStreamingContext);
   const { segments, isRunning } = useMessageSegments(message);
 
-  // Early-exit for the `/model` ack — return nothing so the row collapses.
-  const ackText = (() => {
-    if (!Array.isArray(message.content) || message.content.length !== 1) return null;
+  if (Array.isArray(message.content) && message.content.length === 1) {
     const part = message.content[0];
-    if (part.type !== "text" || typeof part.text !== "string") return null;
-    const trimmed = part.text.trim();
-    return MODEL_DIRECTIVE_ACK_RE.test(trimmed) ? trimmed : null;
-  })();
-  if (ackText) return null;
+    if (part.type === "text" && typeof part.text === "string" && MODEL_DIRECTIVE_ACK_RE.test(part.text.trim())) {
+      return null;
+    }
+  }
 
   const { agentName } = useChatComposer();
   const agents = useAgentList();

@@ -133,13 +133,6 @@ const App = () => (
                     <Route path="/debug/logs" element={<LogViewer />} />
                     <Route path="/backups" element={<Backups />} />
                     <Route path="/manage/automations" element={<Automations />} />
-                    {/*
-                     * New top-level Automations hub (Frank's customer feedback
-                     * 2026-05-29). Single landing for Active / Flows / Jobs /
-                     * Scheduled with the Active aggregator as the default.
-                     * /manage/automations above stays for the Node-RED control
-                     * plane so deep links keep resolving.
-                     */}
                     <Route path="/automations" element={<AutomationsHub />} />
                     <Route path="/automations/flows" element={<AutomationsHub />} />
                     <Route path="/automations/jobs" element={<AutomationsHub />} />

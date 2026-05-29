@@ -17,8 +17,5 @@ interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
 
-// Build-time constants injected by `define` in vite.config.ts. The
-// version footer at the bottom of the sidebar reads these so we can
-// answer "what build are we on?" without a runtime fetch.
 declare const __APP_VERSION__: string;
 declare const __APP_COMMIT__: string;

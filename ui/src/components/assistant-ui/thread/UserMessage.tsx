@@ -48,18 +48,6 @@ export const UserMessage = memo(function UserMessage() {
     ? message.content
     : extractMessageText(getUserContentParts(message.content));
 
-  // Model picker fires `/model <id>` as a chat message so the gateway's
-  // directive handler runs ([openclaw/src/auto-reply/reply/directive-handling.impl.ts]).
-  // Without this guard, every model switch leaves a visible user bubble
-  // ("/model claude-opus-4-8") on top of the gateway's "Model set to ..."
-  // ack — two new rows per switch, pushing the conversation down. The
-  // active model is already surfaced on the picker button and on each
-  // assistant reply's metadata badge, so the slash command itself is
-  // pure plumbing the operator never needs to see. Suppress.
-  //
-  // Conservative match: only a bare `/model <id>` line (optional leading
-  // whitespace, no trailing text), so an operator typing `/model foo
-  // please also ...` still renders normally.
   if (/^\s*\/model(\s+\S+)?\s*$/.test(rawText)) {
     return null;
   }
