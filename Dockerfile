@@ -8,6 +8,11 @@
 # Global ARG -- must be before the first FROM to be usable in FROM instructions.
 # Pin to a specific commit tag (g1-<short-sha>) for reproducible builds.
 # Update OPENCLAW_COMMIT when upgrading the fork -- see SETUP.md.
+#
+# MUST be the 7-character short SHA. The openclaw G1 CI publishes tags as
+# `g1-${SHORT_SHA}` using `git rev-parse --short=7`, so an 8-char value here
+# produces `ghcr.io/agency-agent/openclaw:g1-<longer>: not found` at CI build
+# time. Get the right SHA with: git -C openclaw rev-parse --short=7 origin/g1
 ARG OPENCLAW_COMMIT=bbbf941
 
 # Claw binary image. CI passes the claw-code submodule short-sha; local builds
