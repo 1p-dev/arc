@@ -715,6 +715,7 @@ function SiteSection() {
   const { settings, update } = useSiteSettings();
   const { devMode, setDevMode } = useDevMode();
   const { developmentMode, setDevelopmentMode } = useDevelopmentMode();
+  const serverInfo = useServerInfo();
   const inputCls = "w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
 
   return (
@@ -779,6 +780,61 @@ function SiteSection() {
         )}
       </div>
     </div>
+
+    {/*
+     * Versions panel. Frank's debug ask: surface UI build + gateway
+     * version somewhere persistent so it's quick to tell which combo an
+     * operator is on. Lives behind the Development toggle (alongside
+     * Gateway / Search / Fold tabs) so the default chrome stays clean,
+     * and renders as the very last card in the Site tab so debug
+     * info reads as a "bottom of the page" stripe. Each value gets
+     * its own labelled container chip — `Label · value` pills set on
+     * a card with a hairline border, matching the search-scope chip
+     * style above the main pane.
+     */}
+    {developmentMode && (
+      <div className="bg-card border border-border rounded-xl p-6 space-y-4">
+        <div>
+          <h2 className="text-base font-semibold text-foreground mb-0.5">Versions</h2>
+          <p className="text-xs text-muted-foreground">Debug build identifiers — share these when filing an issue.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <VersionChip label="UI" value={`v${__APP_VERSION__}`} />
+          {__APP_COMMIT__ && <VersionChip label="UI commit" value={__APP_COMMIT__} mono />}
+          <VersionChip
+            label="Gateway"
+            value={serverInfo ? `v${serverInfo.version}` : "—"}
+            muted={!serverInfo}
+          />
+          {serverInfo?.host && <VersionChip label="Host" value={serverInfo.host} mono />}
+        </div>
+      </div>
+    )}
+    </div>
+  );
+}
+
+function VersionChip({
+  label,
+  value,
+  mono = false,
+  muted = false,
+}: { label: string; value: string; mono?: boolean; muted?: boolean }) {
+  return (
+    <div
+      className="inline-flex items-center gap-2 rounded-full border border-border bg-background pl-3 pr-3.5 py-1.5"
+      title={`${label}: ${value}`}
+    >
+      <span className="text-[11px] uppercase tracking-wider font-semibold text-muted-foreground/80">
+        {label}
+      </span>
+      <span
+        className={`text-xs font-medium ${muted ? "text-muted-foreground" : "text-foreground"} ${
+          mono ? "font-mono" : ""
+        }`}
+      >
+        {value}
+      </span>
     </div>
   );
 }

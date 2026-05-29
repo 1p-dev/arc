@@ -15,7 +15,6 @@ import { GatewayContext } from "@/gateway/store";
 import { saveConfig, defaultConfig, loadConfig, getApiUrl, isDirectMode } from "@/gateway/settings";
 import { createSidecarApi } from "@/gateway/sidecarApi";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
-import { useServerInfo } from "@/gateway/hooks";
 import { sessionTitle, cleanTitle } from "@/components/session-helpers";
 import {
   DropdownMenu,
@@ -670,7 +669,6 @@ export default function Sidebar() {
   const location = useLocation();
   const navigate = useNavigate();
   const gateway = useContext(GatewayContext);
-  const serverInfo = useServerInfo();
   const { devMode } = useDevMode();
   const { developmentMode } = useDevelopmentMode();
   const showDevelopmentMenu = DEVELOPMENT_ENABLED && developmentMode;
@@ -1003,36 +1001,6 @@ export default function Sidebar() {
             </>
           )}
         </div>
-        {/*
-         * Version footer. Frank asked for the version numbers back at
-         * the bottom of the site so he can quickly tell which UI build
-         * + gateway combination an operator is on when debugging. UI
-         * version comes from package.json (injected at build time via
-         * vite `define`); gateway version is the hello-ok `serverInfo`
-         * the gateway sends on connect. Collapsed-rail shows the short
-         * SHA only so it still fits the 54px column.
-         */}
-        {collapsed ? (
-          <div
-            className="mt-2 text-[9px] text-muted-foreground text-center tracking-tight leading-tight select-none"
-            title={`UI v${__APP_VERSION__}${__APP_COMMIT__ ? ` (${__APP_COMMIT__})` : ""}${serverInfo ? ` · Gateway v${serverInfo.version}` : ""}`}
-          >
-            {__APP_COMMIT__ || `v${__APP_VERSION__}`}
-          </div>
-        ) : (
-          <div
-            className="mt-2 text-[10px] text-muted-foreground/80 leading-tight select-text font-mono"
-            title={serverInfo?.host ? `Gateway host: ${serverInfo.host}` : undefined}
-          >
-            <span>ui v{__APP_VERSION__}{__APP_COMMIT__ ? ` · ${__APP_COMMIT__}` : ""}</span>
-            {serverInfo && (
-              <>
-                <span className="mx-1.5 opacity-60">·</span>
-                <span>gw v{serverInfo.version}</span>
-              </>
-            )}
-          </div>
-        )}
       </div>
     </>
   );
