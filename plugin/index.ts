@@ -383,26 +383,33 @@ const teamOrchestration = {
     registerOnboardRpcs(api, stateDir);
 
     // --- Backup / Restore ---
-    (async () => {
-      try {
-        const { configureSkillRoots } = await import("./src/backup/pack.js");
-        const { configureSkillApplyRoot } = await import("./src/backup/apply.js");
-        const { registerBackupGatewayMethods } = await import("./src/backup/gateway.js");
-        const { startBackupTtlCleaner } = await import("./src/backup/ttl-cleaner.js");
-        const { resolveSkillsDirCandidates } = await import("./src/skills-sync.js");
-        const syncedSkillsDir = nodePath.join(os.homedir(), ".openclaw", "skills");
-        const bundledSkillDirs = resolveSkillsDirCandidates();
-        configureSkillRoots([syncedSkillsDir, ...bundledSkillDirs]);
-        configureSkillApplyRoot(syncedSkillsDir);
-        registerBackupGatewayMethods(api, { platformVersion: getBuildInfo().commit });
-        startBackupTtlCleaner();
-        api.logger?.info?.("[backup] gateway methods registered, TTL cleaner started");
-      } catch (err) {
-        api.logger?.warn?.(
-          `backup module wiring failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
-    })();
+    // Guarded: the backup gateway methods land in the shared gateway registry
+    // (re-registration is a deduped no-op warning) and startBackupTtlCleaner is
+    // a process-global timer, so wiring once per process is correct. Without the
+    // guard the 5 dynamic imports + wiring repeated on every re-register.
+    if (!(globalThis as any).__backupWired) {
+      (globalThis as any).__backupWired = true;
+      (async () => {
+        try {
+          const { configureSkillRoots } = await import("./src/backup/pack.js");
+          const { configureSkillApplyRoot } = await import("./src/backup/apply.js");
+          const { registerBackupGatewayMethods } = await import("./src/backup/gateway.js");
+          const { startBackupTtlCleaner } = await import("./src/backup/ttl-cleaner.js");
+          const { resolveSkillsDirCandidates } = await import("./src/skills-sync.js");
+          const syncedSkillsDir = nodePath.join(os.homedir(), ".openclaw", "skills");
+          const bundledSkillDirs = resolveSkillsDirCandidates();
+          configureSkillRoots([syncedSkillsDir, ...bundledSkillDirs]);
+          configureSkillApplyRoot(syncedSkillsDir);
+          registerBackupGatewayMethods(api, { platformVersion: getBuildInfo().commit });
+          startBackupTtlCleaner();
+          api.logger?.info?.("[backup] gateway methods registered, TTL cleaner started");
+        } catch (err) {
+          api.logger?.warn?.(
+            `backup module wiring failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      })();
+    }
 
     // --- Gateway methods ---
     // All job.* gateway methods + agent.tasks live in src/rpc/job.ts.
