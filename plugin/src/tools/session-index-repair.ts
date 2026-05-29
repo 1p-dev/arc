@@ -44,8 +44,8 @@ import * as fs from "fs";
 import { loadSessionStore, getStateDir, parseAgentIdFromKey } from "./debug-utils.js";
 import {
   sessionIndexList,
-  sessionIndexBulkUpsert,
-  type SessionIndexBulkEntry,
+  sessionIndexRepairSessionIds,
+  type SessionIndexSessionIdRepairEntry,
 } from "../session-index.js";
 
 const DEFAULT_MAX_FIXES = 200;
@@ -319,19 +319,19 @@ export function createSessionIndexRepairTool() {
         });
       }
 
-      const entries: SessionIndexBulkEntry[] = proposed.map((p) => ({
+      const entries: SessionIndexSessionIdRepairEntry[] = proposed.map((p) => ({
         sessionKey: p.sessionKey,
         sessionId: p.newSessionId,
         agentId: p.agentId,
       }));
 
-      let result: { processed: number; created: number; updated: number };
+      let result: { processed: number; missing: number; updated: number };
       try {
-        result = sessionIndexBulkUpsert(entries);
+        result = sessionIndexRepairSessionIds(entries);
       } catch (e) {
         return err(
-          "bulk_upsert_failed",
-          `sessionIndexBulkUpsert threw: ${e instanceof Error ? e.message : String(e)}`,
+          "session_id_repair_failed",
+          `sessionIndexRepairSessionIds threw: ${e instanceof Error ? e.message : String(e)}`,
         );
       }
 
@@ -340,7 +340,7 @@ export function createSessionIndexRepairTool() {
         totals: {
           ...totals,
           appliedCount: result.updated,
-          createdCount: result.created, // expected 0 -- we only ever update existing rows
+          missingCount: result.missing, // expected 0 -- proposals came from existing rows
           processed: result.processed,
         },
         applied: proposed,

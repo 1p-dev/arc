@@ -630,11 +630,13 @@ export type SessionIndexRow = {
 
 export type SessionIndexListParams = {
   agentId?: string;
+  excludeAgentIds?: string[];
+  excludeSessionKeyContains?: string[];
   isPinned?: boolean;
   includeDeleted?: boolean;
   limit?: number;
   offset?: number;
-  orderBy?: "updatedAt" | "createdAt";
+  orderBy?: "updatedAt" | "createdAt" | "lastTextAt";
   order?: "asc" | "desc";
 };
 
