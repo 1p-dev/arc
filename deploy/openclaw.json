@@ -45,7 +45,8 @@
     "load": {
       "paths": [
         "/app/team-orchestration",
-        "/app/email"
+        "/app/email",
+        "/app/easy-models"
       ]
     },
     "entries": {
@@ -53,6 +54,9 @@
         "enabled": true
       },
       "email": {
+        "enabled": true
+      },
+      "easy-models": {
         "enabled": true
       }
     }
