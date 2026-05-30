@@ -23,8 +23,8 @@ You're an agent running inside the gateway container. You do not have the source
 
 | Path | What's there |
 | --- | --- |
-| `$OPENCLAW_STATE_DIR` | Agent state: sessions, transcripts, sessions.json, auth-profiles, workspaces |
-| `$HOME/.openclaw` | OpenClaw home: jobs DB, plugin state, skill-data snapshots, `cron/jobs.json`, `cron/runs/<jobId>.jsonl` |
+| `$OPENCLAW_STATE_DIR` | Agent state: sessions, transcripts, sessions.json, auth-profiles, workspaces. On k8s this is commonly a different mount from `$HOME/.openclaw`; treat it as the transcript root. |
+| `$HOME/.openclaw` | OpenClaw home: jobs DB, plugin state, skill-data snapshots, `cron/jobs.json`, `cron/runs/<jobId>.jsonl`. Do not assume this is also the transcript root. |
 | Workspace dirs under `$HOME/.openclaw/workspaces/` | Per-workspace files, attachments, `.prompt-capture.json` |
 | `localhost:18789` (gateway) | The gateway WS endpoint (your own process) |
 | `localhost:3030` (fold) | Fold admin API (when fold is co-deployed) |
@@ -107,6 +107,10 @@ $OPENCLAW_STATE_DIR/agents/<agentId>/sessions/sessions.json
 
 JSON object keyed by sessionKey, holds `sessionId`, `sessionFile`, `updatedAt`, `skillsSnapshot`, telemetry. The gateway resolves sessionKey → JSONL through this. **`skillsSnapshot` here is the cause of stale skill lists after a deploy** — see OPERATIONS.md.
 
+**State-dir sanity check:**
+
+If a scan says many sessions point at missing JSONLs, first confirm the scan used the live transcript root. Compare candidate state dirs by counting non-empty per-agent `sessions.json` files. A tree with `$HOME/.openclaw/agents` but mostly empty `sessions.json` files is not the live chat store on k8s when `$OPENCLAW_STATE_DIR` points elsewhere. A wrong state dir creates false "missing JSONL" evidence.
+
 **Auth profiles:**
 
 ```
@@ -147,6 +151,7 @@ $HOME/.openclaw/jobs/orchestration.db
 Tables to know:
 
 - `session_index` — sessionKey → sessionId, title, messageCount, createdAt, updatedAt, deletedAt. Cross-check against `sessions.json` — disagreement on `sessionId` = chat-history fault (see `heal-chat-history`).
+- Sidebar recents are served from `session_index.list`. Search results are served from the search-indexer DB. If search and disk show the chats but the sidebar shows only a few, inspect the `session_index.list` window before assuming transcripts are missing; hidden system sessions can consume the limited first page.
 - `jobs`, `runs`, `tasks`, `activities` — what `debug_job_trace` reads. Useful directly for "show me every task claimed by worker X" / "list active jobs by status".
 
 Common quick checks:
