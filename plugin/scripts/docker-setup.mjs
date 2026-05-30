@@ -104,6 +104,19 @@ function migrateConfig() {
     console.log("Set browser.noSandbox=true (container environment)");
   }
 
+  // Per-device gateway tokens require device auth to be ON. Tenants seeded
+  // before this shipped have controlUi.dangerouslyDisableDeviceAuth=true, which
+  // makes the gateway accept connections but skip pairing -- so no device token
+  // is ever issued and the Devices page stays empty. Flip it off so the
+  // bootstrap auto-approve flow can pair browsers and issue revocable device
+  // tokens. Self-heals existing tenants on next boot (their config persists on
+  // the PV; the ConfigMap seed only applies on first boot).
+  if (config.gateway?.controlUi?.dangerouslyDisableDeviceAuth === true) {
+    config.gateway.controlUi.dangerouslyDisableDeviceAuth = false;
+    changed = true;
+    console.log("Set gateway.controlUi.dangerouslyDisableDeviceAuth=false (enable device pairing)");
+  }
+
   // Plugins formerly baked into the image. The system no longer bundles
   // these -- the agent installs them on demand via `npm i -g` (lands in
   // /data/tools/npm via NPM_CONFIG_PREFIX). Strip the old bundled paths
