@@ -75,7 +75,7 @@ const SiteAdminInput = {
       type: "string",
       enum: ["list_agents", "get_agent", "update_agent", "get_config", "update_config", "batch", "restart", "clear_update"],
       description:
-        "Action to perform. list_agents: show all agents. get_agent: get one agent's config. update_agent: change one agent's fields (pass updates object with multiple fields). get_config: read a config section. update_config: update one config section (merges updates into existing). batch: apply multiple update_agent and/or update_config operations in a single validated write (pass ops array). restart: restart the gateway. clear_update: mark the platform update gate complete for this version (writes current version to update-db.json, deletes UPDATE.md). Only use after warning the user that skipping can leave the system unstable, and with explicit consent. Optional 'reason' field records why it was cleared.",
+        "Action to perform. list_agents: show all agents. get_agent: get one agent's config. update_agent: change one agent's fields (pass updates object with multiple fields). get_config: read a config section. update_config: update one config section (merges updates into existing). batch: apply multiple update_agent and/or update_config operations in a single validated write (pass ops array). restart: restart the gateway. clear_update: record that the platform update walkthrough has been applied — writes max(existing db.lastVersion, current build version) to update-db.json. Non-decreasing by construction: rerunning an older version range never moves the marker backwards. Call this at the end of every walkthrough (Mode 1, 2, or 3) so the gate does not re-prompt next turn. Optional 'reason' field records why it was cleared (e.g. 'walkthrough-complete-0.1.4-to-0.2.19').",
     },
     agentId: {
       type: "string",
@@ -419,17 +419,20 @@ export function createSiteAdminTool() {
           const currentVersion = getBuildInfo().version;
           const reason = typeof params.reason === "string" && params.reason.length > 0
             ? params.reason
-            : "user-skipped-via-chat";
+            : "walkthrough-complete";
           try {
             const result = await clearUpdateGate({
               mainWorkspace: mainWs,
               currentVersion,
               clearedReason: reason,
             });
+            const message = result.preservedExisting
+              ? `Update gate already at ${result.lastVersion} (higher than current build ${currentVersion}); marker preserved, updatedAt refreshed.`
+              : `Update gate recorded at ${result.lastVersion}.`;
             return ok({
               ...result,
               clearedReason: reason,
-              message: `Update gate cleared at ${result.lastVersion}. UPDATE.md removed.`,
+              message,
             });
           } catch (e: any) {
             return err("clear_failed", e.message ?? String(e));
