@@ -10,14 +10,20 @@ export function getApiUrl(): string {
   return import.meta.env.VITE_API_URL || window.location.origin;
 }
 
-/** When true, skip sidecar login and show direct gateway URL + token fields. */
+/**
+ * Direct (non-sidecar) mode is disabled: every instance now authenticates
+ * through the sidecar, which mints per-device tokens. Kept as a function (rather
+ * than deleting call sites) so the direct code paths stay dormant but available
+ * if a raw-gateway escape hatch is ever needed again.
+ */
 export function isDirectMode(): boolean {
-  return import.meta.env.VITE_AUTH_MODE === "none";
+  return false;
 }
 
 export const defaultConfig: GatewayConfig = {
   url: "",
   token: "",
+  bootstrapToken: "",
   sessionKey: "team-agent-main",
   language: "English",
   sidecarUrl: "",

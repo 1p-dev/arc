@@ -32,6 +32,7 @@ async function tryInitialConnect(): Promise<void> {
       const newConfig = {
         ...savedConfig,
         token: response.gatewayToken,
+        bootstrapToken: response.bootstrapToken ?? "",
         url: resolveGatewayUrl(response.gatewayUrl),
         sidecarToken: response.token,
       };

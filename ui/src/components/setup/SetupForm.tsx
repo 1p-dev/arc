@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Loader2, Eye, EyeOff, Radio, ChevronDown, ChevronUp } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Loader2, Eye, EyeOff, Radio, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
 import { EasyWordmark } from "@/components/EasyWordmark";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { saveConfig, defaultConfig, normaliseUrl, resolveGatewayUrl, loadConfig, getApiUrl, isDirectMode } from "@/gateway/settings";
@@ -29,6 +29,10 @@ export function SetupForm({ initialError }: SetupFormProps) {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [loginError, setLoginError] = useState<unknown>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
+  // Sidecar -> gateway reachability. If the sidecar can't reach the gateway,
+  // logging in would dead-end on connect (and, under device auth, lock out), so
+  // we disable login and explain. Defaults true (fail open).
+  const [gatewayReachable, setGatewayReachable] = useState(true);
 
   const isConnecting =
     status === "connecting" || status === "challenge" || status === "authenticating";
@@ -38,6 +42,16 @@ export function SetupForm({ initialError }: SetupFormProps) {
   }
 
   const direct = isDirectMode();
+
+  // Probe sidecar -> gateway reachability on mount so we can gate login.
+  useEffect(() => {
+    if (direct) return; // direct mode connects to the gateway itself; no sidecar probe
+    let cancelled = false;
+    createSidecarApi(apiUrl, () => "")
+      .gatewayStatus()
+      .then((s) => { if (!cancelled) setGatewayReachable(s.gatewayReachable); });
+    return () => { cancelled = true; };
+  }, [apiUrl, direct]);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -62,6 +76,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
           ...form,
           url: resolveGatewayUrl(loginResponse.gatewayUrl),
           token: loginResponse.gatewayToken,
+          bootstrapToken: loginResponse.bootstrapToken ?? "",
           sidecarToken: loginResponse.token,
         };
 
@@ -78,9 +93,11 @@ export function SetupForm({ initialError }: SetupFormProps) {
 
   const displayError: unknown = loginError ?? error ?? initialError ?? null;
   const hasError = displayError != null && displayError !== "";
-  const canSubmit = direct
-    ? form.url.trim() && form.token.trim()
-    : username.trim() && password.trim();
+  const canSubmit =
+    (direct
+      ? form.url.trim() && form.token.trim()
+      : username.trim() && password.trim()) &&
+    (direct || gatewayReachable);
 
   return (
     <div className="min-h-screen flex bg-background">
@@ -231,6 +248,13 @@ export function SetupForm({ initialError }: SetupFormProps) {
               </div>
             )}
             </>)}
+
+            {!direct && !gatewayReachable && (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                <span>Can't reach the gateway right now, so login is disabled. The sidecar is running but can't connect to the OpenClaw gateway. Try again shortly.</span>
+              </div>
+            )}
 
             {/* Sign in button */}
             <button

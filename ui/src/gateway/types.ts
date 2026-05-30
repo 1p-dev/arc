@@ -4,7 +4,9 @@
 
 export interface GatewayConfig {
   url: string;            // wss://openclaw.gateway (OpenClaw gateway) - from sidecar login
-  token: string;          // gateway auth token - from sidecar login
+  token: string;          // gateway auth token (shared) - migration fallback only
+  bootstrapToken?: string;// per-device bootstrap token from sidecar login/refresh;
+                          // redeemed once on connect to pair + obtain a deviceToken
   sessionKey: string;     // default: "team-agent-main"
   language: string;       // default: "English"
   sidecarUrl: string;     // http://localhost:8080 (Sidecar API)
@@ -13,7 +15,8 @@ export interface GatewayConfig {
 
 export interface SidecarLoginResponse {
   token: string;          // sidecar session token
-  gatewayToken: string;   // openclaw gateway token
+  gatewayToken: string;   // openclaw gateway token (shared) - migration fallback
+  bootstrapToken?: string;// per-device bootstrap token (null if issuance unavailable)
   gatewayUrl: string;     // openclaw gateway url
   user: {
     id: string;
