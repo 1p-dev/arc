@@ -1,8 +1,8 @@
 import { useState, useEffect } from "react";
-import { Loader2, Eye, EyeOff, Radio, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
-import { EasyWordmark } from "@/components/EasyWordmark";
+import { Loader2, Eye, EyeOff, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
+import { EasyLogo, EASY_SURFACE } from "@/components/EasyLogo";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { saveConfig, defaultConfig, normaliseUrl, resolveGatewayUrl, loadConfig, getApiUrl, isDirectMode } from "@/gateway/settings";
+import { saveConfig, defaultConfig, normaliseUrl, resolveGatewayUrl, loadConfig, getSidecarUrl, isDirectMode } from "@/gateway/settings";
 import { createSidecarApi } from "@/gateway/sidecarApi";
 import type { GatewayConfig } from "@/gateway/types";
 import { ConnectionStatus } from "./ConnectionStatus";
@@ -20,11 +20,11 @@ export function SetupForm({ initialError }: SetupFormProps) {
     // no saved config exists, so a LAN device hitting :3248 gets
     // ws://<lan-ip>:19001 prefilled. Token still has to be entered.
     const saved = loadConfig();
-    return { ...defaultConfig, ...saved, sidecarUrl: getApiUrl() };
+    return { ...defaultConfig, ...saved, sidecarUrl: getSidecarUrl() };
   });
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const apiUrl = getApiUrl();
+  const apiUrl = getSidecarUrl();
   const [showPassword, setShowPassword] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [loginError, setLoginError] = useState<unknown>(null);
@@ -100,22 +100,22 @@ export function SetupForm({ initialError }: SetupFormProps) {
     (direct || gatewayReachable);
 
   return (
-    <div className="min-h-screen flex bg-background">
-      {/* Left decorative panel */}
-      <div className="hidden lg:flex lg:w-[45%] relative overflow-hidden bg-foreground">
+    <div className="auth-mobile-dark min-h-screen flex bg-background">
+      {/* Left decorative panel — sits on the dark slate brand surface */}
+      <div className="hidden lg:flex lg:w-[45%] relative overflow-hidden text-white" style={{ backgroundColor: EASY_SURFACE }}>
         <div className="absolute inset-0 opacity-[0.07]" style={{
-          backgroundImage: `radial-gradient(circle at 1px 1px, hsl(var(--primary)) 1px, transparent 0)`,
+          backgroundImage: `radial-gradient(circle at 1px 1px, #ffffff 1px, transparent 0)`,
           backgroundSize: '32px 32px',
         }} />
-        <div className="relative z-10 flex flex-col justify-between p-12 text-background w-full">
-          <EasyWordmark className="text-[28px]" />
+        <div className="relative z-10 flex flex-col justify-between p-12 w-full">
+          <EasyLogo className="h-14 -ml-2 mt-8" />
 
           <div className="space-y-6 max-w-sm">
             <h2 className="text-3xl font-bold leading-tight tracking-tight">
               Your AI operations,<br />one dashboard.
             </h2>
             <p className="text-base opacity-60 leading-relaxed">
-              Sign in to your instance to monitor agents, manage tasks, and track usage, all in one place.
+              Sign in to your instance to deploy agent teams, coordinate jobs, and keep every run on track, all from one place.
             </p>
           </div>
 
@@ -125,17 +125,16 @@ export function SetupForm({ initialError }: SetupFormProps) {
         </div>
       </div>
 
-      {/* Right form panel */}
-      <div className="flex-1 flex items-center justify-center p-6 sm:p-12">
-        <div className="w-full max-w-sm">
-          {/* Mobile logo */}
-          <div className="lg:hidden flex items-center gap-3 mb-10">
-            <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center">
-              <Radio className="w-4.5 h-4.5 text-primary-foreground" />
-            </div>
-            <span className="text-lg font-semibold text-foreground tracking-tight">Agency</span>
-          </div>
+      {/* Right form panel — light split-panel on lg+, full dark slate on mobile */}
+      <div className="flex-1 flex flex-col">
+        {/* Mobile logo — the page itself is the slate brand surface here, so the
+            logo PNG (same bg) blends straight in with no card or band */}
+        <div className="lg:hidden flex justify-center pt-12 pb-2">
+          <EasyLogo className="h-8" />
+        </div>
 
+        <div className="flex-1 flex items-center justify-center px-6 pb-10 sm:px-12 lg:p-12">
+        <div className="w-full max-w-sm">
           <div className="space-y-2 mb-8">
             <h1 className="text-2xl font-bold text-foreground tracking-tight">
               {direct ? "Connect to gateway" : "Sign in"}
@@ -272,6 +271,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
               <ConnectionStatus status={status} error={null} />
             )}
           </form>
+        </div>
         </div>
       </div>
     </div>

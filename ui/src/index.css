@@ -176,6 +176,35 @@
 
 @layer base {
   /*
+   * Auth mobile dark-scope -- below the lg breakpoint the login screen
+   * has no decorative left panel, so we flip the whole view to the dark
+   * slate brand surface (#1F272E = 208 19% 15%, the exact background
+   * baked into the easy logo PNG, so it blends seamlessly). Remapping the
+   * shadcn tokens means every form descendant inherits a coherent dark
+   * theme without rewriting individual classes. Above lg the media query
+   * stops matching and the light split-layout takes over.
+   */
+  @media (max-width: 1023.98px) {
+    .auth-mobile-dark {
+      --background: 208 19% 15%;
+      --foreground: 40 10% 94%;
+      --card: 220 18% 10%;
+      --card-foreground: 40 10% 94%;
+      --popover: 220 18% 10%;
+      --popover-foreground: 40 10% 94%;
+      --primary: 197 100% 50%;
+      --primary-foreground: 220 20% 10%;
+      --muted: 220 12% 16%;
+      --muted-foreground: 220 10% 65%;
+      --accent: 220 15% 15%;
+      --accent-foreground: 40 10% 94%;
+      --border: 220 12% 24%;
+      --input: 220 12% 24%;
+      --ring: 197 100% 50%;
+    }
+  }
+
+  /*
    * Topbar dark-scope -- the Figma topbar is dark navy with white-on-navy
    * controls. Rather than rewrite every child class (text-foreground,
    * bg-muted, hover:bg-accent, border-border, etc.) we remap the shadcn
