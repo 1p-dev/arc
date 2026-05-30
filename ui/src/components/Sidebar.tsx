@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Cog, Contact, FileText, GitFork, HardDrive, Home, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Settings, SlidersHorizontal, Sparkles, SquarePen, Trash2, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Cog, Contact, FileText, GitFork, HardDrive, Home, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Settings, SlidersHorizontal, Sparkles, SquarePen, Trash2, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { AdvancedIcon } from "./icons/SidebarIcons";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useDevMode } from "@/contexts/DevModeContext";
@@ -12,8 +12,9 @@ import { useAgentList } from "@/monitors/hooks";
 import { BrandMark } from "@/components/BrandMark";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
-import { saveConfig, defaultConfig, loadConfig, getApiUrl, isDirectMode } from "@/gateway/settings";
+import { saveConfig, defaultConfig, loadConfig, getSidecarUrl, isDirectMode } from "@/gateway/settings";
 import { createSidecarApi } from "@/gateway/sidecarApi";
+import { clearAllDeviceTokens } from "@/gateway/device-identity";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { sessionTitle, cleanTitle } from "@/components/session-helpers";
 import {
@@ -600,6 +601,7 @@ const devNavItems: NavItem[] = [
 
 // Always-on items under the Advanced menu (not gated by dev-mode).
 const advancedNavItems: NavItem[] = [
+  { to: "/devices", label: "Devices", icon: MonitorSmartphone },
   { to: "/backups", label: "Backups", icon: Archive },
 ];
 
@@ -930,11 +932,12 @@ export default function Sidebar() {
                       if (!isDirectMode()) {
                         try {
                           const config = loadConfig();
-                          const api = createSidecarApi(getApiUrl(), () => config.sidecarToken);
+                          const api = createSidecarApi(getSidecarUrl(), () => config.sidecarToken);
                           await api.logout();
                         } catch { /* best-effort */ }
                       }
                       saveConfig({ ...defaultConfig });
+                      clearAllDeviceTokens();
                       gateway.disconnect();
                     }}
                     className="text-destructive focus:text-destructive"
@@ -992,11 +995,12 @@ export default function Sidebar() {
                     if (!isDirectMode()) {
                       try {
                         const config = loadConfig();
-                        const api = createSidecarApi(getApiUrl(), () => config.sidecarToken);
+                        const api = createSidecarApi(getSidecarUrl(), () => config.sidecarToken);
                         await api.logout();
                       } catch { /* best-effort */ }
                     }
                     saveConfig({ ...defaultConfig });
+                    clearAllDeviceTokens();
                     gateway.disconnect();
                   }}
                   className="text-destructive focus:text-destructive"

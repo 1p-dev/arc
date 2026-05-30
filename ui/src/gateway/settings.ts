@@ -2,12 +2,13 @@ import type { GatewayConfig } from "./types";
 
 const CONFIG_KEY = "oc:gateway";
 
+/**
+ * Base URL for the sidecar HTTP API (auth/login, refresh, logout, device RPCs).
+ * Same-origin in production (the sidecar serves the UI); for local dev against a
+ * remote instance set VITE_SIDECAR_URL to that instance's https origin.
+ */
 export function getSidecarUrl(): string {
   return import.meta.env.VITE_SIDECAR_URL || window.location.origin;
-}
-
-export function getApiUrl(): string {
-  return import.meta.env.VITE_API_URL || window.location.origin;
 }
 
 /**

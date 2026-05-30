@@ -1,7 +1,7 @@
 import { createContext, useEffect, useState, type ReactNode } from "react";
 import { createElement } from "react";
 import { GatewayClient } from "./client";
-import { loadConfig, saveConfig, isConfigured, getApiUrl, resolveGatewayUrl, isDirectMode } from "./settings";
+import { loadConfig, saveConfig, isConfigured, getSidecarUrl, resolveGatewayUrl, isDirectMode } from "./settings";
 import { createSidecarApi } from "./sidecarApi";
 import { agentsMonitor, skillsMonitor, memorySystemsMonitor } from "../monitors/instances";
 
@@ -22,7 +22,7 @@ async function tryInitialConnect(): Promise<void> {
 
   // If we have a sidecar token, try to refresh it first (skip in direct mode)
   if (savedConfig.sidecarToken && !isDirectMode()) {
-    const apiUrl = getApiUrl();
+    const apiUrl = getSidecarUrl();
     const sidecarApi = createSidecarApi(apiUrl, () => savedConfig.sidecarToken);
     const response = await sidecarApi.refresh();
 

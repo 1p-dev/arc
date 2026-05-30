@@ -155,7 +155,11 @@ export function buildDeviceAuthPayload(params: {
 // Device token storage (tokens issued by the gateway after pairing)
 // ---------------------------------------------------------------------------
 
-const TOKEN_STORAGE_KEY = "agency-device-auth-v1";
+// Renamed from the legacy "agency-device-auth-v1" so device tokens stored before
+// per-device auth shipped are ignored (a stale token would otherwise be tried
+// first and fail). Existing browsers fall straight through to the bootstrap
+// token and re-pair on next load, no cache clear needed.
+const TOKEN_STORAGE_KEY = "easy-device-auth";
 
 interface DeviceTokenStore {
   version: 1;
@@ -196,6 +200,19 @@ export function saveDeviceTokenStore(params: {
   };
   try {
     localStorage.setItem(TOKEN_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // best-effort
+  }
+}
+
+/**
+ * Remove the stored device token unconditionally. Called on logout so signing
+ * out genuinely de-authorises this browser (it must re-pair via a fresh
+ * bootstrap token on next login) -- important on shared machines.
+ */
+export function clearAllDeviceTokens(): void {
+  try {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
   } catch {
     // best-effort
   }
