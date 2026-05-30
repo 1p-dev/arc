@@ -331,12 +331,17 @@ export default function Settings() {
 
             {/* Session Index */}
             <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-              <div>
-                <h2 className="text-base font-semibold text-foreground mb-0.5">Session Index</h2>
-                <p className="text-xs text-muted-foreground">
-                  Local index of all chat sessions. Populated automatically via hooks; use re-index to backfill existing sessions.
-                </p>
-              </div>
+              <SectionHeader
+                title="Session Index"
+                description="Local index of all chat sessions. Populated automatically via hooks; use re-index to backfill existing sessions."
+                status={
+                  sessionIndexLoading
+                    ? { tone: "unknown", label: "Loading…" }
+                    : sessionIndexStats
+                      ? { tone: "ok", label: `${sessionIndexStats.total} sessions` }
+                      : { tone: "unknown", label: "Unknown" }
+                }
+              />
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <RunMetric label="Total" value={sessionIndexStats?.total ?? 0} />
@@ -353,28 +358,13 @@ export default function Settings() {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-                <div className="space-y-1">
-                  <div className="text-xs font-medium text-muted-foreground">Oldest Session</div>
-                  <div className="text-foreground">{formatDateTime(sessionIndexStats?.oldestAt ?? undefined)}</div>
-                </div>
-                <div className="space-y-1">
-                  <div className="text-xs font-medium text-muted-foreground">Latest Activity</div>
-                  <div className="text-foreground">{formatDateTime(sessionIndexStats?.newestAt ?? undefined)}</div>
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Metric label="Oldest Session" value={formatDateTime(sessionIndexStats?.oldestAt ?? undefined)} tone="muted" />
+                <Metric label="Latest Activity" value={formatDateTime(sessionIndexStats?.newestAt ?? undefined)} tone="muted" />
               </div>
 
               {sessionIndexStats && Object.keys(sessionIndexStats.byAgent).length > 0 && (
-                <div className="space-y-2">
-                  <div className="text-xs font-medium text-muted-foreground">Sessions By Agent</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {Object.entries(sessionIndexStats.byAgent).map(([agent, count]) => (
-                      <span key={agent} className="rounded-full border border-border px-2 py-0.5 text-xs text-foreground">
-                        {agent}: {count}
-                      </span>
-                    ))}
-                  </div>
-                </div>
+                <SessionsByAgent byAgent={sessionIndexStats.byAgent} />
               )}
 
               <div className="flex items-center gap-3 pt-1">
@@ -407,112 +397,95 @@ export default function Settings() {
 
             {/* Search Indexer */}
             <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-              <div>
-                <h2 className="text-base font-semibold text-foreground mb-0.5">Search Index</h2>
-                <p className="text-xs text-muted-foreground">
-                  Check whether the search indexer is reachable and trigger a full resync if the index needs rebuilding.
-                  {searchStatus?.version && <span className="ml-2 font-mono">v{searchStatus.version}</span>}
-                </p>
+              <SectionHeader
+                title="Search Index"
+                description={
+                  <>
+                    Check whether the search indexer is reachable and trigger a full resync if the index needs rebuilding.
+                    {searchStatus?.version && <span className="ml-2 font-mono">v{searchStatus.version}</span>}
+                  </>
+                }
+                status={
+                  searchStatusLoading
+                    ? { tone: "unknown", label: "Checking…" }
+                    : !searchStatus
+                      ? { tone: "unknown", label: "Unknown" }
+                      : !searchStatus.configured
+                        ? { tone: "warn", label: "Not configured" }
+                        : searchStatus.ok
+                          ? { tone: "ok", label: "Healthy" }
+                          : { tone: "bad", label: "Unavailable" }
+                }
+              />
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <Metric label="Configured" value={searchStatus ? (searchStatus.configured ? "Yes" : "No") : "Unknown"} />
+                <Metric label="Indexed Documents" value={searchStatus?.documents?.total ?? 0} />
+                <Metric label="Meili Documents" value={searchStatus?.documents?.meiliNumberOfDocuments ?? 0} />
+                <Metric label="Successful Runs" value={searchStatus?.runs?.successful ?? 0} />
+                <Metric label="Failed Runs" value={searchStatus?.runs?.failed ?? 0} tone={(searchStatus?.runs?.failed ?? 0) > 0 ? "danger" : "default"} />
+                {searchStatus?.watchers ? (
+                  <Metric label="File Watchers" value={`${searchStatus.watchers.watcherCount} roots, ${searchStatus.watchers.workspaceCount} workspaces`} />
+                ) : null}
+                <Metric label="Index Name" value={searchStatus?.indexName || "Unknown"} tone="mono" />
+                <Metric label="Last Indexed" value={formatDateTime(searchStatus?.documents?.lastIndexedAt)} tone="muted" />
+                <Metric label="Last Finished Run" value={formatDateTime(searchStatus?.runs?.lastFinishedAt)} tone="muted" />
+                <Metric
+                  label="Indexer URL"
+                  value={searchStatus?.url || "Not configured in plugin runtime"}
+                  tone={searchStatus?.url ? "mono" : "muted"}
+                  fullWidth
+                />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-                <div className="space-y-1">
-                  <div className="text-xs font-medium text-muted-foreground">Configured</div>
-                  <div className="text-foreground">{searchStatus ? (searchStatus.configured ? "Yes" : "No") : "Unknown"}</div>
-                </div>
-                <div className="space-y-1">
-                  <div className="text-xs font-medium text-muted-foreground">Indexer Status</div>
-                  <div className="text-foreground">
-                    {searchStatusLoading ? "Checking..." : searchStatus ? (searchStatus.ok ? "Healthy" : "Unavailable") : "Unknown"}
-                  </div>
-                </div>
-                <div className="space-y-1 sm:col-span-2">
-                  <div className="text-xs font-medium text-muted-foreground">Indexer URL</div>
-                  <div className="text-foreground break-all">{searchStatus?.url || "Not configured in plugin runtime"}</div>
-                </div>
-                <div className="space-y-1">
-                  <div className="text-xs font-medium text-muted-foreground">Index Name</div>
-                  <div className="text-foreground">{searchStatus?.indexName || "Unknown"}</div>
-                </div>
-                <div className="space-y-1">
-                  <div className="text-xs font-medium text-muted-foreground">Indexed Documents</div>
-                  <div className="text-foreground">{searchStatus?.documents?.total ?? 0}</div>
-                </div>
-                <div className="space-y-1">
-                  <div className="text-xs font-medium text-muted-foreground">Meili Documents</div>
-                  <div className="text-foreground">{searchStatus?.documents?.meiliNumberOfDocuments ?? 0}</div>
-                </div>
-                <div className="space-y-1">
-                  <div className="text-xs font-medium text-muted-foreground">Successful Runs</div>
-                  <div className="text-foreground">{searchStatus?.runs?.successful ?? 0}</div>
-                </div>
-                <div className="space-y-1">
-                  <div className="text-xs font-medium text-muted-foreground">Failed Runs</div>
-                  <div className="text-foreground">{searchStatus?.runs?.failed ?? 0}</div>
-                </div>
-                {searchStatus?.watchers ? (
-                  <div className="space-y-1">
-                    <div className="text-xs font-medium text-muted-foreground">File Watchers</div>
-                    <div className="text-foreground">{searchStatus.watchers.watcherCount} roots, {searchStatus.watchers.workspaceCount} workspaces</div>
-                  </div>
-                ) : null}
-                <div className="space-y-1">
-                  <div className="text-xs font-medium text-muted-foreground">Last Indexed</div>
-                  <div className="text-foreground">{formatDateTime(searchStatus?.documents?.lastIndexedAt)}</div>
-                </div>
-                <div className="space-y-1">
-                  <div className="text-xs font-medium text-muted-foreground">Last Finished Run</div>
-                  <div className="text-foreground">{formatDateTime(searchStatus?.runs?.lastFinishedAt)}</div>
-                </div>
-                {latestRun ? (
-                  <div className="space-y-2 sm:col-span-2">
-                    <div className="text-xs font-medium text-muted-foreground">Latest Run</div>
-                    <div className="rounded-xl border border-border bg-muted/30 p-4">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${latestRun.status === "done" ? "bg-success/15 text-success" : latestRun.status === "failed" ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground"}`}>
-                          {latestRun.status === "done" ? "Completed" : latestRun.status === "failed" ? "Failed" : latestRun.status ?? "Run"}
-                        </span>
-                        <span className="text-sm font-medium text-foreground">
-                          {describeRun(latestRun)}
-                        </span>
-                      </div>
-                      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                        <RunMetric label="Processed" value={latestRun.processedCount ?? 0} />
-                        <RunMetric label="Updated" value={latestRun.upsertedCount ?? 0} />
-                        <RunMetric label="Deleted" value={latestRun.deletedCount ?? 0} />
-                        <RunMetric label="Errors" value={latestRun.errorCount ?? 0} />
-                      </div>
-                      <div className="mt-3 text-xs text-muted-foreground">
-                        {`${formatDateTime(latestRun.startedAt)} -> ${formatDateTime(latestRun.finishedAt)}`}
-                      </div>
-                      {latestRun.errorText ? (
-                        <div className="mt-2 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-                          {latestRun.errorText}
-                        </div>
-                      ) : null}
+              {latestRun ? (
+                <div className="space-y-2">
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Latest Run</div>
+                  <div className="rounded-xl border border-border bg-muted/30 p-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusPill
+                        tone={latestRun.status === "done" ? "ok" : latestRun.status === "failed" ? "bad" : "unknown"}
+                        label={latestRun.status === "done" ? "Completed" : latestRun.status === "failed" ? "Failed" : latestRun.status ?? "Run"}
+                      />
+                      <span className="text-sm font-medium text-foreground">{describeRun(latestRun)}</span>
                     </div>
-                  </div>
-                ) : null}
-                {documentsByType.length > 0 ? (
-                  <div className="space-y-2 sm:col-span-2">
-                    <div className="text-xs font-medium text-muted-foreground">Documents By Type</div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {documentsByType.map(([type, count]) => (
-                        <div key={type} className="rounded-lg border border-border px-3 py-2">
-                          <div className="text-xs text-muted-foreground">{type}</div>
-                          <div className="text-sm text-foreground">{count}</div>
-                        </div>
-                      ))}
+                    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      <RunMetric label="Processed" value={latestRun.processedCount ?? 0} />
+                      <RunMetric label="Updated" value={latestRun.upsertedCount ?? 0} />
+                      <RunMetric label="Deleted" value={latestRun.deletedCount ?? 0} />
+                      <RunMetric label="Errors" value={latestRun.errorCount ?? 0} />
                     </div>
+                    <div className="mt-3 text-xs text-muted-foreground">
+                      {`${formatDateTime(latestRun.startedAt)} → ${formatDateTime(latestRun.finishedAt)}`}
+                    </div>
+                    {latestRun.errorText ? (
+                      <div className="mt-2 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                        {latestRun.errorText}
+                      </div>
+                    ) : null}
                   </div>
-                ) : null}
-                {searchStatus?.error ? (
-                  <div className="space-y-1 sm:col-span-2">
-                    <div className="text-xs font-medium text-muted-foreground">Last Error</div>
-                    <div className="text-destructive break-all">{searchStatus.error}</div>
+                </div>
+              ) : null}
+
+              {documentsByType.length > 0 ? (
+                <div className="space-y-2">
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Documents By Type</div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+                    {documentsByType.map(([type, count]) => (
+                      <div key={type} className="rounded-lg border border-border bg-card px-3 py-2">
+                        <div className="text-xs text-muted-foreground truncate">{type}</div>
+                        <div className="text-sm font-medium text-foreground">{count}</div>
+                      </div>
+                    ))}
                   </div>
-                ) : null}
-              </div>
+                </div>
+              ) : null}
+
+              {searchStatus?.error ? (
+                <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive break-all">
+                  <span className="font-semibold">Last error: </span>{searchStatus.error}
+                </div>
+              ) : null}
 
               <div className="flex items-center gap-3 pt-1">
                 <button
@@ -580,54 +553,46 @@ export default function Settings() {
 
         {activeTab === "Fold" ? (
           <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-            <div>
-              <h2 className="text-base font-semibold text-foreground mb-0.5">Fold Semantic Index</h2>
-              <p className="text-xs text-muted-foreground">
-                Fold provides semantic search and memory for workspaces. It indexes code and documents into vector embeddings.
-              </p>
-            </div>
+            <SectionHeader
+              title="Fold Semantic Index"
+              description="Fold provides semantic search and memory for workspaces. It indexes code and documents into vector embeddings."
+              status={
+                foldLoading
+                  ? { tone: "unknown", label: "Checking…" }
+                  : !foldStatus
+                    ? { tone: "unknown", label: "Unknown" }
+                    : !foldStatus.configured
+                      ? { tone: "warn", label: "Not configured" }
+                      : foldStatus.healthy
+                        ? { tone: "ok", label: "Healthy" }
+                        : { tone: "bad", label: "Unavailable" }
+              }
+            />
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-              <div className="space-y-1">
-                <div className="text-xs font-medium text-muted-foreground">Configured</div>
-                <div className="text-foreground">{foldStatus ? (foldStatus.configured ? "Yes" : "No") : "Unknown"}</div>
-              </div>
-              <div className="space-y-1">
-                <div className="text-xs font-medium text-muted-foreground">Status</div>
-                <div className="text-foreground">
-                  {foldLoading ? "Checking..." : foldStatus ? (foldStatus.healthy ? "Healthy" : "Unavailable") : "Unknown"}
-                </div>
-              </div>
-              <div className="space-y-1">
-                <div className="text-xs font-medium text-muted-foreground">URL</div>
-                <div className="text-foreground break-all">{foldStatus?.url || "Not configured"}</div>
-              </div>
-              <div className="space-y-1">
-                <div className="text-xs font-medium text-muted-foreground">Version</div>
-                <div className="text-foreground">{foldStatus?.version || "Unknown"}</div>
-              </div>
-              <div className="space-y-1">
-                <div className="text-xs font-medium text-muted-foreground">Total Projects</div>
-                <div className="text-foreground">{foldProjectsTotal}</div>
-              </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <Metric label="Configured" value={foldStatus ? (foldStatus.configured ? "Yes" : "No") : "Unknown"} />
+              <Metric label="Version" value={foldStatus?.version || "Unknown"} tone="mono" />
+              <Metric label="Total Projects" value={foldProjectsTotal} />
               {searchStatus?.watchers?.foldNotifier ? (
-                <>
-                  <div className="space-y-1">
-                    <div className="text-xs font-medium text-muted-foreground">Change Notifier</div>
-                    <div className="text-foreground">
-                      {searchStatus.watchers.foldNotifier.flushCount} flushes sent
-                    </div>
-                  </div>
-                  {searchStatus.watchers.foldNotifier.pendingWorkspaces > 0 ? (
-                    <div className="space-y-1">
-                      <div className="text-xs font-medium text-muted-foreground">Pending Changes</div>
-                      <div className="text-foreground">
-                        {searchStatus.watchers.foldNotifier.totalPendingFiles} files across {searchStatus.watchers.foldNotifier.pendingWorkspaces} workspace{searchStatus.watchers.foldNotifier.pendingWorkspaces !== 1 ? "s" : ""}
-                      </div>
-                    </div>
-                  ) : null}
-                </>
+                <Metric
+                  label="Change Notifier"
+                  value={`${searchStatus.watchers.foldNotifier.flushCount} flushes sent`}
+                  tone="muted"
+                />
               ) : null}
+              {searchStatus?.watchers?.foldNotifier && searchStatus.watchers.foldNotifier.pendingWorkspaces > 0 ? (
+                <Metric
+                  label="Pending Changes"
+                  value={`${searchStatus.watchers.foldNotifier.totalPendingFiles} files · ${searchStatus.watchers.foldNotifier.pendingWorkspaces} workspace${searchStatus.watchers.foldNotifier.pendingWorkspaces !== 1 ? "s" : ""}`}
+                  tone="default"
+                />
+              ) : null}
+              <Metric
+                label="URL"
+                value={foldStatus?.url || "Not configured"}
+                tone={foldStatus?.url ? "mono" : "muted"}
+                fullWidth
+              />
             </div>
 
             {foldProjects.length > 0 && (
@@ -820,29 +785,27 @@ function SiteSection({
 
     {developmentMode && (
       <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-        <div>
-          <h2 className="text-base font-semibold text-foreground mb-0.5">System Versions</h2>
-          <p className="text-xs text-muted-foreground">
-            Component versions for the running instance.
-            {buildCommit && (
-              <span className="ml-1 font-mono">
-                Build {buildCommit}{buildTime ? ` (${formatDateTime(buildTime)})` : ""}
-              </span>
-            )}
-          </p>
-        </div>
-
+        <SectionHeader
+          title="System Versions"
+          description={
+            <>
+              Component versions for the running instance.
+              {buildCommit && (
+                <span className="ml-1 font-mono">
+                  Build {buildCommit}{buildTime ? ` (${formatDateTime(buildTime)})` : ""}
+                </span>
+              )}
+            </>
+          }
+        />
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           {versionRows.map(({ label, version }) => (
-            <div
+            <Metric
               key={label}
-              className="rounded-lg border border-border bg-muted/30 px-3 py-2.5"
-            >
-              <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</div>
-              <div className="text-sm font-mono font-medium text-foreground mt-0.5">
-                {version ? `v${version}` : <span className="text-muted-foreground italic font-sans text-xs">Not available</span>}
-              </div>
-            </div>
+              label={label}
+              value={version ? `v${version}` : <span className="text-muted-foreground italic font-sans text-xs">Not available</span>}
+              tone={version ? "mono" : "muted"}
+            />
           ))}
         </div>
       </div>
@@ -919,6 +882,120 @@ function RunMetric({ label, value }: { label: string; value: number }) {
     <div className="rounded-lg border border-border bg-card px-3 py-2">
       <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</div>
       <div className="text-sm font-medium text-foreground">{value}</div>
+    </div>
+  );
+}
+
+type MetricTone = "default" | "muted" | "danger" | "mono";
+
+function Metric({
+  label,
+  value,
+  tone = "default",
+  fullWidth = false,
+  className = "",
+}: {
+  label: string;
+  value: React.ReactNode;
+  tone?: MetricTone;
+  fullWidth?: boolean;
+  className?: string;
+}) {
+  const valueTone =
+    tone === "danger"
+      ? "text-destructive"
+      : tone === "muted"
+        ? "text-muted-foreground"
+        : "text-foreground";
+  const mono = tone === "mono" ? "font-mono" : "";
+  return (
+    <div className={`rounded-lg border border-border bg-card px-3 py-2.5 ${fullWidth ? "sm:col-span-full" : ""} ${className}`}>
+      <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className={`text-sm font-medium mt-0.5 break-all ${valueTone} ${mono}`}>{value}</div>
+    </div>
+  );
+}
+
+type StatusTone = "ok" | "warn" | "bad" | "unknown";
+
+function StatusPill({ tone, label }: { tone: StatusTone; label: string }) {
+  const styles: Record<StatusTone, { dot: string; bg: string; text: string }> = {
+    ok: { dot: "bg-[hsl(var(--status-running))]", bg: "bg-[hsl(var(--status-running)/0.10)]", text: "text-[hsl(var(--status-running))]" },
+    warn: { dot: "bg-amber-500", bg: "bg-amber-500/10", text: "text-amber-600" },
+    bad: { dot: "bg-destructive", bg: "bg-destructive/10", text: "text-destructive" },
+    unknown: { dot: "bg-muted-foreground", bg: "bg-muted", text: "text-muted-foreground" },
+  };
+  const s = styles[tone];
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${s.bg} ${s.text}`}>
+      <span className={`inline-block w-1.5 h-1.5 rounded-full ${s.dot}`} />
+      {label}
+    </span>
+  );
+}
+
+function SessionsByAgent({ byAgent }: { byAgent: Record<string, number> }) {
+  const entries = Object.entries(byAgent).sort((a, b) => b[1] - a[1]);
+  const [expanded, setExpanded] = useState(false);
+  const collapsedLimit = 6;
+  const visible = expanded ? entries : entries.slice(0, collapsedLimit);
+  const max = entries[0]?.[1] ?? 1;
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          Sessions By Agent
+        </div>
+        {entries.length > collapsedLimit && (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+          >
+            {expanded ? "Show less" : `Show all ${entries.length}`}
+          </button>
+        )}
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+        {visible.map(([agent, count]) => {
+          const pct = Math.max(4, Math.round((count / max) * 100));
+          return (
+            <div key={agent} className="relative rounded-md border border-border bg-card overflow-hidden">
+              <div
+                className="absolute inset-y-0 left-0 bg-[hsl(var(--brand-icon)/0.10)]"
+                style={{ width: `${pct}%` }}
+                aria-hidden
+              />
+              <div className="relative flex items-center justify-between gap-2 px-2.5 py-1.5">
+                <span className="text-xs font-medium text-foreground truncate">{agent}</span>
+                <span className="text-xs font-mono tabular-nums text-muted-foreground shrink-0">{count}</span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function SectionHeader({
+  title,
+  description,
+  status,
+}: {
+  title: string;
+  description?: React.ReactNode;
+  status?: { tone: StatusTone; label: string };
+}) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <h2 className="text-base font-semibold text-foreground mb-0.5">{title}</h2>
+        {description && (
+          <p className="text-xs text-muted-foreground">{description}</p>
+        )}
+      </div>
+      {status && <div className="shrink-0 pt-0.5"><StatusPill tone={status.tone} label={status.label} /></div>}
     </div>
   );
 }
