@@ -9,6 +9,18 @@
  *
  * Expects to run as the `node` user (chown is handled by start.sh
  * before this script is invoked).
+ *
+ * STATE DIR vs CONFIG FILE (read this before touching paths):
+ *   - The "state dir" is OPENCLAW_STATE_DIR (=/data/state in the image). It is
+ *     the root for everything mutable openclaw owns: the config file, devices/,
+ *     agents/, credentials/, canvas/, cron/, identity/, sessions, etc.
+ *   - The config file openclaw.json lives INSIDE the state dir. openclaw resolves
+ *     it as OPENCLAW_CONFIG_PATH ?? $OPENCLAW_STATE_DIR/openclaw.json ??
+ *     $HOME/.openclaw/openclaw.json (openclaw/src/config/paths.ts).
+ *   This script used to write the config under $HOME/.openclaw while the gateway
+ *   read it from $OPENCLAW_STATE_DIR -- two divergent files. CONFIG_FILE below now
+ *   mirrors openclaw's resolution; mergeStateTreesOnce() folds the legacy home
+ *   copy into the state copy once. NEVER hardcode $HOME/.openclaw/openclaw.json.
  */
 
 import * as fs from "fs";
@@ -16,18 +28,27 @@ import * as path from "path";
 
 const HOME = process.env.HOME || "/home/node";
 const CONFIG_DIR = path.join(HOME, ".openclaw");
-const CONFIG_FILE = path.join(CONFIG_DIR, "openclaw.json");
+const STATE_DIR = process.env.OPENCLAW_STATE_DIR || "/data/state";
+// The gateway (openclaw) resolves its config to $OPENCLAW_STATE_DIR/openclaw.json
+// (see openclaw src/config/paths.ts -> resolveCanonicalConfigPath, which honours
+// OPENCLAW_CONFIG_PATH then falls back to $OPENCLAW_STATE_DIR/openclaw.json).
+// docker-setup MUST read/write that SAME file. It historically wrote
+// $HOME/.openclaw/openclaw.json, which the gateway never reads when
+// OPENCLAW_STATE_DIR is set -- the root cause of the two divergent config trees.
+const CONFIG_FILE = process.env.OPENCLAW_CONFIG_PATH || path.join(STATE_DIR, "openclaw.json");
+// Legacy home-tree config path. Kept only so the one-time merge can fold it into
+// CONFIG_FILE and leave a symlink behind for any straggler reader.
+const HOME_CONFIG_FILE = path.join(CONFIG_DIR, "openclaw.json");
 const SEED_CONFIG = "/app/deploy/openclaw.json";
 const TEMPLATES_DIR = "/app/deploy/templates";
 const WORKSPACE_DIR = path.join(HOME, ".openclaw/workspaces/main");
-const STATE_DIR = process.env.OPENCLAW_STATE_DIR || "/data/state";
 
 // ── Config seeding ─────────────────────────────────────────────────
 
 function seedConfig() {
   if (fs.existsSync(CONFIG_FILE)) return;
   console.log("Seeding initial config with default agent...");
-  fs.mkdirSync(CONFIG_DIR, { recursive: true });
+  fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true });
   fs.copyFileSync(SEED_CONFIG, CONFIG_FILE);
 }
 
@@ -553,10 +574,138 @@ function ensurePluginsAllowIsComplete() {
   console.log(`plugins.allow: ensured ${next.length} id(s) -> [${next.join(", ")}]`);
 }
 
+// ── One-time state-tree merge ──────────────────────────────────────
+//
+// Historically docker-setup wrote the gateway config to
+// $HOME/.openclaw/openclaw.json while the gateway (with OPENCLAW_STATE_DIR set)
+// reads $STATE_DIR/openclaw.json -- two divergent config files that drifted.
+// This one-time, gated, non-destructive merge folds the legacy home config into
+// the state-dir config the gateway actually reads, backs up both originals, and
+// leaves a symlink so the home path resolves to the same file forever.
+//
+// Gated by its own marker so it runs exactly once, independent of first-run.
+// Bump the -vN suffix if a revised merge ever needs to re-run.
+const MERGE_MARKER = path.join(STATE_DIR, ".state-merge-v1.done");
+const MERGE_BACKUP_DIR = path.join(STATE_DIR, ".merge-backup-v1");
+
+// Deep "fill-in" merge: copy keys from src that are MISSING in dst. Never
+// overwrites an existing dst leaf -- dst (the live state config) wins on every
+// conflict. Returns true if anything was added.
+function fillMissingKeys(dst, src) {
+  let changed = false;
+  for (const key of Object.keys(src)) {
+    if (!(key in dst)) {
+      dst[key] = src[key];
+      changed = true;
+    } else if (
+      dst[key] && src[key] &&
+      typeof dst[key] === "object" && typeof src[key] === "object" &&
+      !Array.isArray(dst[key]) && !Array.isArray(src[key])
+    ) {
+      if (fillMissingKeys(dst[key], src[key])) changed = true;
+    }
+  }
+  return changed;
+}
+
+function backupForMerge(absPath, label) {
+  if (!fs.existsSync(absPath)) return;
+  const dest = path.join(MERGE_BACKUP_DIR, label);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.copyFileSync(absPath, dest);
+}
+
+// Recursively copy files from src into dst that do NOT already exist in dst.
+// Never overwrites; skips symlinks (so the centralised-auth symlink web is
+// never duplicated or clobbered).
+function copyMissingTree(src, dst, label) {
+  let entries;
+  try { entries = fs.readdirSync(src, { withFileTypes: true }); } catch { return; }
+  for (const ent of entries) {
+    if (ent.isSymbolicLink()) continue;
+    const s = path.join(src, ent.name);
+    const d = path.join(dst, ent.name);
+    if (ent.isDirectory()) {
+      copyMissingTree(s, d, label);
+    } else if (ent.isFile() && !fs.existsSync(d)) {
+      fs.mkdirSync(path.dirname(d), { recursive: true });
+      fs.copyFileSync(s, d);
+      console.log(`[state-merge] ${label}: copied home-only file ${path.relative(src, s) || ent.name}`);
+    }
+  }
+}
+
+function mergeStateTreesOnce() {
+  if (fs.existsSync(MERGE_MARKER)) return;
+
+  // No divergence to fix when the home path and the resolved config path are the
+  // same file (e.g. OPENCLAW_STATE_DIR unset). Just stamp the marker.
+  const sameTarget = path.resolve(HOME_CONFIG_FILE) === path.resolve(CONFIG_FILE);
+  if (!sameTarget) {
+    const homeIsSymlink = (() => {
+      try { return fs.lstatSync(HOME_CONFIG_FILE).isSymbolicLink(); } catch { return false; }
+    })();
+    const homeExists = fs.existsSync(HOME_CONFIG_FILE);
+    const stateExists = fs.existsSync(CONFIG_FILE);
+
+    if (homeExists && !homeIsSymlink) {
+      fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true });
+      if (stateExists) {
+        // Both exist: STATE is the gateway's live config (authoritative). Fold in
+        // only the keys STATE is missing (docker-setup heals like plugins.allow,
+        // skills.entries.*). migrateConfig() re-applies the rest afterwards.
+        try {
+          const state = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf-8"));
+          const home = JSON.parse(fs.readFileSync(HOME_CONFIG_FILE, "utf-8"));
+          backupForMerge(CONFIG_FILE, "state-openclaw.json");
+          backupForMerge(HOME_CONFIG_FILE, "home-openclaw.json");
+          if (fillMissingKeys(state, home)) {
+            fs.writeFileSync(CONFIG_FILE, JSON.stringify(state, null, 2));
+            console.log("[state-merge] folded home-only config keys into the state config");
+          } else {
+            console.log("[state-merge] state config already contained all home keys");
+          }
+        } catch (err) {
+          console.log(`[state-merge] config merge skipped (parse error): ${err}`);
+        }
+      } else {
+        // Only the legacy home config exists: promote it to the state path.
+        backupForMerge(HOME_CONFIG_FILE, "home-openclaw.json");
+        fs.copyFileSync(HOME_CONFIG_FILE, CONFIG_FILE);
+        console.log("[state-merge] promoted legacy home config to the state path");
+      }
+
+      // Replace the legacy home config with a symlink to the state config so any
+      // straggler reader/writer converges on one file.
+      try {
+        fs.rmSync(HOME_CONFIG_FILE, { force: true });
+        fs.symlinkSync(CONFIG_FILE, HOME_CONFIG_FILE);
+        console.log(`[state-merge] symlinked ${HOME_CONFIG_FILE} -> ${CONFIG_FILE}`);
+      } catch (err) {
+        console.log(`[state-merge] could not symlink home config: ${err}`);
+      }
+    }
+
+    // Credentials: STATE is authoritative; fold in any home-only files
+    // (non-destructive -- never overwrites a state credential, never touches
+    // symlinks). agents/ is intentionally left alone (centralised-auth web).
+    copyMissingTree(path.join(CONFIG_DIR, "credentials"), path.join(STATE_DIR, "credentials"), "credentials");
+  }
+
+  fs.mkdirSync(STATE_DIR, { recursive: true });
+  fs.writeFileSync(MERGE_MARKER, new Date().toISOString());
+  console.log("[state-merge] complete (marker written)");
+}
+
 // ── Main ───────────────────────────────────────────────────────────
 
 const SETUP_MARKER = path.join(STATE_DIR, ".setup-done");
 const isFirstRun = !fs.existsSync(SETUP_MARKER);
+
+// One-time reconciliation of the legacy $HOME/.openclaw config tree into the
+// state-dir tree the gateway reads. Runs before seed/migrate, gated by its own
+// marker, regardless of first-run status.
+mergeStateTreesOnce();
 
 if (isFirstRun) {
   console.log("Running pre-flight setup...");
