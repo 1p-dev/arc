@@ -19,7 +19,7 @@
         "*"
       ],
       "dangerouslyAllowHostHeaderOriginFallback": true,
-      "dangerouslyDisableDeviceAuth": true,
+      "dangerouslyDisableDeviceAuth": false,
       "allowInsecureAuth": true
     }
   },
