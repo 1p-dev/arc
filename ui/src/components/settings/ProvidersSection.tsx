@@ -303,7 +303,10 @@ export function ProvidersSection() {
           }
         });
       });
-      if (!waitResult.ok) throw new Error(waitResult.error);
+      // Cast for the error branch: under this project's `strict: false` config,
+      // negative narrowing (`!waitResult.ok`) on a boolean-discriminated union
+      // does not narrow to the `{ ok: false }` member.
+      if (!waitResult.ok) throw new Error((waitResult as { error: string }).error);
 
       const histRes = await gw.request("chat.history", { sessionKey, limit: 10 });
       let reply = "";

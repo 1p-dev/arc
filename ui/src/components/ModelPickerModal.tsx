@@ -752,7 +752,9 @@ export function ModelPickerModal({
                                 {m.name}
                               </span>
                               {m.reasoning && (
-                                <Brain className="w-3.5 h-3.5 text-brand-icon shrink-0" title="reasoning" strokeWidth={2.25} />
+                                <span title="reasoning" className="inline-flex shrink-0">
+                                  <Brain className="w-3.5 h-3.5 text-brand-icon" aria-label="reasoning" strokeWidth={2.25} />
+                                </span>
                               )}
                               {recommendation && (
                                 <span

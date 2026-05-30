@@ -15,13 +15,13 @@ disable-model-invocation: true
 
 # Chat history — what it actually is
 
-A "chat" in this system is a session whose state lives across **four surfaces**. The user sees a chat as broken when any two of them disagree.
+A "chat" in this system is a session whose state lives across **four surfaces**. The user sees a chat as broken when any two of them disagree. Some "missing history" reports are display faults, not transcript faults: sidebar recents come from `session_index.list`, while search comes from the search-indexer DB and transcript content comes from JSONLs.
 
 ## The four surfaces
 
 1. **Transcript file (JSONL)** — the source of truth for *content*. One line per session event (header, message, model change, thinking, tool call, custom). Path: `$OPENCLAW_STATE_DIR/agents/<agentId>/sessions/<sessionId>.jsonl`. The first line is a `type: "session"` header containing `id: <sessionId>` and `timestamp` (the original creation time). Lines after that link by `parentId`, forming a single chain through the conversation.
 
-2. **SQLite session index** — `session_index` table in `$HOME/.openclaw/jobs/orchestration.db`. Row per session, keyed by **sessionKey** (the URL-facing identifier, form `agent:<agentId>:<scope>:<urlUUID>`). Holds metadata: `sessionId` (the JSONL filename UUID), `title`, `messageCount`, `createdAt`, `updatedAt`, `deletedAt`. This is what populates session lists, search, and pre-loads anywhere session metadata is shown.
+2. **SQLite session index** — `session_index` table in `$HOME/.openclaw/jobs/orchestration.db`. Row per session, keyed by **sessionKey** (the URL-facing identifier, form `agent:<agentId>:<scope>:<urlUUID>`). Holds metadata: `sessionId` (the JSONL filename UUID), `title`, `messageCount`, `createdAt`, `updatedAt`, `deletedAt`. This populates sidebar recents, pinned chats, admin lists, and other metadata views. Search has its own DB and must be checked separately.
 
 3. **File-based session index** — `sessions.json` at `$OPENCLAW_STATE_DIR/agents/<agentId>/sessions/sessions.json`. JSON object keyed by sessionKey. Each entry holds `sessionId`, `updatedAt`, `skillsSnapshot`, and accumulated session telemetry. The gateway reads this when resolving a sessionKey to its transcript. The two indexes (SQLite and JSON) must agree on `sessionId`.
 
@@ -36,6 +36,16 @@ A "chat" in this system is a session whose state lives across **four surfaces**.
    Each tool wraps the matching gateway RPC (`sessions.reload` / `sessions.repoint` / `sessions.cache_status`). Load the toolset once at the start of a heal session: `tools_load({ toolsets: ["temp-session-recovery-66"] })` then reply `NO_REPLY` so the next turn fires with the schemas attached.
 
    A full in-process restart still works as a fallback but is no longer the only option. If on-disk indexes are correct but the cache holds an old path, new writes go to the cached path while reads come from disk — symptom is "messages appear then vanish on refresh".
+
+## Display surfaces
+
+The four surfaces above answer "does this chat exist and where is its transcript?". Display bugs need one extra distinction:
+
+- **Sidebar recents** call `session_index.list`, usually with a limit. Hidden/system sessions must be filtered before the limit is applied, otherwise a page can be filled by `passthrough`, `:flowdown:`, `:cron:`, or `:subagent:` rows and the operator sees only a few real chats.
+- **Search** reads the search-indexer DB, rebuilt from JSONLs and platform documents. Search can correctly show hundreds of chats while sidebar recents are empty because the sidebar window was consumed by hidden rows.
+- **Agent detail / admin lists** may order by `updatedAt`; sidebar recents should prefer `lastTextAt`. A repair that stamps old rows with "now" breaks recency without losing any transcript.
+
+If disk + search show the chats but sidebar recents do not, do not run transcript recovery first. Check the `session_index.list` filter/window and the hidden-row mix in `session_index`.
 
 ## Identifiers — sessionKey vs sessionId
 
@@ -62,6 +72,7 @@ Hold true when a session is healthy. Each broken invariant maps to a class of fa
 - `session_index.sessionId` and `sessions.json[<sessionKey>].sessionId` are equal.
 - The header `id` field inside the JSONL equals the filename UUID.
 - `session_index.messageCount` is the count the runtime computed last time it loaded the JSONL (cosmetic — stale after manual file swaps, refreshed on next load).
+- SessionId-only repairs preserve `updatedAt` and `lastTextAt`; old chats must not jump to the top of recents just because an index row was repaired.
 - The binding cache in the running gateway is consistent with `sessions.json` (only checkable by restart, since the cache is not externally inspectable).
 
 ## Recovery is restoring agreement
@@ -86,6 +97,40 @@ Pure index/cache faults never destroy data — JSONLs are append-only and reset/
 
 5. **Verify** by hard-refreshing the chat in the operator's browser and checking that the live JSONL is the one with the history. Run `debug/scan-session-divergence.mjs` to confirm the sessionKey has dropped out of the divergence report.
 
+## Session-index-only repair
+
+Use `oc_session_index_repair` when `session_index.sessionId` is empty but `sessions.json[<sessionKey>].sessionId` is non-empty and the referenced JSONL exists. This is an index projection repair, not transcript recovery.
+
+Load the recovery toolset once:
+
+```
+tools_load({ toolsets: ["temp-session-recovery-66"] })
+```
+
+Dry-run first, scoped as tightly as the symptom allows:
+
+```
+oc_session_index_repair({
+  agentId: "main",
+  sessionKeyPrefix: "agent:main:aa:",
+  apply: false,
+  maxFixes: 200
+})
+```
+
+Apply only after the proposals point at existing JSONLs:
+
+```
+oc_session_index_repair({
+  agentId: "main",
+  sessionKeyPrefix: "agent:main:aa:",
+  apply: true,
+  maxFixes: 200
+})
+```
+
+Tool contract: it reads `sessions.json` and `session_index`, updates only `session_index.sessionId` on existing rows, and never touches `sessions.json` or JSONLs. It aborts if the session store appears empty, which usually means the process resolved the wrong state dir. On k8s, the live transcript root is commonly `$OPENCLAW_STATE_DIR` such as `/data/state`, while the plugin DB remains under `$HOME/.openclaw/jobs`.
+
 ## Common problems → solution path
 
 Each row is: the symptom the operator reports → which invariant is broken → what to do.
@@ -98,6 +143,7 @@ Each row is: the symptom the operator reports → which invariant is broken → 
 | "My new messages went into the wrong chat" | A reset created a new JSONL but the operator kept typing in the old URL; the cached binding routed writes correctly but the JSONL the operator is reading is the archived one. | Same as row 1 — promote the active JSONL into the URL's sessionId via `oc_sessions_repoint`, archive what isn't wanted. |
 | Two URLs show the same conversation | sessions.json has duplicate `sessionId` values for different sessionKeys. | Decide which sessionKey owns the JSONL. `oc_sessions_repoint({ key: <other-key>, sessionId: <different-sessionId> })` — point the other one at an empty stub, or mark `deletedAt`. Never leave two sessionKeys writing to the same JSONL — interleaved writes corrupt the parent chain. |
 | "My title is right but the chat is empty" | Indexes have correct metadata, but the JSONL is empty or truncated (e.g. compaction failed mid-write). | The transcript itself is gone or unreadable. Look in `.reset.<ts>` and `.deleted.<ts>` archives whose `createdAt` matches. If none, the conversation is genuinely lost — tell the operator. |
+| "Search shows my chats but the sidebar only shows a few" | Sidebar recents are a limited `session_index.list` window, and hidden/system rows are being filtered after the limit or not filtered at all. | Check `session_index` row mix by agent/sessionKey. Filter `passthrough`, `:flowdown:`, `:cron:`, and `:subagent:` before the limit. This is a sidebar/index projection fix, not a transcript recovery. |
 
 ## Guardrails (worth keeping in mind even if obvious)
 
@@ -123,3 +169,5 @@ for each class2 entry:
 Sequential calls only. Do not parallelise; the gateway serialises session-store writes and parallel calls will time out. Pause briefly every ten or so calls and report progress to the operator in plain English ("Tidied 10 so far, N to go.").
 
 The transcript JSONL on disk is left in place (no `deleteTranscript: true`) so the operation is reversible: the operator can restore an entry later by reading the matching JSONL header and calling `oc_sessions_repoint` to wire it back up.
+
+Do not treat every Class 2 row as a user chat. `:flowdown:`, `:cron:`, `:subagent:`, and `passthrough` rows are often system execution traces or helper sessions. Filter user-facing scopes first; only tidy rows the operator actually wants hidden.

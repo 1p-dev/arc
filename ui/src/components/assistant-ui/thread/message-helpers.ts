@@ -1,6 +1,6 @@
 // Pure extractors and shape types for message content parts.
 
-import { useMessage } from "@assistant-ui/react";
+import type { MessageState } from "@assistant-ui/react";
 
 /** Extract copyable plain text from a message's content parts. */
 export function extractMessageText(content: readonly { type: string; text?: string; [key: string]: unknown }[]): string {
@@ -56,7 +56,14 @@ export function extractFileParts(content: readonly UserContentPart[]): UserFileC
 export function extractImageParts(content: readonly UserContentPart[]): UserImageContentPart[] {
   return content.flatMap((part) => {
     if (part.type === "image" && typeof part.image === "string") {
-      return [part];
+      return [{
+        type: "image" as const,
+        image: part.image,
+        filename: part.filename,
+        mimeType: part.mimeType,
+        workspaceId: part.workspaceId,
+        path: part.path,
+      }];
     }
     if (
       part.type === "file" &&
@@ -84,7 +91,7 @@ export function getFileCardShape(index: number, total: number, attachedToText: b
   return "middle";
 }
 
-export function getUserContentParts(content: ReturnType<typeof useMessage>["content"]): ReadonlyArray<UserContentPart> {
+export function getUserContentParts(content: MessageState["content"]): ReadonlyArray<UserContentPart> {
   return Array.isArray(content) ? (content as ReadonlyArray<UserContentPart>) : [];
 }
 

@@ -21,7 +21,19 @@ Before you ask or act, take a quick look so you can talk about it sensibly:
 - For an archive, read the manifest WITHOUT extracting: `unzip -l file.zip | tail`, `tar tzf file.tar.gz | head`. You want the rough shape and file count, not the contents.
 - Do NOT `unzip` / `tar -x` a large archive into the workspace as your first move. A few-hundred-MB export can be thousands of files, and unpacking it blindly bloats context and spikes background indexing.
 
-## Step 2 -- if the intent isn't obvious, ASK
+## Step 2 -- find tools that help with this upload
+
+Before you process anything, do a quick `context_search` for tools or info that match the file types in front of you. The platform may already have exactly what you need, and you should not hand-roll what's installed.
+
+The common case: a binary you can't read directly (PDF, Word, Excel, PowerPoint, Outlook `.msg`, images, audio). The `markitdown` skill converts all of those to Markdown so the contents land in your context -- it's the default bridge for office/PDF doc types. Search turns up format-specific helpers too (e.g. `nano-pdf` for editing a PDF rather than reading it).
+
+```
+context_search({ query: "convert pdf office document to markdown", keywords: "markitdown" })
+```
+
+Plain text (`.txt`, `.md`, source, config, CSV/JSON) needs no conversion -- just read it. Reach for a converter only when the bytes aren't already readable.
+
+## Step 3 -- if the intent isn't obvious, ASK
 
 If the conversation already makes the goal clear ("summarise this export", "add these to the support KB"), skip the question and get on with it.
 
@@ -52,7 +64,7 @@ They want the files sorted, not analysed. Inspect the shape, agree a structure, 
 
 ### C. Process or analyse
 
-They want output FROM the contents. Pick the right shape with them:
+They want output FROM the contents. First make the contents readable -- if they're in a binary format (PDF, Office, image, audio), convert with `markitdown` (see Step 2) before you try to read them. Then pick the right shape with them:
 
 - **Inline, in chunks** -- for one large file or a modest set. Read and summarise piece by piece (by section, by year, by file group), saving progress as you go. Usually the fastest, cheapest path.
 - **Split into a job** -- for genuinely large work (many deliverables, long-running analysis). Create a job and let the coordinator delegate chunks to workers.

@@ -5,6 +5,7 @@ import {
   AssistantRuntimeProvider,
   useExternalStoreRuntime,
 } from "@assistant-ui/react";
+import type { ThreadMessageLike as AuiThreadMessageLike } from "@assistant-ui/react";
 import { toast } from "sonner";
 import type { SessionMessage } from "@/contexts/SessionContext";
 import { useSession } from "@/contexts/SessionContext";
@@ -19,7 +20,7 @@ import {
   type SendMessageOptions,
 } from "@/hooks/useChatSync";
 import { convertToThreadMessages } from "@/lib/message-converter";
-import type { RawChatMessage } from "@/lib/message-converter";
+import type { RawChatMessage, ThreadMessageLike } from "@/lib/message-converter";
 import {
   appendAttachmentManifest,
   blobToBase64,
@@ -37,8 +38,13 @@ const attachmentAdapter = new ChatAttachmentAdapter();
 /** Stable identity-conversion fn passed to useExternalStoreRuntime. Our
  *  ThreadMessageLike is the runtime's expected shape, so this is a no-op.
  *  Pinning at module scope keeps the prop reference stable across renders --
- *  some assistant-ui internals re-initialise when convertMessage changes. */
-const identityConvertMessage = <T,>(msg: T): T => msg;
+ *  some assistant-ui internals re-initialise when convertMessage changes.
+ *
+ *  The cast bridges our local ThreadMessageLike to assistant-ui's: the only
+ *  divergence is our custom audio part (`{ type: "audio", url }`), which we
+ *  render ourselves via extractAudioParts/AudioMessagePart rather than through
+ *  assistant-ui's part registry, so its shape never reaches the runtime. */
+const identityConvertMessage = (msg: ThreadMessageLike): ThreadMessageLike => msg;
 
 /** Stable adapters object. Inline object literals create a new reference per
  *  render which can trip the runtime's effect dependencies; pinning at module
@@ -383,9 +389,11 @@ export function AgentRuntimeProvider({
   );
 
   const runtime = useExternalStoreRuntime({
-    messages: threadMessages,
+    // Cast: our ThreadMessageLike carries a custom audio part shape that we
+    // render ourselves; see identityConvertMessage above.
+    messages: threadMessages as unknown as AuiThreadMessageLike[],
     isRunning,
-    convertMessage: identityConvertMessage,
+    convertMessage: identityConvertMessage as unknown as (msg: AuiThreadMessageLike) => AuiThreadMessageLike,
     adapters: RUNTIME_ADAPTERS,
     onCancel: cancelRun,
     onNew: async (message) => {

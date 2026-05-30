@@ -3,6 +3,7 @@
 
 import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
+import type { MessageState } from "@assistant-ui/react";
 import { HandoffCard } from "@/components/chat/HandoffCard";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import {
@@ -29,7 +30,7 @@ import { formatMessageTime, formatModelLabel } from "./utils";
 /** Minimum time (ms) to show the thinking indicator so it doesn't flash. */
 const THINKING_MIN_MS = 400;
 
-function useMessageSegments(message: ReturnType<typeof useMessage>) {
+function useMessageSegments(message: MessageState) {
   const isRunning = message.status?.type === "running";
   const content = Array.isArray(message.content) ? message.content : [];
 
@@ -242,7 +243,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
                 if (seg.kind === "handoff") {
                   let parsed: {
                     ok?: boolean;
-                    url?: unknown;
+                    url?: string;
                     targetAgentId?: string;
                     briefSummary?: string;
                     reason?: string;

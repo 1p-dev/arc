@@ -72,7 +72,7 @@ export async function prepareVoiceSession(
   gateway: GatewayClient,
   request: VoiceStartRequest,
 ): Promise<VoiceStartResponse & { runtime?: Record<string, unknown>; session?: Record<string, unknown>; gatewayId?: string; voiceBotUrl?: string; voiceToken?: string; voiceExpires?: number }> {
-  const response = await gateway.request("voice.session.start", request) as GatewayResponse<{
+  const response = await gateway.request("voice.session.start", request as unknown as Record<string, unknown>) as GatewayResponse<{
     session?: Record<string, unknown>;
     sessionKey?: string;
     callId?: string;

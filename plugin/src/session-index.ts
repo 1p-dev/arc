@@ -31,6 +31,8 @@ export type SessionIndexRow = {
 
 export type SessionIndexListOptions = {
   agentId?: string;
+  excludeAgentIds?: string[];
+  excludeSessionKeyContains?: string[];
   isPinned?: boolean;
   includeDeleted?: boolean;
   limit?: number;
@@ -469,6 +471,20 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
     conditions.push("agentId = ?");
     bindings.push(opts.agentId);
   }
+  const excludeAgentIds = (opts?.excludeAgentIds ?? [])
+    .map((v) => v.trim())
+    .filter(Boolean);
+  if (excludeAgentIds.length > 0) {
+    const placeholders = excludeAgentIds.map(() => "?").join(",");
+    conditions.push(`agentId NOT IN (${placeholders})`);
+    bindings.push(...excludeAgentIds);
+  }
+  for (const fragment of opts?.excludeSessionKeyContains ?? []) {
+    const trimmed = fragment.trim();
+    if (!trimmed) continue;
+    conditions.push("sessionKey NOT LIKE ? ESCAPE '\\'");
+    bindings.push(`%${trimmed.replace(/%/g, "\\%").replace(/_/g, "\\_")}%`);
+  }
   if (opts?.isPinned !== undefined) {
     conditions.push("isPinned = ?");
     bindings.push(opts.isPinned ? 1 : 0);
@@ -502,7 +518,7 @@ export function sessionIndexGet(sessionKey: string): SessionIndexRow | null {
 }
 
 /** Count sessions matching filter. */
-export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId" | "isPinned" | "includeDeleted">): number {
+export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId" | "excludeAgentIds" | "excludeSessionKeyContains" | "isPinned" | "includeDeleted">): number {
   const db = getDb();
   const conditions: string[] = [];
   const bindings: unknown[] = [];
@@ -513,6 +529,20 @@ export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId"
   if (opts?.agentId) {
     conditions.push("agentId = ?");
     bindings.push(opts.agentId);
+  }
+  const excludeAgentIds = (opts?.excludeAgentIds ?? [])
+    .map((v) => v.trim())
+    .filter(Boolean);
+  if (excludeAgentIds.length > 0) {
+    const placeholders = excludeAgentIds.map(() => "?").join(",");
+    conditions.push(`agentId NOT IN (${placeholders})`);
+    bindings.push(...excludeAgentIds);
+  }
+  for (const fragment of opts?.excludeSessionKeyContains ?? []) {
+    const trimmed = fragment.trim();
+    if (!trimmed) continue;
+    conditions.push("sessionKey NOT LIKE ? ESCAPE '\\'");
+    bindings.push(`%${trimmed.replace(/%/g, "\\%").replace(/_/g, "\\_")}%`);
   }
   if (opts?.isPinned !== undefined) {
     conditions.push("isPinned = ?");
@@ -663,6 +693,12 @@ export type SessionIndexBulkEntry = {
 };
 
 export type BulkUpsertResult = { processed: number; created: number; updated: number };
+export type SessionIndexSessionIdRepairEntry = {
+  sessionKey: string;
+  sessionId: string;
+  agentId?: string;
+};
+export type SessionIdRepairResult = { processed: number; updated: number; missing: number };
 
 /** Upsert sessions from a bulk import (e.g. from sessions.list). Only inserts missing rows or updates metadata on existing ones. */
 export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUpsertResult {
@@ -740,6 +776,36 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
   }
 
   return { processed: created + updated, created, updated };
+}
+
+/**
+ * Repair only the sessionId field for existing rows. Unlike the normal bulk
+ * reindex path, this deliberately preserves updatedAt/lastTextAt so old chats
+ * do not jump to the top of recents after a recovery sweep.
+ */
+export function sessionIndexRepairSessionIds(entries: SessionIndexSessionIdRepairEntry[]): SessionIdRepairResult {
+  const db = getDb();
+  const stmt = db.prepare(
+    `UPDATE session_index
+     SET sessionId = ?,
+         agentId = COALESCE(?, agentId),
+         deletedAt = NULL
+     WHERE sessionKey = ?`,
+  );
+
+  let updated = 0;
+  let missing = 0;
+  for (const entry of entries) {
+    if (!entry.sessionKey || !entry.sessionId) continue;
+    const result = stmt.run(...sqlParams(
+      entry.sessionId,
+      entry.agentId ?? null,
+      entry.sessionKey,
+    )) as { changes?: number };
+    if (Number(result.changes ?? 0) > 0) updated++;
+    else missing++;
+  }
+  return { processed: updated + missing, updated, missing };
 }
 
 // ---------------------------------------------------------------------------

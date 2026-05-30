@@ -2,22 +2,29 @@ import type { GatewayConfig } from "./types";
 
 const CONFIG_KEY = "oc:gateway";
 
+/**
+ * Base URL for the sidecar HTTP API (auth/login, refresh, logout, device RPCs).
+ * Same-origin in production (the sidecar serves the UI); for local dev against a
+ * remote instance set VITE_SIDECAR_URL to that instance's https origin.
+ */
 export function getSidecarUrl(): string {
   return import.meta.env.VITE_SIDECAR_URL || window.location.origin;
 }
 
-export function getApiUrl(): string {
-  return import.meta.env.VITE_API_URL || window.location.origin;
-}
-
-/** When true, skip sidecar login and show direct gateway URL + token fields. */
+/**
+ * Direct (non-sidecar) mode is disabled: every instance now authenticates
+ * through the sidecar, which mints per-device tokens. Kept as a function (rather
+ * than deleting call sites) so the direct code paths stay dormant but available
+ * if a raw-gateway escape hatch is ever needed again.
+ */
 export function isDirectMode(): boolean {
-  return import.meta.env.VITE_AUTH_MODE === "none";
+  return false;
 }
 
 export const defaultConfig: GatewayConfig = {
   url: "",
   token: "",
+  bootstrapToken: "",
   sessionKey: "team-agent-main",
   language: "English",
   sidecarUrl: "",

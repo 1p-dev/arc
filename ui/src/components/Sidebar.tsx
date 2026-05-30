@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, FileText, FlaskConical, GitFork, HardDrive, HelpCircle, Home, LayoutGrid, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Settings, Sparkles, SquarePen, Trash2, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, FileText, FlaskConical, GitFork, HardDrive, HelpCircle, Home, LayoutGrid, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Settings, Sparkles, SquarePen, Trash2, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
@@ -11,8 +11,9 @@ import { useAgentList } from "@/monitors/hooks";
 import { BrandMark } from "@/components/BrandMark";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
-import { saveConfig, defaultConfig, loadConfig, getApiUrl, isDirectMode } from "@/gateway/settings";
+import { saveConfig, defaultConfig, loadConfig, getSidecarUrl, isDirectMode } from "@/gateway/settings";
 import { createSidecarApi } from "@/gateway/sidecarApi";
+import { clearAllDeviceTokens } from "@/gateway/device-identity";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { sessionTitle, cleanTitle } from "@/components/session-helpers";
 import {
@@ -66,6 +67,8 @@ function groupByDay(sessions: TaggedSessionRow[]): DayGroup[] {
 
 const SIDEBAR_SESSIONS_LIMIT = 100;
 const PINNED_FETCH_LIMIT = 200;
+const SIDEBAR_HIDDEN_AGENTS = ["passthrough"];
+const SIDEBAR_HIDDEN_KEY_FRAGMENTS = [":subagent:", ":flowdown:", ":cron:"];
 
 const SIDEBAR_POLL_INTERVAL = 120_000; // refresh every 2 mins
 
@@ -116,8 +119,8 @@ function useSidebarSessions(agents: { id: string }[]) {
     // Without this, the sidebar was effectively empty for anyone whose work
     // happens under a non-main agent — the actual chat list at /search
     // showed 12+ chats while the sidebar showed only "New Agent" stubs.
-    // Passthrough sessions (title-generation, etc.) are filtered out below
-    // in the row mapper since the RPC doesn't support exclude-by-agentId.
+    // Hidden/system sessions are filtered server-side so they do not consume
+    // the limited recents window. The client filter below is kept as a guard.
     Promise.all([
       gw.request("session_index.list", {
         limit: SIDEBAR_SESSIONS_LIMIT * 2, // fetch extra to absorb passthrough drops
@@ -126,6 +129,8 @@ function useSidebarSessions(agents: { id: string }[]) {
         slim: true,
         minMessages: 1,
         includeTotal: false,
+        excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
+        excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
       }),
       gw.request("session_index.list", {
         isPinned: true,
@@ -134,6 +139,8 @@ function useSidebarSessions(agents: { id: string }[]) {
         order: "desc",
         slim: true,
         includeTotal: false,
+        excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
+        excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
       }),
     ]).then(
       ([recentRes, pinnedRes]) => {
@@ -152,12 +159,14 @@ function useSidebarSessions(agents: { id: string }[]) {
         // — they're rendered inline inside their parent chat as Slack-style
         // bubbles + tool pills, so surfacing them as standalone history rows
         // would just split the operator's view into "ghost" chats.
-        const SIDEBAR_HIDDEN_AGENTS = new Set(["passthrough"]);
+        const hiddenAgents = new Set(SIDEBAR_HIDDEN_AGENTS);
         const isSubagentKey = (key: string) => /:subagent:/.test(key);
+        const hasHiddenKeyFragment = (key: string) => SIDEBAR_HIDDEN_KEY_FRAGMENTS.some((fragment) => key.includes(fragment));
         const visible = (rows: SessionIndexListRow[]) =>
           rows.filter((r) => {
-            if (r.agentId && SIDEBAR_HIDDEN_AGENTS.has(r.agentId)) return false;
+            if (r.agentId && hiddenAgents.has(r.agentId)) return false;
             if (isSubagentKey(r.sessionKey)) return false;
+            if (hasHiddenKeyFragment(r.sessionKey)) return false;
             return true;
           });
         setSessions(visible(recentRows).slice(0, SIDEBAR_SESSIONS_LIMIT).map(rowToSidebarSession));
@@ -596,6 +605,7 @@ const devNavItems: NavItem[] = [
 
 // Always-on items under the Advanced menu (not gated by dev-mode).
 const advancedNavItems: NavItem[] = [
+  { to: "/devices", label: "Devices", icon: MonitorSmartphone },
   { to: "/backups", label: "Backups", icon: Archive },
 ];
 
@@ -965,14 +975,16 @@ export default function Sidebar() {
                     if (!isDirectMode()) {
                       try {
                         const config = loadConfig();
-                        const api = createSidecarApi(getApiUrl(), () => config.sidecarToken);
+                        const api = createSidecarApi(getSidecarUrl(), () => config.sidecarToken);
                         await api.logout();
                       } catch { /* best-effort */ }
                     }
                     saveConfig({ ...defaultConfig });
+                    clearAllDeviceTokens();
                     gateway.disconnect();
                   }}
                 />
+
               </DropdownMenu>
               <button
                 onClick={() => navigate("/settings")}
@@ -1017,11 +1029,12 @@ export default function Sidebar() {
                   if (!isDirectMode()) {
                     try {
                       const config = loadConfig();
-                      const api = createSidecarApi(getApiUrl(), () => config.sidecarToken);
+                      const api = createSidecarApi(getSidecarUrl(), () => config.sidecarToken);
                       await api.logout();
                     } catch { /* best-effort */ }
                   }
                   saveConfig({ ...defaultConfig });
+                  clearAllDeviceTokens();
                   gateway.disconnect();
                 }}
               />

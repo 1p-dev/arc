@@ -13,7 +13,7 @@ The heal-* family covers diagnosis and recovery for a broken or degraded tenant.
 
 1. **Read `heal-scan-evidence` first.** Read-only; it inspects gateway logs, session JSONL, indexes, fold state, and workspace size to identify which fault pattern matches the symptom. It tells you which heal-* skill to load next, with the IDs and paths you need.
 2. **Load the relevant knowledge / recovery skill** for the area:
-   - **Chat / session / transcript problems** (history missing, messages vanishing, stuck loading, two URLs showing the same chat) → `heal-chat-history`. Knowledge skill describing the four surfaces a session lives across and a common-problems → solution-path table.
+   - **Chat / session / transcript problems** (history missing, messages vanishing, stuck loading, sidebar recents empty while search still finds chats, two URLs showing the same chat) → `heal-chat-history`. Knowledge skill describing the session storage surfaces, display/index surfaces, and common-problems → solution-path table.
 3. **If no pattern matches**, stop and tell the operator. Don't improvise on an unrecognised fault — surface the evidence and escalate.
 
 ## Skill index
@@ -28,6 +28,6 @@ The heal-* family covers diagnosis and recovery for a broken or degraded tenant.
 ## Rules
 
 - **Scan before you mutate.** Recovery skills assume you've identified the right pattern and gathered IDs.
-- **Read the knowledge skill before doing anything destructive.** Each skill documents the surfaces it touches and the invariants you must preserve. Skipping leads to partial recoveries that look fixed but break later (e.g. SIGUSR1 reload does not clear the binding cache — use the `oc_sessions_reload` tool instead; `heal-chat-history` documents the cache surface and the atomic `oc_sessions_repoint` recovery tool, both in the `temp-session-recovery-66` toolset).
+- **Read the knowledge skill before doing anything destructive.** Each skill documents the surfaces it touches and the invariants you must preserve. Skipping leads to partial recoveries that look fixed but break later (e.g. SIGUSR1 reload does not clear the binding cache — use `oc_sessions_reload`; empty `session_index.sessionId` rows are repaired with `oc_session_index_repair`, not raw SQL; both live in the `temp-session-recovery-66` toolset).
 - **Preserve evidence.** When recovery moves a file aside (e.g. a post-reset stub), don't delete it during the same incident — keep it as a reversion option until the operator confirms the fix.
 - **One fault at a time.** Don't bundle recoveries. Fix, verify, then move on.

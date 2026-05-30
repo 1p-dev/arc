@@ -296,10 +296,15 @@ class Frame$Type extends MessageType<Frame> {
     return message;
   }
   internalBinaryWrite(message: Frame, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-    if (message.frame.oneofKind === "text") TextFrame.internalBinaryWrite(message.frame.text, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-    if (message.frame.oneofKind === "audio") AudioRawFrame.internalBinaryWrite(message.frame.audio, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
-    if (message.frame.oneofKind === "transcription") TranscriptionFrame.internalBinaryWrite(message.frame.transcription, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-    if (message.frame.oneofKind === "message") MessageFrame.internalBinaryWrite(message.frame.message, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+    // Under this project's `strict: false` config the `{ oneofKind: undefined }`
+    // union member cannot be narrowed out, so the payload property reads don't
+    // type-check. Cast to any for the oneof payload access, matching the
+    // generated `(message.frame as any)` idiom used in internalBinaryRead above.
+    const frame = message.frame as any;
+    if (frame.oneofKind === "text") TextFrame.internalBinaryWrite(frame.text, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+    if (frame.oneofKind === "audio") AudioRawFrame.internalBinaryWrite(frame.audio, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+    if (frame.oneofKind === "transcription") TranscriptionFrame.internalBinaryWrite(frame.transcription, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+    if (frame.oneofKind === "message") MessageFrame.internalBinaryWrite(frame.message, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
     const u = options.writeUnknownFields;
     if (u !== false) (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
     return writer;

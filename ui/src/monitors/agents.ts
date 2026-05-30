@@ -22,6 +22,8 @@ export interface AgentProfile {
   role: "worker" | "coordinator" | "orchestrator";
   capabilities: string[];
   strengths: string;
+  /** Optional expertise-depth label shown as a pill on the agent card. May be absent. */
+  depth?: string;
   /** Clean, user-facing job description seeded at provisioning. May be absent on older runtime agents. */
   description?: string;
   antiPatterns: string[];

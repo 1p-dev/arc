@@ -96,6 +96,10 @@ import {
   createSessionsRecoverAllTool,
   createSessionsRestoreFromArchiveTool,
 } from "./src/tools/session-recovery.js";
+// Permanent, in-process Class-3 session_index drift repair (no WebSocket).
+// Designed to replace the WS-based recovery tools' Class-3 path on k8s
+// tenants where OPENCLAW_GATEWAY_URL is the public ingress URL.
+import { createSessionIndexRepairTool } from "./src/tools/session-index-repair.js";
 // The mediator scaffolding (ensureMediatorAgent / complete_ask / fail_ask /
 // touch / extend tools / spawnFreshMediator / the flow-ask-mediator skill /
 // the auto-provisioned `mediator` system agent) is gone — see
@@ -236,6 +240,8 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createSessionsBatchTool());
     api.registerTool((_ctx: any) => createSessionsRecoverAllTool());
     api.registerTool((_ctx: any) => createSessionsRestoreFromArchiveTool());
+    // Permanent in-process repair -- runs alongside the temp WS tools.
+    api.registerTool((_ctx: any) => createSessionIndexRepairTool());
 
     // Flow run management — exposes flow.runs.start / get as agent
     // tools so an operator can fire a v4 flow from chat and watch it.

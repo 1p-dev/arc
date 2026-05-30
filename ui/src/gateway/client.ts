@@ -43,6 +43,40 @@ function backoffDelay(attempt: number): number {
   return Math.min(BACKOFF_BASE_MS * 2 ** attempt, BACKOFF_MAX_MS);
 }
 
+/**
+ * Human-readable name for this browser, e.g. "Chrome on Windows", reported as
+ * the connect `client.displayName` so the Devices page can tell paired devices
+ * apart. We deliberately do NOT touch `platform`/`deviceFamily` (kept as "web"):
+ * those are pinned by the gateway after pairing, and changing them would force a
+ * re-pair. `displayName` is not pinned, so it is safe to vary.
+ */
+function describeClientName(): string {
+  try {
+    const nav = navigator as Navigator & {
+      userAgentData?: { platform?: string; brands?: { brand: string }[] };
+    };
+    const uad = nav.userAgentData;
+    const platform = uad?.platform || nav.platform || "Web";
+    let browser = "Browser";
+    const brands = uad?.brands;
+    if (brands && brands.length) {
+      const named = brands.filter((b) => b.brand && !/not.?a.?brand/i.test(b.brand));
+      const real = named.find((b) => !/chromium/i.test(b.brand)) ?? named[0];
+      if (real?.brand) browser = real.brand;
+    } else {
+      const ua = nav.userAgent || "";
+      if (/Firefox\//.test(ua)) browser = "Firefox";
+      else if (/Edg\//.test(ua)) browser = "Edge";
+      else if (/OPR\//.test(ua)) browser = "Opera";
+      else if (/Chrome\//.test(ua)) browser = "Chrome";
+      else if (/Safari\//.test(ua)) browser = "Safari";
+    }
+    return `${browser} on ${platform}`;
+  } catch {
+    return "Browser";
+  }
+}
+
 // ---------------------------------------------------------------------------
 // GatewayClient
 // ---------------------------------------------------------------------------
@@ -138,12 +172,24 @@ export class GatewayClient {
   private connectNonce: string | null = null;
   private deviceIdentity: DeviceIdentity | null = null;
   private _silentRetry = false;
+  // Credential degradation latches. On a rejected credential we advance to the
+  // next one in priority order -- deviceToken -> bootstrapToken -> shared token
+  // -- rather than jumping straight to shared (which, under device auth, would
+  // skip the bootstrap token and dead-end at "pairing required"). A stale device
+  // token therefore can't block the bootstrap path, and device-auth-off still
+  // degrades to the shared token. Both latches are one-way; reset on a fresh
+  // connect() (a new login/refresh).
+  private _skipDevice = false;
+  private _sharedAuthFallback = false;
+  private _lastAuthKind: "device" | "bootstrap" | "shared" = "shared";
 
   // -- lifecycle ------------------------------------------------------------
 
   connect(config: GatewayConfig): void {
     // Tear down any existing connection first
     this._silentRetry = false;
+    this._skipDevice = false;
+    this._sharedAuthFallback = false;
     this.teardown();
 
     this.config = config;
@@ -371,8 +417,15 @@ export class GatewayClient {
     const signedAtMs = Date.now();
     let signingAttempt = 0;
     let payload: string;
-    let payloadToken: string | null = null;
-    let existingToken: string | null = null;
+    // The single credential we present this connect, in priority order:
+    //   1. a stored per-device token (already paired),
+    //   2. the bootstrap token from sidecar login/refresh (first pairing),
+    //   3. the shared gateway token (migration fallback / device auth disabled).
+    // We send exactly ONE field and sign the payload with that same value: the
+    // gateway reconstructs the signature from
+    // `auth.token ?? auth.deviceToken ?? auth.bootstrapToken`, so sending more
+    // than one lets the shared token win and the device token never gets used.
+    let authField: { token?: string; deviceToken?: string; bootstrapToken?: string } = {};
 
     while (true) {
       signingAttempt += 1;
@@ -380,8 +433,26 @@ export class GatewayClient {
         if (!identity) {
           identity = await loadOrCreateDeviceIdentity();
         }
-        existingToken = loadDeviceToken(identity.deviceId);
-        payloadToken = this.config.token || existingToken || null;
+        const deviceToken = this._skipDevice ? null : loadDeviceToken(identity.deviceId);
+        let signingToken: string | null;
+        if (this._sharedAuthFallback && this.config.token) {
+          // Last resort, after device + bootstrap were both rejected.
+          authField = { token: this.config.token };
+          signingToken = this.config.token;
+          this._lastAuthKind = "shared";
+        } else if (deviceToken) {
+          authField = { deviceToken };
+          signingToken = deviceToken;
+          this._lastAuthKind = "device";
+        } else if (this.config.bootstrapToken) {
+          authField = { bootstrapToken: this.config.bootstrapToken };
+          signingToken = this.config.bootstrapToken;
+          this._lastAuthKind = "bootstrap";
+        } else {
+          authField = { token: this.config.token };
+          signingToken = this.config.token || null;
+          this._lastAuthKind = "shared";
+        }
         payload = buildDeviceAuthPayload({
           deviceId: identity.deviceId,
           clientId: "openclaw-control-ui",
@@ -389,7 +460,7 @@ export class GatewayClient {
           role: "operator",
           scopes,
           signedAtMs,
-          token: payloadToken,
+          token: signingToken,
           nonce: this.connectNonce,
         });
         signature = await signDevicePayload(identity.privateKey, payload);
@@ -425,7 +496,7 @@ export class GatewayClient {
       maxProtocol: 3,
       client: {
         id: "openclaw-control-ui",
-        displayName: "Agency UI",
+        displayName: describeClientName(),
         version: "0.1.0",
         platform: "web",
         mode: "backend",
@@ -435,9 +506,7 @@ export class GatewayClient {
       caps: ["tool-events"],
       commands: [],
       permissions: {},
-      auth: {
-        token: this.config.token,
-      },
+      auth: authField,
       device: {
         id: identity!.deviceId,
         publicKey: identity!.publicKey,
@@ -480,6 +549,33 @@ export class GatewayClient {
       // Clear device token on auth failure so we don't keep sending a bad one
       if (this.deviceIdentity) {
         clearDeviceTokenStore(this.deviceIdentity.deviceId);
+      }
+
+      // Credential degradation: a rejected credential advances to the NEXT one
+      // (device -> bootstrap -> shared) rather than dead-ending. Critically, a
+      // stale device token must not skip the bootstrap token: that was the
+      // "pairing required" loop bug (device token rejected -> jumped straight to
+      // the shared token -> not auto-approved under device auth). NOT_PAIRED is a
+      // pairing decision, not a credential rejection, so it is handled below.
+      if (res.error.code !== "NOT_PAIRED" && this.config) {
+        if (this._lastAuthKind === "device" && !this._skipDevice) {
+          // Stale/invalid device token (cleared just above). Retry will fall
+          // through to the bootstrap token.
+          this._skipDevice = true;
+          this.teardown();
+          this.setStatus("connecting");
+          this.openSocket(this.config);
+          return;
+        }
+        if (this._lastAuthKind === "bootstrap" && !this._sharedAuthFallback && this.config.token) {
+          // Bootstrap token rejected (e.g. device auth disabled server-side, or
+          // expired). Last resort is the shared gateway token.
+          this._sharedAuthFallback = true;
+          this.teardown();
+          this.setStatus("connecting");
+          this.openSocket(this.config);
+          return;
+        }
       }
 
       if (res.error.code === "NOT_PAIRED") {

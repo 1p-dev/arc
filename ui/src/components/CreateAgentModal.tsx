@@ -224,7 +224,7 @@ export function CreateAgentModal({
       });
 
       if (res.ok && res.payload) {
-        const payload = res.payload as { created?: boolean; agentId?: string };
+        const payload = res.payload as { created?: boolean; agentId?: string; error?: string; message?: string };
         if (payload.created) {
           toast.success(`Agent "${agentName}" created. Gateway restart required.`);
           await agentsMonitor.refresh();

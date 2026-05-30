@@ -53,6 +53,7 @@ import Memories from "./pages/Memories";
 import Messaging from "./pages/Messaging";
 import LogViewer from "./pages/LogViewer";
 import Backups from "./pages/Backups";
+import Devices from "./pages/Devices";
 import Automations from "./pages/Automations";
 import AutomationsHub from "./pages/AutomationsHub";
 import Observe from "./pages/Observe";
@@ -132,6 +133,7 @@ const App = () => (
                     <Route path="/debug/sessions" element={<DebugSessions />} />
                     <Route path="/debug/logs" element={<LogViewer />} />
                     <Route path="/backups" element={<Backups />} />
+                    <Route path="/devices" element={<Devices />} />
                     <Route path="/manage/automations" element={<Automations />} />
                     <Route path="/automations" element={<AutomationsHub />} />
                     <Route path="/manage/observe" element={<Observe />} />

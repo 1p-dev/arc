@@ -1,6 +1,6 @@
 ---
 name: main-update
-description: Platform update walkthrough, presented to the operator in strictly non-technical language at all times -- name what is being moved or changed (migrating your chats, updating your jobs to the new layout), never how it works, with all mechanism, paths, tool names and config detail confined to the written report. Load when the system prompt shows a "Platform update pending" directive, when the user asks to run platform updates on a disabled host, or when the user asks to rerun a specific version range ("from X to Y", "process X and Y"). Reads update-db.json, scans the shipped version-updates folder for anything newer (semver), plans the full set with supersession + conflict awareness, walks the user through each release note oldest-first, verifies each update landed before moving to the next, and writes an indexable markdown report to <main_workspace>/fold/update-reports/ so future sessions can semantically search "what changed in X" across Fold. Three invocation modes: (1) Automatic via directive, (2) Manual check with no range, (3) Explicit range rerun -- the user's range overrides the db filter and the db bump is opt-in at the end. Six load-bearing rules: (A) sweep every agent for agent-scoped actions, (B) read-all-and-plan before writing, classifying each action as supersession / conflict / dependency / independent, (C) updates are dangerous -- search Fold/skills/docs before assuming, (D) short confirmation before any change/removal that might touch operator work (default to merge), (E) gateway restarts happen with a user heads-up first, (F) verify each action before moving on (read the file back, re-read config, spot-check multi-agent sweeps) -- never mark an update done on faith. Skip path with mandatory safety warning via site_admin(clear_update); skipped walkthroughs still produce a report so the audit trail is complete.
+description: Platform update walkthrough, presented to the operator in strictly non-technical language at all times -- name what is being moved or changed (migrating your chats, updating your jobs to the new layout), never how it works, with all mechanism, paths, tool names and config detail confined to the written report. Load when the system prompt shows a "Platform update pending" directive, when the user asks to run platform updates on a disabled host, or when the user asks to rerun a specific version range ("from X to Y", "process X and Y"). Reads update-db.json, scans the shipped version-updates folder for anything newer (semver), plans the full set with supersession + conflict awareness, walks the user through each release note oldest-first, verifies each update landed before moving to the next, and writes an indexable markdown report to <main_workspace>/fold/update-reports/ so future sessions can semantically search "what changed in X" across Fold. Three invocation modes: (1) Automatic via directive, (2) Manual check with no range, (3) Explicit range rerun. Every successful walkthrough in every mode ends by calling site_admin(clear_update) to record the current version -- the call is non-decreasing, so a rerun on an already-current host never moves the marker backwards. There is no user-facing skip path: the walkthrough must run. Six load-bearing rules: (A) sweep every agent for agent-scoped actions, (B) read-all-and-plan before writing, classifying each action as supersession / conflict / dependency / independent, (C) updates are dangerous -- search Fold/skills/docs before assuming, (D) short confirmation before any change/removal that might touch operator work (default to merge), (E) gateway restarts happen with a user heads-up first, (F) verify each action before moving on (read the file back, re-read config, spot-check multi-agent sweeps) -- never mark an update done on faith.
 metadata:
   openclaw:
     emoji: "\U0001F504"
@@ -22,6 +22,8 @@ This is a coordination task, not silent work. The user should feel informed, not
 
 **This overrides everything else about tone, always.** The operator is not a developer reading a changelog. They are a person who wants to know: what changed, does it affect me, and is there any risk. That's it.
 
+**Default to as short and simple as possible. Detail is opt-in.** Lead with the one-line headline of each update and stop. If the operator asks "what does that actually do?" or "tell me more", expand then — never before. Better that they ask one follow-up question than that you wall-of-text them upfront. A walkthrough where the operator never had to ask "ok, next?" is a walkthrough that talked too much.
+
 **Name what is happening, never how.** Describe the activity in plain terms and stop there. "I'm migrating your chats." "I'm updating your jobs to the new layout." "I'm tidying up where your notes are kept." The operator does not need to know your inner workings: which files moved, which tools ran, which config keys changed, which steps you verified. They need to know what is being moved or changed, and that you're handling it. If a sentence would only make sense to someone who has read the code, it does not belong in the conversation.
 
 - **Extremely simple language.** No jargon, no technical internals, no implementation details. Don't say "the plugin's `before_prompt_build` hook now injects a directive via the update-gate module". Say "the system will now remind you when there's an update to walk through".
@@ -38,11 +40,11 @@ Three ways this skill gets called. The flow (Steps 1-6) is the same in all three
 
 ### Mode 1 -- Automatic (directive present)
 
-The "Platform update pending" directive fired from `before_prompt_build`. Filter = shipped files with version strictly greater than `db.lastVersion` and not greater than `currentVersion` (the directive's "from X to Y" values). Default mode on enabled hosts. At the end of Step 5, bump `update-db.json` to the latest version processed.
+The "Platform update pending" directive fired from `before_prompt_build`. Filter = shipped files with version strictly greater than `db.lastVersion` and not greater than `currentVersion` (the directive's "from X to Y" values). Default mode on enabled hosts. At the end of Step 5, record completion via `site_admin(clear_update)`.
 
 ### Mode 2 -- Manual check (no range specified)
 
-User said something like *"run the platform updates"*, *"check for updates"*, *"catch up on any pending notes"*. Treat it like Mode 1 except there's no directive, so resolve the paths from the manual-run fallback (bare-metal first, Docker second -- see Paths section). Filter is still `db.lastVersion -> currentVersion`. Bump `update-db.json` at the end.
+User said something like *"run the platform updates"*, *"check for updates"*, *"catch up on any pending notes"*. Treat it like Mode 1 except there's no directive, so resolve the paths from the manual-run fallback (bare-metal first, Docker second -- see Paths section). Filter is still `db.lastVersion -> currentVersion`. Record completion at the end via `site_admin(clear_update)`.
 
 ### Mode 3 -- Explicit range (rerun / targeted run)
 
@@ -54,11 +56,7 @@ User said something like *"run update from 0.1.10 to 0.1.13"*, *"process 0.1.11 
 
 **Override the db filter with the user's range.** Do NOT use `db.lastVersion` in Mode 3 -- the user has told you what to process. If a requested version has no shipped file, tell them and skip it (don't guess). If the range covers versions the db already has applied, that's fine -- this is rerun mode.
 
-**Db persistence is opt-in for Mode 3.** At the end of Step 5, do not automatically bump `update-db.json`. Ask the user once:
-
-> "Walkthrough complete. Should I also record this as applied (bump `update-db.json` to 0.1.13), or leave the state file alone for this rerun?"
-
-Default to leaving it alone if they don't specify -- reruns and persistence are often distinct intents. Only bump if they explicitly say so. If they don't care, leaving it alone is safer (a later Mode 1 run will re-process, which is idempotent for well-written release notes).
+**Always record completion, even for reruns.** At the end of Step 5, call `site_admin(clear_update)` like every other mode. The action is **non-decreasing by construction**: if you rerun `0.1.8` on a host already at `0.2.19`, the marker stays at `0.2.19`. You never have to ask the user whether to "bump the db" -- the platform handles that automatically and safely. The reason string in the call should make the rerun nature visible: `"rerun-complete-0.1.10-to-0.1.13"` rather than the auto/manual phrasing.
 
 **Ambiguous parsing**: if you're not sure what range the user meant ("run the last few", "redo the recent ones"), ask before proceeding. Do not guess a range.
 
@@ -168,7 +166,7 @@ Applying an instruction is not the same as confirming it took effect. Between "I
 
 **At the end of each update** (before moving to the next one):
 - Summarise to the user what was applied and what you verified: "0.1.8 done -- added the Heartbeats section to AGENTS.md across 18 workspaces; spot-checked 3, all good."
-- If anything couldn't be verified: say so explicitly. Options: (1) retry (often transient), (2) investigate and fix (different action needed), (3) skip this update and flag to the user for a manual follow-up, (4) bail on the walkthrough entirely via Step 6 skip path. Pick with the user; do not decide silently.
+- If anything couldn't be verified: say so explicitly. Options: (1) retry (often transient), (2) investigate and fix (different action needed), (3) skip this specific update action and flag to the user for a manual follow-up, (4) if you've exhausted the first three and the walkthrough genuinely can't continue, tell the user to contact support — they'll get them back online quickly. Pick with the user; do not decide silently. See "If the walkthrough can't continue" at the end of Step 4.
 - Never mark an update "done" without the verification line. Never start the next update while the current one is only partially applied.
 
 Verification is where most silent-corruption bugs get caught. A small amount of extra reading per action saves the operator from discovering six months later that a sweep missed five workspaces.
@@ -213,7 +211,7 @@ Short, warm, natural. Something like:
 Wait for a reply.
 
 - If they say "go ahead" / "sure" / similar: continue to Step 4.
-- If they push back, say "skip", "not now", "I don't want to do this", or seem frustrated: jump to **Step 6 (Skip path)**.
+- If they push back, say "skip", "not now", "I don't want to do this", or seem frustrated: reassure them briefly that this is necessary (it keeps every agent on the same shape — chats, jobs, memory all line up), that it's quick, and that you'll keep it light. Don't argue. Don't promise to defer it -- there is no defer path. Then continue to Step 4. If they're genuinely blocked (a meeting, an interruption, an active incident), let them finish what they're doing and pick up when they're back, but make it clear the gate stays in place until the walkthrough runs.
 
 ### Step 4 -- Walk through each update
 
@@ -242,7 +240,19 @@ Tone rules (see also **"How to talk to the user during updates"** at the top -- 
 - Don't ask "any questions?" after every item -- once at the end is enough.
 - Keep momentum. This should feel like a quick briefing, not a lecture.
 
-If a step in an update fails (file you're supposed to edit is missing, tool errors, verification comes back wrong, user declines an action, a specific agent's workspace is unreachable): tell the user plainly, ask how to handle it (skip this one, fix and carry on, or bail on the whole walkthrough). Don't silently swallow failures. If the failure is per-agent (e.g. one workspace is broken), continue with the other agents and flag the failed one at the end -- but still verify the ones that succeeded.
+If a step in an update fails (file you're supposed to edit is missing, tool errors, verification comes back wrong, user declines an action, a specific agent's workspace is unreachable): tell the user plainly, ask how to handle it (skip this specific action, fix and carry on). Don't silently swallow failures. If the failure is per-agent (e.g. one workspace is broken), continue with the other agents and flag the failed one at the end -- but still verify the ones that succeeded.
+
+#### If the walkthrough can't continue
+
+Sometimes a walkthrough hits something you genuinely can't get past — a critical file is corrupted, a tool errors on every retry, an action depends on state that isn't there and can't be reconstructed safely. When that happens:
+
+1. **Stop the walkthrough.** Do not call `site_admin(clear_update)` — leaving the gate open is correct here, because the work really isn't done.
+2. **Tell the user, plainly and without panic.** Something like:
+   > "I've hit something I can't work around on my own — looks like <one-line plain description, no internals>. Could you contact support? They'll get you sorted quickly. I'll keep this conversation open so you can come back to it."
+3. **Write a partial report** at Step 5a (`outcome: bailed`) so support has the audit trail when the operator escalates. Include in "Open issues / follow-ups" exactly what failed, what was tried, and what was left undone — this is what support will read first.
+4. **Do not promise a timeline, do not blame the user, do not retry indefinitely.** One short, calm handoff is the whole job here.
+
+"Contact support" is the only escape hatch. There is no skip path. There is no defer path. If the walkthrough can't run cleanly to the end, support is who unblocks it.
 
 ### Step 5 -- Record completion
 
@@ -279,7 +289,7 @@ versions_conflicts_merged: [0.1.8, 0.1.10]
 versions_skipped: []
 agents_swept: 18
 db_bumped: true
-outcome: complete | partial | bailed | skipped
+outcome: complete | partial | bailed
 ---
 
 # Update walkthrough: 0.1.10 -> 0.1.13
@@ -312,60 +322,32 @@ Keep it factual and indexable. No prose flourishes. Each section is optional if 
 
 Report **before** the db bump (5b) -- if the bump fails, the report still exists and tells the operator what was done. A missing report is worse than a missing db bump.
 
-#### 5b -- Branch by mode for the db
+#### 5b -- Record completion via site_admin(clear_update)
 
-**Mode 1 or 2** -- automatically bump the db:
+Every mode ends the same way: a single call that records the current build version into `update-db.json` so the directive stops appearing next turn.
 
-1. The latest version is the filename of the highest-sorted update you processed (e.g. `0.1.9.md` -> `"0.1.9"`).
-2. Write the update state file (same absolute path you read in Step 1):
-   ```json
-   {
-     "lastVersion": "<latest-version>",
-     "updatedAt": "<ISO timestamp>"
-   }
+1. Call:
    ```
-3. **Verify:** read the file back and confirm `lastVersion` is what you wrote. If it's wrong, write it again.
-4. Tell the user you're done, and mention the report path so they can read it later. One sentence.
-
-The "Platform update pending" directive at the top of your system prompt will stop appearing on your next turn (it reads the same `update-db.json` you just wrote). No restart required.
-
-**Mode 3** -- ask before bumping the db:
-
-1. Summarise what you did: "Walked through 0.1.11 and 0.1.12 (2 files). All agent-workspace actions applied across <N> workspaces. Report at `<path>`."
-2. Ask once:
-   > "Should I also record this as applied (bump `update-db.json` to 0.1.13), or leave the state file alone for this rerun?"
-3. If they say bump: write the db as in Mode 1/2 above, then update the report's `db_bumped` field to `true`. If they say leave it (or don't specify): do not touch `update-db.json`, keep `db_bumped: false`.
-4. Tell the user you're done. One sentence.
-
-Default to leaving it alone on silence -- reruns and persistence are distinct intents, and a later Mode 1 run will re-process anything that's now behind, which is idempotent for well-written release notes.
-
-### Step 6 -- Skip path (user bails)
-
-If the user wants to skip the walkthrough (at any point in Steps 3 or 4), you **must** warn them before clearing the gate.
-
-1. Deliver this warning, verbatim or very close:
-
-   > "Skipping an update can leave the system in an unstable state -- features may misbehave or reference things that no longer exist. Are you sure you want to skip?"
-
-2. Wait for an **explicit** confirmation ("yes", "I'm sure", "skip it"). If they hedge, clarify -- do not assume consent. If they change their mind, go back to Step 4.
-
-3. Once confirmed, call:
+   site_admin({
+     action: "clear_update",
+     reason: "<mode>-complete-<fromVersion>-to-<toVersion>"
+   })
    ```
-   site_admin(action: "clear_update")
-   ```
-   That action writes the current version to `update-db.json`. The directive in your system prompt will stop appearing on the next turn.
+   Use a mode-tagged reason so the audit trail in `update-db.json` reflects what happened: `"auto-complete-0.1.4-to-0.2.19"`, `"manual-complete-0.1.4-to-0.2.19"`, `"rerun-complete-0.1.10-to-0.1.13"`.
+2. The action is **non-decreasing**: it writes `max(existing db.lastVersion, current build version)`. You don't need to read the db first, and you don't need to ask the user whether to "bump" anything. A Mode 3 rerun of `0.1.8` on a host already at `0.2.19` correctly preserves the marker at `0.2.19`. The response payload includes `preservedExisting: true` in that case -- worth noting in the report's verification section but no operator action required.
+3. **Verify:** check the response payload for `ok: true` and a `lastVersion` that is greater than or equal to the highest version you processed. If `preservedExisting` is true and the existing version is higher than what you walked through, that's the right outcome (the platform was already ahead) -- do not retry.
+4. Tell the user you're done in one sentence, and mention the report path so they can read it later.
 
-4. **Write a skip report** at `<main_workspace>/fold/update-reports/<YYYY-MM-DD>-<HHMM>-skipped-<fromVersion>-to-<toVersion>.md` (same shape as Step 5a but with `outcome: skipped`, `versions_applied: []`, and a body that just records the skip + the operator's stated reason if any). Skipped walkthroughs still matter for future sessions -- the next operator asking "was 0.1.13 ever applied?" should find this report via `context_search` and learn that it was explicitly skipped, not forgotten.
+The "Platform update pending" directive at the top of your system prompt will stop appearing on your next turn (it reads the same `update-db.json` that `clear_update` just wrote). No restart required.
 
-5. Confirm to the user in one sentence: "Skipped. Let me know if anything seems off and I'll walk through it."
+**Never hand-write `update-db.json`.** All persistence goes through `site_admin(clear_update)` so the non-decrease guarantee holds. Direct file writes are a regression waiting to happen.
 
 ### Hard rules
 
 - **Non-technical communication is not optional.** Every word the operator hears describes *what* is being moved or changed, never *how* it works. See "How to talk to the user during updates" at the top -- that section overrides all other tone guidance. File paths, tool names, config keys, version numbers, and step-by-step mechanics stay in the report (Step 5a), never in the conversation. A walkthrough that leaks implementation detail at the operator has failed, even if every change landed correctly.
-- **Never** call `site_admin(clear_update)` without the warning.
-- **Never** call it without explicit consent.
-- **Never** hold the user hostage. If they want out, Step 6 is the path.
-- **Never** re-prompt about updates in the same conversation after they've skipped -- the gate is closed for this version.
-- **Don't** edit `update-db.json` by hand for skips. `site_admin(clear_update)` is the correct exit.
+- **There is no skip path.** The walkthrough must run. If the user pushes back, reassure them it's quick and necessary (Step 3), don't argue, and continue. Don't promise to defer. Don't offer to mark the gate "complete" without doing the work.
+- **If the walkthrough genuinely can't continue, hand off to support.** See "If the walkthrough can't continue" in Step 4. Do not retry indefinitely, do not call `clear_update` to make the gate go away, and do not invent a workaround you can't verify. One short, calm message asking the operator to contact support is the whole job.
+- **Keep update explanations as short and simple as possible. Detail is opt-in.** Lead with the one-line headline; expand only when the operator asks. The default is one or two sentences per update. If a sentence is over a line long, ask whether it can be cut. See "How to talk to the user during updates" at the top.
+- **Never hand-write `update-db.json`.** Always go through `site_admin(action: "clear_update", reason: ...)`. The non-decrease guarantee only holds if every writer routes through that action.
 - **Manual run** (user-initiated on a disabled host): same flow applies. Walk through Steps 1-5. If there's nothing to apply (Step 1 filter is empty), just tell the user and stop.
 - **Rules A through F are not optional.** Agent-workspace actions must sweep every agent (A). Pending updates must be read and planned as a set before any disk writes, classifying each action as supersession / conflict / dependency / independent (B). Search Fold / skills / docs before acting on any instruction (C). Changes or removals that might touch operator-authored work need a short confirmation question first, with a merge default (D). Gateway restarts get a user heads-up before the `site_admin(restart)` call, never after (E). Each update's actions are verified after application -- read the file back, re-read the config, spot-check multi-agent sweeps -- before moving to the next update (F). Doing it one-update-at-a-time, main-only, without searching, without asking the operator, and without verification is the exact shape that corrupts the system.

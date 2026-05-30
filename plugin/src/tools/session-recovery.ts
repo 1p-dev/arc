@@ -76,8 +76,17 @@ interface SessionsReloadPayload {
  * hot path.
  */
 async function withGateway<T>(fn: (client: LoopbackGatewayClient) => Promise<T>): Promise<T> {
+  // ALWAYS use loopback. The plugin runs in the same process/pod as the gateway,
+  // so the right address for this client is 127.0.0.1, period. On k8s tenants
+  // OPENCLAW_GATEWAY_URL is set to the public URL (e.g. https://ai.host.example.com)
+  // for the UI/sidecar to read -- if we honour it here, the client tries to
+  // open a WebSocket through Cloudflare which returns HTTP 200 instead of a
+  // 101 upgrade and every recovery RPC fails with
+  // "gateway_error: Unexpected server response: 200". Caught when v0.2.15
+  // recovery ran on tenant-1a2b3c4e (ai.host.example.com) and the 0853 update report
+  // showed every oc_sessions_* call blocked at the WS handshake.
   const port = process.env.OPENCLAW_GATEWAY_PORT?.trim() || "18789";
-  const url = process.env.OPENCLAW_GATEWAY_URL?.trim() || `ws://127.0.0.1:${port}`;
+  const url = `ws://127.0.0.1:${port}`;
   const token =
     process.env.OPENCLAW_GATEWAY_TOKEN?.trim() ||
     process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN?.trim();

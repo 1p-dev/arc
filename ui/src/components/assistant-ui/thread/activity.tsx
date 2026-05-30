@@ -7,7 +7,7 @@ import { Brain, Check, ChevronDown, ChevronRight, Loader2, Terminal, Wrench } fr
 import type {
   ReasoningGroupComponent,
   ReasoningMessagePartComponent,
-  ToolCallContentPartComponent,
+  ToolCallMessagePartComponent,
 } from "@assistant-ui/react";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
@@ -582,9 +582,9 @@ const ReasoningGroup: ReasoningGroupComponent = ({ children }) => (
   <div className="my-1">{children}</div>
 );
 
-const ToolCallPart: ToolCallContentPartComponent = ({ toolName, args, result, status }) => {
+const ToolCallPart: ToolCallMessagePartComponent = ({ toolName, args, result, status }) => {
   const isRunning = status?.type === "running";
-  const isError = status?.type === "error";
+  const isError = status?.type === "incomplete" && status.reason === "error";
   return (
     <details className="my-2 group">
       <summary className="flex items-center gap-1.5 cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground transition-colors list-none [&::-webkit-details-marker]:hidden">

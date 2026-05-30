@@ -217,6 +217,8 @@ export type FoldProject = {
   description?: string;
   provider: string;
   root_path: string;
+  /** Default git branch indexed by Fold (snake_case from the Fold API). May be absent. */
+  default_branch?: string;
   memory_count: number;
   include: string[];
   exclude: string[];
@@ -321,6 +323,10 @@ export type Job = {
   status: "active" | "completed" | "archived";
   createdAt: string;
   updatedAt: string;
+  /** Agent that created the job, if any. */
+  createdByAgent?: string;
+  /** Session key that created the job, used to resolve the coordinator session. */
+  createdBySession?: string;
   workspaces: WorkspaceRef[];
   team: JobTeam;
   orchestrator?: {
@@ -630,11 +636,13 @@ export type SessionIndexRow = {
 
 export type SessionIndexListParams = {
   agentId?: string;
+  excludeAgentIds?: string[];
+  excludeSessionKeyContains?: string[];
   isPinned?: boolean;
   includeDeleted?: boolean;
   limit?: number;
   offset?: number;
-  orderBy?: "updatedAt" | "createdAt";
+  orderBy?: "updatedAt" | "createdAt" | "lastTextAt";
   order?: "asc" | "desc";
 };
 

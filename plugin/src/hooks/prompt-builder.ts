@@ -603,8 +603,13 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
 
       // --- Task worker: agent with an active task in this session ---
       if (sessionKey) {
+        // Guard against malformed `team.members` (`registry.rowToJob` normalises
+        // it, but Job objects constructed off-DB elsewhere may still slip
+        // through). A throw here used to take down the whole hook and silently
+        // strip every force-loaded skill from the system prompt -- never again.
         const memberJobs = jobs.filter((job) =>
-          job.team.members.some((m) => m.agentId === agentId),
+          Array.isArray(job.team?.members) &&
+          job.team.members.some((m) => m?.agentId === agentId),
         );
         for (const job of memberJobs) {
           const tasks = await listTasks(job.id);

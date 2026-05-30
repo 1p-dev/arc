@@ -4,25 +4,27 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
 import { getBuildInfo } from "../build-info.js";
 import { ensureGatewayWarmup, getGatewayWarmupState } from "../gateway-warmup.js";
-import { clearUpdateGate, readUpdateStatus } from "../update-gate.js";
+import { readUpdateStatus } from "../update-gate.js";
 
 /**
- * Register the four health / readiness / onboarding / update RPCs:
+ * Register the three health / readiness / onboarding / update RPCs:
  *   - onboarding.status — has the operator completed first-run setup?
  *     (cached on `globalThis.__onboardingDone` once true; before that,
  *     re-reads workspace-state.json each call so a mid-pod-life
  *     completion is observed without a gateway restart)
- *   - update.status — read UPDATE.md + update-db.json off disk so the
- *     UI can render a blocking modal. Never mutates.
- *   - update.clear — operator escape hatch: write current version to
- *     update-db.json and delete UPDATE.md
+ *   - update.status — read update-db.json off disk so the UI can render a
+ *     blocking modal. Never mutates.
  *   - health.ready — Kubernetes readiness probe target; kicks the
  *     gateway warmup if idle, then reports current warmup state + uptime
  *
- * `update.status` and `update.clear` read the boot-time-captured main
- * workspace + plugin version from `globalThis.__updateGateMainWorkspace`
- * / `__updateGateCurrentVersion`, falling back to ~/.openclaw +
+ * `update.status` reads the boot-time-captured main workspace + plugin
+ * version from `globalThis.__updateGateMainWorkspace` /
+ * `__updateGateCurrentVersion`, falling back to ~/.openclaw +
  * `getBuildInfo().version` if the gate didn't run.
+ *
+ * The gate is cleared only by the agent at the end of a successful
+ * walkthrough, via the `clear_update` action on the `site_admin` tool —
+ * not via gateway RPC. There is no user-facing skip path.
  */
 export function registerStatusRpcs(api: OpenClawPluginApi): void {
   // --- Onboarding status (cached -- instant response) ---
@@ -58,29 +60,6 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
       respond(true, status);
     } catch (err: any) {
       respond(false, { message: err?.message ?? "update.status failed" });
-    }
-  });
-
-  // --- Update gate clear (user-skipped via UI) ---
-  // Mirror of site_admin(action: "clear_update") -- usable without an
-  // agent turn. Writes current version to update-db.json and deletes
-  // UPDATE.md. The UI must show a warning confirmation before calling.
-  api.registerGatewayMethod("update.clear", async ({ params, respond }: any) => {
-    try {
-      const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
-        ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", "main");
-      const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
-        ?? getBuildInfo().version;
-      const reason = (params?.reason && typeof params.reason === "string") ? params.reason : "user-skipped-via-ui";
-      const result = await clearUpdateGate({
-        mainWorkspace: mainWs,
-        currentVersion,
-        clearedReason: reason,
-      });
-      api.logger.info(`[update-gate] cleared via update.clear RPC (reason=${reason}, lastVersion=${result.lastVersion})`);
-      respond(true, result);
-    } catch (err: any) {
-      respond(false, { message: err?.message ?? "update.clear failed" });
     }
   });
 

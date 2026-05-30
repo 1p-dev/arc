@@ -126,8 +126,8 @@ function usePromptInspect(agentId: string | undefined): {
               size?: number;
             };
           };
-          setSections((payload.sections as PromptSection[]) ?? []);
-          setBasePromptMode((payload.basePromptMode as BasePromptMode) ?? "full");
+          setSections((payload.sections as InspectSection[]) ?? []);
+          setBasePromptMode(payload.basePromptMode ?? "full");
           const bsp = payload.baseSystemPrompt;
           setCapturedInput(bsp ? {
             content: bsp.content,

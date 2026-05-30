@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2, Radio, RefreshCw } from "lucide-react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { isConfigured, loadConfig } from "@/gateway/settings";
+import { isConfigured, loadConfig, saveConfig } from "@/gateway/settings";
+import { clearAllDeviceTokens } from "@/gateway/device-identity";
 import { SetupForm } from "./SetupForm";
-import { PairingPrompt } from "./PairingPrompt";
 import { ConnectionStatus } from "./ConnectionStatus";
 import { ErrorDetail } from "./setupErrors";
 
@@ -129,6 +129,25 @@ function ConnectingScreen({ showError }: { showError?: string | null }) {
   );
 }
 
+/**
+ * Pairing-required fallback. The web UI authenticates through the sidecar, which
+ * mints bootstrap tokens that the gateway auto-approves -- there is no manual
+ * pairing step for a browser. If we land in pairing-required anyway (stale
+ * credentials or an expired bootstrap token), drop the stale gateway/device
+ * creds, stop the retry loop, and show the login form. A fresh login re-mints a
+ * bootstrap token and the device pairs.
+ */
+function PairingRequiredFallback() {
+  const gateway = useGateway();
+  useEffect(() => {
+    clearAllDeviceTokens();
+    const cfg = loadConfig();
+    saveConfig({ ...cfg, token: "", bootstrapToken: "" });
+    gateway.disconnect();
+  }, [gateway]);
+  return <SetupForm initialError={null} />;
+}
+
 export function SetupGate({ children }: { children: ReactNode }) {
   const { status, error } = useGatewayStatus();
 
@@ -210,9 +229,10 @@ export function SetupGate({ children }: { children: ReactNode }) {
     );
   }
 
-  // Pairing required -- show pairing prompt
+  // Pairing required -- a web client authenticates through the sidecar (no
+  // manual pairing step), so go straight to login instead of a pairing prompt.
   if (status === "pairing-required") {
-    return <PairingPrompt />;
+    return <PairingRequiredFallback />;
   }
 
   // First-time connecting (no saved credentials) -- show step-by-step screen

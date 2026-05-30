@@ -14,6 +14,7 @@ import { writeWorkspaceFileFromLocalPath } from "./workspace.js";
 import { vaultStore, vaultResolve, ttlForAgent } from "./vault.js";
 import { saveUserPromptCredential, InvalidCredentialNameError } from "./user-prompt-credentials.js";
 import { readSiteSettings } from "./site-settings.js";
+import { issueDeviceBootstrapToken } from "openclaw/plugin-sdk/device-bootstrap";
 
 const { join, extname, resolve, sep, basename } = path;
 
@@ -25,6 +26,7 @@ const WORKSPACE_UPLOAD_BASE_PATH = "/__jobs__/workspace-upload";
 const VOICE_SESSION_BASE_PATH = "/__jobs__/voice-session";
 const VOICE_CREDENTIAL_BASE_PATH = "/__jobs__/voice-credential";
 const VAULT_BASE_PATH = "/__jobs__/vault";
+const DEVICE_BOOTSTRAP_BASE_PATH = "/__jobs__/device-bootstrap";
 const SIGNED_URL_WINDOW_SECONDS = 7 * 24 * 60 * 60;
 const SIGNED_URL_MAX_FUTURE_SECONDS = SIGNED_URL_WINDOW_SECONDS * 2 + 300;
 const WORKSPACE_CACHE_CONTROL = `private, max-age=${SIGNED_URL_WINDOW_SECONDS}, immutable`;
@@ -1155,6 +1157,70 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
   json(res, 404, { error: "not_found", message: "Unknown vault action" });
 }
 
+// ---------------------------------------------------------------------------
+// Device bootstrap token issuance (sidecar -> per-device gateway tokens)
+// ---------------------------------------------------------------------------
+
+// Must match the role + scopes the web UI requests on connect
+// (ui/src/gateway/client.ts `sendConnectRequest`). verifyDeviceBootstrapToken
+// rejects a token whose role/scope profile does not match the redeeming
+// connection's, so keep these in lockstep with the client.
+const DEVICE_BOOTSTRAP_OPERATOR_ROLES = ["operator"];
+const DEVICE_BOOTSTRAP_OPERATOR_SCOPES = [
+  "operator.admin",
+  "operator.read",
+  "operator.write",
+  "operator.approvals",
+  "operator.pairing",
+];
+
+/**
+ * Mint a short-lived, single-use device bootstrap token. The sidecar calls this
+ * (Bearer = gateway token) after it has authenticated a user, then hands the
+ * token to that user's browser. The browser redeems it once on connect to pair
+ * its device identity and receive a durable, revocable per-device token. This is
+ * how we stop handing the shared master gateway token to browsers.
+ */
+async function handleDeviceBootstrap(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, UPLOAD_CORS_HEADERS);
+    res.end();
+    return;
+  }
+
+  // Bearer = gateway token. Only trusted server-side callers (the sidecar) hold
+  // it, so possession is the authority to mint. The result must only ever be
+  // relayed to a browser the sidecar has already authenticated.
+  if (!checkAuth(req, url)) {
+    json(res, 401, { error: "unauthorized", message: "Missing or invalid bearer token" });
+    return;
+  }
+
+  if (req.method !== "POST") {
+    json(res, 405, { error: "method_not_allowed", message: "Use POST" });
+    return;
+  }
+
+  const action = url.pathname.slice(`${DEVICE_BOOTSTRAP_BASE_PATH}/`.length);
+  if (action !== "issue") {
+    json(res, 404, { error: "not_found", message: "Unknown device-bootstrap endpoint." });
+    return;
+  }
+
+  try {
+    const result = await issueDeviceBootstrapToken({
+      roles: DEVICE_BOOTSTRAP_OPERATOR_ROLES,
+      scopes: DEVICE_BOOTSTRAP_OPERATOR_SCOPES,
+    });
+    json(res, 200, { ok: true, token: result.token, expiresAtMs: result.expiresAtMs });
+  } catch (error) {
+    json(res, 500, {
+      error: "device_bootstrap_error",
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (!url.pathname.startsWith(PREFIX)) return false;
@@ -1189,6 +1255,11 @@ export async function jobsHttpHandler(req: any, res: any): Promise<boolean> {
 
   if (url.pathname.startsWith(`${VAULT_BASE_PATH}/`)) {
     await handleVault(req, res, url);
+    return true;
+  }
+
+  if (url.pathname === DEVICE_BOOTSTRAP_BASE_PATH || url.pathname.startsWith(`${DEVICE_BOOTSTRAP_BASE_PATH}/`)) {
+    await handleDeviceBootstrap(req, res, url);
     return true;
   }
 

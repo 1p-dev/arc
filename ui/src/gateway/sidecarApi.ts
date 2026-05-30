@@ -38,6 +38,7 @@ export interface SidecarApi {
   logout(): Promise<void>;
   me(): Promise<{ id: string; username: string; role: string } | null>;
   refresh(): Promise<SidecarLoginResponse | null>;
+  gatewayStatus(): Promise<{ gatewayReachable: boolean }>;
 }
 
 export function createSidecarApi(baseUrl: string, getToken: () => string): SidecarApi {
@@ -127,6 +128,16 @@ export function createSidecarApi(baseUrl: string, getToken: () => string): Sidec
         });
       } catch {
         return null;
+      }
+    },
+
+    async gatewayStatus(): Promise<{ gatewayReachable: boolean }> {
+      try {
+        return await request<{ gatewayReachable: boolean }>("/api/auth/gateway-status");
+      } catch {
+        // Fail open: if the probe itself can't be reached, don't block login on
+        // it (a down sidecar will surface its own error on the login attempt).
+        return { gatewayReachable: true };
       }
     },
   };
