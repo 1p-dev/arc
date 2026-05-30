@@ -114,7 +114,7 @@ export default function JobTaskBoard({
           displayTitle,
         };
       })
-      .filter((group): group is { runId: string; run?: Run; tasks: Task[]; displayTitle: string } => Boolean(group));
+      .filter((group): group is { runId: string; run: Run | undefined; tasks: Task[]; displayTitle: string } => Boolean(group));
   }, [runs, tasks]);
 
   const showRunHeaders = runGroups.length > 0;

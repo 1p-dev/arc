@@ -409,7 +409,7 @@ export function jobToFormState(job: CronJob): CronFormState {
   }
 
   // Failure alert
-  if (job.failureAlert && job.failureAlert !== false) {
+  if (job.failureAlert) {
     form.failureAlertEnabled = true;
     form.failureAlertAfter = job.failureAlert.after ? String(job.failureAlert.after) : "3";
     form.failureAlertCooldownSeconds = job.failureAlert.cooldownMs

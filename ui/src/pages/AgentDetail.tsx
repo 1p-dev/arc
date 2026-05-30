@@ -17,7 +17,7 @@ import type { SkillsConfig } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
 import { agentsMonitor, skillsMonitor } from "@/monitors/instances";
 import type { AgentProfile } from "@/monitors/agents";
-import type { ModelChoice, SessionRow } from "@/monitors/hooks";
+import type { ModelChoice, SessionRow as SessionRowData } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
 import type { GatewayClient } from "@/gateway/client";
 import { useGatewayStatus } from "@/gateway/hooks";
@@ -107,7 +107,7 @@ export default function AgentDetail() {
   const { devMode } = useDevMode();
   const agentTabs = useMemo<AgentTab[]>(() => {
     const tabs = devMode ? [...BASE_TABS, ...DEV_TABS] : [...BASE_TABS];
-    if (agentId === "passthrough") return tabs.filter((t) => t !== "Skills" && t !== "Tools");
+    if (agentId === "passthrough") return tabs.filter((t) => t !== "Skills");
     return tabs;
   }, [devMode, agentId]);
 
@@ -1587,7 +1587,7 @@ function AgentChatsPage({ agentId, agentName, namedWorkspaceId, pendingSession, 
   const gw = useContext(GatewayContext);
   const isMobile = useIsMobile();
   const [searchParams] = useSearchParams();
-  const [allSessions, setAllSessions] = useState<SessionRow[]>([]);
+  const [allSessions, setAllSessions] = useState<SessionRowData[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [activeKey, setActiveKey] = useState<string | undefined>(undefined);
@@ -1670,7 +1670,7 @@ function AgentChatsPage({ agentId, agentName, namedWorkspaceId, pendingSession, 
     debounceMs: 250,
   });
 
-  const searchSessions = useMemo<SessionRow[]>(() => {
+  const searchSessions = useMemo<SessionRowData[]>(() => {
     if (!search || !searchResults) return [];
     return searchResults.hits
       .filter((h) => h.session_key)
@@ -1681,7 +1681,7 @@ function AgentChatsPage({ agentId, agentName, namedWorkspaceId, pendingSession, 
         derivedTitle: h.session_title || h.title || undefined,
         displayName: h.session_title || h.title || h.session_key!,
         updatedAt: h.updated_at ? new Date(h.updated_at).getTime() : null,
-      } as SessionRow));
+      } as SessionRowData));
   }, [search, searchResults]);
 
   const handleOpenSession = async (key: string) => {
@@ -1867,7 +1867,7 @@ function ChatsTab({
   pageCount,
   setPage,
 }: {
-  sessions: SessionRow[];
+  sessions: SessionRowData[];
   totalCount: number;
   loading: boolean;
   error: string | null;

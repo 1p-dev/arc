@@ -25,12 +25,16 @@ interface UploadSessionStartResult {
   uploadId: string;
   receivedBytes: number;
   totalBytes: number;
+  /** Error message returned by the upload endpoint on failure. */
+  message?: string;
 }
 
 interface UploadSessionStatusResult {
   uploadId: string;
   receivedBytes: number;
   totalBytes: number;
+  /** Error message returned by the upload endpoint on failure. */
+  message?: string;
 }
 
 interface UploadSessionChunkResult {

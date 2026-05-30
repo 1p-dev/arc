@@ -7,6 +7,7 @@ import {
   usePlateEditor,
   useEditorRef,
   useEditorSelector,
+  type PlateEditor,
 } from "platejs/react";
 import {
   BoldPlugin,
@@ -78,11 +79,15 @@ export function useMarkdownEditor(initialValue: string) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const stable = useMemo(() => initialValue, []);
 
+  // Cast to PlateEditor: with the current platejs/@platejs/* version spread the
+  // plugin-union generic fails to infer (TPlateEditor<V, P> collapses to never
+  // and the return is widened to null), so we pin the editor to the base
+  // PlateEditor type which exposes getApi/tf as used below.
   return usePlateEditor({
     plugins,
     value: (editor) =>
       editor.getApi(MarkdownPlugin).markdown.deserialize(stable),
-  });
+  }) as PlateEditor;
 }
 
 // -- Simple editor (read-only or basic edit, no external toolbar) -------------
@@ -248,7 +253,7 @@ export function MarkButton({
   const editor = useEditorRef();
   const active = useEditorSelector(
     (editor) => {
-      const marks = editor.getMarks?.();
+      const marks = editor.api.marks();
       return marks ? !!marks[mark] : false;
     },
     [mark],

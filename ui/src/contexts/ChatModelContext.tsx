@@ -29,7 +29,7 @@ const ChatModelCtx = createContext<ChatModelContextValue | null>(null);
  * Internal context for wiring the send function from the runtime layer.
  * Kept separate so the provider tree doesn't re-render on every send ref change.
  */
-const SendRefCtx = createContext<React.RefObject<SendFn | null>>({ current: null });
+const SendRefCtx = createContext<React.MutableRefObject<SendFn | null>>({ current: null });
 
 interface ConfigPayload {
   config?: {
@@ -98,6 +98,6 @@ export function useChatModel(): ChatModelContextValue {
 }
 
 /** Used by the runtime layer to wire the send function. */
-export function useChatModelSendRef(): React.RefObject<SendFn | null> {
+export function useChatModelSendRef(): React.MutableRefObject<SendFn | null> {
   return useContext(SendRefCtx);
 }

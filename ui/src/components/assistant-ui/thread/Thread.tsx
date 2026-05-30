@@ -79,14 +79,14 @@ interface ThreadProps {
   agentName?: string;
   /** Called when the voice session is created with the backend session key. */
   onVoiceSessionCreated?: (sessionKey: string) => void;
-  /** Called when the user forks the chat at a specific message index. */
-  onForkAtMessage?: (messageIndex: number) => void;
-  /** Called when the user deletes a specific message. */
-  onDeleteMessage?: (messageIndex: number) => void;
-  /** Called when the user rewinds the chat to a specific message. */
+  /** Called when the user forks the chat at the given transcript sequences. */
+  onForkAtMessage?: (transcriptSeqs: number[]) => void;
+  /** Called when the user deletes the messages at the given transcript sequences. */
+  onDeleteMessage?: (transcriptSeqs: number[]) => void;
+  /** Called when the user rewinds the chat to the given transcript sequences. */
   onRewindToMessage?: (transcriptSeqs: number[]) => void;
   /** Called when the user replays (try again) a message. */
-  onReplayMessage?: (messageIndex: number, messageText: string) => void;
+  onReplayMessage?: (transcriptSeqs: number[], messageText: string) => void;
   /** Hide the file attachment button in the composer. */
   hideAttachments?: boolean;
   /** Hide the voice call (AudioLines) button in the composer. */

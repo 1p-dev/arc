@@ -324,7 +324,7 @@ export default function Jobs() {
   }, [coordinatorSessionKeyList, selectedCoordinatorSourceKey]);
 
   useEffect(() => {
-    if (activeTab !== "Coordinator") return;
+    if (activeTab !== "Team") return;
     if (!selectedCoordinatorSourceKey) {
       setResolvedCoordinatorSessionKey(null);
       setCoordinatorMessages([]);

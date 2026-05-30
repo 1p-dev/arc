@@ -471,7 +471,7 @@ export default function VoicePage() {
     }
 
     const client = ensureClient();
-    const requestData: Record<string, unknown> = {
+    const requestData: VoiceStartRequest & { realtimeMode?: boolean; realtimeVoice?: string } = {
       ...normaliseForm(form),
       // ChatGPT-voice path: use OpenAI's unified Realtime audio model whenever
       // the user has OpenAI configured. ~250ms RTT vs ~2-7s for the chained
@@ -480,7 +480,7 @@ export default function VoicePage() {
       realtimeVoice: form.ttsVoiceId || undefined,
     };
 
-    const validationError = validateVoiceRequest(requestData as VoiceStartRequest);
+    const validationError = validateVoiceRequest(requestData);
     if (validationError) {
       setError(validationError);
       return;
@@ -494,7 +494,7 @@ export default function VoicePage() {
     setCallStatus(null);
 
     try {
-      const preparedSession = await prepareVoiceSession(gateway, requestData as VoiceStartRequest);
+      const preparedSession = await prepareVoiceSession(gateway, requestData);
       const vbUrl = preparedSession.voiceBotUrl;
       if (!vbUrl) throw new Error("Gateway did not return a voice-bot URL. Set VOICE_BOT_PUBLIC_URL on the gateway.");
       voiceBotUrlRef.current = vbUrl;
@@ -608,7 +608,7 @@ export default function VoicePage() {
               {!credentialsLoading && credentials.length === 0 && ready ? (
                 <VoiceCredentialSetup
                   api={voiceCredentialsApi}
-                  onSaved={refreshCredentials}
+                  onSaved={async () => { await refreshCredentials(); }}
                 />
               ) : null}
 

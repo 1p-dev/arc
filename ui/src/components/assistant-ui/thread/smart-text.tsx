@@ -2,7 +2,7 @@
 // internal card when it matches a marker, otherwise fall back to markdown.
 
 import { memo, useContext } from "react";
-import { useMessage } from "@assistant-ui/react";
+import type { MessageState } from "@assistant-ui/react";
 import { MessageCallbacksContext } from "./contexts";
 import { maskSecrets } from "./utils";
 import {
@@ -37,7 +37,7 @@ const SmartTextInner = ({ text }: { text: string }) => {
 export const SmartText = memo(SmartTextInner, (prev, next) => prev.text === next.text);
 
 /** Check if message content is a system-originated message (subagent/internal/system-event). */
-export function isSystemOriginatedMessage(content: ReturnType<typeof useMessage>["content"]): boolean {
+export function isSystemOriginatedMessage(content: MessageState["content"]): boolean {
   const parts = getUserContentParts(content);
   if (parts.length === 0) return false;
   for (const part of parts) {
