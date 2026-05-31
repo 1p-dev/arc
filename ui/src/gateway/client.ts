@@ -16,6 +16,8 @@ import {
   loadDeviceToken,
   saveDeviceTokenStore,
   clearDeviceTokenStore,
+  clearAllDeviceTokens,
+  clearDeviceIdentity,
   type DeviceIdentity,
 } from "./device-identity";
 
@@ -546,6 +548,22 @@ export class GatewayClient {
       this.setStatus("connected");
       this.startTickTimer();
     } else if (res.error) {
+      // Operator revoked this browser: the gateway denylists the deviceId so it
+      // cannot silently re-pair. Do NOT degrade or retry -- drop the device
+      // identity (so a re-login mints a fresh, un-denylisted deviceId) and all
+      // device tokens, then hand off to the login screen. Without clearing the
+      // identity this would loop (same deviceId -> revoked -> login -> revoked).
+      if (res.error.details?.code === "DEVICE_REVOKED") {
+        clearAllDeviceTokens();
+        clearDeviceIdentity();
+        this.deviceIdentity = null;
+        this._skipDevice = false;
+        this._sharedAuthFallback = false;
+        this.teardown();
+        this.setStatus("pairing-required");
+        return;
+      }
+
       // Clear device token on auth failure so we don't keep sending a bad one
       if (this.deviceIdentity) {
         clearDeviceTokenStore(this.deviceIdentity.deviceId);

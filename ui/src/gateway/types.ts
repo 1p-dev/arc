@@ -55,7 +55,16 @@ export interface ResponseFrame {
   id: string;
   ok: boolean;
   payload?: unknown;
-  error?: { code: string; message: string; retryable?: boolean; retryAfterMs?: number };
+  error?: {
+    code: string;
+    message: string;
+    retryable?: boolean;
+    retryAfterMs?: number;
+    // Structured connect-error detail. `details.code` distinguishes e.g.
+    // PAIRING_REQUIRED from DEVICE_REVOKED (a revoked device must force a fresh
+    // login, not a silent retry).
+    details?: { code?: string; reason?: string };
+  };
 }
 
 export interface EventFrame {
