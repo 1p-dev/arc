@@ -119,10 +119,15 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const artifactStreaming = useContext(ArtifactStreamingContext);
   const { segments, isRunning } = useMessageSegments(message);
 
+  // Model-directive ack messages ("Model set to ...") render nothing. Detect it
+  // here but DO NOT return yet -- every hook below must run on every render, or
+  // the hook count changes between renders and React throws #310 ("rendered more
+  // hooks than during the previous render"). Bail out after the hooks instead.
+  let isModelDirectiveAck = false;
   if (Array.isArray(message.content) && message.content.length === 1) {
     const part = message.content[0];
     if (part.type === "text" && typeof part.text === "string" && MODEL_DIRECTIVE_ACK_RE.test(part.text.trim())) {
-      return null;
+      isModelDirectiveAck = true;
     }
   }
 
@@ -182,6 +187,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const customMeta = message.metadata?.custom as Record<string, unknown> | undefined;
   const msgModel = typeof customMeta?.model === "string" ? customMeta.model : undefined;
   const msgUsage = customMeta?.usage as { input?: number; output?: number; cacheRead?: number; cacheWrite?: number } | undefined;
+
+  // Safe to bail now -- all hooks above ran unconditionally.
+  if (isModelDirectiveAck) return null;
 
   return (
     <div className={`flex items-start gap-3 transition-[height] duration-300 ease-in-out ${thinking && !showArtifactIndicator ? "h-[40px]" : ""}`}>
