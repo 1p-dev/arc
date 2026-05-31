@@ -69,5 +69,11 @@ export function saveConfig(config: GatewayConfig): void {
 
 export function isConfigured(config?: GatewayConfig): boolean {
   const c = config ?? loadConfig();
-  return c.url.trim() !== "" && c.token.trim() !== "";
+  // Sidecar mode no longer stores the shared gateway token; a sidecar session
+  // (or a bootstrap/device credential) is what makes us "configured". The legacy
+  // shared `token` is still accepted for backward compatibility.
+  return (
+    c.url.trim() !== "" &&
+    (c.sidecarToken.trim() !== "" || c.bootstrapToken.trim() !== "" || c.token.trim() !== "")
+  );
 }

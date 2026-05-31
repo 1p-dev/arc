@@ -15,7 +15,8 @@ export interface GatewayConfig {
 
 export interface SidecarLoginResponse {
   token: string;          // sidecar session token
-  gatewayToken: string;   // openclaw gateway token (shared) - migration fallback
+  gatewayToken?: string;  // REMOVED: shared master token is no longer returned to
+                          // the browser; optional only for backward compatibility
   bootstrapToken?: string;// per-device bootstrap token (null if issuance unavailable)
   gatewayUrl: string;     // openclaw gateway url
   user: {

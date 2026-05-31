@@ -4,6 +4,7 @@ import { EasyLogo, EASY_SURFACE } from "@/components/EasyLogo";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { saveConfig, defaultConfig, normaliseUrl, resolveGatewayUrl, loadConfig, getSidecarUrl, isDirectMode } from "@/gateway/settings";
 import { createSidecarApi } from "@/gateway/sidecarApi";
+import { loadOrCreateDeviceIdentity } from "@/gateway/device-identity";
 import type { GatewayConfig } from "@/gateway/types";
 import { ConnectionStatus } from "./ConnectionStatus";
 import { ErrorDetail } from "./setupErrors";
@@ -70,12 +71,17 @@ export function SetupForm({ initialError }: SetupFormProps) {
         gateway.connect(config);
       } else {
         const sidecarApi = createSidecarApi(apiUrl, () => "");
-        const loginResponse = await sidecarApi.login(username, password);
+        // Send the device identity so the sidecar binds this session to the
+        // device (enables server-side device-revoke).
+        const { deviceId } = await loadOrCreateDeviceIdentity();
+        const loginResponse = await sidecarApi.login(username, password, deviceId);
 
         const config: GatewayConfig = {
           ...form,
           url: resolveGatewayUrl(loginResponse.gatewayUrl),
-          token: loginResponse.gatewayToken,
+          // The shared master gateway token is no longer handed to the browser;
+          // pairing happens via the bootstrap token -> per-device token.
+          token: "",
           bootstrapToken: loginResponse.bootstrapToken ?? "",
           sidecarToken: loginResponse.token,
         };
