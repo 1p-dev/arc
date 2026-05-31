@@ -27,6 +27,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { pathToFileURL } from "url";
 import { pinBundledPlugins } from "./pin-bundled-plugins.mjs";
+import { computeBundledSafeAllow } from "./plugins-allow.mjs";
 
 const HOME = process.env.HOME || "/home/node";
 const CONFIG_DIR = path.join(HOME, ".openclaw");
@@ -523,7 +524,8 @@ function ensureEasyModelsInConfig() {
 }
 
 // Ensure plugins.allow is the union of (existing allow) ∪ (every plugin
-// id discoverable from plugins.load.paths manifests) ∪ ["easy-models"].
+// id discoverable from plugins.load.paths manifests) ∪ ["easy-models"] ∪
+// (operator-enabled bundled channel ids).
 //
 // Required so that openclaw's catalog-hook iteration -- which runs with
 // `bundledProviderAllowlistCompat: true` and ONLY iterates plugins in
@@ -531,10 +533,16 @@ function ensureEasyModelsInConfig() {
 // easy-models in allow, the picker shows the full bundled catalogue
 // even though the plugin hooks are registered.
 //
+// Bundled channels (telegram, discord, …) are compiled into core with no
+// load.paths manifest, so writing allow from discovery alone turns the
+// runtime gate on and silently drops them (issue #77). computeBundledSafeAllow
+// folds enabled channels.<id> back in so an operator-enabled channel survives.
+//
 // Idempotent. Never removes an id (operator additions are preserved).
 // Never introduces an allowlist out of thin air for a "no plugins"
-// install: only writes when there's at least one discovered manifest,
-// matching the historical behaviour of leaving stock openclaw alone.
+// install: only writes when there's at least one discovered manifest or an
+// allow list already exists, matching the historical behaviour of leaving
+// stock openclaw alone.
 function ensurePluginsAllowIsComplete() {
   if (!fs.existsSync(CONFIG_FILE)) return;
   const config = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf-8"));
@@ -555,15 +563,17 @@ function ensurePluginsAllowIsComplete() {
   // Always require easy-models so its catalog hooks survive the
   // bundledProviderAllowlistCompat filter even before its manifest is
   // physically discovered (covers the cold-start window).
-  if (fs.existsSync("/app/easy-models/openclaw.plugin.json")) {
+  if (fs.existsSync(path.join(BUNDLED_PLUGIN_ROOT, "easy-models", "openclaw.plugin.json"))) {
     discovered.add("easy-models");
   }
 
-  if (discovered.size === 0) return;
+  const next = computeBundledSafeAllow({
+    currentAllow: config.plugins.allow,
+    discovered,
+    channels: config.channels,
+  });
+  if (next === null) return;
 
-  const current = Array.isArray(config.plugins.allow) ? config.plugins.allow : [];
-  const merged = new Set([...current, ...discovered]);
-  const next = [...merged].sort();
   const isUnchanged =
     Array.isArray(config.plugins.allow) &&
     config.plugins.allow.length === next.length &&

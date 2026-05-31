@@ -1,5 +1,6 @@
 *.sh text eol=lf
 
-# Imported by vitest (tests/unit/docker-setup-pin.test.ts). vite-node fails to
-# parse a CRLF .mjs, so keep this LF on every checkout (Windows included).
+# Imported by vitest (docker-setup-pin / plugins-allow tests). vite-node fails
+# to parse a CRLF .mjs, so keep these LF on every checkout (Windows included).
 plugin/scripts/pin-bundled-plugins.mjs text eol=lf
+plugin/scripts/plugins-allow.mjs text eol=lf
