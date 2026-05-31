@@ -25,6 +25,8 @@
 
 import * as fs from "fs";
 import * as path from "path";
+import { pathToFileURL } from "url";
+import { pinBundledPlugins } from "./pin-bundled-plugins.mjs";
 
 const HOME = process.env.HOME || "/home/node";
 const CONFIG_DIR = path.join(HOME, ".openclaw");
@@ -574,6 +576,38 @@ function ensurePluginsAllowIsComplete() {
   console.log(`plugins.allow: ensured ${next.length} id(s) -> [${next.join(", ")}]`);
 }
 
+// ── Pin image-bundled plugins as the sole winners ─────────────────
+//
+// Guard for GFrenk (issue #76): a failed upgrade can leave an OLD copy of a
+// first-party plugin on the PVC plus a config/discovery reference to it, which
+// OVERRIDES the /app copy baked into the image (config/global origin both outrank
+// bundled). pinBundledPlugins enforces "the image owns these ids" on every boot.
+// The implementation lives in a sibling LF module so it can be unit-tested.
+//
+// Overridable so the path can be redirected away from /app in tests.
+const BUNDLED_PLUGIN_ROOT = process.env.OPENCLAW_BUNDLED_PLUGIN_ROOT || "/app";
+const BUNDLED_PLUGIN_ROOTS = ["team-orchestration", "email", "easy-models"].map((id) =>
+  path.join(BUNDLED_PLUGIN_ROOT, id),
+);
+// The single directory openclaw auto-discovers as "global" origin. It mirrors
+// openclaw resolveConfigDir(): $OPENCLAW_STATE_DIR/extensions when the state dir
+// is set (containers -> /data/state/extensions), else $HOME/.openclaw/extensions.
+// Tracking that resolution exactly means we only ever quarantine a copy in the
+// dir the gateway would actually load from, never an unrelated tree.
+const OPENCLAW_GLOBAL_EXTENSIONS = path.join(
+  process.env.OPENCLAW_STATE_DIR?.trim() || CONFIG_DIR,
+  "extensions",
+);
+const EXTENSION_DISCOVERY_ROOTS = [OPENCLAW_GLOBAL_EXTENSIONS];
+
+function pinBundledPluginsForThisHost() {
+  pinBundledPlugins({
+    configFile: CONFIG_FILE,
+    bundledRoots: BUNDLED_PLUGIN_ROOTS,
+    discoveryRoots: EXTENSION_DISCOVERY_ROOTS,
+  });
+}
+
 // ── One-time state-tree merge ──────────────────────────────────────
 //
 // Historically docker-setup wrote the gateway config to
@@ -699,39 +733,49 @@ function mergeStateTreesOnce() {
 
 // ── Main ───────────────────────────────────────────────────────────
 
-const SETUP_MARKER = path.join(STATE_DIR, ".setup-done");
-const isFirstRun = !fs.existsSync(SETUP_MARKER);
+function main() {
+  const SETUP_MARKER = path.join(STATE_DIR, ".setup-done");
+  const isFirstRun = !fs.existsSync(SETUP_MARKER);
 
-// One-time reconciliation of the legacy $HOME/.openclaw config tree into the
-// state-dir tree the gateway reads. Runs before seed/migrate, gated by its own
-// marker, regardless of first-run status.
-mergeStateTreesOnce();
+  // One-time reconciliation of the legacy $HOME/.openclaw config tree into the
+  // state-dir tree the gateway reads. Runs before seed/migrate, gated by its own
+  // marker, regardless of first-run status.
+  mergeStateTreesOnce();
 
-if (isFirstRun) {
-  console.log("Running pre-flight setup...");
+  if (isFirstRun) {
+    console.log("Running pre-flight setup...");
 
-  seedConfig();
-  migrateConfig();
+    seedConfig();
+    migrateConfig();
 
-  // Ensure agent state directory exists
-  fs.mkdirSync(path.join(STATE_DIR, "agents/main/agent"), { recursive: true });
+    // Ensure agent state directory exists
+    fs.mkdirSync(path.join(STATE_DIR, "agents/main/agent"), { recursive: true });
 
-  centraliseAuth();
-  installExtensions();
-  ensureEasyModelsInConfig();
-  ensurePluginsAllowIsComplete();
-  seedTemplates();
+    centraliseAuth();
+    installExtensions();
+    ensureEasyModelsInConfig();
+    pinBundledPluginsForThisHost();
+    ensurePluginsAllowIsComplete();
+    seedTemplates();
 
-  fs.writeFileSync(SETUP_MARKER, new Date().toISOString());
-  console.log("Pre-flight setup complete.");
-} else {
-  // On subsequent starts, only run migration (handles config patches
-  // that introduce keys OpenClaw rejects) and re-check auth symlinks.
-  // Skip config seeding and template seeding -- they are one-time ops.
-  migrateConfig();
-  centraliseAuth();
-  installExtensions();
-  ensureEasyModelsInConfig();
-  ensurePluginsAllowIsComplete();
-  console.log("Pre-flight setup (fast path).");
+    fs.writeFileSync(SETUP_MARKER, new Date().toISOString());
+    console.log("Pre-flight setup complete.");
+  } else {
+    // On subsequent starts, only run migration (handles config patches
+    // that introduce keys OpenClaw rejects) and re-check auth symlinks.
+    // Skip config seeding and template seeding -- they are one-time ops.
+    migrateConfig();
+    centraliseAuth();
+    installExtensions();
+    ensureEasyModelsInConfig();
+    pinBundledPluginsForThisHost();
+    ensurePluginsAllowIsComplete();
+    console.log("Pre-flight setup (fast path).");
+  }
+}
+
+// Run only when invoked directly (node docker-setup.mjs). Importing the module
+// for tests must not trigger setup against the host filesystem.
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  main();
 }
