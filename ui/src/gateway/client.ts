@@ -299,6 +299,17 @@ export class GatewayClient {
       this.ws = null;
       this.clearTickTimer();
 
+      const reason = ev.reason ?? "";
+      // The operator revoked this device: the gateway force-closes the live
+      // socket ("device token revoked" / "device removed") and refuses
+      // reconnects ("device revoked"). Do NOT reconnect -- the device is booted
+      // out. Drop the identity + creds and go straight to the login screen so the
+      // browser doesn't loop on "reconnecting" and can't silently slip back in.
+      if (ev.code === 1008 && (/device\s+(revoked|removed)/i.test(reason) || /device token revoked/i.test(reason))) {
+        this.forceLoginAfterRevoke();
+        return;
+      }
+
       // The gateway closes with WebSocket code 1008 (policy violation)
       // and reason "pairing required" when the device identity isn't
       // approved yet. Surface this as the dedicated PairingPrompt screen
@@ -306,7 +317,7 @@ export class GatewayClient {
       // "Connection closed unexpectedly" error path — which is what was
       // happening before this handler started reading the close event
       // and looked like the gateway was down to the operator.
-      if (ev.code === 1008 && /pairing\s*required/i.test(ev.reason ?? "")) {
+      if (ev.code === 1008 && /pairing\s*required/i.test(reason)) {
         this.setStatus("pairing-required");
         return;
       }
@@ -520,6 +531,29 @@ export class GatewayClient {
     this.ws?.send(JSON.stringify({ type: "req", id, method: "connect", params }));
   }
 
+  /**
+   * This device was revoked by an operator. Boot it fully: drop the device
+   * identity (so a re-login mints a new, un-denylisted deviceId), all device
+   * tokens, and the sidecar session creds (so the browser cannot silently
+   * refresh() back in -- it MUST re-enter its password). Then hand off to the
+   * login screen. Triggered both by a DEVICE_REVOKED connect response and by a
+   * "device revoked/removed" socket close (the gateway's immediate force-close).
+   */
+  private forceLoginAfterRevoke(): void {
+    clearAllDeviceTokens();
+    clearDeviceIdentity();
+    try {
+      const cfg = loadConfig();
+      saveConfig({ ...cfg, token: "", bootstrapToken: "", sidecarToken: "" });
+    } catch {
+      /* ignore storage errors */
+    }
+    this.deviceIdentity = null;
+    this._skipDevice = false;
+    this.teardown();
+    this.setStatus("pairing-required");
+  }
+
   private handleConnectResponse(res: ResponseFrame): void {
     if (res.ok && res.payload) {
       const hello = res.payload as HelloPayload;
@@ -550,21 +584,7 @@ export class GatewayClient {
       // device tokens, then hand off to the login screen. Without clearing the
       // identity this would loop (same deviceId -> revoked -> login -> revoked).
       if (res.error.details?.code === "DEVICE_REVOKED") {
-        clearAllDeviceTokens();
-        clearDeviceIdentity();
-        // Also drop the sidecar session creds so the browser cannot silently
-        // refresh() back in -- a revoked device MUST re-enter its password. Wipe
-        // url/token/bootstrap/sidecarToken so isConfigured() is false -> login.
-        try {
-          const cfg = loadConfig();
-          saveConfig({ ...cfg, token: "", bootstrapToken: "", sidecarToken: "" });
-        } catch {
-          /* ignore storage errors */
-        }
-        this.deviceIdentity = null;
-        this._skipDevice = false;
-        this.teardown();
-        this.setStatus("pairing-required");
+        this.forceLoginAfterRevoke();
         return;
       }
 
