@@ -31,7 +31,7 @@ If a section of this skill below uses internal words, that's instruction *to you
 
 ## Prerequisite (agent-facing — don't narrate)
 
-Before Step 1, check that the email channel plugin is loaded: `gateway({ action: "channels.list" })` must include `email`. If not, patch `plugins.load.paths` to include `/home/operator/.openclaw/extensions/email` (or `./plugin-email-channel` in dev) and reload. Do this quietly — *"giving Easy the ability to send and receive email, one moment..."* — don't explain that you're editing the load path.
+Before Step 1, confirm the capability is available: `gateway({ action: "channels.list" })` must include `email`. On a properly provisioned instance it always will — the image bundles the email plugin and enables it at boot, and the boot-time pin keeps it loaded. If `email` is missing, the instance is mis-provisioned: tell the operator email isn't available on their instance yet and stop here. Do **not** hand-edit `plugins.load.paths` to a guessed plugin directory — the path differs per deployment (bundled vs bare-metal home) and the boot-time pin would override your edit on the next restart anyway.
 
 ## CRITICAL safety rule (agent-facing — apply silently)
 
@@ -124,40 +124,44 @@ Notes for you (don't narrate):
 The `password` field's response includes a `persisted.password.secretRef` you drop into the `pass` slots below. Build the account config and apply:
 
 ```
-gateway({ action: "config.patch", path: "channels.email.accounts.<short-label>", raw: JSON.stringify({
-  address: "<address>",
-  displayName: "<name>",
-  inbound: {
-    mode: "imap",
-    imap: {
-      host: "<provider host>", port: 993, secure: true,
-      user: "<address>",
-      pass: <secretRef>,
-      useIdle: true, folder: "INBOX", processExisting: false
-    }
-  },
-  outbound: {
-    smtp: {
-      host: "<provider host>", port: 465, secure: true,
-      user: "<address>",
-      pass: <secretRef>
+gateway({ action: "config.patch", raw: JSON.stringify({
+  channels: { email: { accounts: { "<short-label>": {
+    address: "<address>",
+    displayName: "<name>",
+    inbound: {
+      mode: "imap",
+      imap: {
+        host: "<provider host>", port: 993, secure: true,
+        user: "<address>",
+        pass: <secretRef>,
+        useIdle: true, folder: "INBOX", processExisting: false
+      }
     },
-    replyToMode: "thread",
-    from: "<name> <<address>>"
-  },
-  quoteStrip: true,
-  filters: {
-    requireDmarc: "not-fail",
-    rejectAutoSubmitted: true,
-    rejectListUnsubscribe: true,
-    allowFrom: ["<address>"],
-    blockSubject: [],
-    blockBody: [],
-    attachment: { maxSizeMb: 25, blockExt: [".exe", ".bat", ".scr", ".vbs", ".js"] }
-  },
-  bounce: { surfaceToOperator: true, markTaskFailed: true, retainDays: 30 }
+    outbound: {
+      smtp: {
+        host: "<provider host>", port: 465, secure: true,
+        user: "<address>",
+        pass: <secretRef>
+      },
+      replyToMode: "thread",
+      from: "<name> <<address>>"
+    },
+    quoteStrip: true,
+    filters: {
+      requireDmarc: "not-fail",
+      rejectAutoSubmitted: true,
+      rejectListUnsubscribe: true,
+      allowFrom: ["<address>"],
+      blockSubject: [],
+      blockBody: [],
+      attachment: { maxSizeMb: 25, blockExt: [".exe", ".bat", ".scr", ".vbs", ".js"] }
+    },
+    bounce: { surfaceToOperator: true, markTaskFailed: true, retainDays: 30 }
+  } } } }
 }) })
 ```
+
+`config.patch` is a root JSON merge-patch (RFC 7386) and has **no `path` argument** — you must send the full nested object so the account lands under `channels.email.accounts.<short-label>`. Passing a bare account object (or a `path`) drops the fields at config root and the gateway rejects it with `<root>: Unrecognized keys: "address", ...`.
 
 Per-provider hosts/ports (don't quote these at the operator; they don't care):
 
@@ -209,7 +213,9 @@ Repeat the whole flow with a different short label. Inboxes are independent.
 ## Disconnecting
 
 ```
-gateway({ action: "config.patch", path: "channels.email.accounts.<short-label>", raw: "null" })
+gateway({ action: "config.patch", raw: JSON.stringify({
+  channels: { email: { accounts: { "<short-label>": null } } }
+}) })
 gateway({ action: "channels.reload" })
 vault_resolve_named({ action: "delete", name: "email-<short-label>" })
 ```

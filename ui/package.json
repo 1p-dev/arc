@@ -1,12 +1,12 @@
 {
   "name": "vite_react_shadcn_ts",
   "private": true,
-  "version": "2026.5.30",
+  "version": "2026.5.31",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc -b",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && eslint . && vite build",
     "build:dev": "tsc -b && vite build --mode development",
     "lint": "eslint .",
     "preview": "vite preview",

@@ -218,6 +218,20 @@ export function clearAllDeviceTokens(): void {
   }
 }
 
+/**
+ * Remove the stored device identity (keypair). Called when the gateway reports
+ * this browser was revoked: regenerating the identity yields a NEW deviceId that
+ * is not on the gateway's revoked denylist, so the next login pairs cleanly
+ * instead of looping on "device revoked".
+ */
+export function clearDeviceIdentity(): void {
+  try {
+    localStorage.removeItem(IDENTITY_STORAGE_KEY);
+  } catch {
+    // best-effort
+  }
+}
+
 export function clearDeviceTokenStore(deviceId: string): void {
   try {
     const raw = localStorage.getItem(TOKEN_STORAGE_KEY);

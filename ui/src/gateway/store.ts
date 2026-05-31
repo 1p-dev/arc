@@ -31,7 +31,8 @@ async function tryInitialConnect(): Promise<void> {
       // Use resolveGatewayUrl to handle empty/missing gatewayUrl with /ws fallback
       const newConfig = {
         ...savedConfig,
-        token: response.gatewayToken,
+        // Shared master gateway token is no longer handed to the browser.
+        token: "",
         bootstrapToken: response.bootstrapToken ?? "",
         url: resolveGatewayUrl(response.gatewayUrl),
         sidecarToken: response.token,

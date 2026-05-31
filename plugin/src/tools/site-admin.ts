@@ -12,9 +12,12 @@ import * as path from "path";
 import * as os from "os";
 import { clearUpdateGate } from "../update-gate.js";
 import { getBuildInfo } from "../build-info.js";
+import { diffConfig, summariseConfigDiff, type ConfigDiff } from "./config-diff.js";
 
 const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
+const BACKUP_DIR = path.join(OPENCLAW_DIR, "config-backups");
+const LOCK_PATH = CONFIG_PATH + ".lock";
 
 /**
  * Validate a config object against the gateway's Zod schema by writing it
@@ -140,12 +143,76 @@ async function readConfig(): Promise<Record<string, any> | null> {
 }
 
 /**
- * Write config with pre-write validation. Validates the candidate config
- * against the gateway's Zod schema (via a temp file) before touching the
- * live config. If validation fails, the live file is never modified.
+ * Cross-process write lock so two config writers can't interleave a
+ * read-modify-write and clobber each other (#73). Exclusive-create a lockfile;
+ * if it already exists, wait, and steal it only if it's stale (>30s).
  */
-async function writeConfig(config: Record<string, any>): Promise<void> {
-  // Validate before writing to the live file
+async function acquireConfigLock(timeoutMs = 5000): Promise<() => Promise<void>> {
+  const start = Date.now();
+  for (;;) {
+    try {
+      const fh = await fs.open(LOCK_PATH, "wx");
+      await fh.writeFile(`${process.pid} ${new Date().toISOString()}`);
+      await fh.close();
+      return async () => {
+        await fs.unlink(LOCK_PATH).catch(() => {});
+      };
+    } catch (e: any) {
+      if (e?.code !== "EEXIST") throw e;
+      try {
+        const st = await fs.stat(LOCK_PATH);
+        if (Date.now() - st.mtimeMs > 30_000) {
+          await fs.unlink(LOCK_PATH).catch(() => {}); // steal a stale lock
+          continue;
+        }
+      } catch {
+        continue; // lock vanished between open and stat -- retry
+      }
+      if (Date.now() - start > timeoutMs) {
+        throw new Error("config write lock is busy (another writer holds it); try again");
+      }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+}
+
+/** Save the current live config to a date-stamped .bak before overwriting it. */
+async function backupCurrentConfig(): Promise<string | null> {
+  let current: string;
+  try {
+    current = await fs.readFile(CONFIG_PATH, "utf-8");
+  } catch {
+    return null; // nothing to back up (first write)
+  }
+  await fs.mkdir(BACKUP_DIR, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const dest = path.join(BACKUP_DIR, `openclaw.${stamp}.bak.json`);
+  await fs.writeFile(dest, current, "utf-8");
+  // Keep the ring bounded; ISO names sort chronologically.
+  try {
+    const entries = (await fs.readdir(BACKUP_DIR))
+      .filter((f) => f.startsWith("openclaw.") && f.endsWith(".bak.json"))
+      .sort();
+    for (let i = 0; i < entries.length - 30; i++) {
+      await fs.unlink(path.join(BACKUP_DIR, entries[i])).catch(() => {});
+    }
+  } catch {
+    /* best effort */
+  }
+  return dest;
+}
+
+export type WriteConfigResult = { backup: string | null; diff: ConfigDiff };
+
+/**
+ * Write config safely (#73). Validates the candidate against the gateway's Zod
+ * schema first (live file untouched on failure), then under a cross-process
+ * lock: snapshots the live file to a date-stamped .bak, writes atomically
+ * (temp file + rename, so a crash or race never leaves trailing garbage), and
+ * returns the before→after diff (incl. a size-drop alert) for the caller to
+ * surface. No separate diff tool needed.
+ */
+async function writeConfig(config: Record<string, any>): Promise<WriteConfigResult> {
   const issues = await validateConfig(config);
   if (issues && issues.length > 0) {
     throw new Error(
@@ -153,7 +220,46 @@ async function writeConfig(config: Record<string, any>): Promise<void> {
     );
   }
 
-  await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
+  const release = await acquireConfigLock();
+  try {
+    let before: Record<string, any> = {};
+    try {
+      before = JSON.parse(await fs.readFile(CONFIG_PATH, "utf-8"));
+    } catch {
+      before = {}; // first write or unreadable -- diff against empty
+    }
+
+    const diff = diffConfig(before, config);
+    const backup = await backupCurrentConfig();
+
+    // Resolve through any symlink: on k8s ~/.openclaw/openclaw.json is a symlink
+    // to $OPENCLAW_STATE_DIR/openclaw.json (the file the gateway reads). Renaming
+    // onto the link path would replace the link with a regular file and re-split
+    // the config trees, so write to the real target and leave the link intact.
+    let target = CONFIG_PATH;
+    try {
+      target = await fs.realpath(CONFIG_PATH);
+    } catch {
+      /* first write -- path doesn't exist yet */
+    }
+
+    const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
+    await fs.writeFile(tmp, JSON.stringify(config, null, 2) + "\n", "utf-8");
+    try {
+      await fs.rename(tmp, target);
+    } catch {
+      // Windows can reject rename-over-existing; fall back to copy + unlink.
+      await fs.copyFile(tmp, target);
+      await fs.unlink(tmp).catch(() => {});
+    }
+
+    console.log(
+      `[site_admin] config written (${summariseConfigDiff(diff)})${backup ? ` backup=${path.basename(backup)}` : ""}`,
+    );
+    return { backup, diff };
+  } finally {
+    await release();
+  }
 }
 
 function findAgent(config: Record<string, any>, agentId: string): Record<string, any> | null {
@@ -320,9 +426,10 @@ export function createSiteAdminTool() {
           if (result.changed.length === 0 && result.rejected.length === 0) {
             return ok({ agentId, changed: [], message: "No changes needed -- values already match." });
           }
+          let written: WriteConfigResult | null = null;
           if (result.changed.length > 0) {
             try {
-              await writeConfig(config);
+              written = await writeConfig(config);
             } catch (e: any) {
               return err("write_failed", e.message);
             }
@@ -330,8 +437,16 @@ export function createSiteAdminTool() {
 
           const parts = [`Updated ${result.changed.length} field(s).`];
           if (result.rejected.length > 0) parts.push(`Rejected ${result.rejected.length} unknown key(s): ${result.rejected.join(", ")}.`);
+          if (written) parts.push(summariseConfigDiff(written.diff) + ".");
           if (result.changed.length > 0) parts.push("Gateway restart may be needed for some changes to take effect.");
-          return ok({ agentId, changed: result.changed, rejected: result.rejected, message: parts.join(" ") });
+          return ok({
+            agentId,
+            changed: result.changed,
+            rejected: result.rejected,
+            diff: written?.diff,
+            backup: written?.backup,
+            message: parts.join(" "),
+          });
         }
 
         case "get_config": {
@@ -347,15 +462,18 @@ export function createSiteAdminTool() {
           const result = applyConfigOp(config, section!, updates!);
           if (!result.ok) return err(result.error, result.message);
 
+          let cw: WriteConfigResult;
           try {
-            await writeConfig(config);
+            cw = await writeConfig(config);
           } catch (e: any) {
             return err("write_failed", e.message);
           }
           return ok({
             section,
             updated: result.updated,
-            message: `Updated '${section}' config section. Gateway restart may be needed for changes to take effect.`,
+            diff: cw.diff,
+            backup: cw.backup,
+            message: `Updated '${section}' config section. ${summariseConfigDiff(cw.diff)}. Gateway restart may be needed for changes to take effect.`,
           });
         }
 
@@ -386,8 +504,9 @@ export function createSiteAdminTool() {
           }
 
           // Single validated write for all operations
+          let bw: WriteConfigResult;
           try {
-            await writeConfig(config);
+            bw = await writeConfig(config);
           } catch (e: any) {
             return err("write_failed", e.message);
           }
@@ -395,7 +514,9 @@ export function createSiteAdminTool() {
           return ok({
             operations: results.length,
             results,
-            message: `Applied ${results.length} operation(s) in a single write. Gateway restart may be needed for some changes to take effect.`,
+            diff: bw.diff,
+            backup: bw.backup,
+            message: `Applied ${results.length} operation(s) in a single write. ${summariseConfigDiff(bw.diff)}. Gateway restart may be needed for some changes to take effect.`,
           });
         }
 

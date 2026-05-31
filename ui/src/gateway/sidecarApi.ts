@@ -34,11 +34,15 @@ function extractBodyMessage(body: unknown): string | undefined {
 }
 
 export interface SidecarApi {
-  login(username: string, password: string): Promise<SidecarLoginResponse>;
+  // deviceId binds this session to the browser's device so an operator can
+  // revoke it server-side (Phase 2 cascade).
+  login(username: string, password: string, deviceId?: string): Promise<SidecarLoginResponse>;
   logout(): Promise<void>;
   me(): Promise<{ id: string; username: string; role: string } | null>;
   refresh(): Promise<SidecarLoginResponse | null>;
   gatewayStatus(): Promise<{ gatewayReachable: boolean }>;
+  // Operator-only: kill another device's sidecar session (Devices page revoke).
+  revokeDevice(deviceId: string): Promise<void>;
 }
 
 export function createSidecarApi(baseUrl: string, getToken: () => string): SidecarApi {
@@ -102,11 +106,15 @@ export function createSidecarApi(baseUrl: string, getToken: () => string): Sidec
   }
 
   return {
-    async login(username: string, password: string): Promise<SidecarLoginResponse> {
+    async login(username: string, password: string, deviceId?: string): Promise<SidecarLoginResponse> {
       return request<SidecarLoginResponse>("/api/auth/login", {
         method: "POST",
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, deviceId }),
       });
+    },
+
+    async revokeDevice(deviceId: string): Promise<void> {
+      await request(`/api/devices/${encodeURIComponent(deviceId)}/revoke`, { method: "POST" });
     },
 
     async logout(): Promise<void> {

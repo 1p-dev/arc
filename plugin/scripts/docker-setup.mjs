@@ -9,25 +9,90 @@
  *
  * Expects to run as the `node` user (chown is handled by start.sh
  * before this script is invoked).
+ *
+ * STATE DIR vs CONFIG FILE (read this before touching paths):
+ *   - The "state dir" is OPENCLAW_STATE_DIR (=/data/state in the image). It is
+ *     the root for everything mutable openclaw owns: the config file, devices/,
+ *     agents/, credentials/, canvas/, cron/, identity/, sessions, etc.
+ *   - The config file openclaw.json lives INSIDE the state dir. openclaw resolves
+ *     it as OPENCLAW_CONFIG_PATH ?? $OPENCLAW_STATE_DIR/openclaw.json ??
+ *     $HOME/.openclaw/openclaw.json (openclaw/src/config/paths.ts).
+ *   This script used to write the config under $HOME/.openclaw while the gateway
+ *   read it from $OPENCLAW_STATE_DIR -- two divergent files. CONFIG_FILE below now
+ *   mirrors openclaw's resolution; mergeStateTreesOnce() folds the legacy home
+ *   copy into the state copy once. NEVER hardcode $HOME/.openclaw/openclaw.json.
  */
 
 import * as fs from "fs";
 import * as path from "path";
+import { pathToFileURL } from "url";
+import { pinBundledPlugins } from "./pin-bundled-plugins.mjs";
+import { computeBundledSafeAllow } from "./plugins-allow.mjs";
 
 const HOME = process.env.HOME || "/home/node";
 const CONFIG_DIR = path.join(HOME, ".openclaw");
-const CONFIG_FILE = path.join(CONFIG_DIR, "openclaw.json");
+const STATE_DIR = process.env.OPENCLAW_STATE_DIR || "/data/state";
+// The gateway (openclaw) resolves its config to $OPENCLAW_STATE_DIR/openclaw.json
+// (see openclaw src/config/paths.ts -> resolveCanonicalConfigPath, which honours
+// OPENCLAW_CONFIG_PATH then falls back to $OPENCLAW_STATE_DIR/openclaw.json).
+// docker-setup MUST read/write that SAME file. It historically wrote
+// $HOME/.openclaw/openclaw.json, which the gateway never reads when
+// OPENCLAW_STATE_DIR is set -- the root cause of the two divergent config trees.
+const CONFIG_FILE = process.env.OPENCLAW_CONFIG_PATH || path.join(STATE_DIR, "openclaw.json");
+// Legacy home-tree config path. Kept only so the one-time merge can fold it into
+// CONFIG_FILE and leave a symlink behind for any straggler reader.
+const HOME_CONFIG_FILE = path.join(CONFIG_DIR, "openclaw.json");
 const SEED_CONFIG = "/app/deploy/openclaw.json";
 const TEMPLATES_DIR = "/app/deploy/templates";
 const WORKSPACE_DIR = path.join(HOME, ".openclaw/workspaces/main");
-const STATE_DIR = process.env.OPENCLAW_STATE_DIR || "/data/state";
+
+// ── Atomic config writer (#73) ─────────────────────────────────────
+//
+// Every openclaw.json write here goes through this: snapshot the current file
+// to a date-stamped .bak, then write atomically (temp + rename) so a crash or a
+// race never leaves the half-written / trailing-garbage file that crash-loops
+// the gateway at boot. Resolves through a symlink so it writes the real target
+// (the home config path may be a symlink to the state-dir file).
+function writeConfigFileAtomic(file, contents) {
+  let target = file;
+  try {
+    target = fs.realpathSync(file);
+  } catch {
+    /* file doesn't exist yet -- first write */
+  }
+  try {
+    if (fs.existsSync(target)) {
+      const backupDir = path.join(path.dirname(target), "config-backups");
+      fs.mkdirSync(backupDir, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      fs.copyFileSync(target, path.join(backupDir, `openclaw.${stamp}.bak.json`));
+      const kept = fs
+        .readdirSync(backupDir)
+        .filter((f) => f.startsWith("openclaw.") && f.endsWith(".bak.json"))
+        .sort();
+      for (let i = 0; i < kept.length - 30; i++) {
+        try { fs.rmSync(path.join(backupDir, kept[i]), { force: true }); } catch { /* best effort */ }
+      }
+    }
+  } catch (err) {
+    console.log(`[config-write] backup skipped: ${err}`);
+  }
+  const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, contents);
+  try {
+    fs.renameSync(tmp, target);
+  } catch {
+    fs.copyFileSync(tmp, target);
+    try { fs.rmSync(tmp, { force: true }); } catch { /* best effort */ }
+  }
+}
 
 // ── Config seeding ─────────────────────────────────────────────────
 
 function seedConfig() {
   if (fs.existsSync(CONFIG_FILE)) return;
   console.log("Seeding initial config with default agent...");
-  fs.mkdirSync(CONFIG_DIR, { recursive: true });
+  fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true });
   fs.copyFileSync(SEED_CONFIG, CONFIG_FILE);
 }
 
@@ -208,7 +273,7 @@ function migrateConfig() {
   }
 
   if (changed) {
-    fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+    writeConfigFileAtomic(CONFIG_FILE, JSON.stringify(config, null, 2));
     console.log("Config migrated and sanitised");
   }
 }
@@ -459,7 +524,7 @@ function ensureExtensionInConfig(ext, desiredPath) {
   config.plugins.load.paths = cleanedPaths;
 
   if (changed) {
-    fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+    writeConfigFileAtomic(CONFIG_FILE, JSON.stringify(config, null, 2));
     console.log(`Extension ${ext}: config updated (path=${desiredPath})`);
   }
 }
@@ -494,13 +559,14 @@ function ensureEasyModelsInConfig() {
   }
 
   if (changed) {
-    fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+    writeConfigFileAtomic(CONFIG_FILE, JSON.stringify(config, null, 2));
     console.log("Extension easy-models: config updated (path=/app/easy-models)");
   }
 }
 
 // Ensure plugins.allow is the union of (existing allow) ∪ (every plugin
-// id discoverable from plugins.load.paths manifests) ∪ ["easy-models"].
+// id discoverable from plugins.load.paths manifests) ∪ ["easy-models"] ∪
+// (operator-enabled bundled channel ids).
 //
 // Required so that openclaw's catalog-hook iteration -- which runs with
 // `bundledProviderAllowlistCompat: true` and ONLY iterates plugins in
@@ -508,10 +574,16 @@ function ensureEasyModelsInConfig() {
 // easy-models in allow, the picker shows the full bundled catalogue
 // even though the plugin hooks are registered.
 //
+// Bundled channels (telegram, discord, …) are compiled into core with no
+// load.paths manifest, so writing allow from discovery alone turns the
+// runtime gate on and silently drops them (issue #77). computeBundledSafeAllow
+// folds enabled channels.<id> back in so an operator-enabled channel survives.
+//
 // Idempotent. Never removes an id (operator additions are preserved).
 // Never introduces an allowlist out of thin air for a "no plugins"
-// install: only writes when there's at least one discovered manifest,
-// matching the historical behaviour of leaving stock openclaw alone.
+// install: only writes when there's at least one discovered manifest or an
+// allow list already exists, matching the historical behaviour of leaving
+// stock openclaw alone.
 function ensurePluginsAllowIsComplete() {
   if (!fs.existsSync(CONFIG_FILE)) return;
   const config = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf-8"));
@@ -532,15 +604,17 @@ function ensurePluginsAllowIsComplete() {
   // Always require easy-models so its catalog hooks survive the
   // bundledProviderAllowlistCompat filter even before its manifest is
   // physically discovered (covers the cold-start window).
-  if (fs.existsSync("/app/easy-models/openclaw.plugin.json")) {
+  if (fs.existsSync(path.join(BUNDLED_PLUGIN_ROOT, "easy-models", "openclaw.plugin.json"))) {
     discovered.add("easy-models");
   }
 
-  if (discovered.size === 0) return;
+  const next = computeBundledSafeAllow({
+    currentAllow: config.plugins.allow,
+    discovered,
+    channels: config.channels,
+  });
+  if (next === null) return;
 
-  const current = Array.isArray(config.plugins.allow) ? config.plugins.allow : [];
-  const merged = new Set([...current, ...discovered]);
-  const next = [...merged].sort();
   const isUnchanged =
     Array.isArray(config.plugins.allow) &&
     config.plugins.allow.length === next.length &&
@@ -549,40 +623,210 @@ function ensurePluginsAllowIsComplete() {
   if (isUnchanged) return;
 
   config.plugins.allow = next;
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+  writeConfigFileAtomic(CONFIG_FILE, JSON.stringify(config, null, 2));
   console.log(`plugins.allow: ensured ${next.length} id(s) -> [${next.join(", ")}]`);
+}
+
+// ── Pin image-bundled plugins as the sole winners ─────────────────
+//
+// Guard for GFrenk (issue #76): a failed upgrade can leave an OLD copy of a
+// first-party plugin on the PVC plus a config/discovery reference to it, which
+// OVERRIDES the /app copy baked into the image (config/global origin both outrank
+// bundled). pinBundledPlugins enforces "the image owns these ids" on every boot.
+// The implementation lives in a sibling LF module so it can be unit-tested.
+//
+// Overridable so the path can be redirected away from /app in tests.
+const BUNDLED_PLUGIN_ROOT = process.env.OPENCLAW_BUNDLED_PLUGIN_ROOT || "/app";
+const BUNDLED_PLUGIN_ROOTS = ["team-orchestration", "email", "easy-models"].map((id) =>
+  path.join(BUNDLED_PLUGIN_ROOT, id),
+);
+// The single directory openclaw auto-discovers as "global" origin. It mirrors
+// openclaw resolveConfigDir(): $OPENCLAW_STATE_DIR/extensions when the state dir
+// is set (containers -> /data/state/extensions), else $HOME/.openclaw/extensions.
+// Tracking that resolution exactly means we only ever quarantine a copy in the
+// dir the gateway would actually load from, never an unrelated tree.
+const OPENCLAW_GLOBAL_EXTENSIONS = path.join(
+  process.env.OPENCLAW_STATE_DIR?.trim() || CONFIG_DIR,
+  "extensions",
+);
+const EXTENSION_DISCOVERY_ROOTS = [OPENCLAW_GLOBAL_EXTENSIONS];
+
+function pinBundledPluginsForThisHost() {
+  pinBundledPlugins({
+    configFile: CONFIG_FILE,
+    bundledRoots: BUNDLED_PLUGIN_ROOTS,
+    discoveryRoots: EXTENSION_DISCOVERY_ROOTS,
+  });
+}
+
+// ── One-time state-tree merge ──────────────────────────────────────
+//
+// Historically docker-setup wrote the gateway config to
+// $HOME/.openclaw/openclaw.json while the gateway (with OPENCLAW_STATE_DIR set)
+// reads $STATE_DIR/openclaw.json -- two divergent config files that drifted.
+// This one-time, gated, non-destructive merge folds the legacy home config into
+// the state-dir config the gateway actually reads, backs up both originals, and
+// leaves a symlink so the home path resolves to the same file forever.
+//
+// Gated by its own marker so it runs exactly once, independent of first-run.
+// Bump the -vN suffix if a revised merge ever needs to re-run.
+const MERGE_MARKER = path.join(STATE_DIR, ".state-merge-v1.done");
+const MERGE_BACKUP_DIR = path.join(STATE_DIR, ".merge-backup-v1");
+
+// Deep "fill-in" merge: copy keys from src that are MISSING in dst. Never
+// overwrites an existing dst leaf -- dst (the live state config) wins on every
+// conflict. Returns true if anything was added.
+function fillMissingKeys(dst, src) {
+  let changed = false;
+  for (const key of Object.keys(src)) {
+    if (!(key in dst)) {
+      dst[key] = src[key];
+      changed = true;
+    } else if (
+      dst[key] && src[key] &&
+      typeof dst[key] === "object" && typeof src[key] === "object" &&
+      !Array.isArray(dst[key]) && !Array.isArray(src[key])
+    ) {
+      if (fillMissingKeys(dst[key], src[key])) changed = true;
+    }
+  }
+  return changed;
+}
+
+function backupForMerge(absPath, label) {
+  if (!fs.existsSync(absPath)) return;
+  const dest = path.join(MERGE_BACKUP_DIR, label);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.copyFileSync(absPath, dest);
+}
+
+// Recursively copy files from src into dst that do NOT already exist in dst.
+// Never overwrites; skips symlinks (so the centralised-auth symlink web is
+// never duplicated or clobbered).
+function copyMissingTree(src, dst, label) {
+  let entries;
+  try { entries = fs.readdirSync(src, { withFileTypes: true }); } catch { return; }
+  for (const ent of entries) {
+    if (ent.isSymbolicLink()) continue;
+    const s = path.join(src, ent.name);
+    const d = path.join(dst, ent.name);
+    if (ent.isDirectory()) {
+      copyMissingTree(s, d, label);
+    } else if (ent.isFile() && !fs.existsSync(d)) {
+      fs.mkdirSync(path.dirname(d), { recursive: true });
+      fs.copyFileSync(s, d);
+      console.log(`[state-merge] ${label}: copied home-only file ${path.relative(src, s) || ent.name}`);
+    }
+  }
+}
+
+function mergeStateTreesOnce() {
+  if (fs.existsSync(MERGE_MARKER)) return;
+
+  // No divergence to fix when the home path and the resolved config path are the
+  // same file (e.g. OPENCLAW_STATE_DIR unset). Just stamp the marker.
+  const sameTarget = path.resolve(HOME_CONFIG_FILE) === path.resolve(CONFIG_FILE);
+  if (!sameTarget) {
+    const homeIsSymlink = (() => {
+      try { return fs.lstatSync(HOME_CONFIG_FILE).isSymbolicLink(); } catch { return false; }
+    })();
+    const homeExists = fs.existsSync(HOME_CONFIG_FILE);
+    const stateExists = fs.existsSync(CONFIG_FILE);
+
+    if (homeExists && !homeIsSymlink) {
+      fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true });
+      if (stateExists) {
+        // Both exist: STATE is the gateway's live config (authoritative). Fold in
+        // only the keys STATE is missing (docker-setup heals like plugins.allow,
+        // skills.entries.*). migrateConfig() re-applies the rest afterwards.
+        try {
+          const state = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf-8"));
+          const home = JSON.parse(fs.readFileSync(HOME_CONFIG_FILE, "utf-8"));
+          backupForMerge(CONFIG_FILE, "state-openclaw.json");
+          backupForMerge(HOME_CONFIG_FILE, "home-openclaw.json");
+          if (fillMissingKeys(state, home)) {
+            writeConfigFileAtomic(CONFIG_FILE, JSON.stringify(state, null, 2));
+            console.log("[state-merge] folded home-only config keys into the state config");
+          } else {
+            console.log("[state-merge] state config already contained all home keys");
+          }
+        } catch (err) {
+          console.log(`[state-merge] config merge skipped (parse error): ${err}`);
+        }
+      } else {
+        // Only the legacy home config exists: promote it to the state path.
+        backupForMerge(HOME_CONFIG_FILE, "home-openclaw.json");
+        fs.copyFileSync(HOME_CONFIG_FILE, CONFIG_FILE);
+        console.log("[state-merge] promoted legacy home config to the state path");
+      }
+
+      // Replace the legacy home config with a symlink to the state config so any
+      // straggler reader/writer converges on one file.
+      try {
+        fs.rmSync(HOME_CONFIG_FILE, { force: true });
+        fs.symlinkSync(CONFIG_FILE, HOME_CONFIG_FILE);
+        console.log(`[state-merge] symlinked ${HOME_CONFIG_FILE} -> ${CONFIG_FILE}`);
+      } catch (err) {
+        console.log(`[state-merge] could not symlink home config: ${err}`);
+      }
+    }
+
+    // Credentials: STATE is authoritative; fold in any home-only files
+    // (non-destructive -- never overwrites a state credential, never touches
+    // symlinks). agents/ is intentionally left alone (centralised-auth web).
+    copyMissingTree(path.join(CONFIG_DIR, "credentials"), path.join(STATE_DIR, "credentials"), "credentials");
+  }
+
+  fs.mkdirSync(STATE_DIR, { recursive: true });
+  fs.writeFileSync(MERGE_MARKER, new Date().toISOString());
+  console.log("[state-merge] complete (marker written)");
 }
 
 // ── Main ───────────────────────────────────────────────────────────
 
-const SETUP_MARKER = path.join(STATE_DIR, ".setup-done");
-const isFirstRun = !fs.existsSync(SETUP_MARKER);
+function main() {
+  const SETUP_MARKER = path.join(STATE_DIR, ".setup-done");
+  const isFirstRun = !fs.existsSync(SETUP_MARKER);
 
-if (isFirstRun) {
-  console.log("Running pre-flight setup...");
+  // One-time reconciliation of the legacy $HOME/.openclaw config tree into the
+  // state-dir tree the gateway reads. Runs before seed/migrate, gated by its own
+  // marker, regardless of first-run status.
+  mergeStateTreesOnce();
 
-  seedConfig();
-  migrateConfig();
+  if (isFirstRun) {
+    console.log("Running pre-flight setup...");
 
-  // Ensure agent state directory exists
-  fs.mkdirSync(path.join(STATE_DIR, "agents/main/agent"), { recursive: true });
+    seedConfig();
+    migrateConfig();
 
-  centraliseAuth();
-  installExtensions();
-  ensureEasyModelsInConfig();
-  ensurePluginsAllowIsComplete();
-  seedTemplates();
+    // Ensure agent state directory exists
+    fs.mkdirSync(path.join(STATE_DIR, "agents/main/agent"), { recursive: true });
 
-  fs.writeFileSync(SETUP_MARKER, new Date().toISOString());
-  console.log("Pre-flight setup complete.");
-} else {
-  // On subsequent starts, only run migration (handles config patches
-  // that introduce keys OpenClaw rejects) and re-check auth symlinks.
-  // Skip config seeding and template seeding -- they are one-time ops.
-  migrateConfig();
-  centraliseAuth();
-  installExtensions();
-  ensureEasyModelsInConfig();
-  ensurePluginsAllowIsComplete();
-  console.log("Pre-flight setup (fast path).");
+    centraliseAuth();
+    installExtensions();
+    ensureEasyModelsInConfig();
+    pinBundledPluginsForThisHost();
+    ensurePluginsAllowIsComplete();
+    seedTemplates();
+
+    fs.writeFileSync(SETUP_MARKER, new Date().toISOString());
+    console.log("Pre-flight setup complete.");
+  } else {
+    // On subsequent starts, only run migration (handles config patches
+    // that introduce keys OpenClaw rejects) and re-check auth symlinks.
+    // Skip config seeding and template seeding -- they are one-time ops.
+    migrateConfig();
+    centraliseAuth();
+    installExtensions();
+    ensureEasyModelsInConfig();
+    pinBundledPluginsForThisHost();
+    ensurePluginsAllowIsComplete();
+    console.log("Pre-flight setup (fast path).");
+  }
+}
+
+// Run only when invoked directly (node docker-setup.mjs). Importing the module
+// for tests must not trigger setup against the host filesystem.
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  main();
 }

@@ -15,7 +15,8 @@ export interface GatewayConfig {
 
 export interface SidecarLoginResponse {
   token: string;          // sidecar session token
-  gatewayToken: string;   // openclaw gateway token (shared) - migration fallback
+  gatewayToken?: string;  // REMOVED: shared master token is no longer returned to
+                          // the browser; optional only for backward compatibility
   bootstrapToken?: string;// per-device bootstrap token (null if issuance unavailable)
   gatewayUrl: string;     // openclaw gateway url
   user: {
@@ -55,7 +56,16 @@ export interface ResponseFrame {
   id: string;
   ok: boolean;
   payload?: unknown;
-  error?: { code: string; message: string; retryable?: boolean; retryAfterMs?: number };
+  error?: {
+    code: string;
+    message: string;
+    retryable?: boolean;
+    retryAfterMs?: number;
+    // Structured connect-error detail. `details.code` distinguishes e.g.
+    // PAIRING_REQUIRED from DEVICE_REVOKED (a revoked device must force a fresh
+    // login, not a silent retry).
+    details?: { code?: string; reason?: string };
+  };
 }
 
 export interface EventFrame {

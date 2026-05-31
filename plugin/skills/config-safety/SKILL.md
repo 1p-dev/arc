@@ -77,6 +77,26 @@ Raw RPC (UI / direct WS) -- include the flag in `params`:
 
 The flag is not a substitute for the rest of this skill -- dry-run, operator confirmation, and per-section gotchas still apply. The flag only asserts that you've loaded the safety material; the gateway still rejects schema-invalid writes.
 
+### `config.patch` / `config.apply` `raw` is a ROOT merge-patch -- there is no `path`
+
+`raw` is applied as a JSON merge-patch (RFC 7386) at the config **root**. There is **no** `path`/subtree parameter -- pass one and it is silently ignored, dropping your fields at root where `.strict()` rejects them (`<root>: Unrecognized keys: ...`). This is the trap behind the email-account-setup failure (#26).
+
+- To change a nested key, send the full object from the root down. Set `channels.email.accounts.gmail.address`: send `{"channels":{"email":{"accounts":{"gmail":{"address":"..."}}}}}` -- **not** a bare `{"address":"..."}` with `path:"channels.email.accounts.gmail"`.
+- To delete, merge-patch treats `null` as removal: `{"channels":{"email":{"accounts":{"gmail":null}}}}` drops that account and leaves its siblings intact.
+
+`openclaw config set <path> <value>` is the path-addressed surface; `config.patch` / `config.apply` are root-merge surfaces. Don't confuse the two.
+
+### What the `site_admin` writer does for you (#73)
+
+`site_admin` (update_agent / update_config / batch) is the sanctioned writer. Every write through it, and every boot-time write by `docker-setup.mjs`:
+
+- **validates** the candidate against the schema first -- on failure the live file is untouched;
+- takes a **date-stamped backup** of the current file into `config-backups/` next to `openclaw.json` (a ring of the last ~30) before overwriting;
+- writes **atomically** (temp file + rename) under a **cross-process lock**, so a crash or a race can never leave a half-written or trailing-garbage file that crash-loops the gateway at boot;
+- returns the **diff** (the changed key-paths plus a size-drop alert) in its result -- there is no separate diff tool. If the result shows `suspiciousShrink` or a `<root>` change you didn't intend, stop and inspect the backup before restarting.
+
+Because this writer exists, direct `Write`/`Edit` -- and the workspace file tools (`workspace_write_file` / `workspace_edit_file`) -- are **blocked** on `openclaw.json` at the tool layer. Don't try to route around the block; use `site_admin`.
+
 ## Confirm with the operator before writing
 
 If the operator hasn't already confirmed this specific change in this conversation:

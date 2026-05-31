@@ -9,6 +9,7 @@ import type {
   ResponseFrame,
   ServerInfo,
 } from "./types";
+import { loadConfig, saveConfig } from "./settings";
 import {
   loadOrCreateDeviceIdentity,
   signDevicePayload,
@@ -16,6 +17,8 @@ import {
   loadDeviceToken,
   saveDeviceTokenStore,
   clearDeviceTokenStore,
+  clearAllDeviceTokens,
+  clearDeviceIdentity,
   type DeviceIdentity,
 } from "./device-identity";
 
@@ -127,11 +130,15 @@ export class GatewayClient {
    * The signature stays stable within a multi-day window so the browser can
    * cache media safely while shared caches remain disabled server-side.
    *
-   * sig = HMAC-SHA256(gatewayToken, "<expires>:<workspaceId>:<path>")
+   * sig = HMAC-SHA256(deviceToken, "<expires>:<workspaceId>:<path>"); the URL
+   * carries deviceId so the gateway can look up this device's token to verify.
    */
   async signedUrl(directUrl: string): Promise<string> {
-    const secret = this.config?.token ?? "";
-    if (!secret) return directUrl;
+    // Sign with this device's per-device token -- the shared master token is no
+    // longer in the browser. The gateway resolves the device token by deviceId.
+    const identity = this.deviceIdentity;
+    const secret = identity ? (loadDeviceToken(identity.deviceId) ?? "") : "";
+    if (!identity || !secret) return directUrl;
 
     const u = new URL(directUrl);
     const workspaceId = u.searchParams.get("workspaceId") ?? "";
@@ -154,6 +161,7 @@ export class GatewayClient {
 
     u.searchParams.delete("token");
     u.searchParams.set("expires", String(expires));
+    u.searchParams.set("deviceId", identity.deviceId);
     u.searchParams.set("sig", hex);
     return u.toString();
   }
@@ -180,8 +188,7 @@ export class GatewayClient {
   // degrades to the shared token. Both latches are one-way; reset on a fresh
   // connect() (a new login/refresh).
   private _skipDevice = false;
-  private _sharedAuthFallback = false;
-  private _lastAuthKind: "device" | "bootstrap" | "shared" = "shared";
+  private _lastAuthKind: "device" | "bootstrap" = "bootstrap";
 
   // -- lifecycle ------------------------------------------------------------
 
@@ -189,7 +196,6 @@ export class GatewayClient {
     // Tear down any existing connection first
     this._silentRetry = false;
     this._skipDevice = false;
-    this._sharedAuthFallback = false;
     this.teardown();
 
     this.config = config;
@@ -293,6 +299,17 @@ export class GatewayClient {
       this.ws = null;
       this.clearTickTimer();
 
+      const reason = ev.reason ?? "";
+      // The operator revoked this device: the gateway force-closes the live
+      // socket ("device token revoked" / "device removed") and refuses
+      // reconnects ("device revoked"). Do NOT reconnect -- the device is booted
+      // out. Drop the identity + creds and go straight to the login screen so the
+      // browser doesn't loop on "reconnecting" and can't silently slip back in.
+      if (ev.code === 1008 && (/device\s+(revoked|removed)/i.test(reason) || /device token revoked/i.test(reason))) {
+        this.forceLoginAfterRevoke();
+        return;
+      }
+
       // The gateway closes with WebSocket code 1008 (policy violation)
       // and reason "pairing required" when the device identity isn't
       // approved yet. Surface this as the dedicated PairingPrompt screen
@@ -300,7 +317,7 @@ export class GatewayClient {
       // "Connection closed unexpectedly" error path — which is what was
       // happening before this handler started reading the close event
       // and looked like the gateway was down to the operator.
-      if (ev.code === 1008 && /pairing\s*required/i.test(ev.reason ?? "")) {
+      if (ev.code === 1008 && /pairing\s*required/i.test(reason)) {
         this.setStatus("pairing-required");
         return;
       }
@@ -419,12 +436,11 @@ export class GatewayClient {
     let payload: string;
     // The single credential we present this connect, in priority order:
     //   1. a stored per-device token (already paired),
-    //   2. the bootstrap token from sidecar login/refresh (first pairing),
-    //   3. the shared gateway token (migration fallback / device auth disabled).
-    // We send exactly ONE field and sign the payload with that same value: the
-    // gateway reconstructs the signature from
-    // `auth.token ?? auth.deviceToken ?? auth.bootstrapToken`, so sending more
-    // than one lets the shared token win and the device token never gets used.
+    //   2. the bootstrap token from sidecar login/refresh (first pairing).
+    // The shared master gateway token is no longer handed to browsers, so there
+    // is NO shared fallback. We send exactly ONE field and sign the payload with
+    // that same value: the gateway reconstructs the signature from
+    // `auth.token ?? auth.deviceToken ?? auth.bootstrapToken`.
     let authField: { token?: string; deviceToken?: string; bootstrapToken?: string } = {};
 
     while (true) {
@@ -435,23 +451,16 @@ export class GatewayClient {
         }
         const deviceToken = this._skipDevice ? null : loadDeviceToken(identity.deviceId);
         let signingToken: string | null;
-        if (this._sharedAuthFallback && this.config.token) {
-          // Last resort, after device + bootstrap were both rejected.
-          authField = { token: this.config.token };
-          signingToken = this.config.token;
-          this._lastAuthKind = "shared";
-        } else if (deviceToken) {
+        if (deviceToken) {
           authField = { deviceToken };
           signingToken = deviceToken;
           this._lastAuthKind = "device";
-        } else if (this.config.bootstrapToken) {
-          authField = { bootstrapToken: this.config.bootstrapToken };
-          signingToken = this.config.bootstrapToken;
-          this._lastAuthKind = "bootstrap";
         } else {
-          authField = { token: this.config.token };
-          signingToken = this.config.token || null;
-          this._lastAuthKind = "shared";
+          // First pairing (or device token cleared): present the bootstrap token.
+          const bootstrap = this.config.bootstrapToken ?? "";
+          authField = { bootstrapToken: bootstrap };
+          signingToken = bootstrap || null;
+          this._lastAuthKind = "bootstrap";
         }
         payload = buildDeviceAuthPayload({
           deviceId: identity.deviceId,
@@ -522,6 +531,29 @@ export class GatewayClient {
     this.ws?.send(JSON.stringify({ type: "req", id, method: "connect", params }));
   }
 
+  /**
+   * This device was revoked by an operator. Boot it fully: drop the device
+   * identity (so a re-login mints a new, un-denylisted deviceId), all device
+   * tokens, and the sidecar session creds (so the browser cannot silently
+   * refresh() back in -- it MUST re-enter its password). Then hand off to the
+   * login screen. Triggered both by a DEVICE_REVOKED connect response and by a
+   * "device revoked/removed" socket close (the gateway's immediate force-close).
+   */
+  private forceLoginAfterRevoke(): void {
+    clearAllDeviceTokens();
+    clearDeviceIdentity();
+    try {
+      const cfg = loadConfig();
+      saveConfig({ ...cfg, token: "", bootstrapToken: "", sidecarToken: "" });
+    } catch {
+      /* ignore storage errors */
+    }
+    this.deviceIdentity = null;
+    this._skipDevice = false;
+    this.teardown();
+    this.setStatus("pairing-required");
+  }
+
   private handleConnectResponse(res: ResponseFrame): void {
     if (res.ok && res.payload) {
       const hello = res.payload as HelloPayload;
@@ -546,31 +578,30 @@ export class GatewayClient {
       this.setStatus("connected");
       this.startTickTimer();
     } else if (res.error) {
+      // Operator revoked this browser: the gateway denylists the deviceId so it
+      // cannot silently re-pair. Do NOT degrade or retry -- drop the device
+      // identity (so a re-login mints a fresh, un-denylisted deviceId) and all
+      // device tokens, then hand off to the login screen. Without clearing the
+      // identity this would loop (same deviceId -> revoked -> login -> revoked).
+      if (res.error.details?.code === "DEVICE_REVOKED") {
+        this.forceLoginAfterRevoke();
+        return;
+      }
+
       // Clear device token on auth failure so we don't keep sending a bad one
       if (this.deviceIdentity) {
         clearDeviceTokenStore(this.deviceIdentity.deviceId);
       }
 
-      // Credential degradation: a rejected credential advances to the NEXT one
-      // (device -> bootstrap -> shared) rather than dead-ending. Critically, a
-      // stale device token must not skip the bootstrap token: that was the
-      // "pairing required" loop bug (device token rejected -> jumped straight to
-      // the shared token -> not auto-approved under device auth). NOT_PAIRED is a
-      // pairing decision, not a credential rejection, so it is handled below.
+      // Credential degradation: a rejected device token advances to the bootstrap
+      // token (re-pair) rather than dead-ending. There is no shared fallback any
+      // more. NOT_PAIRED is a pairing decision, not a credential rejection, so it
+      // is handled below.
       if (res.error.code !== "NOT_PAIRED" && this.config) {
         if (this._lastAuthKind === "device" && !this._skipDevice) {
-          // Stale/invalid device token (cleared just above). Retry will fall
-          // through to the bootstrap token.
+          // Stale/invalid device token (cleared just above). Retry falls through
+          // to the bootstrap token.
           this._skipDevice = true;
-          this.teardown();
-          this.setStatus("connecting");
-          this.openSocket(this.config);
-          return;
-        }
-        if (this._lastAuthKind === "bootstrap" && !this._sharedAuthFallback && this.config.token) {
-          // Bootstrap token rejected (e.g. device auth disabled server-side, or
-          // expired). Last resort is the shared gateway token.
-          this._sharedAuthFallback = true;
           this.teardown();
           this.setStatus("connecting");
           this.openSocket(this.config);

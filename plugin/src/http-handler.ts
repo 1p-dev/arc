@@ -145,6 +145,37 @@ function hmacHex(secret: string, message: string): string {
   return createHmac("sha256", secret).update(message).digest("hex");
 }
 
+// Resolve a device's current operator token from the gateway's paired-devices
+// store, so signed media URLs can be verified with the PER-DEVICE token instead
+// of the shared master token (which is no longer handed to browsers). Cached
+// briefly to avoid a disk read per file request; revoked tokens are skipped (so
+// a revoked device's previously-signed URLs stop resolving).
+let cachedDeviceTokens: { at: number; map: Record<string, string> } | null = null;
+function getDeviceToken(deviceId: string): string | undefined {
+  if (!deviceId) return undefined;
+  const now = Date.now();
+  if (!cachedDeviceTokens || now - cachedDeviceTokens.at > 5000) {
+    const map: Record<string, string> = {};
+    try {
+      const pairedPath = join(getStateDir(), "devices", "paired.json");
+      const parsed = JSON.parse(readFileSync(pairedPath, "utf-8")) as Record<
+        string,
+        { tokens?: { operator?: { token?: unknown; revokedAtMs?: unknown } } }
+      >;
+      for (const [id, d] of Object.entries(parsed)) {
+        const tok = d?.tokens?.operator;
+        if (typeof tok?.token === "string" && tok.token && !tok.revokedAtMs) {
+          map[id] = tok.token;
+        }
+      }
+    } catch {
+      // no paired devices / unreadable -- empty map
+    }
+    cachedDeviceTokens = { at: now, map };
+  }
+  return cachedDeviceTokens.map[deviceId];
+}
+
 /**
  * Accepts two forms of auth:
  *   1. Authorization: Bearer <rawToken>  (existing behaviour, kept for server-side callers)
@@ -175,8 +206,15 @@ function checkAuth(req: any, url: URL): boolean {
       const notExpired = expires >= now;
       const futureBounded = expires <= now + SIGNED_URL_MAX_FUTURE_SECONDS;
       if (notExpired && futureBounded) {
-        const expected = hmacHex(secret, `${expires}:${workspaceId}:${filePath}`);
-        if (timingSafeCompare(expected, sig)) return true;
+        const message = `${expires}:${workspaceId}:${filePath}`;
+        // Per-device signature: the browser signs with its device token and
+        // includes deviceId so we can resolve the matching key (the shared
+        // master token is no longer in the browser).
+        const deviceId = url.searchParams.get("deviceId");
+        const deviceToken = deviceId ? getDeviceToken(deviceId) : undefined;
+        if (deviceToken && timingSafeCompare(hmacHex(deviceToken, message), sig)) return true;
+        // Shared-token signature: server-side callers + backward compatibility.
+        if (timingSafeCompare(hmacHex(secret, message), sig)) return true;
       }
     }
   }

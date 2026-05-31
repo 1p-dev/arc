@@ -156,8 +156,8 @@ export default function Observe() {
           setError(msg);
         }
       }
-    } catch (e: any) {
-      setError(e?.message ?? "Unable to list sessions");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to list sessions");
     } finally {
       setLoading(false);
     }

@@ -22,6 +22,25 @@ try {
   }
 } catch { /* missing .git — leave commit blank */ }
 
+// When VITE_SIDECAR_URL points the dev UI at a REMOTE instance, the gateway
+// proxies below must target that instance rather than the loopback gateway.
+// (A deployed instance's login returns an empty gatewayUrl, so the UI falls
+// back to wss://<dev-host>/ws — which has to reach the remote gateway.)
+// Read it directly from the shell env or ui/.env so we don't need loadEnv here.
+let remoteInstance = (process.env.VITE_SIDECAR_URL ?? "").trim();
+if (!remoteInstance) {
+  try {
+    const envFile = path.resolve(__dirname, ".env");
+    if (fs.existsSync(envFile)) {
+      const m = fs.readFileSync(envFile, "utf8").match(/^\s*VITE_SIDECAR_URL\s*=\s*(.+?)\s*$/m);
+      if (m) remoteInstance = m[1].trim().replace(/^["']|["']$/g, "");
+    }
+  } catch { /* ignore */ }
+}
+// http(s) origin for gateway HTTP routes; ws(s) origin for the gateway socket.
+const gatewayHttpTarget = remoteInstance || "http://127.0.0.1:19001";
+const gatewayWsTarget = remoteInstance ? remoteInstance.replace(/^http/i, "ws") : "ws://127.0.0.1:19001";
+
 // Load dev certs only in development mode
 const loadDevCerts = (mode: string) => {
   if (mode !== "development") return undefined;
@@ -55,6 +74,16 @@ export default defineConfig(({ mode }) => ({
     allowedHosts: true,
     https: process.env.VITE_NO_HTTPS ? undefined : loadDevCerts(mode),
     proxy: {
+      // Gateway WebSocket. A deployed instance's login returns an empty
+      // gatewayUrl, so the UI connects to wss://<dev-host>/ws -- forward that
+      // to the gateway (the remote instance when VITE_SIDECAR_URL is set,
+      // otherwise the loopback gateway).
+      "/ws": {
+        target: gatewayWsTarget,
+        ws: true,
+        changeOrigin: true,
+        secure: true,
+      },
       // Phase 49 (same-origin gateway proxy): the UI connects to
       // ws://<page-host>:3248/gateway and vite forwards the WS upgrade
       // to the openclaw gateway on loopback. Lets the dashboard work
@@ -70,20 +99,24 @@ export default defineConfig(({ mode }) => ({
       // also flow through the same origin so the Bearer-token + CORS-free
       // fetch path is identical regardless of where the dashboard is opened.
       "/__jobs__": {
-        target: "http://127.0.0.1:19001",
+        target: gatewayHttpTarget,
         changeOrigin: true,
+        secure: true,
       },
       "/__branding__": {
-        target: "http://127.0.0.1:19001",
+        target: gatewayHttpTarget,
         changeOrigin: true,
+        secure: true,
       },
       "/__files__": {
-        target: "http://127.0.0.1:19001",
+        target: gatewayHttpTarget,
         changeOrigin: true,
+        secure: true,
       },
       "/__avatars__": {
-        target: "http://127.0.0.1:19001",
+        target: gatewayHttpTarget,
         changeOrigin: true,
+        secure: true,
       },
       // Node-RED editor + runtime — Phase 47 ships Node-RED on port 18811.
       // Proxy /red/* through vite so the iframe in /manage/automations can

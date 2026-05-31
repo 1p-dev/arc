@@ -111,8 +111,15 @@ let agentConfigDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let agentConfigWatcher: fs.FSWatcher | null = null;
 
 function startAgentConfigWatcher(logger?: OpenClawPluginApi["logger"]): void {
+  // Resolve the config path the way openclaw does (openclaw
+  // src/config/paths.ts -> resolveCanonicalConfigPath): OPENCLAW_CONFIG_PATH
+  // wins, else $OPENCLAW_STATE_DIR/openclaw.json, else $HOME/.openclaw/openclaw.json.
+  // This previously hardcoded $HOME, so on k8s (where the gateway reads
+  // $OPENCLAW_STATE_DIR/openclaw.json) it watched the wrong file and never
+  // emitted agents.updated on config changes.
   const homeDir = process.env.HOME || process.env.USERPROFILE || "";
-  const configPath = nodePath.join(homeDir, ".openclaw", "openclaw.json");
+  const stateDir = process.env.OPENCLAW_STATE_DIR?.trim() || nodePath.join(homeDir, ".openclaw");
+  const configPath = process.env.OPENCLAW_CONFIG_PATH?.trim() || nodePath.join(stateDir, "openclaw.json");
   if (!fs.existsSync(configPath)) return;
 
   try {

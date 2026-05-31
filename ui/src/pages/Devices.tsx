@@ -126,6 +126,16 @@ export default function Devices() {
         await gateway.request("device.token.revoke", { deviceId: device.deviceId, role });
       }
       await gateway.request("device.pair.remove", { deviceId: device.deviceId });
+      // Phase 2 cascade: also kill the device's sidecar session so it cannot mint
+      // fresh bootstrap tokens and silently re-pair. Best-effort.
+      try {
+        const cfg = loadConfig();
+        if (!isDirectMode() && cfg.sidecarToken) {
+          await createSidecarApi(getSidecarUrl(), () => cfg.sidecarToken).revokeDevice(device.deviceId);
+        }
+      } catch {
+        /* best-effort: gateway revoke already removed the pairing */
+      }
     },
     [gateway],
   );
