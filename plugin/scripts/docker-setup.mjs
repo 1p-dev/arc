@@ -46,6 +46,47 @@ const SEED_CONFIG = "/app/deploy/openclaw.json";
 const TEMPLATES_DIR = "/app/deploy/templates";
 const WORKSPACE_DIR = path.join(HOME, ".openclaw/workspaces/main");
 
+// ── Atomic config writer (#73) ─────────────────────────────────────
+//
+// Every openclaw.json write here goes through this: snapshot the current file
+// to a date-stamped .bak, then write atomically (temp + rename) so a crash or a
+// race never leaves the half-written / trailing-garbage file that crash-loops
+// the gateway at boot. Resolves through a symlink so it writes the real target
+// (the home config path may be a symlink to the state-dir file).
+function writeConfigFileAtomic(file, contents) {
+  let target = file;
+  try {
+    target = fs.realpathSync(file);
+  } catch {
+    /* file doesn't exist yet -- first write */
+  }
+  try {
+    if (fs.existsSync(target)) {
+      const backupDir = path.join(path.dirname(target), "config-backups");
+      fs.mkdirSync(backupDir, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      fs.copyFileSync(target, path.join(backupDir, `openclaw.${stamp}.bak.json`));
+      const kept = fs
+        .readdirSync(backupDir)
+        .filter((f) => f.startsWith("openclaw.") && f.endsWith(".bak.json"))
+        .sort();
+      for (let i = 0; i < kept.length - 30; i++) {
+        try { fs.rmSync(path.join(backupDir, kept[i]), { force: true }); } catch { /* best effort */ }
+      }
+    }
+  } catch (err) {
+    console.log(`[config-write] backup skipped: ${err}`);
+  }
+  const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, contents);
+  try {
+    fs.renameSync(tmp, target);
+  } catch {
+    fs.copyFileSync(tmp, target);
+    try { fs.rmSync(tmp, { force: true }); } catch { /* best effort */ }
+  }
+}
+
 // ── Config seeding ─────────────────────────────────────────────────
 
 function seedConfig() {
@@ -232,7 +273,7 @@ function migrateConfig() {
   }
 
   if (changed) {
-    fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+    writeConfigFileAtomic(CONFIG_FILE, JSON.stringify(config, null, 2));
     console.log("Config migrated and sanitised");
   }
 }
@@ -483,7 +524,7 @@ function ensureExtensionInConfig(ext, desiredPath) {
   config.plugins.load.paths = cleanedPaths;
 
   if (changed) {
-    fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+    writeConfigFileAtomic(CONFIG_FILE, JSON.stringify(config, null, 2));
     console.log(`Extension ${ext}: config updated (path=${desiredPath})`);
   }
 }
@@ -518,7 +559,7 @@ function ensureEasyModelsInConfig() {
   }
 
   if (changed) {
-    fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+    writeConfigFileAtomic(CONFIG_FILE, JSON.stringify(config, null, 2));
     console.log("Extension easy-models: config updated (path=/app/easy-models)");
   }
 }
@@ -582,7 +623,7 @@ function ensurePluginsAllowIsComplete() {
   if (isUnchanged) return;
 
   config.plugins.allow = next;
-  fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+  writeConfigFileAtomic(CONFIG_FILE, JSON.stringify(config, null, 2));
   console.log(`plugins.allow: ensured ${next.length} id(s) -> [${next.join(", ")}]`);
 }
 
@@ -704,7 +745,7 @@ function mergeStateTreesOnce() {
           backupForMerge(CONFIG_FILE, "state-openclaw.json");
           backupForMerge(HOME_CONFIG_FILE, "home-openclaw.json");
           if (fillMissingKeys(state, home)) {
-            fs.writeFileSync(CONFIG_FILE, JSON.stringify(state, null, 2));
+            writeConfigFileAtomic(CONFIG_FILE, JSON.stringify(state, null, 2));
             console.log("[state-merge] folded home-only config keys into the state config");
           } else {
             console.log("[state-merge] state config already contained all home keys");

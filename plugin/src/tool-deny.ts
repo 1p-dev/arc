@@ -33,12 +33,16 @@ const PROTECTED_FILES: Array<{
 }> = [
   {
     pattern: "openclaw.json",
-    tools: ["edit", "write"],
+    // Every file-write surface the agent can reach: the generic fs tools AND
+    // the workspace file tools. site_admin is the only sanctioned writer (it
+    // validates, locks, backs up, and writes atomically).
+    tools: ["edit", "write", "workspace_write_file", "workspace_edit_file"],
     reason:
-      'Do not edit openclaw.json directly -- use the site_admin tool instead. ' +
+      'Do not write openclaw.json directly -- use the site_admin tool instead. ' +
       'For agent changes: site_admin(action="update_agent", agentId=..., updates={...}). ' +
       'For other config sections: site_admin(action="update_config", section=..., updates={...}). ' +
-      'Direct edits risk corrupting the config (escaped newlines, missing commas, encoding issues).',
+      'site_admin validates against the schema, takes a date-stamped backup, writes atomically under a lock, and reports the diff back. ' +
+      'Direct edits risk corrupting the config (escaped newlines, missing commas, partial/trailing-garbage writes) and can crash-loop the gateway.',
   },
 ];
 

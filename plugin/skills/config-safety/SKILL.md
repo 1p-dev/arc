@@ -86,6 +86,17 @@ The flag is not a substitute for the rest of this skill -- dry-run, operator con
 
 `openclaw config set <path> <value>` is the path-addressed surface; `config.patch` / `config.apply` are root-merge surfaces. Don't confuse the two.
 
+### What the `site_admin` writer does for you (#73)
+
+`site_admin` (update_agent / update_config / batch) is the sanctioned writer. Every write through it, and every boot-time write by `docker-setup.mjs`:
+
+- **validates** the candidate against the schema first -- on failure the live file is untouched;
+- takes a **date-stamped backup** of the current file into `config-backups/` next to `openclaw.json` (a ring of the last ~30) before overwriting;
+- writes **atomically** (temp file + rename) under a **cross-process lock**, so a crash or a race can never leave a half-written or trailing-garbage file that crash-loops the gateway at boot;
+- returns the **diff** (the changed key-paths plus a size-drop alert) in its result -- there is no separate diff tool. If the result shows `suspiciousShrink` or a `<root>` change you didn't intend, stop and inspect the backup before restarting.
+
+Because this writer exists, direct `Write`/`Edit` -- and the workspace file tools (`workspace_write_file` / `workspace_edit_file`) -- are **blocked** on `openclaw.json` at the tool layer. Don't try to route around the block; use `site_admin`.
+
 ## Confirm with the operator before writing
 
 If the operator hasn't already confirmed this specific change in this conversation:
