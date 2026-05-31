@@ -408,6 +408,39 @@ export function enqueueCompletionDelivery(job: Job, payload: { jobTitle: string;
  * stayed pinned to the very first detection forever).
  */
 export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedLogger): Promise<boolean> {
+  // Authoritative per-job resume cap (#29). Every resume path funnels through
+  // here -- the orchestrator timer, the job.healthCheck RPC, and startup
+  // recovery -- so enforcing the budget at this chokepoint guarantees a job
+  // that set maxResumeAttempts (e.g. 0) is never auto-resumed past its limit,
+  // regardless of which caller fired. On refusal: clear needsResume, alert the
+  // operator once, and park the job (needsOperatorAt) instead of resuming.
+  if (resumeBudgetExhausted(job, MAX_RESUME_ATTEMPTS)) {
+    const cap = resolveMaxResumeAttempts(job, MAX_RESUME_ATTEMPTS);
+    if (!job.orchestrator?.needsOperatorAt && !job.orchestrator?.operatorAlertedAt) {
+      await alertOperator(
+        job,
+        cap === 0
+          ? `Job "${job.title}" needs to resume but its safety config disables automatic resume (maxResumeAttempts=0). Paused for your action.`
+          : `Job "${job.title}" hit its resume limit (${cap}). Paused for your action.`,
+      );
+    }
+    const nowIso = new Date().toISOString();
+    job.orchestrator = {
+      ...job.orchestrator,
+      needsResume: false,
+      needsResumeReason: undefined,
+      needsResumeSince: undefined,
+      needsOperatorAt: job.orchestrator?.needsOperatorAt ?? nowIso,
+      needsOperatorReason:
+        job.orchestrator?.needsOperatorReason ?? `Resume blocked by maxResumeAttempts=${cap}.`,
+      operatorAlertedAt: job.orchestrator?.operatorAlertedAt ?? nowIso,
+    };
+    job.updatedAt = nowIso;
+    await saveJob(job);
+    log.warn({ evt: "resume-blocked-by-cap", job: job.id, cap: String(cap) }, "per-job resume cap reached");
+    return false;
+  }
+
   await ensureJobWorkspace(job);
 
   const reason = job.orchestrator?.needsResumeReason ?? "Unknown";
@@ -972,7 +1005,15 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
             // Without this the coordinator sits idle until a browser tab
             // opens and polls job.healthCheck -- which is exactly what
             // wedged job 474d0ec4 for ~25 minutes.
-            if (deps.subagentRun && job.orchestrator?.needsResume && canSetNeedsResume(job)) {
+            // Route to resumeJob when the cooldown allows OR the budget is
+            // exhausted -- in the latter case resumeJob's guard parks the job
+            // (alert + needsOperatorAt) instead of resuming, so a cap-hit job
+            // doesn't sit in limbo with needsResume stuck on (#29).
+            if (
+              deps.subagentRun &&
+              job.orchestrator?.needsResume &&
+              (resumeBudgetExhausted(job, MAX_RESUME_ATTEMPTS) || canSetNeedsResume(job))
+            ) {
               await resumeJob(job, deps.subagentRun, log);
             }
           }
