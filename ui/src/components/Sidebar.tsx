@@ -578,13 +578,14 @@ const navItems: NavGroup[] = [
     children: [
       { to: "/automations", label: "Active", icon: Activity },
       { to: "/manage/flows", label: "Flows", icon: Workflow },
+      { to: "/manage/automations", label: "Builder", icon: GitFork },
       { to: "/jobs", label: "Jobs", icon: Briefcase },
       { to: "/cron", label: "Scheduled", icon: Clock },
     ],
   },
 ];
 
-const AUTOMATIONS_PATHS = ["/automations", "/manage/flows", "/jobs", "/cron"] as const;
+const AUTOMATIONS_PATHS = ["/automations", "/manage/flows", "/manage/automations", "/jobs", "/cron"] as const;
 
 const manageNavItems: NavItem[] = [
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
