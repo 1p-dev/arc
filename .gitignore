@@ -58,3 +58,4 @@ voice-bot/.venv*
 *__pycache__*
 plugin/registry.db
 .playwright-mcp*
+ui/tsconfig.app.tsbuildinfo
