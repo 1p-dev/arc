@@ -1,0 +1,65 @@
+/**
+ * job-safety -- platform-level job/orchestrator safety helpers (#29).
+ *
+ * Pure + dependency-free so the resume-limit and dirty-completion rules can be
+ * unit-tested without the orchestrator's I/O. The orchestrator and the
+ * run/task completion tools all funnel their decisions through here so the
+ * behaviour is consistent and honours per-job config.
+ */
+
+import type { Job, Run, Task } from "./types.js";
+
+/**
+ * Per-job cap on automatic coordinator resume attempts. A job may set
+ * `team.config.maxResumeAttempts` (including 0 = never auto-resume) to override
+ * the platform default. Returns the effective cap, clamped to >= 0.
+ */
+export function resolveMaxResumeAttempts(job: Job, fallback: number): number {
+  const v = job.team?.config?.maxResumeAttempts;
+  if (typeof v === "number" && Number.isFinite(v) && v >= 0) return Math.floor(v);
+  return fallback;
+}
+
+/** True when the job has reached/exceeded its resume cap (so no more auto-resumes). */
+export function resumeBudgetExhausted(job: Job, fallback: number): boolean {
+  return (job.orchestrator?.resumeAttempts ?? 0) >= resolveMaxResumeAttempts(job, fallback);
+}
+
+export type TerminalClassification = {
+  /** Every item is in a terminal state (nothing still running/pending). */
+  allTerminal: boolean;
+  /** Terminal AND every item succeeded -- safe to mark the job completed. */
+  allClean: boolean;
+  /** At least one item ended failed/dropped -- a "dirty" close, needs operator. */
+  hasFailures: boolean;
+};
+
+const RUN_TERMINAL = new Set(["done", "failed"]);
+const TASK_TERMINAL = new Set(["done", "failed", "dropped"]);
+
+/**
+ * Classify a set of runs (and optionally tasks). A job is only "cleanly
+ * complete" when there is real work and all of it succeeded. If anything ended
+ * failed/dropped the close is dirty -- the orchestrator must surface it to the
+ * operator instead of silently marking the job `completed` (#29).
+ */
+export function classifyTerminal(runs: Run[], tasks?: Task[]): TerminalClassification {
+  const hasRuns = runs.length > 0;
+  const runsTerminal = hasRuns && runs.every((r) => RUN_TERMINAL.has(r.status));
+  const runsClean = hasRuns && runs.every((r) => r.status === "done");
+  const runsFailed = runs.some((r) => r.status === "failed");
+
+  if (!tasks) {
+    return { allTerminal: runsTerminal, allClean: runsClean, hasFailures: runsFailed };
+  }
+
+  const tasksTerminal = tasks.length === 0 || tasks.every((t) => TASK_TERMINAL.has(t.status));
+  const tasksClean = tasks.every((t) => t.status === "done" || t.status === "dropped");
+  const tasksFailed = tasks.some((t) => t.status === "failed");
+
+  return {
+    allTerminal: runsTerminal && tasksTerminal,
+    allClean: runsClean && tasksClean,
+    hasFailures: runsFailed || tasksFailed,
+  };
+}

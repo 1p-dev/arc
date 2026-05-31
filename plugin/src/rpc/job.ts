@@ -34,6 +34,7 @@ import {
 } from "../coordination-context.js";
 import { withJobLock } from "../job-mutex.js";
 import { resumeJob } from "../orchestrator.js";
+import { resumeBudgetExhausted } from "../job-safety.js";
 import { createTaggedLogger } from "../log.js";
 import { buildJobResumePrompt } from "../job-prompt.js";
 import { getDb, sqlParams } from "../db.js";
@@ -864,7 +865,10 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
   const canResumeNow = (job: any): boolean => {
     const o = job.orchestrator;
     if (!o) return true;
-    if ((o.resumeAttempts ?? 0) >= MAX_RESUME_ATTEMPTS) return false;
+    // Honour the per-job cap (#29), including maxResumeAttempts=0. resumeJob
+    // re-checks this authoritatively, but gating here avoids a pointless
+    // dispatch + bail on the UI-poll path.
+    if (resumeBudgetExhausted(job, MAX_RESUME_ATTEMPTS)) return false;
     if (!o.lastResumedAt) return true;
     return Date.now() - new Date(o.lastResumedAt).getTime() > RESUME_COOLDOWN_MS;
   };
@@ -962,7 +966,13 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
       // timer (30s) already does this autonomously; firing here too means
       // the UI poll (15s) gives a snappier reaction when a user opens the
       // tab right after a stall is detected.
-      if (job.orchestrator?.needsResume && canResumeNow(job)) {
+      // Resume when the cooldown allows, OR route a budget-exhausted job to
+      // resumeJob so its guard parks it (alert + needsOperatorAt) rather than
+      // resuming past the per-job cap (#29).
+      if (
+        job.orchestrator?.needsResume &&
+        (resumeBudgetExhausted(job, MAX_RESUME_ATTEMPTS) || canResumeNow(job))
+      ) {
         await resumeJob(job, (p) => api.runtime.subagent.run(p), healthLog);
       }
     }

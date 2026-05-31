@@ -23,6 +23,7 @@ import { ensureJobWorkspace, makeCoordinationSessionKey } from "./coordination-c
 import { buildJobResumePrompt } from "./job-prompt.js";
 import { pollRunningSyncOperations } from "./tools/workspace-sync.js";
 import { createTaggedLogger, type TaggedLogger } from "./log.js";
+import { resolveMaxResumeAttempts, resumeBudgetExhausted, classifyTerminal } from "./job-safety.js";
 import {
   ENGAGEMENT_WINDOW_MS,
   isOperatorEngaged,
@@ -87,9 +88,10 @@ export type SubagentRun = (params: {
 }) => Promise<{ runId: string }>;
 
 function canSetNeedsResume(job: Job): boolean {
-  if (!job.orchestrator) return true;
-  if ((job.orchestrator.resumeAttempts ?? 0) >= MAX_RESUME_ATTEMPTS) return false;
-  if (!job.orchestrator.lastResumedAt) return true;
+  // Per-job cap (#29): a job may set team.config.maxResumeAttempts, including
+  // 0 to forbid auto-resume entirely. resumeBudgetExhausted honours it.
+  if (resumeBudgetExhausted(job, MAX_RESUME_ATTEMPTS)) return false;
+  if (!job.orchestrator?.lastResumedAt) return true;
   return Date.now() - new Date(job.orchestrator.lastResumedAt).getTime() > RESUME_COOLDOWN_MS;
 }
 
@@ -406,6 +408,39 @@ export function enqueueCompletionDelivery(job: Job, payload: { jobTitle: string;
  * stayed pinned to the very first detection forever).
  */
 export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedLogger): Promise<boolean> {
+  // Authoritative per-job resume cap (#29). Every resume path funnels through
+  // here -- the orchestrator timer, the job.healthCheck RPC, and startup
+  // recovery -- so enforcing the budget at this chokepoint guarantees a job
+  // that set maxResumeAttempts (e.g. 0) is never auto-resumed past its limit,
+  // regardless of which caller fired. On refusal: clear needsResume, alert the
+  // operator once, and park the job (needsOperatorAt) instead of resuming.
+  if (resumeBudgetExhausted(job, MAX_RESUME_ATTEMPTS)) {
+    const cap = resolveMaxResumeAttempts(job, MAX_RESUME_ATTEMPTS);
+    if (!job.orchestrator?.needsOperatorAt && !job.orchestrator?.operatorAlertedAt) {
+      await alertOperator(
+        job,
+        cap === 0
+          ? `Job "${job.title}" needs to resume but its safety config disables automatic resume (maxResumeAttempts=0). Paused for your action.`
+          : `Job "${job.title}" hit its resume limit (${cap}). Paused for your action.`,
+      );
+    }
+    const nowIso = new Date().toISOString();
+    job.orchestrator = {
+      ...job.orchestrator,
+      needsResume: false,
+      needsResumeReason: undefined,
+      needsResumeSince: undefined,
+      needsOperatorAt: job.orchestrator?.needsOperatorAt ?? nowIso,
+      needsOperatorReason:
+        job.orchestrator?.needsOperatorReason ?? `Resume blocked by maxResumeAttempts=${cap}.`,
+      operatorAlertedAt: job.orchestrator?.operatorAlertedAt ?? nowIso,
+    };
+    job.updatedAt = nowIso;
+    await saveJob(job);
+    log.warn({ evt: "resume-blocked-by-cap", job: job.id, cap: String(cap) }, "per-job resume cap reached");
+    return false;
+  }
+
   await ensureJobWorkspace(job);
 
   const reason = job.orchestrator?.needsResumeReason ?? "Unknown";
@@ -577,6 +612,10 @@ export async function checkJob(
   // an operator must clear `bailedOutAt` to re-arm the loop.
   if (job.orchestrator?.bailedOutAt) return;
 
+  // Same hard stop for a job that closed dirty (terminal with failed work) and
+  // is awaiting operator attention (#29). Don't auto-complete, resume, or spawn.
+  if (job.orchestrator?.needsOperatorAt) return;
+
   // Pending operator input: the coordinator hit a decision only the operator
   // can make and bubbled it to the calling thread via job_request_input. The
   // job is parked AWAITING the operator -- by design. Do nothing: no
@@ -596,13 +635,28 @@ export async function checkJob(
   const activities = await listActivities(job.id);
   const now = Date.now();
 
-  // Auto-complete job when all runs are terminal
-  if (runs.length > 0 && runs.every((r) => r.status === "done" || r.status === "failed")) {
-    job.status = "completed";
-    job.updatedAt = new Date().toISOString();
-    await saveJob(job);
-    log.info({ evt: "job-auto-completed", job: job.id }, "all runs terminal");
-    return;
+  // Auto-complete only when terminal AND clean (#29). A job whose runs ended
+  // with failures must NOT silently flip to `completed` -- that is the "appeared
+  // completed while internal state was dirty" symptom. Park it for the operator.
+  {
+    const term = classifyTerminal(runs);
+    if (term.allClean) {
+      job.status = "completed";
+      job.updatedAt = new Date().toISOString();
+      await saveJob(job);
+      log.info({ evt: "job-auto-completed", job: job.id }, "all runs done");
+      return;
+    }
+    if (term.allTerminal && term.hasFailures) {
+      const nowIso = new Date().toISOString();
+      const reason = "Job finished with failed runs; not marking complete.";
+      await alertOperator(job, `Job "${job.title}" finished but some runs failed. It needs your review before it can be considered done.`);
+      job.orchestrator = { ...job.orchestrator, needsOperatorAt: nowIso, needsOperatorReason: reason };
+      job.updatedAt = nowIso;
+      await saveJob(job);
+      log.warn({ evt: "job-dirty-terminal", job: job.id }, reason);
+      return;
+    }
   }
 
   // Zombie-run watchdog (issue #69). If a run has been parked active with
@@ -811,13 +865,18 @@ export async function checkJob(
       setNeedsResume(job, resumeReason);
       await saveJob(job);
     } else if (
-      (job.orchestrator?.resumeAttempts ?? 0) >= MAX_RESUME_ATTEMPTS &&
+      resumeBudgetExhausted(job, MAX_RESUME_ATTEMPTS) &&
       !job.orchestrator?.needsResume &&
       !job.orchestrator?.operatorAlertedAt
     ) {
+      const cap = resolveMaxResumeAttempts(job, MAX_RESUME_ATTEMPTS);
+      // cap === 0 means the job forbade auto-resume entirely; phrase the alert
+      // for that case rather than "failed after 0 attempts".
       await alertOperator(
         job,
-        `Coordinator for job "${job.title}" has failed to resume after ${MAX_RESUME_ATTEMPTS} attempts. Manual intervention required.`,
+        cap === 0
+          ? `Job "${job.title}" needs to resume coordinator work, but its safety config disables automatic resume (maxResumeAttempts=0). Paused for operator action: ${resumeReason}`
+          : `Coordinator for job "${job.title}" has failed to resume after ${cap} attempts. Manual intervention required.`,
       );
       const nowIso = new Date().toISOString();
       job.orchestrator = {
@@ -833,7 +892,7 @@ export async function checkJob(
       };
       await saveJob(job);
       log.warn(
-        { evt: "bailed-out", job: job.id, attempts: String(MAX_RESUME_ATTEMPTS) },
+        { evt: "bailed-out", job: job.id, cap: String(cap) },
         "awaiting operator action",
       );
     }
@@ -946,7 +1005,15 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
             // Without this the coordinator sits idle until a browser tab
             // opens and polls job.healthCheck -- which is exactly what
             // wedged job 474d0ec4 for ~25 minutes.
-            if (deps.subagentRun && job.orchestrator?.needsResume && canSetNeedsResume(job)) {
+            // Route to resumeJob when the cooldown allows OR the budget is
+            // exhausted -- in the latter case resumeJob's guard parks the job
+            // (alert + needsOperatorAt) instead of resuming, so a cap-hit job
+            // doesn't sit in limbo with needsResume stuck on (#29).
+            if (
+              deps.subagentRun &&
+              job.orchestrator?.needsResume &&
+              (resumeBudgetExhausted(job, MAX_RESUME_ATTEMPTS) || canSetNeedsResume(job))
+            ) {
               await resumeJob(job, deps.subagentRun, log);
             }
           }

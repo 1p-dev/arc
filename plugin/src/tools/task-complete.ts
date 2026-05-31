@@ -2,6 +2,7 @@ import { TaskCompleteInput } from "../tool-schemas.js";
 import { getJob, listRuns, listTasks, recordTaskSession, saveJob, saveTasks, appendActivity, buildActivity } from "../registry.js";
 import { getTaggedLogger } from "../log.js";
 import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
+import { classifyTerminal } from "../job-safety.js";
 
 const log = getTaggedLogger("task-complete");
 
@@ -71,19 +72,29 @@ export function createTaskCompleteTool(ctxSessionKey?: string, subagentRun?: Sub
           })
       );
 
-      // Auto-complete job when all tasks are terminal and no runs remain active.
-      // "dropped" counts as terminal here -- a coordinator-superseded task
-      // shouldn't block the job from closing if every other task is done.
-      const allTasksTerminal = tasks.length > 0 && tasks.every((t) => t.status === "done" || t.status === "failed" || t.status === "dropped");
-      if (allTasksTerminal) {
+      // Auto-complete only when every task AND run is terminal AND clean (#29).
+      // "dropped" is an acceptable clean outcome (coordinator-superseded), but a
+      // FAILED task/run means the job didn't finish cleanly -- park it for the
+      // operator instead of flipping to `completed`.
+      {
         const runs = await listRuns(jobId);
-        const allRunsTerminal = runs.length === 0 || runs.every((r) => r.status === "done" || r.status === "failed");
-        if (allRunsTerminal) {
+        const term = classifyTerminal(runs, tasks);
+        if (term.allTerminal) {
           const job = await getJob(jobId);
           if (job && job.status === "active") {
-            job.status = "completed";
-            job.updatedAt = new Date().toISOString();
-            await saveJob(job);
+            if (term.allClean) {
+              job.status = "completed";
+              job.updatedAt = new Date().toISOString();
+              await saveJob(job);
+            } else if (term.hasFailures) {
+              job.orchestrator = {
+                ...job.orchestrator,
+                needsOperatorAt: new Date().toISOString(),
+                needsOperatorReason: "Job finished with failed tasks/runs; awaiting operator review.",
+              };
+              job.updatedAt = new Date().toISOString();
+              await saveJob(job);
+            }
           }
         }
       }

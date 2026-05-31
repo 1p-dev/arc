@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { RunCompleteInput } from "../tool-schemas.js";
 import { getJob, listMessages, listRuns, saveJob, saveMessages, updateRun } from "../registry.js";
 import { withJobLock } from "../job-mutex.js";
+import { classifyTerminal } from "../job-safety.js";
 
 export function createRunCompleteTool() {
   return {
@@ -59,15 +60,25 @@ export function createRunCompleteTool() {
           unblockedRuns.push(candidate.id);
         }
 
-        // Auto-complete job when all runs are terminal
-        const allTerminal = runs.length > 0 && runs.every((r) => r.status === "done" || r.status === "failed");
-        if (allTerminal && job.status === "active") {
+        // Auto-complete only when terminal AND clean (#29). A failed run means
+        // the job did not finish cleanly -- park it for the operator instead of
+        // flipping to `completed`.
+        const term = classifyTerminal(runs);
+        if (term.allClean && job.status === "active") {
           job.status = "completed";
+          job.updatedAt = new Date().toISOString();
+          await saveJob(job);
+        } else if (term.allTerminal && term.hasFailures && job.status === "active") {
+          job.orchestrator = {
+            ...job.orchestrator,
+            needsOperatorAt: new Date().toISOString(),
+            needsOperatorReason: "Job finished with failed runs; awaiting operator review.",
+          };
           job.updatedAt = new Date().toISOString();
           await saveJob(job);
         }
 
-        return { run, runs, unblockedRuns, allTerminal } as const;
+        return { run, runs, unblockedRuns, allTerminal: term.allTerminal, cleanlyComplete: term.allClean } as const;
       });
 
       if ("error" in result) {
@@ -76,7 +87,8 @@ export function createRunCompleteTool() {
         };
       }
 
-      const { run, runs, unblockedRuns, allTerminal } = result;
+      const { run, runs, unblockedRuns, allTerminal, cleanlyComplete } = result;
+      const dirtyClose = allTerminal && !cleanlyComplete;
 
       const unblockedDescriptions = unblockedRuns
         .map((id) => runs.find((candidate) => candidate.id === id))
@@ -114,10 +126,16 @@ export function createRunCompleteTool() {
           fromAgentId: "orchestrator",
           toAgentId: "operator",
           inputNeeded: allTerminal,
-          subject: allTerminal ? `Job complete: ${job.title}` : subject,
-          body: allTerminal
+          subject: cleanlyComplete
+            ? `Job complete: ${job.title}`
+            : dirtyClose
+              ? `Job needs review: ${job.title}`
+              : subject,
+          body: cleanlyComplete
             ? [`Job "${job.title}" has finished. All runs are complete.`, `Final run summary:\n${summary}`].join("\n\n")
-            : body,
+            : dirtyClose
+              ? [`Job "${job.title}" has finished, but some runs failed, so it is not marked complete.`, `Latest run summary:\n${summary}`, `Review the failed runs and either retry them or close the job.`].join("\n\n")
+              : body,
           sentAt: new Date().toISOString(),
           readBy: [],
         });
