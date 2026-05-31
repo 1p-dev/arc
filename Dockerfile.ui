@@ -48,14 +48,21 @@ RUN printf 'server {\n\
     root /usr/share/nginx/html;\n\
     index index.html;\n\
 \n\
-    # Cache static assets aggressively (Vite hashes filenames)\n\
+    # Cache hashed Vite assets aggressively -- filenames are content-hashed\n\
     location /assets/ {\n\
         expires 1y;\n\
         add_header Cache-Control "public, immutable";\n\
     }\n\
 \n\
-    # SPA fallback\n\
+    # Everything else (index.html, sw.js, manifest.json, favicon, icons,\n\
+    # easy-large-logo.png) must revalidate every load -- without an\n\
+    # explicit Cache-Control browsers fall back to heuristic freshness\n\
+    # (~10%% of time since Last-Modified) and serve a stale index.html\n\
+    # that references deleted hashed-asset filenames after a deploy. nginx\n\
+    # adds ETag + Last-Modified automatically so revalidation returns 304\n\
+    # when unchanged. Applies to SPA fallback too (same location).\n\
     location / {\n\
+        add_header Cache-Control "no-cache";\n\
         try_files $uri $uri/ /index.html;\n\
     }\n\
 }\n' > /etc/nginx/conf.d/default.conf
