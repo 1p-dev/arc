@@ -33,21 +33,26 @@ const UI_VERSION = (() => {
 const settingsTabs = ["Site", "Gateway", "Providers", "Appearance", "Search", "Fold", "Voice"] as const;
 type SettingsTab = (typeof settingsTabs)[number];
 
-// Tabs hidden from the visible tab bar UNLESS Development mode is on.
-// The full `settingsTabs` list is still used for URL → tab resolution so
-// saved deep links like `/settings/gateway` still resolve their content;
-// we just don't render the chip in the bar by default. Flip the
-// Development toggle in Settings → Site to reveal Gateway / Search /
-// Fold — those panels expose internal-leaning diagnostics
-// (build versions, search-indexer status, Fold provenance) that we want
-// available to power users without crowding the default chrome.
-const HIDDEN_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set(["Gateway", "Search", "Fold"]);
+// Tabs hidden from the visible tab bar by default. The full `settingsTabs`
+// list is still used for URL → tab resolution so saved deep links like
+// `/settings/search` still resolve their content; we just don't render the
+// chip in the bar by default.
+//
+// Search and Fold expose power-user diagnostics (search-indexer status, Fold
+// provenance) and are revealed by the Advanced flag (Settings → Site →
+// Advanced). That flag is always available, including on deployed instances,
+// so these stay reachable there. Gateway exposes internal connection plumbing
+// and stays behind Development mode (build-time gated via
+// VITE_ENABLE_DEVELOPMENT), which is off on production deploys.
+const ADVANCED_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set(["Search", "Fold"]);
+const DEVELOPMENT_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set(["Gateway"]);
 
 export default function Settings() {
   // Development mode reveals the diagnostic tabs (Gateway / Search /
   // Fold) and the Development sidebar items. Persisted in localStorage
   // via DevelopmentModeContext; toggled in Settings → Site.
   const { developmentMode } = useDevelopmentMode();
+  const { devMode } = useDevMode();
   const gateway = useGateway();
   const jobsApi = useJobsApi();
   const { status, error } = useGatewayStatus();
@@ -70,6 +75,13 @@ export default function Settings() {
     if (tab === "Site") navigate("/settings", { replace: true });
     else navigate(`/settings/${tab.toLowerCase()}`, { replace: true });
   }, [navigate]);
+  // Search / Fold ride the always-available Advanced flag so they stay
+  // reachable on deployed instances; Gateway stays behind Development mode.
+  const isTabVisible = useCallback((tab: SettingsTab) => {
+    if (ADVANCED_SETTINGS_TABS.has(tab)) return devMode;
+    if (DEVELOPMENT_SETTINGS_TABS.has(tab)) return developmentMode;
+    return true;
+  }, [devMode, developmentMode]);
   const [searchStatus, setSearchStatus] = useState<SearchIndexerStatus | null>(null);
   const [searchStatusLoading, setSearchStatusLoading] = useState(false);
   const [reindexing, setReindexing] = useState(false);
@@ -210,7 +222,7 @@ export default function Settings() {
   const recentRuns = searchStatus?.runs?.recent ?? [];
   const stickyHeader = (
     <div className="flex items-center border-b border-border bg-card px-4 overflow-x-auto scrollbar-none">
-      {settingsTabs.filter((tab) => developmentMode || !HIDDEN_SETTINGS_TABS.has(tab)).map((tab) => {
+      {settingsTabs.filter(isTabVisible).map((tab) => {
         const isActive = activeTab === tab;
         return (
           <button
@@ -818,7 +830,7 @@ function SiteSection({
       </div>
     </div>
 
-    {developmentMode && (
+    {devMode && (
       <div className="bg-card border border-border rounded-xl p-6 space-y-5">
         <div>
           <h2 className="text-base font-semibold text-foreground mb-0.5">System Versions</h2>
