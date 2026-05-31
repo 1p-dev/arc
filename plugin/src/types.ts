@@ -153,6 +153,14 @@ export type JobTeam = {
     planApproval: boolean;
     maxPingPongTurns?: number;
     requirePlanning?: boolean;
+    /**
+     * Hard cap on automatic coordinator resume attempts after a gateway
+     * interruption or stuck-task recovery (#29). 0 = never auto-resume (a
+     * safety-stopped job stays put until the operator acts). Undefined falls
+     * back to the platform default (MAX_RESUME_ATTEMPTS). Enforced in the
+     * orchestrator, not just coordinator prompt text.
+     */
+    maxResumeAttempts?: number;
     /** Linux-native sandbox configuration for this job's task agents. */
     sandbox?: SandboxConfig;
     /**
@@ -188,6 +196,14 @@ export type OrchestratorState = {
    * job or invoking a manual resume) to re-arm the loop.
    */
   bailedOutAt?: string;
+  /**
+   * Set when a job closed "dirty" -- terminal but with failed/dropped work --
+   * so the orchestrator surfaces it for operator attention instead of marking
+   * it cleanly `completed` (#29). Like bailedOutAt, it stops further automatic
+   * work; the operator clears it by acting on the job.
+   */
+  needsOperatorAt?: string;
+  needsOperatorReason?: string;
   /**
    * Worker tasks that were in-flight when the gateway died. Each entry
    * preserves the task's original session key so the UI can ping the
