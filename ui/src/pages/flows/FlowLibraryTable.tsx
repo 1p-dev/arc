@@ -19,6 +19,7 @@ import {
 import { GatewayContext } from "@/gateway/store";
 import { useSession } from "@/contexts/SessionContext";
 import { ShapeBadge } from "@/components/flowdown/ShapeBadge";
+import type { FlowShape } from "@flowdown/types.js";
 import {
   useFlows,
   setTriggerState,
@@ -650,7 +651,11 @@ function FlowRow({
           )}
         </td>
         <td className="px-4 py-4">
-          <BuildCell build={latestBuild} hasTriggers={flow.triggers.length > 0} />
+          <BuildCell
+            build={latestBuild}
+            hasTriggers={flow.triggers.length > 0}
+            shape={flow.shape}
+          />
         </td>
         <td className="px-4 py-4">
           <span className="inline-flex items-center gap-1.5">
@@ -702,7 +707,7 @@ function FlowRow({
                   <span><span className="font-semibold">Parse error:</span> {flow.parseError}</span>
                 </div>
               )}
-              {!latestBuild && flow.triggers.length > 0 && (
+              {!latestBuild && flow.triggers.length > 0 && flow.shape === "state-machine" && (
                 <div className="flex items-start gap-2 rounded-xl border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] px-3 py-2.5 text-[12px] text-[hsl(var(--status-warn))]">
                   <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" strokeWidth={2.25} />
                   <span>No accepted build yet. Compile and accept the flow before triggers will execute.</span>
@@ -741,9 +746,20 @@ function FlowRow({
 // Expanded blocks
 // ---------------------------------------------------------------------------
 
-function BuildCell({ build, hasTriggers }: { build?: FlowBuildSummary; hasTriggers: boolean }) {
+function BuildCell({
+  build,
+  hasTriggers,
+  shape,
+}: {
+  build?: FlowBuildSummary;
+  hasTriggers: boolean;
+  shape: FlowShape;
+}) {
   if (!build) {
-    if (hasTriggers) {
+    // Only state-machine flows compile to a build artifact; agent and
+    // llm-stepped flows run on the agent runtime directly, so flagging
+    // them as "needs build" is misleading.
+    if (hasTriggers && shape === "state-machine") {
       return (
         <Badge
           variant="outline"
