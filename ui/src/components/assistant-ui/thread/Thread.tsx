@@ -167,59 +167,57 @@ function ScrollToBottomPill({
   viewportRef: RefObject<HTMLDivElement>;
   contentRef: RefObject<HTMLDivElement>;
 }) {
-  const [visible, setVisible] = useState(false);
-  const [hasNew, setHasNew] = useState(false);
-  // Content height last seen while at the bottom. Growth beyond this baseline
-  // while scrolled up means unseen content ("New messages") -- a fresh message
-  // OR an existing reply streaming in (tracking height, not message count,
-  // catches the latter). No growth means they are just reading history.
-  const baselineRef = useRef(0);
-  const initialisedRef = useRef(false);
+  // Identity of the newest message, keyed by its timestamp. The window is
+  // end-anchored, so the last message is always the newest; its createdAt is
+  // prepend-invariant (loading older history above never changes it) -- unlike
+  // the assistant-ui id, which falls back to a positional `msg-<index>` for
+  // messages without a transcript seq and so shifts when history is prepended.
+  // It changes when a reply is appended. isRunning covers a reply still
+  // streaming into that last message (createdAt is fixed at creation).
+  const newestKey = useAuiState((s) => {
+    const m = s.thread.messages;
+    const last = m[m.length - 1];
+    return last ? (last.createdAt?.getTime() ?? null) : null;
+  });
+  const isRunning = useAuiState((s) => s.thread.isRunning);
 
+  const [nearBottom, setNearBottom] = useState(true);
+  const seenKeyRef = useRef(newestKey);
+
+  // Pure geometry for show/hide: within ~20% of a screen from the bottom counts
+  // as "following" (a smaller slack made a streamed reply that landed just short
+  // keep re-triggering). Recompute on scroll and on content resize -- a reply
+  // growing, or history loading in, fires no scroll event.
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
-
-    // "Following" means within ~20% of a screen from the bottom. A smaller slack
-    // made a streaming reply that landed just short of the bottom keep
-    // re-triggering the pill; 20% absorbs that and counts it as still following.
-    const isNearBottom = () =>
-      el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * 0.2;
-
-    const sync = () => {
-      if (!initialisedRef.current) {
-        // First measurement: treat whatever is already there as seen.
-        initialisedRef.current = true;
-        baselineRef.current = el.scrollHeight;
-        setVisible(false);
-        setHasNew(false);
-        return;
-      }
-      if (isNearBottom()) {
-        baselineRef.current = el.scrollHeight;
-        setVisible(false);
-        setHasNew(false);
-      } else {
-        setVisible(true);
-        setHasNew(el.scrollHeight > baselineRef.current + 4);
-      }
-    };
-
-    sync();
-    el.addEventListener("scroll", sync, { passive: true });
-    // Content growth (a streaming reply) fires no scroll event, so observe the
-    // message list's size directly.
-    const ro = new ResizeObserver(sync);
+    const update = () =>
+      setNearBottom(el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * 0.2);
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const ro = new ResizeObserver(update);
     if (contentRef.current) ro.observe(contentRef.current);
     return () => {
-      el.removeEventListener("scroll", sync);
+      el.removeEventListener("scroll", update);
       ro.disconnect();
     };
   }, [viewportRef, contentRef]);
 
-  if (!visible) return null;
+  // While at the bottom, the newest message counts as seen.
+  useEffect(() => {
+    if (nearBottom) seenKeyRef.current = newestKey;
+  }, [nearBottom, newestKey]);
+
+  const visible = !nearBottom;
+  // Reading back through history (newest message unchanged, nothing running) ->
+  // "Scroll to end"; a reply appended or streaming below since we left the
+  // bottom -> "New messages". The "seen" key is cleared above on return to the
+  // bottom, so this latches until then.
+  const hasNew = isRunning || newestKey !== seenKeyRef.current;
 
   return (
+    // Always mounted so the pill can animate both in and out; visibility and
+    // interactivity toggle by class. The springy easing gives the bounce.
     <div className="pointer-events-none absolute inset-x-0 bottom-full mb-2 flex justify-center z-20">
       <button
         type="button"
@@ -230,7 +228,14 @@ function ScrollToBottomPill({
           // the bottom lets assistant-ui re-pin and follow the stream.
           el?.scrollTo({ top: el.scrollHeight, behavior: "auto" });
         }}
-        className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-lg ring-1 ring-black/5 transition-colors hover:bg-primary/90"
+        aria-hidden={!visible}
+        tabIndex={visible ? 0 : -1}
+        className={cn(
+          "inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-lg ring-1 ring-black/5 hover:bg-primary/90 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]",
+          visible
+            ? "scale-100 opacity-100 translate-y-0 pointer-events-auto"
+            : "scale-50 opacity-0 translate-y-1 pointer-events-none",
+        )}
       >
         <ArrowDown className="h-3.5 w-3.5" />
         {hasNew ? "New messages" : "Scroll to end"}
