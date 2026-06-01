@@ -106,11 +106,13 @@ const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
     auth: "browser-oauth",
     oauthProvider: "xai",
     defaultModel: "xai/grok-4",
-    // Reassurance shown before sign-in: Easy doesn't expose xAI's metered
-    // server-side tools (Grok web search, x_search, code_execution), so a
-    // subscription sign-in cannot incur per-call API charges.
+    // Shown before sign-in: Easy doesn't expose xAI's metered server-side
+    // tools (Grok web search, x_search, code_execution), so there are no
+    // per-call API charges. xAI does NOT publish precise usage limits for
+    // subscription access, so we also warn that capacity / rate limits vary --
+    // there's no reliable usage figure we can show, hence no usage chip.
     subscriptionWarning:
-      "Grok runs on your X Premium or SuperGrok subscription. Easy doesn't use xAI's metered server-side tools (web search, X search, remote code execution), so your usage is completely covered by the subscription -- no per-call API charges.",
+      "Grok runs on your X Premium or SuperGrok subscription, and Easy doesn't use xAI's metered server-side tools (web search, X search, remote code execution), so there are no per-call API charges. Heads up: xAI doesn't publish precise usage limits for subscription access, so how much you can use and the rate limits can vary -- results may differ from what you'd expect.",
     oauthInstructions: [
       "Click the button below to sign in with your xAI account.",
       "After signing in, the page will display an authorization code.",
