@@ -1,0 +1,70 @@
+/**
+ * oc_context_usage -- agent self-check for "how full is my context window".
+ *
+ * No parameters. Reads the session's current prompt size + active model
+ * window from in-process state (no WebSocket, no API call). Throttled to
+ * one real read per 60s per session: subsequent calls inside that window
+ * return the cached value with `cached:true` so an agent calling it on
+ * every turn doesn't thrash the SQLite + sessions.json reads.
+ *
+ * Schema kept minimal so the tool registers tiny in the system prompt --
+ * empty `properties`, no descriptive bloat beyond the short name + one
+ * line of description.
+ */
+
+import {
+  getSessionContextUsage,
+  type SessionContextUsage,
+} from "../session-context-usage.js";
+
+interface CachedEntry {
+  at: number;
+  value: SessionContextUsage;
+}
+
+const CACHE_TTL_MS = 60_000;
+const cache = new Map<string, CachedEntry>();
+
+function ok(data: Record<string, unknown>) {
+  return { status: "ok", ...data };
+}
+function err(code: string, message: string) {
+  return { status: "error", error: code, message };
+}
+
+export function createContextUsageTool(registrationCtx?: { sessionKey?: string }) {
+  const registrationSessionKey =
+    typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
+
+  return {
+    name: "oc_context_usage",
+    label: "Context usage",
+    description:
+      "Self-check current prompt size vs the active model's window. Returns `{pct, bucket, lastTurnPromptTokens, contextWindow, model}`. Throttled to 60s per session.",
+    parameters: {
+      type: "object",
+      properties: {},
+    },
+    async execute(_id: string, _params: Record<string, unknown>, ctx?: any) {
+      const sessionKey =
+        (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
+      if (!sessionKey) return err("no_session", "no session key available");
+
+      // 60s throttle: return cached value when fresh.
+      const now = Date.now();
+      const hit = cache.get(sessionKey);
+      if (hit && now - hit.at < CACHE_TTL_MS) {
+        return ok({ ...hit.value, cached: true, cacheAgeMs: now - hit.at });
+      }
+
+      try {
+        const value = await getSessionContextUsage(sessionKey);
+        if (!value) return err("not_found", "no session_index row for this session");
+        cache.set(sessionKey, { at: now, value });
+        return ok({ ...value, cached: false });
+      } catch (e) {
+        return err("usage_lookup_failed", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}

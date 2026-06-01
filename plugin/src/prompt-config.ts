@@ -382,6 +382,12 @@ const TOOLS_DISCOVERY_KERNEL = [
   // (memory_systems.access_json) still gate WHICH systems an agent can
   // write into.
   "save_memory",
+  // oc_context_usage is force-loaded for every non-passthrough agent.
+  // No-param self-check that returns the current prompt size + the active
+  // model's window so the LLM can decide whether to compact / hand off /
+  // change model BEFORE hitting the wall. Tool body is throttled to 60s
+  // per session, schema is empty `properties`.
+  "oc_context_usage",
 ];
 
 /**
@@ -476,6 +482,7 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
     "operator_notify",
     "tools_search",
     "save_memory",
+    "oc_context_usage",
   ],
   passthrough: [],
 };

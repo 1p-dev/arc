@@ -21,6 +21,7 @@ import {
 import { ModelMenuPopover } from "@/components/chat/ModelMenuPopover";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
+import { ContextUsageIndicator } from "@/components/chat/ContextUsageIndicator";
 import { useAudioRecorder } from "@/hooks/useAudioRecorder";
 import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
@@ -596,6 +597,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall
                 {!hideAttachments && <ComposerAddAttachmentButton />}
               </div>
               <div className="flex items-center gap-1 shrink-0">
+                <ContextUsageIndicator sessionRow={currentSessionRow} />
                 <button
                   type="button"
                   onClick={handleStartRecording}

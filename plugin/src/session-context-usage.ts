@@ -1,0 +1,134 @@
+/**
+ * Shared "what is this thread's current context usage" lookup.
+ *
+ * Reads:
+ *   - `session_index` row for the per-turn + cumulative token figures
+ *     (lastTurnPromptTokens, inputTokens).
+ *   - `sessions.json` for the active model id, provider, and the model's
+ *     `contextTokens` (the window OpenClaw resolved when the session ran
+ *     last). Using the session's own copy of the window keeps us in sync
+ *     with whatever the gateway actually decided to use, including any
+ *     per-tenant overrides, without re-walking the model catalogues.
+ *
+ * Picks the "effective prompt size" the model picker (UI) and the LLM
+ * (via `oc_context_usage`) should compare against the model window:
+ *
+ *   - Prefer `lastTurnPromptTokens` -- the actual outgoing prompt size from
+ *     the most recent `llm_output` (or `after_compaction` event).
+ *   - If that value is missing OR clearly stale (more than the window can
+ *     physically hold -- happens on sessions written by older plugin builds
+ *     that didn't track per-turn size), fall back to the cumulative
+ *     `inputTokens` capped at the model window. The cumulative figure can't
+ *     exceed the window either, since the model would have refused the
+ *     request.
+ *   - When neither is usable returns null.
+ *
+ * NO WebSocket; this is an in-process call. The plugin shares a process
+ * with the gateway so all data is locally readable.
+ */
+
+import { sessionIndexGet } from "./session-index.js";
+import { loadSessionStore } from "./tools/debug-utils.js";
+
+export interface SessionContextUsage {
+  sessionKey: string;
+  /** Model id reported by `sessions.json` (e.g. `claude-opus-4-8`, `grok-4-1-fast`). */
+  model: string | null;
+  /** Provider reported by `sessions.json` (e.g. `anthropic`, `xai`, `openai-codex`). */
+  modelProvider: string | null;
+  /**
+   * Context window for the active model in tokens, as resolved by OpenClaw
+   * when the session last ran. `null` when the session entry has no model
+   * pinned yet (very new sessions) or the catalogue omitted the field.
+   */
+  contextWindow: number | null;
+  /** Size of the most recent outgoing prompt (input + cacheRead + cacheWrite). */
+  lastTurnPromptTokens: number;
+  /** Cumulative input tokens across every turn of the session. */
+  inputTokens: number;
+  /**
+   * The "current prompt size" we recommend any fit / capacity check uses
+   * (see the docstring above for the picking logic).
+   */
+  effective: number;
+  /**
+   * `effective / contextWindow * 100`, rounded to one decimal. `null` when
+   * we couldn't compute it (missing window).
+   */
+  pct: number | null;
+  /**
+   * Short label classifying the % bucket. Useful for the LLM tool: lets
+   * the model phrase its self-check without doing the maths.
+   *   - "ok": below 50%
+   *   - "filling": 50%–79%
+   *   - "near-compact": 80%–94%
+   *   - "very-full": 95%+
+   *   - "unknown": pct could not be computed
+   */
+  bucket: "ok" | "filling" | "near-compact" | "very-full" | "unknown";
+  /** Which field was used to compute `effective` (for diagnostics + tooltip). */
+  source: "last-turn" | "cumulative-capped" | "cumulative" | "none";
+}
+
+export async function getSessionContextUsage(
+  sessionKey: string,
+): Promise<SessionContextUsage | null> {
+  if (!sessionKey) return null;
+  const row = sessionIndexGet(sessionKey);
+  if (!row) return null;
+
+  let model: string | null = null;
+  let modelProvider: string | null = null;
+  let contextWindow: number | null = null;
+  try {
+    const store = await loadSessionStore();
+    const meta = store[sessionKey];
+    if (meta) {
+      model = typeof meta.model === "string" ? meta.model : null;
+      modelProvider = typeof meta.modelProvider === "string" ? meta.modelProvider : null;
+      if (typeof meta.contextTokens === "number" && meta.contextTokens > 0) {
+        contextWindow = meta.contextTokens;
+      }
+    }
+  } catch {
+    // Best-effort -- the index row is still useful without the model info.
+  }
+
+  const lastTurn = row.lastTurnPromptTokens || 0;
+  const cumulative = row.inputTokens || 0;
+
+  let effective = 0;
+  let source: SessionContextUsage["source"] = "none";
+  if (lastTurn > 0 && (!contextWindow || lastTurn <= contextWindow * 1.05)) {
+    effective = lastTurn;
+    source = "last-turn";
+  } else if (cumulative > 0) {
+    effective = contextWindow ? Math.min(cumulative, contextWindow) : cumulative;
+    source = contextWindow ? "cumulative-capped" : "cumulative";
+  }
+
+  const pct = contextWindow ? Math.min(100, (effective / contextWindow) * 100) : null;
+  const bucket: SessionContextUsage["bucket"] =
+    pct == null
+      ? "unknown"
+      : pct >= 95
+        ? "very-full"
+        : pct >= 80
+          ? "near-compact"
+          : pct >= 50
+            ? "filling"
+            : "ok";
+
+  return {
+    sessionKey,
+    model,
+    modelProvider,
+    contextWindow,
+    lastTurnPromptTokens: lastTurn,
+    inputTokens: cumulative,
+    effective,
+    pct: pct == null ? null : Math.round(pct * 10) / 10,
+    bucket,
+    source,
+  };
+}
