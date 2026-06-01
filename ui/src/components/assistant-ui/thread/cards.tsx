@@ -2,9 +2,10 @@
 // subagent context, internal task-completion events, and the small
 // system-event badges (heartbeat, reminder, job completion, cron, abort).
 
-import { useContext } from "react";
+import { useContext, useState } from "react";
 import {
   Activity,
+  AlertTriangle,
   Bell,
   CheckCircle,
   ChevronDown,
@@ -12,6 +13,7 @@ import {
   Clock,
   Square,
   Terminal,
+  X,
 } from "lucide-react";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
@@ -21,6 +23,7 @@ import { MarkdownText } from "./markdown";
 import {
   ABORT_NOTICE_RE,
   ASYNC_COMMAND_RE,
+  parseErrorBubble,
   HEARTBEAT_OK_RE,
   HEARTBEAT_POLL_RE,
   SCHEDULED_REMINDER_RE,
@@ -286,8 +289,39 @@ const CronTriggerCard = ({ name, prompt }: { name: string; prompt: string }) => 
   </div>
 );
 
+/** Render a failed-run error message as a styled red alert container: the
+ *  message body plus the model, no "Error:"/"Model:" labels (the container and
+ *  alert icon convey it). */
+const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }) => {
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed) return null;
+  return (
+    <div className="my-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2.5">
+      <div className="flex items-start gap-2">
+        <AlertTriangle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
+        <div className="min-w-0 flex-1">
+          <div className="text-sm text-destructive break-words">{message}</div>
+          {model && (
+            <div className="mt-1 text-[11px] font-mono text-destructive/70 break-all">{model}</div>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => setDismissed(true)}
+          className="shrink-0 -mr-1 -mt-0.5 p-1 rounded text-destructive/60 hover:text-destructive hover:bg-destructive/10 transition-colors"
+          title="Dismiss"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+};
+
 /** Detect system-injected heartbeat / cron / exec / job-completion / abort messages and render as cards. */
 export function parseSystemEventCard(text: string): React.ReactNode | null {
+  const errorBubble = parseErrorBubble(text);
+  if (errorBubble) return <ErrorBubbleCard message={errorBubble.message} model={errorBubble.model} />;
   if (ABORT_NOTICE_RE.test(text)) return <AbortNoticeBadge />;
   if (HEARTBEAT_OK_RE.test(text)) return <HeartbeatOkBadge />;
   const job = parseJobCompletion(text);

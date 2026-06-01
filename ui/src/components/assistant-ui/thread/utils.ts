@@ -1,8 +1,9 @@
 // Pure formatting helpers and secret masking shared across the thread UI.
 
-/** Format a Date to a human-readable time string. */
-export function formatMessageTime(date: Date): string {
-  const now = new Date();
+/** Format a Date to a human-readable time string, relative to `now`
+ *  (pass a ticking value to keep "Nm ago" labels live; defaults to the
+ *  current instant for one-off calls). */
+export function formatMessageTime(date: Date, now: Date = new Date()): string {
   const diffMs = now.getTime() - date.getTime();
   const diffMin = Math.floor(diffMs / 60_000);
 

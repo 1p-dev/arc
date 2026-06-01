@@ -570,6 +570,59 @@ CHECKERS.C3 = (flow) => {
   return [];
 };
 
+// C9: operator-notify prose without a declared channel.
+//
+// Counterpart to C3 (ASK OPERATOR) for the async notify path. Unlike
+// ASK OPERATOR, "notify the operator" / "warn the operator" / "operator
+// notification" are written as plain prose in step bodies — the parser
+// doesn't extract them as structured keywords, so we have to regex-scan.
+// If found AND no channel:operator declared, warn — the runtime tool
+// (`operator_notify`) requires an explicit `channel` field when the
+// gateway has more than one channel adapter configured, and otherwise
+// fails dispatch with "Channel is required when multiple channels are
+// configured". Real failure mode caught on ai.host.example.com 2026-05-31 —
+// every hourly run of zendesk-draft-replies died on this for ~6 days.
+const NOTIFY_OPERATOR_RE = /\b(?:notify|warn|ping|alert)\s+(?:the\s+)?operator\b|\boperator[\s_-]?notification\b/i;
+
+CHECKERS.C9 = (flow) => {
+  const hasOperatorChannel = flow.requires.some(r => r.kind === 'channel' && r.name === 'operator');
+  if (hasOperatorChannel) return [];
+
+  // Look in step bodies AND On-Flow-Error prose (also issues operator notify).
+  const candidates: Array<{ stepName: string | null; line: number; snippet: string }> = [];
+  for (const s of flow.steps) {
+    const bodyLines = (s.body ?? '').split(/\r?\n/);
+    for (let i = 0; i < bodyLines.length; i++) {
+      if (NOTIFY_OPERATOR_RE.test(bodyLines[i])) {
+        candidates.push({
+          stepName: s.name,
+          line: (s.lineStart ?? 0) + i,
+          snippet: bodyLines[i].trim().slice(0, 80),
+        });
+        break;
+      }
+    }
+  }
+  const onErr = flow.onFlowError ?? '';
+  if (NOTIFY_OPERATOR_RE.test(onErr)) {
+    candidates.push({
+      stepName: '## On Flow Error',
+      line: 0,
+      snippet: (onErr.match(NOTIFY_OPERATOR_RE)?.[0] ?? '').slice(0, 80),
+    });
+  }
+  if (candidates.length === 0) return [];
+
+  const c = candidates[0];
+  return [warn(
+    'C9',
+    `Flow notifies the operator ("${c.snippet}") but does not declare channel:operator in ## Requires. Runtime tool operator_notify needs an explicit channel; with >1 channel adapters configured it fails dispatch with "Channel is required when multiple channels are configured".`,
+    c.stepName,
+    c.line || null,
+    'Add `channel:operator` to the ## Requires section and decide the channel binding (telegram / discord / in-app / etc) with the operator before building.',
+  )];
+};
+
 // T1: structured `## Trigger` block parses cleanly. Absence of a block
 // (prose-only triggers) is fine; an unclosed fence or invalid JSON is
 // a warning because legacy prose triggers still lint-pass and the

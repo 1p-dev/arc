@@ -22,10 +22,10 @@ import {
   extractMessageText,
   type UserContentPart,
 } from "./message-helpers";
-import { MessageCopyButton, MessageOverflowMenu, UserFilePart, UserImagePart } from "./message-parts";
+import { MessageCopyButton, MessageOverflowMenu, MessageTime, UserFilePart, UserImagePart } from "./message-parts";
 import { SmartText } from "./smart-text";
 import { ArtifactStreamingIndicator, ThinkingIndicator } from "./disclosure";
-import { formatMessageTime, formatModelLabel } from "./utils";
+import { formatModelLabel } from "./utils";
 
 /** Minimum time (ms) to show the thinking indicator so it doesn't flash. */
 const THINKING_MIN_MS = 400;
@@ -326,7 +326,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
         {!thinking && !showArtifactIndicator && !isCompacting && (
           <span className="flex items-center gap-2 -mt-2 mb-1">
             <span className="text-xs text-muted-foreground">
-              {formatMessageTime(message.createdAt)}
+              <MessageTime date={message.createdAt} />
               {msgModel ? ` · ${formatModelLabel(msgModel)}` : null}
             </span>
             <MessageCopyButton text={extractMessageText(message.content)} />

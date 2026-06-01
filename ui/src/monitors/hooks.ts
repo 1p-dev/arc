@@ -326,7 +326,10 @@ export function useModelList(): { models: ModelChoice[]; loading: boolean; error
 
 export interface ProviderMeta {
   provider: string;
-  source: "profile" | "env";
+  // "config" = onboard.status saw a models.providers entry. That entry may be
+  // a real operator-configured provider (with an apiKey) OR just our keyless
+  // curated-model injection (no apiKey) -- only the former is actually usable.
+  source: "profile" | "env" | "config";
   type?: string;
   preview?: string;
 }
@@ -393,22 +396,49 @@ export function useConnectedModels(): ConnectedModelsResult {
 
         setProviders(providerInfos);
 
-        // Build set of connected provider names (with aliases expanded)
+        // models.providers config -- lets us tell a real config credential from
+        // our keyless curated-model injection.
+        const cfgProviders =
+          (configRes.ok
+            ? (configRes.payload as {
+                config?: { models?: { providers?: Record<string, { apiKey?: unknown }> } };
+              }).config?.models?.providers
+            : undefined) ?? {};
+
+        // Build set of connected provider names (with aliases expanded).
         const connectedSet = new Set<string>();
         for (const p of providerInfos) {
+          // onboard.status reports a provider whenever a models.providers entry
+          // exists -- including our keyless curated injection (source "config",
+          // no apiKey), which CANNOT run. Skip those so the picker only shows
+          // providers that can actually be used. Real ones arrive via a
+          // profile/env credential, or a config entry that carries an apiKey.
+          if (p.source === "config" && !cfgProviders[p.provider]?.apiKey) {
+            continue;
+          }
           connectedSet.add(p.provider);
           const aliases = PROVIDER_ALIASES[p.provider];
           if (aliases) for (const a of aliases) connectedSet.add(a);
         }
 
         // WORKAROUND: detect custom models.providers entries not in
-        // onboard.status. Remove when OpenClaw reports env-var-only
-        // provider plugins in onboard.status.
+        // onboard.status (env-var-only provider plugins the gateway doesn't
+        // report). Remove when OpenClaw reports those in onboard.status.
+        //
+        // Only count a config-only provider as connected if it actually
+        // carries a credential (apiKey). The plugin injects model definitions
+        // for anthropic/openai/openai-codex WITHOUT an apiKey — auth comes from
+        // the auth-profile system — so a bare injected entry (e.g. OpenAI API
+        // with no key configured on a Codex-subscription-only box) must NOT
+        // light up the picker. Providers with real auth are already in
+        // onboard.status; env-var/operator providers carry an apiKey here.
         if (configRes.ok) {
-          const cfg = (configRes.payload as { config?: { models?: { providers?: Record<string, unknown> } } }).config;
+          const cfg = (configRes.payload as { config?: { models?: { providers?: Record<string, { apiKey?: unknown }> } } }).config;
           const customProviders = cfg?.models?.providers ?? {};
-          for (const id of Object.keys(customProviders)) {
-            connectedSet.add(id);
+          for (const [id, entry] of Object.entries(customProviders)) {
+            if (entry && typeof entry === "object" && entry.apiKey) {
+              connectedSet.add(id);
+            }
           }
         }
 

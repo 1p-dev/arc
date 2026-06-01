@@ -98,11 +98,56 @@ function seedConfig() {
 
 // ── Config migration (single pass) ────────────────────────────────
 
+// Boot-time guard against #73 failure mode #2: trailing-garbage corruption.
+// A non-truncating write (or two racing writers) can leave openclaw.json with
+// a valid JSON document ending at byte N, then leftover bytes after the close.
+// Node's JSON.parse flags this exact shape with:
+//   "Unexpected non-whitespace character after JSON at position N"
+//
+// Without this guard, migrateConfig's JSON.parse throws here, docker-setup.mjs
+// exits 1, start.sh propagates the failure, and systemd/k8s puts the gateway
+// into CrashLoopBackOff. The operator cannot self-heal without shell on the
+// PVC. With this guard, we truncate to byte N, validate, and atomically
+// rewrite via the same writeConfigFileAtomic that handles every other
+// migration in this script (which archives the corrupt original under
+// config-backups/<ts>.bak.json as a side effect).
+//
+// Re-throws if the error doesn't match (any other parse error) or if the
+// truncated content also doesn't parse (means we're not actually looking at
+// clean trailing-garbage corruption).
+//
+// Mirrors the OpenClaw-side recovery in src/config/io-recovery.ts, but runs
+// BEFORE OpenClaw boots so it covers the docker-setup.mjs path too.
+function recoverFromTrailingGarbageOrThrow(raw, originalErr) {
+  const msg = originalErr?.message ?? "";
+  const m = /Unexpected non-whitespace character after JSON at position (\d+)/.exec(msg);
+  if (!m) throw originalErr;
+  const cut = parseInt(m[1], 10);
+  const truncated = raw.slice(0, cut).trimEnd();
+  let recovered;
+  try {
+    recovered = JSON.parse(truncated);
+  } catch {
+    throw originalErr;
+  }
+  writeConfigFileAtomic(CONFIG_FILE, truncated);
+  console.log(
+    `Config recovery: openclaw.json had trailing garbage at byte ${cut}. ` +
+      `Truncated to ${truncated.length} bytes; corrupt original archived under config-backups/.`,
+  );
+  return recovered;
+}
+
 function migrateConfig() {
   if (!fs.existsSync(CONFIG_FILE)) return;
 
   const raw = fs.readFileSync(CONFIG_FILE, "utf-8");
-  const config = JSON.parse(raw);
+  let config;
+  try {
+    config = JSON.parse(raw);
+  } catch (err) {
+    config = recoverFromTrailingGarbageOrThrow(raw, err);
+  }
   let changed = false;
 
   // Fix workspace paths: ~ is not expanded inside containers
@@ -180,6 +225,60 @@ function migrateConfig() {
     config.gateway.controlUi.dangerouslyDisableDeviceAuth = false;
     changed = true;
     console.log("Set gateway.controlUi.dangerouslyDisableDeviceAuth=false (enable device pairing)");
+  }
+
+  // Ensure the Control UI origin allowlist contains the origins real clients
+  // actually connect from. Both entries are additive and idempotent -- we only
+  // ever append, never replace, so an operator's custom entries and a wildcard
+  // "*" are left untouched. Two distinct concerns:
+  //
+  //  (1) The public gateway origin. On k8s tenants OPENCLAW_GATEWAY_URL is the
+  //      public ingress URL (e.g. https://ai.host.example.com); OPENCLAW_GATEWAY_PUBLIC_URL
+  //      overrides it when set. Listing the exact browser origin is what lets us
+  //      drop the dangerouslyAllowHostHeaderOriginFallback crutch later.
+  //  (2) The Easy Rider extension origin. The extension always connects with a
+  //      fixed chrome-extension://<id> Origin (id pinned via its manifest signing
+  //      key). A chrome-extension origin serializes to "null" under WHATWG, so
+  //      the gateway must be running the g1 origin-check patch for this entry to
+  //      actually match -- until then it sits in the list inert (harmless).
+  const desiredOrigins = [];
+  const publicUrlRaw =
+    process.env.OPENCLAW_GATEWAY_PUBLIC_URL || process.env.OPENCLAW_GATEWAY_URL;
+  if (publicUrlRaw) {
+    try {
+      const u = new URL(publicUrlRaw);
+      // Browsers send their page origin (http/https), never ws/wss; normalise so
+      // the allowlist entry matches what the browser actually presents.
+      const scheme =
+        u.protocol === "wss:" ? "https:" : u.protocol === "ws:" ? "http:" : u.protocol;
+      desiredOrigins.push(`${scheme}//${u.host}`);
+    } catch {
+      console.log(`Skipped public-URL origin (invalid URL): ${publicUrlRaw}`);
+    }
+  }
+  // Easy Rider published extension id (pinned signing key -> stable origin).
+  desiredOrigins.push("chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb");
+
+  if (desiredOrigins.length) {
+    if (!config.gateway) config.gateway = {};
+    if (!config.gateway.controlUi) config.gateway.controlUi = {};
+    const existing = Array.isArray(config.gateway.controlUi.allowedOrigins)
+      ? config.gateway.controlUi.allowedOrigins
+      : [];
+    const have = new Set(existing.map((o) => String(o).trim().toLowerCase()));
+    const added = [];
+    for (const origin of desiredOrigins) {
+      if (!have.has(origin.toLowerCase())) {
+        existing.push(origin);
+        have.add(origin.toLowerCase());
+        added.push(origin);
+      }
+    }
+    if (added.length) {
+      config.gateway.controlUi.allowedOrigins = existing;
+      changed = true;
+      console.log(`Added controlUi.allowedOrigins: ${added.join(", ")}`);
+    }
   }
 
   // Plugins formerly baked into the image. The system no longer bundles

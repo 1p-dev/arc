@@ -99,8 +99,23 @@ export class GatewayClient {
   get serverInfo(): ServerInfo | null { return this._serverInfo; }
   get features(): { methods: string[]; events: string[] } | null { return this._features; }
 
-  /** The token used for gateway auth (shared token or device token). */
-  get token(): string { return this.config?.token ?? ""; }
+  /**
+   * Token for gateway HTTP auth (chunked uploads, file/media streaming,
+   * branding). Prefers this device's per-device token: the shared master token
+   * is no longer handed to browsers (per-device-gateway-tokens.md), so
+   * `config.token` is "" in production and only set for legacy/direct-mode dev.
+   * The gateway's `checkAuth` accepts either the shared token (server-side
+   * callers) or any non-revoked per-device operator token, so this resolves to
+   * whichever the browser actually holds. Empty until the device is paired.
+   */
+  get token(): string {
+    const deviceId = this.deviceIdentity?.deviceId;
+    if (deviceId) {
+      const deviceToken = loadDeviceToken(deviceId);
+      if (deviceToken) return deviceToken;
+    }
+    return this.config?.token ?? "";
+  }
 
   /**
    * HTTP base URL derived from the WebSocket URL — origin only.
@@ -176,6 +191,7 @@ export class GatewayClient {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempt = 0;
   private wasConnected = false;
+  private resumeListenersInstalled = false;
   private lastSeq = new Map<string, number>();
   private connectNonce: string | null = null;
   private deviceIdentity: DeviceIdentity | null = null;
@@ -197,6 +213,9 @@ export class GatewayClient {
     this._silentRetry = false;
     this._skipDevice = false;
     this.teardown();
+
+    // Recover automatically when the tab is refocused / the network returns.
+    this.installResumeListeners();
 
     this.config = config;
     this.wasConnected = false;
@@ -671,6 +690,68 @@ export class GatewayClient {
         this.openSocket(this.config);
       }
     }, delay);
+  }
+
+  // -- resume / liveness on tab refocus ------------------------------------
+  //
+  // Backgrounded tabs get their timers (the dead-tick deadline, the reconnect
+  // backoff, and in-flight request timeouts) heavily throttled by the
+  // browser, and a laptop that sleeps or changes network usually leaves the
+  // socket "half-open" — TCP dead, but no close event fires. The result is
+  // that on returning to the tab the client still believes it is connected on
+  // a dead socket: useChatSync fires a re-fetch, request() sends on the dead
+  // socket, nothing answers, and the UI is stuck until a throttled timer
+  // finally fires. We listen for the tab becoming visible / the network
+  // returning / the window regaining focus and, if the socket isn't
+  // verifiably alive, reconnect immediately (resetting backoff) instead of
+  // waiting those throttled timers out.
+  private installResumeListeners(): void {
+    if (this.resumeListenersInstalled) return;
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    this.resumeListenersInstalled = true;
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") this.handleResume();
+    });
+    window.addEventListener("online", this.handleResume);
+    window.addEventListener("focus", this.handleResume);
+  }
+
+  private handleResume = (): void => {
+    // Only act on a session we should be keeping alive. `wasConnected` is
+    // false before the first successful handshake and after an intentional
+    // disconnect(), so initial-connect and deliberate-disconnect flows are
+    // left untouched.
+    if (!this.config || !this.wasConnected) return;
+
+    // A connect/handshake is already in flight — let it run.
+    if (this.ws && this.ws.readyState === WebSocket.CONNECTING) return;
+
+    // Socket not open (null / closing / closed), or we're sitting in a
+    // throttled reconnect backoff: reconnect now rather than waiting it out.
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      this.forceReconnectNow();
+      return;
+    }
+
+    // Socket says OPEN but may be half-open after sleep. Re-anchor the
+    // dead-tick deadline to now: a healthy socket delivers its next tick well
+    // inside the window; a silently-dead one is closed (→ reconnect) at the
+    // deadline. This also avoids a spurious close from an overdue, throttled
+    // tick timer firing the instant the tab wakes.
+    this.resetTickTimer();
+  };
+
+  private forceReconnectNow(): void {
+    if (!this.config || !this.wasConnected) return;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    // Snappy reconnect on resume — don't inherit a long accumulated backoff.
+    this.reconnectAttempt = 0;
+    this.teardown();
+    this.setStatus("connecting");
+    this.openSocket(this.config);
   }
 
   // -- teardown -------------------------------------------------------------

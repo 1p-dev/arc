@@ -25,12 +25,12 @@ import {
 } from "./message-helpers";
 import { parseInterruptPrefix } from "./parsing";
 import { isClipboardPasteAttachment } from "./clipboard";
-import { formatMessageTime } from "./utils";
 import {
   MessageCopyButton,
   MessageEditButton,
   MessageOverflowMenu,
   MessageReplayButton,
+  MessageTime,
   UserClipboardPart,
   UserFilePart,
   UserImagePart,
@@ -210,7 +210,7 @@ export const UserMessage = memo(function UserMessage() {
         </div>
         <span className="flex items-center gap-1.5 mt-1">
           <span className="text-[11px] text-muted-foreground">
-            {formatMessageTime(message.createdAt)}
+            <MessageTime date={message.createdAt} />
           </span>
         </span>
       </MessagePrimitive.Root>
@@ -274,9 +274,9 @@ export const UserMessage = memo(function UserMessage() {
             </div>
           )}
         </div>
-        <span className="flex items-center gap-2 mt-1 mr-1">
+        <span className="flex items-center gap-2 mt-1">
           <span className="text-xs text-muted-foreground">
-            {formatMessageTime(message.createdAt)}
+            <MessageTime date={message.createdAt} />
           </span>
           <MessageCopyButton text={textContent} />
           <MessageEditButton text={textContent} />
@@ -321,9 +321,9 @@ export const UserMessage = memo(function UserMessage() {
             </div>
           )}
         </div>
-        <span className="flex items-center gap-2 mt-1 mr-1">
+        <span className="flex items-center gap-2 mt-1">
           <span className="text-xs text-muted-foreground">
-            {formatMessageTime(message.createdAt)}
+            <MessageTime date={message.createdAt} />
           </span>
           <MessageCopyButton text={textContent} />
           <MessageEditButton text={textContent} />
@@ -347,21 +347,35 @@ export const UserMessage = memo(function UserMessage() {
           Interrupted at &ldquo;{interruptedAt}&rdquo;
         </span>
       )}
-      <div
-        className="mt-2 bg-card text-foreground rounded-lg px-4 py-2.5 text-base leading-relaxed max-w-[95vw] sm:max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-border"
-      >
-        {interruptedAt ? (
-          <SmartText text={textContent} />
-        ) : (
-          <MessagePrimitive.Content components={smartTextComponents} />
-        )}
-        {audioUrls.map((url, i) => (
-          <AudioMessagePart key={i} url={url} />
-        ))}
-      </div>
-      <span className="flex items-center gap-2 mt-1 mr-1">
+      {/* Voice note with a transcript: render the transcript as a caption tab
+          on the audio bubble instead of as a separate text block above it.
+          The captioned figure provides its own frame, so skip the muted
+          bubble (otherwise we double-frame and it shrinks to short captions). */}
+      {audioUrls.length > 0 && hasText && !interruptedAt ? (
+        <div className="mt-2 max-w-[95vw] sm:max-w-[80%]">
+          {audioUrls.map((url, i) => (
+            <div key={i} className={i === 0 ? "" : "mt-2"}>
+              <AudioMessagePart url={url} caption={i === 0 ? textContent : undefined} />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div
+          className="mt-2 bg-card text-foreground rounded-lg px-4 py-2.5 text-base leading-relaxed max-w-[95vw] sm:max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-border"
+        >
+          {interruptedAt ? (
+            <SmartText text={textContent} />
+          ) : (
+            <MessagePrimitive.Content components={smartTextComponents} />
+          )}
+          {audioUrls.map((url, i) => (
+            <AudioMessagePart key={i} url={url} />
+          ))}
+        </div>
+      )}
+      <span className="flex items-center gap-2 mt-1">
         <span className="text-xs text-muted-foreground">
-          {formatMessageTime(message.createdAt)}
+          <MessageTime date={message.createdAt} />
         </span>
         <MessageCopyButton text={textContent} />
         <MessageOverflowMenu />

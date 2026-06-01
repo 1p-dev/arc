@@ -97,6 +97,25 @@ credentials (`<workspace>/config/credentials/<service>.json`), contacts director
 (`flow.runtime.contacts.find` / `.primary`), skills (workspace + global), and
 any data file the flow declares (`*Path` in expected bindings).
 
+**ALSO inventory operator routing if the flow notifies the operator.** If the
+FLOW.md (any step body, or `## On Flow Error`) contains "notify the operator",
+"warn the operator", "operator notification", or similar prose, AND/OR has
+`ASK OPERATOR:` steps, check the operator routing state:
+
+- Active channel adapters (`flow.providers.list` → count where `kind ===
+  "channel-message"`). Telegram, Discord, email, in-app, etc.
+- The workspace's operator-routing binding (typically `operator.routing` in
+  the workspace config, or `notifyChannel` / `channels.operator` in the flow's
+  expected bindings).
+
+The runtime tool `operator_notify` requires an explicit `channel` when more
+than one channel adapter is configured. **If routing is empty + adapter count
+> 1, that's an un-defaultable gap** — list it for step 3 and resolve WITH
+the operator before continuing. Symptom you're preventing: every dispatch
+fails with "Channel is required when multiple channels are configured:
+telegram, discord". The C9 lint rule warns at static-time too — this
+inventory closes it at the source.
+
 Output a single "have X / missing Y" summary to yourself (not yet to operator).
 
 ## 3. Close every gap WITH the operator, then record to REVIEW.md

@@ -151,8 +151,7 @@ function hmacHex(secret: string, message: string): string {
 // briefly to avoid a disk read per file request; revoked tokens are skipped (so
 // a revoked device's previously-signed URLs stop resolving).
 let cachedDeviceTokens: { at: number; map: Record<string, string> } | null = null;
-function getDeviceToken(deviceId: string): string | undefined {
-  if (!deviceId) return undefined;
+function loadDeviceTokenMap(): Record<string, string> {
   const now = Date.now();
   if (!cachedDeviceTokens || now - cachedDeviceTokens.at > 5000) {
     const map: Record<string, string> = {};
@@ -173,7 +172,26 @@ function getDeviceToken(deviceId: string): string | undefined {
     }
     cachedDeviceTokens = { at: now, map };
   }
-  return cachedDeviceTokens.map[deviceId];
+  return cachedDeviceTokens.map;
+}
+
+function getDeviceToken(deviceId: string): string | undefined {
+  if (!deviceId) return undefined;
+  return loadDeviceTokenMap()[deviceId];
+}
+
+// True if `bearer` matches any non-revoked per-device operator token. Browsers
+// authenticate the file/upload endpoints (/__jobs__/workspace-file, media-file,
+// workspace-upload) with their per-device token now that the shared master
+// token is no longer handed out. Unlike the signed-URL path, a Bearer header
+// carries no deviceId, so we compare against every known device token
+// (timing-safe). A revoked token is dropped from the map, so it stops working.
+function bearerIsValidDeviceToken(bearer: string): boolean {
+  if (!bearer) return false;
+  for (const tok of Object.values(loadDeviceTokenMap())) {
+    if (timingSafeCompare(tok, bearer)) return true;
+  }
+  return false;
 }
 
 /**
@@ -185,14 +203,21 @@ function getDeviceToken(deviceId: string): string | undefined {
  *
  * Legacy `?token=` URLs are still accepted during rollout.
  */
-function checkAuth(req: any, url: URL): boolean {
+function checkAuth(req: any, url: URL, opts?: { allowDeviceToken?: boolean }): boolean {
   const secret = getGatewayToken();
   if (!secret) return false;
 
-  // 1. Bearer header (backward compat)
+  // 1. Bearer header: the shared master token (trusted server-side callers).
+  //    When `allowDeviceToken` is set (browser file/upload endpoints), also
+  //    accept any non-revoked per-device operator token -- browsers no longer
+  //    hold the shared token. Left off for sidecar-only endpoints such as
+  //    device-bootstrap/issue, which must stay shared-token-only.
   const authHeader: string | undefined = req.headers?.["authorization"];
   const bearer = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : undefined;
-  if (bearer && timingSafeCompare(secret, bearer)) return true;
+  if (bearer) {
+    if (timingSafeCompare(secret, bearer)) return true;
+    if (opts?.allowDeviceToken && bearerIsValidDeviceToken(bearer)) return true;
+  }
 
   // 2. Stable HMAC query params
   const sig = url.searchParams.get("sig");
@@ -657,7 +682,7 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
     return;
   }
 
-  if (!checkAuth(req, url)) {
+  if (!checkAuth(req, url, { allowDeviceToken: true })) {
     res.writeHead(401, { ...CORS_HEADERS, "Content-Type": "text/plain", "WWW-Authenticate": "Bearer" });
     res.end("Unauthorized");
     return;
@@ -793,7 +818,7 @@ async function handleMediaFile(req: any, res: any, url: URL): Promise<void> {
     return;
   }
 
-  if (!checkAuth(req, url)) {
+  if (!checkAuth(req, url, { allowDeviceToken: true })) {
     res.writeHead(401, { ...CORS_HEADERS, "Content-Type": "text/plain", "WWW-Authenticate": "Bearer" });
     res.end("Unauthorized");
     return;
@@ -848,7 +873,7 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
     return;
   }
 
-  if (!checkAuth(req, url)) {
+  if (!checkAuth(req, url, { allowDeviceToken: true })) {
     json(res, 401, { error: "unauthorized", message: "Unauthorized" }, { "WWW-Authenticate": "Bearer" });
     return;
   }
