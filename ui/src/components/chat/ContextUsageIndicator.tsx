@@ -231,7 +231,19 @@ export function ContextUsageIndicator({
         {gauge}
       </button>
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <AlertDialogContent>
+        {/*
+          AlertDialog deliberately ignores outside clicks by default
+          (the "you must consciously dismiss" semantic that distinguishes
+          AlertDialog from plain Dialog). Frank wants this one to behave
+          like a regular dialog: click anywhere on the backdrop and it
+          dismisses without doing anything. onPointerDownOutside still
+          fires under the alert-dialog primitive; we just close manually
+          via state. onEscapeKeyDown stays default (Esc also dismisses).
+        */}
+        <AlertDialogContent
+          onPointerDownOutside={() => setConfirmOpen(false)}
+          onInteractOutside={() => setConfirmOpen(false)}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>Compact this thread now?</AlertDialogTitle>
             <AlertDialogDescription className="space-y-2">
