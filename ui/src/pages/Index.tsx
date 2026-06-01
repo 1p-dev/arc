@@ -534,6 +534,26 @@ export default function Dashboard() {
     return { workspaceId: flowEditWsId, path: flowEditPath, flowName: flowEditName ?? undefined };
   }, [flowEditPath, flowEditWsId, flowEditName]);
 
+  // Operator clicked the Run button on an llm-stepped flow in the
+  // library. The library opens this chat (the agent IS the driver for
+  // an llm-stepped flow) and tags the URL with `?autoStart=1`. Inject
+  // a one-shot user message so the agent immediately starts the flow
+  // via flow_step instead of waiting for the operator to type.
+  const autoStartFlow = searchParams.get("autoStart") === "1";
+  const flowAutoSend = useMemo(() => {
+    if (!autoStartFlow || !flowEditTarget?.flowName) return undefined;
+    const name = flowEditTarget.flowName;
+    return {
+      text: `Start the flow '${name}' now.`,
+      displayText: `Start the flow '${name}' now.`,
+      extraSystemPrompt:
+        `The operator clicked the Run button for the llm-stepped flow '${name}'. ` +
+        `Start it immediately by calling flow_step({action:"start", flowName:"${name}"}) ` +
+        `and walk through each step the runtime returns. Do not ask the operator for ` +
+        `permission to start — they already gave it.`,
+    } as const;
+  }, [autoStartFlow, flowEditTarget?.flowName]);
+
   // Resolve the agent's named workspace for the right panel
   const [agentWorkspaceId, setAgentWorkspaceId] = useState<string | undefined>();
   useEffect(() => {
@@ -618,6 +638,7 @@ export default function Dashboard() {
               void continueSession(key);
             }
           }}
+          autoSendMessage={flowAutoSend}
           centerOnEmpty={!chatPath && !isMobile}
           welcomeMessage={
             isForgeSession ? null : flowEditTarget ? (
