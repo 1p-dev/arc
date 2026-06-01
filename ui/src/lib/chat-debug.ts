@@ -23,7 +23,7 @@ export interface DebugEvent {
   /** Delta ms since previous event */
   delta: number;
   /** Event category */
-  category: "ws" | "ui" | "fetch" | "state";
+  category: "ws" | "ui" | "fetch" | "state" | "perf";
   /** Sub-label (e.g. "assistant", "lifecycle:start", "tool:result") */
   label: string;
   /** Session key this event relates to */
@@ -173,6 +173,8 @@ function categoryStyle(cat: DebugEvent["category"]): string {
       return `${base} color: #fff; background: #059669;`;
     case "state":
       return `${base} color: #fff; background: #d97706;`;
+    case "perf":
+      return `${base} color: #fff; background: #db2777;`;
     default:
       return base;
   }

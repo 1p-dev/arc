@@ -97,7 +97,13 @@ interface ThreadProps {
 }
 // Auto-loading sentinel -- triggers loadOlder when visible for 100ms
 
-function LoadOlderSentinel({ loadOlder }: { loadOlder: () => void }) {
+function LoadOlderSentinel({
+  loadOlder,
+  rootRef,
+}: {
+  loadOlder: () => void;
+  rootRef?: RefObject<HTMLElement | null>;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const loadOlderRef = useRef(loadOlder);
   loadOlderRef.current = loadOlder;
@@ -105,6 +111,14 @@ function LoadOlderSentinel({ loadOlder }: { loadOlder: () => void }) {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    const root = rootRef?.current ?? null;
+    // Prefetch the next older page ~one viewport-height BEFORE the sentinel
+    // reaches the top, so content fills in above the user rather than making
+    // them hit the empty top first. A positive top rootMargin grows the root's
+    // top edge by a page, so the sentinel counts as "visible" while it's still
+    // a screen away. Scope the observer's root to the scroll container so "a
+    // page" is exactly its height.
+    const pageMargin = root && root.clientHeight > 0 ? Math.round(root.clientHeight) : 800;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const observer = new IntersectionObserver(
       ([entry]) => {
@@ -115,14 +129,14 @@ function LoadOlderSentinel({ loadOlder }: { loadOlder: () => void }) {
           timer = null;
         }
       },
-      { threshold: 0 },
+      { root, rootMargin: `${pageMargin}px 0px 0px 0px`, threshold: 0 },
     );
     observer.observe(el);
     return () => {
       observer.disconnect();
       if (timer) clearTimeout(timer);
     };
-  }, []);
+  }, [rootRef]);
 
   return (
     <div ref={ref} className="w-full py-2 flex items-center justify-center">
@@ -333,6 +347,51 @@ const Thread = ({
     tryScroll();
   }, [adjustedScrollIndex]);
 
+  // --- Load-older scroll anchoring ---
+  // When older messages prepend (a local window widen OR a fetched older page),
+  // the viewport grows at the TOP. Without compensation the user is left pinned
+  // at the top sentinel -- which looks like a fresh spinner starting and keeps
+  // re-triggering the loader. Capture the scroll position the moment load-older
+  // fires, then once the content grows push scrollTop down by the inserted
+  // height so the user stays on the message they were reading and the new text
+  // appears above them. Gated on a pending flag so streaming replies at the
+  // bottom are never compensated.
+  const anchorPendingRef = useRef(false);
+  const anchorScrollHeightRef = useRef(0);
+  const anchorScrollTopRef = useRef(0);
+  const anchorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const anchoredLoadOlder = useCallback(() => {
+    const el = viewportRef.current;
+    if (el) {
+      anchorScrollHeightRef.current = el.scrollHeight;
+      anchorScrollTopRef.current = el.scrollTop;
+      anchorPendingRef.current = true;
+      // Safety: if nothing grows (already at the start of history), drop the
+      // anchor so a later streaming reply isn't wrongly compensated.
+      if (anchorTimerRef.current) clearTimeout(anchorTimerRef.current);
+      anchorTimerRef.current = setTimeout(() => { anchorPendingRef.current = false; }, 1500);
+    }
+    loadOlder();
+  }, [loadOlder]);
+
+  useEffect(() => {
+    const content = contentRef.current;
+    const el = viewportRef.current;
+    if (!content || !el) return;
+    const ro = new ResizeObserver(() => {
+      if (!anchorPendingRef.current) return;
+      const grewBy = el.scrollHeight - anchorScrollHeightRef.current;
+      if (grewBy > 0) {
+        el.scrollTop = anchorScrollTopRef.current + grewBy;
+        anchorPendingRef.current = false;
+        if (anchorTimerRef.current) { clearTimeout(anchorTimerRef.current); anchorTimerRef.current = null; }
+      }
+    });
+    ro.observe(content);
+    return () => { ro.disconnect(); if (anchorTimerRef.current) clearTimeout(anchorTimerRef.current); };
+  }, []);
+
   return (
     <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
     <HandoffContext.Provider value={useMemo(() => ({ fromAgentId: handoffFromAgentId ?? null }), [handoffFromAgentId])}>
@@ -371,7 +430,7 @@ const Thread = ({
         </ThreadPrimitive.Empty>
         <div ref={contentRef} className={cn("space-y-4 w-full", compact ? "" : "max-w-[720px] mx-auto", centered && "hidden")}>
 
-        {hasOlder && <LoadOlderSentinel loadOlder={loadOlder} />}
+        {hasOlder && <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} />}
         <ThreadPrimitive.Messages
           components={{
             UserMessage,

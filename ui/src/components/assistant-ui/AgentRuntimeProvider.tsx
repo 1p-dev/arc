@@ -21,6 +21,7 @@ import {
 } from "@/hooks/useChatSync";
 import { convertToThreadMessages } from "@/lib/message-converter";
 import type { RawChatMessage, ThreadMessageLike } from "@/lib/message-converter";
+import { chatDebug } from "@/lib/chat-debug";
 import {
   appendAttachmentManifest,
   blobToBase64,
@@ -255,6 +256,8 @@ export function AgentRuntimeProvider({
     isRunning,
     isQueuePaused,
     modelOverride,
+    hasMoreOlder,
+    loadOlder,
     sendMessage,
     removeQueuedMessage,
     updateQueuedMessage,
@@ -363,10 +366,25 @@ export function AgentRuntimeProvider({
     return messages.slice(totalMessages - windowSize);
   }, [messages, totalMessages, windowSize]);
 
-  const hasOlderMessages = totalMessages > windowSize;
+  // "Older" exists either locally (within the loaded set, beyond the window) or
+  // on the server (older pages not yet fetched via chat.history.page).
+  const hasOlderMessages = windowSize < totalMessages || hasMoreOlder;
   const loadOlderMessages = useCallback(() => {
-    setWindowSize((prev) => Math.min(totalMessages, prev + WINDOW_STEP));
-  }, [totalMessages]);
+    if (windowSize < totalMessages) {
+      // Reveal more already-loaded history first (no server round-trip).
+      setWindowSize((prev) => Math.min(totalMessages, prev + WINDOW_STEP));
+      return;
+    }
+    // Window already covers everything loaded -- fetch an older page from the
+    // server and widen by exactly the number it prepended. Older messages land
+    // at the FRONT of the list, so the end-anchored window must grow by that
+    // many to bring them into view.
+    if (hasMoreOlder) {
+      void loadOlder().then((added) => {
+        if (added > 0) setWindowSize((prev) => prev + added);
+      });
+    }
+  }, [windowSize, totalMessages, hasMoreOlder, loadOlder]);
 
   // Adjust scrollToMessageIndex for the windowed offset so Thread receives
   // an index relative to the windowed array, not the full history.
@@ -384,8 +402,18 @@ export function AgentRuntimeProvider({
 
   // Convert raw messages to ThreadMessageLike for assistant-ui
   const threadMessages = useMemo(
-    () => convertToThreadMessages(windowedMessages),
-    [windowedMessages],
+    () => {
+      if (!chatDebug.enabled) return convertToThreadMessages(windowedMessages);
+      // Phase 0 instrumentation: time the windowed conversion. Only the
+      // windowed slice (INITIAL_WINDOW) is converted, so this isolates
+      // client-side convert cost from the server round-trip.
+      const t0 = Date.now();
+      const out = convertToThreadMessages(windowedMessages);
+      chatDebug.log("perf", "convert", { data: { windowed: windowedMessages.length, total: totalMessages, ms: Date.now() - t0 } },
+        `${Date.now() - t0}ms · ${windowedMessages.length}/${totalMessages} msgs`);
+      return out;
+    },
+    [windowedMessages, totalMessages],
   );
 
   const runtime = useExternalStoreRuntime({

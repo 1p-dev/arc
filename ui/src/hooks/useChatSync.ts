@@ -150,6 +150,11 @@ export interface UseChatSyncResult {
   isQueuePaused: boolean;
   /** Session-level model override (provider/model) from the server, if any. */
   modelOverride: string | null;
+  /** True when older history exists before the oldest currently-loaded message. */
+  hasMoreOlder: boolean;
+  /** Fetch and prepend the next older page via chat.history.page. Resolves to
+   *  the number of older messages prepended (0 if none / at start of history). */
+  loadOlder: () => Promise<number>;
   sendMessage: (
     text: string,
     extraSystemPrompt?: string,
@@ -179,6 +184,8 @@ const POLL_BACKOFF_MAX = 30_000;
 const QUEUE_STORAGE_VERSION = 1;
 const QUEUED_SEND_GRACE_MS = 1_000;
 const QUEUE_NEXT_SEND_DELAY_MS = 1_500;
+/** Page size for server-backed load-older (chat.history.page). */
+const OLDER_PAGE_SIZE = 100;
 
 /** Characters revealed per animation frame (~60fps = ~16ms per frame). */
 const CHARS_PER_FRAME = 3;
@@ -250,8 +257,14 @@ async function fetchHistory(
   gw: GatewayClient,
   sessionKey: string,
 ): Promise<FetchHistoryResult> {
+  const t0 = Date.now();
   const res = await gw.request("chat.history", { sessionKey, limit: 500 });
-  if (!res.ok || !res.payload) return { messages: [], status: null, activeRunId: null, modelOverride: null };
+  const roundTripMs = Date.now() - t0;
+  if (!res.ok || !res.payload) {
+    chatDebug.log("perf", "chat.history:fail", { sessionKey, data: { roundTripMs } },
+      `${roundTripMs}ms · request failed`);
+    return { messages: [], status: null, activeRunId: null, modelOverride: null };
+  }
   const payload = res.payload as {
     messages?: Record<string, unknown>[];
     status?: string;
@@ -260,12 +273,33 @@ async function fetchHistory(
     modelOverride?: string;
   };
   const raw = payload.messages ?? [];
+  // Phase 0 load-time instrumentation: server round-trip + payload size. The
+  // gateway reads the whole transcript regardless of `limit`, so a large
+  // roundTripMs here points at the gateway read, not the UI.
+  if (chatDebug.enabled) {
+    let bytes = 0;
+    try { bytes = JSON.stringify(res.payload).length; } catch { /* ignore */ }
+    chatDebug.log("perf", "chat.history:resp", { sessionKey, data: { roundTripMs, msgCount: raw.length, bytes } },
+      `${roundTripMs}ms · ${raw.length} msgs · ${Math.round(bytes / 1024)}KB`);
+  }
   const status = typeof payload.status === "string" ? payload.status : null;
   const activeRunId = typeof payload.activeRunId === "string" ? payload.activeRunId : null;
   const prov = typeof payload.providerOverride === "string" ? payload.providerOverride : null;
   const model = typeof payload.modelOverride === "string" ? payload.modelOverride : null;
   const modelOverride = prov && model ? `${prov}/${model}` : null;
 
+  const messages = mapRawChatMessages(raw);
+  return { messages, status, activeRunId, modelOverride };
+}
+
+/**
+ * Map raw gateway history records (from `chat.history` or `chat.history.page`,
+ * which share a shape) into `RawChatMessage`s: strips clientId markers,
+ * preserves model/usage, toolResult metadata, transcript seqs, compaction
+ * markers, and a stable messageId. Shared by the poll path and the
+ * server-backed load-older path so the two can't diverge.
+ */
+function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessage[] {
   const messages: RawChatMessage[] = [];
   for (const msg of raw) {
     const role = msg.role as string;
@@ -369,7 +403,27 @@ async function fetchHistory(
 
     messages.push(entry);
   }
-  return { messages, status, activeRunId, modelOverride };
+  return messages;
+}
+
+/** Smallest transcript seq across the given messages, or null if none carry one. */
+function minTranscriptSeq(msgs: RawChatMessage[]): number | null {
+  let min: number | null = null;
+  for (const m of msgs) {
+    if (!m.transcriptSeqs) continue;
+    for (const s of m.transcriptSeqs) if (min == null || s < min) min = s;
+  }
+  return min;
+}
+
+/** Combine on-demand older pages with the polled set, dropping any older entry
+ *  whose messageId already appears in the polled set (defensive de-dup at the
+ *  seam). Older pages are strictly older, so in practice there is no overlap. */
+function combineOlderServer(older: RawChatMessage[], server: RawChatMessage[]): RawChatMessage[] {
+  if (older.length === 0) return server;
+  const serverIds = new Set(server.map((m) => m.messageId).filter(Boolean));
+  const filtered = older.filter((m) => !m.messageId || !serverIds.has(m.messageId));
+  return filtered.length > 0 ? [...filtered, ...server] : server;
 }
 
 /**
@@ -734,6 +788,17 @@ export function useChatSync(
   const [serverMessages, setServerMessages] = useState<RawChatMessage[]>(
     () => options?.initialMessages ?? [],
   );
+  // Older history pages loaded on demand via chat.history.page (server-backed
+  // pagination beyond the polled tail). Kept separate from serverMessages so the
+  // poll / stream / merge logic is completely untouched; combined only at render
+  // time. Strictly older than serverMessages, so they never overlap the
+  // optimistic / streaming tail. Reset when the session changes.
+  const [olderMessages, setOlderMessages] = useState<RawChatMessage[]>([]);
+  const olderMessagesRef = useRef<RawChatMessage[]>([]);
+  olderMessagesRef.current = olderMessages;
+  const serverMessagesRef = useRef<RawChatMessage[]>(serverMessages);
+  serverMessagesRef.current = serverMessages;
+  const loadingOlderRef = useRef(false);
   // Session-level model override from gateway (provider/model)
   const [modelOverride, setModelOverride] = useState<string | null>(null);
   // Streaming state
@@ -810,6 +875,13 @@ export function useChatSync(
       if (queuePumpTimerRef.current) clearTimeout(queuePumpTimerRef.current);
     };
   }, []);
+
+  // Reset on-demand older pages when the session changes (they belong to the
+  // previous session). The combined view falls back to serverMessages alone.
+  useEffect(() => {
+    setOlderMessages([]);
+    loadingOlderRef.current = false;
+  }, [sessionKey]);
 
   useEffect(() => {
     sendBusyRef.current = false;
@@ -1043,8 +1115,14 @@ export function useChatSync(
         if (isMountedRef.current) schedulePoll();
       });
     } else {
-      // Start polling loop
-      schedulePoll();
+      // No seed (e.g. a directly opened / deep-linked session): fetch
+      // immediately, THEN start the poll loop. Previously this called
+      // schedulePoll() alone, which waits a full poll interval (~8s) before the
+      // first fetch -- that delay was the "history spins for ages" on open for
+      // any session not opened via the sidebar's seeded path.
+      void doFetch().then(() => {
+        if (isMountedRef.current) schedulePoll();
+      });
     }
 
     return () => {
@@ -1915,9 +1993,11 @@ export function useChatSync(
   stripRef.current = options?.stripAssistantText;
 
   const transformedServer = useMemo(() => {
+    // Prepend on-demand older pages; poll/stream still operate on serverMessages.
+    const base = combineOlderServer(olderMessages, serverMessages);
     const strip = stripRef.current;
-    if (!strip) return serverMessages;
-    return serverMessages.map((msg) => {
+    if (!strip) return base;
+    return base.map((msg) => {
       if (msg.role !== "assistant") return msg;
       // String content
       if (typeof msg.content === "string") {
@@ -1941,7 +2021,7 @@ export function useChatSync(
       }
       return msg;
     });
-  }, [serverMessages]);
+  }, [serverMessages, olderMessages]);
 
   // Merge server messages with the in-progress streaming message.
   //
@@ -2086,6 +2166,50 @@ export function useChatSync(
     [pendingSends],
   );
   const queuedCount = queuedMessages.length;
+
+  // Server-backed load-older: fetch the page just before the oldest loaded seq
+  // via chat.history.page and prepend it. No-op once seq 1 (start of history)
+  // is loaded. Guarded against concurrent calls and mid-fetch session switches.
+  const oldestLoadedSeq = useMemo(
+    () => minTranscriptSeq(combineOlderServer(olderMessages, serverMessages)),
+    [olderMessages, serverMessages],
+  );
+  const hasMoreOlder = oldestLoadedSeq != null && oldestLoadedSeq > 1;
+  // Returns the number of older messages actually prepended, so the caller can
+  // widen its render window by exactly that many (older messages land at the
+  // front; the window slices from the end, so it must grow to reveal them).
+  const loadOlder = useCallback(async (): Promise<number> => {
+    const key = sessionKeyRef.current;
+    if (!key || gateway.status !== "connected" || loadingOlderRef.current) return 0;
+    const oldest = minTranscriptSeq([...olderMessagesRef.current, ...serverMessagesRef.current]);
+    if (oldest == null || oldest <= 1) return 0; // already at the start of history
+    loadingOlderRef.current = true;
+    try {
+      const res = await gateway.request("chat.history.page", {
+        sessionKey: key,
+        before: oldest,
+        limit: OLDER_PAGE_SIZE,
+      });
+      if (!res.ok || !res.payload || !isMountedRef.current || sessionKeyRef.current !== key) return 0;
+      const rawPage = (res.payload as { messages?: Record<string, unknown>[] }).messages ?? [];
+      const mapped = mapRawChatMessages(rawPage);
+      if (mapped.length === 0) return 0;
+      const withAttachments = await injectPersistedAttachments(mapped, gateway);
+      if (!isMountedRef.current || sessionKeyRef.current !== key) return 0;
+      // De-dup against everything already loaded (older + polled tail).
+      const have = new Set(
+        [...olderMessagesRef.current, ...serverMessagesRef.current].map((m) => m.messageId).filter(Boolean),
+      );
+      const fresh = withAttachments.filter((m) => !m.messageId || !have.has(m.messageId));
+      if (fresh.length > 0) setOlderMessages((prev) => [...fresh, ...prev]);
+      return fresh.length;
+    } catch {
+      return 0; // best-effort; the user can retry by scrolling again
+    } finally {
+      loadingOlderRef.current = false;
+    }
+  }, [gateway]);
+
   const messages = mergedMessages;
 
   const cancelRun = useCallback(async () => {
@@ -2106,6 +2230,8 @@ export function useChatSync(
     isRunning,
     isQueuePaused,
     modelOverride,
+    hasMoreOlder,
+    loadOlder,
     sendMessage,
     removeQueuedMessage,
     updateQueuedMessage,
