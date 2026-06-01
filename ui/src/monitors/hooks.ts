@@ -326,7 +326,10 @@ export function useModelList(): { models: ModelChoice[]; loading: boolean; error
 
 export interface ProviderMeta {
   provider: string;
-  source: "profile" | "env";
+  // "config" = onboard.status saw a models.providers entry. That entry may be
+  // a real operator-configured provider (with an apiKey) OR just our keyless
+  // curated-model injection (no apiKey) -- only the former is actually usable.
+  source: "profile" | "env" | "config";
   type?: string;
   preview?: string;
 }
@@ -393,9 +396,26 @@ export function useConnectedModels(): ConnectedModelsResult {
 
         setProviders(providerInfos);
 
-        // Build set of connected provider names (with aliases expanded)
+        // models.providers config -- lets us tell a real config credential from
+        // our keyless curated-model injection.
+        const cfgProviders =
+          (configRes.ok
+            ? (configRes.payload as {
+                config?: { models?: { providers?: Record<string, { apiKey?: unknown }> } };
+              }).config?.models?.providers
+            : undefined) ?? {};
+
+        // Build set of connected provider names (with aliases expanded).
         const connectedSet = new Set<string>();
         for (const p of providerInfos) {
+          // onboard.status reports a provider whenever a models.providers entry
+          // exists -- including our keyless curated injection (source "config",
+          // no apiKey), which CANNOT run. Skip those so the picker only shows
+          // providers that can actually be used. Real ones arrive via a
+          // profile/env credential, or a config entry that carries an apiKey.
+          if (p.source === "config" && !cfgProviders[p.provider]?.apiKey) {
+            continue;
+          }
           connectedSet.add(p.provider);
           const aliases = PROVIDER_ALIASES[p.provider];
           if (aliases) for (const a of aliases) connectedSet.add(a);
