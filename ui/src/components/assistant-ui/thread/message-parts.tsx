@@ -146,7 +146,7 @@ export const MessageOverflowMenu = () => {
         <button
           type="button"
           title="Message actions"
-          className="inline-flex items-center justify-center w-7 h-7 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 data-[state=open]:text-foreground transition-opacity"
+          className="inline-flex items-center justify-center w-7 h-7 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted data-[state=open]:text-foreground transition-colors"
         >
           <MoreHorizontal className="w-4 h-4" />
         </button>

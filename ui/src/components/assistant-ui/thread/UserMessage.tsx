@@ -274,7 +274,7 @@ export const UserMessage = memo(function UserMessage() {
             </div>
           )}
         </div>
-        <span className="flex items-center gap-2 mt-1 mr-1">
+        <span className="flex items-center gap-2 mt-1">
           <span className="text-xs text-muted-foreground">
             {formatMessageTime(message.createdAt)}
           </span>
@@ -321,7 +321,7 @@ export const UserMessage = memo(function UserMessage() {
             </div>
           )}
         </div>
-        <span className="flex items-center gap-2 mt-1 mr-1">
+        <span className="flex items-center gap-2 mt-1">
           <span className="text-xs text-muted-foreground">
             {formatMessageTime(message.createdAt)}
           </span>
@@ -373,7 +373,7 @@ export const UserMessage = memo(function UserMessage() {
           ))}
         </div>
       )}
-      <span className="flex items-center gap-2 mt-1 mr-1">
+      <span className="flex items-center gap-2 mt-1">
         <span className="text-xs text-muted-foreground">
           {formatMessageTime(message.createdAt)}
         </span>
