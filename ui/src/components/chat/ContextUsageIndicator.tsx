@@ -284,7 +284,17 @@ export function ContextUsageIndicator({
             renders Cancel/Action in shadcn order; reversing on >= sm puts
             Action on the left visually while keeping a11y/focus order sane.
           */}
-          <AlertDialogFooter className="sm:flex-row-reverse">
+          {/*
+            sm:flex-row-reverse puts AlertDialogAction (the "Compact now"
+            button, second in DOM order) on the visual LEFT and AlertDialog
+            Cancel ("Not now") on the visual RIGHT, matching Frank's call.
+            sm:!space-x-0 + sm:gap-3 is required: shadcn's default footer
+            uses Tailwind's `space-x-*`, which puts margin-left on every
+            child after the first -- in a reversed flex row that margin
+            ends up between the wrong pair of buttons and they look stuck
+            together. `gap` is flex-aware and works correctly with reverse.
+          */}
+          <AlertDialogFooter className="sm:flex-row-reverse sm:!space-x-0 sm:gap-3">
             <AlertDialogCancel className="bg-primary text-primary-foreground hover:bg-primary/90 mt-0">
               Not now
             </AlertDialogCancel>
