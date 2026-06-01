@@ -96,21 +96,46 @@ function isVertexProvider(provider: string): boolean {
  * Multiplier applied on top of the candidate model's published context window
  * before comparing to the current thread's input-token usage. Matches the
  * server-side guard in `assertSessionFitsCandidateModel`: a switch is refused
- * when `currentSessionTokens * MODEL_FIT_MARGIN >= contextWindow`. The 15%
- * headroom leaves room for one reply + system prompt additions per run.
+ * when `effective * MODEL_FIT_MARGIN >= contextWindow`. The 15% headroom
+ * leaves room for one reply + system prompt additions per run.
  */
 const MODEL_FIT_MARGIN = 1.15;
 
 export type ModelFitStatus = "fits" | "too-small" | "unknown";
 
+/**
+ * `currentSessionTokens` is the session_index `inputTokens` column, which is
+ * the CUMULATIVE input tokens across every turn of the session. It is NOT the
+ * current outgoing prompt size (which is what actually has to fit the target
+ * model's window). On a long Claude 1M session this cumulative figure can
+ * easily exceed 300k while the actual sendable prompt -- after compaction
+ * trims the transcript -- is well under 100k.
+ *
+ * Until the plugin ships a separate "last-turn prompt size" column (queued),
+ * the safe approximation is: cap the cumulative figure at the SOURCE model's
+ * context window. The outgoing prompt cannot physically exceed the window
+ * the model is currently running in, so any cumulative value larger than
+ * that is over-counted and would falsely flag legitimate switches as
+ * too-small.
+ *
+ * Caller passes `sourceContextWindow` = the current/active model's window
+ * (typically read from the same models[] list as the target model). When
+ * unset (e.g. callers that don't know the source model) the cap is skipped
+ * and behaviour reduces to the previous shape.
+ */
 export function getModelFitStatus(
   model: { contextWindow?: number },
   currentSessionTokens: number | undefined,
+  sourceContextWindow?: number,
 ): ModelFitStatus {
   if (currentSessionTokens === undefined || currentSessionTokens <= 0) return "fits";
   const ctx = model.contextWindow;
   if (!ctx || ctx <= 0) return "unknown";
-  return ctx >= currentSessionTokens * MODEL_FIT_MARGIN ? "fits" : "too-small";
+  const effective =
+    sourceContextWindow && sourceContextWindow > 0
+      ? Math.min(currentSessionTokens, sourceContextWindow)
+      : currentSessionTokens;
+  return ctx >= effective * MODEL_FIT_MARGIN ? "fits" : "too-small";
 }
 
 /** Human-readable context window: "1M", "200k", or "?" when missing. */
@@ -533,6 +558,21 @@ export function ModelPickerModal({
     return list;
   }, [models, search, providerFilter, showGcp]);
 
+  // The currently-active model -- used as the cap for `currentSessionTokens`
+  // in getModelFitStatus. See the comment on that function for why this
+  // matters: the cumulative input-token counter can exceed the actual
+  // outgoing-prompt size by a lot on long sessions, so we cap it at the
+  // window of the model the session is currently RUNNING in (a hard upper
+  // bound on the real prompt size). Matched on either `<provider>/<id>` or
+  // bare `<id>` because callers pass either form.
+  const activeModel = useMemo(() => {
+    if (!currentModel) return null;
+    return (
+      models.find((m) => `${m.provider}/${m.id}` === currentModel || m.id === currentModel) ?? null
+    );
+  }, [currentModel, models]);
+  const sourceContextWindow = activeModel?.contextWindow;
+
   // Group filtered models by display name, sorted within each group.
   // When a current-session size is known, sink "too small" models below
   // the fitting ones so the user sees viable options first.
@@ -553,7 +593,7 @@ export function ModelPickerModal({
       const fits: ModelChoice[] = [];
       const tooSmall: ModelChoice[] = [];
       for (const m of tierSorted) {
-        if (getModelFitStatus(m, currentSessionTokens) === "too-small") tooSmall.push(m);
+        if (getModelFitStatus(m, currentSessionTokens, sourceContextWindow) === "too-small") tooSmall.push(m);
         else fits.push(m);
       }
       map.set(key, [...fits, ...tooSmall]);
@@ -718,11 +758,15 @@ export function ModelPickerModal({
                         currentModel === qualifiedId ||
                         currentModel === m.id;
                       const recommendation = getRecommendation(m.id);
-                      const fit = getModelFitStatus(m, currentSessionTokens);
+                      const fit = getModelFitStatus(m, currentSessionTokens, sourceContextWindow);
                       // Never disable the currently-active model: if the
                       // thread grew past its window after selection, the user
                       // still needs the row clickable to switch away or clear.
                       const tooSmall = fit === "too-small" && !selected;
+                      const effectiveTokens =
+                        currentSessionTokens && sourceContextWindow
+                          ? Math.min(currentSessionTokens, sourceContextWindow)
+                          : currentSessionTokens;
                       return (
                         <button
                           key={m.id}
@@ -734,8 +778,8 @@ export function ModelPickerModal({
                             else onSelect(qualifiedId);
                           }}
                           title={
-                            tooSmall && currentSessionTokens
-                              ? `Too small: this thread is ~${formatContextWindow(currentSessionTokens)}; ${m.name}'s window is ${formatContextWindow(m.contextWindow)}.`
+                            tooSmall && effectiveTokens
+                              ? `Too small: this thread is ~${formatContextWindow(effectiveTokens)}; ${m.name}'s window is ${formatContextWindow(m.contextWindow)}.`
                               : undefined
                           }
                           className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-left transition-all ${

@@ -106,9 +106,18 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
     if (!usage) return;
     const input = typeof usage.input === "number" ? usage.input : 0;
     const output = typeof usage.output === "number" ? usage.output : 0;
-    if (input === 0 && output === 0) return;
+    // Last-turn outgoing prompt size = fresh input + cached prompt prefix
+    // (read + write). This is what actually has to fit a candidate model's
+    // window when the user is offered a /model switch -- the cumulative
+    // `inputTokens` figure is per-session and grows past any window on long
+    // chats even when the real prompt has been compacted down. The model
+    // picker (UI side) prefers `lastTurnPromptTokens` over the cumulative.
+    const cacheRead = typeof usage.cacheRead === "number" ? usage.cacheRead : 0;
+    const cacheWrite = typeof usage.cacheWrite === "number" ? usage.cacheWrite : 0;
+    const lastTurnPromptTokens = input + cacheRead + cacheWrite;
+    if (input === 0 && output === 0 && lastTurnPromptTokens === 0) return;
     try {
-      sessionIndexAddTokens(sessionKey, input, output);
+      sessionIndexAddTokens(sessionKey, input, output, lastTurnPromptTokens);
     } catch (err) {
       api.logger.warn(`session-index: llm_output failed: ${err}`);
     }

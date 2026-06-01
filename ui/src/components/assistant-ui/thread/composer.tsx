@@ -345,7 +345,19 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall
   // to undefined and the picker drops the disable hint. The server-side
   // guard remains the source of truth either way.
   const { sessions: agentSessions } = useAgentSessions(composerAgentName);
-  const currentSessionTokens = agentSessions.find((s) => s.key === composerSessionKey)?.inputTokens;
+  // Prefer the last-turn outgoing prompt size (input + cacheRead + cacheWrite
+  // of the most recent llm_output) over the cumulative-across-turns
+  // `inputTokens`. Cumulative is a hot path for false "Too small" picker
+  // refusals on long sessions, because it can exceed any window even when
+  // the actual sendable prompt is comfortably small. `lastTurnPromptTokens`
+  // is what the candidate model would actually have to hold. Falls back to
+  // cumulative for sessions written by older builds (column is 0 until a
+  // fresh llm_output fires).
+  const currentSessionRow = agentSessions.find((s) => s.key === composerSessionKey);
+  const currentSessionTokens =
+    currentSessionRow?.lastTurnPromptTokens && currentSessionRow.lastTurnPromptTokens > 0
+      ? currentSessionRow.lastTurnPromptTokens
+      : currentSessionRow?.inputTokens;
 
   // Allow Enter to queue messages while the LLM is running.
   // The library's ComposerInput blocks Enter when isRunning, so we intercept first.

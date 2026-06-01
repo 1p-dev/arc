@@ -484,6 +484,8 @@ export interface SessionRow {
   totalTokens?: number;
   inputTokens?: number;
   outputTokens?: number;
+  /** Size of the most recent outgoing prompt (input + cacheRead + cacheWrite). Used by the model picker fit check; falls back to inputTokens when missing. */
+  lastTurnPromptTokens?: number;
   isPinned?: boolean;
   pinLabel?: string | null;
 }
@@ -511,6 +513,7 @@ interface SessionIndexRow {
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
+  lastTurnPromptTokens?: number;
   updatedAt: string;
   createdAt: string;
 }
@@ -533,6 +536,7 @@ function indexRowToTagged(row: SessionIndexRow): TaggedSessionRow {
     inputTokens: row.inputTokens || undefined,
     outputTokens: row.outputTokens || undefined,
     totalTokens: row.totalTokens || undefined,
+    lastTurnPromptTokens: row.lastTurnPromptTokens || undefined,
     agentId: row.agentId ?? undefined,
     isPinned: !!row.isPinned,
     pinLabel: row.pinLabel ?? null,
