@@ -1,7 +1,7 @@
 // The chat composer: pending-attachment thumbnails, the send/queue button,
 // attach + voice controls, draft persistence, and the composer form itself.
 
-import { memo, useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { ArrowUp, AudioLines, ClipboardList, FileText, Loader2, Mic, Paperclip, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
@@ -28,7 +28,8 @@ import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useVoiceEnabled } from "@/gateway/voiceGatewayApi";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
 import { useChatComposer, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { useAgentSessions } from "@/monitors/hooks";
+import { useAgentSessions, useConnectedModels } from "@/monitors/hooks";
+import { useChatModelOptional } from "@/contexts/ChatModelContext";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import {
   CLIPBOARD_PASTE_CHAR_THRESHOLD,
@@ -350,15 +351,37 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall
   // of the most recent llm_output) over the cumulative-across-turns
   // `inputTokens`. Cumulative is a hot path for false "Too small" picker
   // refusals on long sessions, because it can exceed any window even when
-  // the actual sendable prompt is comfortably small. `lastTurnPromptTokens`
-  // is what the candidate model would actually have to hold. Falls back to
-  // cumulative for sessions written by older builds (column is 0 until a
-  // fresh llm_output fires).
+  // the actual sendable prompt is comfortably small.
+  //
+  // We also need to recognise STALE rows: when the stored lastTurn is bigger
+  // than the active model's window can physically hold, the row was written
+  // before the after_compaction hook landed (or on an older plugin build).
+  // In that case both candidate values are post-compaction stale -- the
+  // honest answer is "unknown", which we signal to the picker by passing
+  // `undefined`. The picker treats undefined as "no fit hint" and disables
+  // nothing. Once the deployed hook fires for the next compaction or
+  // llm_output, the column refreshes and we're back to honest data.
   const currentSessionRow = agentSessions.find((s) => s.key === composerSessionKey);
-  const currentSessionTokens =
-    currentSessionRow?.lastTurnPromptTokens && currentSessionRow.lastTurnPromptTokens > 0
-      ? currentSessionRow.lastTurnPromptTokens
-      : currentSessionRow?.inputTokens;
+  const chatModel = useChatModelOptional();
+  const { models: connectedModels } = useConnectedModels();
+  const activeModelForFit = useMemo(() => {
+    const id = chatModel?.activeModel ?? chatModel?.effectiveModel ?? null;
+    if (!id) return null;
+    return (
+      connectedModels.find(
+        (m) => `${m.provider}/${m.id}` === id || m.id === id,
+      ) ?? null
+    );
+  }, [chatModel, connectedModels]);
+  const currentSessionTokens = useMemo(() => {
+    if (!currentSessionRow) return undefined;
+    const lastTurn = currentSessionRow.lastTurnPromptTokens ?? 0;
+    const cumulative = currentSessionRow.inputTokens ?? 0;
+    const win = activeModelForFit?.contextWindow;
+    if (lastTurn > 0 && (!win || lastTurn <= win)) return lastTurn;
+    if (cumulative > 0 && (!win || cumulative <= win)) return cumulative;
+    return undefined;
+  }, [currentSessionRow, activeModelForFit]);
 
   // Allow Enter to queue messages while the LLM is running.
   // The library's ComposerInput blocks Enter when isRunning, so we intercept first.

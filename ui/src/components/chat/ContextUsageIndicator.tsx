@@ -116,10 +116,24 @@ export function ContextUsageIndicator({
   const contextWindow = activeModel?.contextWindow;
   const picked = pickEffectiveTokens(sessionRow, contextWindow);
 
-  // Nothing to show (no data, or both candidates are stale-impossible).
-  if (picked == null || !contextWindow || contextWindow <= 0) return null;
-  const effective = picked.tokens;
+  // Don't render at all when we have no model window AND no session row:
+  // nothing we could put on screen would be honest. Otherwise render the
+  // gauge with whatever we have, clamping % at 100% so a stale-row value
+  // that exceeds the window just shows a full ring rather than a sentinel
+  // state. The picker handles the stale case separately by treating
+  // out-of-bounds values as "unknown" (no model disabled) -- that lives in
+  // the composer's currentSessionTokens computation, not here.
+  if (!sessionRow || !contextWindow || contextWindow <= 0) return null;
 
+  // Effective = best honest number we have. Prefer last-turn, fall back to
+  // cumulative. If both exceed the window the gauge will show 100% (clamped)
+  // -- that's a true visual signal even though the underlying number is
+  // stale, because the user will compact and the column will refresh.
+  const effective =
+    picked?.tokens ??
+    sessionRow.lastTurnPromptTokens ??
+    sessionRow.inputTokens ??
+    0;
   const pct = Math.min(100, Math.max(0, (effective / contextWindow) * 100));
   const pctRounded = pct < 1 ? Math.max(1, Math.round(pct * 10) / 10) : Math.round(pct);
 
@@ -140,6 +154,12 @@ export function ContextUsageIndicator({
       : pct >= 50
         ? "stroke-[hsl(var(--status-warn))]"
         : "stroke-muted-foreground";
+  const barClass =
+    pct >= 80
+      ? "bg-destructive"
+      : pct >= 50
+        ? "bg-[hsl(var(--status-warn))]"
+        : "bg-muted-foreground";
 
   // Tooltip text: native title attribute keeps this dependency-free. Lines
   // separated by literal newlines render fine in browser tooltips.
@@ -227,20 +247,22 @@ export function ContextUsageIndicator({
                 be paraphrased or dropped, and the assistant cannot re-read the
                 originals afterwards.
               </span>
-              <span className="block">
-                Current usage: <strong>{formatTokens(effective)}</strong> of{" "}
-                <strong>{formatTokens(contextWindow)}</strong> ({pctRounded}%).
-                {pct < 60 ? (
-                  <>
-                    {" "}This thread still has plenty of room -- compaction is
-                    optional here.
-                  </>
-                ) : pct >= 80 ? (
-                  <>
-                    {" "}This thread is close to the limit -- compacting now is
-                    a good idea.
-                  </>
-                ) : null}
+              {/* Visual usage bar -- no prose. Width clamped to 100%; if the
+                  underlying value exceeds the window the bar pins full and
+                  the colour goes destructive. */}
+              <span className="block pt-1">
+                <span className="flex items-center justify-between text-xs tabular-nums text-muted-foreground mb-1">
+                  <span>
+                    {formatTokens(effective)} / {formatTokens(contextWindow)}
+                  </span>
+                  <span>{pctRounded}%</span>
+                </span>
+                <span className="block h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                  <span
+                    className={`block h-full rounded-full transition-all ${barClass}`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </span>
               </span>
             </AlertDialogDescription>
           </AlertDialogHeader>
