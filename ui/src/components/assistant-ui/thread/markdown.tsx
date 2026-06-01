@@ -1,7 +1,7 @@
 // Markdown rendering: link/media transforms, code blocks, inline images and
 // workspace media, plus the memoised MarkdownText component.
 
-import { Children, isValidElement, memo, useEffect, useMemo, useState, type ComponentPropsWithoutRef, type HTMLAttributes, type ReactNode } from "react";
+import { Children, isValidElement, memo, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type HTMLAttributes, type ReactNode } from "react";
 import type { Element as HastElement } from "hast";
 import { Check, Copy, FileText, Folder, ImageOff, PanelRightOpen } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -13,6 +13,8 @@ import remarkGfm from "remark-gfm";
 import mime from "mime";
 import { useGateway } from "@/gateway/hooks";
 import FileViewer from "@/components/workspace/FileViewer";
+import { CompactAudio, getOrCreatePersistentAudio } from "@/components/chat/AudioMessagePart";
+import { bumpRender } from "@/lib/render-debug";
 
 const mediaSanitizeSchema = {
   ...defaultSchema,
@@ -28,7 +30,7 @@ const mediaSanitizeSchema = {
   attributes: {
     ...defaultSchema.attributes,
     video: ["controls", "src", "width", "height", "style", "preload", "poster", "playsinline", "muted", "loop", "autoplay"],
-    audio: ["controls", "src", "preload", "loop", "muted"],
+    audio: ["controls", "src", "preload", "loop", "muted", "data*"],
     source: ["src", "type"],
     iframe: ["src", "width", "height", "style", "sandbox", "allow", "loading", "title"],
   },
@@ -249,34 +251,242 @@ function parseWorkspaceHref(href: string): WorkspaceOpenTarget {
   };
 }
 
-/** Resolves a workspace:// URL to a signed HTTP URL and renders via FileViewer. */
-function InlineWorkspaceMedia({ src, mediaType }: { src: string; mediaType: "video" | "audio" }) {
+/**
+ * Single global coordinator for autoplaying inline audio bubbles. The
+ * per-component scheduler this replaced raced when clips arrived seconds
+ * apart (each scheduleAutoplay fired its own debounce, each played, the
+ * pause-others fired too late to prevent concurrent playback).
+ *
+ * Design:
+ *  - Every `<CompactAudio autoplay>` mount calls `autoplayCoordinator.request(el, src)`.
+ *  - Requests collect into a pending map; a single shared 300 ms debounce
+ *    drains it. Whichever clip is **last in document order** at drain time
+ *    wins -- bursts of mounts (history hydration, multiple clips in one
+ *    streamed reply) collapse to exactly one play() call.
+ *  - Once a clip's URL has been considered (played or skipped) it's marked
+ *    `seen` so a remount cannot replay it.
+ *  - **Generation-timestamp freshness gate**: the audio_say tool writes
+ *    files at `audio/YYYYMMDDhhmmss-<slug>.mp3`. We parse the timestamp
+ *    from the URL and only autoplay clips less than 30 s old. Old clips
+ *    are silently marked seen.
+ *  - **Hydration grace** suppresses autoplay for the first 2.5 s after
+ *    page load so reopening an old chat doesn't shout in your ear.
+ *  - A capture-phase global `play` listener pauses every other `<audio>`
+ *    on the page whenever one starts -- the "one at a time" guarantee,
+ *    independent of how playback was triggered. This is what kills the
+ *    "they're all playing at once" failure mode if any sneaks past the
+ *    coordinator (e.g. preload heuristics, browser bugs).
+ *
+ * If browser policy rejects `play()` the catch is silent and the play
+ * button is the fallback.
+ */
+const AUTOPLAY_HYDRATION_GRACE_MS = 2500;
+const AUTOPLAY_DEBOUNCE_MS = 300;
+const AUTOPLAY_FRESHNESS_MS = 30_000;
+const PAGE_LOAD_TIME = Date.now();
+
+/** Parse the YYYYMMDDhhmmss timestamp embedded in an audio_say-generated path. */
+function extractAudioGenerationTime(url: string): number | null {
+  const m = url.match(/\/audio\/(\d{14})/);
+  if (!m) return null;
+  const t = m[1];
+  const iso = `${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)}T${t.slice(8, 10)}:${t.slice(10, 12)}:${t.slice(12, 14)}Z`;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+interface AutoplayCoordinator {
+  pending: Map<HTMLAudioElement, string>;
+  seen: Set<string>;
+  timer: ReturnType<typeof setTimeout> | null;
+  globalListenerInstalled: boolean;
+  request(el: HTMLAudioElement, key: string): void;
+  flush(): void;
+  installGlobalListenerOnce(): void;
+}
+
+const autoplayCoordinator: AutoplayCoordinator = {
+  pending: new Map(),
+  seen: new Set(),
+  timer: null,
+  globalListenerInstalled: false,
+
+  installGlobalListenerOnce() {
+    if (this.globalListenerInstalled || typeof document === "undefined") return;
+    this.globalListenerInstalled = true;
+    // One-at-a-time rule: whenever ANY audio starts playing, pause all other
+    // audios on the page. Capture phase so we beat per-element handlers.
+    document.addEventListener(
+      "play",
+      (e) => {
+        const target = e.target;
+        if (!(target instanceof HTMLAudioElement)) return;
+        document.querySelectorAll<HTMLAudioElement>("audio").forEach((a) => {
+          if (a !== target && !a.paused) a.pause();
+        });
+      },
+      true,
+    );
+  },
+
+  request(el, key) {
+    this.installGlobalListenerOnce();
+    if (this.seen.has(key)) return;
+    const generatedAt = extractAudioGenerationTime(key);
+    if (generatedAt === null || Date.now() - generatedAt > AUTOPLAY_FRESHNESS_MS) {
+      this.seen.add(key);
+      return;
+    }
+    this.pending.set(el, key);
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.flush(), AUTOPLAY_DEBOUNCE_MS);
+  },
+
+  flush() {
+    this.timer = null;
+    const requests = Array.from(this.pending.entries());
+    this.pending.clear();
+    if (requests.length === 0) return;
+
+    // Mark every request as seen -- played or skipped, this URL is decided.
+    requests.forEach(([, key]) => this.seen.add(key));
+
+    // Hydration grace: silently swallow during page-load burst.
+    if (Date.now() - PAGE_LOAD_TIME < AUTOPLAY_HYDRATION_GRACE_MS) return;
+
+    // Keep only elements still in the DOM.
+    const alive = requests.filter(([el]) => document.body.contains(el));
+    if (alive.length === 0) return;
+
+    // Pick the last in document order -- that's the most recent clip the
+    // user can see right now. compareDocumentPosition handles arbitrary
+    // virtualisation / portal placement.
+    const winner = alive
+      .map(([el]) => el)
+      .sort((a, b) => {
+        const pos = a.compareDocumentPosition(b);
+        if (pos & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
+        if (pos & Node.DOCUMENT_POSITION_PRECEDING) return 1;
+        return 0;
+      })
+      .pop();
+    if (!winner) return;
+    // Defensive: if something already started this clip (manual click,
+    // duplicate render race, browser preload heuristic), pause + rewind
+    // before play() so we don't end up with two overlapping reads of the
+    // same buffer ("doubled audio" effect the user reported).
+    if (!winner.paused) {
+      winner.pause();
+    }
+    try { winner.currentTime = 0; } catch { /* may throw if not seekable yet */ }
+
+    winner.play().catch(() => { /* browser policy blocked -- play button is the fallback */ });
+  },
+};
+
+/** Module-scope cache of signed URLs so a remount doesn't flash a fresh
+ *  fetch + audio reload. Keyed by the gateway-URL string we'd request a
+ *  signature for, so different gateways (or path changes) miss the cache
+ *  as intended.
+ *
+ *  Paired in-flight map: gateway.signedUrl() is NOT idempotent (each call
+ *  returns a fresh URL with a new token/timestamp). When multiple audio
+ *  components mount in parallel and all miss the cache, each one races a
+ *  separate fetch, each gets a different signed URL, the cache stores
+ *  whichever wrote last, and the others' state drifts out of sync with
+ *  the cache -- every subsequent effect run then "corrects" their state
+ *  to the cached value, which changes the audio `src` attribute and
+ *  triggers a browser reload. The in-flight map deduplicates parallel
+ *  fetches so every caller for the same key gets the same URL. */
+const signedUrlCache = new Map<string, string>();
+const signedUrlInflight = new Map<string, Promise<string>>();
+
+function fetchSignedUrlOnce(
+  key: string,
+  gateway: { signedUrl: (u: string) => Promise<string> },
+): Promise<string> {
+  const cached = signedUrlCache.get(key);
+  if (cached) return Promise.resolve(cached);
+  const inflight = signedUrlInflight.get(key);
+  if (inflight) return inflight;
+  const p = gateway.signedUrl(key).then((signed) => {
+    signedUrlCache.set(key, signed);
+    signedUrlInflight.delete(key);
+    return signed;
+  });
+  signedUrlInflight.set(key, p);
+  return p;
+}
+
+/** Resolves a workspace:// URL to a signed HTTP URL and renders via FileViewer.
+ *  For short audio clips, pass `compact` to render the native HTML5 player
+ *  instead of the WaveSurfer-based FileViewer (which is overkill for ~60s
+ *  pronunciations and voice replies). `autoplay` is honoured only for compact
+ *  clips, only for clips generated in the last 30s (per the timestamp embedded
+ *  in the workspace path), and only after the page-hydration grace window.
+ *  `caption` adds a dark transcript tab beneath the player so the assistant's
+ *  spoken text is visibly attached to its audio bubble.
+ *
+ *  Wrapped in React.memo + paired with a stable `key={src}` at every call
+ *  site so streaming markdown re-renders don't tear down the audio element
+ *  (which would reset metadata, restart the network fetch, and flicker the
+ *  controls back to "0:00"). */
+const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType, compact, autoplay, caption }: { src: string; mediaType: "video" | "audio"; compact?: boolean; autoplay?: boolean; caption?: string }) {
+  bumpRender("InlineWorkspaceMedia");
   const gateway = useGateway();
-  const [signedUrl, setSignedUrl] = useState<string | undefined>();
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const parsed = useMemo(() => {
     if (!src.startsWith(WORKSPACE_LINK_PREFIX)) return null;
     return parseWorkspaceHref(src);
   }, [src]);
 
+  // Stable cache key for the signing request. Used both to seed initial
+  // signedUrl state (avoiding the "Loading audio..." flash on remount) and
+  // to memoise the fetch.
+  const cacheKey = useMemo(() => {
+    if (!parsed?.workspaceId || !parsed?.path) return null;
+    const base = gateway.httpBaseUrl;
+    if (!base) return null;
+    const u = new URL("/__jobs__/workspace-file", base);
+    u.searchParams.set("workspaceId", parsed.workspaceId);
+    u.searchParams.set("path", parsed.path);
+    return u.toString();
+  }, [parsed, gateway.httpBaseUrl]);
+
+  const [signedUrl, setSignedUrl] = useState<string | undefined>(() =>
+    cacheKey ? signedUrlCache.get(cacheKey) : undefined,
+  );
+
   const fileName = parsed?.path?.split("/").pop() ?? "";
   const mimeType = useMemo(() => mime.getType(fileName) ?? (mediaType === "video" ? "video/webm" : "audio/mpeg"), [fileName, mediaType]);
 
   useEffect(() => {
-    if (!parsed?.workspaceId || !parsed?.path) return;
-    const base = gateway.httpBaseUrl;
-    if (!base || !gateway.token) return;
-
-    const u = new URL("/__jobs__/workspace-file", base);
-    u.searchParams.set("workspaceId", parsed.workspaceId);
-    u.searchParams.set("path", parsed.path);
-
+    // Once we have a signed URL for this component, never overwrite it. Every
+    // re-render that touches the gateway object (token rotation, stream
+    // chunks bumping context, etc.) used to drop us back through this effect
+    // and re-set the URL, which the browser sees as a real `src` change and
+    // unloads + reloads the audio -- visible as constant flicker during
+    // streaming. The fetch-once helper handles the multi-mount race separately.
+    if (signedUrl) return;
+    if (!cacheKey || !gateway.token) return;
     let cancelled = false;
-    gateway.signedUrl(u.toString()).then((signed) => {
-      if (!cancelled) setSignedUrl(signed);
+    fetchSignedUrlOnce(cacheKey, gateway).then((url) => {
+      if (!cancelled) setSignedUrl(url);
     });
     return () => { cancelled = true; };
-  }, [parsed, gateway]);
+  }, [cacheKey, gateway, signedUrl]);
+
+  // Autoplay: compact-only. The audio element lives in the persistent cache,
+  // so we look it up directly by signedUrl rather than via audioRef -- the
+  // forwarded ref is populated asynchronously after attach. The coordinator
+  // handles freshness, hydration grace, last-wins, and pause-others.
+  useEffect(() => {
+    if (!autoplay || !compact || mediaType !== "audio") return;
+    if (!signedUrl) return;
+    const el = getOrCreatePersistentAudio(signedUrl, { autoplay: true });
+    autoplayCoordinator.request(el, src);
+  }, [autoplay, compact, mediaType, src, signedUrl]);
 
   if (!parsed) {
     // Not a workspace URL -- resolve relative gateway paths (/__files__/, /__jobs__/) against the gateway origin
@@ -286,11 +496,31 @@ function InlineWorkspaceMedia({ src, mediaType }: { src: string; mediaType: "vid
     }
     const inferredMime = mime.getType(resolvedSrc.split("?")[0]) ?? (mediaType === "video" ? "video/mp4" : "audio/mpeg");
     const inferredName = resolvedSrc.split("/").pop()?.split("?")[0] ?? "";
+    if (compact && mediaType === "audio") {
+      return <CompactAudio ref={audioRef} src={resolvedSrc} autoplay={autoplay} caption={caption} variant="assistant" />;
+    }
     return (
       <div className="not-prose my-2 rounded-lg border border-border overflow-hidden">
         <FileViewer content="" mimeType={inferredMime} directUrl={resolvedSrc} fileName={inferredName} />
       </div>
     );
+  }
+
+  // For compact audio: render a dimension-matched placeholder until the
+  // signed URL is ready, then render the audio element ONCE with the real
+  // src. The earlier "always render with empty src" approach caused
+  // browser emptied + loadstart cycles every time signedUrl flipped --
+  // verified via the [audio-debug] logs, every audio went through
+  // MOUNT (empty src) -> emptied -> loadstart -> loadeddata on page
+  // reload, with the visible "0:00 / --:--" flash. Deferring the mount
+  // gives the browser one clean load with no empty intermediate.
+  if (compact && mediaType === "audio") {
+    if (!signedUrl) {
+      return (
+        <span className="not-prose my-1 block w-full min-w-[260px] max-w-[320px] h-10 rounded-xl bg-zinc-100 dark:bg-zinc-800" aria-label="loading audio" />
+      );
+    }
+    return <CompactAudio ref={audioRef} src={signedUrl} autoplay={autoplay} caption={caption} variant="assistant" />;
   }
 
   if (!signedUrl) {
@@ -307,7 +537,7 @@ function InlineWorkspaceMedia({ src, mediaType }: { src: string; mediaType: "vid
       <FileViewer content="" mimeType={mimeType} directUrl={signedUrl} fileName={fileName} />
     </div>
   );
-}
+});
 
 /** Resolves relative gateway paths (`/__files__/`, `/__jobs__/`) against the
  *  gateway origin so markdown images work outside same-origin deployments
@@ -539,7 +769,23 @@ const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen, onPreviewUrl
               }
             }
           }
-          return <InlineWorkspaceMedia src={mediaSrc} mediaType="audio" />;
+          // `data-compact` (set by audio_say for clips <= ~60s) opts into the
+          // small native HTML5 player instead of the WaveSurfer viewer.
+          // `data-autoplay` requests one-shot autoplay (the UI gates that on
+          // a freshness check + hydration grace + per-session set, so this
+          // flag is permission-to-try, not a mandate). `data-caption` carries
+          // the spoken text so it can render as a transcript tab beneath the
+          // player, framing the audio + its source text as one unit (with the
+          // assistant-coloured caption distinguishing it from operator
+          // voice notes). rehype-sanitize maps data-* attributes to camelCase
+          // HAST properties.
+          const compact = Boolean(node?.properties?.dataCompact);
+          const autoplay = Boolean(node?.properties?.dataAutoplay);
+          const captionProp = node?.properties?.dataCaption;
+          const caption = typeof captionProp === "string" && captionProp.trim()
+            ? captionProp
+            : undefined;
+          return <InlineWorkspaceMedia key={mediaSrc} src={mediaSrc} mediaType="audio" compact={compact} autoplay={autoplay} caption={caption} />;
         },
         img: ({ node: _node, src, alt, title }: ComponentPropsWithoutRef<"img"> & { node?: unknown }) => (
           <InlineImage
