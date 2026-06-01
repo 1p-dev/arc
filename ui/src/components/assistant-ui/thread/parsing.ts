@@ -214,6 +214,19 @@ export const SCHEDULED_REMINDER_RE = /A scheduled reminder has been triggered/;
 export const ASYNC_COMMAND_RE = /An async command you ran earlier has completed/;
 const REMINDER_CONTENT_RE = /The reminder content is:\s*\n*([\s\S]*?)(?:\n\n(?:Handle this reminder|Please relay this reminder))/;
 export const SYSTEM_EVENT_RE = /^System:\s*\[.*?\]/;
+
+// Error bubbles built locally by useChatSync: "**Error:** `<msg>`" with an
+// optional "_Model: `<model>`_" footer. Parsed so the renderer can show a
+// styled red container instead of raw markdown (the "Error:"/"Model:" labels
+// are dropped -- the container conveys that).
+export function parseErrorBubble(text: string): { message: string; model?: string } | null {
+  const m = text.match(/^\*\*Error:\*\*\s*`([^`]*)`(?:\s*\n+\s*_Model:\s*`([^`]*)`_)?\s*$/);
+  if (!m) return null;
+  // Strip a leading warning sign -- the card renders its own alert icon.
+  const message = m[1].replace(/^\s*⚠️?\s*/, "").trim() || m[1].trim();
+  return { message, model: m[2]?.trim() || undefined };
+}
+
 const JOB_COMPLETION_RE = /^\[job-completion\]/;
 const JOB_COMPLETION_TITLE_RE = /\*\*Job complete:\s*(.*?)\*\*/;
 const CRON_TRIGGER_RE = /^\[cron:[a-f0-9-]+\s+(.*?)\]\s*([\s\S]*)/;

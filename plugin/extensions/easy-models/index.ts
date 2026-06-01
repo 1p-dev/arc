@@ -246,6 +246,66 @@ function readAnthropicOAuthToken(): string | null {
   }
 }
 
+// ── Provider auth detection ─────────────────────────────────────────────
+// The picker must only advertise models the operator can actually call. A
+// row is not just useless without a credential — selecting it falls through
+// to another provider's model and inherits ITS rate limit (e.g. a
+// subscription-only box with no OpenAI API key would offer the direct-OpenAI
+// "pro"/1M rows, and picking one silently routed to Anthropic and hit the
+// Claude subscription cap). So each catalogue is gated on its provider's auth.
+//
+// Tri-state on purpose: a provider is suppressed only when we can POSITIVELY
+// confirm it has no credential (auth-profiles.json readable + no matching
+// profile secret + no env key). If the profile store can't be read at all we
+// return "unknown" and callers fail OPEN — a transient read error must never
+// blank the picker.
+
+type AuthState = "present" | "absent" | "unknown";
+
+function readAuthProfiles(): Record<
+  string,
+  { type?: string; access?: string; apiKey?: string }
+> | null {
+  const p = resolveAuthProfilesPath();
+  if (!p) return null;
+  try {
+    const raw = fs.readFileSync(p, "utf8");
+    const parsed = JSON.parse(raw) as {
+      profiles?: Record<string, { type?: string; access?: string; apiKey?: string }>;
+    };
+    return parsed.profiles ?? {};
+  } catch {
+    return null;
+  }
+}
+
+function providerAuthState(
+  profileKey: string,
+  envVars: readonly string[] = [],
+): AuthState {
+  for (const ev of envVars) {
+    if ((process.env[ev] ?? "").trim().length > 0) return "present";
+  }
+  const profiles = readAuthProfiles();
+  if (profiles == null) return "unknown";
+  const secret = profiles[profileKey]?.access ?? profiles[profileKey]?.apiKey;
+  return typeof secret === "string" && secret.trim().length > 0
+    ? "present"
+    : "absent";
+}
+
+// Codex is OAuth-subscription only (no API-key env path); the profile is the
+// sole credential source. OpenAI-direct and Anthropic can also come via env.
+function anthropicAuth(): AuthState {
+  return providerAuthState("anthropic:default", ["ANTHROPIC_API_KEY"]);
+}
+function openaiAuth(): AuthState {
+  return providerAuthState("openai:default", ["OPENAI_API_KEY"]);
+}
+function codexAuth(): AuthState {
+  return providerAuthState("openai-codex:default");
+}
+
 interface CacheFile {
   fetchedAt: number;
   entries: ModelEntry[];
@@ -304,6 +364,7 @@ async function fetchAnthropicModels(token: string, signal?: AbortSignal): Promis
 let anthropicInFlight: Promise<ModelEntry[]> | null = null;
 
 async function getAnthropicCatalog(): Promise<ModelEntry[]> {
+  if (anthropicAuth() === "absent") return [];
   if (anthropicInFlight) return anthropicInFlight;
   anthropicInFlight = (async () => {
     try {
@@ -354,6 +415,7 @@ async function getAnthropicCatalog(): Promise<ModelEntry[]> {
 }
 
 async function getOpenAICatalog(): Promise<ModelEntry[]> {
+  if (openaiAuth() === "absent") return [];
   const cached = loadCache("openai");
   if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) return cached.entries;
   const entries = CURATED_OPENAI.map((id) => OPENAI_FALLBACK[id]).filter(Boolean);
@@ -362,6 +424,7 @@ async function getOpenAICatalog(): Promise<ModelEntry[]> {
 }
 
 async function getCodexCatalog(): Promise<ModelEntry[]> {
+  if (codexAuth() === "absent") return [];
   const cached = loadCache("openai-codex");
   if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) return cached.entries;
   const entries = CURATED_CODEX.map((id) => CODEX_FALLBACK[id]).filter(Boolean);
@@ -407,6 +470,8 @@ export default definePluginEntry({
       },
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "anthropic") return undefined;
+        // No Anthropic credential → hide the whole family (augment also []).
+        if (anthropicAuth() === "absent") return { suppress: true };
         const id = ctx.modelId.trim();
         if (CURATED_ANTHROPIC.includes(id)) return undefined;
         return { suppress: true };
@@ -430,6 +495,9 @@ export default definePluginEntry({
       },
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "openai") return undefined;
+        // No OpenAI API key on this box → hide the entire direct-OpenAI
+        // family (the "pro"/1M rows) from the picker; augment also returns [].
+        if (openaiAuth() === "absent") return { suppress: true };
         const id = ctx.modelId.trim();
         if (CURATED_OPENAI.includes(id)) return undefined;
         return { suppress: true };
@@ -455,6 +523,8 @@ export default definePluginEntry({
       },
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "openai-codex") return undefined;
+        // No Codex OAuth subscription → hide the whole family (augment also []).
+        if (codexAuth() === "absent") return { suppress: true };
         const id = ctx.modelId.trim();
         if (CURATED_CODEX.includes(id)) return undefined;
         return { suppress: true };
