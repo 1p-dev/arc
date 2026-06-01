@@ -39,6 +39,9 @@ interface ProviderDef {
   /** For browser-oauth providers: the provider key passed to onboard.oauth.start. */
   oauthProvider?: string;
   oauthInstructions?: string[];
+  /** If set, a confirmation warning is shown before the auth flow starts
+   *  (e.g. to flag subscription pricing surprises). */
+  subscriptionWarning?: string;
   /** For cli-only providers: CLI commands the user must run on the gateway host. */
   cliCommands?: string[];
   cliHint?: string;
@@ -93,6 +96,25 @@ const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
       "Click the button below to sign in with your Anthropic account.",
       "After signing in, the page will display an authorization code.",
       "Copy the code and paste it below.",
+    ],
+  },
+  {
+    id: "xai",
+    name: "xAI (Grok)",
+    description: "Grok via X Premium / SuperGrok subscription",
+    color: "bg-neutral-500/10 text-neutral-600",
+    auth: "browser-oauth",
+    oauthProvider: "xai",
+    defaultModel: "xai/grok-4",
+    // Reassurance shown before sign-in: Easy doesn't expose xAI's metered
+    // server-side tools (Grok web search, x_search, code_execution), so a
+    // subscription sign-in cannot incur per-call API charges.
+    subscriptionWarning:
+      "Grok runs on your X Premium or SuperGrok subscription. Easy doesn't use xAI's metered server-side tools (web search, X search, remote code execution), so your usage is completely covered by the subscription -- no per-call API charges.",
+    oauthInstructions: [
+      "Click the button below to sign in with your xAI account.",
+      "After signing in, your browser will redirect to a localhost page -- this is expected to fail.",
+      "Copy the full URL from your browser address bar and paste it below.",
     ],
   },
 ];
@@ -180,6 +202,13 @@ interface Props {
   onSuccess?: () => void;
   /** Auto-select a provider on mount by its ProviderDef id (e.g. "claude-code", "codex", "openrouter"). */
   initialProviderId?: string;
+  /** Force the just-connected provider to become the default model even in
+   *  embedded mode. Used by the bootstrap "Fix your provider connection" recovery
+   *  modal: after the onboarding chat fails on a dead provider, adding a working
+   *  one must repoint the (broken) default BEFORE the add-triggered restart --
+   *  otherwise the reload just re-runs the dead model. Settings leaves this off so
+   *  adding a 2nd provider there doesn't hijack the operator's routing. */
+  forceDefaultOnConnect?: boolean;
 }
 
 type Phase =
@@ -205,7 +234,7 @@ function stripApiSuffix(input: string, isOllama: boolean): string {
   return trimmed.replace(/\/v1$/i, "");
 }
 
-export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProviderId }: Props) {
+export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProviderId, forceDefaultOnConnect }: Props) {
   const gw = useGateway();
 
   const [phase, setPhase] = useState<Phase>("select");
@@ -222,6 +251,8 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
   const [showRedirectWarning, setShowRedirectWarning] = useState(false);
   const [redirectWarningPhase, setRedirectWarningPhase] = useState<"words" | "buttons" | "explain" | null>(null);
   const [visibleWords, setVisibleWords] = useState(0);
+  // Provider whose subscription-pricing warning is being shown before sign-in.
+  const [pricingWarningProvider, setPricingWarningProvider] = useState<ProviderDef | null>(null);
 
   // Custom provider fields
   const [cpName, setCpName] = useState("");
@@ -242,7 +273,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
   // Auto-select provider on mount when initialProviderId is set.
   const autoSelectedRef = useRef(false);
 
-  const handleSelect = (provider: ProviderDef) => {
+  const proceedSelect = (provider: ProviderDef) => {
     setSelected(provider);
     setApiKey("");
     setTokenValue("");
@@ -260,6 +291,15 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
     } else {
       setPhase("enter-key");
     }
+  };
+
+  const handleSelect = (provider: ProviderDef) => {
+    // Gate providers with a pricing surprise behind a confirmation first.
+    if (provider.subscriptionWarning) {
+      setPricingWarningProvider(provider);
+      return;
+    }
+    proceedSelect(provider);
   };
 
   const handleSelectOther = () => {
@@ -352,10 +392,17 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
         patch.env = { vars: { [envVarName]: apiKey.trim() } };
       }
 
-      // Set default model if none is configured and this provider has one.
+      // Point the default model at the provider the operator just connected.
+      // In the onboarding gate (not embedded) we OVERRIDE any existing primary:
+      // a default is seeded (anthropic/claude-opus-4-8), so "only if unset" never
+      // fires and re-selecting after a dead provider makes no difference -- the
+      // system stays pinned to the seeded model. The just-connected provider is
+      // the one they want. In embedded/settings mode we only fill an empty
+      // default (adding a 2nd provider there must not hijack routing -- the
+      // operator uses the Model Routing editor for that).
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const currentPrimary = (configPayload.config as any)?.agents?.defaults?.model?.primary;
-      if (!currentPrimary && selected?.defaultModel) {
+      if (selected?.defaultModel && (!currentPrimary || !embedded || forceDefaultOnConnect)) {
         patch.agents = { defaults: { model: { primary: selected.defaultModel } } };
       }
 
@@ -388,7 +435,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [gw, envVarName, apiKey, selected, canSaveKey]);
+  }, [gw, envVarName, apiKey, selected, canSaveKey, embedded, forceDefaultOnConnect]);
 
   // Save custom provider (base URL + API key + model) via config.patch.
   const canSaveCustom = cpName.trim().length > 0 && cpBaseUrl.trim().length > 0;
@@ -502,10 +549,12 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
         },
       };
 
-      // Set default model if none is configured.
+      // Point the default at this provider in the gate (override the seeded
+      // primary); only-if-unset in embedded/settings. See handleSaveKey above
+      // for the rationale.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const currentPrimary = (configPayload.config as any)?.agents?.defaults?.model?.primary;
-      if (!currentPrimary && models.length > 0) {
+      if (models.length > 0 && (!currentPrimary || !embedded || forceDefaultOnConnect)) {
         patch.agents = { defaults: { model: { primary: `${providerId}/${models[0].id}` } } };
       }
 
@@ -528,7 +577,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [gw, cpName, cpBaseUrl, cpApiKey, cpApiType, canSaveCustom]);
+  }, [gw, cpName, cpBaseUrl, cpApiKey, cpApiType, canSaveCustom, embedded, forceDefaultOnConnect]);
 
   // Save token via onboard.auth.token RPC (writes to auth-profiles.json).
   const handleSaveToken = useCallback(async () => {
@@ -540,6 +589,11 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
       const res = await gw.request("onboard.auth.token", {
         provider: selected.tokenProvider,
         token: tokenValue.trim(),
+        // In the first-run gate, make this the default model even if a primary
+        // is already seeded -- so re-selecting after a dead provider takes
+        // effect. Off in embedded/settings (don't hijack routing), EXCEPT the
+        // bootstrap recovery modal which sets forceDefaultOnConnect.
+        forceDefaultModel: !embedded || !!forceDefaultOnConnect,
       });
 
       if (!res.ok) {
@@ -552,7 +606,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [gw, selected, tokenValue, canSaveToken]);
+  }, [gw, selected, tokenValue, canSaveToken, embedded, forceDefaultOnConnect]);
 
   // Start browser OAuth flow (ChatGPT / Anthropic).
   const startOAuthFlow = useCallback(async (provider: ProviderDef) => {
@@ -599,6 +653,10 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
       const res = await gw.request("onboard.oauth.callback", {
         sessionId: oauthSessionId,
         callbackUrl: url,
+        // First-run gate: make the just-connected provider the default model
+        // even if a primary is seeded. Off in embedded/settings, EXCEPT the
+        // bootstrap recovery modal (forceDefaultOnConnect).
+        forceDefaultModel: !embedded || !!forceDefaultOnConnect,
       });
       if (!res.ok) {
         throw new Error(res.error?.message ?? "OAuth callback failed");
@@ -608,7 +666,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [gw, oauthSessionId, callbackUrl]);
+  }, [gw, oauthSessionId, callbackUrl, embedded, forceDefaultOnConnect]);
 
   const handleRetry = () => {
     if (selected?.auth === "paste-token") {
@@ -656,8 +714,53 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
     }
   }, [gwStatus, phase, embedded, recheck]);
 
+  const oauthProviderName =
+    selected?.oauthProvider === "anthropic"
+      ? "Anthropic"
+      : selected?.oauthProvider === "xai"
+        ? "xAI"
+        : "ChatGPT";
+
   const phaseContent = (
     <>
+
+          {/* Subscription pricing warning -- shown before sign-in so users
+              aren't surprised by usage charges (e.g. xAI tool calls). */}
+          {pricingWarningProvider && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+              <div className="bg-card border border-border rounded-xl p-6 max-w-sm mx-4 space-y-4 shadow-lg">
+                <div className="flex gap-2.5">
+                  <AlertTriangle className="w-5 h-5 text-[hsl(var(--status-warn))] shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      Before you connect {pricingWarningProvider.name}
+                    </h3>
+                    <p className="text-sm text-muted-foreground leading-relaxed">
+                      {pricingWarningProvider.subscriptionWarning}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex gap-3">
+                  <button
+                    onClick={() => setPricingWarningProvider(null)}
+                    className="px-4 h-11 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={() => {
+                      const p = pricingWarningProvider;
+                      setPricingWarningProvider(null);
+                      proceedSelect(p);
+                    }}
+                    className="flex-1 h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-opacity"
+                  >
+                    Got it, continue
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Phase: select provider */}
           {phase === "select" && (
@@ -795,7 +898,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
                   }}
                   className="flex items-center justify-center gap-2 w-full h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-opacity"
                 >
-                  {selected.oauthProvider === "anthropic" ? "Sign in with Anthropic" : "Sign in with ChatGPT"}
+                  {`Sign in with ${oauthProviderName}`}
                   <ExternalLink className="w-4 h-4" />
                 </button>
               ) : (
@@ -805,7 +908,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
                   rel="noopener noreferrer"
                   className="flex items-center justify-center gap-2 w-full h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-opacity"
                 >
-                  {selected.oauthProvider === "anthropic" ? "Sign in with Anthropic" : "Sign in with ChatGPT"}
+                  {`Sign in with ${oauthProviderName}`}
                   <ExternalLink className="w-4 h-4" />
                 </a>
               )}
@@ -866,8 +969,8 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
                       <div className="space-y-4">
                         <h3 className="text-sm font-semibold text-foreground">Here's what will happen</h3>
                         <div className="space-y-3 text-sm text-muted-foreground">
-                          <p>You'll sign in to ChatGPT in a new browser tab. That part is normal.</p>
-                          <p>After you sign in, ChatGPT will redirect your browser to a page that <strong className="text-foreground">won't load</strong>. It will look broken -- a connection error, a blank page, something like that.</p>
+                          <p>You'll sign in to {oauthProviderName} in a new browser tab. That part is normal.</p>
+                          <p>After you sign in, {oauthProviderName} will redirect your browser to a page that <strong className="text-foreground">won't load</strong>. It will look broken -- a connection error, a blank page, something like that.</p>
                           <p><strong className="text-foreground">This is expected.</strong> The page doesn't need to load.</p>
                           <p>What you need is the <strong className="text-foreground">URL in your address bar</strong>. It will look something like:</p>
                           <code className="block text-xs bg-muted px-3 py-2 rounded-lg break-all">
