@@ -739,6 +739,19 @@
   border-color: hsl(var(--primary) / 0.4) !important;
   border-style: dashed !important;
 }
+
+/* Login left-panel dot grid: a slow diagonal drift. The shift is one
+   full 32px tile so the loop is seamless. */
+@keyframes dot-grid-drift {
+  from { background-position: 0 0; }
+  to { background-position: 32px 32px; }
+}
+.dot-grid-drift {
+  animation: dot-grid-drift 24s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dot-grid-drift { animation: none; }
+}
 /* Solid black when hovering directly over the composer as a drop target */
 .dropzone-mesh[data-dragging] .composer-root:hover {
   border-color: hsl(var(--foreground)) !important;

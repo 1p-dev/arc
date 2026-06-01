@@ -109,12 +109,12 @@ export function SetupForm({ initialError }: SetupFormProps) {
     <div className="auth-mobile-dark min-h-screen flex bg-background">
       {/* Left decorative panel — sits on the dark slate brand surface */}
       <div className="hidden lg:flex lg:w-[45%] relative overflow-hidden text-white" style={{ backgroundColor: EASY_SURFACE }}>
-        <div className="absolute inset-0 opacity-[0.07]" style={{
+        <div className="dot-grid-drift absolute inset-0 opacity-[0.07]" style={{
           backgroundImage: `radial-gradient(circle at 1px 1px, #ffffff 1px, transparent 0)`,
           backgroundSize: '32px 32px',
         }} />
         <div className="relative z-10 flex flex-col justify-between p-12 w-full">
-          <EasyLogo className="h-14 -ml-2 mt-8" />
+          <EasyLogo className="h-[35px] -ml-[3px] mt-3" />
 
           <div className="space-y-6 max-w-sm">
             <h2 className="text-3xl font-bold leading-tight tracking-tight">
@@ -136,7 +136,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
         {/* Mobile logo — the page itself is the slate brand surface here, so the
             logo PNG (same bg) blends straight in with no card or band */}
         <div className="lg:hidden flex justify-center pt-12 pb-2">
-          <EasyLogo className="h-8" />
+          <EasyLogo className="h-7" />
         </div>
 
         <div className="flex-1 flex items-center justify-center px-6 pb-10 sm:px-12 lg:p-12">
