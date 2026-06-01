@@ -327,13 +327,16 @@ function accessibleSystems(agentId?: string): MemorySystemRow[] {
   return listMemorySystems().filter((row) => accessCheck(row, agentId).w);
 }
 
-/** Read WRITE.md for a system; fallback message if missing. */
-function readWriteMd(systemRoot: string): string {
+/** Read WRITE.md for a system; fallback message if missing. The fallback names
+ *  the canonical inbox path, which differs by layout: legacy engrams file at
+ *  the root `inbox/`, modern systems under `memory/inbox/`. */
+function readWriteMd(systemRoot: string, isLegacyEngram: boolean): string {
   const writePath = path.join(systemRoot, "WRITE.md");
   try {
     return require("fs").readFileSync(writePath, "utf8") as string;
   } catch {
-    return "_(WRITE.md missing from this system. Apply minimal filing: drop content into `memory/inbox/` with a dated filename like `YYYY-MM-DD-short-slug.md`. Consider creating WRITE.md to capture the filing rules going forward.)_";
+    const inbox = isLegacyEngram ? "`inbox/`" : "`memory/inbox/`";
+    return `_(WRITE.md missing from this system. Apply minimal filing: drop content into ${inbox} with a dated filename like \`YYYY-MM-DD-short-slug.md\`. Consider creating WRITE.md to capture the filing rules going forward.)_`;
   }
 }
 
@@ -377,7 +380,15 @@ function renderSingleSystemGuide(row: MemorySystemRow): string {
   if (styleSkill) {
     lines.push(`- **Write protocol skill**: \`${styleSkill}\` — load with \`skills_load\` for the canonical writer rules. WRITE.md below carries this system's local tweaks (if any).`);
   }
-  lines.push(`- **Fold-indexed zone**: everything under \`${row.system_root}/memory/\` is indexed for semantic search. Anything outside \`memory/\` (\`system/\`, root-level files, \`suggestions/\`) is NOT indexed.`);
+  // Legacy engrams index the whole system root (root-level inbox/, engram/concepts/);
+  // modern two-zone systems only index the `memory/` subtree. Branch on the flag so
+  // agents don't file into a non-indexed `memory/` subdir on legacy engrams.
+  const indexedRoot = row.is_legacy_engram ? row.system_root : `${row.system_root}/memory`;
+  const indexLabel = row.is_legacy_engram ? "root" : "`memory/`";
+  const outsideLabel = row.is_legacy_engram
+    ? "root-level files, `engram/`, `inbox/`"
+    : "`memory/` siblings";
+  lines.push(`- **Fold-indexed zone**: everything under \`${indexedRoot}\` is indexed for semantic search. Anything outside ${indexLabel} (\`system/\`, ${outsideLabel}, \`suggestions/\`) is NOT indexed.`);
   if (row.audience === "public") {
     lines.push("");
     lines.push(PUBLIC_NOTE);
@@ -397,18 +408,24 @@ function renderSingleSystemGuide(row: MemorySystemRow): string {
       : "## WRITE.md (filing rules — read in full before saving)",
   );
   lines.push("");
-  lines.push(readWriteMd(row.system_root));
+  lines.push(readWriteMd(row.system_root, row.is_legacy_engram));
   lines.push("");
   lines.push("---");
   lines.push("");
   lines.push("## How to save");
   lines.push("");
+  // Legacy engrams keep inbox/concepts at the system root (or under engram/);
+  // modern systems nest everything under memory/. Keep the path guidance in
+  // step "decide the destination" consistent with the Fold-indexed zone above.
+  const destGuidance = row.is_legacy_engram
+    ? "Most entries land in `inbox/` (Fold-indexed, picked up by the engram sleep agent for consolidation); some systems route straight into `concepts/<cat>/` or `events/`. Everything under the system root is indexed except `system/` and `suggestions/`."
+    : "Most entries land in `memory/inbox/` (Fold-indexed, picked up by the engram sleep agent for consolidation); some systems route straight into `memory/concepts/<cat>/` or `memory/events/`. Everything under `memory/` is indexed; nothing else is.";
   if (styleSkill) {
     lines.push(
       `1. If you haven't already, \`skills_load({ name: "${styleSkill}" })\` to get the canonical writer protocol. Then apply any local overrides in WRITE.md above.`,
     );
     lines.push(
-      "2. Decide the destination path inside the system root. Most entries land in `memory/inbox/` (Fold-indexed, picked up by the engram sleep agent for consolidation); some systems route straight into `memory/concepts/<cat>/` or `memory/events/`. Everything under `memory/` is indexed; nothing else is.",
+      `2. Decide the destination path inside the system root. ${destGuidance}`,
     );
     lines.push(
       "3. Use `write` or `workspace_write_file` to create the file. Pick a dated, kebab-case filename like `YYYY-MM-DD-short-slug.md` unless the skill or WRITE.md says otherwise.",
@@ -418,7 +435,7 @@ function renderSingleSystemGuide(row: MemorySystemRow): string {
     );
   } else {
     lines.push(
-      "1. Decide the destination path inside the system root per WRITE.md. Most entries land in `memory/inbox/` (Fold-indexed, picked up by the engram sleep agent for consolidation); some systems route straight into `memory/concepts/<cat>/` or `memory/events/`. Everything under `memory/` is indexed; nothing else is.",
+      `1. Decide the destination path inside the system root per WRITE.md. ${destGuidance}`,
     );
     lines.push(
       "2. Use `write` or `workspace_write_file` to create the file. Pick a dated, kebab-case filename like `YYYY-MM-DD-short-slug.md` unless WRITE.md says otherwise.",
