@@ -247,6 +247,12 @@ export function ContextUsageIndicator({
                 be paraphrased or dropped, and the assistant cannot re-read the
                 originals afterwards.
               </span>
+              <span className="block">
+                Automatic compaction is active on this thread -- it will
+                trigger on its own as the context fills up. Manually
+                compacting now is only worthwhile if you want a clean break
+                or you're about to switch to a smaller model.
+              </span>
               {/* Visual usage bar -- no prose. Width clamped to 100%; if the
                   underlying value exceeds the window the bar pins full and
                   the colour goes destructive. */}
@@ -266,13 +272,28 @@ export function ContextUsageIndicator({
               </span>
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Not now</AlertDialogCancel>
+          {/*
+            Inverted layout:
+              - LEFT: "Compact now" -- the destructive-ish action -- in a
+                muted grey so it doesn't draw the eye. Automatic compaction
+                handles this for you; doing it now is the heavier choice.
+              - RIGHT: "Not now" -- the safer default -- in primary blue,
+                which Radix reads as the preferred action and (helpfully)
+                gives it the default focus.
+            sm:flex-row-reverse is the trick: shadcn's AlertDialogFooter
+            renders Cancel/Action in shadcn order; reversing on >= sm puts
+            Action on the left visually while keeping a11y/focus order sane.
+          */}
+          <AlertDialogFooter className="sm:flex-row-reverse">
+            <AlertDialogCancel className="bg-primary text-primary-foreground hover:bg-primary/90 mt-0">
+              Not now
+            </AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
                 setConfirmOpen(false);
                 onCompactRequest();
               }}
+              className="bg-muted text-muted-foreground hover:bg-muted/80 border border-border"
             >
               Compact now
             </AlertDialogAction>
