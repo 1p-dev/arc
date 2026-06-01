@@ -24,16 +24,20 @@ import { useMemo, useState } from "react";
 import type { ModelChoice, SessionRow } from "@/monitors/hooks";
 import { useConnectedModels } from "@/monitors/hooks";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
+// Plain Dialog, not AlertDialog: AlertDialog deliberately suppresses
+// outside-click dismissal (its semantic is "you must consciously
+// dismiss"). Frank wants this one to close on backdrop click like a
+// regular modal -- Dialog does that natively + adds the small X close
+// in the corner for free.
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 
 /** Format n as "23k", "1.2M", or "0". */
 function formatTokens(n: number | undefined): string {
@@ -230,23 +234,11 @@ export function ContextUsageIndicator({
       >
         {gauge}
       </button>
-      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        {/*
-          AlertDialog deliberately ignores outside clicks by default
-          (the "you must consciously dismiss" semantic that distinguishes
-          AlertDialog from plain Dialog). Frank wants this one to behave
-          like a regular dialog: click anywhere on the backdrop and it
-          dismisses without doing anything. onPointerDownOutside still
-          fires under the alert-dialog primitive; we just close manually
-          via state. onEscapeKeyDown stays default (Esc also dismisses).
-        */}
-        <AlertDialogContent
-          onPointerDownOutside={() => setConfirmOpen(false)}
-          onInteractOutside={() => setConfirmOpen(false)}
-        >
-          <AlertDialogHeader>
-            <AlertDialogTitle>Compact this thread now?</AlertDialogTitle>
-            <AlertDialogDescription className="space-y-2">
+      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Compact this thread now?</DialogTitle>
+            <DialogDescription className="space-y-2">
               <span className="block">
                 Compacting is useful: it summarises the older parts of this
                 conversation and frees up room in the model's context window so
@@ -282,45 +274,37 @@ export function ContextUsageIndicator({
                   />
                 </span>
               </span>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
+            </DialogDescription>
+          </DialogHeader>
           {/*
-            Inverted layout:
-              - LEFT: "Compact now" -- the destructive-ish action -- in a
-                muted grey so it doesn't draw the eye. Automatic compaction
-                handles this for you; doing it now is the heavier choice.
-              - RIGHT: "Not now" -- the safer default -- in primary blue,
-                which Radix reads as the preferred action and (helpfully)
-                gives it the default focus.
-            sm:flex-row-reverse is the trick: shadcn's AlertDialogFooter
-            renders Cancel/Action in shadcn order; reversing on >= sm puts
-            Action on the left visually while keeping a11y/focus order sane.
+            "Compact now" on the LEFT in muted grey (the heavier choice;
+            auto-compaction makes this optional). "Not now" on the RIGHT
+            in primary blue, autoFocused as the safer default. Dialog
+            doesn't ship the AlertDialog flex-row-reverse trick, so the
+            DOM order matches visual order directly.
           */}
-          {/*
-            sm:flex-row-reverse puts AlertDialogAction (the "Compact now"
-            button, second in DOM order) on the visual LEFT and AlertDialog
-            Cancel ("Not now") on the visual RIGHT, matching Frank's call.
-            sm:justify-between pushes them to opposite edges of the footer
-            instead of clustering them; sm:!space-x-0 kills shadcn's
-            default `space-x-2` which would otherwise add a redundant gap
-            on the wrong side under row-reverse.
-          */}
-          <AlertDialogFooter className="sm:flex-row-reverse sm:justify-between sm:!space-x-0">
-            <AlertDialogCancel className="bg-primary text-primary-foreground hover:bg-primary/90 mt-0">
-              Not now
-            </AlertDialogCancel>
-            <AlertDialogAction
+          <DialogFooter className="sm:flex-row sm:justify-between">
+            <Button
+              type="button"
+              variant="outline"
               onClick={() => {
                 setConfirmOpen(false);
                 onCompactRequest();
               }}
-              className="bg-muted text-muted-foreground hover:bg-muted/80 border border-border"
+              className="bg-muted text-muted-foreground hover:bg-muted/80"
             >
               Compact now
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+            </Button>
+            <Button
+              type="button"
+              autoFocus
+              onClick={() => setConfirmOpen(false)}
+            >
+              Not now
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
