@@ -5,6 +5,7 @@ import {
   sessionIndexOnEnd,
   sessionIndexOnMessage,
   sessionIndexOnStart,
+  sessionIndexSetLastTurnPromptTokens,
 } from "../session-index.js";
 import { emitSessionIndexUpdated } from "../events/publishers.js";
 import { autoTouchForSession as autoTouchForSessionV4 } from "../runtime/dispatcher.js";
@@ -120,6 +121,24 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
       sessionIndexAddTokens(sessionKey, input, output, lastTurnPromptTokens);
     } catch (err) {
       api.logger.warn(`session-index: llm_output failed: ${err}`);
+    }
+  });
+
+  // Compaction trims the transcript on disk and emits `after_compaction` with
+  // the POST-compaction tokenCount. No `llm_output` fires (no API call) so
+  // `lastTurnPromptTokens` would otherwise sit at the stale pre-compaction
+  // value until the operator's next message -- which keeps the model picker
+  // reporting "Too small" on a thread the operator has just compacted. Write
+  // the post-compaction size directly so the picker rechecks immediately.
+  api.on("after_compaction", (_event: any, ctx: any) => {
+    const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+    if (!sessionKey) return;
+    const tokenCount = typeof _event.tokenCount === "number" ? _event.tokenCount : null;
+    if (tokenCount == null || !Number.isFinite(tokenCount) || tokenCount < 0) return;
+    try {
+      sessionIndexSetLastTurnPromptTokens(sessionKey, tokenCount);
+    } catch (err) {
+      api.logger.warn(`session-index: after_compaction failed: ${err}`);
     }
   });
 }

@@ -377,6 +377,26 @@ export function sessionIndexSetModel(sessionKey: string, model: string): void {
   ).run(...sqlParams(model, now(), sessionKey));
 }
 
+/**
+ * Replace `lastTurnPromptTokens` directly, without bumping inputTokens or any
+ * other field. Used by the `after_compaction` hook: compaction trims the
+ * transcript on disk but emits no `llm_output`, so the per-turn column would
+ * otherwise stay at its stale pre-compaction value until the next message --
+ * which is exactly what makes the model picker continue to report "Too small"
+ * on a thread the operator has just compacted.
+ *
+ * `tokens` is the post-compaction token count from the after_compaction event.
+ * Accepts 0 (a reset to empty); rejects negatives and non-finite values.
+ */
+export function sessionIndexSetLastTurnPromptTokens(sessionKey: string, tokens: number): void {
+  if (!sessionKey) return;
+  if (typeof tokens !== "number" || !Number.isFinite(tokens) || tokens < 0) return;
+  const db = getDb();
+  db.prepare(
+    "UPDATE session_index SET lastTurnPromptTokens = ?, updatedAt = ? WHERE sessionKey = ?",
+  ).run(...sqlParams(Math.floor(tokens), now(), sessionKey));
+}
+
 /** Update title on a session (called when UI or auto-title sets a label). */
 export function sessionIndexSetTitle(sessionKey: string, title: string | null): void {
   const db = getDb();
