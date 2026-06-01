@@ -18,7 +18,8 @@ export type LLMErrorCategory =
   | { type: "auth"; provider?: string; raw: string }
   | { type: "timeout"; raw: string }
   | { type: "model_error"; raw: string }
-  | { type: "context_overflow"; raw: string };
+  | { type: "context_overflow"; raw: string }
+  | { type: "transcript_corrupt"; raw: string };
 
 const URL_RE = /https?:\/\/[^\s)>"']+/i;
 
@@ -29,7 +30,10 @@ const URL_RE = /https?:\/\/[^\s)>"']+/i;
  */
 export function classifyLLMError(text: string | undefined | null): LLMErrorCategory | null {
   if (!text) return null;
-  const t = text.toLowerCase();
+  // Drop backticks before matching: providers (and our own copy) wrap tokens
+  // like `tool_use_id` in code spans, and we don't want those to defeat the
+  // word patterns below.
+  const t = text.toLowerCase().replace(/`/g, "");
 
   // Quota exhausted: more specific than rate-limit; check first.
   // Anthropic's wording: "You're out of extra usage. Add more at <url>"
@@ -95,6 +99,16 @@ export function classifyLLMError(text: string | undefined | null): LLMErrorCateg
     return { type: "context_overflow", raw: text };
   }
 
+  // Transcript / session corruption: the stored conversation is internally
+  // inconsistent (a tool_result with no matching tool_use, a tool_use with no
+  // tool_result, a missing tool-call input, or non-alternating roles). The
+  // provider rejects the whole request and the raw text is pure developer
+  // noise ("messages.4.content.0: unexpected tool_use_id ..."). Switching model
+  // can't fix it — the only recovery is a fresh session.
+  if (isTranscriptCorruptError(t)) {
+    return { type: "transcript_corrupt", raw: text };
+  }
+
   // Generic upstream model error: only classify if the text starts with
   // "Error:" or similar marker — otherwise we'd over-trigger on assistant
   // content discussing errors (e.g. tutorial responses).
@@ -103,6 +117,40 @@ export function classifyLLMError(text: string | undefined | null): LLMErrorCateg
   }
 
   return null;
+}
+
+/** Matches the family of "the conversation history is internally inconsistent"
+ *  errors. `t` is already lower-cased with backticks stripped. */
+function isTranscriptCorruptError(t: string): boolean {
+  return (
+    /unexpected tool_use_id found in tool_result/.test(t) ||
+    /each tool_result block must have a corresponding tool_use block/.test(t) ||
+    /each tool_use block must have a corresponding tool_result block/.test(t) ||
+    /tool_use ids?\s+(?:were|was) found without tool_result/.test(t) ||
+    /tool call input missing/.test(t) ||
+    /session history looks corrupted/.test(t) ||
+    /message ordering conflict/.test(t) ||
+    /roles must alternate/.test(t) ||
+    /incorrect role information/.test(t)
+  );
+}
+
+/** User-facing copy that should be shown *instead of* the raw provider text.
+ *
+ *  Returns `null` for categories whose message already comes back as a clean,
+ *  user-ready sentence from the gateway (rate limit, billing/quota, context
+ *  overflow) — those are shown verbatim. Only the developer-facing classes get
+ *  rewritten here. */
+export function describeLLMError(category: LLMErrorCategory): { title: string; hint?: string } | null {
+  switch (category.type) {
+    case "transcript_corrupt":
+      return {
+        title: "This chat's history got out of sync",
+        hint: "A tool result lost its matching step, so the model rejected the conversation. Start a new chat to carry on — your other chats aren't affected.",
+      };
+    default:
+      return null;
+  }
 }
 
 function detectProvider(lowered: string): string | undefined {

@@ -220,14 +220,14 @@ export const UserMessage = memo(function UserMessage() {
   if (fileParts.length > 0) {
     return (
       <div className="flex items-start gap-3 flex-row-reverse">
-        <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm" draggable={false} />
+        <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 -mr-11 ring-2 ring-card shadow-sm" draggable={false} />
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
         <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
           {operatorName}
         </div>
         <div className="text-foreground text-base max-w-full">
           {hasText && (
-            <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl px-4 py-2.5 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
+            <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl px-3.5 py-2 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
               <SmartText text={textContent} />
             </div>
           )}
@@ -291,14 +291,14 @@ export const UserMessage = memo(function UserMessage() {
   if (imageParts.length > 0) {
     return (
       <div className="flex items-start gap-3 flex-row-reverse">
-        <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm" draggable={false} />
+        <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 -mr-11 ring-2 ring-card shadow-sm" draggable={false} />
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
         <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
           {operatorName}
         </div>
         <div className="text-foreground text-base max-w-full">
           {hasText && (
-            <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl px-4 py-2.5 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
+            <div className="bg-[hsl(var(--brand-icon)/0.08)] text-foreground rounded-t-2xl px-3.5 py-2 leading-relaxed border border-b-0 border-[hsl(var(--brand-icon)/0.12)]">
               <SmartText text={textContent} />
             </div>
           )}
@@ -337,7 +337,7 @@ export const UserMessage = memo(function UserMessage() {
 
   return (
     <div className="flex items-start gap-3 flex-row-reverse">
-        <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm" draggable={false} />
+        <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 -mr-11 ring-2 ring-card shadow-sm" draggable={false} />
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
         <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
           {operatorName}
@@ -361,7 +361,7 @@ export const UserMessage = memo(function UserMessage() {
         </div>
       ) : (
         <div
-          className="mt-2 bg-card text-foreground rounded-lg px-4 py-2.5 text-base leading-relaxed max-w-[95vw] sm:max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-border"
+          className="mt-2 bg-card text-foreground rounded-lg px-3.5 py-2 text-base leading-relaxed max-w-[95vw] sm:max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-border"
         >
           {interruptedAt ? (
             <SmartText text={textContent} />
