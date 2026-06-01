@@ -2,18 +2,19 @@
 // states, the message list, and the composer + voice orb. Wires the message
 // callbacks and streaming flags into context for the message components.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ThreadPrimitive, ComposerPrimitive } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
-import { Loader2 } from "lucide-react";
+import { ArrowDown, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useNow } from "@/hooks/useNow";
 import VoiceOrb from "@/components/voice/VoiceOrb";
 import FlowingRope from "@/components/FlowingRope";
 import { SubagentInlineToggle } from "@/components/chat/HandoffCard";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { ArtifactStreamingContext, HandoffContext, MessageCallbacksContext, type MessageCallbacks } from "./contexts";
+import { ArtifactStreamingContext, HandoffContext, MessageCallbacksContext, NowContext, type MessageCallbacks } from "./contexts";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
 import { UserMessage } from "./UserMessage";
@@ -130,6 +131,121 @@ function LoadOlderSentinel({ loadOlder }: { loadOlder: () => void }) {
   );
 }
 
+/** Hosts the single relative-time ticker. Isolated in its own component so the
+ *  30s tick re-renders only the NowContext consumers (the timestamp leaves),
+ *  not the whole Thread -- `children` keeps a stable reference across ticks. */
+function NowProvider({ children }: { children: ReactNode }) {
+  const now = useNow();
+  return <NowContext.Provider value={now}>{children}</NowContext.Provider>;
+}
+
+/** Floating "New messages" pill, shown above the composer when messages arrive
+ *  while the operator is scrolled up; clicking it jumps to the bottom. Driven
+ *  off the viewport DOM node (not assistant-ui internals) so we keep the
+ *  library's "stay pinned only when already at bottom" behaviour and add the
+ *  notification on top of it. */
+function NewMessagesPill({
+  viewportRef,
+  contentRef,
+}: {
+  viewportRef: RefObject<HTMLDivElement>;
+  contentRef: RefObject<HTMLDivElement>;
+}) {
+  const [show, setShow] = useState(false);
+  // The content height last seen while the operator was at the bottom. New
+  // content -- a fresh message OR an existing reply streaming in -- pushes
+  // scrollHeight past this baseline while scrolled up, which is what surfaces
+  // the pill. Tracking height (not message count) catches streaming replies,
+  // which grow one message rather than adding a new one.
+  const baselineRef = useRef(0);
+  const initialisedRef = useRef(false);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+
+    // "Following" means within ~20% of a screen from the bottom. A smaller slack
+    // made a streaming reply that landed just short of the bottom keep
+    // re-triggering the pill; 20% absorbs that and counts it as still following.
+    const isNearBottom = () =>
+      el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * 0.2;
+
+    const sync = () => {
+      if (!initialisedRef.current) {
+        // First measurement: treat whatever is already there as seen.
+        initialisedRef.current = true;
+        baselineRef.current = el.scrollHeight;
+        setShow(false);
+        return;
+      }
+      if (isNearBottom()) {
+        baselineRef.current = el.scrollHeight;
+        setShow(false);
+      } else if (el.scrollHeight > baselineRef.current + 4) {
+        setShow(true);
+      }
+    };
+
+    sync();
+    el.addEventListener("scroll", sync, { passive: true });
+    // Content growth (a streaming reply) fires no scroll event, so observe the
+    // message list's size directly.
+    const ro = new ResizeObserver(sync);
+    if (contentRef.current) ro.observe(contentRef.current);
+    return () => {
+      el.removeEventListener("scroll", sync);
+      ro.disconnect();
+    };
+  }, [viewportRef, contentRef]);
+
+  if (!show) return null;
+
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-full mb-2 flex justify-center z-20">
+      <button
+        type="button"
+        onClick={() => {
+          const el = viewportRef.current;
+          // Instant, not smooth: a smooth scroll chases a moving target while a
+          // reply streams in and lands short, re-triggering the pill. Jumping to
+          // the bottom lets assistant-ui re-pin and follow the stream.
+          el?.scrollTo({ top: el.scrollHeight, behavior: "auto" });
+        }}
+        className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-lg ring-1 ring-black/5 transition-colors hover:bg-primary/90"
+      >
+        <ArrowDown className="h-3.5 w-3.5" />
+        New messages
+      </button>
+    </div>
+  );
+}
+
+/** Jumps to the bottom when the operator's own message is appended (role
+ *  "user"), so sending while scrolled up follows the conversation -- without
+ *  re-introducing the yank for incoming assistant messages. Streaming assistant
+ *  chunks keep the selected value `null`, so the effect stays quiet for them.
+ *  Uses an instant scroll so we land at the bottom and let assistant-ui pin the
+ *  subsequent streamed reply (a smooth scroll targets a stale scrollHeight and
+ *  ends just short of the growing bottom). */
+function ScrollOnUserSend({ viewportRef }: { viewportRef: RefObject<HTMLDivElement> }) {
+  const lastOwnMessageId = useAuiState((s) => {
+    const msgs = s.thread.messages;
+    const last = msgs[msgs.length - 1];
+    return last?.role === "user" ? last.id : null;
+  });
+  const prevRef = useRef(lastOwnMessageId);
+
+  useEffect(() => {
+    if (lastOwnMessageId && lastOwnMessageId !== prevRef.current) {
+      const el = viewportRef.current;
+      el?.scrollTo({ top: el.scrollHeight, behavior: "auto" });
+    }
+    prevRef.current = lastOwnMessageId;
+  }, [lastOwnMessageId, viewportRef]);
+
+  return null;
+}
+
 const Thread = ({
   welcomeMessage,
   composerExtra,
@@ -188,6 +304,7 @@ const Thread = ({
   // Scroll-to-message: after messages render, find the Nth message and scroll + highlight it.
   const scrollAttempted = useRef<number | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (adjustedScrollIndex == null || adjustedScrollIndex === scrollAttempted.current) return;
     let attempts = 0;
@@ -215,6 +332,7 @@ const Thread = ({
     <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
     <HandoffContext.Provider value={useMemo(() => ({ fromAgentId: handoffFromAgentId ?? null }), [handoffFromAgentId])}>
     <MessageCallbacksContext.Provider value={callbacks}>
+    <NowProvider>
     <ThreadPrimitive.Root className="flex flex-col h-full">
     <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center border-2 border-transparent data-[dragging]:border-dashed data-[dragging]:border-primary/40 transition-colors">
       <div className={`w-full ${compact ? "px-3 pt-2" : "max-w-[720px] mx-auto pt-2"}`}>
@@ -229,6 +347,7 @@ const Thread = ({
         style={{ flexGrow: centered ? 0 : 1 }}
         autoScroll={!suppressAutoScroll}
         scrollToBottomOnInitialize={!suppressAutoScroll}
+        scrollToBottomOnRunStart={false}
       >
         <ThreadPrimitive.Empty>
           <EmptyStateTracker onChange={handleEmptyChange} />
@@ -245,7 +364,7 @@ const Thread = ({
             )
           )}
         </ThreadPrimitive.Empty>
-        <div className={cn("space-y-4 w-full", compact ? "" : "max-w-[720px] mx-auto", centered && "hidden")}>
+        <div ref={contentRef} className={cn("space-y-4 w-full", compact ? "" : "max-w-[720px] mx-auto", centered && "hidden")}>
 
         {hasOlder && <LoadOlderSentinel loadOlder={loadOlder} />}
         <ThreadPrimitive.Messages
@@ -262,7 +381,11 @@ const Thread = ({
       <div className="absolute left-0 right-0 pointer-events-none z-0" style={{ bottom: "env(safe-area-inset-bottom, 0px)", height: "200px" }}>
         <FlowingRope active={threadIsRunning} />
       </div>
-      <Composer extra={composerExtra} placeholder={placeholder} compact={compact} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} />
+      <ScrollOnUserSend viewportRef={viewportRef} />
+      <div className="relative">
+        <NewMessagesPill viewportRef={viewportRef} contentRef={contentRef} />
+        <Composer extra={composerExtra} placeholder={placeholder} compact={compact} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} />
+      </div>
       {centered && !voiceMode && centerFooter}
 
       {/* Voice orb -- absolute overlay, animates up from below. On phones
@@ -293,6 +416,7 @@ const Thread = ({
       )}
     </ComposerPrimitive.AttachmentDropzone>
     </ThreadPrimitive.Root>
+    </NowProvider>
     </MessageCallbacksContext.Provider>
     </HandoffContext.Provider>
     </ArtifactStreamingContext.Provider>

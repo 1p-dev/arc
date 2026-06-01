@@ -25,12 +25,12 @@ import {
 } from "./message-helpers";
 import { parseInterruptPrefix } from "./parsing";
 import { isClipboardPasteAttachment } from "./clipboard";
-import { formatMessageTime } from "./utils";
 import {
   MessageCopyButton,
   MessageEditButton,
   MessageOverflowMenu,
   MessageReplayButton,
+  MessageTime,
   UserClipboardPart,
   UserFilePart,
   UserImagePart,
@@ -210,7 +210,7 @@ export const UserMessage = memo(function UserMessage() {
         </div>
         <span className="flex items-center gap-1.5 mt-1">
           <span className="text-[11px] text-muted-foreground">
-            {formatMessageTime(message.createdAt)}
+            <MessageTime date={message.createdAt} />
           </span>
         </span>
       </MessagePrimitive.Root>
@@ -276,7 +276,7 @@ export const UserMessage = memo(function UserMessage() {
         </div>
         <span className="flex items-center gap-2 mt-1">
           <span className="text-xs text-muted-foreground">
-            {formatMessageTime(message.createdAt)}
+            <MessageTime date={message.createdAt} />
           </span>
           <MessageCopyButton text={textContent} />
           <MessageEditButton text={textContent} />
@@ -323,7 +323,7 @@ export const UserMessage = memo(function UserMessage() {
         </div>
         <span className="flex items-center gap-2 mt-1">
           <span className="text-xs text-muted-foreground">
-            {formatMessageTime(message.createdAt)}
+            <MessageTime date={message.createdAt} />
           </span>
           <MessageCopyButton text={textContent} />
           <MessageEditButton text={textContent} />
@@ -375,7 +375,7 @@ export const UserMessage = memo(function UserMessage() {
       )}
       <span className="flex items-center gap-2 mt-1">
         <span className="text-xs text-muted-foreground">
-          {formatMessageTime(message.createdAt)}
+          <MessageTime date={message.createdAt} />
         </span>
         <MessageCopyButton text={textContent} />
         <MessageOverflowMenu />

@@ -9,6 +9,12 @@ import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 export const ArtifactStreamingContext = createContext(false);
 export const HandoffContext = createContext<{ fromAgentId: string | null }>({ fromAgentId: null });
 
+/** A periodically-updated "now" so relative message timestamps re-render as
+ *  time passes. Provided once (see `NowProvider`) and consumed only by the
+ *  timestamp leaf (`MessageTime`), so the tick re-renders the labels and not
+ *  whole message components. */
+export const NowContext = createContext<Date>(new Date());
+
 export interface MessageCallbacks {
   onArtifactOpen?: (artifactId: string) => void;
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;

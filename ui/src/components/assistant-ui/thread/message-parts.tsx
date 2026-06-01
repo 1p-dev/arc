@@ -25,9 +25,17 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { MessageCallbacksContext } from "./contexts";
+import { MessageCallbacksContext, NowContext } from "./contexts";
 import { ClipboardPreviewDialog } from "./clipboard";
 import { getTranscriptSeqs, type FileCardShape } from "./message-helpers";
+import { formatMessageTime } from "./utils";
+
+/** Relative message timestamp ("3m ago"). Reads the shared NowContext tick so
+ *  the label stays current without re-rendering the parent message. */
+export const MessageTime = ({ date }: { date: Date }) => {
+  const now = useContext(NowContext);
+  return <>{formatMessageTime(date, now)}</>;
+};
 
 /** Small copy button for message text. */
 export const MessageCopyButton = ({ text }: { text: string }) => {
