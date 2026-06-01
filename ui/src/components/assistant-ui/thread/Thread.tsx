@@ -139,24 +139,26 @@ function NowProvider({ children }: { children: ReactNode }) {
   return <NowContext.Provider value={now}>{children}</NowContext.Provider>;
 }
 
-/** Floating "New messages" pill, shown above the composer when messages arrive
- *  while the operator is scrolled up; clicking it jumps to the bottom. Driven
- *  off the viewport DOM node (not assistant-ui internals) so we keep the
- *  library's "stay pinned only when already at bottom" behaviour and add the
- *  notification on top of it. */
-function NewMessagesPill({
+/** Floating jump-to-bottom affordance above the composer, shown whenever the
+ *  operator is scrolled clear of the bottom (~20% of a screen). One slot, two
+ *  labels: "New messages" when content has arrived/grown below since they left
+ *  the bottom, otherwise "Scroll to end" (just reading back through history).
+ *  Clicking jumps to the bottom with an instant scroll so assistant-ui re-pins
+ *  and follows the stream. Driven off the viewport DOM node, not assistant-ui
+ *  internals. */
+function ScrollToBottomPill({
   viewportRef,
   contentRef,
 }: {
   viewportRef: RefObject<HTMLDivElement>;
   contentRef: RefObject<HTMLDivElement>;
 }) {
-  const [show, setShow] = useState(false);
-  // The content height last seen while the operator was at the bottom. New
-  // content -- a fresh message OR an existing reply streaming in -- pushes
-  // scrollHeight past this baseline while scrolled up, which is what surfaces
-  // the pill. Tracking height (not message count) catches streaming replies,
-  // which grow one message rather than adding a new one.
+  const [visible, setVisible] = useState(false);
+  const [hasNew, setHasNew] = useState(false);
+  // Content height last seen while at the bottom. Growth beyond this baseline
+  // while scrolled up means unseen content ("New messages") -- a fresh message
+  // OR an existing reply streaming in (tracking height, not message count,
+  // catches the latter). No growth means they are just reading history.
   const baselineRef = useRef(0);
   const initialisedRef = useRef(false);
 
@@ -175,14 +177,17 @@ function NewMessagesPill({
         // First measurement: treat whatever is already there as seen.
         initialisedRef.current = true;
         baselineRef.current = el.scrollHeight;
-        setShow(false);
+        setVisible(false);
+        setHasNew(false);
         return;
       }
       if (isNearBottom()) {
         baselineRef.current = el.scrollHeight;
-        setShow(false);
-      } else if (el.scrollHeight > baselineRef.current + 4) {
-        setShow(true);
+        setVisible(false);
+        setHasNew(false);
+      } else {
+        setVisible(true);
+        setHasNew(el.scrollHeight > baselineRef.current + 4);
       }
     };
 
@@ -198,7 +203,7 @@ function NewMessagesPill({
     };
   }, [viewportRef, contentRef]);
 
-  if (!show) return null;
+  if (!visible) return null;
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-full mb-2 flex justify-center z-20">
@@ -214,7 +219,7 @@ function NewMessagesPill({
         className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-lg ring-1 ring-black/5 transition-colors hover:bg-primary/90"
       >
         <ArrowDown className="h-3.5 w-3.5" />
-        New messages
+        {hasNew ? "New messages" : "Scroll to end"}
       </button>
     </div>
   );
@@ -383,7 +388,7 @@ const Thread = ({
       </div>
       <ScrollOnUserSend viewportRef={viewportRef} />
       <div className="relative">
-        <NewMessagesPill viewportRef={viewportRef} contentRef={contentRef} />
+        <ScrollToBottomPill viewportRef={viewportRef} contentRef={contentRef} />
         <Composer extra={composerExtra} placeholder={placeholder} compact={compact} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} />
       </div>
       {centered && !voiceMode && centerFooter}
