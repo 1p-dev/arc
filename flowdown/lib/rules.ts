@@ -72,6 +72,7 @@ export const RULES: Rule[] = [
   { code: 'C6', severity: 'error', pass: 1, description: 'Requires entries have descriptions' },
   { code: 'C7', severity: 'error', pass: 1, description: 'Compile-blocking external business details are explicit' },
   { code: 'C8', severity: 'warning', pass: 2, description: 'People are addressed through contacts (no ad-hoc {name, channel, address} triples or raw emails/phones)' },
+  { code: 'C9', severity: 'warning', pass: 1, description: 'Operator notification needs channel:operator declared (the async counterpart of C3)' },
 
   // Healing policy for runtime self-repair decisions
   { code: 'H1', severity: 'error', pass: 1, description: 'Healing section' },
