@@ -2,7 +2,7 @@
 // subagent context, internal task-completion events, and the small
 // system-event badges (heartbeat, reminder, job completion, cron, abort).
 
-import { useContext, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -15,7 +15,9 @@ import {
   Terminal,
   X,
 } from "lucide-react";
-import { useAgentList } from "@/monitors/hooks";
+import { useAgentList, useConnectedModels, type ModelChoice } from "@/monitors/hooks";
+import { useChatModelOptional } from "@/contexts/ChatModelContext";
+import { classifyLLMError } from "@/lib/llm-error-classifier";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { MessageCallbacksContext } from "./contexts";
 import { AnimatedCollapse, CopyablePre, useCardExpanded, useStableToggle } from "./disclosure";
@@ -289,12 +291,78 @@ const CronTriggerCard = ({ name, prompt }: { name: string; prompt: string }) => 
   </div>
 );
 
+/** Work out which provider the failed run was pinned to, so we can offer
+ *  *other* providers as escape routes. Prefer the explicit model ref
+ *  (`provider/id`), fall back to matching a connected model by id/name, then
+ *  to whatever provider the error text itself names. */
+function failedProviderOf(
+  model: string | undefined,
+  message: string,
+  models: ModelChoice[],
+): string | undefined {
+  if (model && model.includes("/")) return model.split("/")[0];
+  if (model) {
+    const match = models.find((m) => m.id === model || m.name === model);
+    if (match) return match.provider;
+  }
+  const cat = classifyLLMError(message);
+  return cat && "provider" in cat ? cat.provider : undefined;
+}
+
+/** Pick switch targets: the newest model from each provider *other* than the
+ *  dead one (a different provider is a different quota pool -- the useful
+ *  escape from a rate-limited / out-of-credit model). Sourced from the
+ *  operator's actually-connected models so every chip is a model they can run;
+ *  one per provider keeps the row short. */
+function pickSwitchTargets(
+  models: ModelChoice[],
+  failedProvider: string | undefined,
+): ModelChoice[] {
+  const sorted = [...models].sort((a, b) =>
+    (b.releasedAt ?? "").localeCompare(a.releasedAt ?? ""),
+  );
+  const seenProvider = new Set<string>();
+  const out: ModelChoice[] = [];
+  for (const m of sorted) {
+    if (failedProvider && m.provider === failedProvider) continue;
+    if (seenProvider.has(m.provider)) continue;
+    seenProvider.add(m.provider);
+    out.push(m);
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
 /** Render a failed-run error message as a styled red alert container: the
  *  message body plus the model, no "Error:"/"Model:" labels (the container and
- *  alert icon convey it). */
+ *  alert icon convey it).
+ *
+ *  Escape hatch: when the run is pinned to a dead model/provider (out of
+ *  credit, rate-limited) the agent stays stuck on it -- the seeded fallback
+ *  chain is same-provider, so even adding a credited provider doesn't auto-
+ *  recover. So we surface "Switch model" chips drawn from the operator's
+ *  *connected* models (other providers first); one click sends `/model <ref>`
+ *  via the chat send ref, setting a session override that unsticks the next
+ *  turn without any gateway restart. Chips only show inside a chat tree (where
+ *  a send ref is wired) and when a usable alternative exists. */
 const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }) => {
   const [dismissed, setDismissed] = useState(false);
+  const chatModel = useChatModelOptional();
+  const { models: connectedModels } = useConnectedModels();
+
+  const failedProvider = useMemo(
+    () => failedProviderOf(model, message, connectedModels),
+    [model, message, connectedModels],
+  );
+  const switchTargets = useMemo(
+    () => pickSwitchTargets(connectedModels, failedProvider),
+    [connectedModels, failedProvider],
+  );
+
   if (dismissed) return null;
+
+  const canSwitch = !!chatModel && switchTargets.length > 0;
+
   return (
     <div className="my-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2.5">
       <div className="flex items-start gap-2">
@@ -303,6 +371,25 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
           <div className="text-sm text-destructive break-words">{message}</div>
           {model && (
             <div className="mt-1 text-[11px] font-mono text-destructive/70 break-all">{model}</div>
+          )}
+          {canSwitch && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-destructive/70 mr-0.5">Switch model:</span>
+              {switchTargets.map((m) => (
+                <button
+                  key={`${m.provider}/${m.id}`}
+                  type="button"
+                  onClick={() => {
+                    chatModel?.selectModel(`${m.provider}/${m.id}`);
+                    setDismissed(true);
+                  }}
+                  className="inline-flex items-center px-2 py-1 rounded-lg border border-info/30 bg-info/5 text-info text-[11px] font-medium hover:bg-info/10 transition-colors"
+                  title={`Switch to ${m.name}`}
+                >
+                  {m.name}
+                </button>
+              ))}
+            </div>
           )}
         </div>
         <button

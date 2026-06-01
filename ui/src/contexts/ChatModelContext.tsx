@@ -97,6 +97,17 @@ export function useChatModel(): ChatModelContextValue {
   return ctx;
 }
 
+/**
+ * Non-throwing variant: returns null when rendered outside a ChatModelProvider.
+ * Used by surfaces that may render in non-chat trees -- e.g. the in-chat error
+ * card, which lives inside the thread (with a provider) today but shouldn't
+ * hard-crash if reused elsewhere. The caller hides the model-switch affordance
+ * when this is null.
+ */
+export function useChatModelOptional(): ChatModelContextValue | null {
+  return useContext(ChatModelCtx);
+}
+
 /** Used by the runtime layer to wire the send function. */
 export function useChatModelSendRef(): React.MutableRefObject<SendFn | null> {
   return useContext(SendRefCtx);
