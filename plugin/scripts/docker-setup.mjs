@@ -98,11 +98,56 @@ function seedConfig() {
 
 // ── Config migration (single pass) ────────────────────────────────
 
+// Boot-time guard against #73 failure mode #2: trailing-garbage corruption.
+// A non-truncating write (or two racing writers) can leave openclaw.json with
+// a valid JSON document ending at byte N, then leftover bytes after the close.
+// Node's JSON.parse flags this exact shape with:
+//   "Unexpected non-whitespace character after JSON at position N"
+//
+// Without this guard, migrateConfig's JSON.parse throws here, docker-setup.mjs
+// exits 1, start.sh propagates the failure, and systemd/k8s puts the gateway
+// into CrashLoopBackOff. The operator cannot self-heal without shell on the
+// PVC. With this guard, we truncate to byte N, validate, and atomically
+// rewrite via the same writeConfigFileAtomic that handles every other
+// migration in this script (which archives the corrupt original under
+// config-backups/<ts>.bak.json as a side effect).
+//
+// Re-throws if the error doesn't match (any other parse error) or if the
+// truncated content also doesn't parse (means we're not actually looking at
+// clean trailing-garbage corruption).
+//
+// Mirrors the OpenClaw-side recovery in src/config/io-recovery.ts, but runs
+// BEFORE OpenClaw boots so it covers the docker-setup.mjs path too.
+function recoverFromTrailingGarbageOrThrow(raw, originalErr) {
+  const msg = originalErr?.message ?? "";
+  const m = /Unexpected non-whitespace character after JSON at position (\d+)/.exec(msg);
+  if (!m) throw originalErr;
+  const cut = parseInt(m[1], 10);
+  const truncated = raw.slice(0, cut).trimEnd();
+  let recovered;
+  try {
+    recovered = JSON.parse(truncated);
+  } catch {
+    throw originalErr;
+  }
+  writeConfigFileAtomic(CONFIG_FILE, truncated);
+  console.log(
+    `Config recovery: openclaw.json had trailing garbage at byte ${cut}. ` +
+      `Truncated to ${truncated.length} bytes; corrupt original archived under config-backups/.`,
+  );
+  return recovered;
+}
+
 function migrateConfig() {
   if (!fs.existsSync(CONFIG_FILE)) return;
 
   const raw = fs.readFileSync(CONFIG_FILE, "utf-8");
-  const config = JSON.parse(raw);
+  let config;
+  try {
+    config = JSON.parse(raw);
+  } catch (err) {
+    config = recoverFromTrailingGarbageOrThrow(raw, err);
+  }
   let changed = false;
 
   // Fix workspace paths: ~ is not expanded inside containers
