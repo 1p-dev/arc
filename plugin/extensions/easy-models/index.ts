@@ -42,6 +42,13 @@ const CURATED_CODEX: readonly string[] = [
   "gpt-5.3-codex",
 ] as const;
 
+const CURATED_XAI: readonly string[] = [
+  "grok-4",
+  "grok-4-fast",
+  "grok-4-1-fast",
+  "grok-code-fast-1",
+] as const;
+
 const OPENAI_XHIGH: readonly string[] = [
   "gpt-5.5",
   "gpt-5.5-pro",
@@ -211,6 +218,48 @@ const CODEX_FALLBACK: Record<string, ModelEntry> = {
   },
 };
 
+const XAI_DEFAULT_CTX = 256_000;
+const XAI_LARGE_CTX = 2_000_000;
+
+const XAI_FALLBACK: Record<string, ModelEntry> = {
+  "grok-4": {
+    id: "grok-4",
+    name: "Grok 4",
+    provider: "xai",
+    contextWindow: XAI_DEFAULT_CTX,
+    maxTokens: 64_000,
+    reasoning: true,
+    input: ["text"],
+  },
+  "grok-4-fast": {
+    id: "grok-4-fast",
+    name: "Grok 4 Fast",
+    provider: "xai",
+    contextWindow: XAI_LARGE_CTX,
+    maxTokens: 30_000,
+    reasoning: true,
+    input: ["text", "image"],
+  },
+  "grok-4-1-fast": {
+    id: "grok-4-1-fast",
+    name: "Grok 4.1 Fast",
+    provider: "xai",
+    contextWindow: XAI_LARGE_CTX,
+    maxTokens: 30_000,
+    reasoning: true,
+    input: ["text", "image"],
+  },
+  "grok-code-fast-1": {
+    id: "grok-code-fast-1",
+    name: "Grok Code Fast 1",
+    provider: "xai",
+    contextWindow: XAI_DEFAULT_CTX,
+    maxTokens: 10_000,
+    reasoning: true,
+    input: ["text"],
+  },
+};
+
 // ── Anthropic API fetch (uses OAuth token from auth-profiles) ───────────
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -304,6 +353,10 @@ function openaiAuth(): AuthState {
 }
 function codexAuth(): AuthState {
   return providerAuthState("openai-codex:default");
+}
+// xAI: OAuth subscription profile or XAI_API_KEY env.
+function xaiAuth(): AuthState {
+  return providerAuthState("xai:default", ["XAI_API_KEY"]);
 }
 
 interface CacheFile {
@@ -432,6 +485,15 @@ async function getCodexCatalog(): Promise<ModelEntry[]> {
   return entries;
 }
 
+async function getXaiCatalog(): Promise<ModelEntry[]> {
+  if (xaiAuth() === "absent") return [];
+  const cached = loadCache("xai");
+  if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) return cached.entries;
+  const entries = CURATED_XAI.map((id) => XAI_FALLBACK[id]).filter(Boolean);
+  saveCache("xai", entries);
+  return entries;
+}
+
 // ── Matching helpers ─────────────────────────────────────────────────────
 
 function matchesPrefix(modelId: string, ids: readonly string[]): boolean {
@@ -451,7 +513,7 @@ export default definePluginEntry({
     const fnSrc = regFn ? regFn.toString().slice(0, 80) : "<undefined>";
     process.stderr.write(`EASY_MODELS_REG_FN: ${fnSrc}\n`);
     api.logger.info(`[easy-models] register fn source: ${fnSrc}`);
-    api.logger.info("[easy-models] registering anthropic+openai+openai-codex provider hooks");
+    api.logger.info("[easy-models] registering anthropic+openai+openai-codex+xai provider hooks");
 
     // Anthropic
     (api as any).registerProvider({
@@ -533,6 +595,34 @@ export default definePluginEntry({
       isModernModelRef: (ctx: { modelId: string }) => matchesPrefix(ctx.modelId, CODEX_MODERN),
     });
 
-    api.logger.info("[easy-models] all 3 provider hooks registered");
+    // xAI (Grok) — curated like the others. The fork's bundled xai provider
+    // exposes the full Grok catalogue; we suppress everything outside
+    // CURATED_XAI so the picker only shows the curated set. Gated on the xAI
+    // credential (OAuth subscription profile or XAI_API_KEY) so a box without
+    // xAI auth never advertises Grok rows.
+    (api as any).registerProvider({
+      id: "easy-curated-xai",
+      label: "xAI (curated)",
+      augmentModelCatalog: async () => {
+        api.logger.info("[easy-models] xai augmentModelCatalog called");
+        try {
+          const out = await getXaiCatalog();
+          api.logger.info(`[easy-models] xai returning ${out.length} curated entries`);
+          return out;
+        } catch (err) {
+          api.logger.warn(`[easy-models] xai augment failed: ${String(err)}`);
+          return [];
+        }
+      },
+      suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
+        if (ctx.provider !== "xai") return undefined;
+        if (xaiAuth() === "absent") return { suppress: true };
+        const id = ctx.modelId.trim();
+        if (CURATED_XAI.includes(id)) return undefined;
+        return { suppress: true };
+      },
+    });
+
+    api.logger.info("[easy-models] all 4 provider hooks registered");
   },
 });

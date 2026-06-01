@@ -253,18 +253,11 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
       [/gpt-/, false],
     ],
   },
-  {
-    provider: /^xai$/,
-    rules: [
-      // Keep current-gen: grok-4.20 (flagship), grok-4.1 family (incl. fast),
-      // grok-4-fast tier, grok-code. Block legacy grok-3/grok-4-0709.
-      [/grok-4[.-]20/, true],
-      [/grok-4[.-]1/, true],
-      [/grok-4-fast/, true],
-      [/grok-code/, true],
-      [/grok-/, false],
-    ],
-  },
+  // Direct-xai curation is owned by the plugin's easy-models catalogue
+  // (CURATED_XAI + suppressBuiltInModel), so models.list is already curated for
+  // the `xai` provider -- no UI freshness rule needed here (a stale rule here
+  // would fight the plugin and hide the curated default). OpenRouter-proxied
+  // x-ai/* rows are still filtered in the openrouter block below.
   {
     provider: /^google(-vertex)?$/,
     rules: [
