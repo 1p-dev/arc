@@ -188,7 +188,7 @@ const HINT_CAP = 13;
  */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
   main: ["create-agent", "work-router", "flow-router", "flowdown-tools", "system-knowledge", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
-  coordinator: ["work-router", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
+  coordinator: ["work-router", "editing-documents", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
   general: ["work-router", "google-workspace", "web-tools", "sidecar", ...COMMON_HINTS],
   "flowdown-compiler": [
     "flowdown-compiler-system",
@@ -203,7 +203,7 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
     ...COMMON_HINTS,
   ],
   coder: ["git-workspace", "frontend-design", "website-builder", ...COMMON_HINTS],
-  writer: ["british-writing-style", "literature-review", "fact-checker", "synthesize", ...COMMON_HINTS],
+  writer: ["editing-documents", "british-writing-style", "literature-review", "fact-checker", "synthesize", ...COMMON_HINTS],
   designer: ["frontend-design", "laws-of-ux", "website-builder", ...COMMON_HINTS],
   researcher: ["academic-deep-research", "literature-review", "fact-checker", "jina-reader", "synthesize", ...COMMON_HINTS],
   sysadmin: ["git-workspace", "web-tools", ...COMMON_HINTS],
