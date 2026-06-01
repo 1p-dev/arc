@@ -341,6 +341,16 @@ export class GatewayClient {
         return;
       }
 
+      // No usable credential: the gateway rejects the connect with "token
+      // missing" (empty/absent token) or "bootstrap token invalid/expired".
+      // With the shared token retired there is nothing left to authenticate
+      // with, so stop looping on reconnect and route to login instead of
+      // spinning forever on the "Connection failed / Retrying" screen.
+      if (ev.code === 1008 && /token[\s_]+(missing|invalid|expired)/i.test(reason)) {
+        this.forceLoginNoCredential();
+        return;
+      }
+
       if (this._status === "connected" || this.wasConnected) {
         this.scheduleReconnect();
       } else if (this._status !== "disconnected" && this._status !== "error" && this._status !== "pairing-required") {
@@ -573,6 +583,31 @@ export class GatewayClient {
     this.setStatus("pairing-required");
   }
 
+  /**
+   * The browser has no usable credential left and cannot reconnect: either the
+   * sidecar session was wiped by a restart (the user's "session has expired"),
+   * or the bootstrap token expired with no valid device token to fall back on
+   * (the shared gateway token is retired, so there is no last resort). Stop the
+   * reconnect/auto-retry loop and route to login.
+   *
+   * Unlike a revoke, the device was NOT booted out -- it may still be paired
+   * server-side -- so we KEEP the device identity + tokens. A re-login mints a
+   * fresh bootstrap and the existing pairing is reused rather than orphaned.
+   * Clearing the gateway/sidecar creds flips isConfigured() to false, which is
+   * what moves SetupGate off the retrying ConnectingScreen and onto SetupForm.
+   */
+  private forceLoginNoCredential(): void {
+    try {
+      const cfg = loadConfig();
+      saveConfig({ ...cfg, token: "", bootstrapToken: "", sidecarToken: "" });
+    } catch {
+      /* ignore storage errors */
+    }
+    this._skipDevice = false;
+    this.teardown();
+    this.setStatus("error", "Your session has expired. Please sign in again.");
+  }
+
   private handleConnectResponse(res: ResponseFrame): void {
     if (res.ok && res.payload) {
       const hello = res.payload as HelloPayload;
@@ -630,14 +665,27 @@ export class GatewayClient {
 
       if (res.error.code === "NOT_PAIRED") {
         this.setStatus("pairing-required");
-      } else {
-        // Simplify raw schema validation errors for the UI
-        const raw = res.error.message ?? "";
-        const friendly = raw.startsWith("invalid connect params")
-          ? "Connection rejected -- reconnecting"
-          : raw;
-        this.setStatus("error", friendly);
+        return;
       }
+
+      // The device token (if any) was already cleared/degraded above, so the
+      // credential in play here is the bootstrap token (last resort -- the
+      // shared token is retired). A non-pairing rejection of it means it was
+      // refused: expired, or the sidecar session was wiped. There is nothing
+      // left to try, so route to login rather than spin in the error/auto-retry
+      // loop. A schema-level "invalid connect params" is transient, not a
+      // credential failure, so let that one keep retrying.
+      const raw = res.error.message ?? "";
+      if (this._lastAuthKind === "bootstrap" && !raw.startsWith("invalid connect params")) {
+        this.forceLoginNoCredential();
+        return;
+      }
+
+      // Simplify raw schema validation errors for the UI
+      const friendly = raw.startsWith("invalid connect params")
+        ? "Connection rejected -- reconnecting"
+        : raw;
+      this.setStatus("error", friendly);
     } else {
       this.setStatus("error", "Unknown connect error");
     }
