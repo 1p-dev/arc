@@ -113,8 +113,8 @@ const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
       "Grok runs on your X Premium or SuperGrok subscription. Easy doesn't use xAI's metered server-side tools (web search, X search, remote code execution), so your usage is completely covered by the subscription -- no per-call API charges.",
     oauthInstructions: [
       "Click the button below to sign in with your xAI account.",
-      "After signing in, your browser will redirect to a localhost page -- this is expected to fail.",
-      "Copy the full URL from your browser address bar and paste it below.",
+      "After signing in, the page will display an authorization code.",
+      "Copy the code and paste it below.",
     ],
   },
 ];
