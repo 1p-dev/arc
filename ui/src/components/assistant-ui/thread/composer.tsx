@@ -597,7 +597,18 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall
                 {!hideAttachments && <ComposerAddAttachmentButton />}
               </div>
               <div className="flex items-center gap-1 shrink-0">
-                <ContextUsageIndicator sessionRow={currentSessionRow} />
+                <ContextUsageIndicator
+                  sessionRow={currentSessionRow}
+                  onCompactRequest={() => {
+                    // Inject the `/compact` slash command into the composer
+                    // and send it. chat.send treats `/compact` as a server-
+                    // side command, acks immediately, and runs the actual
+                    // compaction asynchronously (see useChatSync's
+                    // sendSlashCommand).
+                    aui.composer().setText("/compact");
+                    aui.composer().send();
+                  }}
+                />
                 <button
                   type="button"
                   onClick={handleStartRecording}

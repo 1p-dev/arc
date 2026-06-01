@@ -20,10 +20,20 @@
  *     threshold (~80%) without having to read the number.
  */
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { ModelChoice, SessionRow } from "@/monitors/hooks";
 import { useConnectedModels } from "@/monitors/hooks";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 /** Format n as "23k", "1.2M", or "0". */
 function formatTokens(n: number | undefined): string {
@@ -38,33 +48,53 @@ function formatTokens(n: number | undefined): string {
 
 /**
  * Choose the most-honest "current prompt size" we can. Prefers
- * lastTurnPromptTokens (the actual last-turn outgoing prompt), but tolerates
- * the stale-value case where the plugin shipped before the after_compaction
- * hook landed: if the stored value is more than the model window can possibly
- * hold, it's stale -- fall back to capping cumulative inputTokens at the
- * window. Returns null when we have nothing usable.
+ * lastTurnPromptTokens (the actual last-turn outgoing prompt). Falls back
+ * to cumulative inputTokens only when both are within the model window --
+ * otherwise the row is from a session that hasn't seen the new
+ * after_compaction hook yet, both figures are stale post-compaction, and
+ * we should return null (= "unknown") instead of pinning the gauge to
+ * 100% and the picker to "Too small everywhere".
  */
-function pickEffectiveTokens(row: SessionRow | undefined, contextWindow: number | undefined): number | null {
+function pickEffectiveTokens(
+  row: SessionRow | undefined,
+  contextWindow: number | undefined,
+): { tokens: number; source: "last-turn" | "cumulative-capped" | "cumulative" } | null {
   if (!row) return null;
   const lastTurn = row.lastTurnPromptTokens;
   const cumulative = row.inputTokens;
+  // Happy path: last-turn is present and physically fits the window.
   if (lastTurn && lastTurn > 0) {
-    // Sanity guard: lastTurn cannot legitimately exceed the model's window.
-    // If it does the row was written by an older plugin build (or pre-
-    // compaction) and is stale -- fall through to the cumulative path.
-    if (!contextWindow || lastTurn <= contextWindow * 1.05) return lastTurn;
+    if (!contextWindow || lastTurn <= contextWindow) {
+      return { tokens: lastTurn, source: "last-turn" };
+    }
   }
+  // Fallback: cumulative also fits the window (rare -- usually means a
+  // short session). When cumulative exceeds the window the row is post-
+  // compaction stale; we return null below.
   if (cumulative && cumulative > 0) {
-    return contextWindow ? Math.min(cumulative, contextWindow) : cumulative;
+    if (!contextWindow) return { tokens: cumulative, source: "cumulative" };
+    if (cumulative <= contextWindow) return { tokens: cumulative, source: "cumulative-capped" };
   }
+  // Both candidates are missing or impossibly large for this window. The
+  // honest answer is "we don't know". The gauge renders nothing; the
+  // picker treats this as "unknown" (no model gets disabled).
   return null;
 }
 
 export function ContextUsageIndicator({
   sessionRow,
+  onCompactRequest,
 }: {
   sessionRow: SessionRow | undefined;
+  /**
+   * When provided, the gauge is clickable: clicking opens a confirm
+   * dialog ("Compacting is useful, but ...") and on confirm calls this
+   * callback. The caller is responsible for actually firing `/compact`.
+   * When omitted the gauge is purely informational (still has tooltip).
+   */
+  onCompactRequest?: () => void;
 }) {
+  const [confirmOpen, setConfirmOpen] = useState(false);
   // Pulled from local hooks rather than props so the composer call site
   // stays clean. Both providers are already mounted in every chat tree;
   // optional `useChatModelOptional` returns null when the indicator is
@@ -84,10 +114,11 @@ export function ContextUsageIndicator({
   }, [activeModelId, models]);
 
   const contextWindow = activeModel?.contextWindow;
-  const effective = pickEffectiveTokens(sessionRow, contextWindow);
+  const picked = pickEffectiveTokens(sessionRow, contextWindow);
 
-  // Nothing to show.
-  if (effective == null || !contextWindow || contextWindow <= 0) return null;
+  // Nothing to show (no data, or both candidates are stale-impossible).
+  if (picked == null || !contextWindow || contextWindow <= 0) return null;
+  const effective = picked.tokens;
 
   const pct = Math.min(100, Math.max(0, (effective / contextWindow) * 100));
   const pctRounded = pct < 1 ? Math.max(1, Math.round(pct * 10) / 10) : Math.round(pct);
@@ -124,38 +155,108 @@ export function ContextUsageIndicator({
     .filter(Boolean)
     .join("\n");
 
+  const gauge = (
+    <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true">
+      {/* Track: subtle ring */}
+      <circle
+        cx="8"
+        cy="8"
+        r={R}
+        fill="none"
+        strokeWidth="2.25"
+        className="stroke-border"
+      />
+      {/* Progress: rotates so it starts at 12 o'clock and grows clockwise */}
+      <circle
+        cx="8"
+        cy="8"
+        r={R}
+        fill="none"
+        strokeWidth="2.75"
+        strokeLinecap="round"
+        strokeDasharray={C}
+        strokeDashoffset={dashOffset}
+        transform="rotate(-90 8 8)"
+        className={strokeClass}
+        style={{ transition: "stroke-dashoffset 250ms ease-out" }}
+      />
+    </svg>
+  );
+
+  const sharedClass =
+    "shrink-0 w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground";
+
+  if (!onCompactRequest) {
+    return (
+      <div
+        role="img"
+        aria-label={`Context usage ${pctRounded}% of window`}
+        title={title}
+        className={`${sharedClass} cursor-default`}
+      >
+        {gauge}
+      </div>
+    );
+  }
+
   return (
-    <div
-      role="img"
-      aria-label={`Context usage ${pctRounded}% of window`}
-      title={title}
-      className="shrink-0 w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-default"
-    >
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-        {/* Track: subtle ring */}
-        <circle
-          cx="8"
-          cy="8"
-          r={R}
-          fill="none"
-          strokeWidth="1.5"
-          className="stroke-border"
-        />
-        {/* Progress: rotates so it starts at 12 o'clock and grows clockwise */}
-        <circle
-          cx="8"
-          cy="8"
-          r={R}
-          fill="none"
-          strokeWidth="1.75"
-          strokeLinecap="round"
-          strokeDasharray={C}
-          strokeDashoffset={dashOffset}
-          transform="rotate(-90 8 8)"
-          className={strokeClass}
-          style={{ transition: "stroke-dashoffset 250ms ease-out" }}
-        />
-      </svg>
-    </div>
+    <>
+      <button
+        type="button"
+        onClick={() => setConfirmOpen(true)}
+        aria-label={`Context usage ${pctRounded}% of window. Click to compact this thread now.`}
+        title={`${title}\n\nClick to compact this thread now.`}
+        className={`${sharedClass} cursor-pointer`}
+      >
+        {gauge}
+      </button>
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Compact this thread now?</AlertDialogTitle>
+            <AlertDialogDescription className="space-y-2">
+              <span className="block">
+                Compacting is useful: it summarises the older parts of this
+                conversation and frees up room in the model's context window so
+                the chat can keep going without slowing down or hitting the
+                limit.
+              </span>
+              <span className="block">
+                But it isn't free. The summary <em>is</em> the new memory of
+                everything before this point. Fine detail in older messages may
+                be paraphrased or dropped, and the assistant cannot re-read the
+                originals afterwards.
+              </span>
+              <span className="block">
+                Current usage: <strong>{formatTokens(effective)}</strong> of{" "}
+                <strong>{formatTokens(contextWindow)}</strong> ({pctRounded}%).
+                {pct < 60 ? (
+                  <>
+                    {" "}This thread still has plenty of room -- compaction is
+                    optional here.
+                  </>
+                ) : pct >= 80 ? (
+                  <>
+                    {" "}This thread is close to the limit -- compacting now is
+                    a good idea.
+                  </>
+                ) : null}
+              </span>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Not now</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setConfirmOpen(false);
+                onCompactRequest();
+              }}
+            >
+              Compact now
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
