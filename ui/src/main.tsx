@@ -2,4 +2,34 @@ import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
 
-createRoot(document.getElementById("root")!).render(<App />);
+const rootEl = document.getElementById("root")!;
+createRoot(rootEl).render(<App />);
+
+// Dismiss the inline boot splash (#app-loader in index.html) once the app shell
+// has mounted. This MUST live in the bundle (served under script-src 'self'),
+// not an inline <script>: mai serves a CSP that pins inline-script hashes and
+// silently blocks any whose hash drifts. When the splash's old inline removal
+// script got blocked, #app-loader stayed on top at max z-index and swallowed
+// every click. Bundle code is unaffected by that restriction.
+function dismissBootSplash(): void {
+  const loader = document.getElementById("app-loader");
+  if (!loader) return;
+  // The class sets pointer-events:none immediately (unblocking the UI) plus a
+  // short fade + zoom-away; both the class and its styles live in index.html.
+  loader.classList.add("app-loader--hidden");
+  const remove = () => loader.remove();
+  loader.addEventListener("transitionend", remove, { once: true });
+  window.setTimeout(remove, 400); // fallback if transitionend never fires
+}
+
+if (rootEl.childElementCount > 0) {
+  dismissBootSplash();
+} else {
+  const splashObserver = new MutationObserver(() => {
+    if (rootEl.childElementCount > 0) {
+      splashObserver.disconnect();
+      dismissBootSplash();
+    }
+  });
+  splashObserver.observe(rootEl, { childList: true });
+}

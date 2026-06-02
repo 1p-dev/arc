@@ -50,17 +50,17 @@
         justify-content: center;
         overflow: hidden;
         background-color: #ffffff;
-        /* Hidden by default: only revealed (--shown) if the app is still loading
-           after 800ms, so fast loads never flash the splash. */
+        /* Reveal only after the app has been loading 800ms, so fast loads never
+           flash the splash. Pure CSS: mai serves a CSP that blocks inline
+           scripts, so the reveal must not depend on inline JS. The app bundle
+           (src/main.tsx) removes #app-loader once React mounts. */
         opacity: 0;
-        transition: opacity 0.2s ease;
+        animation: app-loader-arm 0.2s ease 0.8s forwards;
         -webkit-tap-highlight-color: transparent;
-      }
-      #app-loader.app-loader--shown {
-        opacity: 1;
       }
       /* Quick zoom-away exit once the app is ready (≤150ms) — see .content. */
       #app-loader.app-loader--hidden {
+        animation: none;
         opacity: 0;
         pointer-events: none;
         transition: opacity 0.15s ease;
@@ -95,6 +95,11 @@
       #app-loader .app-loader__bar:nth-child(2) { background: #c42a87; animation-delay: 0.14s; }
       #app-loader .app-loader__bar:nth-child(3) { background: #7b3f8e; animation-delay: 0.28s; }
 
+      /* Reveal ramp, armed by the 800ms animation-delay on #app-loader. */
+      @keyframes app-loader-arm {
+        to { opacity: 1; }
+      }
+
       @keyframes app-loader-wave {
         0%, 100% { transform: scaleY(0.45); opacity: 0.4; }
         50%      { transform: scaleY(1);    opacity: 1; }
@@ -126,60 +131,13 @@
     <script type="module" src="/src/main.tsx"></script>
 
     <!--
-      Classic (non-module) script: runs during parse, before the deferred module
-      bundle. The splash is hidden by default and only revealed if the app is
-      still loading after 800ms — so fast loads show a blank page, not a splash
-      flash. When React commits its first render (observed on #root) the splash
-      either drops instantly (if it was never shown) or quickly zooms away.
+      The boot splash is revealed by pure CSS (the animation on #app-loader in
+      <head>) and removed by the app bundle on mount (src/main.tsx). It used to
+      be driven by an inline <script> here, but mai serves a CSP that pins
+      inline-script hashes and silently blocks any whose hash drifts — which
+      stranded the splash on top of the app and swallowed every click. Bundle
+      code runs under script-src 'self', so it is unaffected.
     -->
-    <script>
-      (function () {
-        var root = document.getElementById("root");
-        var loader = document.getElementById("app-loader");
-        if (!root || !loader) return;
-
-        var shown = false;
-        var done = false;
-
-        function remove() {
-          if (done) return;
-          done = true;
-          observer.disconnect();
-          clearTimeout(armTimer);
-          if (loader.parentNode) loader.parentNode.removeChild(loader);
-        }
-
-        function exit() {
-          // Splash was visible: quick zoom-away, then remove.
-          observer.disconnect();
-          clearTimeout(armTimer);
-          loader.classList.add("app-loader--hidden");
-          loader.addEventListener("transitionend", remove);
-          setTimeout(remove, 300); // fallback if transitionend never fires
-        }
-
-        function onReady() {
-          if (done) return;
-          if (shown) exit();
-          else remove(); // loaded within 800ms — splash never shown, drop it
-        }
-
-        // Only reveal the splash once we've been loading for 800ms.
-        var armTimer = setTimeout(function () {
-          if (done) return;
-          shown = true;
-          loader.classList.add("app-loader--shown");
-        }, 800);
-
-        var observer = new MutationObserver(function () {
-          if (root.childElementCount > 0) onReady();
-        });
-        observer.observe(root, { childList: true });
-
-        // The app may have mounted before this script ran.
-        if (root.childElementCount > 0) onReady();
-      })();
-    </script>
 
     <script>
       if ("serviceWorker" in navigator) {
