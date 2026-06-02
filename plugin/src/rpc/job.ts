@@ -18,6 +18,8 @@ import {
   listRuns,
   listTasks,
   listTasksByAgent,
+  listJobsView,
+  type JobView,
   saveJob,
   saveMessages,
   saveTasks,
@@ -80,13 +82,23 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
 
   api.registerGatewayMethod("job.list", async ({ params, respond }: any) => {
     try {
-      const { search, status, offset, limit, summary } = (params ?? {}) as {
+      const { search, status, view, offset, limit, summary } = (params ?? {}) as {
         search?: string;
         status?: string;
+        view?: JobView;
         offset?: number;
         limit?: number;
         summary?: boolean;
       };
+      // `view` => server-side derived-state classification + tab counts +
+      // pagination (the dashboard path). The result is already summary-projected
+      // and carries `counts` for every tab, so the UI never pulls the whole list
+      // to derive them client-side.
+      if (view) {
+        const result = await listJobsView({ view, search, offset, limit });
+        respond(true, result);
+        return;
+      }
       // `summary: true` strips each job's large free-text fields (description,
       // plan) so list/dashboard views aren't shipped hundreds of KB on every
       // refresh. Default stays full-fat for backward compatibility.

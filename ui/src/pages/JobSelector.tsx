@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Archive, Briefcase, CheckCheck, ChevronLeft, ChevronRight, Coffee, PartyPopper, Search, Sparkles } from "lucide-react";
 import PageShell from "@/components/PageShell";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
-import { useJobList, type Job, type JobSummary, type ListJobsParams } from "@/gateway/jobsApi";
+import { useJobList, type JobSummary, type ListJobsParams } from "@/gateway/jobsApi";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 import { Card } from "@/components/ui/card";
@@ -30,7 +30,6 @@ import { JobStateBadge } from "@/components/JobStateBadge";
  */
 
 const PAGE_SIZE = 10;
-const RECENT_LIMIT = 8;
 
 type FilterKey = "active" | "all" | "working" | "needs_input" | "paused" | "completed" | "archived";
 
@@ -59,17 +58,10 @@ function relativeTime(iso: string): string {
   return `${days}d ago`;
 }
 
-function statusForFilter(key: FilterKey): Job["status"] | undefined {
-  if (key === "active" || key === "working" || key === "paused" || key === "needs_input") return "active";
-  if (key === "completed") return "completed";
-  if (key === "archived") return "archived";
-  return undefined;
-}
-
-// Job state derivation (working / needs_input / recovering / attention /
-// paused / completed / archived) is shared with the detail page in
-// lib/jobState.ts. The <JobStateBadge> renders it; isActuallyRunning is
-// imported for the "working now" split below.
+// Job state derivation (working / needs_input / paused / completed / archived)
+// is computed server-side now (job.list `view` + `counts`) and shared with the
+// detail page via lib/jobState.ts. <JobStateBadge> renders it per card;
+// isActuallyRunning is used here only for the "All" two-column split.
 
 function AgentAvatarStack({
   agentIds,
@@ -239,84 +231,34 @@ export default function JobSelector() {
   // (or any search) counts as a narrowing.
   const hasFilters = !!(search || filter !== "active");
 
-  // Main list query — drives the primary column.
+  // Main list query. The server filters by the derived `view`, paginates, and
+  // returns the per-tab counts in one round-trip, so the page no longer pulls
+  // the whole job list to derive states/counts client-side.
   const listParams: ListJobsParams = useMemo(
     () => ({
+      view: filter,
       search: search || undefined,
-      status: statusForFilter(filter),
       offset: page * PAGE_SIZE,
       limit: PAGE_SIZE,
     }),
     [search, filter, page],
   );
-  const { jobs, total, loading, allJobs } = useJobList(listParams);
+  const { jobs, total, counts, loading } = useJobList(listParams);
 
-  // Declared early because both the tab-count memo and the visibleJobs
-  // memo below read it (const TDZ -- the reference must precede the use).
-  const needsOperatorAction = (j: JobSummary): boolean =>
-    !!j.orchestrator?.pendingReview || !!j.orchestrator?.bailedOutAt;
+  // Per-tab counts straight from the server (computed over the full set with
+  // the same classification as the page filter). Drives the "(N)" suffix and
+  // mutes empty tabs. Falls back to zeros until the first response lands.
+  const tabCounts: Record<FilterKey, number> = counts ?? {
+    active: 0, all: 0, working: 0, needs_input: 0, paused: 0, completed: 0, archived: 0,
+  };
 
-  // Per-tab counts. Derived from the full job list (allJobs) so every
-  // tab knows its size without an extra round-trip per filter. Used to
-  // render a "(N)" suffix on each tab and to mute tabs that are empty.
-  const tabCounts = useMemo<Record<FilterKey, number>>(() => {
-    const counts: Record<FilterKey, number> = {
-      active: 0, all: allJobs.length, working: 0, needs_input: 0,
-      paused: 0, completed: 0, archived: 0,
-    };
-    for (const j of allJobs) {
-      if (j.status === "completed") counts.completed += 1;
-      else if (j.status === "archived") counts.archived += 1;
-      else if (j.status === "active") {
-        const needsAction = needsOperatorAction(j);
-        const running = isActuallyRunning(j);
-        if (needsAction) counts.needs_input += 1;
-        if (running) counts.working += 1;
-        if (running || needsAction) counts.active += 1;
-        else counts.paused += 1;
-      }
-    }
-    return counts;
-  }, [allJobs]);
+  // The page is already server-filtered to the active view.
+  const visibleJobs = jobs;
 
-  // Recent list (right column) — only meaningful on "All" filter.
-  const recentParams: ListJobsParams = useMemo(
-    () => ({ offset: 0, limit: RECENT_LIMIT }),
-    [],
-  );
-  const recentResult = useJobList(recentParams);
-  const recentJobs = useMemo(
-    () => (filter === "all" ? recentResult.jobs : []),
-    [filter, recentResult.jobs],
-  );
-
-  // Apply the UI-only subdivisions of status="active" (server returns all
-  // active jobs; we split them by derived state client-side). "Needs input"
-  // is the operator's mental model: anything that won't progress without
-  // them. That covers both `pendingReview` (coordinator asked a question)
-  // and `bailedOutAt` (orchestrator gave up and needs manual rescue) --
-  // both surfaced together in `deriveJobState` as the "operator must act"
-  // tones (input, failed). Listing only pendingReview hid bailed-out jobs
-  // from the tab the operator was looking at for stuck work.
-  const visibleJobs = useMemo(() => {
-    if (filter === "active") {
-      // The combined "live" view: anything currently running OR waiting
-      // on the operator. Paused jobs are deliberately excluded -- they're
-      // idle without anyone needing to act.
-      return jobs.filter((j) => isActuallyRunning(j) || needsOperatorAction(j));
-    }
-    if (filter === "needs_input") return jobs.filter(needsOperatorAction);
-    if (filter === "working") return jobs.filter(isActuallyRunning);
-    if (filter === "paused") {
-      // Paused = active, not running, and not awaiting operator action.
-      // The needs_input tab covers BOTH pendingReview and bailedOutAt;
-      // exclude both here so a stuck job doesn't double-list as paused.
-      return jobs.filter((j) => !isActuallyRunning(j) && !needsOperatorAction(j));
-    }
-    return jobs;
-  }, [jobs, filter]);
-
-  // ACTIVE NOW + RECENT split for the "All" view.
+  // Two-column "All" view: split the (updatedAt-desc) page into "active now"
+  // and recent others. A running job is updated within 15min
+  // (isActuallyRunning), so it always sorts to the top — page 1 reliably holds
+  // every running job, which makes splitting the page correct here.
   const activeNow = useMemo(
     () => (filter === "all" ? jobs.filter(isActuallyRunning) : []),
     [jobs, filter],
@@ -324,8 +266,8 @@ export default function JobSelector() {
   const recentForRightColumn = useMemo(() => {
     if (filter !== "all") return [];
     const activeIds = new Set(activeNow.map((j) => j.id));
-    return recentJobs.filter((j) => !activeIds.has(j.id)).slice(0, 6);
-  }, [filter, recentJobs, activeNow]);
+    return jobs.filter((j) => !activeIds.has(j.id)).slice(0, 6);
+  }, [filter, jobs, activeNow]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 

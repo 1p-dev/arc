@@ -525,19 +525,38 @@ export type OperatorInboxResult = {
   limit: number;
 };
 
+/** Derived list views — mirrors the plugin `JobView` and `lib/jobState`. */
+export type JobView = "all" | "active" | "working" | "needs_input" | "paused" | "completed" | "archived";
+
+/** Per-tab job counts computed server-side, one entry per {@link JobView}. */
+export type JobTabCounts = {
+  all: number;
+  active: number;
+  working: number;
+  needs_input: number;
+  paused: number;
+  completed: number;
+  archived: number;
+};
+
 export type ListJobsParams = {
   search?: string;
   status?: Job["status"];
+  /** Derived-state view: server filters + counts by this instead of raw status. */
+  view?: JobView;
   offset?: number;
   limit?: number;
 };
 
 export type ListJobsResult = {
-  jobs: Job[];
+  jobs: JobSummary[];
   total: number;
   offset: number;
   limit: number;
 };
+
+/** A server-paged page plus the per-tab counts (view path). */
+export type JobListPage = ListJobsResult & { counts?: JobTabCounts };
 
 export type ClearJobsResult = {
   jobs: number;
@@ -771,12 +790,14 @@ export function useJobsApi() {
     closeJob: (jobId: string) =>
       gw.request("job.close", { jobId }).then((r) => r.ok && Boolean((r.payload as { ok?: boolean })?.ok)),
 
-    listJobsPaged: (params: ListJobsParams) =>
-      gw.request("job.list", params).then((r) => {
+    // Raw server-paged list (filter by raw status). summary:true so each row is
+    // a lean JobSummary. Used by callers that just want N recent/active jobs.
+    listJobsPaged: (params: ListJobsParams): Promise<ListJobsResult> =>
+      gw.request("job.list", { ...params, summary: true }).then((r) => {
         const fallback: ListJobsResult = { jobs: [], total: 0, offset: params.offset ?? 0, limit: params.limit ?? 20 };
         if (!r.ok || !r.payload) return fallback;
         // Handle both paged response and legacy plain-array response
-        const payload = r.payload as ListJobsResult | Job[];
+        const payload = r.payload as ListJobsResult | JobSummary[];
         if (Array.isArray(payload)) {
           return { jobs: payload, total: payload.length, offset: params.offset ?? 0, limit: params.limit ?? 20 };
         }
@@ -785,6 +806,22 @@ export function useJobsApi() {
           total: typeof payload.total === "number" ? payload.total : (payload.jobs?.length ?? 0),
           offset: typeof payload.offset === "number" ? payload.offset : (params.offset ?? 0),
           limit: typeof payload.limit === "number" ? payload.limit : (params.limit ?? 20),
+        };
+      }),
+
+    // Derived-state view: server filters by the view, paginates, and returns
+    // per-tab counts in one round-trip (the dashboard path).
+    listJobsView: (params: { view: JobView; search?: string; offset?: number; limit?: number }): Promise<JobListPage> =>
+      gw.request("job.list", { ...params, summary: true }).then((r) => {
+        const fallback: JobListPage = { jobs: [], total: 0, offset: params.offset ?? 0, limit: params.limit ?? 20 };
+        if (!r.ok || !r.payload) return fallback;
+        const p = r.payload as JobListPage;
+        return {
+          jobs: p.jobs ?? [],
+          total: typeof p.total === "number" ? p.total : (p.jobs?.length ?? 0),
+          offset: typeof p.offset === "number" ? p.offset : (params.offset ?? 0),
+          limit: typeof p.limit === "number" ? p.limit : (params.limit ?? 20),
+          counts: p.counts,
         };
       }),
 
@@ -1604,20 +1641,34 @@ const LIST_SAFETY_POLL_INTERVAL = 60_000;
 export function useJobList(params?: ListJobsParams) {
   const api = useJobsApi();
   const { status } = useGatewayStatus();
-  const [allJobs, setAllJobs] = useState<JobSummary[]>([]);
+  const [jobs, setJobs] = useState<JobSummary[]>([]);
+  const [total, setTotal] = useState(0);
+  const [counts, setCounts] = useState<JobTabCounts | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const connected = status === "connected";
 
+  // Server does the filtering, search, pagination, and (in view mode) the
+  // per-tab counts. `view` => derived-state path with counts; otherwise the
+  // raw-status paged path. Either way only one page crosses the wire, not the
+  // whole list.
+  const { view, search, status: statusFilter, offset = 0, limit = 20 } = params ?? {};
+
   const refresh = useCallback(() => {
     if (!connected) return;
-    api
-      .listJobs()
-      .then((items) => {
-        setAllJobs(items ?? []);
+    // listJobsPaged returns a ListJobsResult (no counts) which widens to
+    // JobListPage since counts is optional; the view path fills it in.
+    const req: Promise<JobListPage> = view
+      ? api.listJobsView({ view, search, offset, limit })
+      : api.listJobsPaged({ status: statusFilter, search, offset, limit });
+    req
+      .then((res) => {
+        setJobs(res.jobs ?? []);
+        setTotal(res.total ?? 0);
+        setCounts(res.counts);
         setLoading(false);
       })
       .catch(() => setLoading(false));
-  }, [api, connected]);
+  }, [api, connected, view, search, statusFilter, offset, limit]);
 
   useEffect(() => {
     refresh();
@@ -1633,37 +1684,9 @@ export function useJobList(params?: ListJobsParams) {
     }, [refresh]),
   );
 
-  // Client-side search, status filter, and pagination
-  const { search, status: statusFilter, offset = 0, limit = 20 } = params ?? {};
-
-  const filtered = useMemo(() => {
-    let result = allJobs;
-    if (statusFilter) {
-      result = result.filter((j) => j.status === statusFilter);
-    }
-    if (search) {
-      // Client-side quick-filter over the fields the list actually carries.
-      // The full `description` is no longer shipped to the list (see
-      // JobSummary), so deep description-text matching would need the
-      // server-side search path (listJobsPaged) instead.
-      const q = search.toLowerCase();
-      result = result.filter(
-        (j) =>
-          j.title.toLowerCase().includes(q) ||
-          (j.slug ?? "").toLowerCase().includes(q) ||
-          (j.shortDescription ?? "").toLowerCase().includes(q),
-      );
-    }
-    return result;
-  }, [allJobs, search, statusFilter]);
-
-  const total = filtered.length;
-  const jobs = useMemo(() => filtered.slice(offset, offset + limit), [filtered, offset, limit]);
-
-  // `allJobs` exposed so callers can derive per-tab counts client-side
-  // without an extra fetch (e.g. JobSelector grays out empty filter
-  // tabs and shows "(N)" counts).
-  return { jobs, total, loading, refresh, allJobs };
+  // `counts` is populated only in view mode (one figure per filter tab), so
+  // JobSelector can label and mute tabs without pulling the whole list.
+  return { jobs, total, counts, loading, refresh };
 }
 
 export function useJobDetail(jobId: string | null) {
