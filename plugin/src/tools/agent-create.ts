@@ -218,7 +218,7 @@ export function createAgentCreateTool() {
       const config = await readConfigOrNull();
       if (!config) {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "config_not_found", message: "Could not read ~/.openclaw/openclaw.json" }) }],
+          content: [{ type: "text", text: JSON.stringify({ error: "config_not_found", message: "Could not read openclaw.json" }) }],
         };
       }
 

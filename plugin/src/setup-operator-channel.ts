@@ -1,6 +1,6 @@
 /**
  * Wires the operator-channel module into OpenClaw:
- *   - sync config reader from ~/.openclaw/openclaw.json "operator" section
+ *   - sync config reader from openclaw.json "operator" section
  *   - outbound sender via openclaw/infra/outbound/message
  *   - gateway methods (operator.*)
  *   - inbound_claim hook -- token-matched replies are routed to the registry

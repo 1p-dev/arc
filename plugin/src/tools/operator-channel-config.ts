@@ -3,7 +3,7 @@
  *
  * Lets an agent configure how the operator wants to be reached: which channels
  * (Telegram, Slack, etc.) and per-urgency routing. Reads/writes the
- * `"operator"` section of ~/.openclaw/openclaw.json.
+ * `"operator"` section of openclaw.json.
  *
  * Operations:
  *   - get: return current operator config

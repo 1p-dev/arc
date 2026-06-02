@@ -22,7 +22,7 @@ An automatic run needs every link:
 2. The flow has an accepted compiled build.
 3. For external sources: a provider exists, is approved, and active.
 4. For channel triggers: the channel adapter (Telegram, Slack, etc.) is
-   enabled in `~/.openclaw/openclaw.json` and present as a
+   enabled in `openclaw.json` and present as a
    `channel-message` provider row in `flow_providers` with
    `managedBy='channel-adapter'`.
 5. The provider emits or the channel adapter delivers a declared event

@@ -4,7 +4,7 @@
  * Swiss-army knife for the main agent to manage site configuration:
  * list agents, update agent identity/skills, read config sections, etc.
  *
- * All operations read/write ~/.openclaw/openclaw.json.
+ * All operations read/write openclaw.json.
  */
 
 import * as fs from "fs/promises";
@@ -232,7 +232,7 @@ async function writeConfig(config: Record<string, any>): Promise<WriteConfigResu
     const diff = diffConfig(before, config);
     const backup = await backupCurrentConfig();
 
-    // Resolve through any symlink: on k8s ~/.openclaw/openclaw.json is a symlink
+    // Resolve through any symlink: on k8s openclaw.json is a symlink
     // to $OPENCLAW_STATE_DIR/openclaw.json (the file the gateway reads). Renaming
     // onto the link path would replace the link with a regular file and re-split
     // the config trees, so write to the real target and leave the link intact.

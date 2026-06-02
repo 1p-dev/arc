@@ -1,6 +1,6 @@
 ---
 name: nano-config-safety
-description: "STOP gate before any platform config change -- `config.patch`, `config.apply`, `openclaw config set`, gateway setting edits, or any direct write to `~/.openclaw/openclaw.json`. Routes to `config-safety` (which then loads the right `config-<section>` child). A bad config change bricks the platform."
+description: "STOP gate before any platform config change -- `site_admin` action `update_config`/`update_agent`/`batch`, gateway `config.patch`/`config.apply` RPC, or any attempt to write `openclaw.json`. Routes to `config-safety` (which then loads the right `config-<section>` child). A bad config change bricks the platform."
 metadata:
   openclaw:
     emoji: "\U0001F6D1"
@@ -10,8 +10,10 @@ disable-model-invocation: true
 
 # Config writes -- STOP. Read this.
 
-**Before you write to `~/.openclaw/openclaw.json` -- ANY write, ANY path -- you MUST `skills_load skill="config-safety"` first, then load the relevant `config-<section>` child skill (e.g. `config-models`, `config-gateway`, `config-agents`).**
+**Before you write to `openclaw.json` -- ANY write, ANY path -- you MUST `skills_load skill="config-safety"` first, then load the relevant `config-<section>` child skill (e.g. `config-models`, `config-gateway`, `config-agents`).**
 
 This is not negotiable. A wrong write here bricks the gateway. The platform shuts down. Recovery requires shell access to the host -- you cannot fix it from inside Easy. Operators who can't reach an admin lose access until someone manually edits the file on disk and restarts.
 
-If you find yourself about to call `config.patch`, `config.apply`, `openclaw config set`, or write `openclaw.json` directly with `Write`/`Edit`, **stop, load `config-safety`, load the child skill for the section you're touching, dry-run, then write**. Every time. No exceptions.
+The sanctioned writer is `site_admin` (actions `update_config`, `update_agent`, `batch`). The `write` / `edit` / `apply_patch` tools are blocked on `openclaw.json` since v0.2.29; `config.patch` / `config.apply` RPCs still exist for programmatic callers but require `acknowledged_skills_loaded: true`. The actual file path is shown in the "System paths" block of your prompt -- don't hardcode it (it differs between k8s tenants and bare-metal installs).
+
+If you find yourself about to call any of those surfaces, **stop, load `config-safety`, load the child skill for the section you're touching, then write via `site_admin`**. Every time. No exceptions.

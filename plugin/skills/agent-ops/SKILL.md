@@ -22,7 +22,7 @@ Use the `edit` tool for targeted changes to existing files -- do not rewrite the
 
 1. **Use `edit`, not `write`**, for any change to an existing `.json`, `.yaml`, `.yml`, or `.toml` file. Replace only the specific lines that change.
 2. **Validate before writing.** If you must write a full JSON file (new file or unavoidable rewrite), validate first: `node -e "JSON.parse(require('fs').readFileSync('/path/to/file','utf8'))"` or equivalent.
-3. **`openclaw.json` is off-limits.** Never read or write `~/.openclaw/openclaw.json` directly. Use the `gateway` tool or `site_admin` tool. If neither supports the change, ask the operator.
+3. **`openclaw.json` is off-limits.** Never read or write `openclaw.json` directly. Use the `gateway` tool or `site_admin` tool. If neither supports the change, ask the operator.
 
 ### config.patch usage
 

@@ -177,7 +177,7 @@ If the gateway is now in a restart loop after your write, the log will print:
 
 ```
 Config invalid
-File: ~/.openclaw/openclaw.json
+File: openclaw.json
 Problem:
   - models.providers.<id>.api: Invalid option: expected one of ...
   - models.providers.<id>.models.0.<field>: Unrecognized key: "<key>"

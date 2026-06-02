@@ -1,6 +1,6 @@
 ---
 name: config-safety
-description: "MANDATORY before any write to `~/.openclaw/openclaw.json` -- agent file-edit, `openclaw config set`, gateway `config.patch`/`config.apply` RPC, or any other path that mutates the config file. Read this skill AND the relevant `config-<section>` child skill BEFORE the write, not after. The schema is strict (`.strict()` zod on every section) -- one unknown key, one wrong enum value, and the gateway fails to start on next restart, taking the platform offline until someone with shell access edits the file by hand."
+description: "MANDATORY before any write to `openclaw.json` -- agent file-edit, `openclaw config set`, gateway `config.patch`/`config.apply` RPC, or any other path that mutates the config file. Read this skill AND the relevant `config-<section>` child skill BEFORE the write, not after. The schema is strict (`.strict()` zod on every section) -- one unknown key, one wrong enum value, and the gateway fails to start on next restart, taking the platform offline until someone with shell access edits the file by hand."
 tier: deferred
 tags: [config, openclaw, schema, validation, safety, providers, models]
 metadata:
@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 # Config Safety -- mandatory schema gate
 
-Read this **before** writing to `~/.openclaw/openclaw.json`. After is too late.
+Read this **before** writing to `openclaw.json`. After is too late.
 
 ## What "bad write" actually does
 
@@ -27,7 +27,7 @@ This is GitHub issue [#63](https://github.com/agency-agent/agency-agent/issues/6
 
 ## The non-negotiables
 
-1. **Validate before write. Always.** Use `openclaw config set <path> <value> --dry-run` (or `--dry-run --json` for machine output) before any change. Dry-run runs schema validation + SecretRef resolvability checks against the post-change config. If `ok=false`, you have a bug -- fix the value, do not retry the write.
+1. **Use the sanctioned writer.** `site_admin` (action `update_config` / `update_agent` / `batch`) validates against the schema, takes a lock, snapshots a backup, atomically rewrites, and returns the diff. It is the only writer that survives in v0.2.29+. Don't try to shell out to `openclaw config set` (that CLI isn't available in the container) and don't try to `write`/`edit` the file (deny rule).
 2. **Strict mode means unknown keys are fatal.** Every zod schema uses `.strict()`. If you add a property that isn't in the schema for that section, the gateway refuses to start. There is no "merge tolerant of extra fields" mode. The #63 case was exactly this: an `output` key on a model entry that the schema does not accept.
 3. **Enums are closed.** If a field has a fixed set of values (provider `api`, `gateway.bind`, `logging.level`, `queue.mode`, etc.) and you write a value outside the enum, the gateway refuses to start. Look up the enum in the child skill for that section before guessing.
 4. **Restart is implicit.** Most config changes apply via the reload watcher in hybrid mode -- if the change is "hot-safe" it applies in-process; otherwise the gateway restarts. Either way, expect a restart window. Tell the operator first.
@@ -36,27 +36,26 @@ This is GitHub issue [#63](https://github.com/agency-agent/agency-agent/issues/6
 
 ## How to actually write config
 
-Pick the safest path that works. The first three READ the live file, apply your patch, and atomically rewrite it -- so the rest of the document is preserved. **Raw file writes do not do this**, and that's the failure mode you must avoid (see "Two ways direct file edits go wrong" below).
+The sanctioned writer is `site_admin`. It takes a per-request lock, validates against the strict schema, snapshots the live file into `config-backups/<ts>.bak.json`, atomically rewrites the target (resolving the state-dir symlink), and returns the before -> after diff. **Direct file writes to `openclaw.json` are blocked** at the tool layer (since v0.2.29).
 
-| Surface | When | Validation | Preserves the rest of the file? |
+The actual config file path is shown in the System paths block of your system prompt -- you don't need to hardcode it, and it differs between k8s tenants (`OPENCLAW_STATE_DIR/openclaw.json`) and bare-metal installs (`~/.openclaw/openclaw.json`). Use `site_admin` actions and the gateway looks the file up correctly.
+
+| Surface | When | Validation | Notes |
 |---|---|---|---|
-| `openclaw config set <path> <value> --dry-run` then re-run without `--dry-run` | Anything except batch | Best -- runs schema + SecretRef resolvability | Yes |
-| `openclaw config set --batch-file f.json --dry-run` then re-run | Many related fields atomically | Best -- batch dry-run validates the whole transaction | Yes |
-| Gateway `config.patch` RPC | Programmatic from UI or another agent | Schema-validated server-side, rate-limited (3 per request) | Yes |
-| Direct file edit (Write/Edit tool on `~/.openclaw/openclaw.json`) | Last resort -- you need a shape the CLI can't express AND you have the COMPLETE current file in your context, freshly read | No pre-validation. Run `openclaw config validate --json` immediately after, before any restart | Only if YOU put the rest there |
+| `site_admin` action `update_config` | The default. Any agent-side config write. | Schema + lock + atomic + diff + auto-backup | Pass `section` (top-level key) + `updates` (merge-patched into that section). Returns the diff. |
+| `site_admin` action `update_agent` | Editing one agent's fields | Same as above, scoped to the matching `agents.list[]` entry | `agentId` + `updates` (e.g. `{name, "identity.emoji"}`) |
+| `site_admin` action `batch` | Several updates atomically | Same | Array of `update_agent` / `update_config` operations; all-or-nothing. |
+| Gateway `config.patch` RPC | Programmatic via WS (rare from agents) | Server-side; rate-limited 3/req; `acknowledged_skills_loaded: true` required | Root merge-patch (RFC 7386). Path-less. See "raw is a root merge-patch" below. |
+| `write` / `edit` / `apply_patch` on `openclaw.json` | **Blocked.** | n/a | The file path is in `tool-deny` since v0.2.29. Attempts return an error pointing back to `site_admin`. |
 
-`openclaw config validate` validates the current file against the schema without starting the gateway. Use it as a sanity check after any direct file edit.
+### Two ways direct file edits used to go wrong (background)
 
-### Two ways direct file edits go wrong
+`site_admin` is the writer because the Write/Edit tools did not preserve the rest of the file. Two failure modes drove the deny:
 
-The `config set` / `config.patch` surfaces read-modify-write under a lock. The Write/Edit tool does not. Two failure modes flow from that:
+1. **Partial content write** -- a fresh JSON document containing only the section the agent remembered, losing 30 KB of unrelated `agents`, `channels`, `bindings`, etc. that were in the file. Valid JSON but a different config. The gateway loads it; subtle parts of the system silently stop working. Recovery is a backup restore.
+2. **Trailing-garbage corruption** -- shorter content written over a longer file with a tool that does not truncate, OR two writers racing. The first N bytes are valid JSON ending in `}`, then leftover bytes from the previous content appear after the close. `JSON.parse` fails with `Unexpected non-whitespace character after JSON at position <N>`. The gateway used to crash-loop at boot in `migrateConfig`; v0.2.31 self-heals this in `docker-setup.mjs` (truncate + atomic rewrite). Recovery procedure for the manual case is still in the "Recovery" section below.
 
-1. **Partial content write** -- you write a fresh JSON document that contains only the section you remember, losing 30 KB of unrelated `agents`, `channels`, `bindings`, etc. that were in the file. The result is valid JSON but a different config. The gateway loads it; subtle parts of the system silently stop working. Recovery is a backup restore.
-2. **Trailing-garbage corruption** -- you write shorter content over a longer file with a tool that does not truncate, OR two writers race and one finishes after the other. The file's first N bytes are valid JSON ending in `}`, then leftover bytes from the previous content appear after the close. `JSON.parse` fails with `Unexpected non-whitespace character after JSON at position <N>`. The gateway crash-loops at boot, in the `migrateConfig` step of `docker-setup.mjs`, before SIGUSR1 reload can help. Recovery procedure is in the "Recovery" section below.
-
-Neither failure is caught by schema validation -- the document is well-formed JSON (or *almost* well-formed, in case 2). The schema only sees what survived the write.
-
-**Rule:** unless you can show that the content you are about to write contains every key of the live file, do not use Write/Edit on `openclaw.json`. Use `config.patch` or `openclaw config set`. They exist for this.
+Neither failure is caught by schema validation -- the document is well-formed JSON (or *almost* well-formed, in case 2). The schema only sees what survived the write. That's why `site_admin` validates *and* atomically rewrites.
 
 ### Required flag on `config.patch` / `config.apply` / `config.set` (G1 gate)
 
@@ -111,7 +110,7 @@ Routing rule from [nano-config-safety](../nano-config-safety/SKILL.md): if the o
 
 ## Top-level section map -- load the right child skill
 
-Before any write, find the section you are touching and `skills_load skill="<child-name>"`. **Do not** open `~/.openclaw/skill-data/config-<name>/SKILL.md` with the file-reading tool -- children live in `skill-data/` and `skills_load` resolves hidden paths and attaches accumulated `NOTES.md` lessons.
+Before any write, find the section you are touching and `skills_load skill="<child-name>"`. **Do not** open `<stateDir>/skill-data/config-<name>/SKILL.md` with the file-reading tool -- children live in `skill-data/` and `skills_load` resolves hidden paths and attaches accumulated `NOTES.md` lessons.
 
 | Section | Child skill | What lives there |
 |---|---|---|
@@ -179,7 +178,7 @@ If this skill or its children disagree with the actual schema, the schema wins. 
 If the gateway is in CrashLoopBackOff because of a bad config write you just made:
 
 1. You probably cannot fix it through Easy -- Easy is no longer running.
-2. Tell the operator: "The write failed validation and the gateway won't start. Recovery needs shell access to the box: `ssh <host>` then edit `~/.openclaw/openclaw.json` and revert your last edit, then restart the gateway."
+2. Tell the operator: "The write failed validation and the gateway won't start. Recovery needs shell access to the box: `ssh <host>` then edit `openclaw.json` and revert your last edit, then restart the gateway."
 3. For k8s tenants: see the `k8s-tenant-fixes` skill's "fix-pod" PVC mount procedure.
 4. After recovery, identify what went wrong -- the gateway logs print the failing path verbatim.
 
@@ -187,7 +186,7 @@ Do not retry the write. Find what the schema rejected first.
 
 ### Trailing-garbage corruption -- specific recovery
 
-If the boot log shows `SyntaxError: Unexpected non-whitespace character after JSON at position <N>` (typically from `migrateConfig` in `docker-setup.mjs`), the file's first N bytes are valid and there's residue past the close. Steps, from a container that has a read-write mount of `~/.openclaw`:
+If the boot log shows `SyntaxError: Unexpected non-whitespace character after JSON at position <N>` (typically from `migrateConfig` in `docker-setup.mjs`), the file's first N bytes are valid and there's residue past the close. **v0.2.31+ auto-recovers this in docker-setup.mjs** -- truncates to N, validates, atomically rewrites, archives the corrupt original under `config-backups/<ts>.bak.json`. For older images or to recover manually, from a container that has a read-write mount of the state dir:
 
 1. Copy the broken file aside: `cp -a openclaw.json openclaw.json.corrupt.<ts>`. Never delete it -- you may need it.
 2. Find the last root-closing brace at column 0: `grep -n '^}' openclaw.json | head -1`. Take that line number L.
@@ -197,4 +196,4 @@ If the boot log shows `SyntaxError: Unexpected non-whitespace character after JS
 
 The recovered file is the last consistent snapshot before the bad partial write. Any keys that existed *only* in the post-corruption tail are now gone -- if the operator was mid-edit, they may need to redo it.
 
-After recovery, look at the `.bak`/`.backup-*` files in `~/.openclaw/` for prior good snapshots if the recovered file is missing sections the operator expects.
+After recovery, look at the `.bak`/`.backup-*` files in the state dir (and in `config-backups/` since v0.2.29) for prior good snapshots if the recovered file is missing sections the operator expects.

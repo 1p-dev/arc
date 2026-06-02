@@ -107,7 +107,7 @@ function readGatewayTokenFromConfig(): string | undefined {
 
 function getGatewayToken(): string | undefined {
   // Env vars win when present so production deployments stay deterministic;
-  // local dev falls back to gateway.auth.token in ~/.openclaw/openclaw.json
+  // local dev falls back to gateway.auth.token in openclaw.json
   // so the supervisor's `pnpm gateway:dev` (which doesn't export the token
   // env var) can still serve /__jobs__/* uploads without manual env setup.
   return (

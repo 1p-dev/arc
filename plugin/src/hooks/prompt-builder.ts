@@ -165,23 +165,34 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         const cwdDocs = nodePath.join(process.cwd(), "docs");
         if (existsSync(cwdDocs)) openclawDocs = cwdDocs;
       }
-      const skillsRoot = nodePath.join(os.homedir(), ".openclaw", "skills");
-      const workspacesRoot = nodePath.join(os.homedir(), ".openclaw", "workspaces");
-      const servicesFile = nodePath.join(os.homedir(), ".openclaw", "services.json");
+      // State dir is the OpenClaw runtime root. On k8s tenants it's
+      // OPENCLAW_STATE_DIR=/data/state; on bare-metal it falls back to
+      // ~/.openclaw. The previous version hardcoded os.homedir() here,
+      // which silently misled agents on k8s -- they hunted for
+      // openclaw.json under /home/node and didn't find it.
+      const stateDir =
+        process.env.OPENCLAW_STATE_DIR?.trim() || nodePath.join(os.homedir(), ".openclaw");
+      const configFile =
+        process.env.OPENCLAW_CONFIG_PATH?.trim() || nodePath.join(stateDir, "openclaw.json");
       // Public UI/gateway base URL (OPENCLAW_PUBLIC_URL). When unset, omit the
       // line entirely rather than emit a placeholder — agents that build URLs
       // for external channels (telegram/email/voice) should branch on its
       // presence, not paper over a missing config.
       const lines = [
         "## System paths",
-        `- OpenClaw docs: \`${openclawDocs}\``,
-        `- Skills root: \`${skillsRoot}\``,
-        `- Workspaces root: \`${workspacesRoot}\``,
-        `- Service registry: \`${servicesFile}\``,
+        "",
+        `State dir (gateway runtime — read freely; do NOT write \`openclaw.json\` directly, use \`site_admin\` action=\`update_config\` or \`update_agent\`): \`${stateDir}\``,
+        `  openclaw.json (gateway config), agents/ (per-agent sessions + auth-profiles), skills/ + skill-data/ (force-loaded skill bodies), workspaces/ (per-agent dirs), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)`,
+        "",
+        `Workspace dir (your own files — free to read/write with \`write\`/\`edit\`): \`${workspaceDir}\``,
+        `  ROLE.md (your identity), USER.md (operator profile), AGENTS.md (extra system prompt for you), engram/ or memory/ (your notes), flows/ (flowdown definitions), .openclaw/workspace-state.json (workspace meta)`,
+        "",
+        `Config file (single source of truth, ${configFile === nodePath.join(stateDir, "openclaw.json") ? "lives inside the state dir above" : "explicit override via OPENCLAW_CONFIG_PATH"}): \`${configFile}\``,
+        `OpenClaw docs: \`${openclawDocs}\``,
       ];
       const publicUrl = process.env.OPENCLAW_PUBLIC_URL?.trim().replace(/\/+$/, "");
       if (publicUrl) {
-        lines.push(`- Public UI base URL: \`${publicUrl}\` (prepend this to relative UI routes like \`/jobs/<id>\` when linking from non-webchat channels)`);
+        lines.push(`Public UI base URL: \`${publicUrl}\` (prepend to relative UI routes like \`/jobs/<id>\` when linking from non-webchat channels)`);
       }
       return lines.join("\n");
     })();

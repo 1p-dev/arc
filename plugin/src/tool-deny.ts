@@ -47,7 +47,7 @@ const PROTECTED_FILES: Array<{
 ];
 
 /**
- * Read ~/.openclaw/openclaw.json, ensure tools.deny contains every entry
+ * Read openclaw.json, ensure tools.deny contains every entry
  * from DENIED_TOOLS, and write back if anything was added.
  */
 export async function ensureToolsDenied(

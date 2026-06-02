@@ -41,7 +41,7 @@ import {
 
 // ---------------------------------------------------------------------------
 // Channel-adapter providers (Telegram, Slack, WhatsApp, email, etc.)
-// are real `flow_providers` rows reconciled from `~/.openclaw/openclaw.json`
+// are real `flow_providers` rows reconciled from `openclaw.json`
 // by `channelProviderReconciler`. The reconciler runs at plugin startup,
 // on a 60-second tick, and on demand at the top of the list/get handlers
 // here so a UI refresh always sees current state. No synthesis at request
@@ -298,7 +298,7 @@ async function buildProviderApprovalSummary(providerId: string): Promise<Provide
   if (!provider) throw new Error(`provider not found: ${providerId}`);
 
   // Channel-adapter providers are operator-approved by virtue of being
-  // present in `~/.openclaw/openclaw.json`. Short-circuit the approval
+  // present in `openclaw.json`. Short-circuit the approval
   // dance — there is no compiled artifact to sample, no build report to
   // verify, no allowed-hosts list to police; the OpenClaw channel
   // adapter handles the wire and emits `channel.message`.
@@ -313,7 +313,7 @@ async function buildProviderApprovalSummary(providerId: string): Promise<Provide
           id: "channel-adapter",
           label: "Channel adapter",
           severity: "pass",
-          message: "Channel-adapter providers are approved by their presence in ~/.openclaw/openclaw.json. Edit the channel config to enable or disable.",
+          message: "Channel-adapter providers are approved by their presence in openclaw.json. Edit the channel config to enable or disable.",
         },
       ],
       matchingFlows,
@@ -475,7 +475,7 @@ async function providerMatchingFlows(
 function rejectChannelAdapterLifecycle(provider: FlowProvider, op: string): void {
   if (provider.managedBy !== "channel-adapter") return;
   throw new Error(
-    `flow.providers.${op} is not supported for channel-adapter providers. ${provider.name} is supervised by the OpenClaw channel adapter; manage it via ~/.openclaw/openclaw.json (or the operator-channel-config tool).`,
+    `flow.providers.${op} is not supported for channel-adapter providers. ${provider.name} is supervised by the OpenClaw channel adapter; manage it via openclaw.json (or the operator-channel-config tool).`,
   );
 }
 

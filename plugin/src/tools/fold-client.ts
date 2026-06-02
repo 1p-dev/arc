@@ -359,7 +359,7 @@ function readFoldConfigFromOpenclaw(): { url: string | null; token: string | nul
 }
 
 function resolveFoldConfig(): { url: string | null; token: string | null } {
-  // Env vars win (production deployments); fall back to ~/.openclaw/openclaw.json
+  // Env vars win (production deployments); fall back to openclaw.json
   // fold.{url,token} so bare-metal `pnpm gateway:dev` can pick up local-dev
   // settings without needing an exported shell env.
   const envUrl = process.env.FOLD_URL?.trim() || null;

@@ -14,7 +14,7 @@ const CONFIG_FILENAME = "voice-config.json";
 /**
  * Resolve the shared voice-bot tunnel URL. Env var wins (production stays
  * deterministic); local-dev falls back to `voice.botUrl` in
- * ~/.openclaw/openclaw.json so `pnpm gateway:dev` — which doesn't export
+ * openclaw.json so `pnpm gateway:dev` — which doesn't export
  * VOICE_BOT_URL — can still bring voice up after a supervisor restart.
  * Cached after the first lookup; restart the gateway to pick up edits.
  */
@@ -40,7 +40,7 @@ function readVoiceBotUrlFromConfig(): string | undefined {
  * Same fallback pattern as readVoiceBotUrlFromConfig but for the
  * browser-facing public URL the gateway returns to the UI. Env var wins
  * (production); local-dev falls back to `voice.publicBotUrl` in
- * ~/.openclaw/openclaw.json so the Voice page can start a call without
+ * openclaw.json so the Voice page can start a call without
  * an explicit VOICE_BOT_PUBLIC_URL export.
  */
 function readVoiceBotPublicUrlFromConfig(): string | undefined {

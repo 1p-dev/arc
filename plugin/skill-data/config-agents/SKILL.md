@@ -38,7 +38,7 @@ Schemas: [openclaw/src/config/zod-schema.agents.ts](../../../openclaw/src/config
 
 ## `agents.list[].id` is forever
 
-The id keys every other config surface: `bindings[].agentId`, `approvals.exec.agentFilter`, session routing, the UI's `/agents/<id>` URL, `~/.openclaw/agents/<id>/` on disk. **Renaming an id is a migration, not a config edit.** Avoid unless you're prepared to update bindings, sessions, agent storage, and tell the operator the dashboard URL changes.
+The id keys every other config surface: `bindings[].agentId`, `approvals.exec.agentFilter`, session routing, the UI's `/agents/<id>` URL, `<stateDir>/agents/<id>/` on disk. **Renaming an id is a migration, not a config edit.** Avoid unless you're prepared to update bindings, sessions, agent storage, and tell the operator the dashboard URL changes.
 
 ## `agents.defaults` -- the shared baseline
 
@@ -94,7 +94,7 @@ memorySearch.outputDimensionality             -- Gemini embedding-2 only: 768 | 
 memorySearch.remote.baseUrl / apiKey / headers
 memorySearch.remote.batch.enabled / wait / concurrency / pollIntervalMs / timeoutMinutes
 memorySearch.local.modelPath
-memorySearch.store.path                       -- default ~/.openclaw/memory/{agentId}.sqlite
+memorySearch.store.path                       -- default <stateDir>/memory/{agentId}.sqlite
 memorySearch.store.vector.enabled
 memorySearch.store.vector.extensionPath
 memorySearch.chunking.tokens / overlap

@@ -122,10 +122,12 @@ OAuth tokens (Anthropic, Google, etc), client IDs, expiry timestamps. Stale `exp
 **Runtime config:**
 
 ```
-$HOME/.openclaw/openclaw.json
+<stateDir>/openclaw.json
 ```
 
-Channels, providers, schedules, plugin entries. Invalid keys here are the #1 cause of "gateway listener dead, sidecar /health still green" after a SIGUSR1 reload. Check the gateway logs for the rejected key.
+The actual path is in the "System paths" block of your prompt — on k8s tenants the state dir is `OPENCLAW_STATE_DIR=/data/state`, on bare-metal it's `~/.openclaw`. Channels, providers, schedules, plugin entries. Invalid keys here are the #1 cause of "gateway listener dead, sidecar /health still green" after a SIGUSR1 reload. Check the gateway logs for the rejected key.
+
+**Never `cat` or print the contents of this file or any `auth-profiles.json` — they contain OAuth tokens and other secrets. Inspect with structural checks only (file presence, size, top-level keys, expiry timestamps).**
 
 **Workspace files (per-workspace evidence):**
 

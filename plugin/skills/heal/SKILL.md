@@ -7,7 +7,7 @@ tags: [heal, recovery, diagnostic, troubleshooting, debug, routing]
 
 # Heal Router
 
-The heal-* family covers diagnosis and recovery for a broken or degraded tenant. Child skills live at `~/.openclaw/skill-data/heal-*/SKILL.md` after `skills-sync.ts` materialises them.
+The heal-* family covers diagnosis and recovery for a broken or degraded tenant. Child skills live under `skill-data/heal-*/SKILL.md` inside the state dir (path shown in the "System paths" block of your prompt; k8s tenants: `OPENCLAW_STATE_DIR/skill-data`, bare-metal: `~/.openclaw/skill-data`) after `skills-sync.ts` materialises them. Load them via `skills_load skill="heal-<name>"` -- never read the file directly.
 
 ## Order of operations
 
