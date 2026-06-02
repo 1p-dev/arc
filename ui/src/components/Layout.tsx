@@ -1,6 +1,7 @@
 import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2, Briefcase } from "lucide-react";
-import { useMemo, useState, useEffect, useRef, useCallback, useContext } from "react";
+import { useMemo, useState, useEffect, useRef, useCallback, useContext, Suspense } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { EasyLoader } from "./EasyLoader";
 import { useAgentList, usePinnedSessions, renameSession } from "@/monitors/hooks";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { formatAge, cleanTitle } from "@/components/session-helpers";
@@ -1161,7 +1162,18 @@ export default function Layout() {
           }
         >
           <PluginBanner />
-          <Outlet />
+          {/* Suspense boundary for lazy-loaded route pages (App.tsx). Lives
+              around the Outlet so the topbar + sidebar stay mounted while a
+              page chunk downloads; only the content area shows the loader. */}
+          <Suspense
+            fallback={
+              <div className="flex h-full w-full items-center justify-center">
+                <EasyLoader size="2.5rem" label="Loading page" />
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
           {/* Notes corner peek lives inside <main> so its overflow-hidden
               clips the off-content portion of the sticker, making it look
               like the page corner is tucked behind the sidebar. */}

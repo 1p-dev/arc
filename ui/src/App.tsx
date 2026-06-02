@@ -1,6 +1,8 @@
+import { lazy, Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { EasyLoader } from "./components/EasyLoader";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -25,38 +27,43 @@ import { SubagentInlineProvider } from "./contexts/SubagentInlineContext";
 import { VoiceSessionProvider } from "./contexts/VoiceSessionContext";
 import { VoiceSettingsProvider } from "./contexts/VoiceSettingsContext";
 import { GatewayProvider } from "./gateway/store";
-import Activity from "./pages/Activity";
-import AgentDetail from "./pages/AgentDetail";
-import Agents from "./pages/Agents";
-import DashboardPage from "./pages/Dashboard";
-import Index from "./pages/Index";
-import JobSelector from "./pages/JobSelector";
-import Jobs from "./pages/Jobs";
-import NotFound from "./pages/NotFound";
-import SearchPage from "./pages/Search";
-import Settings from "./pages/Settings";
-import Skills from "./pages/Skills";
-import AgentForge from "./pages/AgentForge";
-import Usage from "./pages/Usage";
-import Voice from "./pages/Voice";
-import TestVoice from "./pages/TestVoice";
-import WorkspaceSelector from "./pages/WorkspaceSelector";
-import WorkspaceFiles from "./pages/WorkspaceFiles";
-import DebugSessions from "./pages/DebugSessions";
-import CronJobs from "./pages/CronJobs";
-import FlowRuns from "./pages/FlowRuns";
-import FlowRunDetail from "./pages/FlowRunDetail";
-import Alerts from "./pages/Alerts";
-import Contacts from "./pages/Contacts";
-import Webhooks from "./pages/Webhooks";
-import Memories from "./pages/Memories";
-import Messaging from "./pages/Messaging";
-import LogViewer from "./pages/LogViewer";
-import Backups from "./pages/Backups";
-import Devices from "./pages/Devices";
-import Automations from "./pages/Automations";
-import AutomationsHub from "./pages/AutomationsHub";
-import Observe from "./pages/Observe";
+// Route pages are lazy-loaded so each one (and its heavy deps — recharts on
+// Usage, the Plate editor on notes, the xlsx/mammoth/plyr file viewers under
+// workspaces) ships as its own chunk rather than bloating the initial bundle.
+// The Suspense boundary lives in <Layout> around the <Outlet>, so the topbar
+// and sidebar stay mounted while a page chunk downloads.
+const Activity = lazy(() => import("./pages/Activity"));
+const AgentDetail = lazy(() => import("./pages/AgentDetail"));
+const Agents = lazy(() => import("./pages/Agents"));
+const DashboardPage = lazy(() => import("./pages/Dashboard"));
+const Index = lazy(() => import("./pages/Index"));
+const JobSelector = lazy(() => import("./pages/JobSelector"));
+const Jobs = lazy(() => import("./pages/Jobs"));
+const NotFound = lazy(() => import("./pages/NotFound"));
+const SearchPage = lazy(() => import("./pages/Search"));
+const Settings = lazy(() => import("./pages/Settings"));
+const Skills = lazy(() => import("./pages/Skills"));
+const AgentForge = lazy(() => import("./pages/AgentForge"));
+const Usage = lazy(() => import("./pages/Usage"));
+const Voice = lazy(() => import("./pages/Voice"));
+const TestVoice = lazy(() => import("./pages/TestVoice"));
+const WorkspaceSelector = lazy(() => import("./pages/WorkspaceSelector"));
+const WorkspaceFiles = lazy(() => import("./pages/WorkspaceFiles"));
+const DebugSessions = lazy(() => import("./pages/DebugSessions"));
+const CronJobs = lazy(() => import("./pages/CronJobs"));
+const FlowRuns = lazy(() => import("./pages/FlowRuns"));
+const FlowRunDetail = lazy(() => import("./pages/FlowRunDetail"));
+const Alerts = lazy(() => import("./pages/Alerts"));
+const Contacts = lazy(() => import("./pages/Contacts"));
+const Webhooks = lazy(() => import("./pages/Webhooks"));
+const Memories = lazy(() => import("./pages/Memories"));
+const Messaging = lazy(() => import("./pages/Messaging"));
+const LogViewer = lazy(() => import("./pages/LogViewer"));
+const Backups = lazy(() => import("./pages/Backups"));
+const Devices = lazy(() => import("./pages/Devices"));
+const Automations = lazy(() => import("./pages/Automations"));
+const AutomationsHub = lazy(() => import("./pages/AutomationsHub"));
+const Observe = lazy(() => import("./pages/Observe"));
 import { useAutomationsBrandSync } from "./hooks/useAutomationsBrandSync";
 
 const queryClient = new QueryClient();
@@ -97,6 +104,16 @@ const App = () => (
                 <ClipboardProvider>
                 <HeaderSearchProvider>
                 <SubagentInlineProvider>
+                {/* Outer boundary for lazy routes that render OUTSIDE <Layout>
+                    (test-bootstrap, the NotFound catch-all). Layout's own
+                    Suspense handles everything nested under it. */}
+                <Suspense
+                  fallback={
+                    <div className="flex h-screen w-screen items-center justify-center">
+                      <EasyLoader size="3rem" label="Loading" />
+                    </div>
+                  }
+                >
                 <Routes>
                   <Route element={<Layout />}>
                     <Route path="/" element={<Index />} />
@@ -142,6 +159,7 @@ const App = () => (
                   <Route path="/test-bootstrap" element={<TestBootstrapChat />} />
                   <Route path="*" element={<NotFound />} />
                 </Routes>
+                </Suspense>
                 </SubagentInlineProvider>
                 </HeaderSearchProvider>
                 </ClipboardProvider>
