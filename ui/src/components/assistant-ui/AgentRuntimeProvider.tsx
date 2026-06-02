@@ -31,7 +31,7 @@ import {
   uploadChatAttachment,
 } from "@/lib/chat-attachment-store";
 import { ChatAttachmentAdapter } from "@/lib/chat-attachment-adapter";
-import { useChatModelSendRef, useChatModel } from "@/contexts/ChatModelContext";
+import { useChatModelSendRef, useChatModel, useChatModelChatStartedRef } from "@/contexts/ChatModelContext";
 import { AudioRecordingProvider } from "@/contexts/AudioRecordingContext";
 
 const attachmentAdapter = new ChatAttachmentAdapter();
@@ -247,7 +247,14 @@ export function AgentRuntimeProvider({
   // Pull the resolved model up-front so useChatSync can label error messages
   // with the model the run was actually using.
   const chatModelSendRef = useChatModelSendRef();
-  const { restoreModel, activeModel, effectiveModel } = useChatModel();
+  const chatStartedRef = useChatModelChatStartedRef();
+  const { restoreModel, activeModel, effectiveModel, consumePendingSessionSettings } = useChatModel();
+
+  // An explicitly-passed sessionKey means an existing (committed) session, so
+  // the model picker should switch live rather than defer to a first message.
+  useEffect(() => {
+    if (sessionKey) chatStartedRef.current = true;
+  }, [sessionKey, chatStartedRef]);
 
   const {
     messages,
@@ -428,12 +435,25 @@ export function AgentRuntimeProvider({
       const uploadAbort = new AbortController();
       uploadAbortRef.current = uploadAbort;
 
+      // Session-mode overrides (model/effort/fast/...) the user picked before
+      // typing. Only the first message of a brand-new chat carries them, so the
+      // gateway can start the session in that mode; later messages send none.
+      let firstTurnOverrides: Record<string, unknown> | undefined;
+
       // Signal that a conversation has started (for header back-arrow visibility
       // and URL update via onChatStarted)
       if (!chatActiveFiredRef.current) {
         chatActiveFiredRef.current = true;
         setChatActive(true);
         onChatStartedRef.current?.(effectiveKey);
+        // Brand-new chat (no explicit sessionKey): drain the picker's deferred
+        // overrides into this first turn. After this the picker switches to
+        // live mode (chatStartedRef), so subsequent picks send directives.
+        if (!sessionKey) {
+          const drained = consumePendingSessionSettings();
+          if (Object.keys(drained).length > 0) firstTurnOverrides = drained;
+        }
+        chatStartedRef.current = true;
       }
 
       const textParts = message.content.filter(
@@ -545,6 +565,7 @@ export function AgentRuntimeProvider({
             extraSystemPrompt,
             attachments.length > 0 ? attachments : undefined,
             displayText,
+            firstTurnOverrides ? { sessionOverrides: firstTurnOverrides } : undefined,
           );
         } else {
           await sendMessage(
@@ -552,6 +573,7 @@ export function AgentRuntimeProvider({
             undefined,
             attachments.length > 0 ? attachments : undefined,
             rawText,
+            firstTurnOverrides ? { sessionOverrides: firstTurnOverrides } : undefined,
           );
         }
       } catch (error) {
@@ -570,10 +592,16 @@ export function AgentRuntimeProvider({
   // Audio recording: upload blob to workspace and send as a message
   const handleSendAudio = useCallback(async (blob: Blob) => {
     // Signal chat started for audio recordings (same as text messages)
+    let firstTurnOverrides: Record<string, unknown> | undefined;
     if (!chatActiveFiredRef.current) {
       chatActiveFiredRef.current = true;
       setChatActive(true);
       onChatStartedRef.current?.(effectiveKey);
+      if (!sessionKey) {
+        const drained = consumePendingSessionSettings();
+        if (Object.keys(drained).length > 0) firstTurnOverrides = drained;
+      }
+      chatStartedRef.current = true;
     }
 
     const uploadAbort = new AbortController();
@@ -615,7 +643,13 @@ export function AgentRuntimeProvider({
         size: ref.size,
         url,
       };
-      await sendMessage(appendAttachmentManifest("", [ref]), undefined, [attachment], "");
+      await sendMessage(
+        appendAttachmentManifest("", [ref]),
+        undefined,
+        [attachment],
+        "",
+        firstTurnOverrides ? { sessionOverrides: firstTurnOverrides } : undefined,
+      );
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
         return;
@@ -625,7 +659,7 @@ export function AgentRuntimeProvider({
       uploadAbortRef.current = null;
       setUploadProgress(idleUploadProgress);
     }
-  }, [agentName, effectiveKey, gateway, sendMessage, setChatActive]);
+  }, [agentName, effectiveKey, gateway, sendMessage, setChatActive, sessionKey, consumePendingSessionSettings, chatStartedRef]);
 
   // Streaming audio chunk: upload + append to the session transcript without
   // starting a new turn. Skip the global upload-progress UI churn because one
@@ -635,6 +669,9 @@ export function AgentRuntimeProvider({
       chatActiveFiredRef.current = true;
       setChatActive(true);
       onChatStartedRef.current?.(effectiveKey);
+      // Streaming voice has its own model config; just leave defer-mode so the
+      // picker switches to live switching once the session is active.
+      chatStartedRef.current = true;
     }
     const appendChunk = async () => {
       const mimeType = blob.type || "audio/webm";
@@ -666,7 +703,7 @@ export function AgentRuntimeProvider({
     const next = audioChunkSendChainRef.current.then(appendChunk, appendChunk);
     audioChunkSendChainRef.current = next.catch(() => {});
     return next;
-  }, [agentName, effectiveKey, gateway, setChatActive]);
+  }, [agentName, effectiveKey, gateway, setChatActive, chatStartedRef]);
 
   const chatComposerCtx = useMemo<ChatComposerCtx>(() => ({
     sessionKey: effectiveKey,

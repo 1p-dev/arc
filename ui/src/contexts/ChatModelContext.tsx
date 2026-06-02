@@ -12,15 +12,41 @@ import { useGateway } from "@/gateway/hooks";
 
 type SendFn = (text: string, displayText?: string) => void;
 
+/**
+ * Session-mode overrides deferred until the first message of a brand-new chat.
+ * The runtime layer drains these and sends them as the `agent` RPC's
+ * `sessionOverrides` bag, so the session is born already in the chosen mode --
+ * no premature `/model` / `/think` / `/fast` command turns before the user has
+ * typed. Keys mirror the gateway's validated override set (model, thinkingLevel,
+ * fastMode, ...) and the bag is open for future options.
+ */
+export interface SessionOverridesDraft {
+  /** `provider/model` ref to bake into the new session, if picked. */
+  model?: string;
+  /** Thinking/effort level (e.g. "high", "xhigh"). */
+  thinkingLevel?: string;
+  /** Fast-mode toggle (model-specific; ignored by models that don't use it). */
+  fastMode?: boolean;
+  [key: string]: unknown;
+}
+
 interface ChatModelContextValue {
   /** The model currently active for this session, or null (use default). */
   activeModel: string | null;
   /** Resolved model: session override > per-agent model > global default. */
   effectiveModel: string | null;
-  /** Select a model -- sends the `/model` command immediately if a sender is wired. */
+  /** Select a model. Sends `/model` immediately on a live chat; on a not-yet-
+   *  started chat it only records the choice (the first message carries it). */
   selectModel: (modelId: string | null) => void;
+  /** Set the effort level. Sends `/think` live; defers on a new chat. */
+  selectEffort: (level: string) => void;
+  /** Toggle fast mode. Sends `/fast` live; defers on a new chat. */
+  selectFast: (on: boolean) => void;
   /** Restore a model override from the server (sets activeModel without sending /model). */
   restoreModel: (modelId: string | null) => void;
+  /** Runtime-only: read and clear the overrides deferred for a new chat's first
+   *  turn. Returns an empty object when nothing was deferred. */
+  consumePendingSessionSettings: () => SessionOverridesDraft;
 }
 
 const ChatModelCtx = createContext<ChatModelContextValue | null>(null);
@@ -30,6 +56,14 @@ const ChatModelCtx = createContext<ChatModelContextValue | null>(null);
  * Kept separate so the provider tree doesn't re-render on every send ref change.
  */
 const SendRefCtx = createContext<React.MutableRefObject<SendFn | null>>({ current: null });
+
+/**
+ * Internal context flagging whether the chat has a live (committed) session.
+ * The runtime layer sets this true for an existing session and once the first
+ * message of a new chat is sent. Until then, picker selections defer instead of
+ * firing command turns. A ref so flipping it never re-renders the tree.
+ */
+const ChatStartedRefCtx = createContext<React.MutableRefObject<boolean>>({ current: false });
 
 interface ConfigPayload {
   config?: {
@@ -44,6 +78,11 @@ interface ConfigPayload {
 export function ChatModelProvider({ agentId, children }: { agentId?: string; children: ReactNode }) {
   const [activeModel, setActiveModel] = useState<string | null>(null);
   const sendRef = useRef<SendFn | null>(null);
+  // Whether the chat has a live session yet. Wired by AgentRuntimeProvider.
+  const chatStartedRef = useRef(false);
+  // Picker settings chosen before the first message of a new chat. Drained by
+  // the runtime when it sends that turn so the session is born in this mode.
+  const pendingRef = useRef<SessionOverridesDraft>({});
   const agents = useAgentList();
   const gw = useGateway();
   const [defaultModel, setDefaultModel] = useState<string | null>(null);
@@ -73,9 +112,37 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
 
   const selectModel = useCallback((modelId: string | null) => {
     setActiveModel(modelId);
-    if (modelId && sendRef.current) {
+    if (modelId && chatStartedRef.current && sendRef.current) {
+      // Live chat: switch immediately (goes through the directive handler, with
+      // the context-window guard + directive-only short-circuit).
       sendRef.current(`/model ${modelId}`, `/model ${modelId.split("/").pop()}`);
+    } else if (modelId) {
+      // New chat with no session yet: record it; the first message carries it in
+      // the agent call's sessionOverrides so no command turn fires up front.
+      pendingRef.current.model = modelId;
     }
+  }, []);
+
+  const selectEffort = useCallback((level: string) => {
+    if (chatStartedRef.current && sendRef.current) {
+      sendRef.current(`/think ${level}`, `/think ${level}`);
+    } else {
+      pendingRef.current.thinkingLevel = level;
+    }
+  }, []);
+
+  const selectFast = useCallback((on: boolean) => {
+    if (chatStartedRef.current && sendRef.current) {
+      sendRef.current(on ? "/fast on" : "/fast off", on ? "/fast on" : "/fast off");
+    } else {
+      pendingRef.current.fastMode = on;
+    }
+  }, []);
+
+  const consumePendingSessionSettings = useCallback((): SessionOverridesDraft => {
+    const drained = pendingRef.current;
+    pendingRef.current = {};
+    return drained;
   }, []);
 
   const restoreModel = useCallback((modelId: string | null) => {
@@ -83,11 +150,23 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   }, []);
 
   return (
-    <SendRefCtx.Provider value={sendRef}>
-      <ChatModelCtx.Provider value={{ activeModel, effectiveModel, selectModel, restoreModel }}>
-        {children}
-      </ChatModelCtx.Provider>
-    </SendRefCtx.Provider>
+    <ChatStartedRefCtx.Provider value={chatStartedRef}>
+      <SendRefCtx.Provider value={sendRef}>
+        <ChatModelCtx.Provider
+          value={{
+            activeModel,
+            effectiveModel,
+            selectModel,
+            selectEffort,
+            selectFast,
+            restoreModel,
+            consumePendingSessionSettings,
+          }}
+        >
+          {children}
+        </ChatModelCtx.Provider>
+      </SendRefCtx.Provider>
+    </ChatStartedRefCtx.Provider>
   );
 }
 
@@ -111,4 +190,10 @@ export function useChatModelOptional(): ChatModelContextValue | null {
 /** Used by the runtime layer to wire the send function. */
 export function useChatModelSendRef(): React.MutableRefObject<SendFn | null> {
   return useContext(SendRefCtx);
+}
+
+/** Used by the runtime layer to flag when the chat has a live session, so the
+ *  picker switches from "defer until first message" to "switch immediately". */
+export function useChatModelChatStartedRef(): React.MutableRefObject<boolean> {
+  return useContext(ChatStartedRefCtx);
 }

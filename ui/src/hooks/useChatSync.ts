@@ -115,6 +115,11 @@ interface PendingSend {
   attachments?: RpcAttachment[];
   displayText?: string;
   suppressPreview?: boolean;
+  /** Session-mode overrides (model / thinkingLevel / fastMode / ...) forwarded
+   *  to the `agent` RPC so a brand-new session is born in the chosen mode -- no
+   *  /model command turn, no second round-trip. Open key/value bag; validated
+   *  gateway-side. Only set on the first message of a new chat. */
+  sessionOverrides?: Record<string, unknown>;
   preview?: RawChatMessage;
 }
 
@@ -130,10 +135,13 @@ interface StoredPendingSend {
   attachments?: RpcAttachment[];
   displayText?: string;
   suppressPreview?: boolean;
+  sessionOverrides?: Record<string, unknown>;
 }
 
 export interface SendMessageOptions {
   suppressPreview?: boolean;
+  /** Session-mode overrides forwarded to the `agent` RPC (see PendingSend). */
+  sessionOverrides?: Record<string, unknown>;
 }
 
 interface StoredQueueState {
@@ -692,6 +700,7 @@ function serializePendingSend(pending: PendingSend): StoredPendingSend {
     attachments: pending.attachments,
     displayText: pending.displayText,
     suppressPreview: pending.suppressPreview,
+    sessionOverrides: pending.sessionOverrides,
   };
 }
 
@@ -709,6 +718,7 @@ function deserializePendingSend(stored: StoredPendingSend): PendingSend {
     attachments: stored.attachments,
     displayText: stored.displayText,
     suppressPreview: stored.suppressPreview,
+    sessionOverrides: stored.sessionOverrides,
     preview,
   };
 }
@@ -1758,6 +1768,7 @@ export function useChatSync(
         sessionKey: key,
         ...(pending.extraSystemPrompt ? { extraSystemPrompt: pending.extraSystemPrompt } : {}),
         ...(gatewayAttachments?.length ? { attachments: gatewayAttachments } : {}),
+        ...(pending.sessionOverrides ? { sessionOverrides: pending.sessionOverrides } : {}),
         idempotencyKey: pending.id,
       });
 
@@ -1899,6 +1910,7 @@ export function useChatSync(
         attachments,
         displayText,
         suppressPreview: options?.suppressPreview,
+        sessionOverrides: options?.sessionOverrides,
         preview,
       },
     ]);
@@ -1999,6 +2011,7 @@ export function useChatSync(
       sessionKey: key,
       ...(item.extraSystemPrompt ? { extraSystemPrompt: item.extraSystemPrompt } : {}),
       ...(gatewayAttachments?.length ? { attachments: gatewayAttachments } : {}),
+      ...(item.sessionOverrides ? { sessionOverrides: item.sessionOverrides } : {}),
       idempotencyKey: item.id,
     });
   }, [syncPendingSends, gateway, options?.agentId, sendSlashCommand]);
