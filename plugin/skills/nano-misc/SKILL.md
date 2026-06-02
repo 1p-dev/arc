@@ -21,3 +21,5 @@ disable-model-invocation: true
 - Tool returns "not found" → just call `tools_load({ tools: ["<name>"] })`; loading auto-continues and the tool is attached next turn. Routine, not a bug.
 
 - Need to know which MODEL you're actually running on, or which subscription account / plan is paying for it (Claude Code, ChatGPT, …) → load the `who-am-i` skill. It drives the `whoami` (live model + account) and `providers_info` (all providers + accounts) tools. (Sender identity is different — that's the `/whoami` command.)
+
+- Operator says **something about the platform is broken, missing, or weird** — chats they had aren't there, sidebar entry won't open, login won't work, page won't load, "something's wrong", "it's not working", "I can't find my chat", "this is broken" → load the `troubleshooting` skill BEFORE guessing or proposing a fix. It carries the user-vs-platform triage, the known-faults that have a safe repair tool (e.g. `oc_session_index_repair` for missing/broken sidebar chats), and the hard config-change rule. Skipping it and reaching for config is the #1 way to take a system down.

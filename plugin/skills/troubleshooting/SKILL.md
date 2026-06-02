@@ -1,6 +1,6 @@
 ---
 name: troubleshooting
-description: What to check when the operator reports something is broken -- UI glitches, missing features, login problems, connection drops. Covers the "try this first" checklist (refresh, cache, reconnect), how to tell a user-visible symptom apart from a real platform fault, and the hard rule that config changes are dangerous and must be gated on operator expertise.
+description: What to check when the operator reports something is broken -- UI glitches, missing features, login problems, connection drops, missing chats in the sidebar. Covers the "try this first" checklist (refresh, cache, reconnect), how to tell a user-visible symptom apart from a real platform fault, the known-faults that have a safe repair tool (e.g. `oc_session_index_repair` for chats whose sidebar entry exists but won't open), and the hard rule that config changes are dangerous and must be gated on operator expertise.
 metadata:
   openclaw:
     emoji: "\U0001F527"
@@ -18,7 +18,8 @@ Ask, or work out, one thing: **is this a user-visible glitch, or is the platform
 
 - "The sidebar is missing / the button is gone / the icon looks wrong / the chat looks bare" -- almost always a UI caching or rendering issue. Go to section 2.
 - "I can't log in / messages aren't sending / the page won't load / nothing responds" -- connection or service issue. Go to section 3.
-- "The gateway won't start / the service is crashing / restart loops" -- real platform fault. Go to section 4.
+- "I had a chat earlier and it's gone / the sidebar entry is there but clicking it opens nothing / I can't find a conversation I know I had" -- known fault class; safe repair tool exists. Go to section 4.
+- "The gateway won't start / the service is crashing / restart loops" -- real platform fault. Go to section 5.
 
 Do not propose a fix until you have placed the symptom in one of these buckets.
 
@@ -43,11 +44,48 @@ Only **then** investigate the platform. Do not skip ahead to config.
 3. **Check the service registry** (`~/.openclaw/services.json`) and ask the operator whether anything else on the box was changed.
 4. **Network / VPN / firewall** on the operator's side -- a surprising amount of "it broke" is local network.
 
-## 4. Real platform faults
+## 4. Known faults with a safe repair tool
 
-At this point you may need admin-level action. Before you suggest any such action, read section 5.
+Before reaching for admin-level action, check whether the symptom matches a known fault that already has a tested in-process repair. These tools are safe by design (dry-run first, no JSONL or sessions.json writes, hard caps), and the cost of running them on a thread that turns out to be fine is zero.
 
-## 5. Config changes -- the hard rule
+### Missing / broken chat in the sidebar -- `oc_session_index_repair`
+
+**Symptom shapes that point here:**
+- "I had a long chat earlier today / yesterday and I can't find it."
+- "The chat is in the sidebar list but clicking it opens nothing / shows an empty thread."
+- "I sent a message in <chat> and the URL still works but the conversation disappeared."
+- "A whole class of recent chats won't open -- the sidebar shows the title but the message area is blank."
+
+**What's actually wrong (the technical layer, for your own understanding -- do not narrate this to the operator):** the platform tracks three views of every chat. The transcript file on disk (the messages themselves), `sessions.json` (the sessionKey → sessionId map the gateway uses to route a URL to a transcript), and `session_index` (the SQLite cache the sidebar reads). They normally agree. The bug we hit periodically is that `session_index` loses the `sessionId` linkage on certain rows -- so the sidebar shows the row (it has the title and date), but clicking it cannot resolve to the actual transcript. The transcript is fine; the link is broken.
+
+**What to do:**
+
+1. Load the toolset: `tools_load({ toolsets: ["temp-session-recovery-66"] })` then reply `NO_REPLY`.
+2. Dry-run first, scoped to the agent the operator is asking about (usually `main`):
+   ```
+   oc_session_index_repair({ apply: false, agentId: "main" })
+   ```
+   Read the response. The interesting field is `totals.proposedCount` (rows where we have a sessions.json sessionId + the JSONL is on disk = safe to reconnect) and `totals.skipReasonCounts` (rows we could NOT propose a fix for, with reasons).
+3. **If the dry-run errors with `sessions_store_empty` or `agent_sessions_store_empty`**: STOP. The state directory is misconfigured (e.g. resolving to `~/.openclaw` instead of `/data/state` on k8s). Do not proceed; tell the operator plainly that the data directory looks wrong and stop. Escalate to an administrator.
+4. **If `proposedCount` is non-zero and the entries in `proposed[]` look like real conversations the operator would have**: apply.
+   ```
+   oc_session_index_repair({ apply: true, agentId: "main" })
+   ```
+   Report back in plain language: "I reconnected `<N>` chats that had lost their sidebar link. They should open again now." (Plain English. No "session_index", no "sessionId", no "JSONL".)
+
+**What the tool will NEVER do, so you don't have to worry:**
+- It never writes to `sessions.json` or transcript JSONLs. Read-only on both.
+- It never inserts new sidebar rows. It only updates the `sessionId` field on existing rows that already have the wrong / empty value.
+- It is dry-run by default. `apply: true` is the only way it writes anything.
+- Hard cap of 200 proposed fixes per call. If `totals.capHit` is true, run it again to get the next batch.
+
+**When the dry-run shows nothing to fix** (`proposedCount: 0` and the skip counts are dominated by `no-sessions.json-entry` or `jsonl-missing-on-disk`): the chats the operator is missing aren't recoverable by this tool -- either the sessions.json entry never existed, or the transcript file is genuinely gone. Tell the operator plainly: "I checked, and the chats you're missing don't have their messages saved anywhere I can recover from. Most of those are usually old scheduled-job runs rather than real conversations, but if you're sure you had a specific chat that's now empty, that one's gone."
+
+## 5. Real platform faults
+
+At this point you may need admin-level action. Before you suggest any such action, read section 6.
+
+## 6. Config changes -- the hard rule
 
 **Read this section in full before touching config. Every time. No exceptions.**
 
@@ -92,6 +130,6 @@ If you're unsure which category the operator falls into, default to non-technica
 
 More generally: before proposing to change a config key, confirm the key actually drives the thing the operator is asking about. Symptom in Easy + guess that a matching-sounding harness setting is to blame = wrong fix. Read `system-knowledge` if you are unsure whether a feature is base-harness behaviour or an Easy subsystem.
 
-## 6. When you genuinely don't know
+## 7. When you genuinely don't know
 
 Say so. "I've checked the usual user-side causes (cache, refresh, reconnect) and I can't reproduce the root cause from here. This needs someone with access to the server logs or your administrator" is a good answer. A wrong config change is a much worse answer.
