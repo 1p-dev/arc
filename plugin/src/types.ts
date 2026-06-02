@@ -314,6 +314,16 @@ export type Job = {
   agents?: string[];
 };
 
+/**
+ * Lightweight job shape for list/dashboard views: the full {@link Job} minus
+ * the two large free-text blobs (`description` and `plan`). Both are multi-KB
+ * coordinator briefs that list rendering never reads — they're loaded on
+ * demand via `job.get`. Dropping them is what keeps `job.list` responses small
+ * even with many jobs; a list of full jobs runs to hundreds of KB, dominated
+ * by `description`. Requested over the wire with `job.list { summary: true }`.
+ */
+export type JobSummary = Omit<Job, "description" | "plan">;
+
 export type Run = {
   id: string;
   jobId: string;

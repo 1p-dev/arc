@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Archive, Briefcase, CheckCheck, ChevronLeft, ChevronRight, Coffee, PartyPopper, Search, Sparkles } from "lucide-react";
 import PageShell from "@/components/PageShell";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
-import { useJobList, type Job, type ListJobsParams } from "@/gateway/jobsApi";
+import { useJobList, type Job, type JobSummary, type ListJobsParams } from "@/gateway/jobsApi";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 import { Card } from "@/components/ui/card";
@@ -140,9 +140,9 @@ function statusChip(label: string, tone: "idle" | "running" | "done" | "active" 
 /* Cards                                                              */
 /* ------------------------------------------------------------------ */
 
-function FullJobCard({ job, agentMap, onOpen }: { job: Job; agentMap: Map<string, AgentEntry>; onOpen: () => void }) {
+function FullJobCard({ job, agentMap, onOpen }: { job: JobSummary; agentMap: Map<string, AgentEntry>; onOpen: () => void }) {
   const ts = job.updatedAt || job.createdAt;
-  const desc = job.shortDescription?.trim() || job.description?.trim();
+  const desc = job.shortDescription?.trim();
   return (
     <button onClick={onOpen} className="w-full text-left group">
       <Card className="p-4 hover:border-primary/40 hover:shadow-sm transition-all">
@@ -181,9 +181,9 @@ function FullJobCard({ job, agentMap, onOpen }: { job: Job; agentMap: Map<string
   );
 }
 
-function CompactJobCard({ job, agentMap, onOpen }: { job: Job; agentMap: Map<string, AgentEntry>; onOpen: () => void }) {
+function CompactJobCard({ job, agentMap, onOpen }: { job: JobSummary; agentMap: Map<string, AgentEntry>; onOpen: () => void }) {
   const ts = job.updatedAt || job.createdAt;
-  const desc = job.shortDescription?.trim() || job.description?.trim();
+  const desc = job.shortDescription?.trim();
   return (
     <button onClick={onOpen} className="w-full text-left group">
       <Card className="p-3 hover:border-primary/40 hover:shadow-sm transition-all">
@@ -253,7 +253,7 @@ export default function JobSelector() {
 
   // Declared early because both the tab-count memo and the visibleJobs
   // memo below read it (const TDZ -- the reference must precede the use).
-  const needsOperatorAction = (j: Job): boolean =>
+  const needsOperatorAction = (j: JobSummary): boolean =>
     !!j.orchestrator?.pendingReview || !!j.orchestrator?.bailedOutAt;
 
   // Per-tab counts. Derived from the full job list (allJobs) so every

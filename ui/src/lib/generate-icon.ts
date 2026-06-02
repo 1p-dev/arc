@@ -2,7 +2,6 @@ const BG = "#0099ff";
 const FG = "#fff";
 const DEFAULT_NAME = "Easy";
 const DEFAULT_DESCRIPTION = "AI agent orchestration platform";
-let manifestObjectUrl: string | null = null;
 
 /** Generate an SVG app icon with a single letter on a blue rounded-rect. */
 export function generateIconSvg(letter: string): string {
@@ -190,11 +189,9 @@ export async function updateAppIcons(
   );
 
   try {
-    const [png180, png192, png512] = await Promise.all([
-      logoDataUrl ? imageToPngDataUrl(logoDataUrl, 180) : svgToPngDataUrl(svg, 180),
-      logoDataUrl ? imageToPngDataUrl(logoDataUrl, 192) : svgToPngDataUrl(svg, 192),
-      logoDataUrl ? imageToPngDataUrl(logoDataUrl, 512) : svgToPngDataUrl(svg, 512),
-    ]);
+    const png180 = logoDataUrl
+      ? await imageToPngDataUrl(logoDataUrl, 180)
+      : await svgToPngDataUrl(svg, 180);
 
     setLinkHref("apple-touch-icon", logoDataUrl && assetBaseUrl ? assetUrl("apple-touch-icon.png") : png180);
 
@@ -210,29 +207,15 @@ export async function updateAppIcons(
     setMeta('meta[property="og:image"]', ogImage);
     setMeta('meta[name="twitter:image"]', ogImage);
 
-    const manifest = {
-      name: siteName || DEFAULT_NAME,
-      short_name: siteName || DEFAULT_NAME,
-      description: siteDescription || DEFAULT_DESCRIPTION,
-      start_url: "/",
-      display: "standalone",
-      background_color: "#f7f5f2",
-      theme_color: "#0099ff",
-      icons: [
-        ...(logoDataUrl ? [] : [{ src: svgUrl, sizes: "any", type: "image/svg+xml", purpose: "any" }]),
-        { src: logoDataUrl && assetBaseUrl ? assetUrl("icon-192.png") : png192, sizes: "192x192", type: "image/png" },
-        { src: logoDataUrl && assetBaseUrl ? assetUrl("icon-512.png") : png512, sizes: "512x512", type: "image/png" },
-        { src: logoDataUrl && assetBaseUrl ? assetUrl("apple-touch-icon.png") : png180, sizes: "180x180", type: "image/png" },
-      ],
-    };
-
-    const blob = new Blob([JSON.stringify(manifest)], {
-      type: "application/manifest+json",
-    });
-    if (manifestObjectUrl) URL.revokeObjectURL(manifestObjectUrl);
-    const manifestUrl = URL.createObjectURL(blob);
-    manifestObjectUrl = manifestUrl;
-    setLinkHref("manifest", manifestUrl);
+    // The PWA manifest is intentionally NOT generated here. The server owns it:
+    // http-handler.ts (sendIndexHtml) rewrites <link rel="manifest"> in the
+    // served index.html to /__branding__/manifest.webmanifest — same-origin,
+    // per-instance branded, and small because it references icon URLs rather
+    // than inlining them (see site-settings.ts). The old client path built a
+    // manifest with base64 PNG icons inlined and pointed the link at a blob:
+    // URL, which bloated to hundreds of KB AND is blocked by the CSP
+    // (default-src 'self' rejects blob: manifests) — so it overwrote the
+    // server's working link with one that never loaded. Let the server win.
   } catch {
     // PNG generation can fail in non-browser contexts; favicon still works.
   }

@@ -363,6 +363,18 @@ export type Job = {
   agents?: string[];
 };
 
+/**
+ * Job shape returned by the list endpoints: the full {@link Job} minus the two
+ * large free-text blobs (`description`, `plan`) that list/dashboard views never
+ * render. The full text is loaded on demand by {@link useJobDetail} via
+ * `job.get`. Keeping `job.list` lean is what stops the dashboard re-sending
+ * hundreds of KB on every refresh. List-rendering components and the
+ * `lib/jobState` helpers type their input as `JobSummary` so the compiler
+ * guarantees they never depend on a field the list omits. Mirrors the
+ * plugin-side `JobSummary` in `plugin/src/types.ts`.
+ */
+export type JobSummary = Omit<Job, "description" | "plan">;
+
 export type Run = {
   id: string;
   jobId: string;
@@ -727,7 +739,10 @@ export function useJobsApi() {
       return res.payload as { ok: boolean; jobCount: number; build?: { version?: string; commit: string; builtAt: string } };
     },
 
-    listJobs: () => gw.request("job.list").then((r) => (r.ok ? (r.payload as Job[]) : [])),
+    // `summary: true` drops each job's full description/plan (loaded on demand
+    // via job.get); the list/dashboard only ever render summary fields.
+    listJobs: (): Promise<JobSummary[]> =>
+      gw.request("job.list", { summary: true }).then((r) => (r.ok ? (r.payload as JobSummary[]) : [])),
 
     clearJobs: () => gw.request("job.clear").then((r) => (r.ok ? (r.payload as ClearJobsResult) : null)),
 
@@ -1559,10 +1574,18 @@ export function useOperatorRequests(options: { status?: OperatorRequest["status"
 
 const POLL_INTERVAL = 10_000;
 
+// The job list refreshes off orchestration events (see useOrchestrationEvents
+// below); this slow interval is only a safety net for a missed event or a
+// reconnect gap, not the primary refresh. It used to be POLL_INTERVAL (10s),
+// which re-fetched the entire job list on a blind timer regardless of whether
+// anything had changed — the dominant source of the dashboard's repeated fat
+// job.list traffic.
+const LIST_SAFETY_POLL_INTERVAL = 60_000;
+
 export function useJobList(params?: ListJobsParams) {
   const api = useJobsApi();
   const { status } = useGatewayStatus();
-  const [allJobs, setAllJobs] = useState<Job[]>([]);
+  const [allJobs, setAllJobs] = useState<JobSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const connected = status === "connected";
 
@@ -1579,7 +1602,7 @@ export function useJobList(params?: ListJobsParams) {
 
   useEffect(() => {
     refresh();
-    const id = setInterval(refresh, POLL_INTERVAL);
+    const id = setInterval(refresh, LIST_SAFETY_POLL_INTERVAL);
     return () => clearInterval(id);
   }, [refresh]);
 
@@ -1600,13 +1623,16 @@ export function useJobList(params?: ListJobsParams) {
       result = result.filter((j) => j.status === statusFilter);
     }
     if (search) {
+      // Client-side quick-filter over the fields the list actually carries.
+      // The full `description` is no longer shipped to the list (see
+      // JobSummary), so deep description-text matching would need the
+      // server-side search path (listJobsPaged) instead.
       const q = search.toLowerCase();
       result = result.filter(
         (j) =>
           j.title.toLowerCase().includes(q) ||
           (j.slug ?? "").toLowerCase().includes(q) ||
-          (j.shortDescription ?? "").toLowerCase().includes(q) ||
-          j.description.toLowerCase().includes(q),
+          (j.shortDescription ?? "").toLowerCase().includes(q),
       );
     }
     return result;
@@ -2156,10 +2182,10 @@ export function useHeaderStats(agentIds: string[]): {
   const fetchJobs = useCallback(async () => {
     if (!connected) return;
     try {
-      const jobsRes = await gw.request("job.list");
+      const jobsRes = await gw.request("job.list", { summary: true });
       let runsActive = 0;
       if (jobsRes.ok && Array.isArray(jobsRes.payload)) {
-        for (const job of jobsRes.payload as Job[]) {
+        for (const job of jobsRes.payload as JobSummary[]) {
           if (job.status === "active") {
             runsActive += job.counts?.runsActive ?? 0;
           }
