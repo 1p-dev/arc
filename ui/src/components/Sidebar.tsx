@@ -101,6 +101,12 @@ function useSidebarSessions(agents: { id: string }[]) {
   const [pinned, setPinned] = useState<SidebarSession[]>([]);
   const [loading, setLoading] = useState(true);
   const fetchRef = useRef(0);
+  // Collapse coincident triggers (mount + a session_index.updated event + the
+  // poll arriving together) into a single round-trip — this is what produced
+  // the duplicate recent+pinned bursts. pendingRef queues at most one trailing
+  // refresh so a refresh that lands mid-flight (e.g. a pin/unpin) isn't lost.
+  const inFlightRef = useRef(false);
+  const pendingRef = useRef(false);
 
   const hasAgents = agents.length > 0;
 
@@ -108,6 +114,8 @@ function useSidebarSessions(agents: { id: string }[]) {
     if (!hasAgents || gw.status !== "connected") {
       setSessions([]); setPinned([]); setLoading(false); return;
     }
+    if (inFlightRef.current) { pendingRef.current = true; return; }
+    inFlightRef.current = true;
     const id = ++fetchRef.current;
     setLoading(true);
     // Fetch the recent window and the pinned set in parallel. Pins are
@@ -123,7 +131,7 @@ function useSidebarSessions(agents: { id: string }[]) {
     // the limited recents window. The client filter below is kept as a guard.
     Promise.all([
       gw.request("session_index.list", {
-        limit: SIDEBAR_SESSIONS_LIMIT * 2, // fetch extra to absorb passthrough drops
+        limit: 150, // fetch a 1.5x window (was 2x = 200) to absorb passthrough/subagent drops, then slice to SIDEBAR_SESSIONS_LIMIT
         orderBy: "lastTextAt",
         order: "desc",
         slim: true,
@@ -179,7 +187,11 @@ function useSidebarSessions(agents: { id: string }[]) {
         setPinned([]);
         setLoading(false);
       },
-    );
+    ).finally(() => {
+      inFlightRef.current = false;
+      // Run the single queued trailing refresh, if one was coalesced.
+      if (pendingRef.current) { pendingRef.current = false; doFetch(); }
+    });
   }, [gw, hasAgents]);
 
   // Initial fetch + refetch on gateway reconnect
