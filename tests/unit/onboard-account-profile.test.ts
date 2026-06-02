@@ -1,0 +1,138 @@
+import { describe, it, expect, afterEach } from "vitest";
+
+import {
+  buildOpenAICodexAccount,
+  fetchAnthropicAccount,
+} from "../../plugin/src/onboard-auth.js";
+
+/** Build a (signature-less, unverified) JWT carrying the given payload. */
+function makeJwt(payload: Record<string, unknown>): string {
+  const header = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url");
+  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
+  return `${header}.${body}.sig`;
+}
+
+const OPENAI_AUTH = "https://api.openai.com/auth";
+const OPENAI_PROFILE = "https://api.openai.com/profile";
+
+describe("buildOpenAICodexAccount (ChatGPT id_token decode)", () => {
+  it("pulls email, branded plan and account id from the id_token", () => {
+    const idToken = makeJwt({
+      email: "<operator-email>",
+      name: "Frank",
+      [OPENAI_AUTH]: {
+        chatgpt_plan_type: "plus",
+        chatgpt_account_id: "acct_123",
+        chatgpt_user_id: "user_9",
+      },
+    });
+
+    const account = buildOpenAICodexAccount({ idToken });
+    expect(account).toBeDefined();
+    expect(account!.provider).toBe("openai-codex");
+    expect(account!.profileSource).toBe("oauth");
+    expect(account!.email).toBe("<operator-email>");
+    expect(account!.name).toBe("Frank");
+    expect(account!.plan).toBe("plus");
+    expect(account!.planLabel).toBe("ChatGPT Plus");
+    expect(account!.accountId).toBe("acct_123");
+    expect(account!.details?.userId).toBe("user_9");
+    expect(account!.fetchedAt).toBeGreaterThan(0);
+  });
+
+  it("reads the email from the profile claim when not at top level (access-token shape)", () => {
+    // This is exactly the real ChatGPT access token shape: email lives under the
+    // profile claim, not the top-level `email`.
+    const access = makeJwt({
+      [OPENAI_PROFILE]: { email: "user@example.com", email_verified: true },
+      [OPENAI_AUTH]: { chatgpt_plan_type: "pro", chatgpt_account_id: "acct_x" },
+    });
+    const account = buildOpenAICodexAccount({ access });
+    expect(account?.email).toBe("user@example.com");
+    expect(account?.planLabel).toBe("ChatGPT Pro");
+    expect(account?.details?.emailVerified).toBe(true);
+  });
+
+  it("cleans up an unknown plan code rather than dropping it", () => {
+    const idToken = makeJwt({ email: "x@y.com", [OPENAI_AUTH]: { chatgpt_plan_type: "ultra" } });
+    expect(buildOpenAICodexAccount({ idToken })?.planLabel).toBe("ChatGPT Ultra");
+  });
+
+  it("returns undefined when no identity claims are present (no empty shell)", () => {
+    const idToken = makeJwt({ aud: "something", iat: 1 });
+    expect(buildOpenAICodexAccount({ idToken })).toBeUndefined();
+  });
+
+  it("returns undefined for a non-JWT / garbage token", () => {
+    expect(buildOpenAICodexAccount({ idToken: "not-a-jwt" })).toBeUndefined();
+    expect(buildOpenAICodexAccount({})).toBeUndefined();
+  });
+});
+
+describe("fetchAnthropicAccount (Claude profile endpoint normalise)", () => {
+  const realFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  function stubFetch(impl: () => Promise<unknown>) {
+    globalThis.fetch = (async () => impl()) as typeof fetch;
+  }
+
+  function profileResponse(
+    account: Record<string, unknown>,
+    organization: Record<string, unknown> = {},
+    application: Record<string, unknown> = {},
+  ) {
+    return { ok: true, json: async () => ({ account, organization, application }) } as unknown as Response;
+  }
+
+  it("brands a Max subscriber with the usage multiplier from the rate tier", async () => {
+    stubFetch(async () =>
+      profileResponse(
+        { email: "max@acme.io", full_name: "Max User", has_claude_max: true, has_claude_pro: true, uuid: "u-1" },
+        { name: "Acme", rate_limit_tier: "default_claude_max_20x", organization_type: "claude_max", subscription_status: "active" },
+      ),
+    );
+    const account = await fetchAnthropicAccount("tok");
+    expect(account?.plan).toBe("max");
+    expect(account?.planLabel).toBe("Claude Max 20x");
+    expect(account?.orgName).toBe("Acme");
+    expect(account?.rateTier).toBe("default_claude_max_20x");
+    expect(account?.accountId).toBe("u-1");
+    expect(account?.details?.subscriptionStatus).toBe("active");
+    expect(account?.details?.organizationType).toBe("claude_max");
+  });
+
+  it("brands plain Max (no detectable multiplier) as 'Claude Max'", async () => {
+    stubFetch(async () => profileResponse({ email: "m@x.io", has_claude_max: true }, { rate_limit_tier: "claude_ai" }));
+    expect((await fetchAnthropicAccount("tok"))?.planLabel).toBe("Claude Max");
+  });
+
+  it("brands a Pro subscriber as 'Claude Pro'", async () => {
+    stubFetch(async () => profileResponse({ email: "p@x.io", has_claude_pro: true }, { organization_type: "claude_pro" }));
+    const account = await fetchAnthropicAccount("tok");
+    expect(account?.plan).toBe("pro");
+    expect(account?.planLabel).toBe("Claude Pro");
+  });
+
+  it("falls back to 'Claude Free' when neither flag is set", async () => {
+    stubFetch(async () => profileResponse({ email: "f@x.io" }));
+    const account = await fetchAnthropicAccount("tok");
+    expect(account?.plan).toBe("free");
+    expect(account?.planLabel).toBe("Claude Free");
+  });
+
+  it("returns undefined on a non-2xx response", async () => {
+    stubFetch(async () => ({ ok: false, status: 404 }) as unknown as Response);
+    expect(await fetchAnthropicAccount("tok")).toBeUndefined();
+  });
+
+  it("returns undefined when the request throws (endpoint down / timeout)", async () => {
+    stubFetch(async () => {
+      throw new Error("network");
+    });
+    expect(await fetchAnthropicAccount("tok")).toBeUndefined();
+  });
+});

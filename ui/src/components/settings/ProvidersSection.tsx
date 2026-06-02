@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw } from "lucide-react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { invalidateProviderUsage } from "@/gateway/providerUsage";
+import { invalidateProviderAccounts } from "@/gateway/providerAccounts";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { isModelFresh } from "@/components/ModelPickerModal";
@@ -9,12 +11,29 @@ import { isModelFresh } from "@/components/ModelPickerModal";
 // Types
 // ---------------------------------------------------------------------------
 
+/** Parsed account identity attached to an OAuth provider by the gateway. */
+type AccountProfile = {
+  provider: string;
+  profileSource: "oauth" | "api_key";
+  email?: string;
+  name?: string;
+  plan?: string;
+  planLabel?: string;
+  orgName?: string;
+  rateTier?: string;
+  accountId?: string;
+  fetchedAt: number;
+  /** Raw provider-specific fields (subscription status, billing type, etc.). */
+  details?: Record<string, unknown>;
+};
+
 type ProviderInfo = {
   id: string;
   provider: string;
   source: "profile" | "env";
   type?: string;
   preview?: string;
+  account?: AccountProfile;
 };
 
 type TestResult = {
@@ -130,6 +149,14 @@ function pickTestModel(models: ModelEntry[], provider: string): ModelEntry | und
   return undefined;
 }
 
+/** A credential change here must show up in the header usage chips and the "/"
+ *  usage panel right away -- not on their next 2-min poll. Drop the cached
+ *  usage/account snapshots and nudge their subscribed hooks to refetch. */
+function notifyProvidersChanged() {
+  invalidateProviderUsage();
+  invalidateProviderAccounts();
+}
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -225,6 +252,7 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
               if (patchRes.ok) {
                 setProviders(prev => prev.filter(p => p.id !== profileId));
                 setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
+                notifyProvidersChanged();
               }
             }
           } else {
@@ -232,6 +260,7 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
             if (res.ok) {
               setProviders(prev => prev.filter(p => p.id !== profileId));
               setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
+              notifyProvidersChanged();
             }
           }
         } finally {
@@ -396,6 +425,7 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
         }
         setRefreshMsg((prev) => ({ ...prev, [p.id]: { text: `Refreshed -- valid for ${timeStr}`, ok: true } }));
         setTimeout(() => setRefreshMsg((prev) => { const next = { ...prev }; delete next[p.id]; return next; }), 8000);
+        invalidateProviderAccounts();
         await loadProviders();
         return;
       }
@@ -416,6 +446,7 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
   const handleAddSuccess = useCallback(() => {
     closeModal();
     modelsRef.current = null;
+    notifyProvidersChanged();
     setTimeout(() => void loadProviders(), 2000);
   }, [loadProviders, closeModal]);
 
@@ -443,8 +474,8 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
       {loading ? (
         <div className="space-y-1.5">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="flex items-center gap-2 px-3 py-3 rounded-lg border border-border animate-pulse">
-              <div className="shrink-0 w-7 h-7 rounded bg-muted" />
+            <div key={i} className="flex min-h-[4.5rem] items-center gap-3 pr-3 rounded-lg border border-border animate-pulse overflow-hidden">
+              <div className="shrink-0 h-[4.5rem] w-[4.5rem] border-r border-border bg-muted" />
               <div className="flex-1 min-w-0 space-y-2">
                 <div className="h-4 w-24 rounded bg-muted" />
                 <div className="h-3 w-16 rounded bg-muted" />
@@ -473,16 +504,16 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
                 key={p.id}
                 className="overflow-hidden rounded-lg border border-border"
               >
-                  <div className="flex min-h-14 items-center gap-3 pr-3">
+                  <div className="flex min-h-[4.5rem] items-center gap-3 pr-3">
                     <ProviderLogo
                       providerId={p.provider}
                       name={providerName}
-                      className="h-14 w-14 rounded-none border-r border-border ring-0"
+                      className="h-[4.5rem] w-[4.5rem] rounded-none border-r border-border ring-0"
                       fallbackClassName={providerColor(p.provider)}
                       fallback={p.source === "env" ? (
-                        <Globe className="w-8 h-8" />
+                        <Globe className="w-9 h-9" />
                       ) : p.type === "oauth" ? (
-                        <Shield className="w-8 h-8" />
+                        <Shield className="w-9 h-9" />
                       ) : (
                         undefined
                       )}
@@ -492,11 +523,43 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
                       <div className="text-sm font-medium text-foreground truncate">
                         {providerName}
                       </div>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <span className="text-[11px] text-muted-foreground font-mono truncate">
-                          {credTypeBadge(p)}{p.preview ? ` \u00b7 ${p.preview}` : ""}
-                        </span>
-                      </div>
+                      {/* Credential-type line. Hidden for OAuth providers --
+                          the signed-in account (email + plan) below says more
+                          than a bare "OAuth" badge. */}
+                      {p.type !== "oauth" && (
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className="text-[11px] text-muted-foreground font-mono truncate">
+                            {credTypeBadge(p)}{p.preview ? ` \u00b7 ${p.preview}` : ""}
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Signed-in account (OAuth subscriptions: Claude / ChatGPT).
+                          Email + plan badge, with org / rate tier underneath.
+                          Email is optional -- some tokens expose only the plan. */}
+                      {p.account && (p.account.email || p.account.planLabel) && (
+                        <div className="mt-1 space-y-0.5">
+                          <div className="flex items-center gap-1.5">
+                            {p.account.email && (
+                              <span className="text-[11px] text-foreground truncate" title={p.account.email}>
+                                {p.account.email}
+                              </span>
+                            )}
+                            {p.account.planLabel && (
+                              <span className="shrink-0 rounded-full bg-primary/10 text-primary text-[10px] font-semibold px-1.5 py-0.5 leading-none">
+                                {p.account.planLabel}
+                              </span>
+                            )}
+                          </div>
+                          {(p.account.orgName || p.account.rateTier) && (
+                            <div className="text-[10px] text-muted-foreground/70 truncate">
+                              {[p.account.orgName, p.account.rateTier ? `rate: ${p.account.rateTier}` : null]
+                                .filter(Boolean)
+                                .join(" \u00b7 ")}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-0.5 shrink-0">

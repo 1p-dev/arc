@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGateway, useGatewayStatus } from "./hooks";
 import { useOrchestrationEvents } from "./useOrchestrationEvents";
+import { useVisiblePolling } from "./useVisiblePolling";
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import {
   getCachedProviderUsage,
   loadProviderUsage,
+  subscribeProviderUsageRefresh,
   type ProviderUsageSnapshot,
   type ProviderUsageSummary,
   type ProviderUsageWindow,
@@ -14,6 +16,13 @@ export type {
   ProviderUsageSummary,
   ProviderUsageWindow,
 } from "./providerUsage";
+import {
+  getCachedProviderAccounts,
+  loadProviderAccounts,
+  subscribeProviderAccountsRefresh,
+  type ProviderAccount,
+} from "./providerAccounts";
+export type { ProviderAccount } from "./providerAccounts";
 
 type ChatContentBlock = {
   type: string;
@@ -2095,7 +2104,7 @@ export function useSessionUsage(windowHours = 5): {
   const [loading, setLoading] = useState(true);
   const fetchRef = useRef(0);
 
-  useEffect(() => {
+  const doFetch = useCallback(() => {
     if (status !== "connected") {
       setData(null);
       setLoading(false);
@@ -2105,6 +2114,8 @@ export function useSessionUsage(windowHours = 5): {
     const id = ++fetchRef.current;
     setLoading(true);
 
+    // session_index.usage is a cheap SQLite read (not a transcript scan), so it
+    // is safe to fetch fresh each time -- no module cache here.
     gw.request("session_index.usage", { windowHours }).then(
       (res) => {
         if (id !== fetchRef.current) return;
@@ -2119,6 +2130,12 @@ export function useSessionUsage(windowHours = 5): {
       },
     );
   }, [gw, status, windowHours]);
+
+  useEffect(() => {
+    doFetch();
+  }, [doFetch]);
+
+  useVisiblePolling(doFetch, status === "connected");
 
   return { data, loading };
 }
@@ -2144,7 +2161,9 @@ export function useProviderUsage(): {
 
   const doFetch = useCallback(
     (force?: boolean) => {
-      const reason = force ? "force-refetch" : prevStatusRef.current !== status ? `status: ${prevStatusRef.current} -> ${status}` : "mount/dep-change";
+      // Force on the disconnected -> connected transition so a fresh boot (or a
+      // reconnect) pulls live numbers instead of serving a stale cache entry.
+      const justConnected = prevStatusRef.current !== "connected" && status === "connected";
       prevStatusRef.current = status;
 
       if (status !== "connected") {
@@ -2157,7 +2176,7 @@ export function useProviderUsage(): {
       setLoading(true);
       setError(null);
 
-      loadProviderUsage(gw, { force }).then(
+      loadProviderUsage(gw, { force: force || justConnected }).then(
         (payload) => {
           if (id !== fetchRef.current) return;
           if (!payload) {
@@ -2188,7 +2207,73 @@ export function useProviderUsage(): {
     doFetch();
   }, [doFetch]);
 
+  // Refresh every ~2 min while the tab is in use (non-force; the 30s cache TTL
+  // coalesces the header chips and the open "/" panel into one RPC per window).
+  useVisiblePolling(doFetch, status === "connected");
+
+  // Force a refresh the instant a provider is added/removed in Settings.
+  useEffect(() => subscribeProviderUsageRefresh(() => doFetch(true)), [doFetch]);
+
   return { data, loading, error, refetch: () => doFetch(true) };
+}
+
+// ---------------------------------------------------------------------------
+// Provider accounts (onboard.status -- who is signed in, per provider)
+// ---------------------------------------------------------------------------
+
+/** Map of provider id (e.g. "anthropic", "openai-codex") -> signed-in account.
+ *  Backs the "signed in as ..." line in the header usage dropdowns. */
+export function useProviderAccounts(): {
+  data: Record<string, ProviderAccount> | null;
+  loading: boolean;
+  refetch: () => void;
+} {
+  const gw = useGateway();
+  const { status } = useGatewayStatus();
+  const cached = getCachedProviderAccounts();
+  const [data, setData] = useState<Record<string, ProviderAccount> | null>(cached);
+  const [loading, setLoading] = useState(!cached);
+  const fetchRef = useRef(0);
+  const prevStatusRef = useRef(status);
+
+  const doFetch = useCallback(
+    (force?: boolean) => {
+      // Force on connect so boot/reconnect re-reads who is signed in rather
+      // than serving the (up to 60s) account cache.
+      const justConnected = prevStatusRef.current !== "connected" && status === "connected";
+      prevStatusRef.current = status;
+
+      if (status !== "connected") {
+        setData(null);
+        setLoading(false);
+        return;
+      }
+      const id = ++fetchRef.current;
+      setLoading(true);
+      loadProviderAccounts(gw, { force: force || justConnected }).then(
+        (payload) => {
+          if (id !== fetchRef.current) return;
+          setData(payload);
+          setLoading(false);
+        },
+        () => {
+          if (id !== fetchRef.current) return;
+          setLoading(false);
+        },
+      );
+    },
+    [gw, status],
+  );
+
+  useEffect(() => {
+    doFetch();
+  }, [doFetch]);
+
+  useVisiblePolling(doFetch, status === "connected");
+
+  useEffect(() => subscribeProviderAccountsRefresh(() => doFetch(true)), [doFetch]);
+
+  return { data, loading, refetch: () => doFetch(true) };
 }
 
 type UsageDailyRaw = {

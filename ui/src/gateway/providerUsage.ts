@@ -34,6 +34,27 @@ let lastTimeoutAt = 0;
 
 const dbg = (..._args: unknown[]) => {};
 
+const refreshListeners = new Set<() => void>();
+
+/** Subscribe to forced-refresh signals (a provider was added or removed).
+ *  Returns an unsubscribe function. The usage hooks subscribe so a credential
+ *  change in Settings refreshes the header chips and the "/" usage panel
+ *  immediately, without waiting for the next poll. */
+export function subscribeProviderUsageRefresh(fn: () => void): () => void {
+  refreshListeners.add(fn);
+  return () => {
+    refreshListeners.delete(fn);
+  };
+}
+
+/** Drop the cache and clear any timeout backoff, then notify subscribers to
+ *  refetch now. Call after a provider is added or removed. */
+export function invalidateProviderUsage(): void {
+  usageCache = null;
+  lastTimeoutAt = 0;
+  for (const fn of refreshListeners) fn();
+}
+
 export function getCachedProviderUsage(): ProviderUsageSummary | null {
   return usageCache?.data ?? null;
 }

@@ -1,12 +1,13 @@
-import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2, Briefcase } from "lucide-react";
+import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2, Briefcase, Cog } from "lucide-react";
 import { useMemo, useState, useEffect, useRef, useCallback, useContext, Suspense } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { EasyLoader } from "./EasyLoader";
 import { useAgentList, usePinnedSessions, renameSession } from "@/monitors/hooks";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { formatAge, cleanTitle } from "@/components/session-helpers";
-import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useSessionUsage, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot } from "@/gateway/jobsApi";
+import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useProviderAccounts, useSessionUsage, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot, type ProviderAccount } from "@/gateway/jobsApi";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useSession } from "@/contexts/SessionContext";
@@ -83,6 +84,14 @@ function shortProviderName(displayName: string): string {
   if (displayName === "Codex") return "ChatGPT";
   // Strip trailing " API" or similar suffixes for brevity
   return displayName.replace(/\s+API$/i, "");
+}
+
+/** Friendly label for the usage-panel header. The gateway reports the ChatGPT
+ *  subscription provider as "Codex"; show the brand names operators recognise. */
+function providerPanelLabel(displayName: string): string {
+  if (/codex|chatgpt/i.test(displayName)) return "ChatGPT Subscription";
+  if (/claude|anthropic/i.test(displayName)) return "Claude Subscription";
+  return displayName;
 }
 
 function pickHeaderWindows(windows: { label: string; usedPercent: number }[]): number[] {
@@ -170,10 +179,12 @@ function useOllamaTokenUsage(): OllamaTokenUsage | null {
   const gw = useGateway();
   const { status } = useGatewayStatus();
   const [data, setData] = useState<OllamaTokenUsage | null>(null);
-  useEffect(() => {
+  const fetchRef = useRef(0);
+
+  const doFetch = useCallback(() => {
     if (status !== "connected") return;
-    let cancelled = false;
-    const fetch = async () => {
+    const id = ++fetchRef.current;
+    void (async () => {
       // Server-side aggregate (debug.session.tokenUsage) returns just the
       // per-window Ollama token sums — a few numbers — instead of the old
       // 500-session pull (~100KB) we summed client-side on every poll.
@@ -181,24 +192,44 @@ function useOllamaTokenUsage(): OllamaTokenUsage | null {
         providerContains: "ollama",
         windowsHours: [1, 24, 168],
       });
-      if (cancelled || !res.ok) return;
+      if (id !== fetchRef.current || !res.ok) return;
       const windows = (res.payload as { windows?: Array<{ hours: number; totalTokens: number; sessionCount: number }> })?.windows ?? [];
       const bucket = (hours: number): OllamaWindowBucket => {
         const w = windows.find((x) => x.hours === hours);
         return { totalTokens: w?.totalTokens ?? 0, sessionCount: w?.sessionCount ?? 0 };
       };
       setData({ hour: bucket(1), day: bucket(24), week: bucket(168) });
-    };
-    void fetch();
-    const timer = setInterval(fetch, 30_000);
-    return () => { cancelled = true; clearInterval(timer); };
+    })();
   }, [gw, status]);
+
+  useEffect(() => {
+    doFetch();
+  }, [doFetch]);
+
+  // Shares the 2-min usage cadence with the other header chips (was a bare 30s
+  // interval that kept polling in backgrounded tabs).
+  useVisiblePolling(doFetch, status === "connected");
+
   return data;
+}
+
+/** Map a header dropdown name to the gateway provider id its account lives
+ *  under. Uses the same name matchers as the baseline merge above, so it works
+ *  whether the live label is "Claude"/"Anthropic" or "ChatGPT"/"Codex". */
+function accountForDropdown(
+  name: string,
+  accounts: Record<string, ProviderAccount> | null,
+): ProviderAccount | null {
+  if (!accounts) return null;
+  if (/claude|anthrop/i.test(name)) return accounts["anthropic"] ?? null;
+  if (/chatgpt|openai|codex|gpt/i.test(name)) return accounts["openai-codex"] ?? null;
+  return null;
 }
 
 function HeaderUsageIndicator() {
   const { data: sessionUsage } = useSessionUsage(5);
   const { data: providerData } = useProviderUsage();
+  const { data: accounts } = useProviderAccounts();
   const ollamaTokens = useOllamaTokenUsage();
   const providers = providerData?.providers ?? [];
   const summaries = getProviderUsageSummaries(providers);
@@ -240,6 +271,7 @@ function HeaderUsageIndicator() {
               max={s.max}
               provider={provider}
               tokenUsage={tokenUsage}
+              account={accountForDropdown(s.name, accounts)}
             />
           );
         })}
@@ -269,6 +301,7 @@ function HeaderUsageIndicator() {
           max={s.max}
           provider={null}
           tokenUsage={s.name === "Ollama" ? ollamaTokens : null}
+          account={accountForDropdown(s.name, accounts)}
         />
       ))}
     </div>
@@ -281,6 +314,7 @@ function ProviderUsageDropdown({
   max,
   provider,
   tokenUsage,
+  account,
 }: {
   name: string;
   percents: number[];
@@ -292,10 +326,14 @@ function ProviderUsageDropdown({
    *  dropdown panel renders 1h / 24h / 7d rows instead of rate-limit
    *  bars. The 24h bucket drives the headline number on the chip. */
   tokenUsage?: OllamaTokenUsage | null;
+  /** Signed-in account for OAuth subscription providers (Claude / ChatGPT).
+   *  Rendered as a "signed in as ..." header above the usage content. */
+  account?: ProviderAccount | null;
 }) {
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
 
   // Close on outside click
   useEffect(() => {
@@ -364,13 +402,59 @@ function ProviderUsageDropdown({
           ref={panelRef}
           className="absolute top-full right-0 mt-2 w-72 bg-card border border-border rounded-xl shadow-lg z-50 overflow-hidden"
         >
+          {/* Settings cog -- jumps to the Providers settings tab. Shown on every
+              provider dropdown, pinned to the panel's top-right corner. */}
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              navigate("/settings/providers");
+            }}
+            className="absolute top-2 right-2 z-10 p-1 rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-accent transition-colors"
+            title="Manage providers"
+            aria-label="Manage providers"
+          >
+            <Cog className="w-4 h-4" />
+          </button>
+
+          {/* Provider title -- sits above the signed-in account so the panel
+              reads e.g. "Claude Subscription" then who is signed in. */}
+          <div className="px-3 pt-3 pb-1.5 pr-8 text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
+            {providerPanelLabel(provider?.displayName ?? name)}
+          </div>
+
+          {/* Signed-in account (Claude / ChatGPT subscriptions). */}
+          {account?.email && (
+            <div className="px-3 pb-2 border-b border-border">
+              {/* pr-7 keeps the email/badge clear of the cog above. */}
+              <div className="flex items-center gap-1.5 pr-7">
+                <span className="text-xs font-medium text-foreground truncate" title={account.email}>
+                  {account.email}
+                </span>
+                {account.planLabel && (
+                  <span className="shrink-0 rounded-full bg-primary/10 text-primary text-[10px] font-semibold px-1.5 py-0.5 leading-none">
+                    {account.planLabel}
+                  </span>
+                )}
+              </div>
+              {/* Org and rate tier each on their own line so the rate value
+                  (often long, e.g. "default_claude_...") isn't truncated. */}
+              {account.orgName && (
+                <div className="text-[10px] text-muted-foreground/70 mt-0.5 break-words">
+                  {account.orgName}
+                </div>
+              )}
+              {account.rateTier && (
+                <div className="text-[10px] text-muted-foreground/70 mt-0.5 break-words">
+                  rate: {account.rateTier}
+                </div>
+              )}
+            </div>
+          )}
           {provider ? (
             <ProviderUsagePanel provider={provider} />
           ) : tokenUsage && tokenUsage.week.totalTokens > 0 ? (
             <div className="px-3 py-3 space-y-2.5">
-              <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
-                {name} usage
-              </div>
               {(
                 [
                   { label: "Last hour", bucket: tokenUsage.hour },
@@ -399,9 +483,6 @@ function ProviderUsageDropdown({
             </div>
           ) : (
             <div className="px-3 py-3">
-              <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold mb-1">
-                {name}
-              </div>
               <p className="text-xs text-muted-foreground">
                 No usage tracked yet. Once {name} runs a request through the gateway, usage will appear here.
               </p>
@@ -417,9 +498,6 @@ function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapshot }) {
   if (provider.error && provider.windows.length === 0) {
     return (
       <div className="px-3 py-3">
-        <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold mb-1">
-          {provider.displayName}
-        </div>
         <p className="text-xs text-muted-foreground">{provider.error}</p>
       </div>
     );
@@ -427,9 +505,6 @@ function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapshot }) {
 
   return (
     <div className="px-3 py-3 space-y-2">
-      <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold mb-2">
-        {provider.displayName}
-      </div>
       {provider.windows.map((w, i) => {
         const clamped = Math.max(0, Math.min(100, Math.round(w.usedPercent)));
         return (
