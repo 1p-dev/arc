@@ -4,6 +4,18 @@
 # Build:
 #   docker build -f Dockerfile.ui -t agency-agent-ui:latest .
 
+# Global ARGs (declared BEFORE the first FROM so they're usable in FROM lines
+# of later stages). An ARG declared inside a stage is local to that stage and
+# expands to empty if referenced from a sibling stage -- exactly how stage 3's
+# `FROM nginx:${NGINX_TAG}` failed with "nginx:" / invalid reference format.
+#
+# Pinned versions (bump together):
+#   NGINX_TAG       -- one of the tags published at hub.docker.com/_/nginx
+#   NGX_BROTLI_SHA  -- google/ngx_brotli git SHA (last commit fixing modern
+#                      nginx builds at the time of writing was 2023-10-09).
+ARG NGINX_TAG=1.30.2-alpine
+ARG NGX_BROTLI_SHA=a71f9312c2deb28875acc7bacfdd5695a111aa53
+
 # ============================================
 # Stage 1: Build UI
 # ============================================
@@ -41,15 +53,8 @@ RUN npm run build
 # Stage 2: Build ngx_brotli dynamic modules against the EXACT nginx version
 # we will run in stage 3. Compiling against the same upstream tag guarantees
 # ABI compatibility -- nginx's dynamic-module ABI is keyed to its build sig.
-#
-# Pinned versions (bump together):
-#   NGINX_TAG       -- one of the tags published at hub.docker.com/_/nginx
-#   NGX_BROTLI_SHA  -- google/ngx_brotli git SHA (last commit fixing modern
-#                      nginx builds at the time of writing was 2023-10-09).
+# NGINX_TAG / NGX_BROTLI_SHA are global ARGs (see top of file).
 # ============================================
-ARG NGINX_TAG=1.30.2-alpine
-ARG NGX_BROTLI_SHA=a71f9312c2deb28875acc7bacfdd5695a111aa53
-
 FROM nginx:${NGINX_TAG} AS nginx-brotli-builder
 ARG NGX_BROTLI_SHA
 RUN set -eux; \
