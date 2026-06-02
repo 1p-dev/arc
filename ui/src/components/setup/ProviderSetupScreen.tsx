@@ -42,6 +42,8 @@ interface ProviderDef {
   /** If set, a confirmation warning is shown before the auth flow starts
    *  (e.g. to flag subscription pricing surprises). */
   subscriptionWarning?: string;
+  /** Optional red instruction line in that warning (a sign-in quirk to expect). */
+  connectHint?: string;
   /** For cli-only providers: CLI commands the user must run on the gateway host. */
   cliCommands?: string[];
   cliHint?: string;
@@ -106,13 +108,11 @@ const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
     auth: "browser-oauth",
     oauthProvider: "xai",
     defaultModel: "xai/grok-4",
-    // Shown before sign-in: Easy doesn't expose xAI's metered server-side
-    // tools (Grok web search, x_search, code_execution), so there are no
-    // per-call API charges. xAI does NOT publish precise usage limits for
-    // subscription access, so we also warn that capacity / rate limits vary --
-    // there's no reliable usage figure we can show, hence no usage chip.
+    // Short pre-connect note: a subscription with fuzzy limits, plus the
+    // sign-in quirk (the localhost redirect fails; copy the code).
     subscriptionWarning:
-      "Grok runs on your X Premium or SuperGrok subscription, and Easy doesn't use xAI's metered server-side tools (web search, X search, remote code execution), so there are no per-call API charges. Heads up: xAI doesn't publish precise usage limits for subscription access, so how much you can use and the rate limits can vary -- results may differ from what you'd expect.",
+      "Grok runs on your X Premium or SuperGrok subscription. xAI doesn't publish exact usage limits, so they can vary.",
+    connectHint: "After allowing, X will say \"can't connect\". Just copy the code.",
     oauthInstructions: [
       "Click the button below to sign in with your xAI account.",
       "After signing in, the page will display an authorization code.",
@@ -740,6 +740,11 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
                     <p className="text-sm text-muted-foreground leading-relaxed">
                       {pricingWarningProvider.subscriptionWarning}
                     </p>
+                    {pricingWarningProvider.connectHint && (
+                      <p className="text-sm font-semibold text-destructive leading-relaxed">
+                        {pricingWarningProvider.connectHint}
+                      </p>
+                    )}
                   </div>
                 </div>
                 <div className="flex gap-3">
