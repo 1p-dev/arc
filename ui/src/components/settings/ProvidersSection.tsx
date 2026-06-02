@@ -171,6 +171,8 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [modalProviderId, setModalProviderId] = useState<string | undefined>(undefined);
   const [showModal, setShowModal] = useState(false);
+  // Display name of the provider picked inside the add-modal, for its title.
+  const [addingName, setAddingName] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
   const [detailProvider, setDetailProvider] = useState<ProviderInfo | null>(null);
   const modelsRef = useRef<ModelEntry[] | null>(null);
@@ -400,6 +402,7 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
   const closeModal = useCallback(() => {
     setShowModal(false);
     setModalProviderId(undefined);
+    setAddingName(null);
   }, []);
 
   const [refreshing, setRefreshing] = useState<string | null>(null);
@@ -698,7 +701,7 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
           <div className="bg-card border border-border rounded-xl p-6 w-full max-w-lg mx-4 shadow-lg max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-5">
               <h3 className="text-base font-semibold text-foreground">
-                {modalProviderId ? "Re-authenticate" : "Add a provider"}
+                {modalProviderId ? "Re-authenticate" : addingName ? `Add ${addingName}` : "Add a provider"}
               </h3>
               <button
                 onClick={closeModal}
@@ -712,6 +715,7 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
               recheck={loadProviders}
               embedded
               onSuccess={handleAddSuccess}
+              onSelectedNameChange={setAddingName}
               initialProviderId={modalProviderId}
               forceDefaultOnConnect={forceDefaultOnConnect}
             />

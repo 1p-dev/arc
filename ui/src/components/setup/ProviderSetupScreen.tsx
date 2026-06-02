@@ -111,12 +111,8 @@ const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
     // Short pre-connect note: a subscription with fuzzy limits, plus the
     // sign-in quirk (the localhost redirect fails; copy the code).
     subscriptionWarning:
-      "Grok runs on your X Premium or SuperGrok subscription. xAI doesn't publish exact usage limits, so they can vary.",
+      "You need an X Premium or SuperGrok subscription. xAI doesn't publish exact usage limits, so they can vary.",
     connectHint: "After allowing, X will say \"can't connect\". Just copy the code.",
-    oauthInstructions: [
-      "Click the button below to sign in with your xAI account.",
-      "Copy the authorization code and paste it below.",
-    ],
   },
 ];
 
@@ -201,6 +197,10 @@ interface Props {
   embedded?: boolean;
   /** Called on successful auth in embedded mode. */
   onSuccess?: () => void;
+  /** Reports the selected provider's display name (or null on the select list)
+   *  so an embedding modal can title itself "Add <provider>" -- the embedded
+   *  layout renders no title of its own. */
+  onSelectedNameChange?: (name: string | null) => void;
   /** Auto-select a provider on mount by its ProviderDef id (e.g. "claude-code", "codex", "openrouter"). */
   initialProviderId?: string;
   /** Force the just-connected provider to become the default model even in
@@ -235,11 +235,15 @@ function stripApiSuffix(input: string, isOllama: boolean): string {
   return trimmed.replace(/\/v1$/i, "");
 }
 
-export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProviderId, forceDefaultOnConnect }: Props) {
+export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNameChange, initialProviderId, forceDefaultOnConnect }: Props) {
   const gw = useGateway();
 
   const [phase, setPhase] = useState<Phase>("select");
   const [selected, setSelected] = useState<ProviderDef | null>(null);
+  // Surface the current selection's name to an embedding modal for its title.
+  useEffect(() => {
+    onSelectedNameChange?.(selected?.name ?? null);
+  }, [selected, onSelectedNameChange]);
   const [customEnvVar, setCustomEnvVar] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [tokenValue, setTokenValue] = useState("");
@@ -982,14 +986,14 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
 
               <div className="space-y-2">
                 <label className={`text-sm font-medium ${oauthFlowType === "code" ? "text-foreground" : "text-destructive"}`}>
-                  {oauthFlowType === "code" ? "Paste the authorization code" : "Copy the broken url here"}
+                  {oauthFlowType === "code" ? "Your Authorization Code" : "Copy the broken url here"}
                 </label>
                 <input
                   type="text"
                   value={callbackUrl}
                   onChange={(e) => setCallbackUrl(e.target.value)}
                   placeholder={oauthFlowType === "code"
-                    ? "Paste the code shown after signing in"
+                    ? "Paste code here"
                     : "http://localhost:1455/auth/callback?code=...&state=..."}
                   autoFocus
                   className={inputCls + (oauthFlowType === "code" ? "" : " font-mono text-xs")}
@@ -1330,7 +1334,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
           {/* Title */}
           <div className="text-center">
             <h2 className="text-lg font-semibold text-foreground">
-              Connect a model provider
+              {selected ? `Add ${selected.name}` : "Add a provider"}
             </h2>
             <p className="text-sm text-muted-foreground mt-1">
               Your gateway needs an LLM provider to power agents.
