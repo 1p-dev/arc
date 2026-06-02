@@ -34,14 +34,12 @@
     <meta name="twitter:image" content="%VITE_SITE_URL%/og-image.png" />
 
     <!--
-      Inline boot splash. Pure HTML/CSS/JS embedded here so it paints on the
-      very first frame — before the (large) app bundle has downloaded. It shows
-      the easy logo on the brand surface (the login page's drifting dot grid
-      behind it) with a three-line equalizer in the swoosh colours, then fades
-      itself out the instant React mounts into #root. See the #app-loader
-      markup + script at the bottom of <body>.
+      Inline boot splash. Pure HTML/CSS embedded here so it paints on the very
+      first frame, before the (large) app bundle downloads: just a big three-bar
+      equalizer in the swoosh colours, centred on a white page. Hidden until the
+      app has been loading 800ms, then zooms away when React mounts into #root.
+      See the #app-loader markup + script at the bottom of <body>.
     -->
-    <link rel="preload" as="image" href="/easy-large-logo.png" />
     <style id="app-loader-style">
       #app-loader {
         position: fixed;
@@ -51,9 +49,7 @@
         align-items: center;
         justify-content: center;
         overflow: hidden;
-        /* The dark slate brand surface — same EASY_SURFACE (#1f272e) used on the
-           login page and baked into the logo PNG, so the logo edges blend in. */
-        background-color: #1f272e;
+        background-color: #ffffff;
         /* Hidden by default: only revealed (--shown) if the app is still loading
            after 800ms, so fast loads never flash the splash. */
         opacity: 0;
@@ -69,76 +65,32 @@
         pointer-events: none;
         transition: opacity 0.15s ease;
       }
-      /* On exit the logo + equalizer (the content) quickly zoom away and fade
-         in ≤150ms, revealing the app (login) behind. */
+      /* On exit the equalizer (the content) quickly zooms away and fades in
+         ≤150ms, revealing the app behind. */
       #app-loader.app-loader--hidden .app-loader__content {
         transform: scale(0.82);
         opacity: 0;
       }
-      /* The login left-panel dot grid. The grid itself stays straight (axis
-         aligned); only the *motion* is angled — a diagonal (2:1) drift plus a
-         gentle breathing zoom. The layer is oversized (inset: -15%) so the
-         slight scale-down never exposes an empty corner. Drift rides
-         background-position and zoom rides the individual scale property, so
-         the two compose cleanly. */
-      #app-loader .app-loader__dots {
-        position: absolute;
-        inset: -15%;
-        opacity: 0.07;
-        background-image: radial-gradient(circle at 1px 1px, #ffffff 1px, transparent 0);
-        background-size: 32px 32px;
-        transform-origin: center;
-        animation:
-          app-loader-dot-drift 26s linear infinite,
-          app-loader-dot-zoom 19s ease-in-out infinite alternate;
-      }
       #app-loader .app-loader__content {
-        position: relative;
-        z-index: 1;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 1.75rem;
         transition: transform 0.15s ease, opacity 0.15s ease;
         will-change: transform, opacity;
       }
-      #app-loader .app-loader__logo {
-        width: clamp(180px, 42vw, 360px);
-        height: auto;
-        user-select: none;
-        -webkit-user-drag: none;
-        animation: app-loader-logo-in 0.8s ease both;
-      }
-      /* Rotating split-flap subtitle under the logo (mirrors the dashboard's
-         RotatingPhrase): monospace so the flapping glyphs never shift width. */
-      #app-loader .app-loader__phrase {
-        max-width: min(90vw, 30rem);
-        min-height: 1.5em;
-        text-align: center;
-        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-        font-size: 0.82rem;
-        letter-spacing: 0.04em;
-        line-height: 1.5;
-        color: #e9e1d1;
-        opacity: 0.55;
-        animation: app-loader-logo-in 0.8s ease both;
-      }
+      /* Just the three bars, bigger, centred on the page. */
       #app-loader .app-loader__bars {
         display: flex;
         align-items: flex-end;
-        gap: 0.55rem;
-        height: 2.2rem;
-        /* Match the logo's italic swoosh lean. */
-        transform: skewX(-12deg);
+        gap: clamp(0.5rem, 1.6vw, 0.9rem);
+        height: clamp(3.5rem, 11vw, 6rem);
+        transform: skewX(-12deg); /* swoosh lean */
       }
       #app-loader .app-loader__bar {
-        width: 0.42rem;
+        width: clamp(0.6rem, 2vw, 1.1rem);
         height: 100%;
-        border-radius: 0.22rem;
+        border-radius: 0.3rem;
         transform-origin: bottom;
         animation: app-loader-wave 1.1s ease-in-out infinite;
       }
-      /* Three of the swoosh colours, left to right. */
+      /* The three swoosh colours, left to right. */
       #app-loader .app-loader__bar:nth-child(1) { background: #d9a14a; animation-delay: 0s; }
       #app-loader .app-loader__bar:nth-child(2) { background: #c42a87; animation-delay: 0.14s; }
       #app-loader .app-loader__bar:nth-child(3) { background: #7b3f8e; animation-delay: 0.28s; }
@@ -147,21 +99,7 @@
         0%, 100% { transform: scaleY(0.45); opacity: 0.4; }
         50%      { transform: scaleY(1);    opacity: 1; }
       }
-      @keyframes app-loader-logo-in {
-        0%   { opacity: 0; transform: translateY(8px) scale(0.985); }
-        100% { opacity: 1; transform: none; }
-      }
-      @keyframes app-loader-dot-drift {
-        from { background-position: 0 0; }
-        to   { background-position: 64px 32px; }
-      }
-      @keyframes app-loader-dot-zoom {
-        from { scale: 0.97; }
-        to   { scale: 1.06; }
-      }
       @media (prefers-reduced-motion: reduce) {
-        #app-loader .app-loader__logo { animation: none; }
-        #app-loader .app-loader__dots { animation: none; }
         #app-loader .app-loader__bar {
           animation: none;
           transform: scaleY(0.85);
@@ -175,11 +113,8 @@
     <div id="root"></div>
 
     <!-- Boot splash (styled in <head>). Removed automatically once React mounts. -->
-    <div id="app-loader" role="status" aria-label="Loading easy" aria-live="polite">
-      <div class="app-loader__dots" aria-hidden="true"></div>
+    <div id="app-loader" role="status" aria-label="Loading">
       <div class="app-loader__content">
-        <img class="app-loader__logo" src="/easy-large-logo.png" alt="easy" draggable="false" />
-        <div class="app-loader__phrase" id="app-loader-phrase" aria-live="polite"></div>
         <div class="app-loader__bars" aria-hidden="true">
           <span class="app-loader__bar"></span>
           <span class="app-loader__bar"></span>
@@ -243,81 +178,6 @@
 
         // The app may have mounted before this script ran.
         if (root.childElementCount > 0) onReady();
-      })();
-    </script>
-
-    <!--
-      Rotating split-flap subtitle — a trimmed port of the dashboard's
-      RotatingPhrase (src/pages/Index.tsx). Kept deliberately small: ≤20 phrases,
-      plain textContent on a monospace element (no per-char spans needed), and it
-      honours reduced-motion by showing the phrase outright.
-    -->
-    <script>
-      (function () {
-        var el = document.getElementById("app-loader-phrase");
-        if (!el) return;
-        var PHRASES = [
-          "The easiest way to take over the world",
-          "Your agents, actually doing what you asked",
-          "Less clicking, more delegating",
-          "Skynet, but polite",
-          "AI that actually turns up to work",
-          "Delegation at the speed of thought",
-          "Automate the boring bits, keep the glory",
-          "Ask nicely and watch it happen",
-          "Not quite sentient, but very keen",
-          "All signal, no sycophancy",
-          "Helpful without the grovelling",
-          "Usually right, always confident",
-          "Does the work while you take the credit",
-          "Less Terminator, more personal assistant",
-          "Ships on Tuesday, not next quarter",
-          "Brains on tap, ego not included",
-          "AI that occasionally says no",
-          "More intelligence per square pixel",
-          "Runs best when you're not looking",
-          "Think bigger, type less"
-        ];
-        var FLAP = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#@*&!?/\\|";
-        var alnum = function (c) { return /[a-zA-Z0-9]/.test(c); };
-        var rnd = function (n) { return Math.floor(Math.random() * n); };
-        var flap = function (c) { return alnum(c) ? FLAP.charAt(rnd(FLAP.length)) : c; };
-        var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        var decodeIv = null;
-
-        function run(text) {
-          el.setAttribute("aria-label", text);
-          // Cancel any in-flight decode so fast rotations don't overlap.
-          if (decodeIv) { clearInterval(decodeIv); decodeIv = null; }
-          if (reduce) { el.textContent = text; return; }
-          var target = text.split("");
-          var len = target.length;
-          var settled = [];
-          var current = target.map(flap);
-          el.textContent = current.join("");
-          var tick = 0;
-          decodeIv = setInterval(function () {
-            tick++;
-            var done = true;
-            for (var i = 0; i < len; i++) {
-              if (settled[i]) continue;
-              if (!alnum(target[i]) || i <= tick) { settled[i] = true; current[i] = target[i]; }
-              else { done = false; current[i] = flap(target[i]); }
-            }
-            el.textContent = current.join("");
-            if (done) { clearInterval(decodeIv); decodeIv = null; }
-          }, 25);
-        }
-
-        // Shuffle, then cycle quickly — a new phrase every 1.5s.
-        var order = PHRASES.slice();
-        for (var i = order.length - 1; i > 0; i--) {
-          var j = rnd(i + 1), t = order[i]; order[i] = order[j]; order[j] = t;
-        }
-        var idx = 0;
-        function cycle() { run(order[idx]); idx = (idx + 1) % order.length; }
-        cycle();
-        setInterval(cycle, 1500);
       })();
     </script>
 
