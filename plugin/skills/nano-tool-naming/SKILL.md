@@ -16,6 +16,6 @@ Four tools are NOT prefixed: `gateway`, `web_search`, `web_fetch`, `image_genera
 
 # Progressive Disclosure -- not every tool is attached
 
-Your role's force-loaded set is small. The full surface is attached on demand via `tools_load`. After loading, schemas attach on the NEXT turn (this turn's list is locked) -- so call, reply `NO_REPLY`, then use the tool next turn.
+Your role's force-loaded set is small. The full surface is attached on demand via `tools_load`. After loading, schemas attach on the NEXT turn (this turn's list is locked). Loading auto-continues for you -- the runtime ends the turn and resumes with the new tools attached, so you do NOT need to reply `NO_REPLY` or do anything. Just call `tools_load` and carry on; never `exec` to simulate the tool you just loaded. (If your turn somehow does not end on its own, reply `NO_REPLY` to end it.)
 
-If a tool returns "Tool not found", treat it as routine, not a bug: `tools_load({ tools: ["<name>"] })`, reply `NO_REPLY`, retry. Gateway restarts, session resumes, and tools you previously loaded that didn't survive a state hiccup all show this symptom and recover the same way. Full mechanics in the `tools_load` tool description.
+If a tool returns "Tool not found", treat it as routine, not a bug: just call `tools_load({ tools: ["<name>"] })` -- loading auto-continues and the tool is attached on the next turn. Gateway restarts, session resumes, and tools you previously loaded that didn't survive a state hiccup all show this symptom and recover the same way. Full mechanics in the `tools_load` tool description.

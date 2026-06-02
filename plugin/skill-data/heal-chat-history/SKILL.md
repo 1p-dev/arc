@@ -33,7 +33,7 @@ A "chat" in this system is a session whose state lives across **four surfaces**.
    - `oc_sessions_repoint` — clears the cache as part of an atomic sessionId swap (preferred when you also need to repoint).
    - `oc_sessions_cache_status` — inspect size / hits / misses / evictions / hit rate without grepping logs. Use to spot a cache that's running hot or rolling its cap.
 
-   Each tool wraps the matching gateway RPC (`sessions.reload` / `sessions.repoint` / `sessions.cache_status`). Load the toolset once at the start of a heal session: `tools_load({ toolsets: ["temp-session-recovery-66"] })` then reply `NO_REPLY` so the next turn fires with the schemas attached.
+   Each tool wraps the matching gateway RPC (`sessions.reload` / `sessions.repoint` / `sessions.cache_status`). Load the toolset once at the start of a heal session: `tools_load({ toolsets: ["temp-session-recovery-66"] })` — loading auto-continues and the next turn fires with the schemas attached.
 
    A full in-process restart still works as a fallback but is no longer the only option. If on-disk indexes are correct but the cache holds an old path, new writes go to the cached path while reads come from disk — symptom is "messages appear then vanish on refresh".
 
@@ -151,7 +151,7 @@ Each row is: the symptom the operator reports → which invariant is broken → 
   - `oc_sessions_repoint({ key, sessionId })` — to swap a sessionKey at a different transcript file (and drop any stale `sessionFile` field as a side effect).
   - `oc_sessions_delete({ key })` — to mark a sessionKey deleted across both stores. Pass `deleteTranscript: true` only if you also want to archive the JSONL on disk (rare).
   - `oc_sessions_reload({})` — to clear the binding cache without restarting.
-  Load them once via `tools_load({ toolsets: ["temp-session-recovery-66"] })` then `NO_REPLY` so the schemas attach for the rest of the session.
+  Load them once via `tools_load({ toolsets: ["temp-session-recovery-66"] })` — loading auto-continues and the schemas attach for the rest of the session.
 - **Never edit a JSONL while a session is actively being written to.** Interleaved writes from the gateway will lose messages. If the operator is actively chatting, ask them to stop, OR fix the session that is *not* being used.
 - **Never delete a stub or an archive during recovery.** Rename it aside. You may need to revert.
 - **Don't try to merge two JSONLs by hand.** The `parentId` chain has to stay consistent; a manual splice usually produces a hidden break that the runtime silently tolerates until weeks later.

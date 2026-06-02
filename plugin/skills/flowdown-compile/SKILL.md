@@ -261,7 +261,7 @@ After `job_create` returns, call `sessions_spawn` exactly as the tool result ins
 
 ### Don't noop-spawn after `tools_load`
 
-When `tools_load` schedules an auto-continuation, end the turn by replying with exactly `NO_REPLY` and nothing else. The gateway suppresses that token and the synthetic continuation (`[[oc:tools-loaded]]`) arrives right after with the new tools attached.
+When `tools_load` schedules an auto-continuation, loading auto-continues for you — the runtime ends the turn and the synthetic continuation (`[[oc:tools-loaded]]`) arrives right after with the new tools attached. You do NOT need to reply `NO_REPLY` or do anything.
 
 Do NOT call `oc_sessions_spawn` with a placeholder ("noop", "yield continuation", "do nothing") — creates a real child completion that distracts from the compile result, wastes a call, shows confusing extra spawns in the trace. There is no spawn-based "yield" pattern that is correct here.
 

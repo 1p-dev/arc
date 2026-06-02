@@ -16,9 +16,13 @@ interface ToolsLoadedCardProps {
  * which `UserMessage` detects and replaces with this card.
  */
 export function ToolsLoadedCard({ toolsets, tools, bumpsRemaining }: ToolsLoadedCardProps) {
-  const headline = toolsets.length > 0
+  const loadedLabel = toolsets.length > 0
     ? `Loaded ${toolsets.length} toolset${toolsets.length === 1 ? "" : "s"}`
     : `Loaded ${tools.length} tool${tools.length === 1 ? "" : "s"}`;
+  // The runtime auto-continues the turn after a tools_load (auto-yield), so the
+  // card explicitly reads as a continuation -- the operator sees the agent is
+  // picking up with the new tools, not that the turn stalled.
+  const headline = `${loadedLabel} · continuing`;
 
   const subline = toolsets.length > 0
     ? toolsets.join(", ")

@@ -18,4 +18,4 @@ disable-model-invocation: true
 
 - Check if a tool is loaded → `tools_search({name})`. Reads `loaded: true|false`. Don't probe by calling the tool with fake args — that fires the real RPC and pollutes notes with nothing.
 
-- Tool returns "not found" → `tools_load({ tools: ["<name>"] })`, reply `NO_REPLY`, retry next turn. Routine, not a bug.
+- Tool returns "not found" → just call `tools_load({ tools: ["<name>"] })`; loading auto-continues and the tool is attached next turn. Routine, not a bug.

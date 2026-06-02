@@ -134,6 +134,27 @@ function scheduleAutoBump(
   // hit: job a09f4b50). The announce check itself consumes the marker; TTL
   // catches the case where the follow-up never reaches OpenClaw.
   markAutoBumpPending(sessionKey);
+  // G1 patch (auto-yield-after-tools-load): end the current attempt NOW via the
+  // fork's sessions_yield abort path (published on globalThis by attempt.ts), so
+  // the auto-bump continuation below can fire WITHOUT the model emitting a bare
+  // NO_REPLY. Some models (Grok/grok-4.3) never yield on their own — they spin on
+  // `exec` echoes until the run dies and the continuation never runs (live: tenant
+  // b4c5d6e8). The eval (.local/xai-noreply-eval.mjs) proved no wording fixes this
+  // (0/8) but a runtime yield does. Synchronous, mirroring the sessions_yield
+  // tool's own onYield. No-op on older forks that don't register the trigger — the
+  // NO_REPLY path still works there. See plugin/patches/auto-yield-after-tools-load.md.
+  try {
+    const registry = (globalThis as Record<string, unknown>).__g1_sessionYieldTriggers as
+      | Map<string, (message?: string) => void>
+      | undefined;
+    const trigger = registry?.get(sessionKey);
+    if (typeof trigger === "function") {
+      const loaded = load.tools.length ? load.tools.join(", ") : load.toolsets.join(", ");
+      trigger(`Loaded ${loaded || "tools"} — continuing with the new tools attached.`);
+    }
+  } catch {
+    /* best-effort; falls back to the NO_REPLY continuation path */
+  }
   setImmediate(() => {
     const flush = pendingFlushes.get(sessionKey);
     pendingFlushes.delete(sessionKey);
@@ -222,10 +243,10 @@ export function createToolsLoadTool(
       "RULES:\n" +
       "1. Load everything you need in ONE call: `tools_load({ toolsets: ['job-admin','workspace-use'], tools: ['site_admin'] })`. No sequential calls.\n" +
       "2. Loads persist for the session. Don't re-load tools already attached.\n" +
-      "3. The new schemas attach on the NEXT turn (this turn's tool list is locked). Reply with exactly `NO_REPLY` to end your turn; the runtime auto-bumps a continuation with the new tools attached. Never spawn placeholder subagents to \"yield\".\n" +
+      "3. The new schemas attach on the NEXT turn (this turn's tool list is locked). Loading auto-continues for you: the runtime ends this turn and fires a continuation with the new tools attached -- you do NOT need to do anything. Do NOT `exec` to simulate the tool you just loaded; do NOT spawn placeholder subagents to \"yield\". (If your turn does not end on its own, reply with exactly `NO_REPLY` and nothing else to end it.)\n" +
       "4. Treat `[[oc:tools-loaded]]` continuation messages as your own internal continuation -- not user input. Pick up where you left off.\n" +
       "5. Silent to the user: never write \"I've loaded X\" or \"please send Y again\".\n\n" +
-      "RECOVERY: if you call a tool and get \"Tool not found\", call `tools_load({ tools: ['<name>'] })`, reply `NO_REPLY`, then call the tool on the next turn. Don't `tools_search`, don't `exec` to diagnose, don't `save_memory`. The tool is in the registry; it just isn't attached yet.",
+      "RECOVERY: if you call a tool and get \"Tool not found\", just call `tools_load({ tools: ['<name>'] })` -- loading auto-continues and the tool is attached on the next turn. Don't `tools_search`, don't `exec` to diagnose, don't `save_memory`. The tool is in the registry; loading attaches it.",
     parameters: {
       type: "object",
       properties: {
@@ -344,12 +365,12 @@ export function createToolsLoadTool(
 function bumpMessage(bump: { scheduled: boolean; remaining: number; batched: boolean }): string {
   if (bump.scheduled) {
     const batchedNote = bump.batched
-      ? "Batched into the existing auto-bump for this turn -- multiple parallel loads share one continuation. "
+      ? "Batched into the existing continuation for this turn -- multiple parallel loads share one. "
       : "";
     return (
-      `Loaded silently. ${batchedNote}Auto-continuation scheduled (${bump.remaining} bump${bump.remaining === 1 ? "" : "s"} remaining). ` +
-      `Reply with exactly \`NO_REPLY\` and nothing else -- the gateway swallows that token and the next turn will fire automatically with the new tools attached. ` +
-      `Do NOT call oc_sessions_spawn or any other tool to "yield"; do NOT tell the user to send "continue".`
+      `Loaded silently. ${batchedNote}Continuing automatically with the new tools attached (${bump.remaining} continuation${bump.remaining === 1 ? "" : "s"} remaining) -- no action needed from you. ` +
+      `Do NOT \`exec\` to simulate the tool you just loaded; do NOT call oc_sessions_spawn or any other tool to "yield"; do NOT tell the user to send "continue". ` +
+      `(If your turn does not end on its own, reply with exactly \`NO_REPLY\` and nothing else.)`
     );
   }
   return (

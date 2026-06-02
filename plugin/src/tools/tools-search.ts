@@ -66,7 +66,7 @@ export function createToolsSearchTool(
       "Every result includes `loaded: boolean`:\n" +
       "- `true` = declared in this session's loaded set (role default + per-agent override + tools_load). The schema attaches on every subsequent prompt build, so you can call the tool on the next turn.\n" +
       "- `false` = exists in the registry but you need `tools_load` first.\n\n" +
-      "Edge case: if you can see a tool in your current call list, you can call it regardless of what `loaded` reports -- the API tools field for the current turn is the source of truth. The `loaded` flag is for tools you DON'T see but suspect exist. If `loaded: true` and the next turn still says Tool not found, that's a real sync bug; recovery is `tools_load + NO_REPLY + retry` anyway.",
+      "Edge case: if you can see a tool in your current call list, you can call it regardless of what `loaded` reports -- the API tools field for the current turn is the source of truth. The `loaded` flag is for tools you DON'T see but suspect exist. If `loaded: true` and the next turn still says Tool not found, that's a real sync bug; recovery is to call `tools_load` again (loading auto-continues and re-attaches the tool on the next turn).",
     parameters: {
       type: "object",
       properties: {
