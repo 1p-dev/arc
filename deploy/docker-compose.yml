@@ -121,6 +121,16 @@ services:
       - "traefik.http.routers.oauth.entrypoints=web"
       - "traefik.http.routers.oauth.service=gateway"
       - "traefik.http.routers.oauth.priority=10"
+      # Node-RED editor (Automations iframe) + comms. Plugin registers
+      # a same-origin reverse proxy at /red and /comms in
+      # plugin/src/register/http-routes.ts. Without these the UI
+      # catch-all swallows the iframe request and renders the SPA's
+      # 404 page inside the editor. Same fix as the tenant ingress
+      # (agency-agent-admin#159).
+      - "traefik.http.routers.nodered.rule=PathPrefix(`/red`) || PathPrefix(`/comms`)"
+      - "traefik.http.routers.nodered.entrypoints=web"
+      - "traefik.http.routers.nodered.service=gateway"
+      - "traefik.http.routers.nodered.priority=10"
       # Services
       - "traefik.http.services.gateway.loadbalancer.server.port=18789"
       - "traefik.http.services.sidecar.loadbalancer.server.port=8080"
