@@ -21,6 +21,7 @@ import {
   saveJob,
   saveMessages,
   saveTasks,
+  toJobSummary,
   updateRun,
 } from "../registry.js";
 import {
@@ -79,20 +80,24 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
 
   api.registerGatewayMethod("job.list", async ({ params, respond }: any) => {
     try {
-      const { search, status, offset, limit } = (params ?? {}) as {
+      const { search, status, offset, limit, summary } = (params ?? {}) as {
         search?: string;
         status?: string;
         offset?: number;
         limit?: number;
+        summary?: boolean;
       };
+      // `summary: true` strips each job's large free-text fields (description,
+      // plan) so list/dashboard views aren't shipped hundreds of KB on every
+      // refresh. Default stays full-fat for backward compatibility.
       // If any filter/pagination params are provided, use paged query
       if (search || status || typeof offset === "number" || typeof limit === "number") {
         const result = await listJobsPaged({ search, status: status as any, offset, limit });
-        respond(true, result);
+        respond(true, summary ? { ...result, jobs: result.jobs.map(toJobSummary) } : result);
       } else {
         // Backward compat: return plain array when no params
         const jobs = await listJobs();
-        respond(true, jobs);
+        respond(true, summary ? jobs.map(toJobSummary) : jobs);
       }
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to list jobs" });

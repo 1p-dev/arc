@@ -1,4 +1,4 @@
-import type { Job } from "@/gateway/jobsApi";
+import type { JobSummary } from "@/gateway/jobsApi";
 import { deriveJobState, jobStateChipClass, jobStateDotClass } from "@/lib/jobState";
 
 /**
@@ -7,7 +7,7 @@ import { deriveJobState, jobStateChipClass, jobStateDotClass } from "@/lib/jobSt
  * "Recovering" / "Needs attention" / "Paused" / "Completed" look identical
  * everywhere. See lib/jobState.ts for how the state is derived.
  */
-export function JobStateBadge({ job, className = "" }: { job: Job; className?: string }) {
+export function JobStateBadge({ job, className = "" }: { job: JobSummary; className?: string }) {
   const state = deriveJobState(job);
   return (
     <span

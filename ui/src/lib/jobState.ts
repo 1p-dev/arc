@@ -9,7 +9,7 @@
 // status + orchestrator flags + run freshness into one labelled state so the
 // UI renders it consistently everywhere.
 
-import type { Job } from "@/gateway/jobsApi";
+import type { JobSummary } from "@/gateway/jobsApi";
 
 export type JobStateKey =
   | "working"
@@ -44,7 +44,7 @@ export interface JobState {
 // within the window. Kept in sync with the orchestrator's own staleness view.
 const ACTIVE_STALE_MS = 15 * 60 * 1000;
 
-export function isActuallyRunning(job: Job): boolean {
+export function isActuallyRunning(job: JobSummary): boolean {
   if ((job.counts?.runsActive ?? 0) === 0) return false;
   if (job.orchestrator?.needsResume === true) return false;
   if (job.orchestrator?.pendingReview) return false;
@@ -59,7 +59,7 @@ export function isActuallyRunning(job: Job): boolean {
  * (needs_input / attention / recovering) ahead of the ordinary
  * working/paused split, because those are the ones the operator must act on.
  */
-export function deriveJobState(job: Job): JobState {
+export function deriveJobState(job: JobSummary): JobState {
   if (job.status === "archived") {
     return { key: "archived", label: "Archived", tone: "muted", title: "Archived job" };
   }

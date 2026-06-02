@@ -1,16 +1,16 @@
 import { useState } from "react";
 import { CheckCircle2, Loader2, MoreVertical, Trash2, Archive } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
-import type { Job } from "@/gateway/jobsApi";
+import type { JobSummary } from "@/gateway/jobsApi";
 
 interface Props {
-  job: Job;
+  job: JobSummary;
   onClose?: () => void;
   onArchive?: () => void;
   onDelete?: () => void;
 }
 
-function jobSlugDisplay(job: Job): string {
+function jobSlugDisplay(job: JobSummary): string {
   const explicit = job.slug?.trim();
   if (explicit) return explicit;
   return job.title
@@ -39,7 +39,7 @@ export default function JobDotsMenu({ job, onClose, onArchive, onDelete }: Props
   const [archiving, setArchiving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const summary = job.shortDescription?.trim() || job.description?.trim();
+  const summary = job.shortDescription?.trim();
   const slug = jobSlugDisplay(job);
   const coord = job.team.coordinator;
   const memberCount = job.team.members.length;

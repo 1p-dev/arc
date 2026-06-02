@@ -1,16 +1,16 @@
 import { useNavigate } from "react-router-dom";
 import { useMemo } from "react";
-import type { Job } from "@/gateway/jobsApi";
+import type { JobSummary } from "@/gateway/jobsApi";
 import type { AgentEntry } from "@/monitors/agents";
 import { relativeTime } from "@/lib/relativeTime";
 import AgentAvatarStack from "./AgentAvatarStack";
 
 interface Props {
-  job: Job;
+  job: JobSummary;
   agentMap: Map<string, AgentEntry>;
 }
 
-function statusDot(status: Job["status"]) {
+function statusDot(status: JobSummary["status"]) {
   if (status === "active")
     return <span className="shrink-0 w-2.5 h-2.5 rounded-full bg-success shadow-[0_0_4px_hsl(var(--success))]" />;
   if (status === "completed")
@@ -23,7 +23,7 @@ function statusDot(status: Job["status"]) {
 export default function JobActivityCard({ job, agentMap }: Props) {
   const navigate = useNavigate();
   const ts = job.updatedAt || job.createdAt;
-  const desc = job.shortDescription?.trim() || job.description?.trim();
+  const desc = job.shortDescription?.trim();
   const isWorking = (job.counts?.runsActive ?? 0) > 0;
   const activeAgentIds = useMemo(
     () => (isWorking && job.agents ? new Set(job.agents) : undefined),
