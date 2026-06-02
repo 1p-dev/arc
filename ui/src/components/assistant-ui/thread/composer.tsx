@@ -144,7 +144,29 @@ const ComposerAttachmentItem = () => {
 };
 
 const SendOrCancel = memo(() => {
-  const isRunning = useAuiState((s) => s.thread.isRunning);
+  const threadIsRunning = useAuiState((s) => s.thread.isRunning);
+  // thread.isRunning is the assistant-ui auto-status signal driven by
+  // useExternalStoreRuntime's isRunning, which only flips true after the
+  // server's WS `run-adopted` event lands. On mobile or after a WS bounce
+  // there's a visible gap where the user has sent, the dots are showing
+  // (because useChatSync injects a streaming placeholder), but Stop is not
+  // reachable. Cover that gap with two fallbacks: an empty-content
+  // assistant message at the tail (the placeholder), or a user message at
+  // the tail (sent but no placeholder yet).
+  const inflightAssistantReply = useAuiState((s) => {
+    const msgs = s.thread.messages;
+    if (msgs.length === 0) return false;
+    const last = msgs[msgs.length - 1];
+    if (last?.role === "user") return true;
+    if (last?.role === "assistant") {
+      if (last.status?.type === "running") return true;
+      const c = last.content as unknown;
+      if (Array.isArray(c) && c.length === 0) return true;
+      if (typeof c === "string" && c.length === 0) return true;
+    }
+    return false;
+  });
+  const isRunning = threadIsRunning || inflightAssistantReply;
   const composerIsEmpty = useAuiState((s) => s.composer.isEmpty);
   const { isQueuePaused } = useChatComposer();
   const queueComposerDraft = useQueueComposerDraft();
@@ -155,7 +177,7 @@ const SendOrCancel = memo(() => {
     <div className="flex items-center gap-1.5">
       {isRunning && (
         <ComposerPrimitive.Cancel
-          className="shrink-0 w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full border border-border bg-background text-foreground flex items-center justify-center hover:bg-accent transition-colors"
+          className="shrink-0 w-8 h-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 rounded-full border border-border bg-background text-foreground flex items-center justify-center hover:bg-accent transition-colors"
           title="Stop reply"
           aria-label="Stop reply"
         >
@@ -168,7 +190,7 @@ const SendOrCancel = memo(() => {
             type="button"
             onClick={queueComposerDraft}
             className={cn(
-              "relative z-[1] shrink-0 flex h-8 w-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 items-center justify-center rounded-full transition-colors",
+              "relative z-[1] shrink-0 flex h-8 w-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 items-center justify-center rounded-full transition-colors",
               queueMode
                 ? "border border-border bg-background text-foreground hover:bg-accent"
                 : "bg-foreground text-background hover:bg-foreground/80",
@@ -225,7 +247,7 @@ const ComposerAddAttachmentButton = memo(() => {
         type="button"
         onClick={handleClick}
         disabled={disabled}
-        className="w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
+        className="w-8 h-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
         title="Attach files"
         aria-label="Attach files"
       >
@@ -262,7 +284,7 @@ const VoiceCallButton = ({ onClick }: { onClick?: () => void }) => {
         onClick={handleClick}
         title="Voice call"
         aria-label="Voice call"
-        className="shrink-0 w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full bg-[hsl(var(--brand-icon))] text-white flex items-center justify-center hover:bg-[hsl(var(--brand-icon))]/90 transition-colors"
+        className="shrink-0 w-8 h-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 rounded-full bg-[hsl(var(--brand-icon))] text-white flex items-center justify-center hover:bg-[hsl(var(--brand-icon))]/90 transition-colors"
       >
         <AudioLines className="w-4 h-4" />
       </button>
@@ -616,8 +638,12 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall
               onBlur={handleComposerBlur}
               onPaste={handleComposerPaste}
             />
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              {/* Left group: agent + model labels can shrink/truncate so the
+                  rigid action buttons on the right stay on screen. min-w-0
+                  is required for flex children to actually shrink below
+                  their intrinsic content width. */}
+              <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
                 {extra}
                 <ModelMenuPopover
                   currentSessionTokens={currentSessionTokens}
@@ -646,7 +672,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall
                   disabled={recorderState.phase === "warming"}
                   title="Record audio"
                   aria-label="Record audio"
-                  className="shrink-0 w-8 h-8 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
+                  className="shrink-0 w-8 h-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
                 >
                   {recorderState.phase === "warming"
                     ? <Loader2 className="w-4 h-4 animate-spin" />
