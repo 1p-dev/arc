@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X, Search, Check, Brain, Shield, Globe, Key } from "lucide-react";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
+import { groupModelsByFamily, resolveProviderFamily } from "@/components/modelProviders";
 
 // ---------------------------------------------------------------------------
 // Provider display helpers (shared with ProvidersSection)
@@ -23,11 +24,8 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   groq: { name: "Groq", color: "bg-destructive/12 text-destructive" },
   xai: { name: "Grok (xAI)", color: "bg-neutral-500/10 text-neutral-600" },
   "cloud-ollama": { name: "Ollama Cloud", color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]" },
+  "easy-dev-fake": { name: "Easy Development", color: "bg-violet-500/10 text-violet-600" },
 };
-
-function providerDisplayName(provider: string): string {
-  return PROVIDER_DISPLAY[provider]?.name ?? provider;
-}
 
 function providerColor(provider: string): string {
   return PROVIDER_DISPLAY[provider]?.color ?? "bg-muted text-muted-foreground";
@@ -521,20 +519,13 @@ export function ModelPickerModal({
     return () => window.removeEventListener("keydown", handler);
   }, [onClose]);
 
-  // All unique display-name providers (for filter chips and grouping)
+  // Family labels for the filter chips. Built from the same shared grouping the
+  // columns use (and the chat popover uses), in family order, so chips and
+  // columns line up and the two pickers label providers identically.
   const allProviders = useMemo(() => {
-    const seen = new Set<string>();
-    const result: string[] = [];
-    for (const m of models) {
-      if (!isModelFresh(m)) continue;
-      if (!showGcp && isVertexProvider(m.provider)) continue;
-      const display = providerDisplayName(m.provider);
-      if (!seen.has(display)) {
-        seen.add(display);
-        result.push(display);
-      }
-    }
-    return result.sort((a, b) => a.localeCompare(b));
+    let base = models.filter(isModelFresh);
+    if (!showGcp) base = base.filter((m) => !isVertexProvider(m.provider));
+    return groupModelsByFamily(base).map((g) => g.family.label);
   }, [models, showGcp]);
 
   // Filtered models (freshness + GCP toggle + provider + search)
@@ -544,7 +535,7 @@ export function ModelPickerModal({
       list = list.filter((m) => !isVertexProvider(m.provider));
     }
     if (providerFilter) {
-      list = list.filter((m) => providerDisplayName(m.provider) === providerFilter);
+      list = list.filter((m) => resolveProviderFamily(m.provider).label === providerFilter);
     }
     if (search.trim()) {
       const q = search.toLowerCase();
@@ -553,7 +544,7 @@ export function ModelPickerModal({
           m.name.toLowerCase().includes(q) ||
           m.id.toLowerCase().includes(q) ||
           m.provider.toLowerCase().includes(q) ||
-          providerDisplayName(m.provider).toLowerCase().includes(q),
+          resolveProviderFamily(m.provider).label.toLowerCase().includes(q),
       );
     }
     return list;
@@ -574,22 +565,15 @@ export function ModelPickerModal({
   }, [currentModel, models]);
   const sourceContextWindow = activeModel?.contextWindow;
 
-  // Group filtered models by display name, sorted within each group.
-  // When a current-session size is known, sink "too small" models below
-  // the fitting ones so the user sees viable options first.
+  // Group filtered models into families via the shared open-fallback grouping
+  // (same module the chat popover uses), sorted within each group. When a
+  // current-session size is known, sink "too small" models below the fitting
+  // ones so the user sees viable options first.
   const grouped = useMemo(() => {
-    const map = new Map<string, ModelChoice[]>();
-    for (const m of filtered) {
-      const display = providerDisplayName(m.provider);
-      const group = map.get(display) ?? [];
-      group.push(m);
-      map.set(display, group);
-    }
-    for (const [key, group] of map) {
-      const tierSorted = sortModels(group);
+    return groupModelsByFamily(filtered).map(({ family, models: famModels }) => {
+      const tierSorted = sortModels(famModels);
       if (currentSessionTokens === undefined || currentSessionTokens <= 0) {
-        map.set(key, tierSorted);
-        continue;
+        return { family, models: tierSorted };
       }
       const fits: ModelChoice[] = [];
       const tooSmall: ModelChoice[] = [];
@@ -597,10 +581,9 @@ export function ModelPickerModal({
         if (getModelFitStatus(m, currentSessionTokens, sourceContextWindow) === "too-small") tooSmall.push(m);
         else fits.push(m);
       }
-      map.set(key, [...fits, ...tooSmall]);
-    }
-    return map;
-  }, [filtered, currentSessionTokens]);
+      return { family, models: [...fits, ...tooSmall] };
+    });
+  }, [filtered, currentSessionTokens, sourceContextWindow]);
 
   /*
    * Vibrant Figma mirror for the model picker:
@@ -705,7 +688,7 @@ export function ModelPickerModal({
         </div>
       )}
 
-      {/* Model columns -- one per provider, scroll horizontally */}
+      {/* Model columns -- one per provider family, scroll horizontally */}
       <div className="flex-1 overflow-auto">
         {filtered.length === 0 ? (
           <div className="text-sm text-muted-foreground text-center py-12">
@@ -713,12 +696,12 @@ export function ModelPickerModal({
           </div>
         ) : (
           <div className="inline-flex gap-5 px-6 py-6 min-w-full justify-center items-start">
-            {[...grouped.entries()].map(([displayName, providerModels]) => {
+            {grouped.map(({ family, models: providerModels }) => {
               // Find meta from any raw provider in this group
               const firstProvider = providerModels[0]?.provider;
               const meta = providerMetaMap.get(firstProvider);
               return (
-                <div key={displayName} className="w-80 shrink-0">
+                <div key={family.id} className="w-80 shrink-0">
                   {/*
                    * Provider header — pulled into its own rounded card
                    * with the brand-icon halo so each provider column
@@ -737,7 +720,7 @@ export function ModelPickerModal({
                     </div>
                     <div className="min-w-0 flex-1">
                       <h3 className="text-[15px] font-bold text-foreground leading-tight truncate">
-                        {displayName}
+                        {family.label}
                       </h3>
                       <div className="flex items-center gap-2 mt-0.5">
                         {meta && (

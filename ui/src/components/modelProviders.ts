@@ -1,0 +1,103 @@
+/**
+ * Single source of truth for how the model pickers group and label providers.
+ *
+ * Both surfaces -- the chat composer popover (`ModelMenuPopover`) and the
+ * full-screen picker (`ModelPickerModal`, shown on the providers/models
+ * settings page) -- derive their provider groups from here. The rule that
+ * keeps them in lock-step is the OPEN FALLBACK in `resolveProviderFamily`: a
+ * provider that isn't in `PROVIDER_FAMILIES` (a newly added provider, a dev
+ * fixture like `easy-dev-fake`) still gets a family, so it is never silently
+ * dropped from one picker while showing in the other. Membership filtering
+ * (credentials, freshness) happens BEFORE grouping in the callers, so both
+ * pickers share one set; this module only decides display + grouping.
+ */
+
+/** A display family collapses one or more raw provider ids under a single
+ *  operator-facing label + brand logo (e.g. `openai` and `openai-codex` both
+ *  show as "ChatGPT"; the Google variants all show as "Gemini"). */
+export interface ProviderFamily {
+  id: string;
+  label: string;
+  /** Raw provider ids that collapse into this family. */
+  providers: string[];
+  /** Brand logo asset in /public. Unknown families render a generic dot. */
+  logo?: string;
+}
+
+// Known families, in display order. `cloud-ollama` collapses into "Ollama",
+// `openai-codex` into "ChatGPT", the Google variants into "Gemini" -- operators
+// think of each set as one thing.
+export const PROVIDER_FAMILIES: ProviderFamily[] = [
+  { id: "anthropic", label: "Claude", providers: ["anthropic"], logo: "/claude-logo.png" },
+  { id: "openai", label: "ChatGPT", providers: ["openai", "openai-codex"], logo: "/chatgpt-logo.png" },
+  { id: "google", label: "Gemini", providers: ["google", "gemini", "google-vertex"], logo: "/google-logo.png" },
+  { id: "xai", label: "Grok", providers: ["xai"], logo: "/grok-logo.png" },
+  { id: "ollama", label: "Ollama", providers: ["ollama", "cloud-ollama"], logo: "/ollama-logo.png" },
+  { id: "openrouter", label: "OpenRouter", providers: ["openrouter"] },
+  { id: "deepseek", label: "DeepSeek", providers: ["deepseek"] },
+  { id: "groq", label: "Groq", providers: ["groq"] },
+  { id: "mistral", label: "Mistral", providers: ["mistral"] },
+  // Dev fake-provider (echo models, only present when EASY_DEV_FAKE_PROVIDER=1).
+  // Listed here only to give it a friendlier label than the auto-derived
+  // "Easy Dev Fake"; the open fallback below would show it regardless.
+  { id: "easy-dev-fake", label: "Easy Development", providers: ["easy-dev-fake"] },
+];
+
+const FAMILY_BY_PROVIDER: Record<string, ProviderFamily> = {};
+for (const family of PROVIDER_FAMILIES) {
+  for (const provider of family.providers) FAMILY_BY_PROVIDER[provider] = family;
+}
+
+/** Turn a raw provider id into a readable label: "easy-dev-fake" -> "Easy Dev Fake". */
+export function prettifyProviderId(id: string): string {
+  return (
+    id
+      .split(/[-_/]/)
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(" ") || id
+  );
+}
+
+/**
+ * Resolve any raw provider id to a family. Unknown providers get a synthesized
+ * family (prettified label, no logo) so they are NEVER dropped from a picker --
+ * this is the open fallback that keeps both pickers showing the same set.
+ */
+export function resolveProviderFamily(provider: string): ProviderFamily {
+  return (
+    FAMILY_BY_PROVIDER[provider] ?? {
+      id: provider,
+      label: prettifyProviderId(provider),
+      providers: [provider],
+    }
+  );
+}
+
+/**
+ * Group models into ordered families: known families first (in declared
+ * order), then any unknown-provider families (alphabetical by label). Empty
+ * families are dropped. Nothing is filtered out here -- callers apply
+ * credential / freshness filters before grouping so the two pickers share one
+ * membership rule.
+ */
+export function groupModelsByFamily<T extends { provider: string }>(
+  models: T[],
+): { family: ProviderFamily; models: T[] }[] {
+  const byFamily = new Map<string, { family: ProviderFamily; models: T[] }>();
+  for (const m of models) {
+    const family = resolveProviderFamily(m.provider);
+    const bucket = byFamily.get(family.id);
+    if (bucket) bucket.models.push(m);
+    else byFamily.set(family.id, { family, models: [m] });
+  }
+  const order = new Map(PROVIDER_FAMILIES.map((f, i) => [f.id, i] as const));
+  return [...byFamily.values()].sort((a, b) => {
+    const ai = order.get(a.family.id);
+    const bi = order.get(b.family.id);
+    if (ai !== undefined && bi !== undefined) return ai - bi;
+    if (ai !== undefined) return -1; // known families before unknown
+    if (bi !== undefined) return 1;
+    return a.family.label.localeCompare(b.family.label); // unknown: alphabetical
+  });
+}
