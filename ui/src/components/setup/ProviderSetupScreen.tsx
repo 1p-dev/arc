@@ -115,8 +115,7 @@ const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
     connectHint: "After allowing, X will say \"can't connect\". Just copy the code.",
     oauthInstructions: [
       "Click the button below to sign in with your xAI account.",
-      "After signing in, the page will display an authorization code.",
-      "Copy the code and paste it below.",
+      "Copy the authorization code and paste it below.",
     ],
   },
 ];
@@ -253,8 +252,6 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
   const [showRedirectWarning, setShowRedirectWarning] = useState(false);
   const [redirectWarningPhase, setRedirectWarningPhase] = useState<"words" | "buttons" | "explain" | null>(null);
   const [visibleWords, setVisibleWords] = useState(0);
-  // Provider whose subscription-pricing warning is being shown before sign-in.
-  const [pricingWarningProvider, setPricingWarningProvider] = useState<ProviderDef | null>(null);
 
   // Custom provider fields
   const [cpName, setCpName] = useState("");
@@ -296,11 +293,8 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
   };
 
   const handleSelect = (provider: ProviderDef) => {
-    // Gate providers with a pricing surprise behind a confirmation first.
-    if (provider.subscriptionWarning) {
-      setPricingWarningProvider(provider);
-      return;
-    }
+    // No pre-screen: the subscription caveat + "can't connect" hint now render
+    // inline on the sign-in screen (oauth-flow phase) instead of a gate modal.
     proceedSelect(provider);
   };
 
@@ -726,49 +720,6 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
   const phaseContent = (
     <>
 
-          {/* Subscription pricing warning -- shown before sign-in so users
-              aren't surprised by usage charges (e.g. xAI tool calls). */}
-          {pricingWarningProvider && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-              <div className="bg-card border border-border rounded-xl p-6 max-w-sm mx-4 space-y-4 shadow-lg">
-                <div className="flex gap-2.5">
-                  <AlertTriangle className="w-5 h-5 text-[hsl(var(--status-warn))] shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <h3 className="text-sm font-semibold text-foreground">
-                      Before you connect {pricingWarningProvider.name}
-                    </h3>
-                    <p className="text-sm text-muted-foreground leading-relaxed">
-                      {pricingWarningProvider.subscriptionWarning}
-                    </p>
-                    {pricingWarningProvider.connectHint && (
-                      <p className="text-sm font-semibold text-destructive leading-relaxed">
-                        {pricingWarningProvider.connectHint}
-                      </p>
-                    )}
-                  </div>
-                </div>
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => setPricingWarningProvider(null)}
-                    className="px-4 h-11 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={() => {
-                      const p = pricingWarningProvider;
-                      setPricingWarningProvider(null);
-                      proceedSelect(p);
-                    }}
-                    className="flex-1 h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-opacity"
-                  >
-                    Got it, continue
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* Phase: select provider */}
           {phase === "select" && (
             <div className="space-y-2">
@@ -882,12 +833,25 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, initialProvi
           {/* Phase: browser OAuth flow (ChatGPT / Anthropic) */}
           {phase === "oauth-flow" && selected && oauthAuthUrl && (
             <div className="space-y-4">
+              {/* Merged from the old pre-sign-in gate modal: the subscription
+                  caveat (grey) and the "can't connect" hint (red/bold) now render
+                  inline on the sign-in screen itself. */}
+              {selected.subscriptionWarning && (
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  {selected.subscriptionWarning}
+                </p>
+              )}
               {selected.oauthInstructions && oauthFlowType !== "redirect" && (
                 <ol className="space-y-1.5 list-decimal list-inside">
                   {selected.oauthInstructions.map((line, i) => (
                     <li key={i} className="text-sm text-muted-foreground">{line}</li>
                   ))}
                 </ol>
+              )}
+              {selected.connectHint && oauthFlowType !== "redirect" && (
+                <p className="text-sm font-semibold text-destructive leading-relaxed">
+                  {selected.connectHint}
+                </p>
               )}
 
               {oauthFlowType === "redirect" ? (
