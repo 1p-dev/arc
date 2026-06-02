@@ -2,8 +2,9 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { componentTagger } from "lovable-tagger";
-import { compression } from "vite-plugin-compression2";
+import { compression, defineAlgorithm } from "vite-plugin-compression2";
 import fs from "fs";
+import { constants as zlibConstants } from "node:zlib";
 
 // Emit pre-compressed .gz and .br alongside each JS/CSS/HTML/SVG/JSON/wasm
 // asset Vite produces. nginx serves them via gzip_static/brotli_static so the
@@ -169,15 +170,23 @@ export default defineConfig(({ mode }) => ({
     mode !== "development" && compression({
       include: PRECOMPRESS_INCLUDE,
       threshold: 1024,
-      algorithm: "brotliCompress",
-      compressionOptions: { params: { [11]: 11 } }, // BROTLI_PARAM_QUALITY = 11
+      // vite-plugin-compression2 (vs the legacy vite-plugin-compression) ditched
+      // `algorithm:` + `compressionOptions:` in favour of `algorithms:` holding
+      // `defineAlgorithm(name, options)` results. brotli params: key is the
+      // param-id (BROTLI_PARAM_QUALITY = 1), value is the level (11 = max).
+      // Earlier this was written `{ [11]: 11 }` — that used the level as the
+      // id, and node's zlib rejected it with ERR_BROTLI_INVALID_PARAM at build.
+      algorithms: [
+        defineAlgorithm("brotliCompress", {
+          params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 },
+        }),
+      ],
       deleteOriginalAssets: false,
     }),
     mode !== "development" && compression({
       include: PRECOMPRESS_INCLUDE,
       threshold: 1024,
-      algorithm: "gzip",
-      compressionOptions: { level: 9 },
+      algorithms: [defineAlgorithm("gzip", { level: 9 })],
       deleteOriginalAssets: false,
     }),
   ].filter(Boolean),
