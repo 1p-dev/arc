@@ -42,12 +42,10 @@ const CURATED_CODEX: readonly string[] = [
   "gpt-5.3-codex",
 ] as const;
 
-const CURATED_XAI: readonly string[] = [
-  "grok-4",
-  "grok-4-fast",
-  "grok-4-1-fast",
-  "grok-code-fast-1",
-] as const;
+// The current xAI frontier models per the live /v1/models API (everything else
+// it returns -- grok-4, grok-4-fast, grok-3, grok-4.20-0309-* -- is an older
+// alias/snapshot). grok-4.3 = general flagship, grok-build-0.1 = coding/build.
+const CURATED_XAI: readonly string[] = ["grok-4.3", "grok-build-0.1"] as const;
 
 const OPENAI_XHIGH: readonly string[] = [
   "gpt-5.5",
@@ -219,44 +217,35 @@ const CODEX_FALLBACK: Record<string, ModelEntry> = {
 };
 
 const XAI_DEFAULT_CTX = 256_000;
-const XAI_LARGE_CTX = 2_000_000;
+// grok-4.3 context window per xAI docs (https://docs.x.ai/developers/models/grok-4.3):
+// 1,000,000 tokens, always-on reasoning, no stated output-token limit. NOT the
+// 256k default and NOT the 2M of grok-4-fast/grok-4.1-fast (4.3 aliases those
+// ids for routing but has its own 1M window). The subscription gates
+// access/usage, not the context window — we dispatch against api.x.ai with the
+// api:access scope. grok-build-0.1 has no published window (its API entry shows
+// a long-context tier above 200k), so it stays at the conservative default.
+const XAI_GROK_4_3_CTX = 1_000_000;
 
 const XAI_FALLBACK: Record<string, ModelEntry> = {
-  "grok-4": {
-    id: "grok-4",
-    name: "Grok 4",
+  // Real id + capabilities from xAI /v1/language-models: text+image in, text
+  // out, long-context tier above 200k. Older grok-4*/grok-3* ids alias to this.
+  "grok-4.3": {
+    id: "grok-4.3",
+    name: "Grok 4.3",
+    provider: "xai",
+    contextWindow: XAI_GROK_4_3_CTX,
+    maxTokens: 64_000,
+    reasoning: true,
+    input: ["text", "image"],
+  },
+  "grok-build-0.1": {
+    id: "grok-build-0.1",
+    name: "Grok Build 0.1",
     provider: "xai",
     contextWindow: XAI_DEFAULT_CTX,
     maxTokens: 64_000,
     reasoning: true,
-    input: ["text"],
-  },
-  "grok-4-fast": {
-    id: "grok-4-fast",
-    name: "Grok 4 Fast",
-    provider: "xai",
-    contextWindow: XAI_LARGE_CTX,
-    maxTokens: 30_000,
-    reasoning: true,
     input: ["text", "image"],
-  },
-  "grok-4-1-fast": {
-    id: "grok-4-1-fast",
-    name: "Grok 4.1 Fast",
-    provider: "xai",
-    contextWindow: XAI_LARGE_CTX,
-    maxTokens: 30_000,
-    reasoning: true,
-    input: ["text", "image"],
-  },
-  "grok-code-fast-1": {
-    id: "grok-code-fast-1",
-    name: "Grok Code Fast 1",
-    provider: "xai",
-    contextWindow: XAI_DEFAULT_CTX,
-    maxTokens: 10_000,
-    reasoning: true,
-    input: ["text"],
   },
 };
 
@@ -361,7 +350,36 @@ function xaiAuth(): AuthState {
 
 interface CacheFile {
   fetchedAt: number;
+  // Signature of the curated inputs this cache was built from. When the
+  // CURATED_* list (or CACHE_SIG_VERSION) changes the signature no longer
+  // matches and the cache is rebuilt — so editing the curated set takes effect
+  // on the next deploy WITHOUT manually wiping `~/.openclaw/<p>-catalog.json`
+  // on every host. Before this field existed the 6h TTL alone meant a curated
+  // change could be masked by a same-day cache for up to 6 hours (live hit:
+  // grok-4.3 not showing on mai, 2026-06-02). Optional so pre-signature caches
+  // read back as a mismatch and rebuild.
+  signature?: string;
   entries: ModelEntry[];
+}
+
+// Bump to force a global cache rebuild when the cache entry SHAPE changes
+// structurally (not just the curated ids).
+const CACHE_SIG_VERSION = "v2";
+
+// Signature covers BOTH the curated id list AND the fallback metadata for those
+// ids, so editing a model's contextWindow/maxTokens/etc. (not just adding or
+// removing ids) also busts the cache. Static object literals stringify stably.
+function curatedSignature(curated: readonly string[], fallback: Record<string, ModelEntry>): string {
+  const ids = [...curated].sort();
+  const meta = ids.map((id) => JSON.stringify(fallback[id] ?? null)).join("|");
+  return `${CACHE_SIG_VERSION}:${ids.join(",")}:${meta}`;
+}
+
+/** Cache is usable only if it matches the current curated signature AND is within TTL. */
+function cacheFresh(cached: CacheFile | null, signature: string): cached is CacheFile {
+  return (
+    !!cached && cached.signature === signature && Date.now() - cached.fetchedAt < CACHE_TTL_MS
+  );
 }
 
 function cachePath(name: string): string {
@@ -379,10 +397,10 @@ function loadCache(name: string): CacheFile | null {
   }
 }
 
-function saveCache(name: string, entries: ModelEntry[]): void {
+function saveCache(name: string, entries: ModelEntry[], signature: string): void {
   try {
     fs.mkdirSync(nodePath.dirname(cachePath(name)), { recursive: true });
-    const payload: CacheFile = { fetchedAt: Date.now(), entries };
+    const payload: CacheFile = { fetchedAt: Date.now(), signature, entries };
     fs.writeFileSync(cachePath(name), JSON.stringify(payload, null, 2));
   } catch {
     // best effort
@@ -421,8 +439,13 @@ async function getAnthropicCatalog(): Promise<ModelEntry[]> {
   if (anthropicInFlight) return anthropicInFlight;
   anthropicInFlight = (async () => {
     try {
+      const sig = curatedSignature(CURATED_ANTHROPIC, ANTHROPIC_FALLBACK);
       const cached = loadCache("anthropic");
-      if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) return cached.entries;
+      // Inline (not the cacheFresh guard) so `cached` keeps its CacheFile|null
+      // type for the no-token fallback below.
+      if (cached && cached.signature === sig && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
+        return cached.entries;
+      }
       const token = readAnthropicOAuthToken();
       if (!token) {
         return cached?.entries ?? CURATED_ANTHROPIC.map((id) => ANTHROPIC_FALLBACK[id]).filter(Boolean);
@@ -452,7 +475,7 @@ async function getAnthropicCatalog(): Promise<ModelEntry[]> {
         for (const id of CURATED_ANTHROPIC) {
           if (!seen.has(id) && ANTHROPIC_FALLBACK[id]) curated.push(ANTHROPIC_FALLBACK[id]);
         }
-        saveCache("anthropic", curated);
+        saveCache("anthropic", curated, sig);
         return curated;
       } finally {
         clearTimeout(t);
@@ -469,28 +492,31 @@ async function getAnthropicCatalog(): Promise<ModelEntry[]> {
 
 async function getOpenAICatalog(): Promise<ModelEntry[]> {
   if (openaiAuth() === "absent") return [];
+  const sig = curatedSignature(CURATED_OPENAI, OPENAI_FALLBACK);
   const cached = loadCache("openai");
-  if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) return cached.entries;
+  if (cacheFresh(cached, sig)) return cached.entries;
   const entries = CURATED_OPENAI.map((id) => OPENAI_FALLBACK[id]).filter(Boolean);
-  saveCache("openai", entries);
+  saveCache("openai", entries, sig);
   return entries;
 }
 
 async function getCodexCatalog(): Promise<ModelEntry[]> {
   if (codexAuth() === "absent") return [];
+  const sig = curatedSignature(CURATED_CODEX, CODEX_FALLBACK);
   const cached = loadCache("openai-codex");
-  if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) return cached.entries;
+  if (cacheFresh(cached, sig)) return cached.entries;
   const entries = CURATED_CODEX.map((id) => CODEX_FALLBACK[id]).filter(Boolean);
-  saveCache("openai-codex", entries);
+  saveCache("openai-codex", entries, sig);
   return entries;
 }
 
 async function getXaiCatalog(): Promise<ModelEntry[]> {
   if (xaiAuth() === "absent") return [];
+  const sig = curatedSignature(CURATED_XAI, XAI_FALLBACK);
   const cached = loadCache("xai");
-  if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) return cached.entries;
+  if (cacheFresh(cached, sig)) return cached.entries;
   const entries = CURATED_XAI.map((id) => XAI_FALLBACK[id]).filter(Boolean);
-  saveCache("xai", entries);
+  saveCache("xai", entries, sig);
   return entries;
 }
 

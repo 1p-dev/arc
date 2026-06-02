@@ -107,7 +107,7 @@ const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
     color: "bg-neutral-500/10 text-neutral-600",
     auth: "browser-oauth",
     oauthProvider: "xai",
-    defaultModel: "xai/grok-4",
+    defaultModel: "xai/grok-4.3",
     // Short pre-connect note: a subscription with fuzzy limits, plus the
     // sign-in quirk (the localhost redirect fails; copy the code).
     subscriptionWarning:
@@ -188,7 +188,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     auth: "api-key",
     envVar: "XAI_API_KEY",
     placeholder: "xai-...",
-    defaultModel: "xai/grok-3",
+    defaultModel: "xai/grok-4.3",
   },
 ];
 
