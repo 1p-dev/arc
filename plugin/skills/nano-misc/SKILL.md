@@ -19,3 +19,5 @@ disable-model-invocation: true
 - Check if a tool is loaded → `tools_search({name})`. Reads `loaded: true|false`. Don't probe by calling the tool with fake args — that fires the real RPC and pollutes notes with nothing.
 
 - Tool returns "not found" → just call `tools_load({ tools: ["<name>"] })`; loading auto-continues and the tool is attached next turn. Routine, not a bug.
+
+- Need to know which MODEL you're actually running on, or which subscription account / plan is paying for it (Claude Code, ChatGPT, …) → load the `who-am-i` skill. It drives the `whoami` (live model + account) and `providers_info` (all providers + accounts) tools. (Sender identity is different — that's the `/whoami` command.)

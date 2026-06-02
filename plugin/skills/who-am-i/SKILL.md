@@ -1,0 +1,54 @@
+---
+name: who-am-i
+description: Check which model you are actually running on and which subscription account / plan is behind it (Claude Code, ChatGPT, etc.). Load when you need to confirm your live model or report the signed-in provider account / plan.
+metadata:
+  openclaw:
+    emoji: "\U0001FAAA"
+    always: false
+---
+
+# Who am I (model + provider account)
+
+Two read-only tools answer "what am I running on right now". If they are not
+loaded, `tools_load({ tools: ["whoami", "providers_info"] })`, then continue.
+
+## `whoami` — your current runtime identity
+
+Returns, for THIS session:
+
+- `model` / `provider` — the model the session last ran with (the actual model,
+  read from the session, not just config) and its provider id (`anthropic`,
+  `openai-codex`, `xai`, ...).
+- `contextPct` / `contextBucket` / `contextWindow` — how full your context is.
+- `account` — the signed-in subscription behind that provider, when it is an
+  OAuth one (Claude Code / ChatGPT): `email`, `planLabel` (as marketed, e.g.
+  "Claude Max 20x", "ChatGPT Pro"), `orgName`, plus a raw `details` bag.
+- `note` — set when there is no account to show (API-key provider, or the
+  account has not been captured yet).
+
+This is the model/subscription identity. It is NOT the chat sender — for the
+person you are talking to, the `/whoami` command shows the sender id.
+
+## `providers_info` — everything configured here
+
+Lists every configured provider on the instance and the account behind each
+OAuth subscription (the raw `onboard.status` shape: `email`, `planLabel`,
+`orgName`, `rateTier`, and the full per-provider `details`). Use it to see what
+else is available, or to read a field `whoami` summarised away.
+
+## Reading the account
+
+- The two providers differ in shape (different offer models), so branch on
+  `account.provider`. Claude exposes org + rate tier; ChatGPT may not have an
+  org unless captured at sign-on.
+- `planLabel` is already human-ready — quote it directly.
+- A missing `account` is normal for API-key providers; say "API key configured"
+  rather than inventing an identity.
+- The access token is never exposed; you only ever see the parsed profile.
+
+## When to use
+
+- The user asks "what model / plan / account am I on", or which subscription is
+  paying for this.
+- You need to confirm the live model before reasoning about its limits.
+- You are reporting provider/account state to the operator.
