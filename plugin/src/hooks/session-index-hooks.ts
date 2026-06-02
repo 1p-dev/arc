@@ -176,14 +176,15 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
       });
       if (tokenCountValid) {
         sessionIndexSetLastTurnPromptTokens(sessionKey, tokenCount as number);
-        // Broadcast so the composer's context gauge, the sidebar row, and the
-        // model picker recalc immediately. Without this the picker keeps
-        // reporting "Compaction Needed" on a thread the runner has already
-        // compacted (and a watcher's gauge stays stuck on the pre-compaction
-        // value until they reload). Other session-index hooks emit on every
-        // mutation -- this one was the last gap.
-        emitSessionIndexUpdated(sessionKey, { action: "after_compaction", agentId: ctx.agentId });
       }
+      // Broadcast even when no usable tokenCount is available. The DB write
+      // needs a number; the broadcast just tells watchers "session changed,
+      // re-fetch". Without an unconditional broadcast, the overflow path
+      // (which often has no tokensAfter) leaves the sidebar + picker stale
+      // until the next llm_output, even though chat.compaction.end already
+      // triggered a doFetch on the active thread. Recipients re-fetch from
+      // the DB which now reflects whatever the row currently is.
+      emitSessionIndexUpdated(sessionKey, { action: "after_compaction", agentId: ctx.agentId });
     } catch (err) {
       api.logger.warn(`session-index: after_compaction failed: ${err}`);
     }
