@@ -31,7 +31,7 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   { id: "anthropic", label: "Claude", providers: ["anthropic"], logo: "/claude-logo.png" },
   { id: "openai", label: "ChatGPT", providers: ["openai", "openai-codex"], logo: "/chatgpt-logo.png" },
   { id: "google", label: "Gemini", providers: ["google", "gemini", "google-vertex"], logo: "/google-logo.png" },
-  { id: "xai", label: "Grok", providers: ["xai"], logo: "/grok-logo.png" },
+  { id: "xai", label: "xAI", providers: ["xai"], logo: "/grok-logo.png" },
   { id: "ollama", label: "Ollama", providers: ["ollama", "cloud-ollama"], logo: "/ollama-logo.png" },
   { id: "openrouter", label: "OpenRouter", providers: ["openrouter"] },
   { id: "deepseek", label: "DeepSeek", providers: ["deepseek"] },
@@ -100,4 +100,56 @@ export function groupModelsByFamily<T extends { provider: string }>(
     if (bi !== undefined) return 1;
     return a.family.label.localeCompare(b.family.label); // unknown: alphabetical
   });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Model name display                                                         */
+/* -------------------------------------------------------------------------- */
+
+// Tokens that render fully uppercase when prettifying a raw model id.
+const KNOWN_ACRONYMS = /^(gpt|oss|glm|llm|api|hf|ai|m)$/i;
+
+/**
+ * Turn a raw model id into a human title:
+ *   gemma3:12b        -> Gemma 3 12B
+ *   gpt-5.3-codex     -> GPT 5.3 Codex
+ *   kimi-k2-thinking  -> Kimi k2 Thinking
+ * Used when the catalogue gives no curated name (or only a raw id-like one).
+ */
+export function prettifyModelId(id: string): string {
+  const [base, size] = id.split(":");
+  const cleaned = base
+    // Space between a trailing letter and a leading digit ("gemma3" -> "Gemma 3").
+    .replace(/([a-z])(\d)/gi, "$1 $2")
+    .replace(/-/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => {
+      if (KNOWN_ACRONYMS.test(w)) return w.toUpperCase();
+      // Version markers (v4, k2) stay lowercase so they read as semver tags.
+      if (/^[vk]\d/i.test(w)) return w.toLowerCase();
+      // Pure short tokens (<= 3 letters, no digits) usually want uppercase.
+      if (w.length <= 3 && !/\d/.test(w)) return w.toUpperCase();
+      return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+    })
+    .join(" ");
+  return size ? `${cleaned} ${size.toUpperCase()}` : cleaned;
+}
+
+/**
+ * Display title for a model row, shared by both pickers. Trusts a hand-curated
+ * catalogue `name` (e.g. "Claude Opus 4.8", "Gemini 3 Pro Preview") because it
+ * carries dots/spacing the id can't reconstruct. EXCEPT OpenAI / Codex: their
+ * catalogue names are inconsistently cased and hyphenated ("gpt-5.5" vs
+ * "GPT-5.4"), so we derive a clean "GPT 5.5" / "GPT 5.3 Codex" from the id
+ * instead -- the raw id is still shown beneath the title in the picker.
+ */
+export function displayModelName(model: { id: string; name?: string; provider?: string }): string {
+  if (model.provider === "openai" || model.provider === "openai-codex" || /^gpt[-.]/i.test(model.id)) {
+    return prettifyModelId(model.id);
+  }
+  if (model.name && model.name.trim() && model.name !== model.id) {
+    return model.name;
+  }
+  return prettifyModelId(model.id);
 }

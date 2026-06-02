@@ -89,7 +89,7 @@ const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
   },
   {
     id: "claude-code",
-    name: "Claude Code",
+    name: "Claude Subscription",
     description: "Anthropic subscription (Claude Pro/Max)",
     color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]",
     auth: "browser-oauth",
@@ -102,7 +102,7 @@ const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
   },
   {
     id: "xai",
-    name: "xAI (Grok)",
+    name: "xAI Subscription",
     description: "Grok via X Premium / SuperGrok subscription",
     color: "bg-neutral-500/10 text-neutral-600",
     auth: "browser-oauth",

@@ -3,7 +3,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X, Search, Check, Brain, Shield, Globe, Key } from "lucide-react";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
-import { groupModelsByFamily, resolveProviderFamily } from "@/components/modelProviders";
+import { groupModelsByFamily, resolveProviderFamily, displayModelName } from "@/components/modelProviders";
 
 // ---------------------------------------------------------------------------
 // Provider display helpers (shared with ProvidersSection)
@@ -259,6 +259,9 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
   {
     provider: /^google(-vertex)?$/,
     rules: [
+      // Hide the superseded Gemini 3 Pro Preview; the 3.1 line stays (its ids
+      // are "gemini-3.1-*" so they don't match this literal "gemini-3-pro").
+      [/gemini-3-pro-preview/, false],
       // Gemini 3.x: keep all current-gen models
       [/gemini-3/, true],
       // Everything else (1.5, 2.0, 2.5): hide
@@ -541,6 +544,7 @@ export function ModelPickerModal({
       const q = search.toLowerCase();
       list = list.filter(
         (m) =>
+          displayModelName(m).toLowerCase().includes(q) ||
           m.name.toLowerCase().includes(q) ||
           m.id.toLowerCase().includes(q) ||
           m.provider.toLowerCase().includes(q) ||
@@ -774,7 +778,7 @@ export function ModelPickerModal({
                           }}
                           title={
                             tooSmall && effectiveTokens
-                              ? `Compaction needed: this thread is ~${formatContextWindow(effectiveTokens)}; ${m.name}'s window is ${formatContextWindow(m.contextWindow)}.${showCompactCta ? " Click to compact this thread." : ""}`
+                              ? `Compaction needed: this thread is ~${formatContextWindow(effectiveTokens)}; ${displayModelName(m)}'s window is ${formatContextWindow(m.contextWindow)}.${showCompactCta ? " Click to compact this thread." : ""}`
                               : undefined
                           }
                           className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-left transition-all ${
@@ -790,7 +794,7 @@ export function ModelPickerModal({
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className={`text-[14px] truncate ${selected && !tooSmall ? "font-bold text-brand-icon" : "font-semibold text-foreground"}`}>
-                                {m.name}
+                                {displayModelName(m)}
                               </span>
                               {m.reasoning && (
                                 <span title="reasoning" className="inline-flex shrink-0">
