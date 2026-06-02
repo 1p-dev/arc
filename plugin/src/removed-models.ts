@@ -1,0 +1,32 @@
+// Withdrawn models -- the "remove list".
+//
+// When a provider retires a model id (it no longer resolves at all, e.g. OpenAI
+// pulling GPT-5.3 Codex from the Codex/ChatGPT subscription), add a pattern
+// here. The boot-time model-routing scan (`model-routing-check.ts`) strips any
+// config or per-agent pin matching one of these from openclaw.json: the value
+// is REMOVED, not replaced -- a stale scalar slot is deleted so the resolver
+// falls back to the system default, and a fallback-array entry is dropped.
+//
+// This is deliberately distinct from curated-list staleness (a model that's
+// merely superseded but still resolvable, which the scanner repoints to the
+// provider flagship). A withdrawn model has no working replacement on that
+// provider, so the honest action is to drop the pin rather than substitute a
+// different model the operator never chose.
+//
+// Patterns are tested against the full `<provider>/<id>` ref AND a bare `<id>`,
+// so both `openai-codex/gpt-5.3-codex` and `gpt-5.3-codex` match. Anchor the
+// end (`$`) so a pattern for a base id doesn't also catch unrelated suffixed
+// variants unless you intend it to.
+
+export const REMOVED_MODEL_PATTERNS: readonly RegExp[] = [
+  // OpenAI withdrew GPT-5.3 Codex; it no longer resolves on a Codex/ChatGPT
+  // subscription. (Legacy `gpt-5.3-codex-spark` etc. are handled by ordinary
+  // curated-list staleness, not this list.)
+  /(?:^|\/)gpt-5[.-]3-codex$/i,
+];
+
+/** True if `modelRef` (a `<provider>/<id>` ref or bare id) names a withdrawn model. */
+export function isRemovedModel(modelRef: string): boolean {
+  const ref = modelRef.trim();
+  return REMOVED_MODEL_PATTERNS.some((re) => re.test(ref));
+}

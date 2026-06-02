@@ -366,4 +366,70 @@ describe("checkAndFixModelRouting", () => {
       expect(cfg.pluginData.otherPlugin.model).toBe("openrouter/anthropic/claude-opus-4-6");
     });
   });
+
+  describe("remove list (withdrawn models)", () => {
+    it("drops a withdrawn scalar pin instead of replacing it", async () => {
+      writeConfig({
+        agents: { defaults: { model: { primary: "openai-codex/gpt-5.3-codex" } } },
+      });
+      const logger = makeLogger();
+      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
+      expect(result.written).toBe(true);
+      expect(result.edits).toHaveLength(1);
+      expect(result.edits[0]).toMatchObject({
+        path: "agents.defaults.model.primary",
+        before: "openai-codex/gpt-5.3-codex",
+        after: null,
+        action: "drop",
+        reason: "removed",
+      });
+      // Slot deleted -- resolver falls back to the system default. NOT replaced
+      // with the codex flagship.
+      expect(readConfig().agents.defaults.model.primary).toBeUndefined();
+      expect(logger.warns.some((m) => m.includes("withdrawn model"))).toBe(true);
+    });
+
+    it("drops a withdrawn entry from a fallback array", async () => {
+      writeConfig({
+        agents: {
+          defaults: {
+            model: {
+              primary: `anthropic/${ANTHROPIC_FLAGSHIP}`,
+              fallbacks: [`anthropic/${ANTHROPIC_FLAGSHIP}`, "openai-codex/gpt-5.3-codex"],
+            },
+          },
+        },
+      });
+      const logger = makeLogger();
+      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
+      expect(result.edits).toHaveLength(1);
+      expect(result.edits[0]).toMatchObject({ action: "drop", reason: "removed" });
+      expect(readConfig().agents.defaults.model.fallbacks).toEqual([
+        `anthropic/${ANTHROPIC_FLAGSHIP}`,
+      ]);
+    });
+
+    it("matches a bare withdrawn id (no provider prefix)", async () => {
+      writeConfig({
+        agents: { defaults: { compaction: { model: "gpt-5.3-codex" } } },
+      });
+      const logger = makeLogger();
+      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
+      expect(result.edits).toHaveLength(1);
+      expect(result.edits[0]).toMatchObject({ action: "drop", reason: "removed" });
+      expect(readConfig().agents.defaults.compaction.model).toBeUndefined();
+    });
+
+    it("leaves the still-curated gpt-5.3-codex-spark to staleness (replaced, not dropped)", async () => {
+      writeConfig({
+        agents: { defaults: { model: { primary: "openai-codex/gpt-5.3-codex-spark" } } },
+      });
+      const logger = makeLogger();
+      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
+      // -spark is not on the remove list ($-anchored), so it falls through to
+      // ordinary staleness handling: replaced with the codex flagship.
+      expect(result.edits[0]).toMatchObject({ action: "replace" });
+      expect(result.edits[0].after).toBe(`openai-codex/${CODEX_FLAGSHIP}`);
+    });
+  });
 });

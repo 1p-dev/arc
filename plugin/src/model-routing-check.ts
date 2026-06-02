@@ -22,6 +22,11 @@
 //    duplicating with the primary or flagship).
 //  - Scalar slots (primary, compaction.model, heartbeat.model, channel
 //    overrides): stale value REPLACED with provider flagship.
+//  - Withdrawn models (the remove list in removed-models.ts -- ids a provider
+//    has retired entirely) are always DROPPED, never replaced: there is no
+//    working substitute, so a scalar slot is deleted (resolver falls back to
+//    the system default) and array entries are removed. This applies to ANY
+//    provider, not just the curated ones.
 //
 // Idempotent: subsequent runs on a fresh config are no-ops.
 
@@ -31,6 +36,7 @@ import * as path from "node:path";
 import { CURATED_ANTHROPIC_MODELS } from "./anthropic-catalog.js";
 import { CURATED_CODEX_MODELS } from "./openai-codex-catalog.js";
 import { CURATED_OPENAI_MODELS } from "./openai-catalog.js";
+import { isRemovedModel } from "./removed-models.js";
 
 // --- Provider flagship + curated lookup ------------------------------------
 
@@ -77,7 +83,7 @@ function classify(modelRef: string): ReplacementDecision {
 
 type Edit =
   | { path: string; before: string; after: string; action: "replace" }
-  | { path: string; before: string; after: null; action: "drop" };
+  | { path: string; before: string; after: null; action: "drop"; reason: "stale" | "removed" };
 
 function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
   if (Array.isArray(node)) {
@@ -85,13 +91,17 @@ function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
     for (let i = node.length - 1; i >= 0; i--) {
       const v = node[i];
       if (typeof v === "string") {
-        const decision = classify(v);
-        if (decision.kind !== "stale") continue;
-        // For arrays (typically `fallbacks: []`) drop the stale entry
-        // rather than substitute -- the flagship is almost certainly
-        // already listed elsewhere, and dedup is the safer default.
-        edits.push({ path: `${breadcrumbs}[${i}]`, before: v, after: null, action: "drop" });
-        node.splice(i, 1);
+        if (isRemovedModel(v)) {
+          // Withdrawn model on the remove list: drop it (no substitute).
+          edits.push({ path: `${breadcrumbs}[${i}]`, before: v, after: null, action: "drop", reason: "removed" });
+          node.splice(i, 1);
+        } else if (classify(v).kind === "stale") {
+          // For arrays (typically `fallbacks: []`) drop the stale entry
+          // rather than substitute -- the flagship is almost certainly
+          // already listed elsewhere, and dedup is the safer default.
+          edits.push({ path: `${breadcrumbs}[${i}]`, before: v, after: null, action: "drop", reason: "stale" });
+          node.splice(i, 1);
+        }
       } else if (v && typeof v === "object") {
         walk(v, `${breadcrumbs}[${i}]`, edits);
       }
@@ -104,12 +114,20 @@ function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
       const v = obj[key];
       const childPath = breadcrumbs ? `${breadcrumbs}.${key}` : key;
       if (typeof v === "string") {
+        if (isRemovedModel(v)) {
+          // Withdrawn model on the remove list: delete the slot so the resolver
+          // falls back to the system default. No replacement -- the operator's
+          // chosen model is gone and we don't substitute a different one.
+          edits.push({ path: childPath, before: v, after: null, action: "drop", reason: "removed" });
+          delete obj[key];
+          continue;
+        }
         const decision = classify(v);
         if (decision.kind !== "stale") continue;
         if (decision.replacement === null) {
           // No flagship available for this provider -- drop the key so
           // the resolver falls back to the system default.
-          edits.push({ path: childPath, before: v, after: null, action: "drop" });
+          edits.push({ path: childPath, before: v, after: null, action: "drop", reason: "stale" });
           delete obj[key];
         } else {
           edits.push({
@@ -170,6 +188,10 @@ export async function checkAndFixModelRouting(params: {
     if (edit.action === "replace") {
       params.logger.warn(
         `[model-routing] stale pin ${edit.path}: ${edit.before} -> ${edit.after}`,
+      );
+    } else if (edit.reason === "removed") {
+      params.logger.warn(
+        `[model-routing] withdrawn model ${edit.path}: ${edit.before} (dropped)`,
       );
     } else {
       params.logger.warn(

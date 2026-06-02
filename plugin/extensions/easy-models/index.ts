@@ -39,7 +39,7 @@ const CURATED_OPENAI: readonly string[] = [
 const CURATED_CODEX: readonly string[] = [
   "gpt-5.5",
   "gpt-5.4",
-  "gpt-5.3-codex",
+  // gpt-5.3-codex withdrawn by OpenAI -- see plugin/src/removed-models.ts.
 ] as const;
 
 // The current xAI frontier models per the live /v1/models API (everything else
@@ -66,8 +66,8 @@ const OPENAI_MODERN: readonly string[] = [
   "gpt-5.3",
 ] as const;
 
-const CODEX_XHIGH: readonly string[] = ["gpt-5.5", "gpt-5.4", "gpt-5.3-codex"] as const;
-const CODEX_MODERN: readonly string[] = ["gpt-5.5", "gpt-5.4", "gpt-5.3-codex"] as const;
+const CODEX_XHIGH: readonly string[] = ["gpt-5.5", "gpt-5.4"] as const;
+const CODEX_MODERN: readonly string[] = ["gpt-5.5", "gpt-5.4"] as const;
 
 // ── Fallback metadata ───────────────────────────────────────────────────
 
@@ -204,15 +204,6 @@ const CODEX_FALLBACK: Record<string, ModelEntry> = {
     maxTokens: CODEX_MAX,
     reasoning: true,
     input: ["text", "image"],
-  },
-  "gpt-5.3-codex": {
-    id: "gpt-5.3-codex",
-    name: "gpt-5.3-codex",
-    provider: "openai-codex",
-    contextWindow: CODEX_CTX,
-    maxTokens: CODEX_MAX,
-    reasoning: true,
-    input: ["text"],
   },
 };
 
