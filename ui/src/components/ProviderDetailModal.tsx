@@ -1,0 +1,277 @@
+import type { ReactNode } from "react";
+import { Check } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import { ProviderLogo } from "@/components/ProviderLogo";
+import type { ProviderAccount } from "@/gateway/jobsApi";
+
+// ---------------------------------------------------------------------------
+// Formatting helpers
+// ---------------------------------------------------------------------------
+
+function fmtDate(iso?: string): string | undefined {
+  if (!iso) return undefined;
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return undefined;
+  return new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+function fmtDateTime(ms?: number): string | undefined {
+  if (!ms || Number.isNaN(ms)) return undefined;
+  return new Date(ms).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/** Humanise a snake_case / camelCase code, e.g. "stripe_subscription" ->
+ *  "Stripe Subscription", "computeResidency" -> "Compute Residency". */
+function prettify(s?: string): string | undefined {
+  if (!s) return undefined;
+  return s
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+const isClaude = (p: string) => /claude|anthropic/i.test(p);
+const isChatGPT = (p: string) => /codex|chatgpt|openai|gpt/i.test(p);
+
+// ---------------------------------------------------------------------------
+// Section model -- curated, per-provider, plus a catch-all for anything left
+// ---------------------------------------------------------------------------
+
+type Row = { label: string; value: ReactNode; mono?: boolean };
+type Section = { title: string; rows: Row[] };
+
+function buildSections(account: ProviderAccount): Section[] {
+  const d = account.details ?? {};
+  const consumed = new Set<string>();
+  const str = (k: string): string | undefined => {
+    consumed.add(k);
+    const v = d[k];
+    return typeof v === "string" && v ? v : undefined;
+  };
+  const bool = (k: string): boolean | undefined => {
+    consumed.add(k);
+    const v = d[k];
+    return typeof v === "boolean" ? v : undefined;
+  };
+  const drop = (...keys: string[]) => keys.forEach((k) => consumed.add(k));
+
+  const text = (label: string, value: string | undefined, mono = false): Row | null =>
+    value ? { label, value, mono } : null;
+  const yesNo = (label: string, value: boolean | undefined): Row | null =>
+    value == null ? null : { label, value: value ? "Yes" : "No" };
+
+  const signIn =
+    account.profileSource === "oauth"
+      ? "OAuth"
+      : account.profileSource === "api_key"
+        ? "API key"
+        : account.profileSource;
+
+  const sections: Section[] = [];
+  const make = (title: string, rows: (Row | null)[]) => {
+    const filtered = rows.filter((r): r is Row => r != null && r.value != null && r.value !== "");
+    if (filtered.length) sections.push({ title, rows: filtered });
+  };
+
+  if (isClaude(account.provider)) {
+    // Redundant with the plan / usually empty -- keep them out of "Other".
+    drop("hasClaudePro", "hasClaudeMax", "seatTier");
+    make("Account", [
+      text("Email", account.email),
+      text("Name", account.name ?? str("displayName")),
+      text("Plan", account.planLabel),
+      text("Status", prettify(str("subscriptionStatus"))),
+      text("Member since", fmtDate(str("createdAt"))),
+      text("Sign-in", signIn),
+    ]);
+    make("Organisation", [
+      text("Organisation", account.orgName),
+      text("Type", prettify(str("organizationType"))),
+      text("Organisation ID", str("organizationUuid"), true),
+    ]);
+    make("Usage & billing", [
+      text("Rate tier", account.rateTier ?? str("rateLimitTier"), true),
+      yesNo("Extra usage", bool("hasExtraUsageEnabled")),
+      text("Billing", prettify(str("billingType"))),
+      text("Application", str("application")),
+    ]);
+    make("Identifiers", [text("Account ID", account.accountId, true)]);
+  } else if (isChatGPT(account.provider)) {
+    drop("accountUserId");
+    const verified = bool("emailVerified");
+    make("Account", [
+      account.email
+        ? {
+            label: "Email",
+            value: (
+              <span className="inline-flex items-center gap-1">
+                {account.email}
+                {verified && (
+                  <Check className="w-3 h-3 shrink-0 text-[hsl(var(--status-done))]" aria-label="verified" />
+                )}
+              </span>
+            ),
+          }
+        : null,
+      text("Plan", account.planLabel),
+      text("Plan type", prettify(str("planType"))),
+      yesNo("Email verified", verified),
+      text("Sign-in", signIn),
+    ]);
+    make("Identifiers", [
+      text("Account ID", account.accountId ?? str("accountId"), true),
+      text("User ID", str("userId"), true),
+    ]);
+    make("Region", [text("Compute residency", prettify(str("computeResidency")))]);
+  } else {
+    make("Account", [
+      text("Email", account.email),
+      text("Plan", account.planLabel),
+      text("Sign-in", signIn),
+      text("Account ID", account.accountId, true),
+    ]);
+  }
+
+  // Anything in details we didn't explicitly place -- surfaced verbatim so the
+  // modal reflects everything the gateway returned, not just the curated keys.
+  const otherRows: Row[] = [];
+  for (const [k, v] of Object.entries(d)) {
+    if (consumed.has(k) || v == null || v === "") continue;
+    const value =
+      typeof v === "boolean" ? (v ? "Yes" : "No") : typeof v === "object" ? JSON.stringify(v) : String(v);
+    otherRows.push({ label: prettify(k) ?? k, value, mono: typeof v !== "boolean" && /id$|uuid|user/i.test(k) });
+  }
+  if (otherRows.length) sections.push({ title: "Other", rows: otherRows });
+
+  return sections;
+}
+
+// ---------------------------------------------------------------------------
+// Component
+// ---------------------------------------------------------------------------
+
+/** Short plan tier for the header badge: an explicit override, else the
+ *  gateway's planLabel with the leading provider word stripped
+ *  ("Claude Pro" -> "Pro", "ChatGPT Max 20x" -> "Max 20x"). */
+function planBadge(account?: ProviderAccount | null, override?: string): string | undefined {
+  if (override) return override;
+  if (!account?.planLabel) return undefined;
+  return account.planLabel.replace(/^(claude|chatgpt)\s+/i, "").trim() || account.planLabel;
+}
+
+/** Sections for a provider with no OAuth account (API key / env / config). */
+function buildCredentialSections(credential?: {
+  authType?: string;
+  keyPreview?: string;
+  source?: string;
+}): Section[] {
+  if (!credential) return [];
+  const rows: Row[] = [];
+  if (credential.authType) rows.push({ label: "Auth type", value: credential.authType });
+  if (credential.keyPreview) rows.push({ label: "Key", value: credential.keyPreview, mono: true });
+  if (credential.source) rows.push({ label: "Source", value: credential.source });
+  return rows.length ? [{ title: "Credential", rows }] : [];
+}
+
+/**
+ * Full detail for a single provider, rendered as tidy labelled sections
+ * tailored to that provider's shape. OAuth subscription providers (Claude /
+ * ChatGPT) get the rich account view; key/env/config providers get a credential
+ * summary. A trailing "Other" section catches any account detail field not
+ * explicitly curated, so nothing the gateway sent is silently dropped.
+ *
+ * The header (logo, title, plan badge) is pinned while the body scrolls.
+ */
+export function ProviderDetailModal({
+  open,
+  onOpenChange,
+  providerId,
+  title,
+  account,
+  planTier,
+  credential,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Gateway provider id, used for the brand logo (e.g. "anthropic"). */
+  providerId: string;
+  /** Branded title, e.g. "Claude Subscription" or "Google Gemini". */
+  title: string;
+  /** OAuth account, when the provider has one. */
+  account?: ProviderAccount | null;
+  /** Plan tier badge override; else derived from the account's planLabel. */
+  planTier?: string;
+  /** Credential summary for key/env/config providers (no OAuth account). */
+  credential?: { authType?: string; keyPreview?: string; source?: string };
+}) {
+  const sections = account ? buildSections(account) : buildCredentialSections(credential);
+  const badge = planBadge(account, planTier);
+  const synced = account ? fmtDateTime(account.fetchedAt) : undefined;
+  const subtitle =
+    account?.email ?? badge ?? credential?.keyPreview ?? credential?.authType ?? "Provider details";
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[85vh] max-w-[30.8rem] flex-col gap-0 overflow-hidden p-0">
+        {/* Pinned header */}
+        <DialogHeader className="shrink-0 space-y-0 border-b border-border px-6 py-4 text-left">
+          <div className="flex items-center gap-3 pr-8">
+            <ProviderLogo providerId={providerId} name={title} className="h-10 w-10" />
+            <div className="min-w-0">
+              <DialogTitle className="truncate text-base">{title}</DialogTitle>
+              <DialogDescription className="truncate">{subtitle}</DialogDescription>
+            </div>
+            {badge && (
+              <span className="ml-auto shrink-0 rounded-full bg-primary/10 text-primary text-[11px] font-semibold px-2 py-0.5 leading-none">
+                {badge}
+              </span>
+            )}
+          </div>
+        </DialogHeader>
+
+        {/* Scrollable body */}
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
+          {sections.length === 0 ? (
+            <p className="text-xs text-muted-foreground">No additional details available.</p>
+          ) : (
+            sections.map((section) => (
+              <div key={section.title}>
+                <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold mb-1.5">
+                  {section.title}
+                </div>
+                <div className="rounded-lg border border-border divide-y divide-border/60">
+                  {section.rows.map((r) => (
+                    <div key={r.label} className="flex items-start justify-between gap-4 px-3 py-1.5">
+                      <span className="text-xs text-muted-foreground shrink-0">{r.label}</span>
+                      <span
+                        className={`text-xs text-foreground text-right min-w-0 ${
+                          r.mono ? "font-mono break-all" : "break-words"
+                        }`}
+                      >
+                        {r.value}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))
+          )}
+          {synced && <p className="text-[10px] text-muted-foreground/60">Last synced {synced}</p>}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

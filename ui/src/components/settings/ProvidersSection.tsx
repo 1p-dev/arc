@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw } from "lucide-react";
+import { AlertTriangle, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight } from "lucide-react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { invalidateProviderUsage } from "@/gateway/providerUsage";
 import { invalidateProviderAccounts } from "@/gateway/providerAccounts";
+import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { isModelFresh } from "@/components/ModelPickerModal";
@@ -55,7 +56,7 @@ type ModelEntry = {
 // ---------------------------------------------------------------------------
 
 const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
-  anthropic: { name: "Claude Code", color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]" },
+  anthropic: { name: "Claude Subscription", color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]" },
   "openai-codex": { name: "ChatGPT Subscription", color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]" },
   openai: { name: "OpenAI API", color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]" },
   openrouter: { name: "OpenRouter", color: "bg-brand-icon/12 text-brand-icon" },
@@ -67,7 +68,7 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   together: { name: "Together", color: "bg-cyan-500/10 text-cyan-600" },
   deepseek: { name: "DeepSeek", color: "bg-indigo-500/10 text-indigo-600" },
   groq: { name: "Groq", color: "bg-destructive/12 text-destructive" },
-  xai: { name: "Grok (xAI)", color: "bg-neutral-500/10 text-neutral-600" },
+  xai: { name: "xAI Subscription", color: "bg-neutral-500/10 text-neutral-600" },
   "cloud-ollama": { name: "Ollama Cloud", color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]" },
 };
 
@@ -171,6 +172,7 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
   const [modalProviderId, setModalProviderId] = useState<string | undefined>(undefined);
   const [showModal, setShowModal] = useState(false);
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
+  const [detailProvider, setDetailProvider] = useState<ProviderInfo | null>(null);
   const modelsRef = useRef<ModelEntry[] | null>(null);
 
   const loadProviders = useCallback(async () => {
@@ -504,7 +506,15 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
                 key={p.id}
                 className="overflow-hidden rounded-lg border border-border"
               >
-                  <div className="flex min-h-[4.5rem] items-center gap-3 pr-3">
+                  <div className="flex min-h-[4.5rem] items-center gap-2 pr-3">
+                    {/* Logo + identity open the full-detail modal; the action
+                        buttons stay separate so they aren't nested in a button. */}
+                    <button
+                      type="button"
+                      onClick={() => setDetailProvider(p)}
+                      title="View provider details"
+                      className="flex flex-1 min-w-0 items-center gap-3 self-stretch text-left transition-colors hover:bg-accent/30 group"
+                    >
                     <ProviderLogo
                       providerId={p.provider}
                       name={providerName}
@@ -561,6 +571,9 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
                         </div>
                       )}
                     </div>
+
+                      <ChevronRight className="mr-1 h-4 w-4 shrink-0 text-muted-foreground/40 transition-colors group-hover:text-muted-foreground" />
+                    </button>
 
                     <div className="flex items-center gap-0.5 shrink-0">
                       {/* Test button */}
@@ -704,6 +717,27 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
             />
           </div>
         </div>
+      )}
+
+      {/* Full provider-detail modal -- opened by clicking a provider row. */}
+      {detailProvider && (
+        <ProviderDetailModal
+          open={!!detailProvider}
+          onOpenChange={(o) => { if (!o) setDetailProvider(null); }}
+          providerId={detailProvider.provider}
+          title={providerDisplayName(detailProvider.provider)}
+          account={detailProvider.account ?? null}
+          credential={{
+            authType: credTypeBadge(detailProvider),
+            keyPreview: detailProvider.preview,
+            source:
+              detailProvider.source === "env"
+                ? "Environment / config"
+                : detailProvider.source === "profile"
+                  ? "Saved profile"
+                  : undefined,
+          }}
+        />
       )}
     </div>
   );

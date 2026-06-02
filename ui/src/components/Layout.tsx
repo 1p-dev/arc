@@ -1,4 +1,4 @@
-import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2, Briefcase, Cog } from "lucide-react";
+import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2, Briefcase, Cog, ChevronRight } from "lucide-react";
 import { useMemo, useState, useEffect, useRef, useCallback, useContext, Suspense } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { EasyLoader } from "./EasyLoader";
@@ -22,6 +22,7 @@ import Sidebar, { SidebarRestoreButton } from "./Sidebar";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 import { EasyWordmark } from "./EasyWordmark";
 import { AnthropicBurst, OpenAISwirl } from "./icons/ProviderIcons";
+import { ProviderDetailModal } from "./ProviderDetailModal";
 import { useIsMobile } from "@/hooks/use-mobile";
 import BottomTabBar, { BOTTOM_TAB_BAR_HEIGHT_PX } from "./mobile/BottomTabBar";
 import MobileMenuSheet from "./mobile/MobileMenuSheet";
@@ -186,17 +187,22 @@ function AccountStatusLine({ account }: { account: ProviderAccount }) {
  *  when the email is absent), the branded plan tier as a badge, org name, and
  *  the status line. The raw rate tier is intentionally not shown -- the plan
  *  tier ("Max 20x", "Pro", ...) conveys it in human terms. */
-function AccountSummary({ account }: { account: ProviderAccount }) {
+function AccountSummary({ account, onOpenDetails }: { account: ProviderAccount; onOpenDetails: () => void }) {
   const tier = planTierLabel(account);
   const verified = !!account.email && detailFlag(account, "emailVerified");
   // Never render a blank identity row: fall back to the plan tier when a
   // sign-in path returned no email.
   const primary = account.email ?? tier ?? account.planLabel;
 
+  // The whole block opens the full-detail modal; the chevron signals it.
   return (
-    <div className="px-3 pb-2 border-b border-border">
-      {/* pr-7 keeps the identity row clear of the cog above. */}
-      <div className="flex items-center gap-1.5 pr-7">
+    <button
+      type="button"
+      onClick={onOpenDetails}
+      title="View full account details"
+      className="w-full text-left px-3 pb-2 border-b border-border hover:bg-accent/40 transition-colors group"
+    >
+      <div className="flex items-center gap-1.5">
         {/* ChatGPT exposes emailVerified via details; Claude doesn't. */}
         {verified && (
           <Check className="w-3 h-3 shrink-0 text-[hsl(var(--status-done))]" aria-label="Email verified" />
@@ -210,6 +216,7 @@ function AccountSummary({ account }: { account: ProviderAccount }) {
             {tier}
           </span>
         )}
+        <ChevronRight className="w-3.5 h-3.5 ml-auto shrink-0 text-muted-foreground/40 group-hover:text-muted-foreground transition-colors" />
       </div>
       {account.orgName && (
         <div className="text-[10px] text-muted-foreground/70 mt-0.5 break-words">
@@ -217,7 +224,7 @@ function AccountSummary({ account }: { account: ProviderAccount }) {
         </div>
       )}
       <AccountStatusLine account={account} />
-    </div>
+    </button>
   );
 }
 
@@ -458,6 +465,7 @@ function ProviderUsageDropdown({
   account?: ProviderAccount | null;
 }) {
   const [open, setOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
@@ -553,7 +561,13 @@ function ProviderUsageDropdown({
           {/* Signed-in account (Claude / ChatGPT subscriptions). Shows even when
               the email is absent -- some sign-in paths only return a plan. */}
           {account && (account.email || account.planLabel) && (
-            <AccountSummary account={account} />
+            <AccountSummary
+              account={account}
+              onOpenDetails={() => {
+                setOpen(false);
+                setDetailsOpen(true);
+              }}
+            />
           )}
           {provider ? (
             <ProviderUsagePanel provider={provider} />
@@ -593,6 +607,19 @@ function ProviderUsageDropdown({
             </div>
           )}
         </div>
+      )}
+
+      {/* Full account-detail modal -- unique layout per provider. Rendered
+          outside the dropdown panel so it survives the dropdown closing. */}
+      {account && (account.email || account.planLabel) && (
+        <ProviderDetailModal
+          open={detailsOpen}
+          onOpenChange={setDetailsOpen}
+          providerId={account.provider}
+          account={account}
+          title={providerPanelLabel(provider?.displayName ?? name)}
+          planTier={planTierLabel(account)}
+        />
       )}
     </div>
   );
