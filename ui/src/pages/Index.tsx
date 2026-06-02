@@ -15,7 +15,6 @@ import { useGatewayStatus } from "@/gateway/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 import { ChatHomeTabs } from "@/components/chat-home/ChatHomeTabs";
 import { ChatSuggestionsRow } from "@/components/chat-home/ChatSuggestionsRow";
-import { RecentChatsGrid } from "@/components/chat-home/RecentChatsGrid";
 import HomeAnnouncementModal from "@/components/HomeAnnouncementModal";
 
 
@@ -685,7 +684,6 @@ export default function Dashboard() {
                */
               <div className="w-full space-y-8 mt-6 mb-4 relative z-30">
                 <ChatSuggestionsRow />
-                <RecentChatsGrid agents={agents} />
               </div>
             ) : selected ? (
               <div className="w-full max-w-[795px] mx-auto px-3 mt-1 md:-mt-6 flex justify-end relative z-30">
