@@ -94,6 +94,133 @@ function providerPanelLabel(displayName: string): string {
   return displayName;
 }
 
+/** Safe readers for the provider-specific `account.details` bag. The anthropic
+ *  and openai-codex shapes differ (different offer models), so callers pull only
+ *  the keys they expect for that provider. See the onboard.status account spec. */
+function detailString(account: ProviderAccount, key: string): string | undefined {
+  const v = account.details?.[key];
+  return typeof v === "string" && v.length > 0 ? v : undefined;
+}
+function detailFlag(account: ProviderAccount, key: string): boolean {
+  return account.details?.[key] === true;
+}
+
+/** Marketed ChatGPT plan tiers, mirroring the gateway's onboard-auth
+ *  CODEX_PLAN_LABELS table so the UI shows the same names. */
+const CHATGPT_PLAN_TIERS: Record<string, string> = {
+  free: "Free",
+  plus: "Plus",
+  pro: "Pro",
+  team: "Team",
+  business: "Business",
+  enterprise: "Enterprise",
+  edu: "Edu",
+};
+
+/** Claude Max usage multiplier (5x / 20x), sniffed from any tier string the
+ *  account carries -- mirrors the gateway's detectClaudeMaxTier. */
+function claudeMaxMultiplier(account: ProviderAccount): string | undefined {
+  const hay = [
+    account.rateTier,
+    detailString(account, "rateLimitTier"),
+    detailString(account, "organizationType"),
+    detailString(account, "seatTier"),
+  ]
+    .filter(Boolean)
+    .join(" ");
+  if (/20\s*x/i.test(hay)) return "20x";
+  if (/5\s*x/i.test(hay)) return "5x";
+  return undefined;
+}
+
+/** Short marketed plan tier for the badge -- "Max 20x", "Pro", "Plus", etc.
+ *  Prefers the gateway's branded planLabel (dropping the leading provider word,
+ *  since the panel title already names the provider), and otherwise derives the
+ *  tier from the plan code plus rate tier. Returns undefined when no plan. */
+function planTierLabel(account: ProviderAccount): string | undefined {
+  if (account.planLabel) {
+    const stripped = account.planLabel.replace(/^(claude|chatgpt)\s+/i, "").trim();
+    return stripped || account.planLabel;
+  }
+  const plan = account.plan?.toLowerCase();
+  if (/claude|anthropic/i.test(account.provider)) {
+    if (plan === "max" || detailFlag(account, "hasClaudeMax")) {
+      const mult = claudeMaxMultiplier(account);
+      return mult ? `Max ${mult}` : "Max";
+    }
+    if (plan === "pro" || detailFlag(account, "hasClaudePro")) return "Pro";
+    if (plan === "free") return "Free";
+    return undefined;
+  }
+  // ChatGPT and any other plan-code-based provider.
+  if (plan) return CHATGPT_PLAN_TIERS[plan] ?? plan.charAt(0).toUpperCase() + plan.slice(1);
+  return undefined;
+}
+
+/** Subscription status + extra-usage line, surfaced from a Claude account's
+ *  `details` (subscriptionStatus / hasExtraUsageEnabled). Renders nothing for
+ *  providers that don't carry these fields (e.g. ChatGPT), so it self-gates. */
+function AccountStatusLine({ account }: { account: ProviderAccount }) {
+  const status = detailString(account, "subscriptionStatus");
+  const extraUsage = detailFlag(account, "hasExtraUsageEnabled");
+  if (!status && !extraUsage) return null;
+
+  const active = status === "active";
+  return (
+    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-1 text-[10px] text-muted-foreground/70">
+      {status && (
+        <span className="inline-flex items-center gap-1">
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${active ? "bg-[hsl(var(--status-done))]" : "bg-[hsl(var(--status-warn))]"}`}
+          />
+          {active ? "Active" : status.replace(/_/g, " ")}
+        </span>
+      )}
+      {status && extraUsage && <span aria-hidden>·</span>}
+      {extraUsage && <span>Extra usage on</span>}
+    </div>
+  );
+}
+
+/** Signed-in identity block for a subscription provider: email (or plan tier
+ *  when the email is absent), the branded plan tier as a badge, org name, and
+ *  the status line. The raw rate tier is intentionally not shown -- the plan
+ *  tier ("Max 20x", "Pro", ...) conveys it in human terms. */
+function AccountSummary({ account }: { account: ProviderAccount }) {
+  const tier = planTierLabel(account);
+  const verified = !!account.email && detailFlag(account, "emailVerified");
+  // Never render a blank identity row: fall back to the plan tier when a
+  // sign-in path returned no email.
+  const primary = account.email ?? tier ?? account.planLabel;
+
+  return (
+    <div className="px-3 pb-2 border-b border-border">
+      {/* pr-7 keeps the identity row clear of the cog above. */}
+      <div className="flex items-center gap-1.5 pr-7">
+        {/* ChatGPT exposes emailVerified via details; Claude doesn't. */}
+        {verified && (
+          <Check className="w-3 h-3 shrink-0 text-[hsl(var(--status-done))]" aria-label="Email verified" />
+        )}
+        <span className="text-xs font-medium text-foreground truncate" title={primary}>
+          {primary}
+        </span>
+        {/* Branded plan tier -- a separate chip only when an email leads. */}
+        {tier && account.email && (
+          <span className="shrink-0 rounded-full bg-primary/10 text-primary text-[10px] font-semibold px-1.5 py-0.5 leading-none">
+            {tier}
+          </span>
+        )}
+      </div>
+      {account.orgName && (
+        <div className="text-[10px] text-muted-foreground/70 mt-0.5 break-words">
+          {account.orgName}
+        </div>
+      )}
+      <AccountStatusLine account={account} />
+    </div>
+  );
+}
+
 function pickHeaderWindows(windows: { label: string; usedPercent: number }[]): number[] {
   const clamp = (w: { usedPercent: number }) => Math.round(Math.max(0, Math.min(100, w.usedPercent)));
   // Prefer the shortest-named match (aggregate, not model-specific)
@@ -423,33 +550,10 @@ function ProviderUsageDropdown({
             {providerPanelLabel(provider?.displayName ?? name)}
           </div>
 
-          {/* Signed-in account (Claude / ChatGPT subscriptions). */}
-          {account?.email && (
-            <div className="px-3 pb-2 border-b border-border">
-              {/* pr-7 keeps the email/badge clear of the cog above. */}
-              <div className="flex items-center gap-1.5 pr-7">
-                <span className="text-xs font-medium text-foreground truncate" title={account.email}>
-                  {account.email}
-                </span>
-                {account.planLabel && (
-                  <span className="shrink-0 rounded-full bg-primary/10 text-primary text-[10px] font-semibold px-1.5 py-0.5 leading-none">
-                    {account.planLabel}
-                  </span>
-                )}
-              </div>
-              {/* Org and rate tier each on their own line so the rate value
-                  (often long, e.g. "default_claude_...") isn't truncated. */}
-              {account.orgName && (
-                <div className="text-[10px] text-muted-foreground/70 mt-0.5 break-words">
-                  {account.orgName}
-                </div>
-              )}
-              {account.rateTier && (
-                <div className="text-[10px] text-muted-foreground/70 mt-0.5 break-words">
-                  rate: {account.rateTier}
-                </div>
-              )}
-            </div>
+          {/* Signed-in account (Claude / ChatGPT subscriptions). Shows even when
+              the email is absent -- some sign-in paths only return a plan. */}
+          {account && (account.email || account.planLabel) && (
+            <AccountSummary account={account} />
           )}
           {provider ? (
             <ProviderUsagePanel provider={provider} />
