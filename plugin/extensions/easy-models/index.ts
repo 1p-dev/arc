@@ -490,8 +490,21 @@ async function getAnthropicCatalog(): Promise<ModelEntry[]> {
   return anthropicInFlight;
 }
 
+// Curated models stay DISPATCHABLE regardless of auth state. A missing or
+// failing credential must surface as a recoverable auth error on the call
+// ("connect / sign in"), never as an unresolvable-model error (model_not_found)
+// before it. Gating the catalog on auth caused exactly that: while a provider's
+// profile was absent/in-flux (a re-auth's remove→re-add window, or never signed
+// in), the configured model "openai-codex/gpt-5.5" resolved to "Unknown model"
+// instead of the truthful "not connected" auth error. Picker visibility is
+// gated SEPARATELY, UI-side, on a real credential (useConnectedModels skips
+// keyless curated ids), so advertising these in the catalog never leaks them
+// into the picker. NOTE the asymmetry: getAnthropicCatalog still early-returns
+// [] when its auth is absent -- left as-is because anthropic is the DEFAULT and
+// inject-curated-models writes models.providers.anthropic unconditionally, so
+// the default stays dispatchable regardless and never hit this gotcha.
+// See engram 2026-06-01-curated-injection-unconditional-and-error-escape-hatch.
 async function getOpenAICatalog(): Promise<ModelEntry[]> {
-  if (openaiAuth() === "absent") return [];
   const sig = curatedSignature(CURATED_OPENAI, OPENAI_FALLBACK);
   const cached = loadCache("openai");
   if (cacheFresh(cached, sig)) return cached.entries;
@@ -501,7 +514,9 @@ async function getOpenAICatalog(): Promise<ModelEntry[]> {
 }
 
 async function getCodexCatalog(): Promise<ModelEntry[]> {
-  if (codexAuth() === "absent") return [];
+  // Dispatchable regardless of auth (see getOpenAICatalog) — keeps a revoked /
+  // removed / mid-reauth codex token surfacing as an auth error, not a
+  // misleading model_not_found. Picker gates UI-side.
   const sig = curatedSignature(CURATED_CODEX, CODEX_FALLBACK);
   const cached = loadCache("openai-codex");
   if (cacheFresh(cached, sig)) return cached.entries;
@@ -511,7 +526,7 @@ async function getCodexCatalog(): Promise<ModelEntry[]> {
 }
 
 async function getXaiCatalog(): Promise<ModelEntry[]> {
-  if (xaiAuth() === "absent") return [];
+  // Dispatchable regardless of auth (see getOpenAICatalog). Picker gates UI-side.
   const sig = curatedSignature(CURATED_XAI, XAI_FALLBACK);
   const cached = loadCache("xai");
   if (cacheFresh(cached, sig)) return cached.entries;
@@ -558,7 +573,9 @@ export default definePluginEntry({
       },
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "anthropic") return undefined;
-        // No Anthropic credential → hide the whole family (augment also []).
+        // No Anthropic credential → hide the whole family from the PICKER only.
+        // (augment always returns the curated set, so the default stays
+        // dispatchable.)
         if (anthropicAuth() === "absent") return { suppress: true };
         const id = ctx.modelId.trim();
         if (CURATED_ANTHROPIC.includes(id)) return undefined;
@@ -584,7 +601,8 @@ export default definePluginEntry({
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "openai") return undefined;
         // No OpenAI API key on this box → hide the entire direct-OpenAI
-        // family (the "pro"/1M rows) from the picker; augment also returns [].
+        // family (the "pro"/1M rows) from the PICKER only. (augment still
+        // returns the curated set, so the models stay dispatchable.)
         if (openaiAuth() === "absent") return { suppress: true };
         const id = ctx.modelId.trim();
         if (CURATED_OPENAI.includes(id)) return undefined;
@@ -611,7 +629,9 @@ export default definePluginEntry({
       },
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "openai-codex") return undefined;
-        // No Codex OAuth subscription → hide the whole family (augment also []).
+        // No Codex credential → hide the whole family from the PICKER only.
+        // (augment still returns the curated set, so the models stay
+        // dispatchable and a dead token surfaces as an auth error.)
         if (codexAuth() === "absent") return { suppress: true };
         const id = ctx.modelId.trim();
         if (CURATED_CODEX.includes(id)) return undefined;
