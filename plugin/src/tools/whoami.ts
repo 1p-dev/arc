@@ -23,6 +23,7 @@ import {
   type ProviderInfo,
 } from "../onboard-auth.js";
 import { getSessionContextUsage } from "../session-context-usage.js";
+import { resolveProviderDisplay } from "../provider-display.js";
 
 const NOOP_LOG = { info: () => {}, warn: () => {}, error: () => {} };
 
@@ -92,10 +93,14 @@ export function createWhoamiTool(registrationCtx?: { sessionKey?: string }) {
               : "No per-user account behind this credential (API key / env var).";
         }
 
+        const display = provider ? resolveProviderDisplay(provider) : null;
         return ok({
           sessionKey: sessionKey || null,
           model: usage?.model ?? null,
-          provider,
+          provider, // raw id, e.g. "openai-codex"
+          providerName: display?.name ?? null, // brand, e.g. "ChatGPT" -- matches the UI pickers
+          vendor: display?.vendor ?? null, // company, e.g. "OpenAI"
+          providerTitle: display?.productTitle ?? null, // product, e.g. "ChatGPT Subscription"
           contextWindow: usage?.contextWindow ?? null,
           contextPct: usage?.pct ?? null,
           contextBucket: usage?.bucket ?? null,
@@ -120,7 +125,19 @@ export function createProvidersInfoTool() {
     async execute(_id: string, _params: Record<string, unknown>) {
       try {
         const status = await loadProviderStatus();
-        return ok({ hasCredentials: status.hasCredentials, providers: status.providers });
+        // Enrich each provider with the friendly names the UI pickers use
+        // (brand + vendor + product title) so the agent can choose how to refer
+        // to it -- "Claude" vs "Anthropic" vs "Claude Code".
+        const providers = status.providers.map((p) => {
+          const d = resolveProviderDisplay(p.provider);
+          return {
+            ...p,
+            name: d.name, // brand, e.g. "Claude"
+            vendor: d.vendor ?? null, // company, e.g. "Anthropic"
+            productTitle: d.productTitle ?? null, // product, e.g. "Claude Code"
+          };
+        });
+        return ok({ hasCredentials: status.hasCredentials, providers });
       } catch (e) {
         return err("providers_info_failed", e instanceof Error ? e.message : String(e));
       }

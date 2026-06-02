@@ -19,6 +19,9 @@ Returns, for THIS session:
 - `model` / `provider` — the model the session last ran with (the actual model,
   read from the session, not just config) and its provider id (`anthropic`,
   `openai-codex`, `xai`, ...).
+- `providerName` / `vendor` / `providerTitle` — the same brand the UI pickers
+  show (e.g. "Claude"), the company ("Anthropic"), and the product
+  ("Claude Code"). Prefer `providerName`; use `vendor` when the company matters.
 - `contextPct` / `contextBucket` / `contextWindow` — how full your context is.
 - `account` — the signed-in subscription behind that provider, when it is an
   OAuth one (Claude Code / ChatGPT): `email`, `planLabel` (as marketed, e.g.
@@ -32,9 +35,12 @@ person you are talking to, the `/whoami` command shows the sender id.
 ## `providers_info` — everything configured here
 
 Lists every configured provider on the instance and the account behind each
-OAuth subscription (the raw `onboard.status` shape: `email`, `planLabel`,
-`orgName`, `rateTier`, and the full per-provider `details`). Use it to see what
-else is available, or to read a field `whoami` summarised away.
+OAuth subscription. Each entry carries both the raw `provider` id and the
+friendly `name` (brand, e.g. "Claude" / "ChatGPT" — same as the UI pickers),
+`vendor` ("Anthropic" / "OpenAI"), and `productTitle` ("Claude Code"), plus the
+account (`email`, `planLabel`, `orgName`, `rateTier`, and the full `details`).
+Render `name` by default; reach for `vendor` or `provider` when it matters. Use
+it to see what else is available, or to read a field `whoami` summarised away.
 
 ## Reading the account
 
