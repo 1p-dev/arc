@@ -68,12 +68,26 @@ export function lastUserText(messages: ChatMessage[] | undefined): string {
   return "";
 }
 
+// Normalise the raw user text before command parsing. On the agent path the
+// gateway/UI decorate the message with framing our grammar must ignore:
+//   - a leading bracketed timestamp, e.g. "[Tue 2026-06-02 17:27 GMT+2] "
+//   - trailing UI correlation comments, e.g. "\n<!-- clientId:<uuid> -->"
+// Strip both (and any HTML comment) so `time` / `lorem N` match, and so the
+// echo reply is the clean message. Raw API callers (curl) send none of this,
+// so it is a no-op for them.
+function cleanUserText(text: string): string {
+  return text
+    .replace(/^\[[^\]]*\d{4}-\d{2}-\d{2}[^\]]*\]\s*/, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .trim();
+}
+
 /**
  * Map the last user message to a reply per the command grammar. `nowIso` is
  * injected so callers (and tests) control the timestamp.
  */
 export function buildReply(messages: ChatMessage[] | undefined, nowIso: string): string {
-  const text = lastUserText(messages);
+  const text = cleanUserText(lastUserText(messages));
   const command = text.trim().toLowerCase();
 
   if (command === "time") return `The current server time is ${nowIso}`;

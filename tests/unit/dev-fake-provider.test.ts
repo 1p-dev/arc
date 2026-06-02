@@ -54,6 +54,19 @@ describe("dev-fake-provider command parsing", () => {
   it("echoes anything else verbatim, preserving casing", () => {
     expect(buildReply([{ role: "user", content: "Echo This BACK" }], ISO)).toBe("Echo This BACK");
   });
+
+  it("parses commands through the real agent-path framing (timestamp + clientId comment)", () => {
+    // The shape the UI actually sends: leading "[<date>] " and a trailing
+    // "<!-- clientId:<uuid> -->" correlation comment around the message.
+    const wrap = (body: string) =>
+      `[Tue 2026-06-02 17:27 GMT+2] ${body}\n<!-- clientId:3d7cbef4-e5b1-43a0-aa41-0e72c70747d9 -->`;
+    expect(buildReply([{ role: "user", content: wrap("time") }], ISO)).toBe(
+      `The current server time is ${ISO}`,
+    );
+    expect(buildReply([{ role: "user", content: wrap("lorem 3") }], ISO).split("\n\n")).toHaveLength(3);
+    // Both the prefix and the comment are stripped from the echo too.
+    expect(buildReply([{ role: "user", content: wrap("hello there") }], ISO)).toBe("hello there");
+  });
 });
 
 describe("dev-fake-provider catalogue", () => {
