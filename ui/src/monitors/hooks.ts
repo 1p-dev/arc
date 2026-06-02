@@ -617,6 +617,20 @@ export function useAgentSessions(agentId: string | undefined): {
     return unsub;
   }, [gw, agentId, doFetch]);
 
+  // Refetch on push: session_index.updated fires for session_start,
+  // before_message_write, llm_output, after_compaction, etc. Without this the
+  // composer's context gauge, the sidebar row, and the model picker stay
+  // frozen on the page-load snapshot until the operator reloads. Mirrors the
+  // pattern usePinnedSessions uses for the same broadcast.
+  useOrchestrationEvents(useCallback((event) => {
+    if (event.type !== "session_index.updated") return;
+    // Filter by agentId when the broadcast carries one -- avoids a refetch
+    // storm when a busy sibling agent is the source of the update.
+    const evtAgentId = event.payload?.agentId;
+    if (typeof evtAgentId === "string" && agentId && evtAgentId !== agentId) return;
+    doFetch();
+  }, [agentId, doFetch]));
+
   const pageCount = Math.max(1, Math.ceil(totalCount / SESSIONS_PAGE_SIZE));
 
   return { sessions, totalCount, loading, error, page, pageCount, setPage, refetch: doFetch };

@@ -7,7 +7,11 @@ import {
   sessionIndexOnStart,
   sessionIndexSetLastTurnPromptTokens,
 } from "../session-index.js";
-import { emitSessionIndexUpdated } from "../events/publishers.js";
+import {
+  emitChatCompactionEnd,
+  emitChatCompactionStart,
+  emitSessionIndexUpdated,
+} from "../events/publishers.js";
 import { autoTouchForSession as autoTouchForSessionV4 } from "../runtime/dispatcher.js";
 
 /**
@@ -130,6 +134,28 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
   // value until the operator's next message -- which keeps the model picker
   // reporting "Too small" on a thread the operator has just compacted. Write
   // the post-compaction size directly so the picker rechecks immediately.
+  // Unified compaction signal -- start. Fires for BOTH manual /compact and
+  // the runner's overflow auto-compaction (both call sites go through the
+  // before_compaction hook). UI subscribes once and drives the same animated
+  // "Compacting…" indicator regardless of trigger.
+  api.on("before_compaction", (_event: any, ctx: any) => {
+    const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+    if (!sessionKey) return;
+    try {
+      emitChatCompactionStart(sessionKey, {
+        agentId: ctx.agentId,
+        // Runtime context carries `trigger` ("manual" | "overflow" | "hook").
+        // Best-effort -- not every caller fills it.
+        trigger:
+          typeof (ctx as { trigger?: unknown }).trigger === "string"
+            ? (ctx as { trigger?: string }).trigger
+            : undefined,
+      });
+    } catch (err) {
+      api.logger.warn(`session-index: before_compaction emit failed: ${err}`);
+    }
+  });
+
   api.on("after_compaction", (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
     if (!sessionKey) return;
@@ -137,6 +163,22 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
     if (tokenCount == null || !Number.isFinite(tokenCount) || tokenCount < 0) return;
     try {
       sessionIndexSetLastTurnPromptTokens(sessionKey, tokenCount);
+      // Broadcast so the composer's context gauge, the sidebar row, and the
+      // model picker recalc immediately. Without this the picker keeps
+      // reporting "Compaction Needed" on a thread the runner has already
+      // compacted (and a watcher's gauge stays stuck on the pre-compaction
+      // value until they reload). Other session-index hooks emit on every
+      // mutation -- this one was the last gap.
+      emitSessionIndexUpdated(sessionKey, { action: "after_compaction", agentId: ctx.agentId });
+      // Pair to the before_compaction broadcast above. The UI listener can
+      // hide its "Compacting…" indicator and refetch session_index to refresh
+      // gauge + sidebar in one stroke.
+      emitChatCompactionEnd(sessionKey, {
+        agentId: ctx.agentId,
+        tokensAfter: tokenCount,
+        compactedCount:
+          typeof _event.compactedCount === "number" ? _event.compactedCount : undefined,
+      });
     } catch (err) {
       api.logger.warn(`session-index: after_compaction failed: ${err}`);
     }

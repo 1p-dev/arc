@@ -454,6 +454,7 @@ export function ModelPickerModal({
   currentSessionTokens,
   onSelect,
   onClear,
+  onCompactRequest,
   onClose,
 }: {
   models: ModelChoice[];
@@ -470,6 +471,13 @@ export function ModelPickerModal({
   onSelect: (modelId: string) => void;
   /** Called when the user clicks the already-selected model (toggle off). */
   onClear?: () => void;
+  /**
+   * Called when the operator clicks a "Compaction Needed" row. When provided,
+   * those rows stay clickable -- the picker closes itself and fires this
+   * callback so the caller can open the compact-now confirm dialog. When
+   * omitted, those rows remain disabled (purely informational).
+   */
+  onCompactRequest?: () => void;
   onClose: () => void;
 }) {
   const [search, setSearch] = useState("");
@@ -760,27 +768,40 @@ export function ModelPickerModal({
                         currentSessionTokens && sourceContextWindow
                           ? Math.min(currentSessionTokens, sourceContextWindow)
                           : currentSessionTokens;
+                      // A "Compaction Needed" row becomes a CTA when the caller
+                      // wires a compact handler: it stays clickable, closes the
+                      // picker, and asks the caller to open the confirm dialog.
+                      // Without a handler the row keeps its old disabled/greyed
+                      // behaviour (cron config and other configuration screens).
+                      const showCompactCta = tooSmall && !!onCompactRequest;
                       return (
                         <button
                           key={m.id}
                           type="button"
-                          disabled={tooSmall}
+                          disabled={tooSmall && !showCompactCta}
                           onClick={() => {
+                            if (showCompactCta) {
+                              onClose();
+                              onCompactRequest?.();
+                              return;
+                            }
                             if (tooSmall) return;
                             if (selected && onClear) onClear();
                             else onSelect(qualifiedId);
                           }}
                           title={
                             tooSmall && effectiveTokens
-                              ? `Compaction needed: this thread is ~${formatContextWindow(effectiveTokens)}; ${m.name}'s window is ${formatContextWindow(m.contextWindow)}.`
+                              ? `Compaction needed: this thread is ~${formatContextWindow(effectiveTokens)}; ${m.name}'s window is ${formatContextWindow(m.contextWindow)}.${showCompactCta ? " Click to compact this thread." : ""}`
                               : undefined
                           }
                           className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-left transition-all ${
-                            tooSmall
-                              ? "opacity-50 cursor-not-allowed border border-transparent"
-                              : selected
-                                ? "bg-brand-icon/10 border-2 border-brand-icon shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.35)]"
-                                : "hover:bg-muted border border-transparent hover:border-brand-icon/30"
+                            showCompactCta
+                              ? "cursor-pointer border border-destructive/30 hover:bg-destructive/10"
+                              : tooSmall
+                                ? "opacity-50 cursor-not-allowed border border-transparent"
+                                : selected
+                                  ? "bg-brand-icon/10 border-2 border-brand-icon shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.35)]"
+                                  : "hover:bg-muted border border-transparent hover:border-brand-icon/30"
                           }`}
                         >
                           <div className="flex-1 min-w-0">

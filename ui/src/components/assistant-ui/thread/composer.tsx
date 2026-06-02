@@ -337,6 +337,9 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall
   const uploadProgress = useChatUploadProgress();
   const composerIsEmpty = useAuiState((s) => s.composer.isEmpty);
   const isRunning = useAuiState((s) => s.thread.isRunning);
+  // Lifted so both the ContextUsageIndicator gauge AND the model picker's
+  // "Compaction Needed" row can open the same compact-now confirm dialog.
+  const [compactConfirmOpen, setCompactConfirmOpen] = useState(false);
   const { queuedCount, sessionKey: composerSessionKey, agentName: composerAgentName } = useChatComposer();
   const queueComposerDraft = useQueueComposerDraft();
   // Look up the current session's input-token usage so the model picker can
@@ -616,12 +619,17 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1 shrink-0">
                 {extra}
-                <ModelMenuPopover currentSessionTokens={currentSessionTokens} />
+                <ModelMenuPopover
+                  currentSessionTokens={currentSessionTokens}
+                  onCompactRequest={() => setCompactConfirmOpen(true)}
+                />
                 {!hideAttachments && <ComposerAddAttachmentButton />}
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <ContextUsageIndicator
                   sessionRow={currentSessionRow}
+                  confirmOpen={compactConfirmOpen}
+                  onConfirmOpenChange={setCompactConfirmOpen}
                   onCompactRequest={() => {
                     // Inject the `/compact` slash command into the composer
                     // and send it. chat.send treats `/compact` as a server-

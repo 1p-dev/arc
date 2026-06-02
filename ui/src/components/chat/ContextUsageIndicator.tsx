@@ -20,7 +20,7 @@
  *     threshold (~80%) without having to read the number.
  */
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { ModelChoice, SessionRow } from "@/monitors/hooks";
 import { useConnectedModels } from "@/monitors/hooks";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
@@ -88,6 +88,8 @@ function pickEffectiveTokens(
 export function ContextUsageIndicator({
   sessionRow,
   onCompactRequest,
+  confirmOpen: controlledOpen,
+  onConfirmOpenChange,
 }: {
   sessionRow: SessionRow | undefined;
   /**
@@ -97,8 +99,26 @@ export function ContextUsageIndicator({
    * When omitted the gauge is purely informational (still has tooltip).
    */
   onCompactRequest?: () => void;
+  /**
+   * Optional controlled mode for the confirm dialog. When provided, an
+   * external trigger (e.g. the model picker's "Compaction Needed" row) can
+   * open the same dialog by setting `confirmOpen=true`. Uncontrolled when
+   * omitted -- internal state drives open/close from the gauge button alone.
+   */
+  confirmOpen?: boolean;
+  onConfirmOpenChange?: (open: boolean) => void;
 }) {
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [internalConfirmOpen, setInternalConfirmOpen] = useState(false);
+  const confirmOpen = controlledOpen ?? internalConfirmOpen;
+  const setConfirmOpen = useCallback(
+    (next: boolean) => {
+      onConfirmOpenChange?.(next);
+      if (controlledOpen === undefined) {
+        setInternalConfirmOpen(next);
+      }
+    },
+    [controlledOpen, onConfirmOpenChange],
+  );
   // Pulled from local hooks rather than props so the composer call site
   // stays clean. Both providers are already mounted in every chat tree;
   // optional `useChatModelOptional` returns null when the indicator is

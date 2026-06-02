@@ -22,6 +22,7 @@ import type { GatewayClient } from "@/gateway/client";
 import type { RawChatMessage, ChatContentBlock } from "@/lib/message-converter";
 import type { TransformAssistantText } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { OC_COMPACTING_SENTINEL } from "@/components/chat/CompactionRunningIndicator";
+import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import {
   buildSignedWorkspaceFileUrl,
@@ -1151,6 +1152,27 @@ export function useChatSync(
     document.addEventListener("visibilitychange", handler);
     return () => document.removeEventListener("visibilitychange", handler);
   }, [doFetch, schedulePoll]);
+
+  // Unified compaction signal -- the server fires chat.compaction.start /
+  // .end from the embedded runner's before/after compaction hooks, which BOTH
+  // the manual `/compact` and the in-run overflow auto-compaction go through.
+  // We drive the same animated "Compacting…" widget (via the OC sentinel on
+  // the streaming overlay) from a single listener, regardless of trigger. The
+  // local sentinel that sendSlashCommand sets for /compact is harmless
+  // redundancy -- it just shows instantly while this push event arrives a
+  // poll-tick later (and survives the doFetch after the end event).
+  useOrchestrationEvents(useCallback((event) => {
+    if (event.type !== "chat.compaction.start" && event.type !== "chat.compaction.end") return;
+    if (event.entityId !== sessionKeyRef.current) return;
+    if (event.type === "chat.compaction.start") {
+      setStreamingMessage(buildStreamingMessage(OC_COMPACTING_SENTINEL, []));
+      return;
+    }
+    // chat.compaction.end -- clear the indicator and pull fresh history so the
+    // new compaction divider + reply land in the thread without a reload.
+    setStreamingMessage(null);
+    void doFetch();
+  }, [doFetch]));
 
   // Gateway reconnection: immediate re-fetch on reconnect
   useEffect(() => {

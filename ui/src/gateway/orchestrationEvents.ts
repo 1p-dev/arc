@@ -11,6 +11,8 @@ export type OrchestrationEventType =
   | "workspace.deleted"
   | "workspace.files.updated"
   | "session_index.updated"
+  | "chat.compaction.start"
+  | "chat.compaction.end"
   | "skills.updated"
   | "agents.updated"
   | "flow.run.updated"
