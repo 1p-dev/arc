@@ -174,35 +174,20 @@ function useOllamaTokenUsage(): OllamaTokenUsage | null {
     if (status !== "connected") return;
     let cancelled = false;
     const fetch = async () => {
-      const res = await gw.request("debug.session.list", { limit: 500 });
+      // Server-side aggregate (debug.session.tokenUsage) returns just the
+      // per-window Ollama token sums — a few numbers — instead of the old
+      // 500-session pull (~100KB) we summed client-side on every poll.
+      const res = await gw.request("debug.session.tokenUsage", {
+        providerContains: "ollama",
+        windowsHours: [1, 24, 168],
+      });
       if (cancelled || !res.ok) return;
-      const sessions = (res.payload as { sessions?: Array<{ updatedAt?: string; provider?: string; totalTokens?: number }> })?.sessions ?? [];
-      const now = Date.now();
-      const HOUR_MS = 60 * 60 * 1000;
-      const cutoffHour = now - 1 * HOUR_MS;
-      const cutoffDay = now - 24 * HOUR_MS;
-      const cutoffWeek = now - 7 * 24 * HOUR_MS;
-      const hour: OllamaWindowBucket = { totalTokens: 0, sessionCount: 0 };
-      const day: OllamaWindowBucket = { totalTokens: 0, sessionCount: 0 };
-      const week: OllamaWindowBucket = { totalTokens: 0, sessionCount: 0 };
-      for (const s of sessions) {
-        if (!/ollama/i.test(s.provider ?? "")) continue;
-        const at = s.updatedAt ? new Date(s.updatedAt).getTime() : 0;
-        const tokens = s.totalTokens ?? 0;
-        if (at >= cutoffWeek) {
-          week.totalTokens += tokens;
-          week.sessionCount += 1;
-        }
-        if (at >= cutoffDay) {
-          day.totalTokens += tokens;
-          day.sessionCount += 1;
-        }
-        if (at >= cutoffHour) {
-          hour.totalTokens += tokens;
-          hour.sessionCount += 1;
-        }
-      }
-      setData({ hour, day, week });
+      const windows = (res.payload as { windows?: Array<{ hours: number; totalTokens: number; sessionCount: number }> })?.windows ?? [];
+      const bucket = (hours: number): OllamaWindowBucket => {
+        const w = windows.find((x) => x.hours === hours);
+        return { totalTokens: w?.totalTokens ?? 0, sessionCount: w?.sessionCount ?? 0 };
+      };
+      setData({ hour: bucket(1), day: bucket(24), week: bucket(168) });
     };
     void fetch();
     const timer = setInterval(fetch, 30_000);

@@ -153,6 +153,41 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
     }
   });
 
+  // Server-side token aggregate over the session store. The topbar usage chip
+  // used to pull debug.session.list { limit: 500 } (~100KB) every 30s on every
+  // page just to SUM tokens for one provider (Ollama) across rolling windows.
+  // This returns only the per-window sums — a few numbers — instead.
+  api.registerGatewayMethod("debug.session.tokenUsage", async ({ params, respond }: any) => {
+    try {
+      const { providerContains, windowsHours } = (params ?? {}) as {
+        providerContains?: string;
+        windowsHours?: number[];
+      };
+      const hoursList = Array.isArray(windowsHours) && windowsHours.length > 0
+        ? windowsHours.filter((h) => typeof h === "number" && h > 0)
+        : [1, 24, 168];
+      const maxHours = Math.max(...hoursList);
+      const now = Date.now();
+      const sessions = await listSessionKeys({ minUpdatedAt: now - maxHours * 60 * 60 * 1000 });
+      const needle = providerContains?.toLowerCase();
+      const windows = hoursList.map((hours) => ({ hours, totalTokens: 0, sessionCount: 0 }));
+      for (const s of sessions as any[]) {
+        if (needle && !String(s.modelProvider ?? "").toLowerCase().includes(needle)) continue;
+        const at = s.updatedAt ? new Date(s.updatedAt).getTime() : 0;
+        const tokens = Number(s.totalTokens ?? 0);
+        for (const w of windows) {
+          if (at >= now - w.hours * 60 * 60 * 1000) {
+            w.totalTokens += tokens;
+            w.sessionCount += 1;
+          }
+        }
+      }
+      respond(true, { windows });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to aggregate session token usage" });
+    }
+  });
+
   api.registerGatewayMethod("debug.session.read", async ({ params, respond }: any) => {
     try {
       const {
