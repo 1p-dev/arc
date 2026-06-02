@@ -6,7 +6,7 @@ import { cleanTitle, sessionTitle, formatAge } from "@/components/session-helper
 
 export function RecentChatsGrid({
   agents,
-  max = 3,
+  max = 2,
 }: {
   agents: { id: string }[];
   max?: number;
@@ -30,7 +30,7 @@ export function RecentChatsGrid({
         </button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {visible.map((s) => {
           const title = cleanTitle(sessionTitle(s) || "Untitled chat");
           const age = s.updatedAt ? formatAge(Date.now() - s.updatedAt) : "";
