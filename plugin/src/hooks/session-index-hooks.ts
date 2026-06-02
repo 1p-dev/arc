@@ -160,25 +160,30 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
     if (!sessionKey) return;
     const tokenCount = typeof _event.tokenCount === "number" ? _event.tokenCount : null;
-    if (tokenCount == null || !Number.isFinite(tokenCount) || tokenCount < 0) return;
+    const tokenCountValid =
+      tokenCount != null && Number.isFinite(tokenCount) && tokenCount >= 0;
     try {
-      sessionIndexSetLastTurnPromptTokens(sessionKey, tokenCount);
-      // Broadcast so the composer's context gauge, the sidebar row, and the
-      // model picker recalc immediately. Without this the picker keeps
-      // reporting "Compaction Needed" on a thread the runner has already
-      // compacted (and a watcher's gauge stays stuck on the pre-compaction
-      // value until they reload). Other session-index hooks emit on every
-      // mutation -- this one was the last gap.
-      emitSessionIndexUpdated(sessionKey, { action: "after_compaction", agentId: ctx.agentId });
-      // Pair to the before_compaction broadcast above. The UI listener can
-      // hide its "Compacting…" indicator and refetch session_index to refresh
-      // gauge + sidebar in one stroke.
+      // Always broadcast the end signal even when no usable tokenCount is
+      // available -- the overflow recovery path in run.ts doesn't always have
+      // a tokensAfter value to hand off, and a missing tokenCount must NOT
+      // suppress the UI's "Compacting…" indicator dismissal. The session-index
+      // updates below still gate on the count.
       emitChatCompactionEnd(sessionKey, {
         agentId: ctx.agentId,
-        tokensAfter: tokenCount,
+        tokensAfter: tokenCountValid ? tokenCount : undefined,
         compactedCount:
           typeof _event.compactedCount === "number" ? _event.compactedCount : undefined,
       });
+      if (tokenCountValid) {
+        sessionIndexSetLastTurnPromptTokens(sessionKey, tokenCount as number);
+        // Broadcast so the composer's context gauge, the sidebar row, and the
+        // model picker recalc immediately. Without this the picker keeps
+        // reporting "Compaction Needed" on a thread the runner has already
+        // compacted (and a watcher's gauge stays stuck on the pre-compaction
+        // value until they reload). Other session-index hooks emit on every
+        // mutation -- this one was the last gap.
+        emitSessionIndexUpdated(sessionKey, { action: "after_compaction", agentId: ctx.agentId });
+      }
     } catch (err) {
       api.logger.warn(`session-index: after_compaction failed: ${err}`);
     }
