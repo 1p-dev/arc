@@ -97,12 +97,14 @@ FROM nginx:${NGINX_TAG}
 COPY --from=nginx-brotli-builder /modules/ngx_http_brotli_filter_module.so /usr/lib/nginx/modules/
 COPY --from=nginx-brotli-builder /modules/ngx_http_brotli_static_module.so /usr/lib/nginx/modules/
 
-# Load the modules at nginx startup. `/etc/nginx/nginx.conf` already includes
-# `/etc/nginx/modules/*.conf` from the main context, so the load_module
-# directives go here (NOT in conf.d which is inside the http context).
-RUN printf 'load_module modules/ngx_http_brotli_filter_module.so;\n\
-load_module modules/ngx_http_brotli_static_module.so;\n' \
-    > /etc/nginx/modules/00-brotli.conf
+# Load the modules at nginx startup. `nginx:alpine`'s stock `nginx.conf` does
+# NOT include `/etc/nginx/modules/*.conf` (only `mime.types` and
+# `conf.d/*.conf`), so the load_module directives have to be prepended into
+# `nginx.conf` itself at the main context -- before any other directive.
+# (Tried dropping them into /etc/nginx/modules/00-brotli.conf first; nginx
+# never saw the file and rejected brotli_static with "unknown directive".)
+RUN sed -i '1i load_module modules/ngx_http_brotli_filter_module.so;\nload_module modules/ngx_http_brotli_static_module.so;' \
+    /etc/nginx/nginx.conf
 
 # SPA fallback: serve index.html for all non-file routes
 RUN printf 'server {\n\
