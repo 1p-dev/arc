@@ -618,7 +618,7 @@ CHECKERS.C9 = (flow) => {
     'C9',
     `Flow notifies the operator ("${c.snippet}") but does not declare channel:operator in ## Requires. Runtime tool operator_notify needs an explicit channel; with >1 channel adapters configured it fails dispatch with "Channel is required when multiple channels are configured".`,
     c.stepName,
-    c.line || null,
+    c.line || undefined,
     'Add `channel:operator` to the ## Requires section and decide the channel binding (telegram / discord / in-app / etc) with the operator before building.',
   )];
 };
