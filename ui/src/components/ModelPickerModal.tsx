@@ -462,7 +462,7 @@ export function ModelPickerModal({
   /**
    * Current thread's input-token usage. When set, models whose published
    * context window can't hold this thread (with the same 1.15x margin as the
-   * server guard) are rendered disabled with a "Too small for this thread"
+   * server guard) are rendered disabled with a "Compaction Needed"
    * caption. The server is the source of truth — this is a UX hint that
    * prevents a round-trip refusal.
    */
@@ -772,7 +772,7 @@ export function ModelPickerModal({
                           }}
                           title={
                             tooSmall && effectiveTokens
-                              ? `Too small: this thread is ~${formatContextWindow(effectiveTokens)}; ${m.name}'s window is ${formatContextWindow(m.contextWindow)}.`
+                              ? `Compaction needed: this thread is ~${formatContextWindow(effectiveTokens)}; ${m.name}'s window is ${formatContextWindow(m.contextWindow)}.`
                               : undefined
                           }
                           className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-left transition-all ${
@@ -821,7 +821,7 @@ export function ModelPickerModal({
                               </span>
                               {tooSmall && (
                                 <span className="text-[10px] font-semibold text-destructive shrink-0">
-                                  Too small for this thread
+                                  Compaction Needed
                                 </span>
                               )}
                             </div>
