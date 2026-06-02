@@ -2,7 +2,14 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { componentTagger } from "lovable-tagger";
+import { compression } from "vite-plugin-compression2";
 import fs from "fs";
+
+// Emit pre-compressed .gz and .br alongside each JS/CSS/HTML/SVG/JSON/wasm
+// asset Vite produces. nginx serves them via gzip_static/brotli_static so the
+// runtime container never burns CPU compressing on the fly, and we can crank
+// brotli to its max quality (11) since it only runs at build time.
+const PRECOMPRESS_INCLUDE = /\.(js|mjs|css|html|svg|json|wasm|txt|xml|map)$/i;
 
 const pkgJson = JSON.parse(
   fs.readFileSync(path.resolve(__dirname, "package.json"), "utf8"),
@@ -155,6 +162,24 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     mode === "development" && componentTagger(),
+    // Pre-compress text assets at build time. brotli wins ~20% over gzip on
+    // JS bundles; gzip remains as a fallback for any client that doesn't
+    // negotiate br. Both files are written next to the original asset; the
+    // runtime nginx selects via brotli_static / gzip_static.
+    mode !== "development" && compression({
+      include: PRECOMPRESS_INCLUDE,
+      threshold: 1024,
+      algorithm: "brotliCompress",
+      compressionOptions: { params: { [11]: 11 } }, // BROTLI_PARAM_QUALITY = 11
+      deleteOriginalAssets: false,
+    }),
+    mode !== "development" && compression({
+      include: PRECOMPRESS_INCLUDE,
+      threshold: 1024,
+      algorithm: "gzip",
+      compressionOptions: { level: 9 },
+      deleteOriginalAssets: false,
+    }),
   ].filter(Boolean),
   resolve: {
     alias: {

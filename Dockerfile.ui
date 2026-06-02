@@ -38,9 +38,66 @@ ENV VITE_APP_VERSION=$BUILD_VERSION
 RUN npm run build
 
 # ============================================
-# Stage 2: Serve with nginx
+# Stage 2: Build ngx_brotli dynamic modules against the EXACT nginx version
+# we will run in stage 3. Compiling against the same upstream tag guarantees
+# ABI compatibility -- nginx's dynamic-module ABI is keyed to its build sig.
+#
+# Pinned versions (bump together):
+#   NGINX_TAG       -- one of the tags published at hub.docker.com/_/nginx
+#   NGX_BROTLI_SHA  -- google/ngx_brotli git SHA (last commit fixing modern
+#                      nginx builds at the time of writing was 2023-10-09).
 # ============================================
-FROM nginx:alpine
+ARG NGINX_TAG=1.30.2-alpine
+ARG NGX_BROTLI_SHA=a71f9312c2deb28875acc7bacfdd5695a111aa53
+
+FROM nginx:${NGINX_TAG} AS nginx-brotli-builder
+ARG NGX_BROTLI_SHA
+RUN set -eux; \
+    apk add --no-cache --virtual .brotli-build-deps \
+        gcc g++ libc-dev make autoconf automake pcre2-dev zlib-dev openssl-dev linux-headers \
+        git cmake wget; \
+    NGINX_VER="$(nginx -v 2>&1 | awk -F/ '{print $2}')"; \
+    cd /tmp; \
+    wget -q "https://nginx.org/download/nginx-${NGINX_VER}.tar.gz"; \
+    tar -xzf "nginx-${NGINX_VER}.tar.gz"; \
+    git clone --recursive https://github.com/google/ngx_brotli.git; \
+    cd ngx_brotli; \
+    git checkout "${NGX_BROTLI_SHA}"; \
+    git submodule update --init --recursive; \
+    # Pre-build the brotli encoder/decoder static libs so the nginx module \
+    # links cleanly. (ngx_brotli's build path expects these to exist.) \
+    cd deps/brotli; \
+    mkdir out && cd out; \
+    cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+          -DCMAKE_C_FLAGS="-Ofast -m64 -march=x86-64 -mtune=generic -funroll-loops -ffunction-sections -fdata-sections -Wl,--gc-sections -fPIC" \
+          -DCMAKE_CXX_FLAGS="-Ofast -m64 -march=x86-64 -mtune=generic -funroll-loops -ffunction-sections -fdata-sections -Wl,--gc-sections -fPIC" \
+          ..; \
+    cmake --build . --config Release --target brotlienc brotlidec brotlicommon -j"$(nproc)"; \
+    # Now configure nginx with the SAME args its upstream Dockerfile used \
+    # (read from `nginx -V`) plus --add-dynamic-module=/tmp/ngx_brotli. \
+    cd "/tmp/nginx-${NGINX_VER}"; \
+    CONFIGURE_OPTS="$(nginx -V 2>&1 | grep 'configure arguments' | sed 's/^configure arguments: //')"; \
+    eval ./configure ${CONFIGURE_OPTS} --add-dynamic-module=/tmp/ngx_brotli; \
+    make -j"$(nproc)" modules; \
+    mkdir -p /modules; \
+    cp objs/ngx_http_brotli_filter_module.so /modules/; \
+    cp objs/ngx_http_brotli_static_module.so /modules/
+
+# ============================================
+# Stage 3: Serve with nginx (brotli + gzip statically pre-built)
+# ============================================
+FROM nginx:${NGINX_TAG}
+
+# Bring in the brotli dynamic modules built against this exact nginx version.
+COPY --from=nginx-brotli-builder /modules/ngx_http_brotli_filter_module.so /usr/lib/nginx/modules/
+COPY --from=nginx-brotli-builder /modules/ngx_http_brotli_static_module.so /usr/lib/nginx/modules/
+
+# Load the modules at nginx startup. `/etc/nginx/nginx.conf` already includes
+# `/etc/nginx/modules/*.conf` from the main context, so the load_module
+# directives go here (NOT in conf.d which is inside the http context).
+RUN printf 'load_module modules/ngx_http_brotli_filter_module.so;\n\
+load_module modules/ngx_http_brotli_static_module.so;\n' \
+    > /etc/nginx/modules/00-brotli.conf
 
 # SPA fallback: serve index.html for all non-file routes
 RUN printf 'server {\n\
@@ -48,19 +105,57 @@ RUN printf 'server {\n\
     root /usr/share/nginx/html;\n\
     index index.html;\n\
 \n\
+    # Pre-compressed assets are emitted by the Vite build (.gz + .br next to\n\
+    # each .js / .css / .html / .svg / .json / .wasm). nginx serves those\n\
+    # without spending any CPU at request time -- _static directives select\n\
+    # the right encoding by Accept-Encoding. Falls through to dynamic gzip\n\
+    # for any text/* response that did not get pre-compressed.\n\
+    brotli_static on;\n\
+    gzip_static on;\n\
+    gzip on;\n\
+    gzip_vary on;\n\
+    gzip_comp_level 6;\n\
+    gzip_min_length 1024;\n\
+    gzip_proxied any;\n\
+    gzip_types\n\
+        application/javascript\n\
+        application/json\n\
+        application/manifest+json\n\
+        application/wasm\n\
+        application/xml\n\
+        application/xml+rss\n\
+        application/xhtml+xml\n\
+        font/ttf\n\
+        font/otf\n\
+        image/svg+xml\n\
+        text/css\n\
+        text/javascript\n\
+        text/plain\n\
+        text/xml;\n\
+\n\
     # Cache hashed Vite assets aggressively -- filenames are content-hashed\n\
     location /assets/ {\n\
         expires 1y;\n\
         add_header Cache-Control "public, immutable";\n\
     }\n\
 \n\
-    # Everything else (index.html, sw.js, manifest.json, favicon, icons,\n\
-    # easy-large-logo.png) must revalidate every load -- without an\n\
-    # explicit Cache-Control browsers fall back to heuristic freshness\n\
-    # (~10%% of time since Last-Modified) and serve a stale index.html\n\
-    # that references deleted hashed-asset filenames after a deploy. nginx\n\
-    # adds ETag + Last-Modified automatically so revalidation returns 304\n\
-    # when unchanged. Applies to SPA fallback too (same location).\n\
+    # Static branding / icons / manifest -- safe to cache for 12h because\n\
+    # they are revisioned via the index.html load that pulls them.\n\
+    location ~* \\.(svg|ico|png|jpg|jpeg|webp|woff2?|ttf|otf)$ {\n\
+        expires 12h;\n\
+        add_header Cache-Control "public, max-age=43200, must-revalidate";\n\
+    }\n\
+    location = /manifest.json {\n\
+        expires 12h;\n\
+        add_header Cache-Control "public, max-age=43200, must-revalidate";\n\
+    }\n\
+\n\
+    # index.html / SPA fallback / sw.js MUST revalidate every load --\n\
+    # without an explicit Cache-Control browsers fall back to heuristic\n\
+    # freshness (~10%% of time since Last-Modified) and serve a stale\n\
+    # index.html that references deleted hashed-asset filenames after a\n\
+    # deploy. nginx adds ETag + Last-Modified automatically so revalidation\n\
+    # returns 304 when unchanged.\n\
     location / {\n\
         add_header Cache-Control "no-cache";\n\
         try_files $uri $uri/ /index.html;\n\

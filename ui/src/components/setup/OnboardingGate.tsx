@@ -1,8 +1,9 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { Loader2, Radio } from "lucide-react";
+import { Radio } from "lucide-react";
 import { useGatewayReadiness, type GatewayReadiness } from "@/gateway/useGatewayReadiness";
 import { useGateway } from "@/gateway/hooks";
+import { EasyLoader } from "@/components/EasyLoader";
 import { ProviderSetupScreen } from "./ProviderSetupScreen";
 
 // ---------------------------------------------------------------------------
@@ -101,7 +102,7 @@ function CheckingScreen() {
             </p>
           </div>
           <div className="flex items-center justify-center">
-            <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+            <EasyLoader size={22} label="Checking gateway" />
           </div>
         </div>
       </div>
