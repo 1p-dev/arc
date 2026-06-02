@@ -1,0 +1,258 @@
+// Tiny OpenAI-compatible HTTP server for deterministic compaction/overflow
+// tests. Implements exactly one endpoint, POST /v1/chat/completions, in both
+// non-streaming and streaming (SSE) forms. No auth -- bound to loopback only.
+//
+// Command grammar (parsed from the last user message, trimmed + lowercased):
+//   time      -> "The current server time is <ISO timestamp>"
+//   lorem N   -> N paragraphs of lorem ipsum, blank-line separated
+//   <other>   -> echo the user message back verbatim
+//
+// Context-window enforcement: prompt tokens are estimated as
+// ceil(JSON.stringify(messages).length / 4). If that exceeds the requested
+// model's window the server returns HTTP 400 whose body carries the substring
+// `context_window_exceeded`, which is what openclaw's
+// isLikelyContextOverflowError matches to trigger auto-compaction.
+//
+// Pure helpers (estimatePromptTokens / lastUserText / buildReply) are exported
+// for unit testing; the module imports node builtins only so it stays testable
+// without a gateway.
+
+import * as http from "node:http";
+
+import { contextWindowFor } from "./catalog.js";
+
+type Logger = { info: (m: string) => void; warn: (m: string) => void };
+
+const LOREM_PARAGRAPH =
+  "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod " +
+  "tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim " +
+  "veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea " +
+  "commodo consequat.";
+
+const MAX_LOREM_PARAGRAPHS = 50;
+
+interface ChatMessage {
+  role?: string;
+  content?: unknown;
+}
+
+interface ChatCompletionRequest {
+  model?: string;
+  messages?: ChatMessage[];
+  stream?: boolean;
+}
+
+/** Rough token estimate: ~4 chars per token over the serialised messages. */
+export function estimatePromptTokens(messages: unknown): number {
+  return Math.ceil(JSON.stringify(messages ?? []).length / 4);
+}
+
+function extractText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) =>
+        typeof part === "string" ? part : typeof (part as any)?.text === "string" ? (part as any).text : "",
+      )
+      .join(" ");
+  }
+  return "";
+}
+
+/** Text of the last message with role "user" (empty string if none). */
+export function lastUserText(messages: ChatMessage[] | undefined): string {
+  if (!Array.isArray(messages)) return "";
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]?.role === "user") return extractText(messages[i]?.content);
+  }
+  return "";
+}
+
+/**
+ * Map the last user message to a reply per the command grammar. `nowIso` is
+ * injected so callers (and tests) control the timestamp.
+ */
+export function buildReply(messages: ChatMessage[] | undefined, nowIso: string): string {
+  const text = lastUserText(messages);
+  const command = text.trim().toLowerCase();
+
+  if (command === "time") return `The current server time is ${nowIso}`;
+
+  const lorem = command.match(/^lorem\s+(\d+)$/);
+  if (lorem) {
+    const n = Math.min(Math.max(Number.parseInt(lorem[1], 10), 1), MAX_LOREM_PARAGRAPHS);
+    return Array.from({ length: n }, () => LOREM_PARAGRAPH).join("\n\n");
+  }
+
+  // Echo the original message verbatim (preserve casing).
+  return text;
+}
+
+function randomId(): string {
+  // Server-side only -- Math.random is fine for a fake completion id.
+  return "chatcmpl-" + Math.random().toString(36).slice(2, 14);
+}
+
+function nowUnix(): number {
+  return Math.floor(Date.now() / 1000);
+}
+
+function writeJson(res: http.ServerResponse, status: number, body: unknown): void {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    "content-type": "application/json",
+    "content-length": Buffer.byteLength(payload),
+  });
+  res.end(payload);
+}
+
+/** OpenAI-style context-overflow error body (carries `context_window_exceeded`). */
+export function overflowErrorBody(estimate: number, contextWindow: number, modelId: string) {
+  return {
+    error: {
+      type: "invalid_request_error",
+      code: "context_window_exceeded",
+      message: `Prompt of ~${estimate} tokens exceeds the context_window_exceeded limit of ${contextWindow} for model ${modelId}.`,
+    },
+  };
+}
+
+function nonStreamingBody(modelId: string, reply: string, promptTokens: number) {
+  const completionTokens = Math.ceil(reply.length / 4);
+  return {
+    id: randomId(),
+    object: "chat.completion",
+    created: nowUnix(),
+    model: modelId,
+    choices: [
+      {
+        index: 0,
+        message: { role: "assistant", content: reply },
+        finish_reason: "stop",
+      },
+    ],
+    usage: {
+      prompt_tokens: promptTokens,
+      completion_tokens: completionTokens,
+      total_tokens: promptTokens + completionTokens,
+    },
+  };
+}
+
+function streamChat(
+  res: http.ServerResponse,
+  modelId: string,
+  reply: string,
+  promptTokens: number,
+): void {
+  const id = randomId();
+  const created = nowUnix();
+  res.writeHead(200, {
+    "content-type": "text/event-stream",
+    "cache-control": "no-cache",
+    connection: "keep-alive",
+  });
+
+  const frame = (choices: unknown[], usage?: unknown) => {
+    const chunk: Record<string, unknown> = {
+      id,
+      object: "chat.completion.chunk",
+      created,
+      model: modelId,
+      choices,
+    };
+    if (usage) chunk.usage = usage;
+    res.write(`data: ${JSON.stringify(chunk)}\n\n`);
+  };
+
+  // Opening role delta, then one delta per whitespace-separated token.
+  frame([{ index: 0, delta: { role: "assistant" }, finish_reason: null }]);
+  const words = reply.length > 0 ? reply.split(/(\s+)/) : [];
+  for (const word of words) {
+    if (word.length === 0) continue;
+    frame([{ index: 0, delta: { content: word }, finish_reason: null }]);
+  }
+  frame([{ index: 0, delta: {}, finish_reason: "stop" }]);
+
+  const completionTokens = Math.ceil(reply.length / 4);
+  frame([], {
+    prompt_tokens: promptTokens,
+    completion_tokens: completionTokens,
+    total_tokens: promptTokens + completionTokens,
+  });
+  res.write("data: [DONE]\n\n");
+  res.end();
+}
+
+function handleChatCompletions(rawBody: string, res: http.ServerResponse, logger?: Logger): void {
+  let req: ChatCompletionRequest;
+  try {
+    req = JSON.parse(rawBody) as ChatCompletionRequest;
+  } catch {
+    writeJson(res, 400, {
+      error: { type: "invalid_request_error", message: "request body is not valid JSON" },
+    });
+    return;
+  }
+
+  const modelId = (req.model ?? "").trim();
+  const contextWindow = contextWindowFor(modelId);
+  if (contextWindow === undefined) {
+    writeJson(res, 400, {
+      error: {
+        type: "invalid_request_error",
+        code: "model_not_found",
+        message: `Unknown model ${modelId || "(none)"} for provider easy-dev-fake.`,
+      },
+    });
+    return;
+  }
+
+  const promptTokens = estimatePromptTokens(req.messages);
+  if (promptTokens > contextWindow) {
+    logger?.info(
+      `[dev-fake] overflow: model=${modelId} est=${promptTokens} > window=${contextWindow}`,
+    );
+    writeJson(res, 400, overflowErrorBody(promptTokens, contextWindow, modelId));
+    return;
+  }
+
+  const reply = buildReply(req.messages, new Date().toISOString());
+  if (req.stream) {
+    streamChat(res, modelId, reply, promptTokens);
+  } else {
+    writeJson(res, 200, nonStreamingBody(modelId, reply, promptTokens));
+  }
+}
+
+/** Build the bare HTTP server. Caller is responsible for listen()/close(). */
+export function createDevFakeServer(logger?: Logger): http.Server {
+  return http.createServer((req, res) => {
+    const url = req.url ?? "";
+    if (req.method !== "POST" || !url.startsWith("/v1/chat/completions")) {
+      writeJson(res, 404, {
+        error: { type: "invalid_request_error", message: `no route for ${req.method} ${url}` },
+      });
+      return;
+    }
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk) => {
+      body += chunk;
+    });
+    req.on("end", () => {
+      try {
+        handleChatCompletions(body, res, logger);
+      } catch (err) {
+        logger?.warn(`[dev-fake] handler error: ${err instanceof Error ? err.message : String(err)}`);
+        if (!res.headersSent) {
+          writeJson(res, 500, {
+            error: { type: "server_error", message: "fake provider handler failed" },
+          });
+        } else {
+          res.end();
+        }
+      }
+    });
+  });
+}

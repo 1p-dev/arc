@@ -1,0 +1,171 @@
+import { describe, it, expect, afterEach } from "vitest";
+import * as http from "node:http";
+
+import {
+  buildReply,
+  createDevFakeServer,
+  estimatePromptTokens,
+  lastUserText,
+  overflowErrorBody,
+} from "../../plugin/src/dev-fake-provider/server.js";
+import {
+  buildProviderModelDefs,
+  contextWindowFor,
+  DEV_FAKE_MODELS,
+} from "../../plugin/src/dev-fake-provider/catalog.js";
+
+const ISO = "2026-06-02T00:00:00Z";
+
+describe("dev-fake-provider command parsing", () => {
+  it("extracts the last user message text (string content)", () => {
+    const text = lastUserText([
+      { role: "user", content: "first" },
+      { role: "assistant", content: "ignored" },
+      { role: "user", content: "  Hello There  " },
+    ]);
+    expect(text).toBe("  Hello There  ");
+  });
+
+  it("extracts text from array (multimodal) content", () => {
+    const text = lastUserText([
+      { role: "user", content: [{ type: "text", text: "part one" }, { type: "text", text: "part two" }] },
+    ]);
+    expect(text).toBe("part one part two");
+  });
+
+  it("answers the `time` command with the injected timestamp", () => {
+    expect(buildReply([{ role: "user", content: "time" }], ISO)).toBe(
+      `The current server time is ${ISO}`,
+    );
+  });
+
+  it("treats `time` case-insensitively", () => {
+    expect(buildReply([{ role: "user", content: "  TIME " }], ISO)).toBe(
+      `The current server time is ${ISO}`,
+    );
+  });
+
+  it("produces N blank-line-separated lorem paragraphs", () => {
+    const reply = buildReply([{ role: "user", content: "lorem 3" }], ISO);
+    expect(reply.split("\n\n")).toHaveLength(3);
+    expect(reply.startsWith("Lorem ipsum")).toBe(true);
+  });
+
+  it("echoes anything else verbatim, preserving casing", () => {
+    expect(buildReply([{ role: "user", content: "Echo This BACK" }], ISO)).toBe("Echo This BACK");
+  });
+});
+
+describe("dev-fake-provider catalogue", () => {
+  it("resolves context windows for known ids only", () => {
+    expect(contextWindowFor("echo-16k")).toBe(16_000);
+    expect(contextWindowFor("echo-128k")).toBe(128_000);
+    expect(contextWindowFor("gpt-5.5")).toBeUndefined();
+  });
+
+  it("keeps every window at or above openclaw's 16k hard floor", () => {
+    for (const m of DEV_FAKE_MODELS) {
+      expect(m.contextWindow).toBeGreaterThanOrEqual(16_000);
+    }
+  });
+
+  it("builds one openai-completions model def per catalogue entry", () => {
+    const defs = buildProviderModelDefs();
+    expect(defs).toHaveLength(DEV_FAKE_MODELS.length);
+    for (const d of defs) {
+      expect(d.api).toBe("openai-completions");
+      expect(d.input).toEqual(["text"]);
+      expect(d.contextWindow).toBeGreaterThan(0);
+    }
+  });
+
+  it("estimates ~4 chars per token over the serialised messages", () => {
+    const messages = [{ role: "user", content: "x".repeat(400) }];
+    const est = estimatePromptTokens(messages);
+    expect(est).toBe(Math.ceil(JSON.stringify(messages).length / 4));
+  });
+
+  it("overflow error body carries the context_window_exceeded marker", () => {
+    const body = overflowErrorBody(50_000, 4_000, "echo-tiny");
+    expect(body.error.code).toBe("context_window_exceeded");
+    expect(body.error.message).toContain("context_window_exceeded");
+  });
+});
+
+describe("dev-fake-provider HTTP server", () => {
+  let server: http.Server | undefined;
+
+  afterEach(async () => {
+    if (server) {
+      await new Promise<void>((r) => server!.close(() => r()));
+      server = undefined;
+    }
+  });
+
+  async function start(): Promise<string> {
+    server = createDevFakeServer();
+    await new Promise<void>((r) => server!.listen(0, "127.0.0.1", () => r()));
+    const addr = server!.address();
+    if (!addr || typeof addr === "string") throw new Error("no address");
+    return `http://127.0.0.1:${addr.port}/v1/chat/completions`;
+  }
+
+  async function post(url: string, payload: unknown): Promise<{ status: number; json: any }> {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return { status: res.status, json: await res.json() };
+  }
+
+  it("returns a chat-completion for an in-window prompt", async () => {
+    const url = await start();
+    const { status, json } = await post(url, {
+      model: "echo-64k",
+      messages: [{ role: "user", content: "hello world" }],
+    });
+    expect(status).toBe(200);
+    expect(json.choices[0].message.content).toBe("hello world");
+    expect(json.usage.total_tokens).toBeGreaterThan(0);
+  });
+
+  it("returns 400 with context_window_exceeded when the prompt overflows", async () => {
+    const url = await start();
+    // echo-16k is 16 000 tokens => need > 64 000 chars of serialised messages.
+    const { status, json } = await post(url, {
+      model: "echo-16k",
+      messages: [{ role: "user", content: "padding ".repeat(10_000) }],
+    });
+    expect(status).toBe(400);
+    expect(json.error.code).toBe("context_window_exceeded");
+  });
+
+  it("rejects an unknown model id", async () => {
+    const url = await start();
+    const { status, json } = await post(url, {
+      model: "not-a-real-model",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(status).toBe(400);
+    expect(json.error.code).toBe("model_not_found");
+  });
+
+  it("streams SSE frames terminated by [DONE]", async () => {
+    const url = await start();
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "echo-64k",
+        stream: true,
+        messages: [{ role: "user", content: "one two" }],
+      }),
+    });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).toContain("chat.completion.chunk");
+    expect(text).toContain('"finish_reason":"stop"');
+    expect(text.trimEnd().endsWith("data: [DONE]")).toBe(true);
+  });
+});

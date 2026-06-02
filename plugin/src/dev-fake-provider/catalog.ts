@@ -1,0 +1,134 @@
+// Canonical definition of the dev fake-provider's models + agent.
+//
+// Single source of truth shared by:
+//   1. server.ts  -- enforces each model's context window on the fake HTTP
+//                     endpoint (overflow -> 400).
+//   2. index.ts   -- injects models.providers.easy-dev-fake into openclaw.json
+//                     (dispatchable + visible in models.list) and provisions a
+//                     dedicated dev-fake agent preconfigured to the fake models.
+//
+// IMPORTANT -- the 16k floor. openclaw blocks any model whose context window is
+// below CONTEXT_WINDOW_HARD_MIN_TOKENS (16_000, see
+// openclaw/src/agents/context-window-guard.ts). A blocked model is never
+// dispatched; the runner falls back to a real model instead. So every fake
+// window MUST be >= 16_000 to be selectable. (A 4_000-token "echo-tiny" was the
+// original plan, but it is unusable: it is always blocked and falls back to
+// Claude.) The smallest usable window, 16_000, still overflows almost any real
+// session, which is all the overflow/compaction tests need. A selectable model
+// that returns our 400 goes through overflow -> compaction (the desired path);
+// only a BLOCKED model triggers fallback.
+
+export const DEV_FAKE_PROVIDER_ID = "easy-dev-fake";
+// NOT 18790: that is OpenClaw's own internal bridge port (gateway uses
+// 18789 main + 18790 bridge, see SETUP.md), so defaulting there collides with
+// the gateway. Override with EASY_DEV_FAKE_PROVIDER_PORT if 19790 is taken.
+export const DEV_FAKE_DEFAULT_PORT = 19790;
+
+// Literal placeholder credential. The loopback server ignores Authorization,
+// but the openclaw model resolver still wants an apiKey to attach as the
+// Bearer token. It MUST be a literal string (not a SecretRef pointing at an
+// env var) -- a missing-env SecretRef crashes the gateway at boot. See the
+// note in plugin/src/inject-curated-models.ts.
+export const DEV_FAKE_API_KEY = "sk-easy-dev-fake-local";
+
+export interface DevFakeModel {
+  id: string;
+  contextWindow: number;
+  maxTokens: number;
+}
+
+// Window-explicit ids so the threshold is obvious at a glance. All >= 16_000.
+export const DEV_FAKE_MODELS: readonly DevFakeModel[] = [
+  { id: "echo-16k", contextWindow: 16_000, maxTokens: 4_096 },
+  { id: "echo-32k", contextWindow: 32_000, maxTokens: 4_096 },
+  { id: "echo-64k", contextWindow: 64_000, maxTokens: 8_192 },
+  { id: "echo-128k", contextWindow: 128_000, maxTokens: 8_192 },
+] as const;
+
+// One dedicated agent is provisioned per fake model when the flag is on, each
+// pinned to its window. A tester just talks to the agent whose window they want
+// to exercise -- dev-fake-16k overflows almost immediately (good for forcing
+// compaction), dev-fake-128k is comfortable for ordinary chat -- with no need
+// to juggle the /model directive.
+export const DEV_FAKE_AGENT_PREFIX = "dev-fake";
+
+/** Short window label for a model id, e.g. "echo-16k" -> "16k". */
+function windowLabel(modelId: string): string {
+  return modelId.replace(/^echo-/, "");
+}
+
+/** Agent id for a fake model, e.g. echo-16k -> "dev-fake-16k". */
+export function devFakeAgentId(model: DevFakeModel): string {
+  return `${DEV_FAKE_AGENT_PREFIX}-${windowLabel(model.id)}`;
+}
+
+/** Display name for a fake model's agent, e.g. "Dev Fake 16k". */
+export function devFakeAgentName(model: DevFakeModel): string {
+  return `Dev Fake ${windowLabel(model.id)}`;
+}
+
+/** Full model ref for a fake model, e.g. "easy-dev-fake/echo-16k". */
+export function devFakeModelRef(model: DevFakeModel): string {
+  return `${DEV_FAKE_PROVIDER_ID}/${model.id}`;
+}
+
+/** True if the agent id is one of ours (dev-fake-*). */
+export function isDevFakeAgentId(id: string): boolean {
+  return id === DEV_FAKE_AGENT_PREFIX || id.startsWith(`${DEV_FAKE_AGENT_PREFIX}-`);
+}
+
+/** Resolve the listener port from EASY_DEV_FAKE_PROVIDER_PORT, else the default. */
+export function resolveDevFakePort(): number {
+  const raw = (process.env.EASY_DEV_FAKE_PROVIDER_PORT ?? "").trim();
+  const n = raw ? Number.parseInt(raw, 10) : Number.NaN;
+  return Number.isInteger(n) && n > 0 && n < 65_536 ? n : DEV_FAKE_DEFAULT_PORT;
+}
+
+/** OpenAI-compatible base URL the provider config points at (loopback only). */
+export function devFakeBaseUrl(port: number = resolveDevFakePort()): string {
+  return `http://127.0.0.1:${port}/v1`;
+}
+
+/** Context window for a model id, or undefined if it is not one of ours. */
+export function contextWindowFor(modelId: string): number | undefined {
+  return DEV_FAKE_MODELS.find((m) => m.id === modelId.trim())?.contextWindow;
+}
+
+// Shape mirrors openclaw's ModelDefinitionConfig (see
+// openclaw/src/config/types.models.ts) for the entries written into
+// models.providers.<id>.models[].
+export interface DevFakeModelDef {
+  id: string;
+  name: string;
+  api: "openai-completions";
+  reasoning: boolean;
+  input: Array<"text">;
+  cost: { input: number; output: number; cacheRead: number; cacheWrite: number };
+  contextWindow: number;
+  maxTokens: number;
+}
+
+/** Build the openclaw.json model definitions for all fake models. */
+export function buildProviderModelDefs(): DevFakeModelDef[] {
+  return DEV_FAKE_MODELS.map((m) => ({
+    id: m.id,
+    name: m.id,
+    api: "openai-completions",
+    reasoning: false,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: m.contextWindow,
+    maxTokens: m.maxTokens,
+  }));
+}
+
+/** Build the models.providers.easy-dev-fake entry. */
+export function buildProviderEntry() {
+  return {
+    baseUrl: devFakeBaseUrl(),
+    api: "openai-completions" as const,
+    apiKey: DEV_FAKE_API_KEY,
+    auth: "api-key" as const,
+    models: buildProviderModelDefs(),
+  };
+}
