@@ -315,14 +315,32 @@ export type Job = {
 };
 
 /**
- * Lightweight job shape for list/dashboard views: the full {@link Job} minus
- * the two large free-text blobs (`description` and `plan`). Both are multi-KB
- * coordinator briefs that list rendering never reads — they're loaded on
- * demand via `job.get`. Dropping them is what keeps `job.list` responses small
- * even with many jobs; a list of full jobs runs to hundreds of KB, dominated
- * by `description`. Requested over the wire with `job.list { summary: true }`.
+ * Lightweight job shape for list/dashboard views, requested with
+ * `job.list { summary: true }`. The full {@link Job} minus the fields list
+ * rendering never reads, so `job.list` stays small even with many jobs:
+ *
+ * - `description` / `plan` — multi-KB free-text blobs (loaded on demand via
+ *   `job.get`); `description` alone dominates a full-fat list payload.
+ * - `team.members[].capabilities` — capability lists are never rendered in
+ *   the list; only the coordinator, member count, and config flags are.
+ * - `orchestrator` is reduced to the fields the list derives state from
+ *   (`deriveJobState` / `isActuallyRunning`): `pendingReview` keeps only its
+ *   `summary` (the hover title); `questions` / `callingSession` / `answer` and
+ *   the resume bookkeeping are dropped.
  */
-export type JobSummary = Omit<Job, "description" | "plan">;
+export type JobSummary = Omit<Job, "description" | "plan" | "team" | "orchestrator"> & {
+  team: {
+    coordinator: JobTeam["coordinator"];
+    members: Array<Pick<TeamMember, "agentId" | "role">>;
+    config: JobTeam["config"];
+  };
+  orchestrator?: {
+    needsResume?: boolean;
+    needsResumeReason?: string;
+    pendingReview?: { summary: string };
+    bailedOutAt?: string;
+  };
+};
 
 export type Run = {
   id: string;

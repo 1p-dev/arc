@@ -364,16 +364,35 @@ export type Job = {
 };
 
 /**
- * Job shape returned by the list endpoints: the full {@link Job} minus the two
- * large free-text blobs (`description`, `plan`) that list/dashboard views never
- * render. The full text is loaded on demand by {@link useJobDetail} via
- * `job.get`. Keeping `job.list` lean is what stops the dashboard re-sending
- * hundreds of KB on every refresh. List-rendering components and the
- * `lib/jobState` helpers type their input as `JobSummary` so the compiler
- * guarantees they never depend on a field the list omits. Mirrors the
- * plugin-side `JobSummary` in `plugin/src/types.ts`.
+ * Job shape returned by the list endpoints: the full {@link Job} minus the
+ * fields list/dashboard views never render, so `job.list` stays small even
+ * with many jobs. Mirrors the plugin-side `JobSummary` in
+ * `plugin/src/types.ts` (the server projects via `toJobSummary`):
+ *
+ * - `description` / `plan` — multi-KB free-text blobs, loaded on demand by
+ *   {@link useJobDetail} via `job.get`.
+ * - `team.members[].capabilities` — never rendered in the list.
+ * - `orchestrator` — only the fields `lib/jobState` derives state from;
+ *   `pendingReview` keeps just its `summary` (the hover title).
+ *
+ * List-rendering components and the `lib/jobState` helpers type their input as
+ * `JobSummary`, so the compiler rejects any read of a field the list omits. A
+ * full `Job` stays assignable to `JobSummary`, so detail-page callers (which
+ * fetch the full object) still satisfy those helpers.
  */
-export type JobSummary = Omit<Job, "description" | "plan">;
+export type JobSummary = Omit<Job, "description" | "plan" | "team" | "orchestrator"> & {
+  team: {
+    coordinator: JobTeam["coordinator"];
+    members: Array<Pick<TeamMember, "agentId" | "role">>;
+    config: JobTeam["config"];
+  };
+  orchestrator?: {
+    needsResume?: boolean;
+    needsResumeReason?: string;
+    pendingReview?: { summary: string };
+    bailedOutAt?: string;
+  };
+};
 
 export type Run = {
   id: string;
