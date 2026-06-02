@@ -97,7 +97,13 @@ interface ThreadProps {
 }
 // Auto-loading sentinel -- triggers loadOlder when visible for 100ms
 
-function LoadOlderSentinel({ loadOlder }: { loadOlder: () => void }) {
+function LoadOlderSentinel({
+  loadOlder,
+  rootRef,
+}: {
+  loadOlder: () => void;
+  rootRef?: RefObject<HTMLElement | null>;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const loadOlderRef = useRef(loadOlder);
   loadOlderRef.current = loadOlder;
@@ -105,6 +111,14 @@ function LoadOlderSentinel({ loadOlder }: { loadOlder: () => void }) {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    const root = rootRef?.current ?? null;
+    // Prefetch the next older page ~one viewport-height BEFORE the sentinel
+    // reaches the top, so content fills in above the user rather than making
+    // them hit the empty top first. A positive top rootMargin grows the root's
+    // top edge by a page, so the sentinel counts as "visible" while it's still
+    // a screen away. Scope the observer's root to the scroll container so "a
+    // page" is exactly its height.
+    const pageMargin = root && root.clientHeight > 0 ? Math.round(root.clientHeight) : 800;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const observer = new IntersectionObserver(
       ([entry]) => {
@@ -115,14 +129,14 @@ function LoadOlderSentinel({ loadOlder }: { loadOlder: () => void }) {
           timer = null;
         }
       },
-      { threshold: 0 },
+      { root, rootMargin: `${pageMargin}px 0px 0px 0px`, threshold: 0 },
     );
     observer.observe(el);
     return () => {
       observer.disconnect();
       if (timer) clearTimeout(timer);
     };
-  }, []);
+  }, [rootRef]);
 
   return (
     <div ref={ref} className="w-full py-2 flex items-center justify-center">
@@ -139,68 +153,71 @@ function NowProvider({ children }: { children: ReactNode }) {
   return <NowContext.Provider value={now}>{children}</NowContext.Provider>;
 }
 
-/** Floating "New messages" pill, shown above the composer when messages arrive
- *  while the operator is scrolled up; clicking it jumps to the bottom. Driven
- *  off the viewport DOM node (not assistant-ui internals) so we keep the
- *  library's "stay pinned only when already at bottom" behaviour and add the
- *  notification on top of it. */
-function NewMessagesPill({
+/** Floating jump-to-bottom affordance above the composer, shown whenever the
+ *  operator is scrolled clear of the bottom (~20% of a screen). One slot, two
+ *  labels: "New messages" when content has arrived/grown below since they left
+ *  the bottom, otherwise "Scroll to end" (just reading back through history).
+ *  Clicking jumps to the bottom with an instant scroll so assistant-ui re-pins
+ *  and follows the stream. Driven off the viewport DOM node, not assistant-ui
+ *  internals. */
+function ScrollToBottomPill({
   viewportRef,
   contentRef,
 }: {
   viewportRef: RefObject<HTMLDivElement>;
   contentRef: RefObject<HTMLDivElement>;
 }) {
-  const [show, setShow] = useState(false);
-  // The content height last seen while the operator was at the bottom. New
-  // content -- a fresh message OR an existing reply streaming in -- pushes
-  // scrollHeight past this baseline while scrolled up, which is what surfaces
-  // the pill. Tracking height (not message count) catches streaming replies,
-  // which grow one message rather than adding a new one.
-  const baselineRef = useRef(0);
-  const initialisedRef = useRef(false);
+  // Identity of the newest message, keyed by its timestamp. The window is
+  // end-anchored, so the last message is always the newest; its createdAt is
+  // prepend-invariant (loading older history above never changes it) -- unlike
+  // the assistant-ui id, which falls back to a positional `msg-<index>` for
+  // messages without a transcript seq and so shifts when history is prepended.
+  // It changes when a reply is appended. isRunning covers a reply still
+  // streaming into that last message (createdAt is fixed at creation).
+  const newestKey = useAuiState((s) => {
+    const m = s.thread.messages;
+    const last = m[m.length - 1];
+    return last ? (last.createdAt?.getTime() ?? null) : null;
+  });
+  const isRunning = useAuiState((s) => s.thread.isRunning);
 
+  const [nearBottom, setNearBottom] = useState(true);
+  const seenKeyRef = useRef(newestKey);
+
+  // Pure geometry for show/hide: within ~20% of a screen from the bottom counts
+  // as "following" (a smaller slack made a streamed reply that landed just short
+  // keep re-triggering). Recompute on scroll and on content resize -- a reply
+  // growing, or history loading in, fires no scroll event.
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
-
-    // "Following" means within ~20% of a screen from the bottom. A smaller slack
-    // made a streaming reply that landed just short of the bottom keep
-    // re-triggering the pill; 20% absorbs that and counts it as still following.
-    const isNearBottom = () =>
-      el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * 0.2;
-
-    const sync = () => {
-      if (!initialisedRef.current) {
-        // First measurement: treat whatever is already there as seen.
-        initialisedRef.current = true;
-        baselineRef.current = el.scrollHeight;
-        setShow(false);
-        return;
-      }
-      if (isNearBottom()) {
-        baselineRef.current = el.scrollHeight;
-        setShow(false);
-      } else if (el.scrollHeight > baselineRef.current + 4) {
-        setShow(true);
-      }
-    };
-
-    sync();
-    el.addEventListener("scroll", sync, { passive: true });
-    // Content growth (a streaming reply) fires no scroll event, so observe the
-    // message list's size directly.
-    const ro = new ResizeObserver(sync);
+    const update = () =>
+      setNearBottom(el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * 0.2);
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const ro = new ResizeObserver(update);
     if (contentRef.current) ro.observe(contentRef.current);
     return () => {
-      el.removeEventListener("scroll", sync);
+      el.removeEventListener("scroll", update);
       ro.disconnect();
     };
   }, [viewportRef, contentRef]);
 
-  if (!show) return null;
+  // While at the bottom, the newest message counts as seen.
+  useEffect(() => {
+    if (nearBottom) seenKeyRef.current = newestKey;
+  }, [nearBottom, newestKey]);
+
+  const visible = !nearBottom;
+  // Reading back through history (newest message unchanged, nothing running) ->
+  // "Scroll to end"; a reply appended or streaming below since we left the
+  // bottom -> "New messages". The "seen" key is cleared above on return to the
+  // bottom, so this latches until then.
+  const hasNew = isRunning || newestKey !== seenKeyRef.current;
 
   return (
+    // Always mounted so the pill can animate both in and out; visibility and
+    // interactivity toggle by class. The springy easing gives the bounce.
     <div className="pointer-events-none absolute inset-x-0 bottom-full mb-2 flex justify-center z-20">
       <button
         type="button"
@@ -211,10 +228,17 @@ function NewMessagesPill({
           // the bottom lets assistant-ui re-pin and follow the stream.
           el?.scrollTo({ top: el.scrollHeight, behavior: "auto" });
         }}
-        className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-lg ring-1 ring-black/5 transition-colors hover:bg-primary/90"
+        aria-hidden={!visible}
+        tabIndex={visible ? 0 : -1}
+        className={cn(
+          "inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-lg ring-1 ring-black/5 hover:bg-primary/90 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]",
+          visible
+            ? "scale-100 opacity-100 translate-y-0 pointer-events-auto"
+            : "scale-50 opacity-0 translate-y-1 pointer-events-none",
+        )}
       >
         <ArrowDown className="h-3.5 w-3.5" />
-        New messages
+        {hasNew ? "New messages" : "Scroll to end"}
       </button>
     </div>
   );
@@ -328,6 +352,51 @@ const Thread = ({
     tryScroll();
   }, [adjustedScrollIndex]);
 
+  // --- Load-older scroll anchoring ---
+  // When older messages prepend (a local window widen OR a fetched older page),
+  // the viewport grows at the TOP. Without compensation the user is left pinned
+  // at the top sentinel -- which looks like a fresh spinner starting and keeps
+  // re-triggering the loader. Capture the scroll position the moment load-older
+  // fires, then once the content grows push scrollTop down by the inserted
+  // height so the user stays on the message they were reading and the new text
+  // appears above them. Gated on a pending flag so streaming replies at the
+  // bottom are never compensated.
+  const anchorPendingRef = useRef(false);
+  const anchorScrollHeightRef = useRef(0);
+  const anchorScrollTopRef = useRef(0);
+  const anchorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const anchoredLoadOlder = useCallback(() => {
+    const el = viewportRef.current;
+    if (el) {
+      anchorScrollHeightRef.current = el.scrollHeight;
+      anchorScrollTopRef.current = el.scrollTop;
+      anchorPendingRef.current = true;
+      // Safety: if nothing grows (already at the start of history), drop the
+      // anchor so a later streaming reply isn't wrongly compensated.
+      if (anchorTimerRef.current) clearTimeout(anchorTimerRef.current);
+      anchorTimerRef.current = setTimeout(() => { anchorPendingRef.current = false; }, 1500);
+    }
+    loadOlder();
+  }, [loadOlder]);
+
+  useEffect(() => {
+    const content = contentRef.current;
+    const el = viewportRef.current;
+    if (!content || !el) return;
+    const ro = new ResizeObserver(() => {
+      if (!anchorPendingRef.current) return;
+      const grewBy = el.scrollHeight - anchorScrollHeightRef.current;
+      if (grewBy > 0) {
+        el.scrollTop = anchorScrollTopRef.current + grewBy;
+        anchorPendingRef.current = false;
+        if (anchorTimerRef.current) { clearTimeout(anchorTimerRef.current); anchorTimerRef.current = null; }
+      }
+    });
+    ro.observe(content);
+    return () => { ro.disconnect(); if (anchorTimerRef.current) clearTimeout(anchorTimerRef.current); };
+  }, []);
+
   return (
     <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
     <HandoffContext.Provider value={useMemo(() => ({ fromAgentId: handoffFromAgentId ?? null }), [handoffFromAgentId])}>
@@ -366,7 +435,7 @@ const Thread = ({
         </ThreadPrimitive.Empty>
         <div ref={contentRef} className={cn("space-y-4 w-full", compact ? "" : "max-w-[720px] mx-auto", centered && "hidden")}>
 
-        {hasOlder && <LoadOlderSentinel loadOlder={loadOlder} />}
+        {hasOlder && <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} />}
         <ThreadPrimitive.Messages
           components={{
             UserMessage,
@@ -383,7 +452,7 @@ const Thread = ({
       </div>
       <ScrollOnUserSend viewportRef={viewportRef} />
       <div className="relative">
-        <NewMessagesPill viewportRef={viewportRef} contentRef={contentRef} />
+        <ScrollToBottomPill viewportRef={viewportRef} contentRef={contentRef} />
         <Composer extra={composerExtra} placeholder={placeholder} compact={compact} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} />
       </div>
       {centered && !voiceMode && centerFooter}

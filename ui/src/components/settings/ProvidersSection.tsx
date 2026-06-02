@@ -134,7 +134,7 @@ function pickTestModel(models: ModelEntry[], provider: string): ModelEntry | und
 // Component
 // ---------------------------------------------------------------------------
 
-export function ProvidersSection() {
+export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConnect?: boolean } = {}) {
   const gw = useGateway();
   const { status } = useGatewayStatus();
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
@@ -164,9 +164,19 @@ export function ProvidersSection() {
         const cfg = (configRes.payload as { config?: { models?: { providers?: Record<string, unknown> } } }).config;
         const customProviders = cfg?.models?.providers ?? {};
         const known = new Set(list.map((p) => p.provider));
+        // inject-curated-models writes KEYLESS anthropic/openai/openai-codex
+        // entries on every boot so the curated default models stay dispatchable.
+        // They are NOT user-managed providers: listing them here makes them look
+        // removable, but the next boot re-injects them -- the "I deleted ChatGPT
+        // and it came back" bug. Skip the keyless curated ids. Operator-configured
+        // providers (real apiKey) and keyless local providers (e.g. ollama) still
+        // show. Mirrors checkOnboardStatus + useConnectedModels.
+        const curatedProviderIds = new Set(["anthropic", "openai", "openai-codex"]);
         for (const [id, entry] of Object.entries(customProviders)) {
           if (!known.has(id) && entry && typeof entry === "object") {
             const e = entry as { apiKey?: string };
+            const hasKey = typeof e.apiKey === "string" && e.apiKey.trim().length > 0;
+            if (!hasKey && curatedProviderIds.has(id)) continue;
             const preview = e.apiKey ? `${e.apiKey.slice(0, 4)}...${e.apiKey.slice(-4)}` : "";
             list.push({ provider: id, source: "env", type: "api_key", preview, id: `${id}:config` });
           }
@@ -627,6 +637,7 @@ export function ProvidersSection() {
               embedded
               onSuccess={handleAddSuccess}
               initialProviderId={modalProviderId}
+              forceDefaultOnConnect={forceDefaultOnConnect}
             />
           </div>
         </div>

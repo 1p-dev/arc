@@ -5,6 +5,7 @@ import {
   sessionIndexOnEnd,
   sessionIndexOnMessage,
   sessionIndexOnStart,
+  sessionIndexSetLastTurnPromptTokens,
 } from "../session-index.js";
 import { emitSessionIndexUpdated } from "../events/publishers.js";
 import { autoTouchForSession as autoTouchForSessionV4 } from "../runtime/dispatcher.js";
@@ -106,11 +107,38 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
     if (!usage) return;
     const input = typeof usage.input === "number" ? usage.input : 0;
     const output = typeof usage.output === "number" ? usage.output : 0;
-    if (input === 0 && output === 0) return;
+    // Last-turn outgoing prompt size = fresh input + cached prompt prefix
+    // (read + write). This is what actually has to fit a candidate model's
+    // window when the user is offered a /model switch -- the cumulative
+    // `inputTokens` figure is per-session and grows past any window on long
+    // chats even when the real prompt has been compacted down. The model
+    // picker (UI side) prefers `lastTurnPromptTokens` over the cumulative.
+    const cacheRead = typeof usage.cacheRead === "number" ? usage.cacheRead : 0;
+    const cacheWrite = typeof usage.cacheWrite === "number" ? usage.cacheWrite : 0;
+    const lastTurnPromptTokens = input + cacheRead + cacheWrite;
+    if (input === 0 && output === 0 && lastTurnPromptTokens === 0) return;
     try {
-      sessionIndexAddTokens(sessionKey, input, output);
+      sessionIndexAddTokens(sessionKey, input, output, lastTurnPromptTokens);
     } catch (err) {
       api.logger.warn(`session-index: llm_output failed: ${err}`);
+    }
+  });
+
+  // Compaction trims the transcript on disk and emits `after_compaction` with
+  // the POST-compaction tokenCount. No `llm_output` fires (no API call) so
+  // `lastTurnPromptTokens` would otherwise sit at the stale pre-compaction
+  // value until the operator's next message -- which keeps the model picker
+  // reporting "Too small" on a thread the operator has just compacted. Write
+  // the post-compaction size directly so the picker rechecks immediately.
+  api.on("after_compaction", (_event: any, ctx: any) => {
+    const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+    if (!sessionKey) return;
+    const tokenCount = typeof _event.tokenCount === "number" ? _event.tokenCount : null;
+    if (tokenCount == null || !Number.isFinite(tokenCount) || tokenCount < 0) return;
+    try {
+      sessionIndexSetLastTurnPromptTokens(sessionKey, tokenCount);
+    } catch (err) {
+      api.logger.warn(`session-index: after_compaction failed: ${err}`);
     }
   });
 }

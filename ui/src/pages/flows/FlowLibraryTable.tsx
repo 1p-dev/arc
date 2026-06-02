@@ -327,7 +327,41 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
     }
   }, [gw, refresh]);
 
+  // Build the chat URL for a flow. `autoStart` adds `&autoStart=1` so
+  // the chat auto-sends a "start the flow" message once the agent is
+  // ready -- used by the llm-stepped Run path. The session key is
+  // deterministic per (workspace, flow path) so reopening a flow
+  // resumes the same conversation instead of burning a fresh session.
+  const openFlowChat = useCallback((f: FlowSummary, opts?: { autoStart?: boolean }) => {
+    const slug = `${f.workspaceId}::${toWorkspaceRelative(f.path)}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 120);
+    const sessionKey = `agent:main:aa:flow-edit-${slug}`;
+    resetChat();
+    const params = new URLSearchParams({
+      flowEdit: toWorkspaceRelative(f.path),
+      wsId: f.workspaceId,
+      flowName: f.name,
+    });
+    if (opts?.autoStart) params.set("autoStart", "1");
+    navigate(`/chat/${sessionKey.replaceAll(":", "/")}?${params}`);
+  }, [navigate, resetChat]);
+
+  const openFlowEditor = useCallback((f: FlowSummary) => openFlowChat(f), [openFlowChat]);
+
   const onRunLatestBuild = useCallback(async (f: FlowSummary) => {
+    // llm-stepped flows have no compiled artifact and no spawned run
+    // path -- they run inline inside a chat session via flow_step. Open
+    // the flow's chat and tag the URL with autoStart=1 so the agent
+    // immediately fires flow_step instead of waiting for the operator
+    // to type. agent + state-machine flows go through flow.runs.start.
+    if (f.shape === "llm-stepped") {
+      toast.info("llm-stepped flow — starting in chat");
+      openFlowChat(f, { autoStart: true });
+      return;
+    }
     const id = `run:${flowKey(f)}`;
     markBusy(id, true);
     try {
@@ -353,27 +387,7 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
     } finally {
       markBusy(id, false);
     }
-  }, [gw, markBusy, navigate, refresh, refreshBuilds]);
-
-  const openFlowEditor = useCallback((f: FlowSummary) => {
-    // Deterministic session key per (workspace, flow path) so clicking
-    // Edit on the same flow resumes the same conversation instead of
-    // burning a fresh session every click. Operators expect to see
-    // their previous edit history when reopening a flow.
-    const slug = `${f.workspaceId}::${toWorkspaceRelative(f.path)}`
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 120);
-    const sessionKey = `agent:main:aa:flow-edit-${slug}`;
-    resetChat();
-    const params = new URLSearchParams({
-      flowEdit: toWorkspaceRelative(f.path),
-      wsId: f.workspaceId,
-      flowName: f.name,
-    });
-    navigate(`/chat/${sessionKey.replaceAll(":", "/")}?${params}`);
-  }, [navigate, resetChat]);
+  }, [gw, markBusy, navigate, openFlowChat, refresh, refreshBuilds]);
 
   // Bubble count up for the page title without mutating parent state during
   // render.
@@ -722,6 +736,7 @@ function FlowRow({
                       busyIds={busyIds}
                       onToggleTrigger={onToggleTrigger}
                       onTestFire={onTestFire}
+                      shape={flow.shape}
                     />
                   )}
                   {latestBuild && (
@@ -871,13 +886,20 @@ function TriggersBlock({
   busyIds,
   onToggleTrigger,
   onTestFire,
+  shape,
 }: {
   workspaceId: string;
   triggers: FlowTriggerSummary[];
   busyIds: Set<string>;
   onToggleTrigger: (t: FlowTriggerSummary) => void | Promise<void>;
   onTestFire: (t: FlowTriggerSummary) => void | Promise<void>;
+  shape: FlowShape;
 }) {
+  // llm-stepped flows can't be fired from a trigger -- they need a driver
+  // session to run flow_step against, which a cron/event handler doesn't
+  // have. Disable test-fire with a clear tooltip rather than producing the
+  // backend's misleading "no accepted build" error.
+  const triggersUnfireable = shape === "llm-stepped";
   return (
     <DetailBlock label="Triggers">
       <div className="space-y-1.5">
@@ -932,9 +954,11 @@ function TriggersBlock({
                     variant="ghost"
                     size="icon"
                     className="h-7 w-7"
-                    disabled={busy}
+                    disabled={busy || triggersUnfireable}
                     onClick={() => void onTestFire(t)}
-                    title="Test fire"
+                    title={triggersUnfireable
+                      ? "llm-stepped flows need a chat session to drive them; triggers can't fire them directly"
+                      : "Test fire"}
                     aria-label="Test fire"
                   >
                     <Play className="h-3.5 w-3.5" />

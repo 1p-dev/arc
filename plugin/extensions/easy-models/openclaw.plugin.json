@@ -1,9 +1,9 @@
 {
   "id": "easy-models",
   "name": "Easy Models (curated)",
-  "description": "Plugin-owned curated model catalogues for Anthropic, OpenAI, and OpenAI Codex. Adding a new model is a plugin-only edit.",
+  "description": "Plugin-owned curated model catalogues for Anthropic, OpenAI, OpenAI Codex, and xAI. Adding a new model is a plugin-only edit.",
   "enabledByDefault": true,
-  "providers": ["easy-curated-anthropic", "easy-curated-openai", "easy-curated-openai-codex"],
+  "providers": ["easy-curated-anthropic", "easy-curated-openai", "easy-curated-openai-codex", "easy-curated-xai"],
   "configSchema": {
     "type": "object",
     "additionalProperties": false,

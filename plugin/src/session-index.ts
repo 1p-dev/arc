@@ -22,6 +22,8 @@ export type SessionIndexRow = {
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
+  /** Size of the most recent outgoing prompt (input + cacheRead + cacheWrite for the last llm_output). NOT cumulative. See db.ts schema comment. */
+  lastTurnPromptTokens: number;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
@@ -196,6 +198,7 @@ function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
     inputTokens: Number(row.inputTokens ?? 0),
     outputTokens: Number(row.outputTokens ?? 0),
     totalTokens: Number(row.totalTokens ?? 0),
+    lastTurnPromptTokens: Number(row.lastTurnPromptTokens ?? 0),
     createdAt: String(row.createdAt ?? ""),
     updatedAt: String(row.updatedAt ?? ""),
     deletedAt: row.deletedAt != null ? String(row.deletedAt) : null,
@@ -374,6 +377,26 @@ export function sessionIndexSetModel(sessionKey: string, model: string): void {
   ).run(...sqlParams(model, now(), sessionKey));
 }
 
+/**
+ * Replace `lastTurnPromptTokens` directly, without bumping inputTokens or any
+ * other field. Used by the `after_compaction` hook: compaction trims the
+ * transcript on disk but emits no `llm_output`, so the per-turn column would
+ * otherwise stay at its stale pre-compaction value until the next message --
+ * which is exactly what makes the model picker continue to report "Too small"
+ * on a thread the operator has just compacted.
+ *
+ * `tokens` is the post-compaction token count from the after_compaction event.
+ * Accepts 0 (a reset to empty); rejects negatives and non-finite values.
+ */
+export function sessionIndexSetLastTurnPromptTokens(sessionKey: string, tokens: number): void {
+  if (!sessionKey) return;
+  if (typeof tokens !== "number" || !Number.isFinite(tokens) || tokens < 0) return;
+  const db = getDb();
+  db.prepare(
+    "UPDATE session_index SET lastTurnPromptTokens = ?, updatedAt = ? WHERE sessionKey = ?",
+  ).run(...sqlParams(Math.floor(tokens), now(), sessionKey));
+}
+
 /** Update title on a session (called when UI or auto-title sets a label). */
 export function sessionIndexSetTitle(sessionKey: string, title: string | null): void {
   const db = getDb();
@@ -429,8 +452,24 @@ export function sessionIndexSetKind(sessionKey: string, kind: string | null): vo
   ).run(...sqlParams(sessionKey, agentId, ts, ts, kind));
 }
 
-/** Accumulate token usage from an LLM call. */
-export function sessionIndexAddTokens(sessionKey: string, input: number, output: number): void {
+/**
+ * Accumulate token usage from an LLM call.
+ *
+ * `input` / `output` accumulate (CUMULATIVE across all turns of the session).
+ *
+ * `lastTurnPromptTokens` REPLACES (= size of THIS turn's outgoing prompt:
+ * `input + cacheRead + cacheWrite`). When undefined / non-positive the field
+ * is left untouched -- callers that don't have the cache figures keep the
+ * previous turn's number rather than zeroing it out. Used by the model
+ * picker's fit check, since cumulative inputTokens can vastly exceed the
+ * actual prompt size on long sessions and falsely block valid switches.
+ */
+export function sessionIndexAddTokens(
+  sessionKey: string,
+  input: number,
+  output: number,
+  lastTurnPromptTokens?: number,
+): void {
   if (!sessionKey) return;
   const db = getDb();
   const ts = now();
@@ -444,14 +483,29 @@ export function sessionIndexAddTokens(sessionKey: string, input: number, output:
        deletedAt = NULL`,
   ).run(...sqlParams(sessionKey, agentId, ts, ts));
 
-  db.prepare(
-    `UPDATE session_index SET
-       inputTokens  = inputTokens + ?,
-       outputTokens = outputTokens + ?,
-       totalTokens  = totalTokens + ? + ?,
-       updatedAt    = ?
-     WHERE sessionKey = ?`,
-  ).run(...sqlParams(input, output, input, output, ts, sessionKey));
+  const updateLastTurn =
+    typeof lastTurnPromptTokens === "number" && Number.isFinite(lastTurnPromptTokens) && lastTurnPromptTokens > 0;
+
+  if (updateLastTurn) {
+    db.prepare(
+      `UPDATE session_index SET
+         inputTokens          = inputTokens + ?,
+         outputTokens         = outputTokens + ?,
+         totalTokens          = totalTokens + ? + ?,
+         lastTurnPromptTokens = ?,
+         updatedAt            = ?
+       WHERE sessionKey = ?`,
+    ).run(...sqlParams(input, output, input, output, lastTurnPromptTokens, ts, sessionKey));
+  } else {
+    db.prepare(
+      `UPDATE session_index SET
+         inputTokens  = inputTokens + ?,
+         outputTokens = outputTokens + ?,
+         totalTokens  = totalTokens + ? + ?,
+         updatedAt    = ?
+       WHERE sessionKey = ?`,
+    ).run(...sqlParams(input, output, input, output, ts, sessionKey));
+  }
 }
 
 // ---------------------------------------------------------------------------

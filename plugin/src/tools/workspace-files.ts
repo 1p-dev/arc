@@ -214,6 +214,48 @@ export function createWorkspaceListFilesTool() {
 // workspace_read_file — read file contents
 // ---------------------------------------------------------------------------
 
+// Two failure modes hit on llm-stepped flow starts:
+//   A. Agent reads FLOW.md and executes the steps inline (calling RUN SKILL /
+//      RUN HELPER targets directly), bypassing the harness. No flow_runs row.
+//   B. Agent reads FLOW.md, claims "already done" with a fake inline_<hex>
+//      run id, never calls flow_step. No flow_runs row.
+// Both are "didn't engage flow_step" — and both start with a FLOW.md read.
+// So whenever workspace_read_file serves an llm-stepped FLOW.md, attach a
+// short harnessReminder pointing at the right path. Authoring/discussion
+// reads see it too (harmless context aligning with the skill); freelance
+// attempts get corrected at the earliest possible moment.
+function detectLlmSteppedFlowMd(relPath: string, content: string): boolean {
+  if (!relPath) return false;
+  // Match the file name as the final segment regardless of separator style
+  // (the same call accepts `flows/<name>/FLOW.md` and absolute paths).
+  const name = relPath.split(/[/\\]/).pop()?.toUpperCase() ?? "";
+  if (name !== "FLOW.MD") return false;
+  // Parse `## Shape` section value. Accept backticks/whitespace.
+  // The shape line is on its own bullet/line after the heading.
+  const m = content.match(/^##\s+Shape\s*\n+\s*`?([a-z-]+)`?\s*$/im);
+  return m ? m[1].toLowerCase() === "llm-stepped" : false;
+}
+
+function buildHarnessReminder(flowName: string | null): string {
+  const nameSnippet = flowName ? `"${flowName}"` : "<flow-name>";
+  return (
+    "This FLOW.md declares `shape: llm-stepped`. Do NOT execute the steps inline by calling RUN SKILL / RUN HELPER targets directly — that bypasses the harness, leaves no `flow_runs` row, and gives up the StepBriefing scope anti-drift + durability across compaction. To run it, drive it via `flow_step`:\n" +
+    `  1. tools_load({toolsets:["flow-runs"]}) → NO_REPLY (platform invariant: schemas attach on the NEXT turn — see nano-tool-naming).\n` +
+    `  2. flow_step({action:"start", flowName:${nameSnippet}}) IMMEDIATELY on the next turn, before anything else.\n` +
+    `  3. Loop: do the step, flow_step({action:"complete", runId, result}), receive next StepBriefing, repeat.\n` +
+    "If you find yourself reading FLOW.md to 'figure out what to do' — stop, start the harness instead. If you're authoring/discussing the flow (not running it), this reminder is harmless context. See llm-stepped-flow-router + flowdown-executor skills."
+  );
+}
+
+function flowNameFromPath(relPath: string): string | null {
+  // Expect a path like `flows/<flow-name>/FLOW.md` (with possible basePath
+  // prefix already trimmed). Pick the segment immediately preceding FLOW.md.
+  const parts = relPath.split(/[/\\]/);
+  const idx = parts.findIndex((p) => p.toUpperCase() === "FLOW.MD");
+  if (idx <= 0) return null;
+  return parts[idx - 1] || null;
+}
+
 export function createWorkspaceReadFileTool() {
   return {
     name: "workspace_read_file",
@@ -238,14 +280,18 @@ export function createWorkspaceReadFileTool() {
         const linkPath = basePath ? `${basePath}/${relPath}` : relPath;
         const workspaceLink = `[${result.fileName}](workspace://${workspaceId}/${linkPath})`;
 
-        return ok({
+        const response: Record<string, unknown> = {
           fileName: result.fileName,
           mimeType: result.mimeType,
           size: result.size,
           encoding: isTextMime(result.mimeType) ? "utf-8" : "base64",
           workspaceLink,
           content,
-        });
+        };
+        if (isTextMime(result.mimeType) && detectLlmSteppedFlowMd(linkPath, content)) {
+          response.harnessReminder = buildHarnessReminder(flowNameFromPath(linkPath));
+        }
+        return ok(response);
       } catch (error) {
         return err("workspace_read_file_failed", (error as Error).message);
       }

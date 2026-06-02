@@ -129,14 +129,22 @@ export default function FlowRunsTable({ onTotalChange }: FlowRunsTableProps) {
   }, [total, onTotalChange]);
 
   const filtered = useMemo(() => {
-    if (!query) return runs;
-    const q = query.toLowerCase();
-    return runs.filter(
-      (r) =>
-        r.flowName.toLowerCase().includes(q) ||
-        r.flowPath.toLowerCase().includes(q) ||
-        (r.currentStep && r.currentStep.toLowerCase().includes(q)) ||
-        r.id.toLowerCase().includes(q),
+    const base = query
+      ? runs.filter((r) => {
+          const q = query.toLowerCase();
+          return (
+            r.flowName.toLowerCase().includes(q) ||
+            r.flowPath.toLowerCase().includes(q) ||
+            (r.currentStep && r.currentStep.toLowerCase().includes(q)) ||
+            r.id.toLowerCase().includes(q)
+          );
+        })
+      : runs;
+    // Latest run first. The backend already orders by startedAt DESC,
+    // but we sort defensively in case a future call path returns
+    // unordered data or the page is mixed across status filters.
+    return [...base].sort(
+      (a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime(),
     );
   }, [runs, query]);
 
@@ -226,7 +234,7 @@ export default function FlowRunsTable({ onTotalChange }: FlowRunsTableProps) {
                 <th className="text-left font-medium px-4 py-3">Flow</th>
                 <th className="text-left font-medium px-4 py-3">Status</th>
                 <th className="text-left font-medium px-4 py-3">Current step</th>
-                <th className="text-left font-medium px-4 py-3">Started</th>
+                <th className="text-left font-medium px-4 py-3">Last run</th>
                 <th className="text-left font-medium px-4 py-3">Duration</th>
                 <th className="text-left font-medium px-4 py-3">Events</th>
                 <th className="w-10 px-4 py-3"></th>

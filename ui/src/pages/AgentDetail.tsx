@@ -21,6 +21,7 @@ import type { ModelChoice, SessionRow as SessionRowData } from "@/monitors/hooks
 import { GatewayContext } from "@/gateway/store";
 import type { GatewayClient } from "@/gateway/client";
 import { useGatewayStatus } from "@/gateway/hooks";
+import { chatDebug } from "@/lib/chat-debug";
 import { useSession } from "@/contexts/SessionContext";
 import { SessionRow } from "@/components/SessionRow";
 import { sessionTitle, formatAge } from "@/components/session-helpers";
@@ -1687,11 +1688,26 @@ function AgentChatsPage({ agentId, agentName, namedWorkspaceId, pendingSession, 
   const handleOpenSession = async (key: string) => {
     if (key === activeKey) return;
     setLoadingHistory(true);
+    // This fetch GATES the spinner the user stares at. Use the indexed,
+    // paginated RPC to fetch only the latest page (O(page) read via the
+    // byte-offset index) for instant first paint. Fall back to chat.history if
+    // chat.history.page isn't available (e.g. plugin not yet deployed) so the
+    // open never breaks. useChatSync then polls chat.history for the
+    // authoritative recent set + run status, and load-older pages back further.
+    const openT0 = Date.now();
     try {
-      const res = await gw.request("chat.history", { sessionKey: key, limit: 500 });
+      let res = await gw.request("chat.history.page", { sessionKey: key, limit: 80 });
+      if (!res.ok) res = await gw.request("chat.history", { sessionKey: key, limit: 500 });
+      const openMs = Date.now() - openT0;
       const raw = (res.ok && res.payload)
         ? ((res.payload as { messages?: unknown[] }).messages ?? [])
         : [];
+      if (chatDebug.enabled) {
+        let bytes = 0;
+        try { bytes = JSON.stringify(res.payload).length; } catch { /* ignore */ }
+        chatDebug.log("perf", "open:history", { sessionKey: key, data: { roundTripMs: openMs, msgCount: raw.length, bytes } },
+          `${openMs}ms · ${raw.length} msgs · ${Math.round(bytes / 1024)}KB (spinner-gating, indexed page)`);
+      }
       const messages: SessionMessage[] = [];
       for (const msg of raw as Array<{ role?: string; content?: unknown; text?: string }>) {
         if (msg.role !== "user" && msg.role !== "assistant") continue;

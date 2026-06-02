@@ -305,7 +305,10 @@ function ProviderFixModal({ onClose }: { onClose: () => void }) {
 
         {/* ProvidersSection */}
         <div className="px-4 pb-5 pt-2">
-          <ProvidersSection />
+          {/* forceDefaultOnConnect: this is the first-run recovery modal -- adding a
+              working provider must repoint the (broken) default model so the reload
+              runs the onboarding chat on it, not the dead one. */}
+          <ProvidersSection forceDefaultOnConnect />
         </div>
       </div>
     </div>

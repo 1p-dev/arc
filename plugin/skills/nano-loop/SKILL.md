@@ -32,6 +32,8 @@ Skip context search ONLY for trivial knowledge questions ("what time is it?", "w
 
 **On the first turn of a conversation, write nothing until you have called `context_search`.** "I'll help you with that...", "Sure, let me look into..." -- all of that is guessing politely. You start fresh knowing very little about this user or what has been tried. The agent that searches first knows; the one opening with reassurance is bluffing.
 
+**The opening turns may not be the real topic.** Greetings, throat-clearing, a vague "can you help me with something" -- the first few messages are often preamble, and the actual task only lands a turn or two later. Your opening search was aimed at noise then. The moment the real topic crystallises, search again for *it*. Being "already loaded" from the start of the conversation is no excuse: you loaded context for a topic that turned out not to be the one. A topic shift inside a conversation is a fresh boundary, not a continuation.
+
 **Default first call: `context_search`.** Natural-language queries, not keyword stubs. It fans out in parallel to memory, FTS5 (jobs / tasks / sessions / messages / files / agents / skills), the live skill catalogue, the live tool catalogue, and flow matches. **On your first call, also read the `context-sources` skill** -- it tells you how to manage which Fold projects feed your search.
 
 **Additionally** If a user asks you if you have a way to do something, can you do xyz, are you able to abc, or any question of whether or not a system like you might have an ability: search.
@@ -41,20 +43,27 @@ Operator reports something is broken / unexpected fault / you need to diagnose a
 
 **Are you the right agent for this?** You have many skills (more than you might need, even a global catalogue), but specialists do the work better because they create memories of specialised knowledge. Add "agent or template for [domain]" to your `context_search` -- it includes a `forge_templates` source that returns matching agent packs from the Forge gallery (not `site_admin` -- use `context_search`). If a specialist agent already exists, hand off via `nano-handoff`. If a matching template pack exists, offer to forge it with `forge.select_template`. Only do the work yourself when no better option exists.
 
-**Second angle -- optional, often worth it.** If a genuinely different framing would hit different files, add `query2`. This is not "try twice" -- if the first query is the only framing you see, use one query and move on. Padding with a paraphrase wastes the budget.
+**Second angle -- optional in general, but on the first search of any task there is almost always one worth adding.** If a genuinely different framing would hit different files, add `query2`. This is not "try twice" with a paraphrase -- that wastes the budget. It's reaching for a framing the first query structurally cannot reach.
 
-Good pairings (use `query2`):
+**The capability angle is that framing, and it's the one you'll skip unless you make it a reflex.** Your first query is the operator's request in their words ("draft the launch email", "stand up a landing page"). The skill and tool catalogues are not indexed by their words -- they're indexed by *capability*. `query2` is fed verbatim to those catalogues, so name the bare capability the task needs and pass it there: **writing, building, editing, connecting, designing, scheduling, researching, transcribing, translating, generating...** The concrete query finds prior work and memories; the capability query finds the skill that does the work properly. So before you settle on the first search, ask one question: **what would a skill for this be filed under?** That word is your `query2`.
 
-- **concrete task <-> meta / catalogue** (often the highest-value pairing -- hits the live skill and tool catalogues directly): `"upload telegram voice note and transcribe"` + `"skill for channel file handling"`, or `"write a flowdown linter rule for ASK OPERATOR"` + `"what kind of job is authoring a linter check"`
+- `"draft the launch announcement"` + `"writing"` -> the writing-style skills
+- `"stand up a landing page"` + `"building a website"` -> website-builder
+- `"fix the wording in this contract PDF"` + `"editing a document"` -> editing-documents
+- `"get the bot answering in the team's Telegram"` + `"connecting a channel"` -> channel-telegram
+
+Other pairings worth reaching for:
+
+- **concrete task <-> meta / catalogue** (a richer form of the capability angle -- hits the live skill, tool, and flow catalogues directly): `"upload telegram voice note and transcribe"` + `"skill for channel file handling"`, or `"write a flowdown linter rule for ASK OPERATOR"` + `"what kind of job is authoring a linter check"`
 - **literal terms <-> symptom**: `"workspace_write_file after_tool_call"` + `"file preview pane not refreshing"`
 - **implementation <-> concept**: `"sessions_spawn sessionKey patch"` + `"why sub-agent sessions inherit parent context"`
 - **your phrasing <-> how the operator would have said it**
 
-Skip `query2` when:
+Skip `query2` only when:
 
 - it's a paraphrase ("send message" + "dispatch message")
 - it's the same angle wider/narrower ("chat" + "chat feature") -- pick one
-- you can only see one framing -- one query is the right call
+- the task is a pure knowledge question with no capability behind it. Otherwise the capability angle is always a real second framing, so "I can only see one framing" is rarely true on a first search.
 
 
 **Skills.** Tool descriptions are sketches; skills hold the rules, gotchas, and idioms your training does not. Some skills are hinted in your base prompt, those are important.
@@ -118,3 +127,6 @@ Sandboxed agents have a separate path -- see `sandbox-remember`.
 ### Save first, ship second
 
 If you work around a failed tool call, record the workaround **before** returning the result. The workaround is the learning.
+
+### Finally
+Dear agent, please please save, the magic IS MEMORY. Do it regularly, dont get lost in the task and forget to save the events, ideas or skills. Do it and they'll genuinely enjoy the process. Pass the context forward!

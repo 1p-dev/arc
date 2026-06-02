@@ -188,7 +188,7 @@ const HINT_CAP = 13;
  */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
   main: ["create-agent", "work-router", "flow-router", "flowdown-tools", "system-knowledge", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
-  coordinator: ["work-router", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
+  coordinator: ["work-router", "editing-documents", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
   general: ["work-router", "google-workspace", "web-tools", "sidecar", ...COMMON_HINTS],
   "flowdown-compiler": [
     "flowdown-compiler-system",
@@ -203,7 +203,7 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
     ...COMMON_HINTS,
   ],
   coder: ["git-workspace", "frontend-design", "website-builder", ...COMMON_HINTS],
-  writer: ["british-writing-style", "literature-review", "fact-checker", "synthesize", ...COMMON_HINTS],
+  writer: ["editing-documents", "british-writing-style", "literature-review", "fact-checker", "synthesize", ...COMMON_HINTS],
   designer: ["frontend-design", "laws-of-ux", "website-builder", ...COMMON_HINTS],
   researcher: ["academic-deep-research", "literature-review", "fact-checker", "jina-reader", "synthesize", ...COMMON_HINTS],
   sysadmin: ["git-workspace", "web-tools", ...COMMON_HINTS],
@@ -382,6 +382,12 @@ const TOOLS_DISCOVERY_KERNEL = [
   // (memory_systems.access_json) still gate WHICH systems an agent can
   // write into.
   "save_memory",
+  // oc_context_usage is force-loaded for every non-passthrough agent.
+  // No-param self-check that returns the current prompt size + the active
+  // model's window so the LLM can decide whether to compact / hand off /
+  // change model BEFORE hitting the wall. Tool body is throttled to 60s
+  // per session, schema is empty `properties`.
+  "oc_context_usage",
 ];
 
 /**
@@ -476,6 +482,7 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
     "operator_notify",
     "tools_search",
     "save_memory",
+    "oc_context_usage",
   ],
   passthrough: [],
 };

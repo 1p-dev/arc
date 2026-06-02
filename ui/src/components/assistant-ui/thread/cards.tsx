@@ -16,8 +16,8 @@ import {
   X,
 } from "lucide-react";
 import { useAgentList, useConnectedModels, type ModelChoice } from "@/monitors/hooks";
-import { useChatModelOptional } from "@/contexts/ChatModelContext";
-import { classifyLLMError } from "@/lib/llm-error-classifier";
+import { useChatModelOptional, useChatModelSendRef } from "@/contexts/ChatModelContext";
+import { classifyLLMError, describeLLMError } from "@/lib/llm-error-classifier";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { MessageCallbacksContext } from "./contexts";
 import { AnimatedCollapse, CopyablePre, useCardExpanded, useStableToggle } from "./disclosure";
@@ -337,18 +337,32 @@ function pickSwitchTargets(
  *  message body plus the model, no "Error:"/"Model:" labels (the container and
  *  alert icon convey it).
  *
- *  Escape hatch: when the run is pinned to a dead model/provider (out of
- *  credit, rate-limited) the agent stays stuck on it -- the seeded fallback
- *  chain is same-provider, so even adding a credited provider doesn't auto-
- *  recover. So we surface "Switch model" chips drawn from the operator's
- *  *connected* models (other providers first); one click sends `/model <ref>`
- *  via the chat send ref, setting a session override that unsticks the next
- *  turn without any gateway restart. Chips only show inside a chat tree (where
- *  a send ref is wired) and when a usable alternative exists. */
+ *  Friendly copy: developer-facing provider text (e.g. the transcript-
+ *  corruption dump "messages.4.content.0: unexpected tool_use_id ...") is
+ *  replaced with a human sentence from `describeLLMError`, and the raw detail is
+ *  tucked behind a "Details" toggle. Categories the gateway already returns as
+ *  clean prose (rate limit, quota, context overflow) are shown verbatim.
+ *
+ *  Recovery, matched to the failure:
+ *  - Dead / throttled model (out of credit, rate-limited): the agent stays
+ *    stuck because the seeded fallback chain is same-provider, so we surface
+ *    "Switch model" chips from the operator's *connected* models (other
+ *    providers first). One click sends `/model <ref>` via the chat send ref,
+ *    setting a session override that unsticks the next turn -- no restart.
+ *  - Corrupted transcript: switching model can't help, so we offer "Start a new
+ *    chat", which sends `/reset` through the same send ref.
+ *
+ *  Both affordances only show inside a chat tree (where a send ref is wired). */
 const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }) => {
   const [dismissed, setDismissed] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const chatModel = useChatModelOptional();
+  const sendRef = useChatModelSendRef();
   const { models: connectedModels } = useConnectedModels();
+
+  const category = useMemo(() => classifyLLMError(message), [message]);
+  const copy = useMemo(() => (category ? describeLLMError(category) : null), [category]);
+  const isCorrupt = category?.type === "transcript_corrupt";
 
   const failedProvider = useMemo(
     () => failedProviderOf(model, message, connectedModels),
@@ -361,16 +375,54 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
 
   if (dismissed) return null;
 
-  const canSwitch = !!chatModel && switchTargets.length > 0;
+  const canSwitch = !isCorrupt && !!chatModel && switchTargets.length > 0;
+  const canReset = isCorrupt && !!chatModel;
+  const headline = copy?.title ?? message;
+
+  const startNewChat = () => {
+    if (!sendRef.current) return;
+    sendRef.current("/reset", "/reset");
+    setDismissed(true);
+  };
 
   return (
     <div className="my-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2.5">
       <div className="flex items-start gap-2">
         <AlertTriangle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
         <div className="min-w-0 flex-1">
-          <div className="text-sm text-destructive break-words">{message}</div>
+          <div className="text-sm text-destructive break-words">{headline}</div>
+          {copy?.hint && (
+            <div className="mt-1 text-[12px] text-destructive/80 break-words">{copy.hint}</div>
+          )}
           {model && (
             <div className="mt-1 text-[11px] font-mono text-destructive/70 break-all">{model}</div>
+          )}
+          {copy && (
+            <div className="mt-1.5">
+              <button
+                type="button"
+                onClick={() => setDetailsOpen((v) => !v)}
+                className="text-[11px] text-destructive/70 hover:text-destructive transition-colors"
+              >
+                {detailsOpen ? "Hide details" : "Details"}
+              </button>
+              <AnimatedCollapse open={detailsOpen}>
+                <div className="mt-1 text-[11px] font-mono text-destructive/60 break-words whitespace-pre-wrap">
+                  {message}
+                </div>
+              </AnimatedCollapse>
+            </div>
+          )}
+          {canReset && (
+            <div className="mt-2">
+              <button
+                type="button"
+                onClick={startNewChat}
+                className="inline-flex items-center px-2 py-1 rounded-lg border border-info/30 bg-info/5 text-info text-[11px] font-medium hover:bg-info/10 transition-colors"
+              >
+                Start a new chat
+              </button>
+            </div>
           )}
           {canSwitch && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">

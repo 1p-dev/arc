@@ -154,12 +154,12 @@ export const MessageOverflowMenu = () => {
         <button
           type="button"
           title="Message actions"
-          className="inline-flex items-center justify-center w-7 h-7 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted data-[state=open]:text-foreground transition-colors"
+          className="inline-flex items-center justify-center w-7 h-7 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted data-[state=open]:text-foreground data-[state=open]:bg-muted transition-colors"
         >
           <MoreHorizontal className="w-4 h-4" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-[180px]">
+      <DropdownMenuContent align="end" className="min-w-[180px]" arrow>
         {onForkAtMessage && (
           <DropdownMenuItem onClick={() => onForkAtMessage(seqs)}>
             <GitFork className="w-4 h-4 mr-2" />

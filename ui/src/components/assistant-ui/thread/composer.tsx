@@ -1,7 +1,7 @@
 // The chat composer: pending-attachment thumbnails, the send/queue button,
 // attach + voice controls, draft persistence, and the composer form itself.
 
-import { memo, useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { ArrowUp, AudioLines, ClipboardList, FileText, Loader2, Mic, Paperclip, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
@@ -21,13 +21,15 @@ import {
 import { ModelMenuPopover } from "@/components/chat/ModelMenuPopover";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
+import { ContextUsageIndicator } from "@/components/chat/ContextUsageIndicator";
 import { useAudioRecorder } from "@/hooks/useAudioRecorder";
 import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useVoiceEnabled } from "@/gateway/voiceGatewayApi";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
 import { useChatComposer, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { useAgentSessions } from "@/monitors/hooks";
+import { useAgentSessions, useConnectedModels } from "@/monitors/hooks";
+import { useChatModelOptional } from "@/contexts/ChatModelContext";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import {
   CLIPBOARD_PASTE_CHAR_THRESHOLD,
@@ -345,7 +347,41 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall
   // to undefined and the picker drops the disable hint. The server-side
   // guard remains the source of truth either way.
   const { sessions: agentSessions } = useAgentSessions(composerAgentName);
-  const currentSessionTokens = agentSessions.find((s) => s.key === composerSessionKey)?.inputTokens;
+  // Prefer the last-turn outgoing prompt size (input + cacheRead + cacheWrite
+  // of the most recent llm_output) over the cumulative-across-turns
+  // `inputTokens`. Cumulative is a hot path for false "Too small" picker
+  // refusals on long sessions, because it can exceed any window even when
+  // the actual sendable prompt is comfortably small.
+  //
+  // We also need to recognise STALE rows: when the stored lastTurn is bigger
+  // than the active model's window can physically hold, the row was written
+  // before the after_compaction hook landed (or on an older plugin build).
+  // In that case both candidate values are post-compaction stale -- the
+  // honest answer is "unknown", which we signal to the picker by passing
+  // `undefined`. The picker treats undefined as "no fit hint" and disables
+  // nothing. Once the deployed hook fires for the next compaction or
+  // llm_output, the column refreshes and we're back to honest data.
+  const currentSessionRow = agentSessions.find((s) => s.key === composerSessionKey);
+  const chatModel = useChatModelOptional();
+  const { models: connectedModels } = useConnectedModels();
+  const activeModelForFit = useMemo(() => {
+    const id = chatModel?.activeModel ?? chatModel?.effectiveModel ?? null;
+    if (!id) return null;
+    return (
+      connectedModels.find(
+        (m) => `${m.provider}/${m.id}` === id || m.id === id,
+      ) ?? null
+    );
+  }, [chatModel, connectedModels]);
+  const currentSessionTokens = useMemo(() => {
+    if (!currentSessionRow) return undefined;
+    const lastTurn = currentSessionRow.lastTurnPromptTokens ?? 0;
+    const cumulative = currentSessionRow.inputTokens ?? 0;
+    const win = activeModelForFit?.contextWindow;
+    if (lastTurn > 0 && (!win || lastTurn <= win)) return lastTurn;
+    if (cumulative > 0 && (!win || cumulative <= win)) return cumulative;
+    return undefined;
+  }, [currentSessionRow, activeModelForFit]);
 
   // Allow Enter to queue messages while the LLM is running.
   // The library's ComposerInput blocks Enter when isRunning, so we intercept first.
@@ -584,6 +620,18 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall
                 {!hideAttachments && <ComposerAddAttachmentButton />}
               </div>
               <div className="flex items-center gap-1 shrink-0">
+                <ContextUsageIndicator
+                  sessionRow={currentSessionRow}
+                  onCompactRequest={() => {
+                    // Inject the `/compact` slash command into the composer
+                    // and send it. chat.send treats `/compact` as a server-
+                    // side command, acks immediately, and runs the actual
+                    // compaction asynchronously (see useChatSync's
+                    // sendSlashCommand).
+                    aui.composer().setText("/compact");
+                    aui.composer().send();
+                  }}
+                />
                 <button
                   type="button"
                   onClick={handleStartRecording}

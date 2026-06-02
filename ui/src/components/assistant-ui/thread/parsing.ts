@@ -219,12 +219,35 @@ export const SYSTEM_EVENT_RE = /^System:\s*\[.*?\]/;
 // optional "_Model: `<model>`_" footer. Parsed so the renderer can show a
 // styled red container instead of raw markdown (the "Error:"/"Model:" labels
 // are dropped -- the container conveys that).
+//
+// Parsed procedurally rather than with one balanced-backtick regex because the
+// provider message itself can contain backticks (e.g. Anthropic wraps
+// `tool_use_id` / `tool_result` in code spans). The old `([^`]*)` capture broke
+// on those inner backticks, so the whole bubble fell through to raw markdown --
+// the "Error:" / "Model:" labels and code boxes the user is complaining about.
 export function parseErrorBubble(text: string): { message: string; model?: string } | null {
-  const m = text.match(/^\*\*Error:\*\*\s*`([^`]*)`(?:\s*\n+\s*_Model:\s*`([^`]*)`_)?\s*$/);
-  if (!m) return null;
-  // Strip a leading warning sign -- the card renders its own alert icon.
-  const message = m[1].replace(/^\s*⚠️?\s*/, "").trim() || m[1].trim();
-  return { message, model: m[2]?.trim() || undefined };
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("**Error:**")) return null;
+  let rest = trimmed.slice("**Error:**".length).trim();
+
+  // Split off an optional trailing model footer: "_Model: `<model>`_".
+  let model: string | undefined;
+  const footer = rest.match(/\n+\s*_Model:\s*`?([^`\n]*)`?_\s*$/);
+  if (footer) {
+    model = footer[1].trim() || undefined;
+    rest = rest.slice(0, footer.index).trimEnd();
+  }
+
+  // The producer wraps the body in a single pair of backticks; strip that outer
+  // pair, then strip any remaining backticks (markdown artefacts that would
+  // render literally in the card's plain-text body) and the leading warning
+  // sign (the card draws its own alert icon).
+  if (rest.startsWith("`") && rest.endsWith("`") && rest.length >= 2) {
+    rest = rest.slice(1, -1);
+  }
+  const message = rest.replace(/`/g, "").replace(/^\s*⚠️?\s*/, "").trim();
+  if (!message) return null;
+  return { message, model };
 }
 
 const JOB_COMPLETION_RE = /^\[job-completion\]/;

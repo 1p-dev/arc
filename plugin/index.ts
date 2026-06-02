@@ -32,6 +32,7 @@ import { registerSessionIndexRpcs } from "./src/rpc/session-index.js";
 import { registerMemorySystemsRpcs } from "./src/rpc/memory-systems.js";
 import { registerPromptConfigRpcs } from "./src/rpc/prompt-config.js";
 import { registerDebugRpcs } from "./src/rpc/debug.js";
+import { registerHistoryPageRpc } from "./src/rpc/history-page.js";
 import { registerFoldRpcs } from "./src/rpc/fold.js";
 import { registerFlowdownUiRpcs } from "./src/rpc/flowdown-ui.js";
 import { registerAdminRpcs } from "./src/rpc/admin.js";
@@ -100,6 +101,11 @@ import {
 // Designed to replace the WS-based recovery tools' Class-3 path on k8s
 // tenants where OPENCLAW_GATEWAY_URL is the public ingress URL.
 import { createSessionIndexRepairTool } from "./src/tools/session-index-repair.js";
+// Force-loaded for every non-passthrough agent: zero-param self-check that
+// returns the current prompt size + the active model's window so the LLM
+// can decide whether to compact / hand off / switch model BEFORE hitting
+// the wall. Body throttled to 60s per session.
+import { createContextUsageTool } from "./src/tools/context-usage.js";
 // The mediator scaffolding (ensureMediatorAgent / complete_ask / fail_ask /
 // touch / extend tools / spawnFreshMediator / the flow-ask-mediator skill /
 // the auto-provisioned `mediator` system agent) is gone — see
@@ -242,6 +248,9 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createSessionsRestoreFromArchiveTool());
     // Permanent in-process repair -- runs alongside the temp WS tools.
     api.registerTool((_ctx: any) => createSessionIndexRepairTool());
+    // Zero-param context-usage self-check, force-loaded for every
+    // non-passthrough role via prompt-config TOOLS_DISCOVERY_KERNEL.
+    api.registerTool((ctx: any) => createContextUsageTool(ctx));
 
     // Flow run management — exposes flow.runs.start / get as agent
     // tools so an operator can fire a v4 flow from chat and watch it.
@@ -455,6 +464,10 @@ const teamOrchestration = {
     // debug.* gateway methods (eventloop / forge_search / profile.start|stop /
     // session.list|read) moved to src/rpc/debug.ts.
     registerDebugRpcs(api);
+
+    // chat.history.page — byte-offset-indexed backward pagination
+    // (src/rpc/history-page.ts + src/message-offset-index.ts).
+    registerHistoryPageRpc(api);
 
     // session_index.* gateway methods moved to src/rpc/session-index.ts.
     registerSessionIndexRpcs(api);

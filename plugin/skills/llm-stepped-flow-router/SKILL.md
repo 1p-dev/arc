@@ -32,6 +32,33 @@ and reports the outcome with one `flow_step` call. The harness resolves the next
 step. It runs **inline** in the session (via the `flow_step` tool), not as a
 spawned run — so `flow_runs_start` redirects llm-stepped flows here.
 
+## Starting an llm-stepped flow — the tools + the two-turn pattern
+
+The driving tools (`flow_step`, `flow_response`) live in the **`flow-runs`**
+toolset. When the operator says "start the flow X" / "run X now" and X is
+llm-stepped:
+
+1. **Turn 1**: `tools_load({toolsets:["flow-runs"]})` → reply `NO_REPLY`.
+   The schemas attach at the start of the next turn (platform invariant —
+   see [[nano-tool-naming]]); you can't call `flow_step` the same turn
+   you load it.
+2. **Turn 2 (next operator message OR a continue nudge)**: call
+   `flow_step({action:"start", flowName:"X"})` IMMEDIATELY — first tool of
+   the turn, before anything else. Do NOT freelance through the FLOW.md
+   steps yourself; the harness's StepBriefing is what keeps the LLM on
+   rails (the `scope` anti-drift). An llm-stepped flow without a
+   `flow_runs` row is the agent ignoring the harness and risking step-skip
+   / step-merge / loss-of-durability.
+
+Then loop: do the step, call `flow_step({action:"complete", runId, result})`,
+receive the next briefing, repeat. See [[flowdown-executor]] for the strict
+contract.
+
+**Symptom of getting this wrong**: no `flow_runs` row exists for the flow,
+but the chat shows the agent doing the work (drafting replies, calling
+RUN SKILL targets directly). That's freelancing — no harness protection.
+The fix is to abandon the freelance and start over with `flow_step`.
+
 ## Route to the part you need
 
 | You want to… | Read |

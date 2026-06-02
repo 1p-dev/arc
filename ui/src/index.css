@@ -626,27 +626,34 @@
 /* Thin floating scrollbar that fades when idle */
 .scrollbar-thin {
   overflow: overlay;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
+  /* The global `* { scrollbar-width: thin }` caps every scrollbar to thin on
+     Chrome 121+/Firefox (the standard property is honoured and the
+     ::-webkit-scrollbar width is then ignored). Override to `auto` here so the
+     chat/text viewport gets a comfortably wide, grabbable bar while the rest of
+     the app stays thin. A persistent (not transparent-until-hover) thumb makes
+     the width actually visible. The webkit block is a fallback for older engines. */
+  scrollbar-width: auto;
+  scrollbar-color: hsl(var(--muted-foreground) / 0.4) transparent;
   transition: scrollbar-color 0.3s;
 }
 .scrollbar-thin:hover {
-  scrollbar-color: hsl(var(--muted-foreground) / 0.3) transparent;
+  scrollbar-color: hsl(var(--muted-foreground) / 0.6) transparent;
 }
 .scrollbar-thin::-webkit-scrollbar {
-  width: 4px;
+  width: 12px;
+  height: 12px;
   background: transparent;
 }
 .scrollbar-thin::-webkit-scrollbar-thumb {
-  background: transparent;
-  border-radius: 4px;
+  background: hsl(var(--muted-foreground) / 0.4);
+  border-radius: 6px;
   transition: background 0.3s;
 }
 .scrollbar-thin:hover::-webkit-scrollbar-thumb {
-  background: hsl(var(--muted-foreground) / 0.3);
+  background: hsl(var(--muted-foreground) / 0.6);
 }
 .scrollbar-thin::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--muted-foreground) / 0.5);
+  background: hsl(var(--muted-foreground) / 0.8);
 }
 
 /* Stable scrollbar -- reserves gutter space so content doesn't jump */
@@ -738,6 +745,19 @@
 .dropzone-mesh[data-dragging] .composer-root {
   border-color: hsl(var(--primary) / 0.4) !important;
   border-style: dashed !important;
+}
+
+/* Login left-panel dot grid: a slow diagonal drift. The shift is one
+   full 32px tile so the loop is seamless. */
+@keyframes dot-grid-drift {
+  from { background-position: 0 0; }
+  to { background-position: 32px 32px; }
+}
+.dot-grid-drift {
+  animation: dot-grid-drift 24s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dot-grid-drift { animation: none; }
 }
 /* Solid black when hovering directly over the composer as a drop target */
 .dropzone-mesh[data-dragging] .composer-root:hover {

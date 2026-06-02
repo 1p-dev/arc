@@ -8,10 +8,12 @@ import { createSearchIndexerSink } from "./search-indexer.js";
 import { createDomainEventStoreSink } from "./store.js";
 import { createWorkspaceSyncSink } from "./workspace-sync.js";
 import { emitAgentsUpdated, emitSkillsUpdated } from "./publishers.js";
+import { scheduleRefreshByPath } from "../message-offset-index.js";
 
 let initialized = false;
 let watcherInstance: { stop: () => void; stats: () => WorkspaceWatcherStats } | null = null;
 let skillWatchers: fs.FSWatcher[] = [];
+let sessionWatcher: fs.FSWatcher | null = null;
 
 export function initializePluginEvents(api: OpenClawPluginApi): void {
   if (initialized) return;
@@ -42,6 +44,9 @@ export function initializePluginEvents(api: OpenClawPluginApi): void {
 
   // Watch agent config for changes
   startAgentConfigWatcher(api.logger);
+
+  // Watch session transcripts to keep the chat-history byte-offset index warm.
+  startSessionTranscriptWatcher(api.logger);
 }
 
 export function getReindexSchedulerStats(): WorkspaceWatcherStats | null {
@@ -138,5 +143,46 @@ function startAgentConfigWatcher(logger?: OpenClawPluginApi["logger"]): void {
     logger?.info?.(`[events] watching agent config: ${configPath}`);
   } catch (err) {
     logger?.warn?.(`[events] failed to watch agent config: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Session transcript watcher -- keeps the chat-history byte-offset index warm
+// ---------------------------------------------------------------------------
+
+function startSessionTranscriptWatcher(logger?: OpenClawPluginApi["logger"]): void {
+  // Sessions live under <stateDir>/agents/<agentId>/sessions/<file>.jsonl.
+  // Resolve stateDir the way openclaw does (OPENCLAW_STATE_DIR wins, else
+  // $HOME/.openclaw) so k8s (/data/state) and bare-metal both watch the right
+  // tree. The index self-heals on read regardless, so this watcher is a warm-up
+  // optimisation, not a correctness dependency.
+  const homeDir = process.env.HOME || process.env.USERPROFILE || "";
+  const stateDir = process.env.OPENCLAW_STATE_DIR?.trim() || nodePath.join(homeDir, ".openclaw");
+  const agentsRoot = nodePath.join(stateDir, "agents");
+  if (!fs.existsSync(agentsRoot)) return;
+
+  try {
+    sessionWatcher = fs.watch(agentsRoot, { recursive: true }, (_eventType, filename) => {
+      if (!filename) return;
+      const rel = filename.toString();
+      if (!rel.endsWith(".jsonl")) return;
+      // Only transcript files: <agentId>/sessions/<file>.jsonl
+      if (!rel.includes(`${nodePath.sep}sessions${nodePath.sep}`) && !rel.includes("/sessions/")) return;
+      const abs = nodePath.resolve(agentsRoot, rel);
+      // The module debounces per-session (10s), so calling on every write is fine.
+      try {
+        scheduleRefreshByPath(abs);
+      } catch {
+        // Best-effort; the next read self-heals the index.
+      }
+    });
+    sessionWatcher.on("error", (err) => {
+      logger?.warn?.(`[events] session transcript watcher error: ${err.message}`);
+    });
+    logger?.info?.(`[events] watching session transcripts: ${agentsRoot}`);
+  } catch (err) {
+    logger?.warn?.(
+      `[events] failed to watch session transcripts: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 }
