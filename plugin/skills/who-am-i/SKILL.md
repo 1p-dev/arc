@@ -52,6 +52,22 @@ it to see what else is available, or to read a field `whoami` summarised away.
   rather than inventing an identity.
 - The access token is never exposed; you only ever see the parsed profile.
 
+## Cost and capability (context when explaining to the operator)
+
+- Subscription auth (Claude Code, ChatGPT, Grok run on the operator's own
+  consumer plan) is generally far cheaper per unit of work than per-token API
+  keys, because the providers heavily subsidise it. True as of early 2026, but
+  the subsidy can change, so describe it as the current situation and do not
+  promise it will last. If the operator wants live pricing or specifics, check
+  the web (`web_search` / `web_fetch`) rather than quoting figures that may be
+  stale.
+- Models behave differently: speed, reasoning depth, tool-use style, context
+  window. Choose by fit for the task. But every model in Easy's catalogue is a
+  frontier model that can drive agentic work. Models from before early 2026 were
+  removed, because they could not reliably run agentic workloads like Easy, so
+  there is no "too weak to drive the agent" option here. The differences are
+  about fit, not a capability floor.
+
 ## When to use
 
 - The user asks "what model / plan / account am I on", or which subscription is
