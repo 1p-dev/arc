@@ -6,8 +6,11 @@
     <title>Easy AI</title>
     <meta name="description" content="Easy -- AI agent orchestration platform" />
 
-    <!-- PWA -->
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- PWA. Points at the server's per-instance branded manifest (same-origin,
+         CSP-safe, small). The static /manifest.webmanifest remains in the build
+         as a default; sendIndexHtml rewrites this link to the same value on
+         deploys that serve index.html through the plugin. -->
+    <link rel="manifest" href="/__branding__/manifest.webmanifest" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#151921" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
