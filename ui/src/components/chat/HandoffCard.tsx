@@ -5,6 +5,7 @@ import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { GatewayContext } from "@/gateway/store";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
+import { EasyLoader } from "@/components/EasyLoader";
 
 interface HandoffCardProps {
   targetAgentId: string;
@@ -801,11 +802,7 @@ export function SubagentWorkingPill({ agentId, label }: SubagentWorkingPillProps
       <span className="text-[12px] font-semibold text-foreground">
         <span className="text-brand-icon">{displayName}</span> {label ?? "is working…"}
       </span>
-      <span className="inline-flex items-center gap-1 ml-1">
-        <span className="w-1.5 h-1.5 rounded-full bg-brand-icon animate-pulse" />
-        <span className="w-1.5 h-1.5 rounded-full bg-brand-icon animate-pulse [animation-delay:150ms]" />
-        <span className="w-1.5 h-1.5 rounded-full bg-brand-icon animate-pulse [animation-delay:300ms]" />
-      </span>
+      <EasyLoader size={14} className="ml-1" label={`${displayName} is working`} />
     </div>
   );
 }

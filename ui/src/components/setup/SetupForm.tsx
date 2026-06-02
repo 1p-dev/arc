@@ -109,7 +109,10 @@ export function SetupForm({ initialError }: SetupFormProps) {
     <div className="auth-mobile-dark min-h-screen flex bg-background">
       {/* Left decorative panel — sits on the dark slate brand surface */}
       <div className="hidden lg:flex lg:w-[45%] relative overflow-hidden text-white" style={{ backgroundColor: EASY_SURFACE }}>
-        <div className="dot-grid-drift absolute inset-0 opacity-[0.07]" style={{
+        <div className="dot-grid-drift absolute opacity-[0.07]" style={{
+          // Oversized so the breathing zoom's scale-down never exposes an edge
+          // inside the overflow-hidden panel.
+          inset: '-15%',
           backgroundImage: `radial-gradient(circle at 1px 1px, #ffffff 1px, transparent 0)`,
           backgroundSize: '32px 32px',
         }} />

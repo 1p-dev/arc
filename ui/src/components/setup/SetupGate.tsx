@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2, Radio, RefreshCw } from "lucide-react";
+import { EasyLoader } from "@/components/EasyLoader";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { isConfigured, loadConfig, saveConfig } from "@/gateway/settings";
 import { clearAllDeviceTokens } from "@/gateway/device-identity";
@@ -264,7 +265,7 @@ function ReconnectingBanner({ isInitial }: { isInitial?: boolean }) {
     <div className="w-full max-w-xs text-center">
       <div className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-lg">
         <div className="flex justify-center">
-          <Loader2 className="w-6 h-6 animate-spin text-primary" />
+          <EasyLoader size={24} label={isInitial ? "Connecting" : "Reconnecting"} />
         </div>
         <div>
           <h2 className="text-sm font-semibold text-foreground">

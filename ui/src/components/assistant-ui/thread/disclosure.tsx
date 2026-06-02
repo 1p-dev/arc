@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Copy, Loader2 } from "lucide-react";
+import { EasyLoader } from "@/components/EasyLoader";
 
 // Expanded-state store (survives component remounts during streaming)
 
@@ -117,12 +118,10 @@ export const CopyablePre = ({ text, className }: { text: string; className?: str
   );
 };
 
-/** Animated bars shown while waiting for the first token. */
+/** Brand equalizer shown while waiting for the first token. */
 export const ThinkingIndicator = () => (
-  <div className="flex items-center gap-1 h-6 my-1">
-    <span className="block w-1 h-3 rounded-full bg-foreground/40 animate-thinking-1" />
-    <span className="block w-1 h-4 rounded-full bg-foreground/40 animate-thinking-2" />
-    <span className="block w-1 h-3 rounded-full bg-foreground/40 animate-thinking-3" />
+  <div className="flex items-center h-6 my-1">
+    <EasyLoader size={18} className="easy-loader--thick" label="Thinking" />
   </div>
 );
 
