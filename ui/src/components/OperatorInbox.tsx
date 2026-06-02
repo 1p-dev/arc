@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Bell, ExternalLink, MessageSquare, Volume2, VolumeX, X, Send } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
-import { useJobsApi, useOperatorInbox, useOperatorRequests, type MailboxMessage, type OperatorRequest, type Run } from "@/gateway/jobsApi";
+import { useJobsApi, useOperatorInbox, useOperatorRequests, type MailboxAlert, type OperatorRequest, type Run } from "@/gateway/jobsApi";
 import { cn } from "@/lib/utils";
 
 const SOUND_SETTING_KEY = "agency-agent:operator-inbox-sound";
@@ -210,7 +210,7 @@ export default function OperatorInbox() {
   // negative subjects are added.
   const NEGATIVE_SUBJECT_RE =
     /^(task\s*failed|orchestrator\s*alert|job\s*failed|run\s*failed|unhandled\s*failure|plan\s*rejected|escalated|plan\s*ready\s*for\s*review|needs?\s*(operator|review|approval)|error)/i;
-  const isNegativeMessage = (msg: MailboxMessage): boolean => {
+  const isNegativeMessage = (msg: MailboxAlert): boolean => {
     if (msg.alertKind === "task_failure") return true;
     if (msg.inputNeeded) return true;
     if (NEGATIVE_SUBJECT_RE.test(msg.subject ?? "")) return true;
@@ -310,8 +310,8 @@ export default function OperatorInbox() {
   };
 
   const resolveSessionKey = useCallback(
-    async (msg: MailboxMessage): Promise<string | null> => {
-      const inlineSessionKey = extractSessionKey(msg.body) ?? extractSessionKey(msg.subject);
+    async (msg: MailboxAlert): Promise<string | null> => {
+      const inlineSessionKey = msg.sessionKeyHint ?? extractSessionKey(msg.subject);
       if (inlineSessionKey) return inlineSessionKey;
 
       const cached = sessionKeyCacheRef.current.get(msg.jobId);
@@ -320,7 +320,7 @@ export default function OperatorInbox() {
       const detail = await api.getJob(msg.jobId);
       if (!detail) return null;
 
-      const referencedRunIds = extractRunIds(msg.body);
+      const referencedRunIds = msg.runIdHints ?? [];
       const sessionFromReferencedRun = referencedRunIds
         .map((runId) => detail.runs.find((run) => run.id === runId)?.coordinatorSessionKey)
         .find((key): key is string => Boolean(key));
@@ -412,7 +412,7 @@ export default function OperatorInbox() {
   );
 
   const openAlertChat = useCallback(
-    async (msg: MailboxMessage) => {
+    async (msg: MailboxAlert) => {
       if (openingMessageId || startingMessageId) return;
       setOpeningMessageId(msg.id);
 
@@ -621,7 +621,7 @@ export default function OperatorInbox() {
               >
                 {!isRead && <span className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0" />}
                 <p className={cn("text-xs truncate flex-1", isRead ? "text-muted-foreground" : "text-foreground")}>
-                  {msg.subject || msg.body.slice(0, 80)}
+                  {msg.subject || msg.bodyPreview}
                 </p>
                 <span className="text-[11px] text-muted-foreground shrink-0">{timeAgo(msg.sentAt)}</span>
                 {!isRead && (

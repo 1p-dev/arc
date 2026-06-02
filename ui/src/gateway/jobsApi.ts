@@ -495,6 +495,32 @@ export type MailboxMessage = {
 };
 
 /**
+ * Slim operator-inbox alert (job.operatorInbox). A short `bodyPreview` for
+ * display, plus the navigation hints the bell needs to deep-link on click
+ * (extracted server-side from the full body, so a short preview never breaks
+ * navigation). `body` is present only when the inbox is queried with
+ * `preview: false` (the Messages page, which fuzzy-searches it). The per-job
+ * Messages view uses job.messages, which still returns the full
+ * {@link MailboxMessage}.
+ */
+export type MailboxAlert = {
+  id: string;
+  jobId: string;
+  taskId?: string;
+  fromAgentId: string;
+  toAgentId?: string;
+  inputNeeded?: boolean;
+  alertKind?: "task_failure";
+  subject?: string;
+  bodyPreview: string;
+  sessionKeyHint?: string;
+  runIdHints?: string[];
+  body?: string;
+  sentAt: string;
+  readBy: string[];
+};
+
+/**
  * One row in the Team tab sidebar. Coordinator pins first; workers follow,
  * one row per (sessionKey, taskId) pair so an agent that claimed two tasks
  * appears twice with each task title.
@@ -516,10 +542,14 @@ export type OperatorInboxQuery = {
   onlyInputNeeded?: boolean;
   toOperatorOnly?: boolean;
   onlyTaskFailureAlerts?: boolean;
+  /** Preview mode (default true): ship only a short bodyPreview + nav hints.
+   *  Set `preview: false` to also include the full body — the Messages page
+   *  does this so it can fuzzy-search the body client-side. */
+  preview?: boolean;
 };
 
 export type OperatorInboxResult = {
-  messages: MailboxMessage[];
+  messages: MailboxAlert[];
   total: number;
   offset: number;
   limit: number;
@@ -1432,7 +1462,7 @@ export function useJobsApi() {
         };
         if (!r.ok || !r.payload) return fallback;
 
-        const payload = r.payload as OperatorInboxResult | MailboxMessage[];
+        const payload = r.payload as OperatorInboxResult | MailboxAlert[];
         if (Array.isArray(payload)) {
           return {
             messages: payload,
@@ -1791,7 +1821,7 @@ export type UseOperatorInboxOptions = OperatorInboxQuery & {
 export function useOperatorInbox(options: UseOperatorInboxOptions = {}) {
   const api = useJobsApi();
   const { status } = useGatewayStatus();
-  const [messages, setMessages] = useState<MailboxMessage[]>([]);
+  const [messages, setMessages] = useState<MailboxAlert[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const connected = status === "connected";
@@ -1802,8 +1832,11 @@ export function useOperatorInbox(options: UseOperatorInboxOptions = {}) {
     onlyInputNeeded = true,
     toOperatorOnly = true,
     onlyTaskFailureAlerts = false,
+    preview = true,
     poll = true,
-    pollIntervalMs = POLL_INTERVAL,
+    // Event-driven off mailbox.updated; the interval is just a slow safety net,
+    // not a 10s blind re-fetch of the whole inbox (the bell is on every page).
+    pollIntervalMs = LIST_SAFETY_POLL_INTERVAL,
   } = options;
 
   const queryKey = JSON.stringify({
@@ -1813,6 +1846,7 @@ export function useOperatorInbox(options: UseOperatorInboxOptions = {}) {
     onlyInputNeeded,
     toOperatorOnly,
     onlyTaskFailureAlerts,
+    preview,
   });
 
   const refresh = useCallback(() => {

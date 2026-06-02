@@ -72,13 +72,16 @@ export default function ActivityPage() {
     includeRead: true,
     onlyInputNeeded: false,
     toOperatorOnly: false,
+    // The Messages page fuzzy-searches and renders the full body, so opt out
+    // of preview mode to receive it (the bell/dashboard stay on previews).
+    preview: false,
   });
 
   // Client-side filtering by header search
   const messages = useMemo(() => {
     if (!query) return allMessages;
     return allMessages.filter((msg) =>
-      fuzzyMatch(query, [msg.body, msg.subject ?? "", msg.fromAgentId, agentName(msg.fromAgentId)]),
+      fuzzyMatch(query, [msg.body ?? msg.bodyPreview, msg.subject ?? "", msg.fromAgentId, agentName(msg.fromAgentId)]),
     );
   }, [allMessages, query]);
 
@@ -219,7 +222,7 @@ export default function ActivityPage() {
                     )}
 
                     {/* Body preview */}
-                    <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5 leading-relaxed">{msg.body}</p>
+                    <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5 leading-relaxed">{msg.body ?? msg.bodyPreview}</p>
                   </div>
                 </button>
               );

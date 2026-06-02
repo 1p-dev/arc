@@ -933,7 +933,7 @@ export default function SearchPage() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-sm text-card-foreground truncate">{msg.subject ?? msg.body.slice(0, 80)}</span>
+                          <span className="text-sm text-card-foreground truncate">{msg.subject ?? msg.bodyPreview}</span>
                           {isUnread && <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />}
                         </div>
                         <div className="text-xs text-muted-foreground">

@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
-import type { Run, WorkspaceRef } from "../types.js";
+import type { MailboxMessage, Run, WorkspaceRef } from "../types.js";
 import {
   appendActivity,
   appendJobRunId,
@@ -73,6 +73,60 @@ import { maybeRecordUpload, base64ByteLength } from "../large-upload-tracker.js"
  * coordinator-resume) and `api.logger` (for tagged logging) — both come from
  * the `api` parameter. No other shared closure state.
  */
+// Operator-inbox alert projection ------------------------------------------
+// The inbox bell + dashboard only display a short preview and (for the bell)
+// need a session-key / run-id to deep-link on click. The full body is a
+// multi-KB completion summary with every deliverable link — never read by
+// those surfaces. `toMailboxAlert` ships a preview plus the navigation hints
+// extracted from the FULL body (so truncation can't break the deep-link), and
+// includes the full body only for the Messages page (preview:false), which
+// fuzzy-searches it. job.messages still serves full bodies for the per-job view.
+const INBOX_BODY_PREVIEW_CHARS = 200;
+const INBOX_SESSION_KEY_RE = /\bagent:[^\s)\],;]+/;
+const INBOX_RUN_ID_RE = /\(([0-9a-fA-F-]{36})\)/g;
+
+type MailboxAlert = {
+  id: string;
+  jobId: string;
+  taskId?: string;
+  fromAgentId: string;
+  toAgentId?: string;
+  inputNeeded?: boolean;
+  alertKind?: "task_failure";
+  subject?: string;
+  bodyPreview: string;
+  sessionKeyHint?: string;
+  runIdHints: string[];
+  body?: string;
+  sentAt: string;
+  readBy: string[];
+};
+
+function toMailboxAlert(msg: MailboxMessage, includeBody: boolean): MailboxAlert {
+  const body = msg.body ?? "";
+  const sessionKeyHint = body.match(INBOX_SESSION_KEY_RE)?.[0]?.replace(/[),.;]+$/, "");
+  const runIdHints = Array.from(body.matchAll(INBOX_RUN_ID_RE), (m) => m[1]);
+  const bodyPreview = body.length > INBOX_BODY_PREVIEW_CHARS
+    ? `${body.slice(0, INBOX_BODY_PREVIEW_CHARS).trimEnd()}…`
+    : body;
+  return {
+    id: msg.id,
+    jobId: msg.jobId,
+    taskId: msg.taskId,
+    fromAgentId: msg.fromAgentId,
+    toAgentId: msg.toAgentId,
+    inputNeeded: msg.inputNeeded,
+    alertKind: msg.alertKind,
+    subject: msg.subject,
+    bodyPreview,
+    sessionKeyHint,
+    runIdHints,
+    ...(includeBody ? { body } : {}),
+    sentAt: msg.sentAt,
+    readBy: msg.readBy,
+  };
+}
+
 export function registerJobRpcs(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("job.ping", async ({ respond }: any) => {
     const jobs = await listJobs();
@@ -626,6 +680,7 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
       onlyInputNeeded = true,
       toOperatorOnly = true,
       onlyTaskFailureAlerts = false,
+      preview = true,
     } = (params ?? {}) as {
       limit?: number;
       offset?: number;
@@ -633,20 +688,10 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
       onlyInputNeeded?: boolean;
       toOperatorOnly?: boolean;
       onlyTaskFailureAlerts?: boolean;
+      preview?: boolean;
     };
     const jobs = await listJobs();
-    const allOperatorMessages: Array<{
-      id: string;
-      jobId: string;
-      fromAgentId: string;
-      toAgentId?: string;
-      inputNeeded?: boolean;
-      alertKind?: "task_failure";
-      subject?: string;
-      body: string;
-      sentAt: string;
-      readBy: string[];
-    }> = [];
+    const allOperatorMessages: MailboxMessage[] = [];
 
     for (const job of jobs) {
       const msgs = await listMessages(job.id);
@@ -666,8 +711,14 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
     allOperatorMessages.sort((a, b) => b.sentAt.localeCompare(a.sentAt));
     const safeOffset = Math.max(0, offset);
     const safeLimit = Math.max(1, limit);
+    // Project the returned page to slim alerts. `preview: false` (Messages page)
+    // keeps the full body for client-side fuzzy search; everyone else gets just
+    // the preview + navigation hints.
+    const page = allOperatorMessages
+      .slice(safeOffset, safeOffset + safeLimit)
+      .map((msg) => toMailboxAlert(msg, !preview));
     respond(true, {
-      messages: allOperatorMessages.slice(safeOffset, safeOffset + safeLimit),
+      messages: page,
       total: allOperatorMessages.length,
       offset: safeOffset,
       limit: safeLimit,
