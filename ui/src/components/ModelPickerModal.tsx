@@ -1,9 +1,10 @@
 /* eslint-disable react-refresh/only-export-components */
 import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { X, Search, Check, Brain, Shield, Globe, Key } from "lucide-react";
+import { X, Search, Check, Brain, Shield, Globe, Key, ChevronDown } from "lucide-react";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import { groupModelsByFamily, resolveProviderFamily, displayModelName } from "@/components/modelProviders";
+import { getModelMeta, formatReleaseDate } from "@/components/modelMeta";
 import { ProviderLogo } from "@/components/ProviderLogo";
 
 // ---------------------------------------------------------------------------
@@ -209,8 +210,10 @@ function modelTier(m: ModelChoice): number {
   return 50;
 }
 
-/** Extract a version-like number from the id for secondary sorting (higher = newer). */
-function modelVersion(m: ModelChoice): number {
+/** Extract a version-like number from the id (higher = newer). Used for
+ *  newest-first sorting in the picker and oldest-first selection in the
+ *  provider connectivity test. Only reads `m.id`. */
+export function modelVersion(m: { id: string }): number {
   // Match patterns like 4.6, 5.3, 2.5, 3.5, etc.
   const verMatch = m.id.match(/(\d+)[.-](\d+)/);
   if (verMatch) return Number(verMatch[1]) * 100 + Number(verMatch[2]);
@@ -245,6 +248,11 @@ const FRESHNESS_RULES: { provider: RegExp; rules: [RegExp, boolean][] }[] = [
     provider: /^openai-codex$/,
     rules: [
       [/spark/, false],
+      // gpt-5.3-codex was withdrawn by OpenAI and no longer resolves on a
+      // Codex/ChatGPT subscription (see plugin/src/removed-models.ts). Hide it
+      // -- a stale tenant config can still carry it in models.providers, and
+      // the connectivity test picks the oldest model, so it must not appear.
+      [/gpt-5[.-]3-codex/, false],
       // Keep GPT-5.3 and newer Codex variants; drop the rest.
       [/gpt-5[.-]5/, true],
       [/gpt-5[.-]4/, true],
@@ -485,6 +493,8 @@ export function ModelPickerModal({
   const [search, setSearch] = useState("");
   const [providerFilter, setProviderFilter] = useState<string | null>(null);
   const [showGcp, setShowGcp] = useState(readGcpCookie);
+  // Which model row has its capability detail expanded (one at a time).
+  const [expandedModelId, setExpandedModelId] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const toggleGcp = () => {
@@ -773,85 +783,122 @@ export function ModelPickerModal({
                       // Without a handler the row keeps its old disabled/greyed
                       // behaviour (cron config and other configuration screens).
                       const showCompactCta = tooSmall && !!onCompactRequest;
+                      const meta = getModelMeta(m);
+                      const isExpanded = expandedModelId === m.id;
                       return (
-                        <button
+                        <div
                           key={m.id}
-                          type="button"
-                          disabled={tooSmall && !showCompactCta}
-                          onClick={() => {
-                            if (showCompactCta) {
-                              onClose();
-                              onCompactRequest?.();
-                              return;
-                            }
-                            if (tooSmall) return;
-                            if (selected && onClear) onClear();
-                            else onSelect(qualifiedId);
-                          }}
-                          title={
-                            tooSmall && effectiveTokens
-                              ? `Compaction needed: this thread is ~${formatContextWindow(effectiveTokens)}; ${displayModelName(m)}'s window is ${formatContextWindow(m.contextWindow)}.${showCompactCta ? " Click to compact this thread." : ""}`
-                              : undefined
-                          }
-                          className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-left transition-all ${
+                          className={`rounded-lg transition-all ${
                             showCompactCta
-                              ? "cursor-pointer border border-destructive/30 hover:bg-destructive/10"
+                              ? "border border-destructive/30"
                               : tooSmall
-                                ? "opacity-50 cursor-not-allowed border border-transparent"
+                                ? "opacity-50 border border-transparent"
                                 : selected
                                   ? "bg-brand-icon/10 border-2 border-brand-icon shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.35)]"
-                                  : "hover:bg-muted border border-transparent hover:border-brand-icon/30"
+                                  : "border border-transparent hover:bg-muted hover:border-brand-icon/30"
                           }`}
                         >
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className={`text-[14px] truncate ${selected && !tooSmall ? "font-bold text-brand-icon" : "font-semibold text-foreground"}`}>
-                                {displayModelName(m)}
-                              </span>
-                              {m.reasoning && (
-                                <span title="reasoning" className="inline-flex shrink-0">
-                                  <Brain className="w-3.5 h-3.5 text-brand-icon" aria-label="reasoning" strokeWidth={2.25} />
-                                </span>
+                          <div className="flex items-stretch">
+                            <button
+                              type="button"
+                              disabled={tooSmall && !showCompactCta}
+                              onClick={() => {
+                                if (showCompactCta) {
+                                  onClose();
+                                  onCompactRequest?.();
+                                  return;
+                                }
+                                if (tooSmall) return;
+                                if (selected && onClear) onClear();
+                                else onSelect(qualifiedId);
+                              }}
+                              title={
+                                tooSmall && effectiveTokens
+                                  ? `Compaction needed: this thread is ~${formatContextWindow(effectiveTokens)}; ${displayModelName(m)}'s window is ${formatContextWindow(m.contextWindow)}.${showCompactCta ? " Click to compact this thread." : ""}`
+                                  : undefined
+                              }
+                              className={`flex-1 min-w-0 flex items-center gap-3 px-4 py-3 rounded-lg text-left ${tooSmall && !showCompactCta ? "cursor-not-allowed" : "cursor-pointer"}`}
+                            >
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className={`text-[14px] truncate ${selected && !tooSmall ? "font-bold text-brand-icon" : "font-semibold text-foreground"}`}>
+                                    {displayModelName(m)}
+                                  </span>
+                                  {m.reasoning && (
+                                    <span title="reasoning" className="inline-flex shrink-0">
+                                      <Brain className="w-3.5 h-3.5 text-brand-icon" aria-label="reasoning" strokeWidth={2.25} />
+                                    </span>
+                                  )}
+                                  {recommendation && (
+                                    <span
+                                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${recommendation.className}`}
+                                      title={recommendation.tooltip}
+                                    >
+                                      {recommendation.label}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-2 mt-1">
+                                  <span className="text-[11px] text-muted-foreground font-mono truncate">
+                                    {m.id}
+                                  </span>
+                                  {/*
+                                   * Always render the context-window pill. When the
+                                   * catalogue lacks the field we show "?" so the
+                                   * gap is visible instead of silently hidden.
+                                   */}
+                                  <span
+                                    className={`text-[11px] shrink-0 px-1.5 py-0.5 rounded-full bg-muted font-medium ${
+                                      tooSmall ? "text-destructive" : "text-muted-foreground"
+                                    }`}
+                                    title={m.contextWindow ? `Context window: ${m.contextWindow.toLocaleString()} tokens` : "Context window unknown"}
+                                  >
+                                    {formatContextWindow(m.contextWindow)}
+                                  </span>
+                                  {meta?.releasedAt && (
+                                    <span className="text-[11px] text-muted-foreground/70 shrink-0" title={`Released ${formatReleaseDate(meta.releasedAt, "long")}`}>
+                                      {formatReleaseDate(meta.releasedAt, "short")}
+                                    </span>
+                                  )}
+                                  {tooSmall && (
+                                    <span className="text-[10px] font-semibold text-destructive shrink-0">
+                                      Compaction Needed
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              {selected && !tooSmall && (
+                                <div className="w-6 h-6 rounded-full bg-brand-icon text-white flex items-center justify-center shrink-0 shadow-sm">
+                                  <Check className="w-3.5 h-3.5" strokeWidth={3} />
+                                </div>
                               )}
-                              {recommendation && (
-                                <span
-                                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${recommendation.className}`}
-                                  title={recommendation.tooltip}
-                                >
-                                  {recommendation.label}
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-2 mt-1">
-                              <span className="text-[11px] text-muted-foreground font-mono truncate">
-                                {m.id}
-                              </span>
-                              {/*
-                               * Always render the context-window pill. When the
-                               * catalogue lacks the field we show "?" so the
-                               * gap is visible instead of silently hidden.
-                               */}
-                              <span
-                                className={`text-[11px] shrink-0 px-1.5 py-0.5 rounded-full bg-muted font-medium ${
-                                  tooSmall ? "text-destructive" : "text-muted-foreground"
-                                }`}
-                                title={m.contextWindow ? `Context window: ${m.contextWindow.toLocaleString()} tokens` : "Context window unknown"}
+                            </button>
+                            {meta && (
+                              <button
+                                type="button"
+                                onClick={() => setExpandedModelId(isExpanded ? null : m.id)}
+                                className="shrink-0 self-stretch px-2.5 rounded-r-lg text-muted-foreground hover:text-brand-icon hover:bg-muted/60 transition-colors"
+                                title={isExpanded ? "Hide details" : "Show details"}
+                                aria-expanded={isExpanded}
+                                aria-label={isExpanded ? "Hide model details" : "Show model details"}
                               >
-                                {formatContextWindow(m.contextWindow)}
-                              </span>
-                              {tooSmall && (
-                                <span className="text-[10px] font-semibold text-destructive shrink-0">
-                                  Compaction Needed
-                                </span>
-                              )}
-                            </div>
+                                <ChevronDown className={`w-4 h-4 transition-transform ${isExpanded ? "rotate-180" : ""}`} strokeWidth={2.25} />
+                              </button>
+                            )}
                           </div>
-                          {selected && !tooSmall && (
-                            <div className="w-6 h-6 rounded-full bg-brand-icon text-white flex items-center justify-center shrink-0 shadow-sm">
-                              <Check className="w-3.5 h-3.5" strokeWidth={3} />
+                          {meta && isExpanded && (
+                            <div className="px-4 pb-3 pt-2 space-y-1 border-t border-border/60">
+                              {meta.releasedAt && (
+                                <div className="text-[11px] font-semibold text-foreground">
+                                  Released {formatReleaseDate(meta.releasedAt, "long")}
+                                </div>
+                              )}
+                              <p className="text-[12px] leading-relaxed text-muted-foreground">
+                                {meta.description}
+                              </p>
                             </div>
                           )}
-                        </button>
+                        </div>
                       );
                     })}
                   </div>
