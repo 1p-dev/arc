@@ -356,131 +356,138 @@ const PROVIDER_ALIASES: Record<string, string[]> = {
 // connected and shows ALL its models. See 2026-06-01-provider-auth-gated-picker.
 const CURATED_INJECTED_PROVIDERS = new Set(["anthropic", "openai", "openai-codex"]);
 
+// ── Shared connected-models store ───────────────────────────────────────────
+// ONE fetch, ONE cache, subscribed by EVERY useConnectedModels consumer, so the
+// chat composer picker and the settings / model-routing picker can never show
+// divergent lists. Previously each call site was an independent hook instance
+// with its own fetch + state, so after a curation change one could refresh while
+// the other stayed stale ("two separate lists"). Now they all read the same
+// cached result; a refetch (first mount, gateway reconnect, or explicit refresh)
+// updates everyone via the subscriber set.
+let connectedState: ConnectedModelsResult = { models: [], providers: [], loading: true, error: null };
+let connectedInflight: Promise<void> | null = null;
+let connectedGen = 0;
+const connectedSubscribers = new Set<() => void>();
+
+function publishConnected(next: Partial<ConnectedModelsResult>): void {
+  connectedState = { ...connectedState, ...next };
+  for (const cb of connectedSubscribers) cb();
+}
+
+function fetchConnectedModels(gw: GatewayClient): Promise<void> {
+  if (connectedInflight) return connectedInflight;
+  if (gw.status !== "connected") {
+    publishConnected({ models: [], providers: [], loading: false });
+    return Promise.resolve();
+  }
+  const gen = ++connectedGen;
+  publishConnected({ loading: true, error: null });
+  connectedInflight = Promise.all([
+    gw.request("models.list", {}),
+    gw.request("onboard.status", {}),
+    gw.request("config.get", {}),
+  ])
+    .then(([modelsRes, statusRes, configRes]) => {
+      if (gen !== connectedGen) return; // superseded by a newer fetch
+      if (!modelsRes.ok || !modelsRes.payload) {
+        publishConnected({ error: modelsRes.error?.message ?? "models.list failed", loading: false });
+        return;
+      }
+      if (!statusRes.ok || !statusRes.payload) {
+        publishConnected({ error: statusRes.error?.message ?? "onboard.status failed", loading: false });
+        return;
+      }
+
+      const allModels = (modelsRes.payload as ModelsListPayload).models ?? [];
+      const providerInfos = (statusRes.payload as { providers?: ProviderMeta[] }).providers ?? [];
+
+      // models.providers config -- lets us tell a real config credential from
+      // our keyless curated-model injection.
+      const cfgProviders =
+        (configRes.ok
+          ? (configRes.payload as {
+              config?: { models?: { providers?: Record<string, { apiKey?: unknown }> } };
+            }).config?.models?.providers
+          : undefined) ?? {};
+
+      // Build set of connected provider names (with aliases expanded).
+      const connectedSet = new Set<string>();
+      for (const p of providerInfos) {
+        // Skip ONLY our keyless curated injection (anthropic/openai/openai-codex,
+        // source "config", no apiKey). Any other keyless config provider (Ollama
+        // Cloud, a custom local endpoint) is legitimately usable and must still
+        // count as connected.
+        if (
+          p.source === "config" &&
+          !cfgProviders[p.provider]?.apiKey &&
+          CURATED_INJECTED_PROVIDERS.has(p.provider)
+        ) {
+          continue;
+        }
+        connectedSet.add(p.provider);
+        const aliases = PROVIDER_ALIASES[p.provider];
+        if (aliases) for (const a of aliases) connectedSet.add(a);
+      }
+
+      // WORKAROUND: detect custom models.providers entries not in onboard.status
+      // (env-var-only provider plugins the gateway doesn't report).
+      if (configRes.ok) {
+        const cfg = (configRes.payload as { config?: { models?: { providers?: Record<string, { apiKey?: unknown }> } } }).config;
+        const customProviders = cfg?.models?.providers ?? {};
+        for (const [id, entry] of Object.entries(customProviders)) {
+          if (!entry || typeof entry !== "object") continue;
+          // A real credentialed provider, OR a legitimately keyless one (Ollama
+          // Cloud, custom local) that isn't one of our keyless curated injections.
+          if (entry.apiKey || !CURATED_INJECTED_PROVIDERS.has(id)) {
+            connectedSet.add(id);
+          }
+        }
+      }
+
+      const filtered = allModels.filter((m) => connectedSet.has(m.provider));
+      publishConnected({ models: filtered, providers: providerInfos, loading: false, error: null });
+    })
+    .catch((err) => {
+      if (gen !== connectedGen) return;
+      publishConnected({ error: err instanceof Error ? err.message : String(err), loading: false });
+    })
+    .finally(() => {
+      if (gen === connectedGen) connectedInflight = null;
+    });
+  return connectedInflight;
+}
+
+/** Force the shared connected-models list to refetch (bypasses the in-flight
+ *  dedup) -- e.g. after the gateway reconnects or a config/provider change. */
+export function refreshConnectedModels(gw: GatewayClient): void {
+  connectedInflight = null;
+  void fetchConnectedModels(gw);
+}
+
 /**
- * Fetches both `onboard.status` and `models.list`, then returns only
- * models whose provider matches a connected credential.
+ * Fetches `onboard.status` + `models.list` (+ config) ONCE, shared across all
+ * callers, and returns only models whose provider matches a connected
+ * credential. Every consumer renders the identical list.
  */
 export function useConnectedModels(): ConnectedModelsResult {
   const gw = useContext(GatewayContext);
-  const [models, setModels] = useState<ModelChoice[]>([]);
-  const [providers, setProviders] = useState<ProviderMeta[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const fetchRef = useRef(0);
-
-  const doFetch = useCallback(() => {
-    if (gw.status !== "connected") {
-      setModels([]);
-      setProviders([]);
-      setLoading(false);
-      return;
-    }
-
-    const id = ++fetchRef.current;
-    setLoading(true);
-    setError(null);
-
-    Promise.all([
-      gw.request("models.list", {}),
-      gw.request("onboard.status", {}),
-      gw.request("config.get", {}),
-    ]).then(
-      ([modelsRes, statusRes, configRes]) => {
-        if (id !== fetchRef.current) return;
-
-        if (!modelsRes.ok || !modelsRes.payload) {
-          setError(modelsRes.error?.message ?? "models.list failed");
-          setLoading(false);
-          return;
-        }
-        if (!statusRes.ok || !statusRes.payload) {
-          setError(statusRes.error?.message ?? "onboard.status failed");
-          setLoading(false);
-          return;
-        }
-
-        const allModels = (modelsRes.payload as ModelsListPayload).models ?? [];
-        const providerInfos = (statusRes.payload as { providers?: ProviderMeta[] }).providers ?? [];
-
-        setProviders(providerInfos);
-
-        // models.providers config -- lets us tell a real config credential from
-        // our keyless curated-model injection.
-        const cfgProviders =
-          (configRes.ok
-            ? (configRes.payload as {
-                config?: { models?: { providers?: Record<string, { apiKey?: unknown }> } };
-              }).config?.models?.providers
-            : undefined) ?? {};
-
-        // Build set of connected provider names (with aliases expanded).
-        const connectedSet = new Set<string>();
-        for (const p of providerInfos) {
-          // onboard.status reports a provider whenever a models.providers entry
-          // exists -- including our keyless curated injection (source "config",
-          // no apiKey), which CANNOT run. Skip ONLY those curated-injection ids
-          // so they don't light up the picker. Any other keyless config provider
-          // (Ollama Cloud, a custom local endpoint) is legitimately usable
-          // without an apiKey and must still count as connected.
-          if (
-            p.source === "config" &&
-            !cfgProviders[p.provider]?.apiKey &&
-            CURATED_INJECTED_PROVIDERS.has(p.provider)
-          ) {
-            continue;
-          }
-          connectedSet.add(p.provider);
-          const aliases = PROVIDER_ALIASES[p.provider];
-          if (aliases) for (const a of aliases) connectedSet.add(a);
-        }
-
-        // WORKAROUND: detect custom models.providers entries not in
-        // onboard.status (env-var-only provider plugins the gateway doesn't
-        // report). Remove when OpenClaw reports those in onboard.status.
-        //
-        // Only count a config-only provider as connected if it actually
-        // carries a credential (apiKey). The plugin injects model definitions
-        // for anthropic/openai/openai-codex WITHOUT an apiKey — auth comes from
-        // the auth-profile system — so a bare injected entry (e.g. OpenAI API
-        // with no key configured on a Codex-subscription-only box) must NOT
-        // light up the picker. Providers with real auth are already in
-        // onboard.status; env-var/operator providers carry an apiKey here.
-        if (configRes.ok) {
-          const cfg = (configRes.payload as { config?: { models?: { providers?: Record<string, { apiKey?: unknown }> } } }).config;
-          const customProviders = cfg?.models?.providers ?? {};
-          for (const [id, entry] of Object.entries(customProviders)) {
-            if (!entry || typeof entry !== "object") continue;
-            // Add a real credentialed provider, OR a legitimately keyless one
-            // (Ollama Cloud, a custom local endpoint) that isn't one of our
-            // keyless curated injections -- show all of its models.
-            if (entry.apiKey || !CURATED_INJECTED_PROVIDERS.has(id)) {
-              connectedSet.add(id);
-            }
-          }
-        }
-
-        // Filter models to connected providers only
-        const filtered = allModels.filter((m) => connectedSet.has(m.provider));
-        setModels(filtered);
-        setLoading(false);
-      },
-      (err) => {
-        if (id !== fetchRef.current) return;
-        setError(err instanceof Error ? err.message : String(err));
-        setLoading(false);
-      },
-    );
-  }, [gw]);
-
+  const [, setTick] = useState(0);
   useEffect(() => {
-    doFetch();
+    const cb = () => setTick((t) => t + 1);
+    connectedSubscribers.add(cb);
+    // First consumer to mount kicks the shared fetch.
+    if (!connectedInflight && connectedState.loading && gw.status === "connected") {
+      void fetchConnectedModels(gw);
+    }
     const unsub = gw.onStatus((status) => {
-      if (status === "connected") doFetch();
+      if (status === "connected") refreshConnectedModels(gw);
     });
-    return unsub;
-  }, [gw, doFetch]);
-
-  return { models, providers, loading, error };
+    return () => {
+      connectedSubscribers.delete(cb);
+      unsub();
+    };
+  }, [gw]);
+  return connectedState;
 }
 
 // ---------------------------------------------------------------------------
