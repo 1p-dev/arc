@@ -6,7 +6,7 @@ import { invalidateProviderAccounts } from "@/gateway/providerAccounts";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
 import { ProviderLogo } from "@/components/ProviderLogo";
-import { isModelFresh } from "@/components/ModelPickerModal";
+import { isModelFresh, modelVersion } from "@/components/ModelPickerModal";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -83,6 +83,15 @@ const PROVIDER_TO_SETUP_ID: Record<string, string> = {
   xai: "xai-api",
 };
 
+/** Pick the setup-screen def for re-authenticating an existing credential. The
+ *  `xai` provider key is shared by the OAuth subscription def ("xai") and the
+ *  API-key def ("xai-api"), so choose by credential type -- otherwise a
+ *  SuperGrok/OAuth xAI provider would re-auth through the API-key flow. */
+function setupIdForProvider(info: ProviderInfo): string | undefined {
+  if (info.provider === "xai") return info.type === "api_key" ? "xai-api" : "xai";
+  return PROVIDER_TO_SETUP_ID[info.provider];
+}
+
 /** Preferred test model per provider -- used before auto-selection. */
 const PROVIDER_TEST_MODEL: Record<string, string> = {
   google: "gemini-3.1-flash-preview",
@@ -112,19 +121,21 @@ function credTypeBadge(info: ProviderInfo): string {
   return "Profile";
 }
 
-/** Pick the cheapest/smallest model from a set. */
-function pickSmallest(matching: ModelEntry[]): ModelEntry | undefined {
-  const preferSmall = ["haiku", "mini", "flash", "nano", "lite", "small"];
-  for (const hint of preferSmall) {
-    const match = matching.find((m) => m.id.toLowerCase().includes(hint));
-    if (match) return match;
-  }
-  return matching[0];
+/** Pick the OLDEST model in our catalogue for this provider. The newest ids are
+ *  the ones most likely to be missing from a given subscription/account (a plan
+ *  may not have been granted the latest model yet), which made the test fail with
+ *  "model does not exist" for GPT/Grok. The oldest curated model is the safest,
+ *  cheapest bet for a pure connectivity probe. "Oldest" = lowest version parsed
+ *  from the id (catalogue is authored newest-first). */
+function pickOldest(matching: ModelEntry[]): ModelEntry | undefined {
+  if (matching.length === 0) return undefined;
+  return matching.reduce((oldest, m) => (modelVersion(m) < modelVersion(oldest) ? m : oldest));
 }
 
-/** Find a model from the given provider, preferring smaller/cheaper ones.
- *  Checks PROVIDER_TEST_MODEL first, then falls back to auto-selection.
- *  Filters through the freshness rules first so outdated models are excluded. */
+/** Find a model from the given provider to probe for the connectivity test.
+ *  Checks PROVIDER_TEST_MODEL first, then auto-selects the oldest catalogue
+ *  model. Filters through the freshness rules first so outdated/withdrawn models
+ *  are excluded. */
 function pickTestModel(models: ModelEntry[], provider: string): ModelEntry | undefined {
   const preferred = PROVIDER_TEST_MODEL[provider];
   const allProviders = [provider, ...(PROVIDER_FALLBACKS[provider] ?? [])];
@@ -144,7 +155,7 @@ function pickTestModel(models: ModelEntry[], provider: string): ModelEntry | und
     const candidates = models
       .filter((m) => m.provider.toLowerCase() === p.toLowerCase())
       .filter(isModelFresh);
-    if (candidates.length > 0) return pickSmallest(candidates);
+    if (candidates.length > 0) return pickOldest(candidates);
   }
 
   return undefined;
@@ -411,7 +422,7 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
   const handleRefresh = useCallback(async (p: ProviderInfo) => {
     // Only OAuth credentials can be refreshed; others go straight to re-auth.
     if (p.type !== "oauth") {
-      openModal(PROVIDER_TO_SETUP_ID[p.provider]);
+      openModal(setupIdForProvider(p));
       return;
     }
 
@@ -444,7 +455,7 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
     setRefreshMsg((prev) => ({ ...prev, [p.id]: { text: "Refresh failed -- re-authenticating...", ok: false } }));
     setTimeout(() => {
       setRefreshMsg((prev) => { const next = { ...prev }; delete next[p.id]; return next; });
-      openModal(PROVIDER_TO_SETUP_ID[p.provider]);
+      openModal(setupIdForProvider(p));
     }, 1500);
   }, [gw, openModal, loadProviders]);
 
