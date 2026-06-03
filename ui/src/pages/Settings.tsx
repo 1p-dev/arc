@@ -721,6 +721,8 @@ function SiteSection({
   const { settings, update } = useSiteSettings();
   const { devMode, setDevMode } = useDevMode();
   const { developmentMode, setDevelopmentMode } = useDevelopmentMode();
+  const gateway = useGateway();
+  const [showRestartModal, setShowRestartModal] = useState(false);
   const inputCls = "w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
 
   const versionRows: Array<{ label: string; version?: string | null }> = [
@@ -764,7 +766,7 @@ function SiteSection({
     <div className="bg-card border border-border rounded-xl p-6 space-y-5">
       <div>
         <h2 className="text-base font-semibold text-foreground mb-0.5">Advanced</h2>
-        <p className="text-xs text-muted-foreground">Show advanced tabs and debugging tools in the sidebar.</p>
+        <p className="text-xs text-muted-foreground">Advanced options, proceed with caution.</p>
       </div>
 
       <div className="flex items-center gap-3 flex-wrap">
@@ -792,6 +794,14 @@ function SiteSection({
             Development: {developmentMode ? "Enabled" : "Disabled"}
           </button>
         )}
+        <button
+          onClick={() => setShowRestartModal(true)}
+          className="ml-auto flex items-center gap-2 px-4 py-2.5 rounded-lg border border-destructive bg-destructive text-sm font-medium text-destructive-foreground hover:bg-destructive/90 transition-colors"
+          title="Restart gateway"
+        >
+          <RotateCw className="w-4 h-4" />
+          Restart Gateway
+        </button>
       </div>
     </div>
 
@@ -819,6 +829,55 @@ function SiteSection({
               tone={version ? "mono" : "muted"}
             />
           ))}
+        </div>
+      </div>
+    )}
+
+    {showRestartModal && (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+        onClick={() => setShowRestartModal(false)}
+      >
+        <div
+          className="bg-card border border-destructive/50 rounded-xl p-6 max-w-md mx-4 shadow-xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center gap-2 mb-3">
+            <RotateCw className="w-5 h-5 text-destructive" />
+            <h3 className="text-sm font-semibold text-foreground">Restart the gateway?</h3>
+          </div>
+          <p className="text-sm text-muted-foreground mb-2">
+            This is a <span className="font-medium text-foreground">light restart</span>. It
+            restarts the gateway process so it reconnects and reloads its configuration. The UI
+            will briefly disconnect and reload, and chats resume once it is back. It should not
+            take too long.
+          </p>
+          <p className="text-sm text-muted-foreground mb-4">
+            It is much quicker than a full restart, which is what a platform update or support
+            intervention performs (rebuilding the instance and restarting every service). Use this
+            when you just need the gateway to pick up a config change or clear a transient glitch.
+          </p>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowRestartModal(false)}
+              className="px-3 py-1.5 text-sm rounded-lg border border-border hover:bg-muted transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowRestartModal(false);
+                gateway?.request("gateway.restart", {}).catch(() => {});
+                window.location.reload();
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-full bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+              Continue
+            </button>
+          </div>
         </div>
       </div>
     )}
