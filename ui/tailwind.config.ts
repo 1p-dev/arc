@@ -120,6 +120,11 @@ export default {
           "0%, 100%": { height: "0.75rem", opacity: "0.4" },
           "50%": { height: "1.25rem", opacity: "1" },
         },
+        "logo-pop": {
+          "0%": { opacity: "0", transform: "scale(0.8)" },
+          "60%": { opacity: "1", transform: "scale(1.06)" },
+          "100%": { opacity: "1", transform: "scale(1)" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
@@ -127,6 +132,8 @@ export default {
         "thinking-1": "thinking 1.2s ease-in-out infinite",
         "thinking-2": "thinking 1.2s ease-in-out 0.2s infinite",
         "thinking-3": "thinking 1.2s ease-in-out 0.4s infinite",
+        // Fade + slight overshoot bounce when the brand logo first paints.
+        "logo-pop": "logo-pop 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) both",
       },
     },
   },

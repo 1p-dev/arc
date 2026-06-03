@@ -698,7 +698,7 @@ export default function Layout() {
   };
 
   const { activeSession, chatActive, resetChat, chatTitle, setChatTitle } = useSession();
-  const { settings: siteSettings, initials, derivedAvatarUrl, siteLogoUrl } = useSiteSettings();
+  const { settings: siteSettings, initials, derivedAvatarUrl, siteLogoUrl, ready: siteReady } = useSiteSettings();
   // Same precedence as the Sidebar user-card: uploaded avatar wins,
   // then the Gravatar derived from userName, then initials. Tracking
   // load failure locally so a 404 from Gravatar falls through to
@@ -1047,13 +1047,18 @@ export default function Layout() {
           className="shrink-0 mr-2 md:mr-4 flex items-center cursor-pointer rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring h-full overflow-hidden"
           title="Home"
         >
-          {(siteSettings.topbarLogoDataUrl || siteLogoUrl || siteSettings.siteLogoDataUrl) ? (
+          {!siteReady ? (
+            // Hold the slot blank until settings hydrate so we don't flash the
+            // wordmark and then swap in the logo on every load.
+            <span className="inline-block h-[28px] md:h-[40px]" aria-hidden />
+          ) : (siteSettings.topbarLogoDataUrl || siteSettings.siteLogoDataUrl || siteLogoUrl) ? (
             <img
-              // Prefer the dedicated topbar variant, then the hosted main logo
-              // (bytes off the wire), then the inline dataURL as a last resort.
-              src={siteSettings.topbarLogoDataUrl ?? siteLogoUrl ?? siteSettings.siteLogoDataUrl}
+              // Prefer the dedicated topbar variant, then the inline dataURL
+              // (renders instantly, no flicker), then the hosted asset — which
+              // is the only source in hosted-only mode (EASY_BRANDING_HOSTED_ONLY).
+              src={siteSettings.topbarLogoDataUrl ?? siteSettings.siteLogoDataUrl ?? siteLogoUrl}
               alt={siteSettings.siteName}
-              className="max-h-[28px] md:max-h-[40px] max-w-[160px] md:max-w-[260px] w-auto h-auto object-contain"
+              className="max-h-[28px] md:max-h-[40px] max-w-[160px] md:max-w-[260px] w-auto h-auto object-contain animate-logo-pop"
               draggable={false}
               onError={(e) => {
                 // Hosted logo failed (e.g. a tenant whose ingress doesn't route
