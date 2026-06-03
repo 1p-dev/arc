@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { X, Search, Check, Brain, Shield, Globe, Key } from "lucide-react";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import { groupModelsByFamily, resolveProviderFamily, displayModelName } from "@/components/modelProviders";
+import { ProviderLogo } from "@/components/ProviderLogo";
 
 // ---------------------------------------------------------------------------
 // Provider display helpers (shared with ProvidersSection)
@@ -713,15 +714,26 @@ export function ModelPickerModal({
                    * over a blank list.
                    */}
                   <div className="flex items-center gap-3 mb-4 px-3 py-3 rounded-lg border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.10)]">
-                    <div className={`w-10 h-10 rounded-full ${providerColor(firstProvider)} flex items-center justify-center shrink-0`}>
-                      {meta?.source === "env" ? (
-                        <Globe className="w-5 h-5" strokeWidth={2.25} />
-                      ) : meta?.type === "oauth" ? (
-                        <Shield className="w-5 h-5" strokeWidth={2.25} />
-                      ) : (
-                        <Key className="w-5 h-5" strokeWidth={2.25} />
-                      )}
-                    </div>
+                    {/* Brand logo first; the credential-type icon (Globe/
+                        Shield/Key) only takes over when we don't have a
+                        brand asset for this provider id. Without this, every
+                        column rendered the same generic icon — Grok, Claude,
+                        Gemini all looked identical regardless of selection. */}
+                    <ProviderLogo
+                      providerId={firstProvider}
+                      name={family.label}
+                      className="h-10 w-10 rounded-full"
+                      fallbackClassName={`rounded-full ${providerColor(firstProvider)}`}
+                      fallback={
+                        meta?.source === "env" ? (
+                          <Globe className="w-5 h-5" strokeWidth={2.25} />
+                        ) : meta?.type === "oauth" ? (
+                          <Shield className="w-5 h-5" strokeWidth={2.25} />
+                        ) : (
+                          <Key className="w-5 h-5" strokeWidth={2.25} />
+                        )
+                      }
+                    />
                     <div className="min-w-0 flex-1">
                       <h3 className="text-[15px] font-bold text-foreground leading-tight truncate">
                         {family.label}
