@@ -38,25 +38,6 @@ function svgToPngDataUrl(svg: string, size: number): Promise<string> {
   });
 }
 
-function imageToPngDataUrl(src: string, size: number): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return reject(new Error("No 2D context"));
-
-    const img = new Image();
-    img.onload = () => {
-      ctx.clearRect(0, 0, size, size);
-      ctx.drawImage(img, 0, 0, size, size);
-      resolve(canvas.toDataURL("image/png"));
-    };
-    img.onerror = () => reject(new Error("Image load failed"));
-    img.src = src;
-  });
-}
-
 function generateOgImageDataUrl(
   siteName: string,
   siteDescription: string,
@@ -171,36 +152,40 @@ function setMeta(selector: string, content: string): void {
 export async function updateAppIcons(
   siteName: string,
   siteDescription: string,
-  logoDataUrl?: string,
+  hasLogo: boolean,
   assetBaseUrl?: string,
   assetVersion = "0",
 ): Promise<void> {
   const letter = (siteName || "A").charAt(0).toUpperCase();
   const svg = generateIconSvg(letter);
   const svgUrl = svgToDataUrl(svg);
-  const iconSource = logoDataUrl || svgUrl;
   const assetUrl = (name: string) =>
     `${assetBaseUrl?.replace(/\/$/, "")}/${name}?v=${encodeURIComponent(assetVersion)}`;
+  // Use the server-generated hosted assets when a logo exists; otherwise fall
+  // back to a client-generated initial. The logo bytes are never sent to the
+  // client, so all branded icons come from /__branding__ (resized, compressed,
+  // transparency/opacity handled per-platform server-side).
+  const useHosted = hasLogo && Boolean(assetBaseUrl);
 
   setLinkHref(
     "icon",
-    logoDataUrl && assetBaseUrl ? assetUrl("favicon.png") : iconSource,
-    logoDataUrl ? "image/png" : "image/svg+xml",
+    useHosted ? assetUrl("favicon.png") : svgUrl,
+    useHosted ? "image/png" : "image/svg+xml",
   );
 
   // Classic multi-resolution favicon.ico (generated server-side in the branding
   // kit). Linked as a distinct rel so it sits alongside the PNG icon; browsers
-  // and "add to home screen" tools that still prefer .ico pick it up.
-  if (logoDataUrl && assetBaseUrl) {
+  // and "add to home screen" tools that still prefer .ico pick it up. Re-set
+  // with the ?v= cache-buster so a brand change refreshes the cached icon.
+  if (useHosted) {
     setLinkHref("shortcut icon", assetUrl("favicon.ico"), "image/x-icon");
   }
 
   try {
-    const png180 = logoDataUrl
-      ? await imageToPngDataUrl(logoDataUrl, 180)
-      : await svgToPngDataUrl(svg, 180);
-
-    setLinkHref("apple-touch-icon", logoDataUrl && assetBaseUrl ? assetUrl("apple-touch-icon.png") : png180);
+    setLinkHref(
+      "apple-touch-icon",
+      useHosted ? assetUrl("apple-touch-icon.png") : await svgToPngDataUrl(svg, 180),
+    );
 
     // Update iOS PWA title meta
     const meta = document.querySelector<HTMLMetaElement>(
@@ -208,9 +193,9 @@ export async function updateAppIcons(
     );
     if (meta) meta.content = siteName || "Easy";
 
-    const ogImage = logoDataUrl && assetBaseUrl
+    const ogImage = useHosted
       ? assetUrl("og.svg")
-      : await generateOgImageDataUrl(siteName, siteDescription, logoDataUrl);
+      : await generateOgImageDataUrl(siteName, siteDescription, undefined);
     setMeta('meta[property="og:image"]', ogImage);
     setMeta('meta[name="twitter:image"]', ogImage);
 

@@ -286,11 +286,11 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     updateAppIcons(
       settings.siteName,
       settings.siteDescription,
-      settings.siteLogoDataUrl,
+      settings.hasSiteLogo ?? Boolean(settings.siteLogoDataUrl),
       assetBaseUrl,
       assetVersion,
     );
-  }, [gateway.httpBaseUrl, settings.siteName, settings.siteDescription, settings.siteLogoDataUrl, settings.updatedAt]);
+  }, [gateway.httpBaseUrl, settings.siteName, settings.siteDescription, settings.hasSiteLogo, settings.siteLogoDataUrl, settings.updatedAt]);
 
   // Hosted logo URL, derived from the gateway origin + brand version. Present
   // when a logo exists (the gateway sends `hasSiteLogo`; older gateways that

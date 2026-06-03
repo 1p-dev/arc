@@ -46,10 +46,6 @@ export interface IconSpec {
   purpose?: "any" | "maskable";
 }
 
-/** Opaque background for Apple/maskable icons. White is the conventional,
- *  brand-neutral app-icon backdrop; revisit if a configurable colour is wanted. */
-export const ICON_BG = "#ffffff";
-
 /** Raster icons derived from the master:
  *  - favicon: small, transparent
  *  - apple-touch: 180, opaque (iOS)

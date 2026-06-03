@@ -242,23 +242,20 @@ export async function writeSiteSettings(
 }
 
 /**
- * Shape the settings sent to the UI. Always advertises whether a brand logo
- * exists (so the client can render the hosted /__branding__/logo.png asset even
- * when the dataURL is absent). When EASY_BRANDING_HOSTED_ONLY is set, the heavy
- * `siteLogoDataUrl` is dropped from the wire entirely — the UI renders the
- * logo from the hosted asset instead of carrying a ~hundreds-of-KB base64
- * string on every settings fetch. Off by default: only enable on tenants whose
- * ingress routes /__branding__ to the gateway, otherwise the UI loses its
- * fallback. The topbar variant is left as-is (optional, not materialised).
+ * Shape the settings sent to the UI. The heavy `siteLogoDataUrl` base64 (often
+ * hundreds of KB) is never put on the wire — the UI renders the logo from the
+ * hosted `/__branding__/logo.png` asset instead. `hasSiteLogo` tells the UI a
+ * logo exists so it knows to reference the hosted URL. The raw bytes remain the
+ * on-disk source (and the hosted assets are generated from them); the SET path
+ * still accepts a dataURL on upload. The topbar variant is left inline for now
+ * (optional, rare, and not materialised as a hosted asset).
  */
 function toClientSettings(settings: SiteSettings): SiteSettings & { hasSiteLogo: boolean } {
   const out: SiteSettings & { hasSiteLogo: boolean } = {
     ...settings,
     hasSiteLogo: Boolean(settings.siteLogoDataUrl),
   };
-  if (process.env.EASY_BRANDING_HOSTED_ONLY === "1") {
-    delete out.siteLogoDataUrl;
-  }
+  delete out.siteLogoDataUrl;
   return out;
 }
 

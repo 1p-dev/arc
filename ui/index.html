@@ -13,7 +13,13 @@
     <link rel="manifest" href="/__branding__/manifest.webmanifest" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#151921" media="(prefers-color-scheme: dark)" />
-    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <!-- Favicon points at the server's per-instance branded assets (same-origin,
+         resolved per tenant at request time). generate-icon.ts rewrites these at
+         runtime with a ?v= cache-buster when the brand changes; the server falls
+         back to a generated initial when no logo is set, so these never 404. -->
+    <link rel="icon" href="/__branding__/favicon.ico" sizes="any" />
+    <link rel="icon" href="/__branding__/favicon.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/__branding__/apple-touch-icon.png" />
 
     <!-- Safari/iOS PWA -->
     <meta name="apple-mobile-web-app-capable" content="yes" />

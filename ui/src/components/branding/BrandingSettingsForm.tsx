@@ -141,10 +141,16 @@ export function BrandingSettingsForm({
   saveLabel = "Save branding",
   showDescriptionField = true,
 }: BrandingSettingsFormProps) {
-  const { settings, update } = useSiteSettings();
+  const { settings, update, siteLogoUrl } = useSiteSettings();
   const [companyName, setCompanyName] = useState(settings.siteName || "Easy");
   const [description, setDescription] = useState(settings.siteDescription || "AI agent orchestration platform");
-  const [logoDataUrl, setLogoDataUrl] = useState<string | undefined>(settings.siteLogoDataUrl);
+  // The server no longer sends the existing logo dataURL (it's served as a
+  // hosted asset). `logoDataUrl` holds a freshly-cropped logo; the current logo
+  // is shown from `siteLogoUrl`. `logoTouched` marks that the operator changed
+  // the logo this session, so save only writes it then (avoids re-sending — or
+  // worse, clobbering — the existing logo when it wasn't edited).
+  const [logoDataUrl, setLogoDataUrl] = useState<string | undefined>(undefined);
+  const [logoTouched, setLogoTouched] = useState(false);
   const [topbarLogoDataUrl, setTopbarLogoDataUrl] = useState<string | undefined>(settings.topbarLogoDataUrl);
   const [topbarColor, setTopbarColor] = useState<string | undefined>(settings.topbarColor);
   const [accentColor, setAccentColor] = useState<string | undefined>(settings.accentColor);
@@ -159,7 +165,8 @@ export function BrandingSettingsForm({
   useEffect(() => {
     setCompanyName(settings.siteName || "Easy");
     setDescription(settings.siteDescription || "AI agent orchestration platform");
-    setLogoDataUrl(settings.siteLogoDataUrl);
+    setLogoDataUrl(undefined);
+    setLogoTouched(false);
     setTopbarLogoDataUrl(settings.topbarLogoDataUrl);
     setTopbarColor(settings.topbarColor);
     setAccentColor(settings.accentColor);
@@ -168,7 +175,7 @@ export function BrandingSettingsForm({
     setUserRole(settings.userRole || "Head of AI");
     setUserAvatarDataUrl(settings.userAvatarDataUrl);
   }, [
-    settings.siteName, settings.siteDescription, settings.siteLogoDataUrl,
+    settings.siteName, settings.siteDescription, settings.hasSiteLogo,
     settings.topbarLogoDataUrl, settings.topbarColor, settings.accentColor, settings.topbarIconColor,
     settings.userName, settings.userRole, settings.userAvatarDataUrl,
   ]);
@@ -203,10 +210,9 @@ export function BrandingSettingsForm({
     setSaving(true);
     setError(null);
     try {
-      await update({
+      const patch: Parameters<typeof update>[0] = {
         siteName: nextName,
         siteDescription: nextDescription,
-        siteLogoDataUrl: logoDataUrl ?? null,
         topbarLogoDataUrl: topbarLogoDataUrl ?? null,
         topbarColor: topbarColor ?? null,
         accentColor: accentColor ?? null,
@@ -215,7 +221,13 @@ export function BrandingSettingsForm({
         userRole: nextUserRole,
         userAvatarDataUrl: userAvatarDataUrl ?? null,
         brandingCompletedAt: settings.brandingCompletedAt || new Date().toISOString(),
-      });
+      };
+      // Only write the logo when the operator actually changed it this session.
+      // Omitting the key preserves the existing logo; sending the hosted URL (or
+      // re-sending the unchanged dataURL) would either fail validation and clear
+      // it, or waste the upload.
+      if (logoTouched) patch.siteLogoDataUrl = logoDataUrl ?? null;
+      await update(patch);
       onComplete?.();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Could not save branding.");
@@ -223,7 +235,7 @@ export function BrandingSettingsForm({
       setSaving(false);
     }
   }, [
-    companyName, description, logoDataUrl, topbarLogoDataUrl, topbarColor, accentColor, topbarIconColor,
+    companyName, description, logoDataUrl, logoTouched, topbarLogoDataUrl, topbarColor, accentColor, topbarIconColor,
     userName, userRole, userAvatarDataUrl,
     onComplete, settings.brandingCompletedAt, update,
   ]);
@@ -231,6 +243,7 @@ export function BrandingSettingsForm({
   const askRemoveLogo = useCallback(() => {
     if (!window.confirm("Remove the current logo?")) return;
     setLogoDataUrl(undefined);
+    setLogoTouched(true);
   }, []);
   const askRemoveTopbarLogo = useCallback(() => {
     if (!window.confirm("Remove the topbar logo?")) return;
@@ -272,7 +285,7 @@ export function BrandingSettingsForm({
         <div className="min-w-0 flex-1">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
             <ImageUploadSlot
-              value={logoDataUrl}
+              value={logoDataUrl ?? (logoTouched ? undefined : siteLogoUrl)}
               onFileChosen={(f) => validateAndStart(f, "site")}
               onRemove={askRemoveLogo}
               label="Logo"
@@ -548,7 +561,7 @@ export function BrandingSettingsForm({
         onConfirm={(dataUrl) => {
           if (cropFile?.target === "topbar") setTopbarLogoDataUrl(dataUrl);
           else if (cropFile?.target === "user") setUserAvatarDataUrl(dataUrl);
-          else setLogoDataUrl(dataUrl);
+          else { setLogoDataUrl(dataUrl); setLogoTouched(true); }
           setCropFile(null);
         }}
         onCancel={() => setCropFile(null)}
