@@ -271,8 +271,15 @@ export default function JobSelector() {
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
-  // Empty state — no jobs at all (no filter applied)
-  if (!loading && jobs.length === 0 && !hasFilters) {
+  // First-time empty state -- ONLY when the entire database has zero
+  // jobs. Previously this also fired when the default landing tab
+  // happened to be empty (e.g. Active was empty but there were old
+  // Completed jobs), which short-circuited before the filter bar
+  // rendered and stranded the operator with no way to switch tabs.
+  // Gating on tabCounts.all keeps the friendly "No jobs yet" pitch for
+  // a truly fresh install but lets the tabbed view render whenever
+  // there's anything in the database.
+  if (!loading && tabCounts.all === 0 && !search) {
     return (
       <PageShell maxWidth="full">
         <div className="flex items-center justify-center" style={{ minHeight: "calc(100vh - 12rem)" }}>
