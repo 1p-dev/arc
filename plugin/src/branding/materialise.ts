@@ -43,10 +43,22 @@ export async function materialiseBranding(stateDir: string, src: BrandSource): P
   await fs.mkdir(brandingDir(stateDir), { recursive: true });
 
   if (src.logo) {
-    const master = await compressMaster(src.logo, MASTER_MAX_EDGE);
+    let master: Buffer;
+    let icons: Buffer[];
+    try {
+      master = await compressMaster(src.logo, MASTER_MAX_EDGE);
+      icons = await Promise.all(ICONS.map((icon) => renderIcon(master, icon.size)));
+    } catch (err) {
+      // sharp unavailable (e.g. a bare-metal install where it can't be resolved
+      // from the plugin dir) — serve the original bytes un-resized rather than
+      // dropping the logo. Resizing/compression resumes wherever sharp loads.
+      console.warn("[branding] sharp unavailable; serving un-resized logo:", err instanceof Error ? err.message : String(err));
+      master = src.logo;
+      icons = ICONS.map(() => src.logo as Buffer);
+    }
     await writeAtomic(brandingFile(stateDir, MASTER_FILE), master);
-    for (const icon of ICONS) {
-      await writeAtomic(brandingFile(stateDir, icon.file), await renderIcon(master, icon.size));
+    for (let i = 0; i < ICONS.length; i++) {
+      await writeAtomic(brandingFile(stateDir, ICONS[i].file), icons[i]);
     }
   } else {
     // No custom logo: clear any stale rasters so the handler falls back to the
