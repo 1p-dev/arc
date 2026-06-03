@@ -98,9 +98,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         if (!res.ok) return;
         const payload = res.payload as ConfigPayload;
         const model = payload.config?.agents?.defaults?.model;
-        if (typeof model === "string") setDefaultModel(model);
-        else if (model?.primary) setDefaultModel(model.primary);
-        else setDefaultModel(null);
+        setDefaultModel(typeof model === "string" ? model : model?.primary ?? null);
       });
     };
     fetchDefault();

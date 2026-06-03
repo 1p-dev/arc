@@ -64,6 +64,14 @@ gatewayClient.onStatus((status) => {
   }
 });
 
+// When the gateway hot-applies a config change (e.g. the default model moves),
+// each agent's *resolved* model can change. Refresh the agents monitor so
+// useAgentList consumers (incl. the chat model picker's agentModel) reflect it
+// without a page reload.
+gatewayClient.on("config.changed", () => {
+  void agentsMonitor.refresh().catch(() => {});
+});
+
 // React context -- default value is the singleton
 export const GatewayContext = createContext<GatewayClient>(gatewayClient);
 
