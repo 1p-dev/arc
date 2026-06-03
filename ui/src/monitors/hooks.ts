@@ -348,6 +348,14 @@ const PROVIDER_ALIASES: Record<string, string[]> = {
   "google-vertex": ["google", "gemini"],
 };
 
+// Providers we inject KEYLESS curated models for at boot (auth comes from the
+// auth-profile system, not an apiKey in config). onboard.status reports these as
+// source "config" with no apiKey; they must NOT light up the picker on their
+// own. This skip is scoped to ONLY these ids -- every OTHER provider, including
+// legitimately-keyless ones (Ollama Cloud, a custom local endpoint), stays
+// connected and shows ALL its models. See 2026-06-01-provider-auth-gated-picker.
+const CURATED_INJECTED_PROVIDERS = new Set(["anthropic", "openai", "openai-codex"]);
+
 /**
  * Fetches both `onboard.status` and `models.list`, then returns only
  * models whose provider matches a connected credential.
@@ -410,10 +418,15 @@ export function useConnectedModels(): ConnectedModelsResult {
         for (const p of providerInfos) {
           // onboard.status reports a provider whenever a models.providers entry
           // exists -- including our keyless curated injection (source "config",
-          // no apiKey), which CANNOT run. Skip those so the picker only shows
-          // providers that can actually be used. Real ones arrive via a
-          // profile/env credential, or a config entry that carries an apiKey.
-          if (p.source === "config" && !cfgProviders[p.provider]?.apiKey) {
+          // no apiKey), which CANNOT run. Skip ONLY those curated-injection ids
+          // so they don't light up the picker. Any other keyless config provider
+          // (Ollama Cloud, a custom local endpoint) is legitimately usable
+          // without an apiKey and must still count as connected.
+          if (
+            p.source === "config" &&
+            !cfgProviders[p.provider]?.apiKey &&
+            CURATED_INJECTED_PROVIDERS.has(p.provider)
+          ) {
             continue;
           }
           connectedSet.add(p.provider);
@@ -436,7 +449,11 @@ export function useConnectedModels(): ConnectedModelsResult {
           const cfg = (configRes.payload as { config?: { models?: { providers?: Record<string, { apiKey?: unknown }> } } }).config;
           const customProviders = cfg?.models?.providers ?? {};
           for (const [id, entry] of Object.entries(customProviders)) {
-            if (entry && typeof entry === "object" && entry.apiKey) {
+            if (!entry || typeof entry !== "object") continue;
+            // Add a real credentialed provider, OR a legitimately keyless one
+            // (Ollama Cloud, a custom local endpoint) that isn't one of our
+            // keyless curated injections -- show all of its models.
+            if (entry.apiKey || !CURATED_INJECTED_PROVIDERS.has(id)) {
               connectedSet.add(id);
             }
           }
