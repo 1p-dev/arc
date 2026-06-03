@@ -19,8 +19,7 @@ vi.mock("sharp", () => {
   const make = () => {
     const api: Record<string, unknown> = {};
     api.resize = () => api;
-    api.extend = () => api;
-    api.flatten = () => api;
+    api.composite = () => api;
     api.png = () => api;
     api.webp = () => api;
     api.toBuffer = async () => Buffer.from("FAKEPNG");

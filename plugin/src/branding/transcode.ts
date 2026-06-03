@@ -22,12 +22,12 @@ import { pathToFileURL } from "node:url";
 // not installed alongside the plugin).
 interface SharpInstance {
   resize(width: number, height: number, opts?: Record<string, unknown>): SharpInstance;
-  extend(opts: Record<string, unknown>): SharpInstance;
-  flatten(opts: Record<string, unknown>): SharpInstance;
+  composite(layers: Array<Record<string, unknown>>): SharpInstance;
   png(opts?: Record<string, unknown>): SharpInstance;
   toBuffer(): Promise<Buffer>;
 }
-type SharpFactory = (input: Buffer, opts?: Record<string, unknown>) => SharpInstance;
+type SharpInput = Buffer | { create: Record<string, unknown> };
+type SharpFactory = (input: SharpInput, opts?: Record<string, unknown>) => SharpInstance;
 
 function pickDefault(mod: unknown): SharpFactory {
   return ((mod as { default?: SharpFactory }).default ?? mod) as SharpFactory;
@@ -100,22 +100,27 @@ export interface RenderIconOpts {
 export async function renderIcon(master: Buffer, opts: RenderIconOpts): Promise<Buffer> {
   const sharp = await loadSharp();
   const { size, opaque, padding } = opts;
-  const inner = padding ? Math.max(1, Math.round(size * (1 - 2 * padding))) : size;
   const transparent = { r: 0, g: 0, b: 0, alpha: 0 };
   const white = { r: 255, g: 255, b: 255, alpha: 1 };
+  // Inner box the logo is fit into; `padding` insets it for the Android
+  // maskable safe zone.
+  const inner = padding ? Math.max(1, Math.round(size * (1 - 2 * padding))) : size;
 
-  let pipe = sharp(master, { failOn: "none" }).resize(inner, inner, {
-    fit: "contain",
-    background: transparent,
-  });
-  if (inner !== size) {
-    const pad = Math.round((size - inner) / 2);
-    pipe = pipe.extend({ top: pad, bottom: pad, left: pad, right: pad, background: opaque ? white : transparent });
-  }
-  if (opaque) {
-    pipe = pipe.flatten({ background: white }); // composite over white, drops alpha
-  }
-  return pipe.png({ compressionLevel: 9, palette: true, effort: 7 }).toBuffer();
+  // Fit the logo into the inner box, preserving aspect + transparency.
+  const fitted = await sharp(master, { failOn: "none" })
+    .resize(inner, inner, { fit: "contain", background: transparent })
+    .png()
+    .toBuffer();
+
+  // Composite the fitted logo centred on a size×size canvas. White canvas for
+  // opaque variants (Apple touch / Android maskable can't be transparent), a
+  // transparent canvas otherwise. Compositing — rather than sharp's flatten,
+  // whose fixed op-order skips the resize letterbox — guarantees no transparent
+  // pixels remain on the opaque variants.
+  return sharp({ create: { width: size, height: size, channels: 4, background: opaque ? white : transparent } })
+    .composite([{ input: fitted, gravity: "center" }])
+    .png({ compressionLevel: 9, palette: true, effort: 7 })
+    .toBuffer();
 }
 
 /**
