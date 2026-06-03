@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams, useParams, useNavigate } from "react-router-dom";
 import { useTheme } from "next-themes";
-import { Loader2, Sun, Moon, Monitor, Code, RotateCw } from "lucide-react";
+import { Loader2, Sun, Moon, Monitor, Code, RotateCw, DatabaseZap } from "lucide-react";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
@@ -723,6 +723,7 @@ function SiteSection({
   const { developmentMode, setDevelopmentMode } = useDevelopmentMode();
   const gateway = useGateway();
   const [showRestartModal, setShowRestartModal] = useState(false);
+  const [flushState, setFlushState] = useState<"idle" | "flushing" | "done">("idle");
   const inputCls = "w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
 
   const versionRows: Array<{ label: string; version?: string | null }> = [
@@ -795,8 +796,30 @@ function SiteSection({
           </button>
         )}
         <button
+          onClick={() => {
+            if (flushState === "flushing") return;
+            setFlushState("flushing");
+            gateway
+              ?.request("models.flushCaches", {})
+              .catch(() => {})
+              .finally(() => {
+                setFlushState("done");
+                setTimeout(() => setFlushState("idle"), 2500);
+              });
+          }}
+          className="ml-auto flex items-center gap-2 px-4 py-2.5 rounded-lg border border-border text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+          title="Flush all model & provider caches (auth, catalogue, pricing). No restart — re-reads from disk on the next request."
+        >
+          {flushState === "flushing" ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : (
+            <DatabaseZap className="w-4 h-4" />
+          )}
+          {flushState === "done" ? "Caches flushed" : "Flush Caches"}
+        </button>
+        <button
           onClick={() => setShowRestartModal(true)}
-          className="ml-auto flex items-center gap-2 px-4 py-2.5 rounded-lg border border-destructive bg-destructive text-sm font-medium text-destructive-foreground hover:bg-destructive/90 transition-colors"
+          className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-destructive bg-destructive text-sm font-medium text-destructive-foreground hover:bg-destructive/90 transition-colors"
           title="Restart gateway"
         >
           <RotateCw className="w-4 h-4" />

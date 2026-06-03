@@ -47,6 +47,17 @@ const CURATED_CODEX: readonly string[] = [
 // alias/snapshot). grok-4.3 = general flagship, grok-build-0.1 = coding/build.
 const CURATED_XAI: readonly string[] = ["grok-4.3", "grok-build-0.1"] as const;
 
+// Curated Gemini set (provider `google` / `gemini`). Google's live /models API
+// returns the full catalogue (older 1.5/2.x, preview snapshots, ...); we
+// suppress everything outside this list. `google-vertex` is intentionally NOT
+// curated here -- it's gated by the UI GCP toggle.
+const CURATED_GOOGLE: readonly string[] = [
+  "gemini-3.1-pro-preview",
+  "gemini-3.1-pro-preview-customtools",
+  "gemini-3.1-flash-lite-preview",
+  "gemini-3-flash-preview",
+] as const;
+
 const OPENAI_XHIGH: readonly string[] = [
   "gpt-5.5",
   "gpt-5.5-pro",
@@ -377,6 +388,32 @@ function cachePath(name: string): string {
   return nodePath.join(os.homedir(), ".openclaw", `${name}-catalog.json`);
 }
 
+/** Provider catalogue caches this extension owns on disk. */
+const DISK_CACHE_NAMES = ["anthropic", "openai", "openai-codex", "xai"] as const;
+
+/**
+ * Delete the on-disk curated-catalogue caches so the next augment re-fetches
+ * from the live provider API. Part of the unified model/provider cache flush:
+ * the gateway clears its in-memory caches on SIGUSR2 (see
+ * openclaw/src/agents/model-provider-cache.ts); this clears the plugin's own
+ * disk layer on the same signal. Best-effort per file.
+ */
+function clearEasyModelsDiskCache(): string[] {
+  const cleared: string[] = [];
+  for (const name of DISK_CACHE_NAMES) {
+    try {
+      const p = cachePath(name);
+      if (fs.existsSync(p)) {
+        fs.rmSync(p);
+        cleared.push(`${name}-catalog`);
+      }
+    } catch {
+      // best effort
+    }
+  }
+  return cleared;
+}
+
 function loadCache(name: string): CacheFile | null {
   try {
     const raw = fs.readFileSync(cachePath(name), "utf8");
@@ -660,6 +697,35 @@ export default definePluginEntry({
       },
     });
 
-    api.logger.info("[easy-models] all 4 provider hooks registered");
+    // Google (Gemini) — curated like the others. Unlike the subscription
+    // providers, Google discovers its models live (/models), so suppression
+    // alone curates it: we drop everything outside CURATED_GOOGLE. No augment
+    // hook needed. google-vertex is left untouched (UI GCP toggle owns it).
+    (api as any).registerProvider({
+      id: "easy-curated-google",
+      label: "Google (curated)",
+      suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
+        if (ctx.provider !== "google" && ctx.provider !== "gemini") return undefined;
+        const id = ctx.modelId.trim();
+        if (CURATED_GOOGLE.includes(id)) return undefined;
+        return { suppress: true };
+      },
+    });
+
+    api.logger.info("[easy-models] all 5 provider hooks registered");
+
+    // Unified cache flush: the gateway clears its in-memory model/provider
+    // caches on SIGUSR2; we clear our on-disk curated-catalogue cache on the
+    // same signal so a flush re-fetches from the live provider API. Guarded so
+    // repeated register() calls (multiple module scopes) add only one listener.
+    if (!(globalThis as any).__easyModelsFlushListener) {
+      (globalThis as any).__easyModelsFlushListener = true;
+      process.on("SIGUSR2", () => {
+        const cleared = clearEasyModelsDiskCache();
+        api.logger.info(
+          `[easy-models] SIGUSR2: disk catalogue cache cleared (${cleared.join(", ") || "nothing cached"})`,
+        );
+      });
+    }
   },
 });

@@ -14,6 +14,7 @@ The heal-* family covers diagnosis and recovery for a broken or degraded tenant.
 1. **Read `heal-scan-evidence` first.** Read-only; it inspects gateway logs, session JSONL, indexes, fold state, and workspace size to identify which fault pattern matches the symptom. It tells you which heal-* skill to load next, with the IDs and paths you need.
 2. **Load the relevant knowledge / recovery skill** for the area:
    - **Chat / session / transcript problems** (history missing, messages vanishing, stuck loading, sidebar recents empty while search still finds chats, two URLs showing the same chat) → `heal-chat-history`. Knowledge skill describing the session storage surfaces, display/index surfaces, and common-problems → solution-path table.
+   - **Model / provider problems** (retired or removed model still in the picker, `Unknown model: <provider>/<id>`, a just-refreshed or just-connected credential not taking effect, a catalogue/config edit not visible, a provider that won't disconnect) → `heal-models-providers`. Knowledge skill describing the model/provider sources of truth, the caches in front of them, and the non-destructive `oc_flush_model_caches` flush.
 3. **If no pattern matches**, stop and tell the operator. Don't improvise on an unrecognised fault — surface the evidence and escalate.
 
 ## Skill index
@@ -22,6 +23,7 @@ The heal-* family covers diagnosis and recovery for a broken or degraded tenant.
 | --- | --- |
 | First contact with any reported fault | `heal-scan-evidence` |
 | Chat / transcript / session-history issues | `heal-chat-history` |
+| Model / provider stale-view issues (wrong/retired model, `Unknown model`, refreshed creds not applied, catalogue edit not showing) | `heal-models-providers` |
 
 (More heal-* skills are added as patterns get formalised — see the open issues in agency-agent-admin for fault classes that don't yet have a knowledge skill.)
 

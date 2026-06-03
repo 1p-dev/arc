@@ -97,6 +97,10 @@ import {
   createSessionsRecoverAllTool,
   createSessionsRestoreFromArchiveTool,
 } from "./src/tools/session-recovery.js";
+import {
+  registerModelCacheFlushMethod,
+  createFlushModelCachesTool,
+} from "./src/tools/model-cache-flush.js";
 // Permanent, in-process Class-3 session_index drift repair (no WebSocket).
 // Designed to replace the WS-based recovery tools' Class-3 path on k8s
 // tenants where OPENCLAW_GATEWAY_URL is the public ingress URL.
@@ -159,6 +163,7 @@ const teamOrchestration = {
     installLlmCaptureHooks(api);
 
     // --- Flowdown linting (UI) ---
+    registerModelCacheFlushMethod(api);
     api.registerGatewayMethod("flowdown.lint", handleFlowdownLint);
     api.registerGatewayMethod("flowdown.checkCapabilities", handleFlowdownCheckCapabilities);
 
@@ -238,6 +243,7 @@ const teamOrchestration = {
     // grouping. Remove once the gateway tool's enum is extended (g1 fork)
     // or a plugin RPC namespace replaces them. See
     // plugin/src/tools/session-recovery.ts for full context.
+    api.registerTool((_ctx: any) => createFlushModelCachesTool());
     api.registerTool((_ctx: any) => createSessionsRepointTool());
     api.registerTool((_ctx: any) => createSessionsReloadTool());
     api.registerTool((_ctx: any) => createSessionsCacheStatusTool());

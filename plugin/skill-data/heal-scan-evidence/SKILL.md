@@ -279,7 +279,8 @@ A rough router — pick the smallest surface that can answer the question, then 
 | "Gateway alive, every request 502 / WS 1006" | Process logs for invalid-config / draining / OOM (group 1); sidecar /health vs gateway 18789 (group 5) |
 | "Everything is slow / no responses" | `debug.eventloop` first (group 2), then `[event-loop] blocked` lines (group 1), then `debug.profile.*` (group 2) |
 | "Token spend looks wrong" | `debug_job_trace` and `debug_session_read(tokenAnalysis: true)` (group 2); `.prompt-capture.json` for the literal prompt (group 3) |
-| "Agent silently not answering / no LLM reply" | `auth-profiles.json` expiry (group 3); provider-key env vars; `usage` log lines (group 1) |
+| "Agent silently not answering / no LLM reply" | `auth-profiles.json` expiry (group 3); provider-key env vars; `usage` log lines (group 1). If the token on disk is valid but calls still 401, the runtime auth snapshot might be stale — flush, don't restart. See `heal-models-providers`. |
+| "Unknown model: `<provider>/<id>`" / retired model still in picker / refreshed token not taking effect / catalogue edit not showing | `openclaw.json` `models.providers` + `agents.defaults.model` (group 3) for stale rows/pins; the in-memory + `easy-models` disk caches for staleness. Flush is the non-destructive fix; remove stale config rows first if the truth itself is wrong. See `heal-models-providers`. |
 | "Fold not indexing" | fold log + `/providers/embedding` (group 1 + 5) |
 | "Session spawn fails 1006 but other RPCs work" | workspace attachments size (group 3); event-loop blockage during the spawn (group 1 + 2) |
 | "Skill list is stale after a deploy" | `sessions.json.skillsSnapshot` (group 3); see OPERATIONS.md "stale skill snapshots" |
