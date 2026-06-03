@@ -113,6 +113,14 @@ function walk(node: unknown, breadcrumbs: string, edits: Edit[]): void {
     for (const key of Object.keys(obj)) {
       const v = obj[key];
       const childPath = breadcrumbs ? `${breadcrumbs}.${key}` : key;
+      // Never descend into models.providers: those are catalogue DEFINITIONS,
+      // not routing pins. A definition's `id`/`name` string fields would
+      // otherwise match a withdrawn-model pattern and get deleted, corrupting
+      // the entry into a schema-invalid object (id/name: undefined). The scanner
+      // only rewrites pins -- agents.defaults.model.*, agents.list[*].*,
+      // channels.modelByChannel.*, compaction.model, heartbeat.model,
+      // fallbacks[] -- none of which live under models.providers.
+      if (childPath === "models.providers") continue;
       if (typeof v === "string") {
         if (isRemovedModel(v)) {
           // Withdrawn model on the remove list: delete the slot so the resolver
