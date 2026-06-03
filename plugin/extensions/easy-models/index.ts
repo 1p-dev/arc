@@ -55,7 +55,8 @@ const CURATED_GOOGLE: readonly string[] = [
   "gemini-3.1-pro-preview",
   "gemini-3.1-pro-preview-customtools",
   "gemini-3.1-flash-lite-preview",
-  "gemini-3-flash-preview",
+  // 3.1+ only -- gemini-3-flash-preview / gemini-3-pro-preview (3.0 gen) and
+  // anything older are suppressed.
 ] as const;
 
 const OPENAI_XHIGH: readonly string[] = [
