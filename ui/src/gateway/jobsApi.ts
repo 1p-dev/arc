@@ -565,9 +565,10 @@ export type OperatorInboxResult = {
 };
 
 /** Derived list views — mirrors the plugin `JobView` and `lib/jobState`. */
-export type JobView = "all" | "active" | "working" | "needs_input" | "paused" | "completed" | "archived";
+export type JobView = "all" | "active" | "working" | "needs_input" | "paused" | "completed" | "failed" | "archived";
 
 /** Per-tab job counts computed server-side, one entry per {@link JobView}. */
+/** Mirrors plugin's JobTabCounts. Add new keys here when adding tabs. */
 export type JobTabCounts = {
   all: number;
   active: number;
@@ -575,6 +576,8 @@ export type JobTabCounts = {
   needs_input: number;
   paused: number;
   completed: number;
+  /** Completed jobs that finished with task failures. Split out of completed. */
+  failed: number;
   archived: number;
 };
 

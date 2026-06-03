@@ -60,22 +60,18 @@ export function isActuallyRunning(job: JobSummary): boolean {
  * working/paused split, because those are the ones the operator must act on.
  */
 export function deriveJobState(job: JobSummary): JobState {
+  // Archived wins over everything -- the operator explicitly tucked it
+  // away; honour that even if a stale pendingReview is still attached.
   if (job.status === "archived") {
     return { key: "archived", label: "Archived", tone: "muted", title: "Archived job" };
   }
-  if (job.status === "completed") {
-    if ((job.counts?.tasksFailed ?? 0) > 0) {
-      return {
-        key: "completed_with_failures",
-        label: "Completed with failures",
-        tone: "failed",
-        title: `Completed, but ${job.counts?.tasksFailed} task(s) failed`,
-      };
-    }
-    return { key: "completed", label: "Completed", tone: "muted", title: "Completed" };
-  }
 
-  // status === "active" from here -- disambiguate via orchestrator flags.
+  // Operator-action signals (pendingReview / bailedOutAt) outrank the
+  // wire-level status. A coordinator that asked a question and then the
+  // job closed leaves pendingReview set on a completed row -- showing it
+  // as "Completed" hides the unanswered question. Keep them surfaced as
+  // "Needs input" / "Needs attention" until the operator resolves or
+  // archives the job. Matches the server-side jobInView authority.
   const orch = job.orchestrator;
   if (orch?.bailedOutAt) {
     return {
@@ -96,6 +92,21 @@ export function deriveJobState(job: JobSummary): JobState {
         : "Awaiting an operator decision before it can continue.",
     };
   }
+
+  if (job.status === "completed") {
+    if ((job.counts?.tasksFailed ?? 0) > 0) {
+      return {
+        key: "completed_with_failures",
+        label: "Completed with failures",
+        tone: "failed",
+        title: `Completed, but ${job.counts?.tasksFailed} task(s) failed`,
+      };
+    }
+    return { key: "completed", label: "Completed", tone: "muted", title: "Completed" };
+  }
+
+  // status === "active" from here -- only "recovering" / "working" /
+  // "paused" remain, since the operator-action states are handled above.
   if (orch?.needsResume) {
     return {
       key: "recovering",

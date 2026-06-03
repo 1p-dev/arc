@@ -31,7 +31,7 @@ import { JobStateBadge } from "@/components/JobStateBadge";
 
 const PAGE_SIZE = 10;
 
-type FilterKey = "active" | "all" | "working" | "needs_input" | "paused" | "completed" | "archived";
+type FilterKey = "active" | "all" | "working" | "needs_input" | "paused" | "completed" | "failed" | "archived";
 
 const filterTabs: Array<{ key: FilterKey; label: string }> = [
   // "Active" is the default landing view: working jobs plus anything that
@@ -43,6 +43,10 @@ const filterTabs: Array<{ key: FilterKey; label: string }> = [
   { key: "needs_input", label: "Needs input" },
   { key: "paused",      label: "Paused" },
   { key: "completed",   label: "Completed" },
+  // Split from Completed: jobs that finished but with task failures
+  // (deriveJobState's `completed_with_failures`). Each completed job
+  // lands in exactly one of the two terminal tabs.
+  { key: "failed",      label: "Failed" },
   { key: "archived",    label: "Archived" },
 ];
 
@@ -249,8 +253,20 @@ export default function JobSelector() {
   // the same classification as the page filter). Drives the "(N)" suffix and
   // mutes empty tabs. Falls back to zeros until the first response lands.
   const tabCounts: Record<FilterKey, number> = counts ?? {
-    active: 0, all: 0, working: 0, needs_input: 0, paused: 0, completed: 0, archived: 0,
+    active: 0, all: 0, working: 0, needs_input: 0, paused: 0, completed: 0, failed: 0, archived: 0,
   };
+
+  // Hide tabs whose count is 0 to keep the bar tight. Exceptions:
+  // - the currently-selected tab stays so the operator isn't yanked off
+  //   their context if a poll empties their view mid-session;
+  // - "Active" and "All" stay as anchor tabs so the bar never collapses
+  //   to nothing on a sparsely-populated database.
+  const visibleTabs = filterTabs.filter((tab) =>
+    tabCounts[tab.key] > 0
+    || tab.key === filter
+    || tab.key === "active"
+    || tab.key === "all"
+  );
 
   // The page is already server-filtered to the active view.
   const visibleJobs = jobs;
@@ -300,7 +316,7 @@ export default function JobSelector() {
   const stickyHeader = (
     <div className="pt-4 pb-4">
       <div className="flex items-center gap-1.5">
-        {filterTabs.map((tab) => {
+        {visibleTabs.map((tab) => {
           const isActive = filter === tab.key;
           const count = tabCounts[tab.key];
           const isEmpty = count === 0;
@@ -409,6 +425,10 @@ export default function JobSelector() {
             Icon = PartyPopper;
             title = "No finished jobs yet.";
             body = "Once a job wraps up, it'll show up here.";
+          } else if (filter === "failed") {
+            Icon = CheckCheck;
+            title = "No failures.";
+            body = "Nothing's gone wrong -- jobs that hit a problem show up here.";
           } else if (filter === "archived") {
             Icon = Archive;
             title = "Archive's empty.";
