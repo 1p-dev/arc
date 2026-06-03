@@ -1,6 +1,6 @@
 import * as fs from "fs/promises";
 import * as path from "path";
-import type { ServerResponse } from "http";
+import { materialiseBranding, brandSourceFromSettings } from "./branding/index.js";
 
 const DEFAULT_SITE_SETTINGS: SiteSettings = {
   siteName: "Easy",
@@ -230,13 +230,42 @@ export async function writeSiteSettings(
 
   const next = normaliseSiteSettings({ ...merged, updatedAt: Date.now() });
   await writeJsonFile(siteSettingsPath(stateDir), next);
+  // Regenerate the hosted branding assets (resized logo + favicon/icon set +
+  // web manifest) from the new brand so /__branding__ serves current files.
+  // Best-effort: a transcode failure must never fail the settings save.
+  try {
+    await materialiseBranding(stateDir, brandSourceFromSettings(next));
+  } catch (err) {
+    console.error("[branding] materialise after settings write failed:", err);
+  }
   return next;
+}
+
+/**
+ * Shape the settings sent to the UI. Always advertises whether a brand logo
+ * exists (so the client can render the hosted /__branding__/logo.png asset even
+ * when the dataURL is absent). When EASY_BRANDING_HOSTED_ONLY is set, the heavy
+ * `siteLogoDataUrl` is dropped from the wire entirely — the UI renders the
+ * logo from the hosted asset instead of carrying a ~hundreds-of-KB base64
+ * string on every settings fetch. Off by default: only enable on tenants whose
+ * ingress routes /__branding__ to the gateway, otherwise the UI loses its
+ * fallback. The topbar variant is left as-is (optional, not materialised).
+ */
+function toClientSettings(settings: SiteSettings): SiteSettings & { hasSiteLogo: boolean } {
+  const out: SiteSettings & { hasSiteLogo: boolean } = {
+    ...settings,
+    hasSiteLogo: Boolean(settings.siteLogoDataUrl),
+  };
+  if (process.env.EASY_BRANDING_HOSTED_ONLY === "1") {
+    delete out.siteLogoDataUrl;
+  }
+  return out;
 }
 
 export function registerSiteSettingsRpc(api: GatewayApi, stateDir: string): void {
   api.registerGatewayMethod("site.settings.get", async ({ respond }: any) => {
     try {
-      respond(true, { settings: await readSiteSettings(stateDir) });
+      respond(true, { settings: toClientSettings(await readSiteSettings(stateDir)) });
     } catch (error) {
       respond(false, undefined, {
         code: "site_settings_get_failed",
@@ -247,7 +276,7 @@ export function registerSiteSettingsRpc(api: GatewayApi, stateDir: string): void
 
   api.registerGatewayMethod("site.settings.set", async ({ params, respond }: any) => {
     try {
-      const settings = await writeSiteSettings(stateDir, params?.settings ?? params ?? {});
+      const settings = toClientSettings(await writeSiteSettings(stateDir, params?.settings ?? params ?? {}));
       respond(true, { settings });
     } catch (error) {
       respond(false, undefined, {
@@ -258,121 +287,7 @@ export function registerSiteSettingsRpc(api: GatewayApi, stateDir: string): void
   });
 }
 
-function dataUrlToBuffer(dataUrl: string): { buffer: Buffer; contentType: string } | null {
-  const match = /^data:([^;,]+);base64,(.*)$/i.exec(dataUrl);
-  if (!match) return null;
-  try {
-    return {
-      contentType: match[1] || "application/octet-stream",
-      buffer: Buffer.from(match[2] || "", "base64"),
-    };
-  } catch {
-    return null;
-  }
-}
-
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-function fallbackIconSvg(settings: SiteSettings): string {
-  const letter = (settings.siteName || "Easy").charAt(0).toUpperCase();
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#0099ff"/><text x="256" y="380" font-family="system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif" font-weight="700" font-size="400" text-anchor="middle" fill="#fff">${escapeXml(letter)}</text></svg>`;
-}
-
-function ogSvg(settings: SiteSettings): string {
-  const logo = settings.siteLogoDataUrl || `data:image/svg+xml,${encodeURIComponent(fallbackIconSvg(settings))}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="#f7f5f2"/><rect x="96" y="96" width="1008" height="438" rx="28" fill="#fff" stroke="#dedbd5" stroke-width="2"/><image href="${escapeXml(logo)}" x="144" y="159" width="168" height="168" preserveAspectRatio="xMidYMid slice"/><text x="352" y="234" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-weight="700" font-size="76" fill="#111827">${escapeXml(settings.siteName)}</text><text x="352" y="304" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="34" fill="#4b5563">${escapeXml(settings.siteDescription)}</text></svg>`;
-}
-
-function send(res: ServerResponse, status: number, body: string | Buffer, headers: Record<string, string>): void {
-  res.writeHead(status, {
-    "Access-Control-Allow-Origin": "*",
-    ...headers,
-  });
-  res.end(body);
-}
-
-function cacheHeaders(settings: SiteSettings, contentType: string): Record<string, string> {
-  const version = String(settings.updatedAt ?? 0);
-  return {
-    "Content-Type": contentType,
-    "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
-    ETag: `"site-settings-${version}"`,
-  };
-}
-
-export function createBrandingHttpHandler(stateDir: string) {
-  return async function brandingHttpHandler(req: any, res: ServerResponse): Promise<boolean> {
-    const url = new URL(req.url ?? "/", "http://localhost");
-    if (!url.pathname.startsWith("/__branding__")) return false;
-    if (req.method === "OPTIONS") {
-      send(res, 204, "", {
-        "Access-Control-Allow-Methods": "GET, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type",
-      });
-      return true;
-    }
-    const settings = await readSiteSettings(stateDir);
-    const pathName = url.pathname.replace(/^\/__branding__\/?/, "") || "settings.json";
-
-    if (pathName === "settings.json") {
-      send(res, 200, JSON.stringify({ settings }), {
-        "Content-Type": "application/json",
-        "Cache-Control": "no-store",
-      });
-      return true;
-    }
-
-    if (pathName === "manifest.webmanifest") {
-      const base = "/__branding__";
-      const manifest = {
-        name: settings.siteName,
-        short_name: settings.siteName,
-        description: settings.siteDescription,
-        start_url: "/",
-        display: "standalone",
-        background_color: "#f7f5f2",
-        theme_color: "#0099ff",
-        icons: settings.siteLogoDataUrl
-          ? [
-            { src: `${base}/icon-192.png?v=${settings.updatedAt ?? 0}`, sizes: "192x192", type: "image/png" },
-            { src: `${base}/icon-512.png?v=${settings.updatedAt ?? 0}`, sizes: "512x512", type: "image/png" },
-            { src: `${base}/apple-touch-icon.png?v=${settings.updatedAt ?? 0}`, sizes: "180x180", type: "image/png" },
-          ]
-          : [
-            { src: `${base}/icon.svg?v=${settings.updatedAt ?? 0}`, sizes: "any", type: "image/svg+xml", purpose: "any" },
-          ],
-      };
-      send(res, 200, JSON.stringify(manifest), cacheHeaders(settings, "application/manifest+json"));
-      return true;
-    }
-
-    if (pathName === "og.svg") {
-      send(res, 200, ogSvg(settings), cacheHeaders(settings, "image/svg+xml"));
-      return true;
-    }
-
-    if (["favicon.svg", "icon.svg"].includes(pathName)) {
-      send(res, 200, fallbackIconSvg(settings), cacheHeaders(settings, "image/svg+xml"));
-      return true;
-    }
-
-    if (["logo.png", "favicon.png", "apple-touch-icon.png", "icon-192.png", "icon-512.png"].includes(pathName)) {
-      const decoded = settings.siteLogoDataUrl ? dataUrlToBuffer(settings.siteLogoDataUrl) : null;
-      if (decoded) {
-        send(res, 200, decoded.buffer, cacheHeaders(settings, decoded.contentType));
-        return true;
-      }
-      send(res, 200, fallbackIconSvg(settings), cacheHeaders(settings, "image/svg+xml"));
-      return true;
-    }
-
-    send(res, 404, "not found", { "Content-Type": "text/plain", "Cache-Control": "no-store" });
-    return true;
-  };
-}
+// Branding asset serving (logo/favicon/manifest/og) lives in ./branding/.
+// Site settings remain the source of truth; writeSiteSettings materialises the
+// hosted assets from the new brand on every change (see above), and the boot
+// reconcile in plugin/index.ts regenerates them if the dir is missing or stale.

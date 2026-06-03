@@ -394,6 +394,22 @@ const teamOrchestration = {
 
     registerSiteSettingsRpc(api, stateDir);
 
+    // Self-heal the hosted branding assets on boot: regenerate the resized
+    // logo/favicon/icon set + manifest from the current site settings if the
+    // branding dir is missing or stale (fresh pod, volume reset, or a logo that
+    // predates the hosted-asset pipeline). Best-effort and non-blocking — a
+    // transcode failure must never hold up gateway startup.
+    void (async () => {
+      try {
+        const { reconcileBranding, brandSourceFromSettings } = await import("./src/branding/index.js");
+        const { readSiteSettings } = await import("./src/site-settings.js");
+        const result = await reconcileBranding(stateDir, brandSourceFromSettings(await readSiteSettings(stateDir)));
+        if (result.regenerated) console.log("[branding] reconciled hosted assets on boot");
+      } catch (err) {
+        console.error("[branding] boot reconcile failed:", err);
+      }
+    })();
+
     // onboard.* gateway methods moved to src/rpc/onboard.ts.
     registerOnboardRpcs(api, stateDir);
 

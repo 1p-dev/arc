@@ -1,0 +1,28 @@
+/**
+ * Branding asset pipeline — public surface.
+ *
+ * Tenant logo/favicon/manifest are generated from a single master and served
+ * as hosted files under `/__branding__/`, instead of base64 dataURLs travelling
+ * over the wire. Two integration points:
+ *   - on a brand change: `materialiseBranding(stateDir, brandSourceFromSettings(s))`
+ *   - on gateway boot:    `reconcileBranding(stateDir, brandSourceFromSettings(s))`
+ *   - route:              `createBrandingHttpHandler(stateDir, readMeta)` (public)
+ *
+ * Everything else (UI, brand.json) references the hosted URLs.
+ */
+export { materialiseBranding, readBrandingIndex, brandSourceHash, type BrandingIndex } from "./materialise.js";
+export { reconcileBranding, type ReconcileResult } from "./reconcile.js";
+export { createBrandingHttpHandler, type BrandMeta, type BrandMetaReader } from "./http-handler.js";
+export { brandSourceFromSettings, decodeDataUrl, type BrandSource, type BrandSettingsLike } from "./source.js";
+export { buildWebManifest, type ManifestInput } from "./manifest.js";
+export { brandingDir, brandingFile } from "./paths.js";
+export {
+  BRANDING_DIRNAME,
+  MASTER_FILE,
+  MASTER_MAX_EDGE,
+  MANIFEST_FILE,
+  ICONS,
+  ALL_RASTER_FILES,
+  DEFAULT_THEME_COLOR,
+  type IconSpec,
+} from "./spec.js";

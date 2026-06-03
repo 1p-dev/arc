@@ -11,6 +11,10 @@ export interface SiteSettings {
   userName: string;
   /** Brand logo for light surfaces (sidebar preview, favicon, share image). */
   siteLogoDataUrl?: string;
+  /** Whether a brand logo exists server-side. The gateway sets this so the UI
+   *  can render the hosted `/__branding__/logo.png` asset even when the heavy
+   *  dataURL is omitted from the wire (EASY_BRANDING_HOSTED_ONLY). */
+  hasSiteLogo?: boolean;
   /** Brand logo for the dark navy topbar. Falls back to siteLogoDataUrl
    *  when not set, but uploading a dedicated light-on-dark variant
    *  guarantees the topbar reads cleanly. */
@@ -61,6 +65,7 @@ function normaliseSettings(raw: unknown): SiteSettings {
     userRole: typeof value.userRole === "string" && value.userRole.trim() ? value.userRole.trim() : defaults.userRole,
   };
   if (typeof value.siteLogoDataUrl === "string" && value.siteLogoDataUrl) settings.siteLogoDataUrl = value.siteLogoDataUrl;
+  if (typeof value.hasSiteLogo === "boolean") settings.hasSiteLogo = value.hasSiteLogo;
   if (typeof value.topbarLogoDataUrl === "string" && value.topbarLogoDataUrl) settings.topbarLogoDataUrl = value.topbarLogoDataUrl;
   if (typeof value.topbarColor === "string" && value.topbarColor.trim()) settings.topbarColor = value.topbarColor.trim();
   if (typeof value.accentColor === "string" && value.accentColor.trim()) settings.accentColor = value.accentColor.trim();
@@ -148,6 +153,14 @@ interface SiteSettingsContextValue {
    * this, otherwise initials.
    */
   derivedAvatarUrl: string | null;
+  /**
+   * Hosted URL for the brand logo (`/__branding__/logo.png?v=<updatedAt>`),
+   * or `undefined` when no logo exists. Render the logo from this instead of
+   * `siteLogoDataUrl` so the bytes don't travel over the gateway socket; fall
+   * back to `siteLogoDataUrl` on load error for tenants whose ingress doesn't
+   * route `/__branding__` yet.
+   */
+  siteLogoUrl?: string;
   update: (patch: Partial<SiteSettings> & {
     siteLogoDataUrl?: string | null;
     topbarLogoDataUrl?: string | null;
@@ -279,8 +292,16 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     );
   }, [gateway.httpBaseUrl, settings.siteName, settings.siteDescription, settings.siteLogoDataUrl, settings.updatedAt]);
 
+  // Hosted logo URL, derived from the gateway origin + brand version. Present
+  // when a logo exists (the gateway sends `hasSiteLogo`; older gateways that
+  // still ship the dataURL are covered by the `siteLogoDataUrl` fallback).
+  const brandBase = gateway.httpBaseUrl ? `${gateway.httpBaseUrl.replace(/\/$/, "")}/__branding__` : "";
+  const siteLogoUrl = brandBase && (settings.hasSiteLogo ?? Boolean(settings.siteLogoDataUrl))
+    ? `${brandBase}/logo.png?v=${settings.updatedAt ?? 0}`
+    : undefined;
+
   return (
-    <SiteSettingsContext.Provider value={{ settings, initials, ready, derivedAvatarUrl, update }}>
+    <SiteSettingsContext.Provider value={{ settings, initials, ready, derivedAvatarUrl, siteLogoUrl, update }}>
       {children}
     </SiteSettingsContext.Provider>
   );

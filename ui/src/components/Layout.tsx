@@ -698,7 +698,7 @@ export default function Layout() {
   };
 
   const { activeSession, chatActive, resetChat, chatTitle, setChatTitle } = useSession();
-  const { settings: siteSettings, initials, derivedAvatarUrl } = useSiteSettings();
+  const { settings: siteSettings, initials, derivedAvatarUrl, siteLogoUrl } = useSiteSettings();
   // Same precedence as the Sidebar user-card: uploaded avatar wins,
   // then the Gravatar derived from userName, then initials. Tracking
   // load failure locally so a 404 from Gravatar falls through to
@@ -1047,12 +1047,20 @@ export default function Layout() {
           className="shrink-0 mr-2 md:mr-4 flex items-center cursor-pointer rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring h-full overflow-hidden"
           title="Home"
         >
-          {(siteSettings.topbarLogoDataUrl || siteSettings.siteLogoDataUrl) ? (
+          {(siteSettings.topbarLogoDataUrl || siteLogoUrl || siteSettings.siteLogoDataUrl) ? (
             <img
-              src={siteSettings.topbarLogoDataUrl ?? siteSettings.siteLogoDataUrl}
+              // Prefer the dedicated topbar variant, then the hosted main logo
+              // (bytes off the wire), then the inline dataURL as a last resort.
+              src={siteSettings.topbarLogoDataUrl ?? siteLogoUrl ?? siteSettings.siteLogoDataUrl}
               alt={siteSettings.siteName}
               className="max-h-[28px] md:max-h-[40px] max-w-[160px] md:max-w-[260px] w-auto h-auto object-contain"
               draggable={false}
+              onError={(e) => {
+                // Hosted logo failed (e.g. a tenant whose ingress doesn't route
+                // /__branding__ yet) — fall back to the inline dataURL if present.
+                const fallback = siteSettings.siteLogoDataUrl;
+                if (fallback && e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+              }}
             />
           ) : (
             /* Text fallback at the same visual scale as a real wordmark. */

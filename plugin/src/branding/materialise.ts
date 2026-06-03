@@ -1,0 +1,84 @@
+/**
+ * Materialise — render a brand source into on-disk assets atomically.
+ *
+ * Given a BrandSource it writes the compressed master, every raster derivative,
+ * and the web manifest into the branding dir, plus a small index sidecar
+ * recording the source hash so the boot reconcile can no-op when nothing
+ * changed. Each file is written tmp+rename so a concurrent read never sees a
+ * partial file. This is the one writer; both the settings-write path and the
+ * startup reconcile call it.
+ */
+import * as fs from "fs/promises";
+import * as crypto from "crypto";
+import { brandingDir, brandingFile } from "./paths.js";
+import { ALL_RASTER_FILES, ICONS, INDEX_FILE, MANIFEST_FILE, MASTER_FILE, MASTER_MAX_EDGE } from "./spec.js";
+import { compressMaster, renderIcon } from "./transcode.js";
+import { buildWebManifest } from "./manifest.js";
+import type { BrandSource } from "./source.js";
+
+export interface BrandingIndex {
+  version: number;
+  hasLogo: boolean;
+  sourceHash: string;
+  generatedAt: number;
+}
+
+/** Stable content hash of everything that affects the generated assets. */
+export function brandSourceHash(src: BrandSource): string {
+  const h = crypto.createHash("sha256");
+  h.update(src.siteName).update("\0");
+  h.update(src.siteDescription).update("\0");
+  h.update(src.accentColor ?? "").update("\0");
+  h.update(src.logo ?? Buffer.from("nologo"));
+  return h.digest("hex");
+}
+
+async function writeAtomic(file: string, data: Buffer | string): Promise<void> {
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  await fs.writeFile(tmp, data);
+  await fs.rename(tmp, file);
+}
+
+export async function materialiseBranding(stateDir: string, src: BrandSource): Promise<BrandingIndex> {
+  await fs.mkdir(brandingDir(stateDir), { recursive: true });
+
+  if (src.logo) {
+    const master = await compressMaster(src.logo, MASTER_MAX_EDGE);
+    await writeAtomic(brandingFile(stateDir, MASTER_FILE), master);
+    for (const icon of ICONS) {
+      await writeAtomic(brandingFile(stateDir, icon.file), await renderIcon(master, icon.size));
+    }
+  } else {
+    // No custom logo: clear any stale rasters so the handler falls back to the
+    // generated initial icon instead of serving a previous tenant's logo.
+    await Promise.all(
+      ALL_RASTER_FILES.map((f) => fs.rm(brandingFile(stateDir, f), { force: true })),
+    );
+  }
+
+  const manifest = buildWebManifest({
+    siteName: src.siteName,
+    siteDescription: src.siteDescription,
+    themeColor: src.accentColor,
+    version: src.version,
+    hasLogo: Boolean(src.logo),
+  });
+  await writeAtomic(brandingFile(stateDir, MANIFEST_FILE), JSON.stringify(manifest, null, 2));
+
+  const index: BrandingIndex = {
+    version: src.version,
+    hasLogo: Boolean(src.logo),
+    sourceHash: brandSourceHash(src),
+    generatedAt: Date.now(),
+  };
+  await writeAtomic(brandingFile(stateDir, INDEX_FILE), JSON.stringify(index, null, 2));
+  return index;
+}
+
+export async function readBrandingIndex(stateDir: string): Promise<BrandingIndex | null> {
+  try {
+    return JSON.parse(await fs.readFile(brandingFile(stateDir, INDEX_FILE), "utf-8")) as BrandingIndex;
+  } catch {
+    return null;
+  }
+}

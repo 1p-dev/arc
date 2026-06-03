@@ -6,7 +6,8 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { jobsHttpHandler } from "../http-handler.js";
 import { serveFileHttpHandler } from "../tools/serve-file.js";
 import { initHostSite } from "../tools/host-site.js";
-import { createBrandingHttpHandler } from "../site-settings.js";
+import { readSiteSettings } from "../site-settings.js";
+import { createBrandingHttpHandler } from "../branding/index.js";
 import { handleWorkspaceOAuthCallback } from "../tools/workspace-sync.js";
 import { nodeRedHttpHandler } from "../node-red-proxy.js";
 import { avatarAssetsDir } from "../agent-provision.js";
@@ -49,7 +50,17 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
   });
   api.registerHttpRoute({
     path: "/__branding__",
-    handler: createBrandingHttpHandler(stateDir),
+    handler: createBrandingHttpHandler(stateDir, async () => {
+      const s = await readSiteSettings(stateDir);
+      return {
+        siteName: s.siteName,
+        siteDescription: s.siteDescription,
+        accentColor: s.accentColor,
+        version: s.updatedAt ?? 0,
+        hasLogo: Boolean(s.siteLogoDataUrl),
+        settingsJson: s,
+      };
+    }),
     auth: "plugin",
     match: "prefix",
   });
