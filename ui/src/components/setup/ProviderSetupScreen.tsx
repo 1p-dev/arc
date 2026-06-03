@@ -424,10 +424,11 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
         throw new Error(patchRes.error?.message ?? "Failed to update gateway config");
       }
 
-      // New model providers need a full gateway restart (not just SIGUSR1)
-      // so that model discovery re-runs and models.list exposes them.
+      // Flush model/provider caches so discovery re-runs and models.list
+      // exposes the new provider -- no gateway restart. (config.patch already
+      // hot-applies + flushes; this is an explicit belt-and-suspenders flush.)
       if (selected?.providerConfig) {
-        await gw.request("gateway.restart", {}).catch(() => {});
+        await gw.request("models.flushCaches", {}).catch(() => {});
       }
 
       setPhase("restarting");
@@ -569,8 +570,9 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       const patchRes = await gw.request("config.patch", patchParams);
       if (!patchRes.ok) throw new Error(patchRes.error?.message ?? "Failed to update gateway config");
 
-      // Custom providers need a full restart for model discovery
-      await gw.request("gateway.restart", {}).catch(() => {});
+      // Flush model/provider caches so discovery re-runs for the custom
+      // provider -- no gateway restart.
+      await gw.request("models.flushCaches", {}).catch(() => {});
 
       setPhase("restarting");
     } catch (err) {
@@ -1043,8 +1045,8 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                 <p className="text-xs text-muted-foreground">{selected.cliHint}</p>
               )}
               <p className="text-xs text-muted-foreground">
-                After the command completes, the gateway will restart and this
-                screen will update automatically.
+                After the command completes, this screen will update
+                automatically.
               </p>
               <button
                 onClick={handleBack}
@@ -1116,7 +1118,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                   disabled={!canSaveKey}
                   className="flex-1 h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 disabled:opacity-40 transition-opacity"
                 >
-                  Save and restart gateway
+                  Save provider
                 </button>
               </div>
             </div>
@@ -1263,7 +1265,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                   disabled={!canSaveCustom}
                   className="flex-1 h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 disabled:opacity-40 transition-opacity"
                 >
-                  Save and restart gateway
+                  Save provider
                 </button>
               </div>
             </div>
@@ -1285,7 +1287,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
               </div>
               <p className="text-sm text-foreground font-medium">Config saved</p>
               <p className="text-sm text-muted-foreground">
-                Gateway is restarting. You will be reconnected automatically&hellip;
+                Applying your changes&hellip;
               </p>
               <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
             </div>

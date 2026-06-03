@@ -487,9 +487,14 @@ export function useConnectedModels(): ConnectedModelsResult {
     const unsub = gw.onStatus((status) => {
       if (status === "connected") refreshConnectedModels(gw);
     });
+    // Refetch when the gateway hot-applies a config change (provider add/remove,
+    // model order/fallbacks, auth) -- a hot change has no reconnect, so without
+    // this the model/provider lists go stale until a manual page reload.
+    const unsubConfig = gw.on("config.changed", () => refreshConnectedModels(gw));
     return () => {
       connectedSubscribers.delete(cb);
       unsub();
+      unsubConfig();
     };
   }, [gw]);
   return connectedState;
