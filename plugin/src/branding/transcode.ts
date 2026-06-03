@@ -93,3 +93,34 @@ export async function renderIcon(master: Buffer, size: number): Promise<Buffer> 
     .png({ compressionLevel: 9, palette: true, effort: 7 })
     .toBuffer();
 }
+
+/**
+ * Build a multi-resolution favicon.ico from the master. sharp can't emit ICO,
+ * so we render a PNG per size and wrap them in a PNG-format ICO container
+ * (an ICONDIR header + one ICONDIRENTRY per image + the PNG payloads). Modern
+ * browsers read PNG-in-ICO, which keeps transparency and avoids a BMP encoder.
+ */
+export async function buildIco(master: Buffer, sizes: readonly number[]): Promise<Buffer> {
+  const pngs = await Promise.all(sizes.map((s) => renderIcon(master, s)));
+  const count = pngs.length;
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0); // reserved
+  header.writeUInt16LE(1, 2); // type: 1 = icon
+  header.writeUInt16LE(count, 4); // image count
+  const entries = Buffer.alloc(16 * count);
+  let offset = 6 + 16 * count; // payloads start after header + all entries
+  sizes.forEach((size, i) => {
+    const png = pngs[i];
+    const e = i * 16;
+    entries.writeUInt8(size >= 256 ? 0 : size, e); // width (0 means 256)
+    entries.writeUInt8(size >= 256 ? 0 : size, e + 1); // height
+    entries.writeUInt8(0, e + 2); // palette count (0 = no palette)
+    entries.writeUInt8(0, e + 3); // reserved
+    entries.writeUInt16LE(1, e + 4); // color planes
+    entries.writeUInt16LE(32, e + 6); // bits per pixel
+    entries.writeUInt32LE(png.length, e + 8); // bytes of this image
+    entries.writeUInt32LE(offset, e + 12); // offset to this image
+    offset += png.length;
+  });
+  return Buffer.concat([header, entries, ...pngs]);
+}

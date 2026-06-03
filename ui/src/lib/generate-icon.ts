@@ -188,6 +188,13 @@ export async function updateAppIcons(
     logoDataUrl ? "image/png" : "image/svg+xml",
   );
 
+  // Classic multi-resolution favicon.ico (generated server-side in the branding
+  // kit). Linked as a distinct rel so it sits alongside the PNG icon; browsers
+  // and "add to home screen" tools that still prefer .ico pick it up.
+  if (logoDataUrl && assetBaseUrl) {
+    setLinkHref("shortcut icon", assetUrl("favicon.ico"), "image/x-icon");
+  }
+
   try {
     const png180 = logoDataUrl
       ? await imageToPngDataUrl(logoDataUrl, 180)

@@ -20,6 +20,12 @@ export const MASTER_MAX_EDGE = 512;
 /** Generated PWA manifest. */
 export const MANIFEST_FILE = "manifest.webmanifest";
 
+/** Multi-resolution favicon.ico (classic browser favicon). */
+export const ICO_FILE = "favicon.ico";
+
+/** Icon sizes embedded in favicon.ico. */
+export const ICO_SIZES: readonly number[] = [16, 32, 48];
+
 /** Small JSON sidecar recording what we last generated, so the boot reconcile
  *  can skip work when the on-disk assets already match the current brand. */
 export const INDEX_FILE = "branding.json";
@@ -39,8 +45,8 @@ export const ICONS: readonly IconSpec[] = [
   { file: "icon-512.png", size: 512 },
 ] as const;
 
-/** Every raster file we own (master + derivatives) — used when clearing. */
-export const ALL_RASTER_FILES: readonly string[] = [MASTER_FILE, ...ICONS.map((i) => i.file)];
+/** Every generated image file we own (master + derivatives + ico) — used when clearing. */
+export const ALL_RASTER_FILES: readonly string[] = [MASTER_FILE, ...ICONS.map((i) => i.file), ICO_FILE];
 
 /** Default theme colour when the tenant hasn't chosen an accent. */
 export const DEFAULT_THEME_COLOR = "#0099ff";

@@ -17,7 +17,7 @@
 import * as fs from "fs/promises";
 import type { ServerResponse } from "http";
 import { brandingFile } from "./paths.js";
-import { ICONS, MANIFEST_FILE, MASTER_FILE } from "./spec.js";
+import { ICO_FILE, ICONS, MANIFEST_FILE, MASTER_FILE } from "./spec.js";
 import { buildWebManifest } from "./manifest.js";
 import { fallbackIconSvg, ogSvg } from "./defaults.js";
 
@@ -112,6 +112,18 @@ export function createBrandingHttpHandler(stateDir: string, readMeta: BrandMetaR
     }
 
     if (pathName === "favicon.svg" || pathName === "icon.svg") {
+      send(res, 200, fallbackIconSvg(meta.siteName), cacheHeaders(meta.version, "image/svg+xml"));
+      return true;
+    }
+
+    if (pathName === ICO_FILE) {
+      const onDisk = await readFileOrNull(brandingFile(stateDir, ICO_FILE));
+      if (onDisk) {
+        send(res, 200, onDisk, cacheHeaders(meta.version, "image/x-icon"));
+        return true;
+      }
+      // No materialised .ico (no logo, or generated where sharp was absent) —
+      // fall back to the generated SVG so the request still gets a valid image.
       send(res, 200, fallbackIconSvg(meta.siteName), cacheHeaders(meta.version, "image/svg+xml"));
       return true;
     }

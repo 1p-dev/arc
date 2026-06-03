@@ -32,7 +32,7 @@ import { decodeDataUrl, brandSourceFromSettings } from "../../plugin/src/brandin
 import { brandingFile } from "../../plugin/src/branding/paths.js";
 import { materialiseBranding, readBrandingIndex, brandSourceHash } from "../../plugin/src/branding/materialise.js";
 import { reconcileBranding } from "../../plugin/src/branding/reconcile.js";
-import { ICONS, MASTER_FILE, MANIFEST_FILE, INDEX_FILE, BRANDING_DIRNAME } from "../../plugin/src/branding/spec.js";
+import { ICONS, MASTER_FILE, MANIFEST_FILE, INDEX_FILE, ICO_FILE, BRANDING_DIRNAME } from "../../plugin/src/branding/spec.js";
 
 const PNG_DATA_URL = "data:image/png;base64,iVBORw0KGgo="; // tiny, contents irrelevant (sharp mocked)
 
@@ -123,6 +123,7 @@ describe("branding/materialise", () => {
     for (const icon of ICONS) {
       expect(await exists(brandingFile(dir, icon.file))).toBe(true);
     }
+    expect(await exists(brandingFile(dir, ICO_FILE))).toBe(true);
     const manifest = JSON.parse(await fs.readFile(brandingFile(dir, MANIFEST_FILE), "utf-8"));
     expect(manifest.name).toBe("Meadow");
     expect(manifest.theme_color).toBe("#202451");
@@ -150,6 +151,7 @@ describe("branding/materialise", () => {
     for (const icon of ICONS) {
       expect(await exists(brandingFile(dir, icon.file))).toBe(false);
     }
+    expect(await exists(brandingFile(dir, ICO_FILE))).toBe(false);
     expect(index.hasLogo).toBe(false);
     const manifest = JSON.parse(await fs.readFile(brandingFile(dir, MANIFEST_FILE), "utf-8"));
     expect(manifest.icons[0].type).toBe("image/svg+xml");

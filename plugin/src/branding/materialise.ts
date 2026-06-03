@@ -11,8 +11,8 @@
 import * as fs from "fs/promises";
 import * as crypto from "crypto";
 import { brandingDir, brandingFile } from "./paths.js";
-import { ALL_RASTER_FILES, ICONS, INDEX_FILE, MANIFEST_FILE, MASTER_FILE, MASTER_MAX_EDGE } from "./spec.js";
-import { compressMaster, renderIcon } from "./transcode.js";
+import { ALL_RASTER_FILES, ICO_FILE, ICO_SIZES, ICONS, INDEX_FILE, MANIFEST_FILE, MASTER_FILE, MASTER_MAX_EDGE } from "./spec.js";
+import { buildIco, compressMaster, renderIcon } from "./transcode.js";
 import { buildWebManifest } from "./manifest.js";
 import type { BrandSource } from "./source.js";
 
@@ -45,13 +45,16 @@ export async function materialiseBranding(stateDir: string, src: BrandSource): P
   if (src.logo) {
     let master: Buffer;
     let icons: Buffer[];
+    let ico: Buffer | null = null;
     try {
       master = await compressMaster(src.logo, MASTER_MAX_EDGE);
       icons = await Promise.all(ICONS.map((icon) => renderIcon(master, icon.size)));
+      ico = await buildIco(master, ICO_SIZES);
     } catch (err) {
       // sharp unavailable (e.g. a bare-metal install where it can't be resolved
       // from the plugin dir) — serve the original bytes un-resized rather than
       // dropping the logo. Resizing/compression resumes wherever sharp loads.
+      // ICO needs sharp to render its sizes, so it's skipped in this path.
       console.warn("[branding] sharp unavailable; serving un-resized logo:", err instanceof Error ? err.message : String(err));
       master = src.logo;
       icons = ICONS.map(() => src.logo as Buffer);
@@ -60,6 +63,8 @@ export async function materialiseBranding(stateDir: string, src: BrandSource): P
     for (let i = 0; i < ICONS.length; i++) {
       await writeAtomic(brandingFile(stateDir, ICONS[i].file), icons[i]);
     }
+    if (ico) await writeAtomic(brandingFile(stateDir, ICO_FILE), ico);
+    else await fs.rm(brandingFile(stateDir, ICO_FILE), { force: true });
   } else {
     // No custom logo: clear any stale rasters so the handler falls back to the
     // generated initial icon instead of serving a previous tenant's logo.
