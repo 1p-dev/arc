@@ -34,6 +34,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
 import { CURATED_ANTHROPIC_MODELS } from "./anthropic-catalog.js";
+import { writeConfigAtomic } from "./config-atomic-write.js";
 import { CURATED_CODEX_MODELS } from "./openai-codex-catalog.js";
 import { CURATED_OPENAI_MODELS } from "./openai-catalog.js";
 import { isRemovedModel } from "./removed-models.js";
@@ -214,7 +215,7 @@ export async function checkAndFixModelRouting(params: {
   }
 
   try {
-    await fs.writeFile(configPath, JSON.stringify(config, null, 2) + "\n", "utf-8");
+    await writeConfigAtomic(configPath, config);
     params.logger.info(`[model-routing] rewrote ${edits.length} stale pin(s) in ${configPath}`);
     return { scanned: true, edits, written: true };
   } catch (err) {
