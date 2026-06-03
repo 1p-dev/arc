@@ -1,9 +1,10 @@
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { BrowserRouter } from "react-router-dom";
-import { RefreshCw } from "lucide-react";
+import { Plug2, RefreshCw, X } from "lucide-react";
 import { GatewayContext } from "@/gateway/store";
 import { useGatewayStatus } from "@/gateway/hooks";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
+import { ProvidersSection } from "@/components/settings/ProvidersSection";
 
 // ---------------------------------------------------------------------------
 // UpdateGate -- blocks the app until the platform-update walkthrough is done.
@@ -17,6 +18,11 @@ import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorks
 // runs the main-update skill which ends by recording the current version via
 // site_admin(clear_update), after which polling flips pending=false and the
 // gate opens.
+//
+// The top bar carries a "Manage providers" button that opens the same modal
+// the Settings page uses (list + add + remove + re-auth). Operators sometimes
+// hit the gate before realising a credential has lapsed; this lets them fix
+// that without leaving the walkthrough.
 // ---------------------------------------------------------------------------
 
 interface UpdateStatus {
@@ -94,13 +100,18 @@ export function UpdateGate({ children }: { children: ReactNode }) {
 }
 
 function UpdateChat({ snapshot }: { snapshot: UpdateStatus | null }) {
+  const [providersOpen, setProvidersOpen] = useState(false);
   const from = snapshot?.lastVersion ?? "?";
   const to = snapshot?.currentVersion ?? "?";
 
   return (
     <BrowserRouter>
       <div className="fixed inset-0 bg-background z-50 flex flex-col">
-        <UpdateBanner from={from} to={to} />
+        <UpdateBanner
+          from={from}
+          to={to}
+          onManageProviders={() => setProvidersOpen(true)}
+        />
         <ChatArtifactWorkspace
           agentName="main"
           autoSendMessage="The platform has been updated -- please walk me through the release notes."
@@ -122,12 +133,23 @@ function UpdateChat({ snapshot }: { snapshot: UpdateStatus | null }) {
             </div>
           }
         />
+        {providersOpen && (
+          <ManageProvidersModal onClose={() => setProvidersOpen(false)} />
+        )}
       </div>
     </BrowserRouter>
   );
 }
 
-function UpdateBanner({ from, to }: { from: string; to: string }) {
+function UpdateBanner({
+  from,
+  to,
+  onManageProviders,
+}: {
+  from: string;
+  to: string;
+  onManageProviders: () => void;
+}) {
   return (
     <div className="border-b border-border bg-card px-4 py-3 shrink-0">
       <div className="max-w-3xl mx-auto flex items-center gap-3">
@@ -142,6 +164,41 @@ function UpdateBanner({ from, to }: { from: string; to: string }) {
           <p className="text-xs text-muted-foreground">
             Your Easy installation runs on a server dedicated to you, so you&apos;re in full control of when updates happen. Follow the prompts below to apply these updates.
           </p>
+        </div>
+        <button
+          type="button"
+          onClick={onManageProviders}
+          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-xl border border-border bg-background hover:bg-accent transition-colors"
+        >
+          <Plug2 className="w-3.5 h-3.5" />
+          <span>Manage providers</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ManageProvidersModal({ onClose }: { onClose: () => void }) {
+  return (
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="bg-card border border-border rounded-xl w-full max-w-2xl mx-4 shadow-lg max-h-[90vh] flex flex-col">
+        <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-border shrink-0">
+          <h3 className="text-base font-semibold text-foreground">
+            Manage providers
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="px-6 py-5 overflow-y-auto">
+          <ProvidersSection />
         </div>
       </div>
     </div>
