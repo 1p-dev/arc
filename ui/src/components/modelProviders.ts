@@ -153,3 +153,35 @@ export function displayModelName(model: { id: string; name?: string; provider?: 
   }
   return prettifyModelId(model.id);
 }
+
+/* -------------------------------------------------------------------------- */
+/* Ollama (catalogue-driven) sort                                             */
+/* -------------------------------------------------------------------------- */
+
+/** The model number in an ollama id: the last numeric token before any `:size`
+ *  suffix. "kimi-k2.6" -> 2.6, "glm-5.1" -> 5.1, "qwen3.5:397b" -> 3.5,
+ *  "deepseek-v4-pro" -> 4, "ministral-3:14b" -> 3. */
+function ollamaModelNumber(id: string): number {
+  const base = id.split(":")[0];
+  const matches = base.match(/\d+(?:\.\d+)?/g);
+  return matches && matches.length ? Number(matches[matches.length - 1]) : 0;
+}
+
+/**
+ * Sort comparator for catalogue-driven providers (Ollama Cloud), where there's
+ * no curated tier so operators pick by capacity/recency: largest context window
+ * first, then highest model number (kimi-k2.6 before k2.5, glm-5.1 before glm-5),
+ * then id as a stable tiebreak.
+ */
+export function compareOllamaModels(
+  a: { id: string; contextWindow?: number },
+  b: { id: string; contextWindow?: number },
+): number {
+  const ca = a.contextWindow ?? 0;
+  const cb = b.contextWindow ?? 0;
+  if (cb !== ca) return cb - ca; // largest context first
+  const va = ollamaModelNumber(a.id);
+  const vb = ollamaModelNumber(b.id);
+  if (vb !== va) return vb - va; // highest model number next
+  return a.id.localeCompare(b.id);
+}

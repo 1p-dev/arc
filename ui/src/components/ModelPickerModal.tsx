@@ -3,7 +3,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X, Search, Check, Brain, Shield, Globe, Key, ChevronDown } from "lucide-react";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
-import { groupModelsByFamily, resolveProviderFamily, displayModelName } from "@/components/modelProviders";
+import { groupModelsByFamily, resolveProviderFamily, displayModelName, compareOllamaModels } from "@/components/modelProviders";
 import { getModelMeta, formatReleaseDate } from "@/components/modelMeta";
 import { ProviderLogo } from "@/components/ProviderLogo";
 
@@ -392,7 +392,10 @@ export function ModelPickerModal({
   // ones so the user sees viable options first.
   const grouped = useMemo(() => {
     return groupModelsByFamily(filtered).map(({ family, models: famModels }) => {
-      const tierSorted = sortModels(famModels);
+      // Ollama (catalogue-driven, no curated tier) sorts by largest context
+      // then highest model number; curated providers use the tier heuristic.
+      const tierSorted =
+        family.id === "ollama" ? [...famModels].sort(compareOllamaModels) : sortModels(famModels);
       if (currentSessionTokens === undefined || currentSessionTokens <= 0) {
         return { family, models: tierSorted };
       }
