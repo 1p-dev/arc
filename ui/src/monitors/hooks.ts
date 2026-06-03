@@ -341,11 +341,16 @@ export interface ConnectedModelsResult {
   error: string | null;
 }
 
-/** Known provider aliases -- models may be tagged with a variant name. */
+// `google` and `gemini` are the SAME provider (Google AI Studio, GEMINI_API_KEY)
+// under two names, so each implies the other. `google-vertex` is deliberately
+// NOT aliased: it is a SEPARATE provider with its own (Vertex service-account)
+// auth. Aliasing it falsely lit up Vertex's full, uncurated gemini catalogue
+// (1.5/2.0/2.5/...) as "connected" on a GEMINI_API_KEY-only box -- the chat
+// picker then showed all of it while the settings picker hid it via the GCP
+// toggle, producing two divergent lists.
 const PROVIDER_ALIASES: Record<string, string[]> = {
-  google: ["gemini", "google-vertex"],
-  gemini: ["google", "google-vertex"],
-  "google-vertex": ["google", "gemini"],
+  google: ["gemini"],
+  gemini: ["google"],
 };
 
 // Providers we inject KEYLESS curated models for at boot (auth comes from the

@@ -65,30 +65,6 @@ function getRecommendation(
 }
 
 // ---------------------------------------------------------------------------
-// GCP toggle -- persisted via cookie, off by default
-// ---------------------------------------------------------------------------
-
-const GCP_COOKIE = "agency-show-gcp";
-
-function readGcpCookie(): boolean {
-  try {
-    const match = document.cookie.match(new RegExp(`(?:^|; )${GCP_COOKIE}=([^;]*)`));
-    return match?.[1] === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeGcpCookie(enabled: boolean): void {
-  const maxAge = 365 * 24 * 60 * 60;
-  document.cookie = `${GCP_COOKIE}=${enabled ? "1" : "0"}; path=/; max-age=${maxAge}; SameSite=Lax`;
-}
-
-function isVertexProvider(provider: string): boolean {
-  return provider === "google-vertex";
-}
-
-// ---------------------------------------------------------------------------
 // Context-window fit check
 // ---------------------------------------------------------------------------
 
@@ -298,16 +274,9 @@ export function ModelPickerModal({
 }) {
   const [search, setSearch] = useState("");
   const [providerFilter, setProviderFilter] = useState<string | null>(null);
-  const [showGcp, setShowGcp] = useState(readGcpCookie);
   // Which model row has its capability detail expanded (one at a time).
   const [expandedModelId, setExpandedModelId] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-
-  const toggleGcp = () => {
-    const next = !showGcp;
-    setShowGcp(next);
-    writeGcpCookie(next);
-  };
 
   // Build a map from provider name -> meta for quick lookup
   const providerMetaMap = useMemo(() => {
@@ -343,17 +312,13 @@ export function ModelPickerModal({
   // columns use (and the chat popover uses), in family order, so chips and
   // columns line up and the two pickers label providers identically.
   const allProviders = useMemo(() => {
-    let base = models.filter(isModelFresh);
-    if (!showGcp) base = base.filter((m) => !isVertexProvider(m.provider));
-    return groupModelsByFamily(base).map((g) => g.family.label);
-  }, [models, showGcp]);
+    return groupModelsByFamily(models.filter(isModelFresh)).map((g) => g.family.label);
+  }, [models]);
 
-  // Filtered models (freshness + GCP toggle + provider + search)
+  // Filtered models (provider filter + search only). No client-side curation --
+  // the gateway is the sole curator.
   const filtered = useMemo(() => {
     let list = models.filter(isModelFresh);
-    if (!showGcp) {
-      list = list.filter((m) => !isVertexProvider(m.provider));
-    }
     if (providerFilter) {
       list = list.filter((m) => resolveProviderFamily(m.provider).label === providerFilter);
     }
@@ -369,7 +334,7 @@ export function ModelPickerModal({
       );
     }
     return list;
-  }, [models, search, providerFilter, showGcp]);
+  }, [models, search, providerFilter]);
 
   // The currently-active model -- used as the cap for `currentSessionTokens`
   // in getModelFitStatus. See the comment on that function for why this
@@ -447,15 +412,6 @@ export function ModelPickerModal({
             />
           </div>
         </div>
-        <label className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground cursor-pointer select-none shrink-0 hover:text-foreground transition-colors">
-          <input
-            type="checkbox"
-            checked={showGcp}
-            onChange={toggleGcp}
-            className="w-4 h-4 rounded border-border accent-primary cursor-pointer"
-          />
-          GCP
-        </label>
         <button
           onClick={onClose}
           className="inline-flex items-center justify-center w-10 h-10 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition-colors shrink-0"
