@@ -1,4 +1,5 @@
 import * as fs from "fs/promises";
+import { writeConfigAtomic } from "../config-atomic-write.js";
 import * as path from "path";
 import * as os from "os";
 import { execFile as execFileCb } from "child_process";
@@ -491,7 +492,7 @@ export function createAgentCreateTool() {
 
       config.agents.list.push(agentEntry);
 
-      await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
+      await writeConfigAtomic(CONFIG_PATH, config);
 
       return {
         content: [{

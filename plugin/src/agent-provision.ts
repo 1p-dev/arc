@@ -11,6 +11,7 @@
  */
 
 import * as fs from "fs/promises";
+import { writeConfigAtomic } from "./config-atomic-write.js";
 import { existsSync } from "fs";
 import * as path from "path";
 import * as os from "os";
@@ -379,7 +380,7 @@ export async function ensureDebuggerAgent(
   await copyAvatarToWorkspace(workspace, "general.webp", log);
 
   try {
-    await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
+    await writeConfigAtomic(CONFIG_PATH, config);
     log.info("agent-provision: wrote debugger agent to openclaw.json");
   } catch (err) {
     throw new Error(`Failed to write openclaw.json: ${err}`);
@@ -680,9 +681,9 @@ export async function ensureCoreAgents(
             freshConfig.agents.list.push(ours);
           }
         }
-        await fs.writeFile(CONFIG_PATH, JSON.stringify(freshConfig, null, 2) + "\n", "utf-8");
+        await writeConfigAtomic(CONFIG_PATH, freshConfig);
       } else {
-        await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
+        await writeConfigAtomic(CONFIG_PATH, config);
       }
       log.info("agent-provision: updated openclaw.json with core agents");
     } catch (err) {

@@ -15,6 +15,7 @@
 // survive the other concurrent boot-time openclaw.json writers.
 
 import * as fs from "node:fs/promises";
+import { writeConfigAtomic } from "../config-atomic-write.js";
 import * as os from "node:os";
 import * as path from "node:path";
 
@@ -191,7 +192,7 @@ async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): Promise
       return;
     }
     try {
-      await fs.writeFile(configPath, JSON.stringify(config, null, 2) + "\n", "utf-8");
+      await writeConfigAtomic(configPath, config);
     } catch (err) {
       logger.warn(
         `[dev-fake] failed to write ${configPath}: ${err instanceof Error ? err.message : String(err)}`,

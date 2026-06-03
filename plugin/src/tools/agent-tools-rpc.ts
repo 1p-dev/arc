@@ -12,6 +12,7 @@
  * affected by tool changes.
  */
 import * as fs from "fs/promises";
+import { writeConfigAtomic } from "../config-atomic-write.js";
 import * as path from "path";
 import * as os from "os";
 
@@ -240,7 +241,7 @@ async function reconcileAgentTools(
   entry.tools = target;
 
   try {
-    await fs.writeFile(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
+    await writeConfigAtomic(CONFIG_PATH, config);
     logger.info(
       `agent.tools.set: wrote ${agentId} (${target.profile ?? "no-profile"}, ${((target.allow ?? target.alsoAllow) ?? []).length} allow, ${(target.deny ?? []).length} deny)`,
     );

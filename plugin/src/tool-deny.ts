@@ -9,6 +9,7 @@
  */
 
 import * as fs from "fs/promises";
+import { writeConfigAtomic } from "./config-atomic-write.js";
 import * as path from "path";
 import * as os from "os";
 
@@ -84,7 +85,7 @@ export async function ensureToolsDenied(
   config.tools.deny = [...existing, ...toAdd];
 
   try {
-    await fs.writeFile(configPath, JSON.stringify(config, null, 2) + "\n", "utf-8");
+    await writeConfigAtomic(configPath, config);
     log.info(`tool-deny: added [${toAdd.join(", ")}] to tools.deny in config`);
   } catch (err) {
     log.warn(`tool-deny: failed to write ${configPath}: ${err}`);

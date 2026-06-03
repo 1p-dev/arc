@@ -26,6 +26,7 @@
  */
 
 import * as fsSync from "node:fs";
+import { writeConfigAtomicSync } from "./config-atomic-write.js";
 import * as os from "node:os";
 import * as path from "node:path";
 import {
@@ -111,7 +112,7 @@ export function setChannelAdapterEnabled(target: ChannelAdapterTarget, enabled: 
   } else {
     throw new Error(`channel account "${target.channelId}/${target.accountId}" not found in openclaw.json`);
   }
-  fsSync.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2) + "\n", "utf-8");
+  writeConfigAtomicSync(CONFIG_PATH, config);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

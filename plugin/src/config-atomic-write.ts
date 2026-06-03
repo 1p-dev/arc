@@ -1,4 +1,5 @@
 import * as fs from "node:fs/promises";
+import * as fsSync from "node:fs";
 
 /**
  * Atomically persist the gateway config (openclaw.json).
@@ -41,5 +42,32 @@ export async function writeConfigAtomic(configPath: string, config: unknown): Pr
     // for the cross-device edge case.
     await fs.copyFile(tmp, target);
     await fs.rm(tmp, { force: true });
+  }
+}
+
+/**
+ * Synchronous twin of {@link writeConfigAtomic} for the few config writers that
+ * run in a synchronous context (e.g. onboarding, channel reconcile, backup
+ * apply). Same temp-file + atomic-rename guarantee; never leaves the live config
+ * at 0 bytes.
+ */
+export function writeConfigAtomicSync(configPath: string, config: unknown): void {
+  let target = configPath;
+  try {
+    target = fsSync.realpathSync(configPath);
+  } catch {
+    /* file doesn't exist yet -- write the given path directly */
+  }
+  const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
+  fsSync.writeFileSync(tmp, `${JSON.stringify(config, null, 2)}\n`, "utf-8");
+  try {
+    fsSync.renameSync(tmp, target);
+  } catch {
+    fsSync.copyFileSync(tmp, target);
+    try {
+      fsSync.rmSync(tmp, { force: true });
+    } catch {
+      /* best effort temp cleanup */
+    }
   }
 }

@@ -1,4 +1,5 @@
 import * as fs from "fs/promises";
+import { writeConfigAtomic } from "../config-atomic-write.js";
 import * as os from "os";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
@@ -196,7 +197,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     if (!agentEntry.identity) agentEntry.identity = {};
     agentEntry.identity.avatar = "avatar.webp";
     try {
-      await fs.writeFile(configPath, JSON.stringify(config, null, 2) + "\n", "utf-8");
+      await writeConfigAtomic(configPath, config);
     } catch {
       // Non-fatal -- file was written
     }
@@ -1011,7 +1012,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
         if (!freshConfig.env) freshConfig.env = {};
         if (!freshConfig.env.vars) freshConfig.env.vars = {};
         freshConfig.env.vars.OPENCLAW_RESTART_AT = new Date().toISOString();
-        await fs.writeFile(configPath, JSON.stringify(freshConfig, null, 2) + "\n", "utf-8");
+        await writeConfigAtomic(configPath, freshConfig);
       } catch (err) {
         api.logger.warn(`agent.delete: config prune failed: ${err}`);
       }
