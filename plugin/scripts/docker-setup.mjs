@@ -138,6 +138,88 @@ function recoverFromTrailingGarbageOrThrow(raw, originalErr) {
   return recovered;
 }
 
+// Boot-time guard against #73 failure mode #3: empty / zero-byte (or otherwise
+// unparseable) config. A truncating write that dies before its content is
+// flushed -- or an interrupted atomic rename -- can leave openclaw.json at 0
+// bytes. JSON.parse then throws "Unexpected end of JSON input", which the
+// trailing-garbage guard cannot fix (there is no valid prefix to truncate to),
+// so docker-setup.mjs would exit 1 and the gateway crash-loops with no way to
+// self-heal on the PVC (observed on a tenant whose openclaw.json was 0 bytes
+// across repeated 0.2.50 boots). This restores the most recent VALID backup.
+// Candidates, newest first: the rotating snapshots writeConfigFileAtomic archives
+// under <state>/config-backups/, plus legacy sibling backups (openclaw.json.bak*
+// / .backup*) in both the state dir and the home config dir. Backups that are
+// themselves empty/corrupt are skipped. The current (broken) file is archived as
+// a side effect of writeConfigFileAtomic before the restore is written.
+function listConfigBackupCandidates() {
+  const out = [];
+  const pushDir = (dir, match) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir);
+    } catch {
+      return; // dir missing -- skip
+    }
+    for (const f of entries) {
+      if (match(f)) out.push(path.join(dir, f));
+    }
+  };
+  let stateDir = STATE_DIR;
+  try {
+    stateDir = path.dirname(fs.realpathSync(CONFIG_FILE));
+  } catch {
+    /* config file missing -- fall back to STATE_DIR */
+  }
+  // Primary: the rotating snapshots writeConfigFileAtomic archives next to the
+  // resolved (state-dir) target -- openclaw.<ts>.bak.json.
+  pushDir(
+    path.join(stateDir, "config-backups"),
+    (f) => f.startsWith("openclaw.") && f.endsWith(".bak.json"),
+  );
+  // Secondary: legacy sibling backups in the state dir and the home config dir.
+  // Match any openclaw.json.* that carries "bak"/"backup" anywhere in the suffix
+  // (covers .bak, .bak.N, .backup.<ts>, .backup-before-*, .pre-*-fix.bak,
+  // .pre-restore-*.bak). Deliberately does NOT match the broken-original markers
+  // this script writes (.empty-*, .broken-*, .corrupt.*) or temp files (.tmp);
+  // any candidate that still slips through is validated by JSON.parse below.
+  const isLegacyBackup = (f) => /^openclaw\.json\..*(bak|backup)/i.test(f);
+  pushDir(stateDir, isLegacyBackup);
+  pushDir(CONFIG_DIR, isLegacyBackup);
+  return out
+    .map((p) => {
+      try {
+        return { p, m: fs.statSync(p).mtimeMs };
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.m - a.m)
+    .map((x) => x.p);
+}
+
+function recoverFromBackupOrThrow(originalErr) {
+  for (const bak of listConfigBackupCandidates()) {
+    let text;
+    let parsed;
+    try {
+      text = fs.readFileSync(bak, "utf-8");
+      if (!text.trim()) continue; // empty backup -- try the next
+      parsed = JSON.parse(text);
+    } catch {
+      continue; // backup itself is corrupt -- try the next
+    }
+    writeConfigFileAtomic(CONFIG_FILE, text);
+    console.log(
+      `Config recovery: openclaw.json was empty/unparseable; restored most recent ` +
+        `valid backup ${path.basename(bak)} (${text.length} bytes). ` +
+        `Broken original archived under config-backups/.`,
+    );
+    return parsed;
+  }
+  throw originalErr;
+}
+
 function migrateConfig() {
   if (!fs.existsSync(CONFIG_FILE)) return;
 
@@ -146,7 +228,17 @@ function migrateConfig() {
   try {
     config = JSON.parse(raw);
   } catch (err) {
-    config = recoverFromTrailingGarbageOrThrow(raw, err);
+    if (raw.trim() === "") {
+      // Empty / zero-byte file -- nothing to truncate; restore newest valid backup.
+      config = recoverFromBackupOrThrow(err);
+    } else {
+      try {
+        config = recoverFromTrailingGarbageOrThrow(raw, err);
+      } catch (err2) {
+        // Not clean trailing garbage either -- last resort: restore newest valid backup.
+        config = recoverFromBackupOrThrow(err2);
+      }
+    }
   }
   let changed = false;
 
