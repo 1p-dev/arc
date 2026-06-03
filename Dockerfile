@@ -13,7 +13,7 @@
 # `g1-${SHORT_SHA}` using `git rev-parse --short=7`, so an 8-char value here
 # produces `ghcr.io/agency-agent/openclaw:g1-<longer>: not found` at CI build
 # time. Get the right SHA with: git -C openclaw rev-parse --short=7 origin/g1
-ARG OPENCLAW_COMMIT=ac89403
+ARG OPENCLAW_COMMIT=b5fd68e
 
 # Claw binary image. CI passes the claw-code submodule short-sha; local builds
 # default to :latest. Published by .github/workflows/claw-code-build.yml.
