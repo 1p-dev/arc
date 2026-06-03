@@ -87,17 +87,31 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const gw = useGateway();
   const [defaultModel, setDefaultModel] = useState<string | null>(null);
 
-  // Fetch global default model from config
+  // Fetch the global default model from config, and refetch when the gateway
+  // hot-applies a config change (config.changed) or on reconnect. Without the
+  // refetch, moving a different model into the primary slot leaves the chat
+  // picker showing the old default until a page reload.
   useEffect(() => {
-    if (gw.status !== "connected") return;
-    gw.request("config.get", {}).then((res) => {
-      if (!res.ok) return;
-      const payload = res.payload as ConfigPayload;
-      const model = payload.config?.agents?.defaults?.model;
-      if (typeof model === "string") setDefaultModel(model);
-      else if (model?.primary) setDefaultModel(model.primary);
-      else setDefaultModel(null);
+    const fetchDefault = () => {
+      if (gw.status !== "connected") return;
+      gw.request("config.get", {}).then((res) => {
+        if (!res.ok) return;
+        const payload = res.payload as ConfigPayload;
+        const model = payload.config?.agents?.defaults?.model;
+        if (typeof model === "string") setDefaultModel(model);
+        else if (model?.primary) setDefaultModel(model.primary);
+        else setDefaultModel(null);
+      });
+    };
+    fetchDefault();
+    const unsubConfig = gw.on("config.changed", fetchDefault);
+    const unsubStatus = gw.onStatus((s) => {
+      if (s === "connected") fetchDefault();
     });
+    return () => {
+      unsubConfig();
+      unsubStatus();
+    };
   }, [gw]);
 
   // Resolve per-agent model
