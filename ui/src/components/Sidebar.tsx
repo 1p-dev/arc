@@ -757,7 +757,16 @@ export default function Sidebar() {
   const resolvedAvatarSrc =
     siteSettings.userAvatarDataUrl
     ?? (!gravatarFailed ? derivedAvatarUrl : null);
-  const visibleNavItems = navItems;
+  // "Builder" (the Node-RED automation editor) is gated behind the
+  // Development toggle. Strip it out of the Automations submenu unless
+  // development mode is on, so it never shows in the public menu.
+  const visibleNavItems = showDevelopmentMenu
+    ? navItems
+    : navItems.map((item) =>
+        item.children
+          ? { ...item, children: item.children.filter((c) => c.to !== "/manage/automations") }
+          : item,
+      );
 
   const toggleMenu = useCallback((key: string) => {
     setOpenMenu((prev) => {
