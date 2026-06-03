@@ -14,7 +14,6 @@ interface SlashCommand {
 }
 
 const COMMANDS: SlashCommand[] = [
-  { command: "/reset", description: "Start a new session", category: "session" },
   { command: "/stop", description: "Stop the current response", category: "session" },
   { command: "/compact", description: "Compact conversation context", category: "session" },
   { command: "/model", description: "Show or switch model", category: "model" },
@@ -25,7 +24,6 @@ const COMMANDS: SlashCommand[] = [
   { command: "/usage", description: "Show token usage", category: "tools" },
   { command: "/skill", description: "Run a skill by name", category: "tools" },
   { command: "/status", description: "Show session status", category: "info" },
-  { command: "/help", description: "Show available commands", category: "info" },
   { command: "/commands", description: "List all commands", category: "info" },
   { command: "/context", description: "Show context usage", category: "info" },
   { command: "/whoami", description: "Show your sender identity", category: "info" },
