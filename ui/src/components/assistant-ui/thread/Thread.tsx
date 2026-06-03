@@ -420,7 +420,11 @@ const Thread = ({
       >
         <ThreadPrimitive.Empty>
           <EmptyStateTracker onChange={handleEmptyChange} />
-          {!centered && voiceSessionKey && !voiceMode ? (
+          {/* Only show the loading skeleton while the thread is actually active
+              (a run is in flight). For a genuinely empty, idle session the
+              skeleton reads as "still loading" forever, so fall through to the
+              welcome / "No messages yet" state instead. */}
+          {!centered && voiceSessionKey && !voiceMode && threadIsRunning ? (
             <ChatSkeleton />
           ) : (
             welcomeMessage ?? (
