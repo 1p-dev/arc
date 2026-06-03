@@ -22,6 +22,8 @@ import { pathToFileURL } from "node:url";
 // not installed alongside the plugin).
 interface SharpInstance {
   resize(width: number, height: number, opts?: Record<string, unknown>): SharpInstance;
+  extend(opts: Record<string, unknown>): SharpInstance;
+  flatten(opts: Record<string, unknown>): SharpInstance;
   png(opts?: Record<string, unknown>): SharpInstance;
   toBuffer(): Promise<Buffer>;
 }
@@ -81,17 +83,39 @@ export async function compressMaster(input: Buffer, maxEdge: number): Promise<Bu
     .toBuffer();
 }
 
+export interface RenderIconOpts {
+  size: number;
+  /** Flatten onto an opaque white background (Apple touch / Android maskable). */
+  opaque?: boolean;
+  /** Safe-zone padding fraction per side (Android maskable). */
+  padding?: number;
+}
+
 /**
- * Render a square icon of `size` px from the master, letterboxed onto a
- * transparent background (`contain`) so non-square logos aren't distorted and
- * transparency is preserved.
+ * Render a square icon from the master. The logo is letterboxed (`contain`) so
+ * it isn't distorted; transparency is preserved by default. `opaque` flattens
+ * onto white (iOS touch icons can't be transparent; maskable icons need a fill),
+ * and `padding` insets the logo into a safe zone for Android adaptive masks.
  */
-export async function renderIcon(master: Buffer, size: number): Promise<Buffer> {
+export async function renderIcon(master: Buffer, opts: RenderIconOpts): Promise<Buffer> {
   const sharp = await loadSharp();
-  return sharp(master, { failOn: "none" })
-    .resize(size, size, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
-    .png({ compressionLevel: 9, palette: true, effort: 7 })
-    .toBuffer();
+  const { size, opaque, padding } = opts;
+  const inner = padding ? Math.max(1, Math.round(size * (1 - 2 * padding))) : size;
+  const transparent = { r: 0, g: 0, b: 0, alpha: 0 };
+  const white = { r: 255, g: 255, b: 255, alpha: 1 };
+
+  let pipe = sharp(master, { failOn: "none" }).resize(inner, inner, {
+    fit: "contain",
+    background: transparent,
+  });
+  if (inner !== size) {
+    const pad = Math.round((size - inner) / 2);
+    pipe = pipe.extend({ top: pad, bottom: pad, left: pad, right: pad, background: opaque ? white : transparent });
+  }
+  if (opaque) {
+    pipe = pipe.flatten({ background: white }); // composite over white, drops alpha
+  }
+  return pipe.png({ compressionLevel: 9, palette: true, effort: 7 }).toBuffer();
 }
 
 /**
@@ -101,7 +125,7 @@ export async function renderIcon(master: Buffer, size: number): Promise<Buffer> 
  * browsers read PNG-in-ICO, which keeps transparency and avoids a BMP encoder.
  */
 export async function buildIco(master: Buffer, sizes: readonly number[]): Promise<Buffer> {
-  const pngs = await Promise.all(sizes.map((s) => renderIcon(master, s)));
+  const pngs = await Promise.all(sizes.map((s) => renderIcon(master, { size: s })));
   const count = pngs.length;
   const header = Buffer.alloc(6);
   header.writeUInt16LE(0, 0); // reserved

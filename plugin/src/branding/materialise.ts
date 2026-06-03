@@ -48,7 +48,7 @@ export async function materialiseBranding(stateDir: string, src: BrandSource): P
     let ico: Buffer | null = null;
     try {
       master = await compressMaster(src.logo, MASTER_MAX_EDGE);
-      icons = await Promise.all(ICONS.map((icon) => renderIcon(master, icon.size)));
+      icons = await Promise.all(ICONS.map((icon) => renderIcon(master, icon)));
       ico = await buildIco(master, ICO_SIZES);
     } catch (err) {
       // sharp unavailable (e.g. a bare-metal install where it can't be resolved

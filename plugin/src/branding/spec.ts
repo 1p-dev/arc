@@ -35,14 +35,32 @@ export interface IconSpec {
   file: string;
   /** Square edge length in px. */
   size: number;
+  /** Flatten onto an opaque background instead of leaving transparency. Apple
+   *  touch icons MUST be opaque (iOS renders transparent areas as black), and
+   *  Android maskable icons need a filled background for the adaptive mask. */
+  opaque?: boolean;
+  /** Safe-zone padding fraction (each side) for Android maskable icons, so the
+   *  adaptive mask can't clip the logo. 0.1 keeps the content in the inner 80%. */
+  padding?: number;
+  /** PWA manifest `purpose` when this icon belongs in the manifest icon list. */
+  purpose?: "any" | "maskable";
 }
 
-/** Raster icons derived from the master, in the sizes the UI + PWA reference. */
+/** Opaque background for Apple/maskable icons. White is the conventional,
+ *  brand-neutral app-icon backdrop; revisit if a configurable colour is wanted. */
+export const ICON_BG = "#ffffff";
+
+/** Raster icons derived from the master:
+ *  - favicon: small, transparent
+ *  - apple-touch: 180, opaque (iOS)
+ *  - icon-192/512: PWA "any", transparent
+ *  - maskable-512: opaque + safe-zone padding for Android adaptive icons */
 export const ICONS: readonly IconSpec[] = [
   { file: "favicon.png", size: 48 },
-  { file: "apple-touch-icon.png", size: 180 },
-  { file: "icon-192.png", size: 192 },
-  { file: "icon-512.png", size: 512 },
+  { file: "apple-touch-icon.png", size: 180, opaque: true },
+  { file: "icon-192.png", size: 192, purpose: "any" },
+  { file: "icon-512.png", size: 512, purpose: "any" },
+  { file: "icon-maskable-512.png", size: 512, opaque: true, padding: 0.1, purpose: "maskable" },
 ] as const;
 
 /** Every generated image file we own (master + derivatives + ico) — used when clearing. */

@@ -4,7 +4,7 @@
  * no file has been generated yet. One builder, two callers — the manifest
  * shape lives in exactly one place.
  */
-import { DEFAULT_THEME_COLOR } from "./spec.js";
+import { DEFAULT_THEME_COLOR, ICONS } from "./spec.js";
 
 export interface ManifestInput {
   siteName: string;
@@ -30,12 +30,16 @@ export function buildWebManifest(input: ManifestInput): Record<string, unknown> 
     display: "standalone",
     background_color: "#f7f5f2",
     theme_color: input.themeColor || DEFAULT_THEME_COLOR,
+    // Manifest icons = the spec icons that carry a `purpose` (the PWA "any"
+    // icons + the Android maskable icon). apple-touch is linked via <link>,
+    // not the manifest, so it's excluded here.
     icons: input.hasLogo
-      ? [
-          { src: `${base}/icon-192.png?v=${v}`, sizes: "192x192", type: "image/png", purpose: "any" },
-          { src: `${base}/icon-512.png?v=${v}`, sizes: "512x512", type: "image/png", purpose: "any" },
-          { src: `${base}/apple-touch-icon.png?v=${v}`, sizes: "180x180", type: "image/png" },
-        ]
+      ? ICONS.filter((i) => i.purpose).map((i) => ({
+          src: `${base}/${i.file}?v=${v}`,
+          sizes: `${i.size}x${i.size}`,
+          type: "image/png",
+          purpose: i.purpose,
+        }))
       : [{ src: `${base}/icon.svg?v=${v}`, sizes: "any", type: "image/svg+xml", purpose: "any" }],
   };
 }
