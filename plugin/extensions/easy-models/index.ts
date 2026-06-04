@@ -197,9 +197,16 @@ const OPENAI_FALLBACK: Record<string, ModelEntry> = {
   },
 };
 
-const CODEX_CTX = 240_000;
 const CODEX_MAX = 128_000;
 
+// Codex (ChatGPT subscription) input window. The model card advertises a 400K
+// total window for GPT-5.5 in Codex, but that is 272K input + 128K reserved
+// output (openai/codex#19409, #19319). Our contextWindow is the INPUT window
+// (maxTokens is the output budget), same as every other model here, so it is
+// 272K -- the same as gpt-5.4 Codex. NOT the old flat 240K, and NOT the 400K
+// total (which would let the fit guard overrun the real input cap). The
+// authoritative dispatch value lives in inject-curated-models.ts; keep in sync.
+const CODEX_CTX = 272_000;
 const CODEX_FALLBACK: Record<string, ModelEntry> = {
   "gpt-5.5": {
     id: "gpt-5.5",
