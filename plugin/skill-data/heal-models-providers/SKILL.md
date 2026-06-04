@@ -1,6 +1,6 @@
 ---
 name: heal-models-providers
-description: "What the model/provider catalogue actually is on this platform — where the truth lives (config + auth-profiles + plugin-curated provider hooks), the in-memory and on-disk caches that sit in front of it, and the one tool that flushes every one of them without a restart. Load when a model or provider looks wrong in the picker, the agent, or a run: a retired/removed model still listed, 'Unknown model: <provider>/<id>', a just-refreshed or just-connected credential not taking effect, a catalogue or config edit not showing, or a removed provider that won't disappear. Includes a common-problems table."
+description: "What the model/provider catalogue actually is on this platform — where the truth lives (config + auth-profiles + plugin-curated provider hooks), the in-memory and on-disk caches that sit in front of it, and the one tool that flushes every one of them without a restart. Load when a model or provider looks wrong in the picker, the agent, or a run: a retired/removed model still listed, 'Unknown model: <provider>/<id>', a just-refreshed or just-connected credential not taking effect, a catalogue or config edit not showing, or a removed provider that won't disappear. Also covers 'is the LLM/provider down?' — a per-provider status-page list to tell an upstream outage apart from a local cache/config fault when a whole provider's models start failing. Includes a common-problems table."
 color: amber
 emoji: "♻️"
 vibe: Models and providers are config + auth on disk, wrapped in caches. When a cache disagrees with disk, the operator sees a stale or phantom model. Flush the caches; don't invent models that aren't there.
@@ -46,6 +46,38 @@ It is **non-destructive**: it changes no config, no credential, no catalogue. It
 
 Auth connect / re-auth / refresh / remove already flush these caches automatically (they raise the same flush, not a gateway restart), so you rarely need to flush by hand right after an auth action — but it is safe to.
 
+## See what's actually live first — `whoami` / `providers_info`
+
+Before theorising about a "wrong model", confirm what the agent is really on. Two read-only tools answer this; load them if absent: `tools_load({ tools: ["whoami", "providers_info"] })`.
+
+- **`whoami`** — the live model + provider for THIS session (read from the session, not just config), context-window fullness, and the signed-in subscription account behind that provider (`email`, `planLabel` e.g. "Claude Max 20x", `orgName`). This is the runtime *model* identity. (The chat *sender* is a different thing — that's the `/whoami` slash command, not this tool.)
+- **`providers_info`** — every configured provider on the instance and the account behind each OAuth subscription (the same `onboard.status` data the settings UI uses, with friendly brand names).
+
+A mismatch between what `whoami` reports and the model the operator thinks they picked is itself the finding — chase that, don't flush blindly. Full detail lives in the `who-am-i` skill.
+
+## First, is the provider down — or is it us?
+
+Before flushing anything, rule out an upstream outage. If **every** model on one provider fails the same way (5xx, timeouts, or auth errors across all ids) while other providers keep working, it is almost certainly the provider, not this platform — caches and config do not cause provider-wide 5xx. Check the provider's own status page:
+
+| Provider (config id) | Status page |
+| --- | --- |
+| `anthropic` (Claude) | https://status.claude.com |
+| `openai`, `openai-codex` (OpenAI / ChatGPT) | https://status.openai.com |
+| `xai` (Grok) | https://status.x.ai |
+| `google`, `gemini` | https://aistudio.google.com/status |
+| `google-vertex` | https://status.cloud.google.com |
+| `openrouter` | https://status.openrouter.ai |
+| `mistral` | https://status.mistral.ai |
+| `groq` | https://groqstatus.com |
+| `deepseek` | https://status.deepseek.com |
+| `together` | https://status.together.ai |
+| `cohere` | https://status.cohere.com |
+| `cloud-ollama` (Ollama Cloud) | no official status page |
+
+If the status page shows an incident, this is not a heal task: tell the operator (in plain language) that the provider is having an outage, the expected clear time if stated, and that there is nothing to fix on our side. The same links are surfaced in the UI — Settings → Providers shows a status strip per connected provider, each provider's detail panel has a "Service status" link, and the "/" usage panel links the status page beside Claude/ChatGPT usage — so the operator can self-check.
+
+A provider-wide failure is NOT a cache problem; flushing will not help. Conversely, a *single* model failing while its siblings work is a curation/config issue (an `Unknown model` or a stale row), not an outage — handle that below.
+
 ## Decide: stale cache, or wrong truth?
 
 - **Stale cache** (flush fixes it): the on-disk sources are correct but the running view is old. A model you just removed from config still shows; a token you just refreshed still 401s; a curated change isn't visible yet.
@@ -57,6 +89,7 @@ Auth connect / re-auth / refresh / remove already flush these caches automatical
 
 | Symptom | Likely cause | Solution path |
 | --- | --- | --- |
+| Every model on one provider failing (5xx / timeouts / all ids erroring) while other providers work | Upstream provider outage, not us | Check that provider's status page (table above). If there's an incident, tell the operator it's an outage — do NOT flush or touch config. |
 | Retired/removed model still in the picker | Cache holds the old catalogue, OR a stale `models.providers.<provider>` row still declares it | `oc_flush_model_caches`. If it persists, check `openclaw.json` for a stale provider block / pin declaring it and remove that, then flush again. |
 | "Unknown model: `<provider>/<id>`" on send | The id is referenced (pin / fallback / default / a leaked picker row) but absent from every source, or suppressed from dispatch | Don't flush first. Find the reference (`agents.defaults.model`, per-agent model, a stale `models.providers` row) and repoint it to a real curated id; remove leaked rows. Then flush. |
 | Just refreshed/connected a credential, still failing | In-memory auth snapshot is stale | `oc_flush_model_caches` (re-auth/refresh already flush, so this is the manual catch-up). Confirm the on-disk token is valid before assuming a deeper fault. |

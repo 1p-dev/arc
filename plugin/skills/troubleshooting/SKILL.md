@@ -18,6 +18,7 @@ Ask, or work out, one thing: **is this a user-visible glitch, or is the platform
 
 - "The sidebar is missing / the button is gone / the icon looks wrong / the chat looks bare" -- almost always a UI caching or rendering issue. Go to section 2.
 - "I can't log in / messages aren't sending / the page won't load / nothing responds" -- connection or service issue. Go to section 3.
+- "The AI isn't replying / a model errors on every message / a whole provider seems down" -- could be an upstream provider outage rather than our platform. Go to section 3a.
 - "I had a chat earlier and it's gone / the sidebar entry is there but clicking it opens nothing / I can't find a conversation I know I had" -- known fault class; safe repair tool exists. Go to section 4.
 - "The gateway won't start / the service is crashing / restart loops" -- real platform fault. Go to section 5.
 
@@ -43,6 +44,20 @@ Only **then** investigate the platform. Do not skip ahead to config.
 2. **Has the gateway been restarted recently?** A restart drops open sessions; the UI should reconnect automatically but sometimes needs a page reload.
 3. **Check the service registry** (`~/.openclaw/services.json`) and ask the operator whether anything else on the box was changed.
 4. **Network / VPN / firewall** on the operator's side -- a surprising amount of "it broke" is local network.
+
+## 3a. The AI / a model / a provider is failing
+
+When chat itself errors, the platform already classifies the failure and renders a typed chip (the operator may quote its wording). Match the class before acting -- most of these are NOT "broken platform", and several need no fix at all:
+
+- **Stopped / aborted** -- "Response stopped", "You stopped this response", "Replaced by a newer message", "Paused to handle another task", "The connection dropped", "A fallback model timed out". These are aborts, and they are usually benign and self-explanatory: a user Stop, a superseded message (they sent another before this finished), a sessions yield, a dropped socket, or a request/candidate timeout. Nothing to fix -- the next message runs normally. The spinner stops the instant an abort lands. Only investigate if **every** message aborts immediately -- then treat it as a connection/service issue (section 3).
+- **Rate limit / "too many requests" / 429** -- the provider is throttling. Wait the stated retry window, or switch to a model on a different provider (a different quota pool). Not a platform fault. (The UI also offers fallback-model chips here.)
+- **Out of usage / quota / credits / billing** -- the subscription or API balance is exhausted. The operator must top up / upgrade with the provider, or switch provider. Not fixable from here.
+- **Auth / invalid key / 401 / 403** -- the credential is bad or expired. Re-authenticate (Settings -> Providers -> that provider's refresh / re-auth). If a just-refreshed credential still fails, it's a stale cache -> load `heal-models-providers`.
+- **Every model on one provider failing (5xx / timeouts)** -- likely an upstream outage, not us. Check the provider's status page (the list is in `heal-models-providers`; the same links are in the UI: Settings -> Providers status strip, each provider's detail panel, and the "/" usage panel). If the status page shows an incident, tell the operator it's the provider's outage and there's nothing to fix here -- do NOT flush or touch config.
+- **Context window exceeded / too long** -- the conversation outgrew the model's window. `/compact` or start a new chat, or switch to a larger-context model.
+- **"This chat's history got out of sync" / transcript corrupt** (raw form: "unexpected tool_use_id", "each tool_result block must have a corresponding tool_use block") -- the stored conversation is internally inconsistent and the provider rejects the whole request. Switching model will NOT fix it; only a fresh chat will. Load `heal-chat-history` for the recovery detail.
+
+Routing: model/provider-side classes (auth, outage, stale/`Unknown model`) -> `heal-models-providers`. History/transcript classes -> `heal-chat-history`. Benign aborts -> reassure, no action.
 
 ## 4. Known faults with a safe repair tool
 
