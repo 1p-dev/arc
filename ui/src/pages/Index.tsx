@@ -902,11 +902,15 @@ export default function Dashboard() {
                     window.setTimeout(() => handleAgentSelect(idx), 100);
                   }}
                 />
-                <ChatHomeTabs activeKey="all" />
-                <div className="w-full max-w-[795px] mx-auto px-3 text-center">
-                  <h2 className="text-sm font-medium text-muted-foreground">
-                    <RotatingPhrase />
-                  </h2>
+                {/* Phrase sits tight under the tabs (paired), while the gaps to
+                    the cards above and the composer below stay equidistant. */}
+                <div className="space-y-3">
+                  <ChatHomeTabs activeKey="all" />
+                  <div className="w-full max-w-[795px] mx-auto px-3 text-center">
+                    <h2 className="text-sm font-medium text-muted-foreground">
+                      <RotatingPhrase />
+                    </h2>
+                  </div>
                 </div>
               </div>
             )
