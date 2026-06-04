@@ -27,7 +27,6 @@ import {
   updateRun,
 } from "../registry.js";
 import {
-  assignCoordinatorSessionKey,
   backfillRunSessionKeys,
   deriveRunStatus,
   ensureJobWorkspace,
@@ -345,42 +344,23 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
       return;
     }
 
-    const { sessionKey, reused } = assignCoordinatorSessionKey(
-      job.team.coordinator.agentId,
-      jobId,
-      run.id,
-      runs,
-    );
+    const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
     await updateRun(run.id, { status: "active", coordinatorSessionKey: sessionKey });
 
     // Short task for sessions_spawn -- the full coordinator protocol is
-    // injected server-side via the before_prompt_build hook. When reusing
-    // a live sibling coordinator's sessionKey, sessions_spawn injects this
-    // run into that session (the LLM gets a "new sibling run added"
-    // notification) rather than spawning a fresh coordinator.
-    const prompt = reused
-      ? [
-          `New sibling run for job "${job.title}".`,
-          `Job ID: ${jobId}`,
-          `Run ID: ${run.id} (added to your existing coordinator session)`,
-          `Strategy: ${strategy ?? "captain"}`,
-          `Instruction: ${run.instruction}`,
-          ``,
-          `You ARE the existing coordinator for this job. Continue from where you left off and pick up this run alongside any in-flight work.`,
-        ].join("\n")
-      : [
-          `Coordinate job "${job.title}".`,
-          `Job ID: ${jobId}`,
-          `Run ID: ${run.id}`,
-          `Strategy: ${strategy ?? "captain"}`,
-          `Instruction: ${run.instruction}`,
-        ].join("\n");
+    // injected server-side via the before_prompt_build hook.
+    const prompt = [
+      `Coordinate job "${job.title}".`,
+      `Job ID: ${jobId}`,
+      `Run ID: ${run.id}`,
+      `Strategy: ${strategy ?? "captain"}`,
+      `Instruction: ${run.instruction}`,
+    ].join("\n");
     respond(true, {
       coordinatorAgentId: job.team.coordinator.agentId,
       prompt,
       sessionKey,
       coordinationSessionKey: sessionKey,
-      reused,
       runId: run.id,
     });
   });
@@ -779,7 +759,7 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
     await ensureJobWorkspace(job);
 
     // Lock: dedup check + create/reuse is a read-modify-write cycle
-    const { run, sessionKey, reused } = await withJobLock(jobId, async () => {
+    const { run, sessionKey } = await withJobLock(jobId, async () => {
       const runs = await listRuns(jobId);
 
       // Dedup: if a run with the same instruction was created in the last 60s, reuse it
@@ -790,19 +770,15 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
       );
 
       let run: Run;
-      // Either branch: pick a coord session key via the shared one-coord-
-      // per-job rule. assignCoordinatorSessionKey reuses an alive sibling
-      // session if any exists, otherwise mints fresh.
-      let resolution: { sessionKey: string; reused: boolean };
       if (recent) {
         run = recent;
-        resolution = assignCoordinatorSessionKey(job.team.coordinator.agentId, jobId, run.id, runs);
+        const sk = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
         const needsUpdate =
-          run.status === "planned" || run.status === "pending" || run.coordinatorSessionKey !== resolution.sessionKey;
+          run.status === "planned" || run.status === "pending" || run.coordinatorSessionKey !== sk;
         if (needsUpdate) {
-          await updateRun(run.id, { status: "active", coordinatorSessionKey: resolution.sessionKey });
+          await updateRun(run.id, { status: "active", coordinatorSessionKey: sk });
           run.status = "active";
-          run.coordinatorSessionKey = resolution.sessionKey;
+          run.coordinatorSessionKey = sk;
         }
       } else {
         run = {
@@ -818,40 +794,29 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
           order: runs.length,
           coordinatorSessionKey: undefined,
         };
-        resolution = assignCoordinatorSessionKey(job.team.coordinator.agentId, jobId, run.id, runs);
-        run.coordinatorSessionKey = resolution.sessionKey;
+        const sk = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+        run.coordinatorSessionKey = sk;
         await insertRun(run);
         await appendJobRunId(jobId, run.id);
       }
 
-      return { run, sessionKey: run.coordinatorSessionKey!, reused: resolution.reused };
+      return { run, sessionKey: run.coordinatorSessionKey! };
     });
 
     // Short task for sessions_spawn -- the full coordinator protocol is
     // injected server-side via the before_prompt_build hook.
-    const prompt = reused
-      ? [
-          `New sibling run for job "${job.title}".`,
-          `Job ID: ${jobId}`,
-          `Run ID: ${run.id} (added to your existing coordinator session)`,
-          `Strategy: ${strategy ?? "captain"}`,
-          `Instruction: ${task}`,
-          ``,
-          `You ARE the existing coordinator for this job. Continue from where you left off and pick up this run alongside any in-flight work.`,
-        ].join("\n")
-      : [
-          `Coordinate job "${job.title}".`,
-          `Job ID: ${jobId}`,
-          `Run ID: ${run.id}`,
-          `Strategy: ${strategy ?? "captain"}`,
-          `Instruction: ${task}`,
-        ].join("\n");
+    const prompt = [
+      `Coordinate job "${job.title}".`,
+      `Job ID: ${jobId}`,
+      `Run ID: ${run.id}`,
+      `Strategy: ${strategy ?? "captain"}`,
+      `Instruction: ${task}`,
+    ].join("\n");
     respond(true, {
       coordinatorAgentId: job.team.coordinator.agentId,
       prompt,
       sessionKey,
       coordinationSessionKey: sessionKey,
-      reused,
       runId: run.id,
     });
   });

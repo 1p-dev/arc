@@ -188,7 +188,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createTaskApprovePlanTool(ctx.agentId));
   api.registerTool((ctx: any) => createTaskRejectPlanTool(ctx.agentId));
 
-  api.registerTool((ctx: any) => createTaskLogTool(ctx.agentId));
+  api.registerTool((ctx: any) => createTaskLogTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createTaskAttachTool(ctx.agentId));
   api.registerTool((ctx: any) => createTaskLinkSessionTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createTaskRetryTool(ctx.agentId, ctx.sessionKey));

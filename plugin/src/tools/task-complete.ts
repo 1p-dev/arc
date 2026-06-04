@@ -3,6 +3,7 @@ import { getJob, listRuns, listTasks, recordTaskSession, saveJob, saveTasks, app
 import { getTaggedLogger } from "../log.js";
 import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 import { classifyTerminal } from "../job-safety.js";
+import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
 
 const log = getTaggedLogger("task-complete");
 
@@ -26,6 +27,15 @@ export function createTaskCompleteTool(ctxSessionKey?: string, subagentRun?: Sub
         return {
           content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Task ${taskId} not found.` }) }],
         };
+      }
+
+      const auth = await authoriseTaskMutation(task, ctxSessionKey);
+      if (!auth.ok) {
+        log.warn(
+          { evt: "task-mutation-refused", tool: "task_complete", job: jobId, task: taskId, session: ctxSessionKey, run: auth.run?.id },
+          auth.reason ?? "cross-lane mutation",
+        );
+        return refusedContent(auth);
       }
 
       if (task.status !== "claimed") {

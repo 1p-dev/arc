@@ -80,7 +80,7 @@ export function makeCoordinationSessionKey(coordinatorId: string, jobId: string,
  * treat that as "session unknown" rather than failing closed.
  *
  * Lives here (next to makeCoordinationSessionKey) so the orchestrator's
- * zombie-run watchdog AND run_start's "reuse existing coord session"
+ * zombie-run watchdog and any other "is this session alive on disk"
  * check share the same path-resolution rules.
  */
 export function resolveTranscriptPathForSession(sessionKey: string): string | null {
@@ -106,11 +106,11 @@ export function resolveTranscriptPathForSession(sessionKey: string): string | nu
 /**
  * How long ago (ms) the session's transcript file was last written, or
  * null if the path can't be resolved / stat fails. The orchestrator uses
- * the freshness signal as worker liveness; run_start uses the null /
- * non-null discriminator to decide whether to reuse an existing
- * coordinator session vs mint a fresh key. Returns null (not Infinity)
- * when unknown so callers can distinguish "definitely stale" from
- * "can't tell" and fail safe.
+ * the freshness signal as worker liveness; the zombie-active-run reaper
+ * uses the null / non-null discriminator to decide whether a recorded
+ * coordinatorSessionKey points at a session that actually exists.
+ * Returns null (not Infinity) when unknown so callers can distinguish
+ * "definitely stale" from "can't tell" and fail safe.
  */
 export function transcriptAgeMs(sessionKey: string): number | null {
   const transcriptPath = resolveTranscriptPathForSession(sessionKey);
@@ -121,40 +121,6 @@ export function transcriptAgeMs(sessionKey: string): number | null {
   } catch {
     return null;
   }
-}
-
-/**
- * Pick the coordinator session key for a run that's about to be started.
- * One coordinator session per job: if a sibling run on this job already
- * has a coordinatorSessionKey AND that session's file exists on disk,
- * reuse it. Otherwise mint a fresh canonical key for this run.
- *
- * Both run_start (tool) and the job.runStart RPC call this so the
- * one-coordinator-per-job invariant is enforced regardless of who
- * starts the run (LLM coordinator vs UI button). Duplicating the mint
- * logic across the two call sites is what produced the parallel-
- * coordinator pattern observed on job c2a0c2e6.
- *
- * Returns the resolved sessionKey and a `reused` flag so callers can
- * tell the LLM "you ARE the existing coordinator" vs "you're a fresh
- * one" in their suggestedTask wording.
- */
-export function assignCoordinatorSessionKey(
-  coordinatorId: string,
-  jobId: string,
-  currentRunId: string,
-  runs: Run[],
-): { sessionKey: string; reused: boolean } {
-  const candidates = runs
-    .filter((r) => r.id !== currentRunId && r.coordinatorSessionKey)
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  for (const candidate of candidates) {
-    const key = candidate.coordinatorSessionKey!;
-    if (transcriptAgeMs(key) !== null) {
-      return { sessionKey: key, reused: true };
-    }
-  }
-  return { sessionKey: makeCoordinationSessionKey(coordinatorId, jobId, currentRunId), reused: false };
 }
 
 export function normaliseLocalPath(localPath: string): string {

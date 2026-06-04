@@ -2,6 +2,7 @@ import { TaskDropInput } from "../tool-schemas.js";
 import { appendActivity, buildActivity, getJob, listTasks, recordTaskSession, saveJob, saveTasks } from "../registry.js";
 import { getTaggedLogger } from "../log.js";
 import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
+import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
 
 const log = getTaggedLogger("task-drop");
 
@@ -46,6 +47,15 @@ export function createTaskDropTool(agentId?: string, ctxSessionKey?: string, sub
         return {
           content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Task ${taskId} not found.` }) }],
         };
+      }
+
+      const auth = await authoriseTaskMutation(task, ctxSessionKey);
+      if (!auth.ok) {
+        log.warn(
+          { evt: "task-mutation-refused", tool: "task_drop", job: jobId, task: taskId, session: ctxSessionKey, run: auth.run?.id },
+          auth.reason ?? "cross-lane mutation",
+        );
+        return refusedContent(auth);
       }
 
       if (task.status === "done" || task.status === "failed" || task.status === "dropped") {
