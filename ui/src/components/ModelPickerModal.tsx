@@ -1,10 +1,10 @@
 /* eslint-disable react-refresh/only-export-components */
 import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { X, Search, Check, Brain, Shield, Globe, Key, ChevronDown } from "lucide-react";
+import { X, Search, Check, Brain, Shield, Globe, Key, ChevronDown, AlertTriangle } from "lucide-react";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import { groupModelsByFamily, resolveProviderFamily, displayModelName, compareOllamaModels } from "@/components/modelProviders";
-import { getModelMeta, formatReleaseDate } from "@/components/modelMeta";
+import { getModelMeta, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelMeta";
 import { ProviderLogo } from "@/components/ProviderLogo";
 
 // ---------------------------------------------------------------------------
@@ -594,6 +594,11 @@ export function ModelPickerModal({
                                       <Brain className="w-3.5 h-3.5 text-brand-icon" aria-label="reasoning" strokeWidth={2.25} />
                                     </span>
                                   )}
+                                  {m.reasoning === false && (
+                                    <span title={NON_REASONING_AGENTIC_WARNING} className="inline-flex shrink-0">
+                                      <AlertTriangle className="w-3.5 h-3.5 text-amber-500" aria-label="no reasoning mode -- weak for agentic use" strokeWidth={2.25} />
+                                    </span>
+                                  )}
                                   {recommendation && (
                                     <span
                                       className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${recommendation.className}`}
@@ -661,6 +666,12 @@ export function ModelPickerModal({
                               <p className="text-[12px] leading-relaxed text-muted-foreground">
                                 {meta.description}
                               </p>
+                              {m.reasoning === false && (
+                                <div className="flex items-start gap-1.5 text-[11px] text-amber-600 dark:text-amber-500">
+                                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" strokeWidth={2.25} />
+                                  <span>{NON_REASONING_AGENTIC_WARNING}</span>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
