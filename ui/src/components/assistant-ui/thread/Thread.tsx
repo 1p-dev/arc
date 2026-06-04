@@ -50,6 +50,17 @@ function ChatSkeleton() {
   );
 }
 
+/** Quiet empty-state hint for an opened session that has finished loading and
+ *  turned out to have no messages. Deliberately understated (no homepage). */
+const emptySessionHint = (
+  <div className="flex items-center justify-center h-full">
+    <div className="text-center space-y-2">
+      <p className="text-sm text-muted-foreground">No messages yet.</p>
+      <p className="text-xs text-muted-foreground/60">Start a conversation with this agent.</p>
+    </div>
+  </div>
+);
+
 interface ThreadProps {
   welcomeMessage?: ReactNode;
   composerExtra?: ReactNode;
@@ -66,6 +77,10 @@ interface ThreadProps {
   artifactStreaming?: boolean;
   /** When true, vertically centre the composer when the thread has no messages. */
   centerOnEmpty?: boolean;
+  /** True while the session's history is still being fetched. Gates the loading
+   *  skeleton on an opened session: skeleton shows while loading, then drops to
+   *  a quiet empty state once the fetch confirms the session has no messages. */
+  historyLoading?: boolean;
   /** Content rendered below the composer when centered (e.g. a chat-history link). */
   centerFooter?: ReactNode;
   /** Called when the user clicks the voice call button in the composer. */
@@ -282,6 +297,7 @@ const Thread = ({
   onNewChat,
   artifactStreaming,
   centerOnEmpty,
+  historyLoading,
   centerFooter,
   onVoiceCall,
   voiceMode,
@@ -420,21 +436,20 @@ const Thread = ({
       >
         <ThreadPrimitive.Empty>
           <EmptyStateTracker onChange={handleEmptyChange} />
-          {/* Only show the loading skeleton while the thread is actually active
-              (a run is in flight). For a genuinely empty, idle session the
-              skeleton reads as "still loading" forever, so fall through to the
-              welcome / "No messages yet" state instead. */}
-          {!centered && voiceSessionKey && !voiceMode && threadIsRunning ? (
-            <ChatSkeleton />
-          ) : (
-            welcomeMessage ?? (
-              <div className="flex items-center justify-center h-full">
-                <div className="text-center space-y-2">
-                  <p className="text-sm text-muted-foreground">No messages yet.</p>
-                  <p className="text-xs text-muted-foreground/60">Start a conversation with this agent.</p>
-                </div>
-              </div>
+          {/* An opened session (has a key, not the centred /chat landing):
+              show the skeleton only while we're still fetching its history or a
+              run is in flight. Once the fetch confirms the session is empty,
+              drop to a quiet "no messages" hint -- not the homepage welcome --
+              so it doesn't read as "still loading" forever. The centred landing
+              and other no-key surfaces keep their welcome message. */}
+          {!centered && voiceSessionKey && !voiceMode ? (
+            historyLoading || threadIsRunning ? (
+              <ChatSkeleton />
+            ) : (
+              emptySessionHint
             )
+          ) : (
+            welcomeMessage ?? emptySessionHint
           )}
         </ThreadPrimitive.Empty>
         <div ref={contentRef} className={cn("space-y-4 w-full", compact ? "" : "max-w-[720px] mx-auto", centered && "hidden")}>

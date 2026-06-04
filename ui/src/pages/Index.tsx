@@ -369,7 +369,7 @@ export default function Dashboard() {
   const flowEditName = searchParams.get("flowName");
   const scrollToMsg = searchParams.get("msg");
   const scrollToMessageIndex = scrollToMsg != null ? parseInt(scrollToMsg, 10) : null;
-  const { activeSession, chatNonce, continueSession, clearSession, resetChat } = useSession();
+  const { activeSession, loading: sessionLoading, chatNonce, continueSession, clearSession, resetChat } = useSession();
   const api = useJobsApi();
   const { status: gwStatus } = useGatewayStatus();
 
@@ -483,6 +483,16 @@ export default function Dashboard() {
   // remount the chat subtree.
   const runtimeKey = voiceFrozenRuntimeKey ?? frozenRuntimeKey ?? renderSessionKey ?? baseRuntimeKey;
   runtimeKeyRef.current = runtimeKey;
+
+  // Drive the chat's loading skeleton: we're loading either while the session
+  // store fetch is in flight, or while a deep-linked session key hasn't yet
+  // resolved to its loaded history (the pre-continueSession frame). Forge /
+  // flow-edit sessions never fetch history (they start blank), so they aren't
+  // "loading". Once this goes false on an empty thread, the skeleton drops to
+  // the quiet empty state instead of reading as a perpetual loader.
+  const historyLoading =
+    sessionLoading ||
+    (!!sessionKeyFromPath && !isForgeBootstrap && !flowEditPath && activeSession?.key !== sessionKeyFromPath);
 
   // Release the text-chat freeze if the URL navigates to a different session
   // than the one we just started (e.g. clicking a different chat in the
@@ -639,6 +649,7 @@ export default function Dashboard() {
           }}
           autoSendMessage={flowAutoSend}
           centerOnEmpty={!chatPath && !isMobile}
+          historyLoading={historyLoading}
           welcomeMessage={
             isForgeSession ? null : flowEditTarget ? (
               <div className="w-full max-w-[795px] mx-auto px-3 pb-6">

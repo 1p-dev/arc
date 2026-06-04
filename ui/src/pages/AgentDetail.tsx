@@ -1881,6 +1881,7 @@ function AgentChatsPage({ agentId, agentName, namedWorkspaceId, pendingSession, 
           namedWorkspaceId={namedWorkspaceId}
           onNewChat={handleNewChat}
           welcomeMessage={welcomeMessage}
+          historyLoading={loadingHistory}
           placeholder={`Ask ${agentName} something...`}
           className="h-full w-full min-w-0"
         />

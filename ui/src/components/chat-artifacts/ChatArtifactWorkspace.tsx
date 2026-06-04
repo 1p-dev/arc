@@ -81,6 +81,8 @@ interface ChatArtifactWorkspaceProps {
   composerExtra?: ReactNode;
   placeholder?: string;
   centerOnEmpty?: boolean;
+  /** True while the session's history is still being fetched (gates the chat skeleton). */
+  historyLoading?: boolean;
   centerFooter?: ReactNode;
   className?: string;
   onNewChat?: () => void;
@@ -313,6 +315,7 @@ function ChatArtifactWorkspaceView({
   composerExtra,
   placeholder,
   centerOnEmpty,
+  historyLoading,
   centerFooter,
   className,
   onNewChat,
@@ -345,6 +348,7 @@ function ChatArtifactWorkspaceView({
   composerExtra?: ReactNode;
   placeholder?: string;
   centerOnEmpty?: boolean;
+  historyLoading?: boolean;
   centerFooter?: ReactNode;
   className?: string;
   onNewChat?: () => void;
@@ -1497,6 +1501,7 @@ function ChatArtifactWorkspaceView({
                     composerExtra={composerExtra}
                     placeholder={placeholder}
                     centerOnEmpty={centerOnEmpty}
+                    historyLoading={historyLoading}
                     centerFooter={centerFooter}
                     onArtifactOpen={openArtifact}
                     onWorkspaceOpen={handleWorkspaceOpen}
@@ -1533,6 +1538,7 @@ function ChatArtifactWorkspaceView({
                       composerExtra={composerExtra}
                       placeholder={placeholder}
                       centerOnEmpty={centerOnEmpty}
+                      historyLoading={historyLoading}
                       centerFooter={centerFooter}
                       onArtifactOpen={openArtifact}
                       onWorkspaceOpen={handleWorkspaceOpen}
@@ -1633,6 +1639,7 @@ export default function ChatArtifactWorkspace({
   composerExtra,
   placeholder,
   centerOnEmpty,
+  historyLoading,
   centerFooter,
   className,
   onNewChat,
@@ -1744,6 +1751,7 @@ export default function ChatArtifactWorkspace({
         composerExtra={composerExtra}
         placeholder={placeholder}
         centerOnEmpty={centerOnEmpty}
+        historyLoading={historyLoading}
         centerFooter={centerFooter}
         className={className}
         onNewChat={onNewChat}
