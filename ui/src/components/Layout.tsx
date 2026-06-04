@@ -1072,7 +1072,7 @@ export default function Layout() {
             <EasyWordmark className="text-[18px] md:text-[24px]" />
           )}
         </button>
-          <div className="shrink-0 flex items-center gap-2">
+          <div className="min-w-0 flex items-center gap-2">
             <SidebarRestoreButton />
             {showBackButton && (
               <button
@@ -1136,7 +1136,7 @@ export default function Layout() {
                   <div className="min-w-0">
                     <button
                       onClick={startRenameChat}
-                      className="text-sm font-semibold text-foreground truncate max-w-[200px] hover:text-primary transition-colors leading-tight"
+                      className="text-sm font-semibold text-foreground truncate max-w-[110px] sm:max-w-[200px] hover:text-primary transition-colors leading-tight"
                       title="Click to rename"
                     >
                       {chatTitle}

@@ -198,7 +198,10 @@ export default function Agents() {
       {/* Tab bar */}
       <div className="flex items-center gap-3">
         <DragDropContext onDragEnd={handleTabDragEnd}>
-          <div ref={containerRef} className="flex items-center gap-2 overflow-hidden min-w-0 flex-1">
+          <div
+            ref={containerRef}
+            className={`flex items-center gap-2 overflow-hidden min-w-0 flex-1 ${overflowing ? "[mask-image:linear-gradient(to_right,black_calc(100%-32px),transparent)]" : ""}`}
+          >
             {/* Fixed: All tab */}
             <TabPill active={activeTab === "All"} label="All" count={sorted.length} onClick={() => setActiveTab("All")} />
 
