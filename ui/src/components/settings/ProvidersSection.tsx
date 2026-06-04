@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { AlertTriangle, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight } from "lucide-react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { invalidateProviderUsage } from "@/gateway/providerUsage";
@@ -169,6 +170,18 @@ function notifyProvidersChanged() {
   invalidateProviderAccounts();
 }
 
+/** Toast a provider-remove failure. The control-plane write rate limit returns
+ *  "rate limit exceeded ... retry after Ns"; surface it instead of failing
+ *  silently (the remove looked like a no-op before). */
+function showRemoveError(label: string, message?: string): void {
+  const msg = message ?? "unknown error";
+  toast.error(
+    /rate limit/i.test(msg)
+      ? `Too many changes too quickly. ${msg.replace(/^.*?rate limit/i, "Rate limit")}`
+      : `Couldn't remove ${providerDisplayName(label)}: ${msg}`,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -268,6 +281,8 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
                 setProviders(prev => prev.filter(p => p.id !== profileId));
                 setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
                 notifyProvidersChanged();
+              } else {
+                showRemoveError(provider.provider, patchRes.error?.message);
               }
             }
           } else {
@@ -276,8 +291,12 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
               setProviders(prev => prev.filter(p => p.id !== profileId));
               setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
               notifyProvidersChanged();
+            } else {
+              showRemoveError(provider?.provider ?? profileId, res.error?.message);
             }
           }
+        } catch (err) {
+          showRemoveError(profileId, err instanceof Error ? err.message : String(err));
         } finally {
           setRemoving(null);
         }
