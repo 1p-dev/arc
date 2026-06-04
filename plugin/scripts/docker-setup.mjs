@@ -251,6 +251,70 @@ function migrateConfig() {
     console.log("Fixed workspace paths (~ not expanded in container)");
   }
 
+  // Migrate hook transform modules into the state dir. The gateway derives the
+  // allowed transforms base from dirname(CONFIG_FILE) = $STATE_DIR/hooks/transforms
+  // and refuses to start if hooks.transformsDir points outside it ("Hook
+  // transformsDir module path must be within ..." -- openclaw hooks-mapping.ts).
+  // Configs created before the state-tree merge point transformsDir at the HOME
+  // tree (e.g. ~/.openclaw/hooks/transforms, which the ~ fix above expands to
+  // $HOME/.openclaw/hooks/transforms); the modules were never moved into the
+  // state dir, so the gateway crash-loops once it gets past config load. Copy the
+  // transform modules into the state dir and repoint transformsDir. Idempotent:
+  // a no-op once transformsDir already resolves inside the state tree.
+  //
+  // Safety: the whole block is wrapped so it can NEVER throw and block boot, and
+  // it only ever touches a config the gateway would ALREADY reject -- an ABSOLUTE
+  // transformsDir outside the state tree. It deliberately leaves correct installs
+  // alone:
+  //   - no hooks / no transformsDir set            -> skip
+  //   - a RELATIVE transformsDir                    -> skip (gateway resolves it
+  //                                                    inside the base, always valid)
+  //   - an absolute transformsDir already in-state  -> skip (idempotent)
+  // It never overwrites a module already present in the state dir, and re-running
+  // it after a successful migration is a no-op.
+  try {
+    const stateTransforms = path.resolve(STATE_DIR, "hooks", "transforms");
+    const configured =
+      config.hooks && typeof config.hooks.transformsDir === "string"
+        ? config.hooks.transformsDir.trim()
+        : "";
+    const expanded = configured.startsWith("~/")
+      ? path.join(HOME, configured.slice(2))
+      : configured;
+    // Only an ABSOLUTE path can escape the base; relative ones are gateway-valid.
+    if (configured && path.isAbsolute(expanded)) {
+      const oldDir = path.resolve(expanded);
+      const within = oldDir === stateTransforms || oldDir.startsWith(stateTransforms + path.sep);
+      if (!within) {
+        try {
+          fs.mkdirSync(stateTransforms, { recursive: true });
+          if (fs.existsSync(oldDir) && fs.statSync(oldDir).isDirectory()) {
+            for (const f of fs.readdirSync(oldDir)) {
+              const src = path.join(oldDir, f);
+              const dst = path.join(stateTransforms, f);
+              try {
+                // Never clobber a module already present in the state dir.
+                if (fs.statSync(src).isFile() && !fs.existsSync(dst)) fs.copyFileSync(src, dst);
+              } catch {
+                /* skip an individual module that can't be copied */
+              }
+            }
+          }
+        } catch (err) {
+          console.log(`[hooks-migrate] copy to state dir failed (continuing): ${err}`);
+        }
+        config.hooks.transformsDir = stateTransforms;
+        changed = true;
+        console.log(
+          `Migrated hooks.transformsDir ${configured} -> ${stateTransforms} (modules copied from ${oldDir})`,
+        );
+      }
+    }
+  } catch (err) {
+    // Never let a hooks-migration edge case crash docker-setup or block boot.
+    console.log(`[hooks-migrate] skipped (non-fatal): ${err}`);
+  }
+
   // Ensure chatCompletions endpoint is enabled (needed for Fold LLM passthrough)
   if (!config.gateway?.http?.endpoints?.chatCompletions) {
     if (!config.gateway) config.gateway = {};
