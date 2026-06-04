@@ -502,9 +502,10 @@ const Thread = ({
     <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center border-2 border-transparent data-[dragging]:border-dashed data-[dragging]:border-primary/40 transition-colors">
       <div className={`w-full ${compact ? "px-3 pt-2" : "max-w-[720px] mx-auto pt-2"}`}>
         <div className="flex justify-end items-center gap-2">
-          {/* Subagent toggle is meaningless on the empty new-chat landing
-              (no thread, no subagents) -- only show it on a real thread. */}
-          {!centered && <SubagentInlineToggle />}
+          {/* Subagent toggle is meaningless until there's an actual conversation
+              (no messages -> no subagents). Gating on messageCount covers every
+              surface, incl. mobile where the landing isn't "centered". */}
+          {messageCount > 0 && <SubagentInlineToggle />}
           {topRight}
         </div>
       </div>

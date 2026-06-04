@@ -880,7 +880,7 @@ export default function Dashboard() {
               // Equidistant stack: every block (cards, tabs, phrase) and the gap
               // down to the composer share the same spacing. The generous value
               // also lifts the cards up the vertically-centred page.
-              <div className="w-full space-y-10 pb-10">
+              <div className="w-full space-y-10 pb-10 pt-[15vh] md:pt-0">
                 <HomeAnnouncementModal />
                 <LastUsedAgentsRow
                   recent={recentAgents}

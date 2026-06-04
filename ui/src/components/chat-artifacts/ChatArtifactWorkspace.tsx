@@ -1479,21 +1479,28 @@ function ChatArtifactWorkspaceView({
           {isMobile ? (
             <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
               <Tabs
-                value={mobileTab}
+                // When the canvas has nothing open (the new-chat surface and any
+                // plain chat) there's nothing to switch to, so we hide the
+                // Chat/Canvas tab bar entirely and pin the view to Chat. The bar
+                // only appears once something actually opens in the canvas, so it
+                // stays the way back to Chat from an auto-opened artifact.
+                value={rightPanelVisible ? mobileTab : "chat"}
                 onValueChange={(value) => setMobileTab(value as "chat" | "canvas")}
                 className="flex h-full min-h-0 flex-col"
               >
-                <div className="flex items-center justify-end border-b border-border px-3 py-2">
-                  <TabsList className="h-8">
-                    <TabsTrigger value="chat" className="h-7 px-2 text-xs">
-                      <MessageSquareText className="h-3.5 w-3.5" />
-                      Chat
-                    </TabsTrigger>
-                    <TabsTrigger value="canvas" className="h-7 px-2 text-xs">
-                      Canvas
-                    </TabsTrigger>
-                  </TabsList>
-                </div>
+                {rightPanelVisible && (
+                  <div className="flex items-center justify-end border-b border-border px-3 py-2">
+                    <TabsList className="h-8">
+                      <TabsTrigger value="chat" className="h-7 px-2 text-xs">
+                        <MessageSquareText className="h-3.5 w-3.5" />
+                        Chat
+                      </TabsTrigger>
+                      <TabsTrigger value="canvas" className="h-7 px-2 text-xs">
+                        Canvas
+                      </TabsTrigger>
+                    </TabsList>
+                  </div>
+                )}
                 <TabsContent value="chat" className="mt-0 flex-1 min-h-0">
                   <Thread
                     compact
