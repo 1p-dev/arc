@@ -14,6 +14,7 @@ import { useAgentList } from "@/monitors/hooks";
 import { ConnectionStatus } from "@/components/setup/ConnectionStatus";
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
 import { ModelsSection } from "@/components/settings/ModelsSection";
+import { ProviderStatusBar } from "@/components/settings/ProviderStatusBar";
 import { VoiceSettingsSection } from "@/components/settings/VoiceSettingsSection";
 import { VoiceHealthSection } from "@/components/settings/VoiceHealthSection";
 import type { GatewayConfig } from "@/gateway/types";
@@ -321,9 +322,12 @@ export default function Settings() {
         ) : null}
 
         {activeTab === "Providers" ? (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-            <ModelsSection />
-            <ProvidersSection />
+          <div className="space-y-6">
+            <ProviderStatusBar />
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+              <ModelsSection />
+              <ProvidersSection />
+            </div>
           </div>
         ) : null}
 

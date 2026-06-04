@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Check } from "lucide-react";
+import { Check, Activity, ExternalLink } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -45,6 +45,32 @@ function prettify(s?: string): string | undefined {
 
 const isClaude = (p: string) => /claude|anthropic/i.test(p);
 const isChatGPT = (p: string) => /codex|chatgpt|openai|gpt/i.test(p);
+
+// Official provider status / health pages, keyed by gateway provider id. Surfaced
+// in the detail panel so an operator can check upstream health when a provider
+// misbehaves (failed test, 5xx, slow). Ollama Cloud has no official status page,
+// so it is intentionally absent -- a missing entry simply hides the link rather
+// than pointing at a dead URL. URLs verified June 2026.
+export const PROVIDER_STATUS_URL: Record<string, string> = {
+  anthropic: "https://status.claude.com/",
+  openai: "https://status.openai.com/",
+  "openai-codex": "https://status.openai.com/",
+  openrouter: "https://status.openrouter.ai/",
+  google: "https://aistudio.google.com/status",
+  gemini: "https://aistudio.google.com/status",
+  "google-vertex": "https://status.cloud.google.com/",
+  mistral: "https://status.mistral.ai/",
+  cohere: "https://status.cohere.com/",
+  together: "https://status.together.ai/",
+  deepseek: "https://status.deepseek.com/",
+  groq: "https://groqstatus.com/",
+  xai: "https://status.x.ai/",
+};
+
+/** Status page URL for a gateway provider id, or undefined if none is published. */
+export function providerStatusUrl(providerId: string): string | undefined {
+  return PROVIDER_STATUS_URL[providerId.trim().toLowerCase()];
+}
 
 // ---------------------------------------------------------------------------
 // Section model -- curated, per-provider, plus a catch-all for anything left
@@ -220,6 +246,8 @@ export function ProviderDetailModal({
   const sections = account ? buildSections(account) : buildCredentialSections(credential);
   const badge = planBadge(account, planTier);
   const synced = account ? fmtDateTime(account.fetchedAt) : undefined;
+  const statusUrl = providerStatusUrl(providerId);
+  const statusHost = statusUrl ? statusUrl.replace(/^https?:\/\//, "").replace(/\/$/, "") : undefined;
   const subtitle =
     account?.email ?? badge ?? credential?.keyPreview ?? credential?.authType ?? "Provider details";
 
@@ -268,6 +296,23 @@ export function ProviderDetailModal({
                 </div>
               </div>
             ))
+          )}
+          {statusUrl && (
+            <a
+              href={statusUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-xs transition-colors hover:bg-accent"
+            >
+              <span className="flex items-center gap-1.5 text-muted-foreground">
+                <Activity className="h-3.5 w-3.5 shrink-0" />
+                Service status
+              </span>
+              <span className="flex min-w-0 items-center gap-1 text-muted-foreground/70">
+                <span className="truncate">{statusHost}</span>
+                <ExternalLink className="h-3 w-3 shrink-0" />
+              </span>
+            </a>
           )}
           {synced && <p className="text-[10px] text-muted-foreground/60">Last synced {synced}</p>}
         </div>

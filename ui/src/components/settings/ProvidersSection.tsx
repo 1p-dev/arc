@@ -107,7 +107,7 @@ const PROVIDER_FALLBACKS: Record<string, string[]> = {
   "google-vertex": ["google", "gemini"],
 };
 
-function providerDisplayName(provider: string): string {
+export function providerDisplayName(provider: string): string {
   return PROVIDER_DISPLAY[provider]?.name ?? provider;
 }
 

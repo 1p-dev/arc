@@ -1,4 +1,4 @@
-import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2, Briefcase, Cog, ChevronRight } from "lucide-react";
+import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2, Briefcase, Cog, ChevronRight, Activity, ExternalLink } from "lucide-react";
 import { useMemo, useState, useEffect, useRef, useCallback, useContext, Suspense } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { EasyLoader } from "./EasyLoader";
@@ -22,7 +22,7 @@ import Sidebar, { SidebarRestoreButton } from "./Sidebar";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 import { EasyWordmark } from "./EasyWordmark";
 import { AnthropicBurst, OpenAISwirl } from "./icons/ProviderIcons";
-import { ProviderDetailModal } from "./ProviderDetailModal";
+import { ProviderDetailModal, providerStatusUrl } from "./ProviderDetailModal";
 import { useIsMobile } from "@/hooks/use-mobile";
 import BottomTabBar, { BOTTOM_TAB_BAR_HEIGHT_PX } from "./mobile/BottomTabBar";
 import MobileMenuSheet from "./mobile/MobileMenuSheet";
@@ -606,6 +606,47 @@ function ProviderUsageDropdown({
               </p>
             </div>
           )}
+
+          {/* Provider service-status link, pinned to the very bottom of the
+              dropdown. Resolve the gateway provider id from the usage snapshot /
+              account, falling back to the dropdown name for providers that have
+              no rate-limit windows (so no snapshot). */}
+          {(() => {
+            const statusId =
+              provider?.provider ??
+              account?.provider ??
+              (/claude|anthrop/i.test(name)
+                ? "anthropic"
+                : /chatgpt|openai|codex|gpt/i.test(name)
+                  ? "openai-codex"
+                  : /gemini|google/i.test(name)
+                    ? "google"
+                    : /grok|xai/i.test(name)
+                      ? "xai"
+                      : /mistral/i.test(name)
+                        ? "mistral"
+                        : /openrouter/i.test(name)
+                          ? "openrouter"
+                          : undefined);
+            const statusUrl = statusId ? providerStatusUrl(statusId) : undefined;
+            if (!statusUrl) return null;
+            return (
+              <a
+                href={statusUrl}
+                target="_blank"
+                rel="noreferrer noopener"
+                onClick={() => setOpen(false)}
+                className="flex items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                title="Service status"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Activity className="h-3.5 w-3.5" />
+                  Status
+                </span>
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            );
+          })()}
         </div>
       )}
 

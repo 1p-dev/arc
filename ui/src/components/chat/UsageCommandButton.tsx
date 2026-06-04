@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import { Slash, Brain, Hash, MessageSquare, Settings, Zap } from "lucide-react";
+import { Slash, Brain, Hash, MessageSquare, Settings, Zap, Activity } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useProviderUsage } from "@/gateway/jobsApi";
+import { providerStatusUrl } from "@/components/ProviderDetailModal";
 
 // ---------------------------------------------------------------------------
 // Slash commands (mirrors SlashCommandPalette catalog)
@@ -229,11 +230,28 @@ function ProviderUsageBars() {
 
   return (
     <div className="px-3 py-3 space-y-3">
-      {providers.map((p, idx) => (
+      {providers.map((p, idx) => {
+        const statusUrl = providerStatusUrl(p.provider);
+        return (
         <div key={p.provider}>
           {idx > 0 && <div className="border-t border-border mb-3 -mx-3" />}
-          <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold mb-2">
-            {p.displayName}
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
+              {p.displayName}
+            </span>
+            {statusUrl && (
+              <a
+                href={statusUrl}
+                target="_blank"
+                rel="noreferrer noopener"
+                onClick={(e) => e.stopPropagation()}
+                className="flex items-center gap-1 text-[10px] text-muted-foreground/60 hover:text-foreground transition-colors"
+                title="Service status"
+              >
+                <Activity className="h-3 w-3" />
+                Status
+              </a>
+            )}
           </div>
           {p.windows.length > 0 ? (
             <div className="space-y-2">
@@ -250,7 +268,8 @@ function ProviderUsageBars() {
             <p className="text-xs text-muted-foreground">{p.error}</p>
           ) : null}
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
