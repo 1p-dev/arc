@@ -17,6 +17,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as nodePath from "node:path";
 
+import { OLLAMA_CATALOG, CLOUD_OLLAMA_PROVIDER } from "./ollama-catalog.js";
+
 // ── Curated allowlists (FIRST entry is the flagship) ────────────────────
 
 const CURATED_ANTHROPIC: readonly string[] = [
@@ -335,16 +337,14 @@ function providerAuthState(
     : "absent";
 }
 
-// Codex is OAuth-subscription only (no API-key env path); the profile is the
-// sole credential source. OpenAI-direct and Anthropic can also come via env.
+// anthropicAuth gates getAnthropicCatalog (anthropic is the default model, so
+// when its credential is absent we return an empty augment and lean on the
+// config-injected default to stay dispatchable). openai/codex curation is
+// auth-independent in the catalog (always dispatchable; picker gated UI-side),
+// so they need no auth probe here. xAI is discovered-only (not config-injected)
+// and still gates its suppression on the credential.
 function anthropicAuth(): AuthState {
   return providerAuthState("anthropic:default", ["ANTHROPIC_API_KEY"]);
-}
-function openaiAuth(): AuthState {
-  return providerAuthState("openai:default", ["OPENAI_API_KEY"]);
-}
-function codexAuth(): AuthState {
-  return providerAuthState("openai-codex:default");
 }
 // xAI: OAuth subscription profile or XAI_API_KEY env.
 function xaiAuth(): AuthState {
@@ -571,6 +571,33 @@ function matchesPrefix(modelId: string, ids: readonly string[]): boolean {
   return ids.some((id) => trimmed === id || trimmed.startsWith(`${id}-`));
 }
 
+// ── Cloud Ollama curation ────────────────────────────────────────────────
+
+// True when the operator has actually added Cloud Ollama. We suppress every raw
+// cloud-ollama config entry, so we must only re-supply the curated set when the
+// provider is configured; otherwise augment adds nothing (nothing to show).
+function cloudOllamaConfigured(ctx: {
+  config?: { models?: { providers?: Record<string, unknown> } };
+}): boolean {
+  return Boolean(ctx.config?.models?.providers?.[CLOUD_OLLAMA_PROVIDER]);
+}
+
+// The corrected + pruned cloud-ollama catalogue, built from OLLAMA_CATALOG. The
+// raw config entries (flat 200k, openclaw#70303) are suppressed; these replace
+// them with real context windows. Name is the raw id — the picker's
+// displayModelName prettifies ollama ids from the id anyway.
+function buildCloudOllamaCatalog(): ModelEntry[] {
+  return Object.entries(OLLAMA_CATALOG).map(([id, meta]) => ({
+    id,
+    name: id,
+    provider: CLOUD_OLLAMA_PROVIDER,
+    contextWindow: meta.contextWindow,
+    maxTokens: meta.maxTokens,
+    reasoning: meta.reasoning,
+    input: meta.input,
+  }));
+}
+
 // ── Plugin entry ─────────────────────────────────────────────────────────
 
 export default definePluginEntry({
@@ -602,10 +629,14 @@ export default definePluginEntry({
       },
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "anthropic") return undefined;
-        // No Anthropic credential → hide the whole family from the PICKER only.
-        // (augment always returns the curated set, so the default stays
-        // dispatchable.)
-        if (anthropicAuth() === "absent") return { suppress: true };
+        // Curation is auth-INDEPENDENT: keep curated ids in the catalog
+        // unconditionally. The fork now runs config opt-in models (the curated
+        // set is injected into models.providers.anthropic) through this hook too
+        // (see model-catalog.ts mergeConfiguredOptInProviderModels), so an
+        // auth-gated "suppress the whole family" here would remove the injected
+        // default and surface "Unknown model" instead of a recoverable auth
+        // error. Picker VISIBILITY when auth is absent is handled UI-side by
+        // useConnectedModels (it skips keyless curated providers).
         const id = ctx.modelId.trim();
         if (CURATED_ANTHROPIC.includes(id)) return undefined;
         return { suppress: true };
@@ -629,10 +660,10 @@ export default definePluginEntry({
       },
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "openai") return undefined;
-        // No OpenAI API key on this box → hide the entire direct-OpenAI
-        // family (the "pro"/1M rows) from the PICKER only. (augment still
-        // returns the curated set, so the models stay dispatchable.)
-        if (openaiAuth() === "absent") return { suppress: true };
+        // Auth-INDEPENDENT curation; see the anthropic hook above. The curated
+        // set is config-injected and now passes through this hook, so curated
+        // ids must stay in the catalog regardless of credential. Picker
+        // visibility is gated UI-side (useConnectedModels).
         const id = ctx.modelId.trim();
         if (CURATED_OPENAI.includes(id)) return undefined;
         return { suppress: true };
@@ -658,10 +689,9 @@ export default definePluginEntry({
       },
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "openai-codex") return undefined;
-        // No Codex credential → hide the whole family from the PICKER only.
-        // (augment still returns the curated set, so the models stay
-        // dispatchable and a dead token surfaces as an auth error.)
-        if (codexAuth() === "absent") return { suppress: true };
+        // Auth-INDEPENDENT curation; see the anthropic hook above. Keeps a dead
+        // or mid-reauth Codex token surfacing as a recoverable auth error rather
+        // than model_not_found. Picker visibility is gated UI-side.
         const id = ctx.modelId.trim();
         if (CURATED_CODEX.includes(id)) return undefined;
         return { suppress: true };
@@ -701,7 +731,8 @@ export default definePluginEntry({
     // Google (Gemini) — curated like the others. Unlike the subscription
     // providers, Google discovers its models live (/models), so suppression
     // alone curates it: we drop everything outside CURATED_GOOGLE. No augment
-    // hook needed. google-vertex is left untouched (UI GCP toggle owns it).
+    // hook needed. google-vertex is left untouched (it shows only if Vertex is
+    // actually connected; it is a separate SA-auth provider, not curated here).
     (api as any).registerProvider({
       id: "easy-curated-google",
       label: "Google (curated)",
@@ -713,7 +744,36 @@ export default definePluginEntry({
       },
     });
 
-    api.logger.info("[easy-models] all 5 provider hooks registered");
+    // Cloud Ollama — curated by the same hooks, but it is a CONFIG opt-in
+    // provider: the fork writes models.providers.cloud-ollama.models[] with a
+    // flat 200k context for every model (openclaw#70303). The fork now runs
+    // config opt-in models through suppressBuiltInModel too (see model-catalog.ts
+    // mergeConfiguredOptInProviderModels), so we suppress EVERY raw cloud-ollama
+    // entry and re-supply the corrected, pruned keep-set via augmentModelCatalog.
+    // Off-map ids (context < 200k, > 1yr old, unknown) never come back; kept ids
+    // get their real context window. Replaces the old boot-time
+    // ollama-catalog-reconcile (which only ran once and got clobbered by the next
+    // discovery rewrite). Self-healing on every catalogue rebuild.
+    (api as any).registerProvider({
+      id: "easy-curated-cloud-ollama",
+      label: "Cloud Ollama (curated)",
+      augmentModelCatalog: async (ctx: {
+        config?: { models?: { providers?: Record<string, unknown> } };
+      }) => {
+        if (!cloudOllamaConfigured(ctx)) return [];
+        const out = buildCloudOllamaCatalog();
+        api.logger.info(`[easy-models] cloud-ollama augment returning ${out.length} curated entries`);
+        return out;
+      },
+      suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
+        if (ctx.provider !== CLOUD_OLLAMA_PROVIDER) return undefined;
+        // Drop every raw config entry (all carry the wrong flat 200k context);
+        // augmentModelCatalog above re-supplies the corrected keep-set.
+        return { suppress: true };
+      },
+    });
+
+    api.logger.info("[easy-models] all 6 provider hooks registered");
 
     // Unified cache flush: the gateway clears its in-memory model/provider
     // caches on SIGUSR2; we clear our on-disk curated-catalogue cache on the
