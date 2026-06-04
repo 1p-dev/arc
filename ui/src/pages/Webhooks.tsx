@@ -193,37 +193,53 @@ export default function Webhooks() {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex rounded-md border border-slate-200 overflow-hidden text-sm">
-            {(["all", "one_shot", "flow_trigger", "consumer"] as const).map((k) => (
-              <button
-                key={k}
-                onClick={() => setFilter(k)}
-                className={`px-3 py-1.5 ${filter === k ? "bg-slate-900 text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}
-              >
-                {labelForKind(k)}
-                {data && k !== "all" && (
-                  <span className={`ml-1.5 text-xs ${filter === k ? "text-slate-300" : "text-slate-400"}`}>
-                    {k === "one_shot" ? data.counts.oneShot : k === "flow_trigger" ? data.counts.flowTrigger : data.counts.consumer}
-                  </span>
-                )}
-              </button>
-            ))}
+        {/* Two-row toolbar: filter pills + refresh on top, full-width search
+            below. Refresh sits alongside the pills (where it can always be
+            reached at a glance) instead of being pushed down to its own row
+            on mobile when the search input couldn't fit. */}
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            {/* Individual rounded-full pills, same geometry as the Memories /
+                Agents tab strips so the app feels visually consistent. The
+                outer container scrolls horizontally only when the four
+                labels don't fit. */}
+            <div className="flex flex-1 min-w-0 items-center gap-1.5 sm:gap-2 overflow-x-auto scrollbar-none">
+              {(["all", "one_shot", "flow_trigger", "consumer"] as const).map((k) => (
+                <button
+                  key={k}
+                  onClick={() => setFilter(k)}
+                  className={`shrink-0 inline-flex items-center gap-1 sm:gap-1.5 rounded-full px-2 sm:px-3 py-1 sm:py-1.5 text-xs sm:text-[13px] font-medium transition-colors whitespace-nowrap ${
+                    filter === k
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  }`}
+                >
+                  {labelForKind(k)}
+                  {data && k !== "all" && (
+                    <span className={`text-[10px] sm:text-[11px] tabular-nums ${filter === k ? "text-primary-foreground/70" : "text-muted-foreground/50"}`}>
+                      {k === "one_shot" ? data.counts.oneShot : k === "flow_trigger" ? data.counts.flowTrigger : data.counts.consumer}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={refresh}
+              disabled={loading}
+              className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-muted/60 px-2.5 sm:px-3 py-1 sm:py-1.5 text-xs sm:text-[13px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 transition-colors"
+              title="Refresh"
+            >
+              <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+              <span className="hidden sm:inline">Refresh</span>
+            </button>
           </div>
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search name, URL, flow, owner..."
-            className="rounded-md border border-slate-200 px-3 py-1.5 text-sm flex-1 min-w-[240px]"
+            className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm"
           />
-          <button
-            onClick={refresh}
-            disabled={loading}
-            className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-50 flex items-center gap-1.5"
-          >
-            <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> Refresh
-          </button>
         </div>
 
         {rows.length === 0 && !loading && (
@@ -236,8 +252,12 @@ export default function Webhooks() {
           </div>
         )}
 
-        <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-          <table className="w-full text-sm">
+        {/* Hide the table entirely when there are no rows — its 9-column
+            header otherwise bleeds past the viewport on mobile and reads
+            as a broken page. When rows exist, the wrapper scrolls
+            horizontally instead of clipping. */}
+        <div className={`overflow-x-auto rounded-lg border border-border bg-card shadow-sm ${rows.length === 0 ? "hidden" : ""}`}>
+          <table className="w-full text-sm min-w-[720px]">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-3 py-2 font-medium">Kind</th>

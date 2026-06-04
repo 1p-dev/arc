@@ -152,21 +152,24 @@ export default function Memories() {
           />
         </div>
 
-        {/* Filter pills + Trash / New */}
-        <div className="flex items-center justify-between gap-3 flex-wrap">
+        {/* Filter pills + Trash / New — kept on a single line on mobile by
+            tightening padding + button labels (icon-only Trash on mobile). */}
+        <div className="flex items-center justify-between gap-2 sm:gap-3 flex-nowrap">
           <Tabs value={filter} onValueChange={(v) => setFilter(v as "all" | "internal" | "public")}>
-            <TabsList>
-              <TabsTrigger value="all">All</TabsTrigger>
-              <TabsTrigger value="internal">Internal</TabsTrigger>
-              <TabsTrigger value="public">Public</TabsTrigger>
+            <TabsList className="h-8 sm:h-10 p-0.5 sm:p-1">
+              <TabsTrigger value="all" className="px-2 sm:px-3 py-1 text-xs sm:text-sm">All</TabsTrigger>
+              <TabsTrigger value="internal" className="px-2 sm:px-3 py-1 text-xs sm:text-sm">Internal</TabsTrigger>
+              <TabsTrigger value="public" className="px-2 sm:px-3 py-1 text-xs sm:text-sm">Public</TabsTrigger>
             </TabsList>
           </Tabs>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => setTrashOpen(true)}>
-              <Archive className="w-4 h-4 mr-2" /> Trash
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <Button variant="outline" size="sm" onClick={() => setTrashOpen(true)} className="px-2 sm:px-3 h-8 sm:h-9">
+              <Archive className="w-3.5 h-3.5 sm:w-4 sm:h-4 sm:mr-2" />
+              <span className="hidden sm:inline">Trash</span>
             </Button>
-            <Button onClick={openCreateChat}>
-              <Plus className="w-4 h-4 mr-2" /> New
+            <Button size="sm" onClick={openCreateChat} className="px-2 sm:px-3 h-8 sm:h-9">
+              <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 sm:mr-2" />
+              <span className="text-xs sm:text-sm">New</span>
             </Button>
           </div>
         </div>

@@ -257,15 +257,18 @@ export default function Devices() {
           </div>
         )}
 
-        {/* This device — pinned at top, clearly marked. */}
+        {/* This device — pinned at top, clearly marked. On mobile the
+            two status badges drop to a second line under the device name
+            so the name itself doesn't get squeezed to "Goo…", and the
+            Sign-out button becomes icon-only with the label hidden. */}
         {currentDevice && (
-          <div className="rounded-xl border-2 border-primary/40 bg-primary/[0.04] p-4">
-            <div className="flex items-center gap-3">
+          <div className="rounded-xl border-2 border-primary/40 bg-primary/[0.04] p-3 sm:p-4">
+            <div className="flex items-center gap-2.5 sm:gap-3">
               <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
                 <MonitorSmartphone className="w-5 h-5 text-primary" />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-sm font-semibold text-foreground truncate">
                     {deviceLabel(currentDevice)}
                   </span>
@@ -287,14 +290,14 @@ export default function Devices() {
                 onClick={() => void revoke(currentDevice)}
                 disabled={revoking === currentDevice.deviceId || busy}
                 title="Sign out this browser"
-                className="flex items-center gap-1.5 h-8 px-2.5 rounded-md border border-destructive/40 text-xs text-destructive hover:bg-destructive/5 transition-colors disabled:opacity-50 shrink-0"
+                className="flex items-center gap-1.5 h-8 px-2 sm:px-2.5 rounded-md border border-destructive/40 text-xs text-destructive hover:bg-destructive/5 transition-colors disabled:opacity-50 shrink-0"
               >
                 {revoking === currentDevice.deviceId ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
                   <ShieldOff className="w-3.5 h-3.5" />
                 )}
-                Sign out
+                <span className="hidden sm:inline">Sign out</span>
               </button>
             </div>
           </div>
@@ -319,17 +322,19 @@ export default function Devices() {
               <button
                 onClick={() => void revokeAllOthers()}
                 disabled={busy}
-                className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-destructive/40 text-xs font-medium text-destructive hover:bg-destructive/5 transition-colors disabled:opacity-50 shrink-0"
+                title="Revoke all other devices"
+                className="flex items-center gap-1.5 h-8 px-2 sm:px-2.5 rounded-lg border border-destructive/40 text-xs font-medium text-destructive hover:bg-destructive/5 transition-colors disabled:opacity-50 shrink-0"
               >
                 {busy ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Revoking {bulkProgress?.done}/{bulkProgress?.total}…
+                    <span className="hidden sm:inline">Revoking {bulkProgress?.done}/{bulkProgress?.total}…</span>
                   </>
                 ) : (
                   <>
                     <ShieldOff className="w-3.5 h-3.5" />
-                    Revoke all others
+                    <span className="sm:hidden">Revoke all</span>
+                    <span className="hidden sm:inline">Revoke all others</span>
                   </>
                 )}
               </button>
@@ -365,14 +370,14 @@ export default function Devices() {
                       onClick={() => void revoke(d)}
                       disabled={revoking === d.deviceId || busy}
                       title="Revoke this device"
-                      className="flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-destructive/40 text-xs text-destructive hover:bg-destructive/5 transition-colors disabled:opacity-50 shrink-0"
+                      className="flex items-center gap-1.5 h-7 px-2 sm:px-2.5 rounded-md border border-destructive/40 text-xs text-destructive hover:bg-destructive/5 transition-colors disabled:opacity-50 shrink-0"
                     >
                       {revoking === d.deviceId ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       ) : (
                         <ShieldOff className="w-3.5 h-3.5" />
                       )}
-                      Revoke
+                      <span className="hidden sm:inline">Revoke</span>
                     </button>
                   </li>
                 );

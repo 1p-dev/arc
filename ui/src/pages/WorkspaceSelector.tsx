@@ -554,7 +554,7 @@ export default function WorkspaceSelector() {
     return (
       <div
         key={ws.id}
-        className="flex items-center gap-3 rounded-lg border border-border bg-card pl-3 pr-3 py-3 transition-all hover:border-brand-icon/40 hover:shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.18)]"
+        className="flex items-center gap-2 sm:gap-3 rounded-lg border border-border bg-card pl-3 pr-2 sm:pr-3 py-2.5 sm:py-3 transition-all hover:border-brand-icon/40 hover:shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.18)]"
       >
         <button
           type="button"
@@ -581,18 +581,20 @@ export default function WorkspaceSelector() {
           </div>
           <div className="text-[12px] text-muted-foreground truncate leading-tight mt-0.5">{subtitle}</div>
         </button>
-        <span className="shrink-0 inline-flex items-center px-3 py-0.5 rounded-full border border-border text-[11px] font-medium text-muted-foreground bg-transparent">
+        {/* Kind label + date + divider are desktop-only — on mobile the
+            kind is already obvious from the filter tabs at the top, and
+            the date is low-signal next to the limited row width. */}
+        <span className="hidden sm:inline-flex shrink-0 items-center px-3 py-0.5 rounded-full border border-border text-[11px] font-medium text-muted-foreground bg-transparent">
           {kindLabel}
         </span>
-        <span className="shrink-0 text-[12px] text-muted-foreground tabular-nums">
+        <span className="hidden sm:inline shrink-0 text-[12px] text-muted-foreground tabular-nums">
           {ageIso ? relativeTime(ageIso) : "—"}
         </span>
-        {/* Vertical divider before the action cluster, matching Figma spec. */}
-        <span aria-hidden className="shrink-0 w-px h-7 bg-border" />
+        <span aria-hidden className="hidden sm:inline shrink-0 w-px h-7 bg-border" />
         <button
           type="button"
           onClick={openWorkspace}
-          className="shrink-0 inline-flex items-center px-6 py-2 rounded-full bg-brand-icon text-white text-sm font-semibold hover:bg-brand-icon/90 transition-colors"
+          className="shrink-0 inline-flex items-center px-3 sm:px-6 py-1.5 sm:py-2 rounded-full bg-brand-icon text-white text-xs sm:text-sm font-semibold hover:bg-brand-icon/90 transition-colors"
         >
           Attach
         </button>

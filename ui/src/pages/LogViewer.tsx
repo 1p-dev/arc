@@ -285,7 +285,7 @@ export default function LogViewer() {
   // ------ Render ------
 
   return (
-    <PageShell maxWidth="full" padding="p-6" className="flex flex-col">
+    <PageShell maxWidth="full" padding="p-3 sm:p-6" className="flex flex-col">
       <div className="space-y-6 flex-1 min-h-0 flex flex-col">
       {/* Page header — matches Sigma standard (icon chip + title + sub-text) */}
       <PageHeader
@@ -293,17 +293,19 @@ export default function LogViewer() {
         title="System Logs"
         description="Tail the gateway log stream. Filter by level or text, pause to inspect a moment, or export the current view."
       />
-      {/* Toolbar */}
-      <div className="shrink-0 border border-border bg-card rounded-lg px-4 py-3">
-        <div className="flex items-center gap-3">
+      {/* Toolbar — two rows on mobile (search + actions on row 1, level
+          chips on row 2) so the INFO/WARN/ERROR pills don't get clipped
+          fighting the search input for space. */}
+      <div className="shrink-0 border border-border bg-card rounded-lg px-3 sm:px-4 py-2.5 sm:py-3 space-y-2 sm:space-y-0">
+        <div className="flex items-center gap-2 sm:gap-3">
           {/* Filter input */}
-          <div className="relative flex-1 max-w-sm">
+          <div className="relative flex-1 min-w-0 sm:max-w-sm">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
               value={filterText}
               onChange={(e) => setFilterText(e.target.value)}
               placeholder="Filter logs..."
-              className="pl-9 h-9"
+              className="pl-9 h-8 sm:h-9"
             />
             {filterText && (
               <button
@@ -315,8 +317,8 @@ export default function LogViewer() {
             )}
           </div>
 
-          {/* Level chips -- inline with filter */}
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+          {/* Level chips on desktop, hidden on mobile (second row instead) */}
+          <div className="hidden sm:flex items-center gap-1.5 overflow-x-auto scrollbar-none">
             {ALL_LEVELS.map((level) => (
               <button
                 key={level}
@@ -336,15 +338,15 @@ export default function LogViewer() {
           </div>
 
           {/* Actions */}
-          <div className="flex items-center gap-1.5 ml-auto shrink-0">
-            <span className="text-xs text-muted-foreground tabular-nums mr-1">
+          <div className="flex items-center gap-1 sm:gap-1.5 ml-auto shrink-0">
+            <span className="text-[11px] sm:text-xs text-muted-foreground tabular-nums mr-0.5 sm:mr-1">
               {filtered.length.toLocaleString()}{filtered.length !== entries.length ? ` / ${entries.length.toLocaleString()}` : ""}
             </span>
 
             <Button
               variant={autoFollow ? "default" : "ghost"}
               size="icon"
-              className="h-9 w-9"
+              className="h-8 w-8 sm:h-9 sm:w-9"
               onClick={() => setAutoFollow((f) => !f)}
               title={autoFollow ? "Following — click to pause" : "Paused — click to follow"}
             >
@@ -354,7 +356,7 @@ export default function LogViewer() {
             <Button
               variant="ghost"
               size="icon"
-              className="h-9 w-9"
+              className="h-8 w-8 sm:h-9 sm:w-9"
               onClick={() => fetchLogs({ reset: true })}
               disabled={loading}
               title="Refresh"
@@ -365,7 +367,7 @@ export default function LogViewer() {
             <Button
               variant="ghost"
               size="icon"
-              className="h-9 w-9"
+              className="h-8 w-8 sm:h-9 sm:w-9"
               onClick={handleExport}
               disabled={filtered.length === 0}
               title="Export logs"
@@ -373,6 +375,26 @@ export default function LogViewer() {
               <Download className="w-4 h-4" />
             </Button>
           </div>
+        </div>
+
+        {/* Level chips — mobile-only row so they can use the full width */}
+        <div className="sm:hidden flex items-center gap-1 overflow-x-auto scrollbar-none -mx-1 px-1">
+          {ALL_LEVELS.map((level) => (
+            <button
+              key={level}
+              onClick={() => toggleLevel(level)}
+              className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap transition-colors ${
+                levelFilters[level]
+                  ? LEVEL_COLOURS[level]
+                  : "bg-muted text-muted-foreground/60"
+              }`}
+            >
+              {level}
+              {levelCounts[level] ? (
+                <span className="font-normal opacity-70">{levelCounts[level]}</span>
+              ) : null}
+            </button>
+          ))}
         </div>
 
         {/* Status banners */}
@@ -390,45 +412,97 @@ export default function LogViewer() {
         )}
       </div>
 
-      {/* Log stream — fills all remaining viewport height */}
-      <div className="flex-1 min-h-0 relative p-4">
+      {/* Log stream — fills all remaining viewport height. The previous
+          `relative p-4` parent + `absolute inset-4` child was a 32px gap
+          that hid the stream behind the toolbar on short viewports;
+          using normal flex sizing instead so the stream is always
+          visible and the empty-state copy renders. */}
+      <div className="flex-1 min-h-0 mt-2 sm:mt-4 min-w-0">
         <div
           ref={streamRef}
           onScroll={handleStreamScroll}
-          className="absolute inset-4 overflow-auto bg-card font-mono text-xs leading-[1.65] rounded-lg border border-border shadow-sm"
+          className="h-full w-full overflow-auto bg-card font-mono text-xs leading-[1.65] rounded-lg border border-border shadow-sm"
           style={{ scrollbarGutter: "stable" }}
         >
           {filtered.length === 0 ? (
-            <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
-              {loading ? "Loading logs..." : "No log entries"}
+            <div className="flex flex-col items-center justify-center gap-2 h-full min-h-[160px] text-muted-foreground text-sm px-4 text-center">
+              {loading ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin opacity-60" />
+                  <span>Loading logs…</span>
+                </>
+              ) : entries.length === 0 ? (
+                <>
+                  <span className="font-medium text-foreground">No log entries yet</span>
+                  <span className="text-xs">Waiting for the gateway to emit a log line. The stream tails live.</span>
+                </>
+              ) : (
+                <>
+                  <span className="font-medium text-foreground">No entries match the filter</span>
+                  <span className="text-xs">Try a different level or clear the search.</span>
+                </>
+              )}
             </div>
           ) : (
-            <table className="w-full border-collapse">
-              <tbody>
+            <>
+              {/* Mobile: each entry stacks — time + level + source on a
+                  compact header row, message wraps full-width below.
+                  Word-break (not char-break) so we don't see one letter
+                  per line. */}
+              <ul className="sm:hidden divide-y divide-border/40">
                 {filtered.map((entry, i) => (
-                  <tr key={i} className="hover:bg-muted/40 border-b border-border/40">
-                    <td className="text-muted-foreground w-[76px] text-right tabular-nums px-2.5 py-1 whitespace-nowrap align-top select-none">
-                      {formatTime(entry.time)}
-                    </td>
-                    <td className="w-[54px] px-1 py-1 align-top">
-                      {entry.level ? (
+                  <li key={i} className="px-2.5 py-1.5">
+                    <div className="flex items-center gap-1.5 mb-0.5 text-[11px]">
+                      <span className="text-muted-foreground tabular-nums shrink-0">
+                        {formatTime(entry.time)}
+                      </span>
+                      {entry.level && (
                         <span
-                          className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase leading-none ${LEVEL_COLOURS[entry.level]}`}
+                          className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase leading-none shrink-0 ${LEVEL_COLOURS[entry.level]}`}
                         >
                           {entry.level}
                         </span>
-                      ) : null}
-                    </td>
-                    <td className="text-[hsl(var(--status-running))] w-[150px] max-w-[150px] truncate px-1.5 py-1 align-top">
-                      {entry.subsystem ?? ""}
-                    </td>
-                    <td className="text-foreground px-2.5 py-1 whitespace-pre-wrap break-all align-top">
+                      )}
+                      {entry.subsystem && (
+                        <span className="text-[hsl(var(--status-running))] truncate min-w-0">
+                          {entry.subsystem}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-foreground whitespace-pre-wrap break-words leading-snug">
                       {entry.message ?? entry.raw}
-                    </td>
-                  </tr>
+                    </div>
+                  </li>
                 ))}
-              </tbody>
-            </table>
+              </ul>
+              {/* Desktop: 4-column table for fast scanning. */}
+              <table className="hidden sm:table w-full border-collapse">
+                <tbody>
+                  {filtered.map((entry, i) => (
+                    <tr key={i} className="hover:bg-muted/40 border-b border-border/40">
+                      <td className="text-muted-foreground w-[76px] text-right tabular-nums px-2.5 py-1 whitespace-nowrap align-top select-none">
+                        {formatTime(entry.time)}
+                      </td>
+                      <td className="w-[54px] px-1 py-1 align-top">
+                        {entry.level ? (
+                          <span
+                            className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase leading-none ${LEVEL_COLOURS[entry.level]}`}
+                          >
+                            {entry.level}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="text-[hsl(var(--status-running))] w-[150px] max-w-[150px] truncate px-1.5 py-1 align-top">
+                        {entry.subsystem ?? ""}
+                      </td>
+                      <td className="text-foreground px-2.5 py-1 whitespace-pre-wrap break-words align-top">
+                        {entry.message ?? entry.raw}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
           )}
         </div>
 

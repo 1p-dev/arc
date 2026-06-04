@@ -221,14 +221,14 @@ export default function Settings() {
   const documentsByType = Object.entries(searchStatus?.documents?.byType ?? {});
   const recentRuns = searchStatus?.runs?.recent ?? [];
   const stickyHeader = (
-    <div className="flex items-center border-b border-border bg-card px-4 overflow-x-auto scrollbar-none">
+    <div className="flex items-center border-b border-border bg-card px-2 sm:px-4 overflow-x-auto scrollbar-none">
       {settingsTabs.filter(isTabVisible).map((tab) => {
         const isActive = activeTab === tab;
         return (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
-            className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+            className={`shrink-0 flex items-center gap-1.5 px-2.5 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
               isActive
                 ? "border-primary text-primary"
                 : "border-transparent text-muted-foreground hover:text-foreground"
@@ -739,11 +739,11 @@ function SiteSection({
     <div className="space-y-6">
 
     {/* Branding */}
-    <div className="bg-card border border-border rounded-xl p-6 space-y-5">
+    <div className="bg-card border border-border rounded-xl p-4 sm:p-6 space-y-4 sm:space-y-5">
       <BrandingSettingsForm />
     </div>
 
-    <div className="bg-card border border-border rounded-xl p-6 space-y-4">
+    <div className="bg-card border border-border rounded-xl p-4 sm:p-6 space-y-3 sm:space-y-4">
       <div>
         <h2 className="text-base font-semibold text-foreground mb-0.5">User</h2>
         <p className="text-xs text-muted-foreground">Your personal name inside this workspace.</p>
@@ -764,35 +764,35 @@ function SiteSection({
       </div>
     </div>
 
-    <div className="bg-card border border-border rounded-xl p-6 space-y-5">
+    <div className="bg-card border border-border rounded-xl p-4 sm:p-6 space-y-3 sm:space-y-5">
       <div>
         <h2 className="text-base font-semibold text-foreground mb-0.5">Advanced</h2>
         <p className="text-xs text-muted-foreground">Advanced options, proceed with caution.</p>
       </div>
 
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-3 sm:flex-wrap">
         <button
           onClick={() => setDevMode(!devMode)}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-lg border text-sm font-medium transition-colors ${
+          className={`flex items-center justify-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg border text-xs sm:text-sm font-medium transition-colors ${
             devMode
               ? "border-primary bg-primary/10 text-primary"
               : "border-border text-muted-foreground hover:text-foreground hover:bg-accent"
           }`}
         >
-          <Code className="w-4 h-4" />
-          Advanced: {devMode ? "Enabled" : "Disabled"}
+          <Code className="w-4 h-4 shrink-0" />
+          <span className="truncate">Advanced: {devMode ? "On" : "Off"}</span>
         </button>
         {DEVELOPMENT_ENABLED && (
           <button
             onClick={() => setDevelopmentMode(!developmentMode)}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg border text-sm font-medium transition-colors ${
+            className={`flex items-center justify-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg border text-xs sm:text-sm font-medium transition-colors ${
               developmentMode
                 ? "border-primary bg-primary/10 text-primary"
                 : "border-border text-muted-foreground hover:text-foreground hover:bg-accent"
             }`}
           >
-            <Code className="w-4 h-4" />
-            Development: {developmentMode ? "Enabled" : "Disabled"}
+            <Code className="w-4 h-4 shrink-0" />
+            <span className="truncate">Dev: {developmentMode ? "On" : "Off"}</span>
           </button>
         )}
         <button
@@ -807,23 +807,23 @@ function SiteSection({
                 setTimeout(() => setFlushState("idle"), 2500);
               });
           }}
-          className="ml-auto flex items-center gap-2 px-4 py-2.5 rounded-lg border border-border text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+          className="sm:ml-auto flex items-center justify-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg border border-border text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
           title="Flush all model & provider caches (auth, catalogue, pricing). No restart — re-reads from disk on the next request."
         >
           {flushState === "flushing" ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
+            <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
           ) : (
-            <DatabaseZap className="w-4 h-4" />
+            <DatabaseZap className="w-4 h-4 shrink-0" />
           )}
-          {flushState === "done" ? "Caches flushed" : "Flush Caches"}
+          <span className="truncate">{flushState === "done" ? "Flushed" : "Flush Caches"}</span>
         </button>
         <button
           onClick={() => setShowRestartModal(true)}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-destructive bg-destructive text-sm font-medium text-destructive-foreground hover:bg-destructive/90 transition-colors"
+          className="col-span-2 sm:col-span-1 flex items-center justify-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg border border-destructive bg-destructive text-xs sm:text-sm font-medium text-destructive-foreground hover:bg-destructive/90 transition-colors"
           title="Restart gateway"
         >
-          <RotateCw className="w-4 h-4" />
-          Restart Gateway
+          <RotateCw className="w-4 h-4 shrink-0" />
+          <span className="truncate">Restart Gateway</span>
         </button>
       </div>
     </div>
@@ -918,28 +918,43 @@ function AppearanceSection() {
   const { theme, setTheme } = useTheme();
 
   return (
-    <div className="space-y-6">
-      <div className="bg-card border border-border rounded-xl p-6 space-y-5">
+    <div className="space-y-4 sm:space-y-6">
+      <div className="bg-card border border-border rounded-xl p-4 sm:p-6 space-y-3 sm:space-y-5">
         <div>
           <h2 className="text-base font-semibold text-foreground mb-0.5">Theme</h2>
           <p className="text-xs text-muted-foreground">Choose how the interface looks.</p>
         </div>
 
-        <div className="flex gap-3">
+        {/* 3-up grid on mobile so the tiles fill the row width;
+            reverts to inline flex on sm+. Each tile has a preview swatch
+            stacked above the label for clearer visual differentiation. */}
+        <div className="grid grid-cols-3 gap-2 sm:flex sm:gap-3">
           {themeOptions.map(({ value, label, icon: Icon }) => {
             const active = theme === value;
+            const swatch =
+              value === "light"
+                ? "bg-white border-neutral-200"
+                : value === "dark"
+                  ? "bg-neutral-900 border-neutral-700"
+                  : "bg-gradient-to-br from-white via-neutral-300 to-neutral-900 border-neutral-400";
             return (
               <button
                 key={value}
                 onClick={() => setTheme(value)}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-lg border text-sm font-medium transition-colors ${
+                className={`flex flex-col items-center gap-2 p-3 sm:flex-row sm:gap-2 sm:px-4 sm:py-2.5 rounded-lg border text-sm font-medium transition-colors ${
                   active
                     ? "border-primary bg-primary/10 text-primary"
                     : "border-border text-muted-foreground hover:text-foreground hover:bg-accent"
                 }`}
               >
-                <Icon className="w-4 h-4" />
-                {label}
+                {/* Mini swatch — only renders on mobile where each tile
+                    has vertical room. Desktop keeps the existing icon-then-
+                    label inline pill. */}
+                <div className={`sm:hidden w-full aspect-[5/3] rounded-md border ${swatch}`} />
+                <div className="flex items-center gap-1.5">
+                  <Icon className="w-4 h-4" />
+                  {label}
+                </div>
               </button>
             );
           })}

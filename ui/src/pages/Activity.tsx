@@ -188,29 +188,29 @@ export default function ActivityPage() {
                       ? `/jobs/${msg.jobId}/team/${encodeURIComponent(msg.taskId)}`
                       : `/jobs/${msg.jobId}/team`,
                   )}
-                  className={`w-full flex items-start gap-3 px-4 py-3.5 text-left hover:bg-accent transition-colors ${!isRead ? "bg-accent/40" : ""}`}
+                  className={`w-full flex items-start gap-2.5 sm:gap-3 px-3 sm:px-4 py-2.5 sm:py-3.5 text-left hover:bg-accent transition-colors ${!isRead ? "bg-accent/40" : ""}`}
                 >
                   {/* Avatar */}
-                  <div className={`w-8 h-8 rounded-full ${avatarColor} flex items-center justify-center text-xs font-bold shrink-0 mt-0.5`}>
+                  <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full ${avatarColor} flex items-center justify-center text-[11px] sm:text-xs font-bold shrink-0 mt-0.5`}>
                     {name[0]}
                   </div>
 
                   {/* Content */}
                   <div className="flex-1 min-w-0">
                     {/* Top row: agent name + badges + time */}
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-card-foreground">{name}</span>
+                    <div className="flex items-center gap-1.5 sm:gap-2">
+                      <span className="text-sm font-semibold text-card-foreground truncate">{name}</span>
                       {msg.alertKind === "task_failure" && (
-                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-destructive/15 text-destructive font-medium">
+                        <span className="text-[10px] sm:text-[11px] px-1.5 py-0.5 rounded bg-destructive/15 text-destructive font-medium shrink-0">
                           Failed
                         </span>
                       )}
                       {msg.inputNeeded && !isRead && (
-                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-warning/15 text-warning font-medium">
-                          Needs input
+                        <span className="text-[10px] sm:text-[11px] px-1.5 py-0.5 rounded bg-warning/15 text-warning font-medium shrink-0">
+                          Needs
                         </span>
                       )}
-                      <span className="text-xs text-muted-foreground ml-auto shrink-0" title={msg.sentAt}>
+                      <span className="text-[11px] sm:text-xs text-muted-foreground ml-auto shrink-0" title={msg.sentAt}>
                         {relativeTime(msg.sentAt)}
                       </span>
                       {!isRead && <span className="w-2 h-2 rounded-full bg-primary shrink-0" />}
@@ -221,8 +221,10 @@ export default function ActivityPage() {
                       <p className="text-sm text-card-foreground mt-0.5 truncate">{msg.subject}</p>
                     )}
 
-                    {/* Body preview */}
-                    <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5 leading-relaxed">{msg.body ?? msg.bodyPreview}</p>
+                    {/* Body preview — single line on mobile keeps the list
+                        scannable, two lines on desktop where vertical space
+                        is plentiful. */}
+                    <p className="text-xs text-muted-foreground line-clamp-1 sm:line-clamp-2 mt-0.5 leading-relaxed">{msg.body ?? msg.bodyPreview}</p>
                   </div>
                 </button>
               );

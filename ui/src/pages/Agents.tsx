@@ -54,14 +54,14 @@ function TabPill({
   return (
     <button
       onClick={onClick}
-      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium transition-colors whitespace-nowrap ${
+      className={`inline-flex items-center gap-1 sm:gap-1.5 rounded-full px-2 sm:px-3 py-1 sm:py-1.5 text-xs sm:text-[13px] font-medium transition-colors whitespace-nowrap ${
         active
           ? "bg-primary text-primary-foreground shadow-sm"
           : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
       } ${isDragging ? "opacity-70 shadow-md" : ""}`}
     >
       {label}
-      <span className={`text-[11px] tabular-nums ${active ? "text-primary-foreground/70" : "text-muted-foreground/50"}`}>
+      <span className={`text-[10px] sm:text-[11px] tabular-nums ${active ? "text-primary-foreground/70" : "text-muted-foreground/50"}`}>
         {count}
       </span>
     </button>
@@ -116,19 +116,33 @@ export default function Agents() {
     [sorted],
   );
 
+  // Tag counts derived from the SAME sorted list the filter at line 137
+  // uses, so a pill badge and the visible list can never disagree. The
+  // server's `agent-tags.list` agentCount lagged after retags and showed
+  // "Management 1" while two agents were actually tagged Management.
+  const tagCountFromAgents = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const a of sorted) {
+      for (const tag of a.tags ?? []) {
+        map.set(tag, (map.get(tag) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [sorted]);
+
   // Full tab list for the overflow dropdown
   const allTabItems = useMemo(() => {
     const items: { key: string; label: string; count: number }[] = [
       { key: "All", label: "All", count: sorted.length },
     ];
     for (const t of allTags) {
-      items.push({ key: t.tag, label: t.tag, count: t.agentCount });
+      items.push({ key: t.tag, label: t.tag, count: tagCountFromAgents.get(t.tag) ?? t.agentCount });
     }
     if (untaggedCount > 0) {
       items.push({ key: "Untagged", label: "Untagged", count: untaggedCount });
     }
     return items;
-  }, [sorted.length, allTags, untaggedCount]);
+  }, [sorted.length, allTags, untaggedCount, tagCountFromAgents]);
 
   // Filter by active tab
   const visible = useMemo(() => {
@@ -198,10 +212,7 @@ export default function Agents() {
       {/* Tab bar */}
       <div className="flex items-center gap-3">
         <DragDropContext onDragEnd={handleTabDragEnd}>
-          <div
-            ref={containerRef}
-            className={`flex items-center gap-2 overflow-hidden min-w-0 flex-1 ${overflowing ? "[mask-image:linear-gradient(to_right,black_calc(100%-32px),transparent)]" : ""}`}
-          >
+          <div ref={containerRef} className="flex items-center gap-1 sm:gap-2 overflow-hidden min-w-0 flex-1">
             {/* Fixed: All tab */}
             <TabPill active={activeTab === "All"} label="All" count={sorted.length} onClick={() => setActiveTab("All")} />
 
@@ -224,7 +235,7 @@ export default function Agents() {
                           <TabPill
                             active={activeTab === t.tag}
                             label={t.tag}
-                            count={t.agentCount}
+                            count={tagCountFromAgents.get(t.tag) ?? t.agentCount}
                             onClick={() => setActiveTab(t.tag)}
                             isDragging={snapshot.isDragging}
                           />
@@ -249,10 +260,10 @@ export default function Agents() {
           <div className="relative shrink-0" ref={moreRef}>
             <button
               onClick={() => setMoreOpen(!moreOpen)}
-              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[13px] font-medium bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+              className="inline-flex items-center gap-1 rounded-full px-2 sm:px-2.5 py-1 sm:py-1.5 text-xs sm:text-[13px] font-medium bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
             >
               More
-              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${moreOpen ? "rotate-180" : ""}`} />
+              <ChevronDown className={`w-3 h-3 sm:w-3.5 sm:h-3.5 transition-transform ${moreOpen ? "rotate-180" : ""}`} />
             </button>
             {moreOpen && (
               <div className="absolute right-0 top-full mt-1.5 z-50 w-48 rounded-lg border border-border bg-popover shadow-lg py-1">
@@ -286,10 +297,11 @@ export default function Agents() {
             }
             navigate(`/chat/${sessionKey.replaceAll(":", "/")}?forge=gallery`);
           }}
-          className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shrink-0 shadow-sm"
+          className="inline-flex items-center gap-1 sm:gap-2 px-2.5 sm:px-5 py-1.5 sm:py-2.5 text-xs sm:text-sm font-semibold rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shrink-0 shadow-sm"
         >
-          <Plus className="w-4 h-4" strokeWidth={2.5} />
-          New Agent
+          <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" strokeWidth={2.5} />
+          <span className="hidden sm:inline">New Agent</span>
+          <span className="sm:hidden">New</span>
         </button>
       </div>
 
@@ -337,7 +349,7 @@ export default function Agents() {
        *     name + domain stacked on the right; info-rich white body
        *     with description, model + session pills, and tag chips.
        */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-5">
+      <div className="grid grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-5">
         {agents.map((agent) => {
           const name = displayName(agent);
           const sessionCount = agent.sessions.count;
