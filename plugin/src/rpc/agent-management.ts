@@ -984,7 +984,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       }
     } catch { /* non-critical */ }
 
-    // 8) Move workspace + agent dirs to trash (before config write which triggers restart)
+    // 8) Move workspace + agent dirs to trash (before the config prune below)
     try {
       const trashBase = nodePath.join(os.homedir(), ".openclaw", ".trash");
       await fs.mkdir(trashBase, { recursive: true });
@@ -996,26 +996,29 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       try { await fs.rename(agentDir, nodePath.join(trashBase, `agent-${agentId}-${ts}`)); } catch { /* best effort */ }
     } catch { /* non-critical */ }
 
-    // 9) Prune agent from openclaw.json -- LAST step, as this write triggers a gateway restart.
-    //    Respond FIRST so the client gets the success before the restart kills the process.
-    respond(true, { deleted: true, agentId });
-
-    // Short delay to let the response flush, then write config (triggers restart)
-    setTimeout(async () => {
-      try {
-        const freshRaw = await fs.readFile(configPath, "utf-8");
-        const freshConfig = JSON.parse(freshRaw);
-        if (Array.isArray(freshConfig?.agents?.list)) {
-          freshConfig.agents.list = freshConfig.agents.list.filter((a: any) => a.id !== agentId);
-        }
-        // env.vars changes match no reload rule, forcing a full gateway restart
-        if (!freshConfig.env) freshConfig.env = {};
-        if (!freshConfig.env.vars) freshConfig.env.vars = {};
-        freshConfig.env.vars.OPENCLAW_RESTART_AT = new Date().toISOString();
-        await writeConfigAtomic(configPath, freshConfig);
-      } catch (err) {
-        api.logger.warn(`agent.delete: config prune failed: ${err}`);
+    // 9) Prune the agent from openclaw.json and refresh the gateway's in-memory
+    //    config snapshot IN-PROCESS via writeConfigFile -- no restart. The old
+    //    path stamped OPENCLAW_RESTART_AT and relied on the config-file watcher
+    //    to restart the gateway, but that watcher does not fire on k8s volumes
+    //    (atomic writes to /data/state deliver no fs events), so deletes silently
+    //    needed a pod restart to take effect. writeConfigFile drops the agent
+    //    from the live snapshot directly. We read the FRESH disk config and only
+    //    filter out this agent, so the merge never clobbers other agents that a
+    //    stale snapshot may be missing. Write BEFORE responding so the success
+    //    means the agent is actually gone from the running gateway.
+    try {
+      const freshRaw = await fs.readFile(configPath, "utf-8");
+      const freshConfig = JSON.parse(freshRaw);
+      if (Array.isArray(freshConfig?.agents?.list)) {
+        freshConfig.agents.list = freshConfig.agents.list.filter((a: any) => a.id !== agentId);
       }
-    }, 500);
+      const { writeConfigFile } = await import(
+        /* webpackIgnore: true */ "openclaw/plugin-sdk/config-runtime"
+      );
+      await writeConfigFile(freshConfig);
+    } catch (err) {
+      api.logger.warn(`agent.delete: config prune failed: ${err}`);
+    }
+    respond(true, { deleted: true, agentId });
   });
 }
