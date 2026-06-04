@@ -75,3 +75,43 @@ export function refusedContent(result: AuthoriseResult) {
     }],
   };
 }
+
+/**
+ * Run-level companion to authoriseTaskMutation. Use for tools that
+ * affect a run's task board without a specific task in hand --
+ * `task_add` (creating a new task in the run) and `task_spawn_worker`
+ * (which combines claim + spawn on a task already in the run).
+ *
+ * The caller is authorised to mutate a run iff their sessionKey
+ * matches the run's coordinatorSessionKey. Workers don't manage the
+ * board -- only the run's own coordinator does. Falls open on the
+ * same conditions as authoriseTaskMutation: unknown caller (trusted),
+ * or no coord recorded (legacy / pre-fix row).
+ */
+export async function authoriseRunMutation(
+  jobId: string,
+  runId: string,
+  callerSessionKey: string | undefined,
+): Promise<AuthoriseResult> {
+  if (!callerSessionKey) return { ok: true };
+
+  const runs = await listRuns(jobId);
+  const run = runs.find((r) => r.id === runId);
+  if (!run) {
+    return {
+      ok: false,
+      reason: `Run ${runId} not found on job ${jobId}.`,
+    };
+  }
+  if (!run.coordinatorSessionKey) return { ok: true, run };
+  if (callerSessionKey === run.coordinatorSessionKey) return { ok: true, run };
+
+  return {
+    ok: false,
+    run,
+    reason:
+      `Cross-lane run mutation refused: caller session "${callerSessionKey}" is not this run's coordinator ` +
+      `("${run.coordinatorSessionKey}"). Each run is owned by its own coordinator -- another coordinator on ` +
+      `the same job must not add tasks to this run or spawn workers under it.`,
+  };
+}

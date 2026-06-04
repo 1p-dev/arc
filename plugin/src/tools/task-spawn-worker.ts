@@ -43,7 +43,11 @@
 import { randomUUID } from "node:crypto";
 
 import { claimTaskInternal, rollbackClaim } from "./task-claim.js";
-import { getJob } from "../registry.js";
+import { getJob, listTasks } from "../registry.js";
+import { getTaggedLogger } from "../log.js";
+import { authoriseRunMutation } from "./task-authorise.js";
+
+const log = getTaggedLogger("task-spawn-worker");
 
 const TASK_LINK_HEADER = (taskId: string, jobId: string) =>
   `[[oc:worker-task-init]] {"taskId":"${taskId}","jobId":"${jobId}"}\n\n` +
@@ -117,6 +121,22 @@ export function createTaskSpawnWorkerTool(
           "no_session",
           "task_spawn_worker requires the caller's sessionKey to delegate the claim. The plugin tool factory did not capture it.",
         );
+      }
+
+      // Lane check: the caller must be this run's coordinator. Refuses
+      // a coordinator from one run spawning a worker for a task that
+      // belongs to a sibling run on the same job (the c2a0c2e6 class).
+      const preCheckTasks = await listTasks(jobId);
+      const preCheckTask = preCheckTasks.find((t) => t.id === taskId);
+      if (preCheckTask) {
+        const auth = await authoriseRunMutation(jobId, preCheckTask.runId, callerSessionKey);
+        if (!auth.ok) {
+          log.warn(
+            { evt: "task-mutation-refused", tool: "task_spawn_worker", job: jobId, task: taskId, run: preCheckTask.runId, session: callerSessionKey },
+            auth.reason ?? "cross-lane spawn",
+          );
+          return err("not_authorised", auth.reason ?? "Cross-lane spawn refused.");
+        }
       }
 
       // Step 1: delegated claim. Uses the same claimTaskInternal helper as
