@@ -394,12 +394,13 @@ export default function Agents() {
        *
        *   - PageShell uses `maxWidth="full"` so the grid spans edge to
        *     edge (sidebar to page right margin).
-       *   - 1 / 2 / 3 / 4 columns at base / sm / lg / xl so a standard
-       *     desktop (xl, 1280px+) shows the full four-up row.
+       *   - 1 / 2 / 3 columns at base / sm / lg so desktop tops out at a
+       *     comfortable three-up row with generous gaps, rather than
+       *     squeezing the cards to four-up.
        *   - NO outer overflow-hidden: that would clip the avatar's
        *     bottom half. Only the banner clips, via rounded-t-2xl.
        */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-4 sm:gap-y-6 lg:gap-y-8 gap-x-6 sm:gap-x-10 lg:gap-x-14">
         {agents.map((agent, i) => {
           const name = displayName(agent);
           const sessionCount = agent.sessions.count;
