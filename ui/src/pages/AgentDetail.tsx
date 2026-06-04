@@ -35,6 +35,7 @@ import { AgentAvatarLock } from "@/components/AgentAvatarLock";
 import { AgentVoiceEditor } from "@/components/AgentVoiceEditor";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import type { SessionMessage } from "@/contexts/SessionContext";
+import { extractSeedMeta } from "@/lib/message-converter";
 import { useSearch } from "@/gateway/jobsApi";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { fuzzyMatch } from "@/lib/fuzzy-match";
@@ -1729,17 +1730,36 @@ function AgentChatsPage({ agentId, agentName, namedWorkspaceId, pendingSession, 
           `${openMs}ms · ${raw.length} msgs · ${Math.round(bytes / 1024)}KB (spinner-gating, indexed page)`);
       }
       const messages: SessionMessage[] = [];
-      for (const msg of raw as Array<{ role?: string; content?: unknown; text?: string }>) {
-        if (msg.role !== "user" && msg.role !== "assistant") continue;
-        const content = Array.isArray(msg.content) && msg.content.length > 0
-          ? msg.content
-          : typeof msg.content === "string" && msg.content
+      for (const msg of raw as Array<{ role?: string; content?: unknown; text?: string; timestamp?: string | number; createdAt?: string | number; created_at?: string | number }>) {
+        const meta = extractSeedMeta(msg as Record<string, unknown>);
+        // Include compaction boundary markers (role "system") so the divider
+        // seeds on the first paint instead of flicking in on the later fetch.
+        if (msg.role !== "user" && msg.role !== "assistant" && !meta.compaction) continue;
+        const content = meta.compaction
+          ? ""
+          : Array.isArray(msg.content) && msg.content.length > 0
             ? msg.content
-            : typeof msg.text === "string" && msg.text
-              ? msg.text
-              : null;
-        if (!content) continue;
-        messages.push({ role: msg.role as "user" | "assistant", content: content as SessionMessage["content"] });
+            : typeof msg.content === "string" && msg.content
+              ? msg.content
+              : typeof msg.text === "string" && msg.text
+                ? msg.text
+                : null;
+        if (content == null) continue;
+        // Carry transcript seq / model / usage / compaction / timestamp through
+        // the seed so the first paint keys + footers + dividers identically to
+        // useChatSync's force-fetch -- otherwise the seed paints positional ids
+        // with no model footer and the fetch remounts the whole list (jitter).
+        const rawTs = msg.timestamp ?? msg.createdAt ?? msg.created_at;
+        messages.push({
+          role: msg.role as SessionMessage["role"],
+          content: content as SessionMessage["content"],
+          createdAt: rawTs ? new Date(rawTs) : undefined,
+          id: meta.messageId,
+          transcriptSeqs: meta.transcriptSeqs,
+          model: meta.model,
+          usage: meta.usage,
+          compaction: meta.compaction,
+        });
       }
       setActiveKey(key);
       setActiveMessages(messages);

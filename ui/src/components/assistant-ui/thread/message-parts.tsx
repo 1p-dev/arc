@@ -321,7 +321,7 @@ export const UserFilePart = ({
         >
           {content}
         </button>
-      ) : (
+      ) : data ? (
         <a
           href={data}
           download={filename || "attachment"}
@@ -329,16 +329,28 @@ export const UserFilePart = ({
         >
           {content}
         </a>
+      ) : (
+        // Seed/pre-injection render: the signed download URL isn't resolved yet,
+        // so there's no workspace fallback and no href to attach. Render the
+        // same card body inert (same height) -- the URL fills in on injection.
+        <div className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2">
+          {content}
+        </div>
       )}
-      <a
-        href={data}
-        download={filename || "attachment"}
-        className="flex shrink-0 items-center justify-center border-l border-border/70 px-3 text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
-        aria-label={`Download ${label}`}
-        title={`Download ${label}`}
-      >
-        <Download className="h-4 w-4" />
-      </a>
+      {/* Download affordance only once the signed URL exists -- avoids a broken
+          empty-href link during the seed/pre-injection paint. Its appearance is
+          a small horizontal change inside the fixed-height card (no page shift). */}
+      {data && (
+        <a
+          href={data}
+          download={filename || "attachment"}
+          className="flex shrink-0 items-center justify-center border-l border-border/70 px-3 text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+          aria-label={`Download ${label}`}
+          title={`Download ${label}`}
+        >
+          <Download className="h-4 w-4" />
+        </a>
+      )}
     </div>
   );
 };

@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { GatewayClient } from "@/gateway/client";
 import { GatewayContext } from "@/gateway/store";
+import { extractSeedMeta } from "@/lib/message-converter";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -43,6 +44,16 @@ export interface SessionMessage {
   content: string | ChatContentBlock[];
   id?: string;
   createdAt?: Date;
+  /** Transcript seq(s) from `__openclaw.seq`. Carried so the seeded first paint
+   *  keys messages identically to useChatSync's force-fetch -- no remount. */
+  transcriptSeqs?: number[];
+  /** Assistant model + usage, carried so the footer (model label, copy, overflow
+   *  menu) renders on the first paint instead of popping in after the fetch. */
+  model?: string;
+  usage?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number };
+  /** Compaction boundary marker -- carried so a seeded `system` row renders the
+   *  divider on the first paint rather than flicking in on the later fetch. */
+  compaction?: { id?: string };
 }
 
 export interface ActiveSession {
@@ -85,6 +96,16 @@ interface SessionContextValue {
   chatTitle: string | null;
   /** Update the display title for the active chat session. */
   setChatTitle: (title: string | null) => void;
+  /**
+   * The agent the operator is currently composing for / viewing on the chat
+   * surface. Set by Index.tsx from the agent selector (or the active session),
+   * read by the Sidebar so its pinned + recent lists scope to that agent.
+   * Null means "no scope" (show every agent's chats) -- Index clears it on
+   * unmount so the filter is a property of the chat surface, not global.
+   */
+  selectedAgentId: string | null;
+  /** Set the chat-surface agent scope (null = no scope). */
+  setSelectedAgentId: (agentId: string | null) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -125,7 +146,9 @@ async function fetchChatHistory(
 ): Promise<SessionMessage[]> {
   const res = await gw.request("chat.history", {
     sessionKey,
-    limit: 500,
+    // Matches useChatSync's HISTORY_FETCH_LIMIT. (This seed fetch is slated for
+    // removal under the single-loader work; kept in sync until then.)
+    limit: 175,
   });
   if (!res.ok || !res.payload) {
     throw new Error(
@@ -137,12 +160,25 @@ async function fetchChatHistory(
 
   const messages: SessionMessage[] = [];
   for (const msg of raw) {
-    if (msg.role !== "user" && msg.role !== "assistant") continue;
-    const content = extractContent(msg);
-    if (!content) continue;
+    const meta = extractSeedMeta(msg as Record<string, unknown>);
+    // Include compaction boundary markers (role "system") so the divider seeds
+    // on the first paint; they carry no display content (the divider renders
+    // from metadata), so they bypass the content check below.
+    if (msg.role !== "user" && msg.role !== "assistant" && !meta.compaction) continue;
+    const content = meta.compaction ? "" : extractContent(msg);
+    if (content == null) continue;
     const rawTs = msg.timestamp ?? msg.createdAt ?? msg.created_at;
     const createdAt = rawTs ? new Date(rawTs as string | number) : undefined;
-    messages.push({ role: msg.role, content, createdAt });
+    messages.push({
+      role: msg.role as SessionMessage["role"],
+      content,
+      createdAt,
+      id: meta.messageId,
+      transcriptSeqs: meta.transcriptSeqs,
+      model: meta.model,
+      usage: meta.usage,
+      compaction: meta.compaction,
+    });
   }
   return messages;
 }
@@ -160,6 +196,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [chatNonce, setChatNonce] = useState(0);
   const [chatActive, setChatActive] = useState(false);
   const [chatTitle, setChatTitle] = useState<string | null>(null);
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const fetchRef = useRef(0);
 
   const continueSession = useCallback(
@@ -237,7 +274,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   return (
     <SessionContextInner.Provider
-      value={{ activeSession, loading, chatNonce, chatActive, setChatActive, continueSession, newSession, clearSession, resetChat, forkSession, chatTitle, setChatTitle }}
+      value={{ activeSession, loading, chatNonce, chatActive, setChatActive, continueSession, newSession, clearSession, resetChat, forkSession, chatTitle, setChatTitle, selectedAgentId, setSelectedAgentId }}
     >
       {children}
     </SessionContextInner.Provider>

@@ -690,6 +690,36 @@
   border-radius: 0.5rem;
 }
 
+/* Generic soft fade-in for content that resolves asynchronously (preview panes,
+   late-rendering cards, etc.) so it doesn't hard-pop into view after a spinner.
+   Reusable -- attach to a wrapper that mounts the moment the content is ready. */
+@keyframes fade-in-soft {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.fade-in-soft {
+  animation: fade-in-soft 200ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fade-in-soft { animation: none; }
+}
+
+/* Chat thread open reveal -- the whole message list fades in once when a chat
+   is opened/switched (the Thread remounts per session). Applied to the shared
+   messages container in Thread.tsx, so every chat surface and every message /
+   card type inherits it. Latched on first non-empty render so it never replays
+   on streaming chunks, polls, or in-place reconciles -- only the open reveal. */
+@keyframes chat-thread-reveal {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.chat-thread-reveal {
+  animation: chat-thread-reveal 240ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-thread-reveal { animation: none; }
+}
+
 /* Right-panel toggle "you haven't found me yet" nudge.
    Subtler than the bell's alert-flash — gentle breathing scale +
    shadow swell so it doesn't read as an error. Stops on first open

@@ -317,6 +317,26 @@ const Thread = ({
   const isMobile = useIsMobile();
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
 
+  // Open reveal (see the settle-then-reveal effect below, after the viewport
+  // refs are declared). Latched so it fires once on load and never replays on
+  // streaming chunks, polls, or in-place reconciles; resets naturally because
+  // the Thread remounts per session. Driven off the aui message count so it's
+  // agnostic to chat type/surface. See `.chat-thread-reveal` in index.css.
+  const messageCount = useAuiState((s) => s.thread.messages.length);
+  const [threadRevealed, setThreadRevealed] = useState(false);
+
+  // Delayed settle skeleton: only if the thread is still hidden 100ms after
+  // content arrived (a genuinely slow settle). Fast loads -- now the norm since
+  // the double-load is fixed -- never show it, so it can't flash or jump. When
+  // it does show it fades in. Gated on messageCount>0 so empty sessions show
+  // the "no messages" hint, not a skeleton.
+  const [showSettleSkeleton, setShowSettleSkeleton] = useState(false);
+  useEffect(() => {
+    if (threadRevealed || messageCount === 0) { setShowSettleSkeleton(false); return; }
+    const t = setTimeout(() => setShowSettleSkeleton(true), 100);
+    return () => clearTimeout(t);
+  }, [threadRevealed, messageCount]);
+
   // Memoise callbacks object so the context value is stable across renders.
   // The individual callbacks may change, but the context ref only updates
   // when they actually do -- avoiding message component remounts.
@@ -345,6 +365,38 @@ const Thread = ({
   const scrollAttempted = useRef<number | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+
+  // Settle-then-reveal: once content first appears, keep the thread hidden
+  // (opacity-0) and pinned to the bottom until its height stops changing, then
+  // fade it in. This hides the load-time scroll/height churn -- late content
+  // growth (images, markdown, the compaction summary) re-pinning the bottom,
+  // and the dev-only StrictMode double seed/fetch -- so the operator never sees
+  // the "shows an earlier part, then jumps to the end" flash or the scrollbar
+  // jumping. A scroll target (search deep-link) reveals immediately without
+  // force-pinning, so it doesn't fight the scroll-to-message.
+  useEffect(() => {
+    if (threadRevealed || messageCount === 0) return;
+    if (suppressAutoScroll) { setThreadRevealed(true); return; }
+    let raf = 0;
+    let stableFrames = 0;
+    let lastH = -1;
+    const start = Date.now();
+    const tick = () => {
+      const el = viewportRef.current;
+      if (!el) { setThreadRevealed(true); return; }
+      el.scrollTop = el.scrollHeight; // hold at the bottom while settling
+      const h = el.scrollHeight;
+      if (h === lastH) stableFrames += 1;
+      else { stableFrames = 0; lastH = h; }
+      // Reveal once height has held for a few frames, or after a safety cap so
+      // a never-quiet thread (e.g. actively streaming) still shows promptly.
+      if (stableFrames >= 3 || Date.now() - start > 450) { setThreadRevealed(true); return; }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [messageCount, threadRevealed, suppressAutoScroll]);
+
   useEffect(() => {
     if (adjustedScrollIndex == null || adjustedScrollIndex === scrollAttempted.current) return;
     let attempts = 0;
@@ -426,6 +478,14 @@ const Thread = ({
           {topRight}
         </div>
       </div>
+      {/* Settle skeleton -- only for a slow settle (>100ms), faded in, absolute
+          so it never affects layout. The content underneath is already laid out
+          at opacity 0; this just covers the brief hidden window without a jump. */}
+      {!centered && messageCount > 0 && !threadRevealed && showSettleSkeleton && (
+        <div className="absolute inset-x-0 top-12 bottom-24 z-[5] overflow-hidden pointer-events-none animate-[fade-in-soft_100ms_ease-out_both]" aria-hidden>
+          <ChatSkeleton />
+        </div>
+      )}
       <ThreadPrimitive.Viewport
         ref={viewportRef}
         className={cn("scrollbar-thin flex flex-col min-h-0 transition-all duration-300 ease-out", centered ? "p-0" : "p-4")}
@@ -452,7 +512,7 @@ const Thread = ({
             welcomeMessage ?? emptySessionHint
           )}
         </ThreadPrimitive.Empty>
-        <div ref={contentRef} className={cn("space-y-4 w-full", compact ? "" : "max-w-[720px] mx-auto", centered && "hidden")}>
+        <div ref={contentRef} className={cn("space-y-4 w-full", compact ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "opacity-0"))}>
 
         {hasOlder && <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} />}
         <ThreadPrimitive.Messages

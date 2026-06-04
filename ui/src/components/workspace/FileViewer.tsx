@@ -378,6 +378,47 @@ function DocxViewer({
   );
 }
 
+/**
+ * HTML preview iframe that fades in only once its document has actually
+ * rendered. The srcDoc parse + the page's own first paint can briefly flash
+ * raw/unstyled markup (especially on the auto-restore-on-load path); holding the
+ * iframe at opacity 0 behind a spinner until `onLoad` hides that "renders as
+ * raw" flicker. Keyed on content so a refresh/live-reload remounts cleanly and
+ * re-runs the fade rather than swapping srcDoc in place.
+ */
+function HtmlPreview({
+  content,
+  fileName,
+  className,
+}: {
+  content: string;
+  fileName?: string;
+  className?: string;
+}) {
+  const [loaded, setLoaded] = useState(false);
+  return (
+    <div className={cn("relative h-[80vh] w-full bg-white", className)}>
+      {!loaded && (
+        <div className="absolute inset-0 flex items-center justify-center bg-white">
+          <ViewerSpinner label="Rendering preview..." />
+        </div>
+      )}
+      <iframe
+        key={content}
+        title={fileName || "html-preview"}
+        srcDoc={content}
+        sandbox="allow-scripts"
+        onLoad={() => setLoaded(true)}
+        className={cn(
+          "h-[80vh] w-full bg-white transition-opacity duration-200",
+          loaded ? "opacity-100" : "opacity-0",
+          className,
+        )}
+      />
+    </div>
+  );
+}
+
 export default function FileViewer({
   content,
   mimeType,
@@ -391,6 +432,9 @@ export default function FileViewer({
   wideMode = false,
 }: FileViewerProps) {
   const mime = normalizeMime(mimeType);
+  // Treat HTML by extension too -- a momentarily-wrong server mime must never
+  // fall through to the raw `<pre>` text branch for an .html/.htm file.
+  const isHtml = mime === "text/html" || /\.(html?|htm)$/i.test(fileName ?? "");
 
   if (mime === "text/markdown") {
     if (editable) {
@@ -416,7 +460,7 @@ export default function FileViewer({
     );
   }
 
-  if (mime === "text/html") {
+  if (isHtml) {
     if (editable) {
       return (
         <Textarea
@@ -427,18 +471,7 @@ export default function FileViewer({
       );
     }
 
-    return (
-      <iframe
-        // Key on content so the iframe is fully remounted on refresh/live-reload
-        // rather than just having srcDoc swapped (which leaves internal JS/scroll
-        // state from the previous render in place).
-        key={content}
-        title={fileName || "html-preview"}
-        srcDoc={content}
-        sandbox="allow-scripts"
-        className={cn("h-[80vh] w-full bg-white", className)}
-      />
-    );
+    return <HtmlPreview content={content} fileName={fileName} className={className} />;
   }
 
   if (mime.startsWith("image/")) {
