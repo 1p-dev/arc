@@ -420,21 +420,41 @@ export default function AgentDetail() {
 
   const agentHeaderJSX = (
     <>
-      <div className={`flex transition-all duration-150 ease-in-out ${compact ? "gap-3 items-center" : "gap-5"}`}>
+      <div className={`flex items-start transition-all duration-150 ease-in-out ${compact ? "gap-3 items-center" : "gap-3 sm:gap-5"}`}>
         <div className={`relative shrink-0 transition-all duration-150 ease-in-out ${compact ? "scale-[0.35] origin-top-left -mr-[88px] -mb-[88px]" : ""}`}>
-          <AvatarEditable
-            agentId={agentId!}
-            avatarUrl={avatarUrl}
-            emoji={emoji}
-            fallback={name[0]?.toUpperCase() ?? "?"}
-            color={color}
-            gw={gw}
-            size="lg"
-          />
-          {agent?.sandbox ? <AgentAvatarLock size="lg" className="!bottom-1 !right-1" /> : null}
+          {/* Render md on mobile (64×64), lg on sm+ (136×136). Two
+              AvatarEditable instances rather than a CSS scale so the
+              clickable file-input region and emoji glyph stay correctly
+              sized for each breakpoint. */}
+          <div className="sm:hidden">
+            <AvatarEditable
+              agentId={agentId!}
+              avatarUrl={avatarUrl}
+              emoji={emoji}
+              fallback={name[0]?.toUpperCase() ?? "?"}
+              color={color}
+              gw={gw}
+              size="md"
+            />
+            {agent?.sandbox ? <AgentAvatarLock size="md" className="!bottom-1 !right-1" /> : null}
+          </div>
+          <div className="hidden sm:block">
+            <AvatarEditable
+              agentId={agentId!}
+              avatarUrl={avatarUrl}
+              emoji={emoji}
+              fallback={name[0]?.toUpperCase() ?? "?"}
+              color={color}
+              gw={gw}
+              size="lg"
+            />
+            {agent?.sandbox ? <AgentAvatarLock size="lg" className="!bottom-1 !right-1" /> : null}
+          </div>
         </div>
-        <div className="flex-1 min-w-0 space-y-2.5">
-          <div className="flex items-center gap-2.5">
+        <div className="flex-1 min-w-0 w-full space-y-2.5">
+          {/* flex-wrap so the "Default agent" badge falls to a second line
+              when the name is long instead of clipping past the right edge. */}
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
             <EditableName
               name={name}
               editing={editingName}
@@ -446,7 +466,7 @@ export default function AgentDetail() {
               onCancel={() => setEditingName(false)}
             />
             {agent?.isDefault && (
-              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">Default agent</span>
+              <span className="text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">Default agent</span>
             )}
           </div>
           <div className={`grid transition-all duration-150 ease-in-out ${compact ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`}>
@@ -477,12 +497,12 @@ export default function AgentDetail() {
    * inactive = transparent muted text + soft accent hover.
    */
   const tabBarJSX = (sticky: boolean) => (
-    <div className={`${sticky ? "sticky top-0 z-10 " : ""}bg-card rounded-lg border border-border px-2 py-2 flex items-center gap-1 overflow-x-auto scrollbar-none`}>
+    <div className={`${sticky ? "sticky top-0 z-10 " : ""}bg-card rounded-lg border border-border px-1.5 sm:px-2 py-1.5 sm:py-2 flex items-center gap-0.5 sm:gap-1 overflow-x-auto scrollbar-none`}>
       {agentTabs.map((tab) => (
         <button
           key={tab}
           onClick={() => setTopTab(tab)}
-          className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
+          className={`px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
             topTab === tab
               ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 shadow-sm"
               : "text-muted-foreground hover:text-foreground hover:bg-accent"

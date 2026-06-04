@@ -11,6 +11,7 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -86,6 +87,40 @@ interface SessionDetail {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+function MetaCell({
+  label,
+  value,
+  mono,
+  className,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+  className?: string;
+}) {
+  return (
+    <div className={cn("min-w-0", className)}>
+      <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/80">{label}</div>
+      <div className={cn("text-foreground truncate", mono && "font-mono text-[11px]")} title={value}>
+        {value}
+      </div>
+    </div>
+  );
+}
+
+/** "toolResult" → "Tool result", "user" → "User", etc. */
+function prettifyRole(role: string): string {
+  if (!role) return role;
+  // Split camelCase, then title-case the first word and lowercase the rest.
+  const words = role
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .split(/\s+/)
+    .filter(Boolean);
+  return words
+    .map((w, i) => (i === 0 ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w.toLowerCase()))
+    .join(" ");
+}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -238,8 +273,12 @@ function SessionList({
   const virtualizer = useVirtualizer({
     count: filtered.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 92,
-    overscan: 20,
+    // Estimate generously — actual height is measured dynamically via
+    // measureElement on the row ref, so cards with extra chips (tools,
+    // skills, spawn metadata) don't get their bottom row clipped on
+    // narrow viewports where content wraps to a fourth line.
+    estimateSize: () => 120,
+    overscan: 12,
   });
 
   // Colour-code by agent type (parsed from the sessionKey prefix or agentId).
@@ -277,9 +316,12 @@ function SessionList({
 
   return (
     <div className="flex flex-col h-full">
-      {/* Filter bar */}
-      <div className="flex items-center gap-2 px-4 py-3 border-b border-border flex-wrap">
-        <div className="relative flex-1 min-w-[200px]">
+      {/* Filter bar — search on its own full-width row, then the agent
+          input + raw/refresh icon buttons + count line up tight underneath.
+          The old single-row layout pushed the agent filter and refresh
+          buttons past the viewport on mobile. */}
+      <div className="flex flex-col gap-2 px-3 sm:px-4 py-2.5 sm:py-3 border-b border-border">
+        <div className="relative w-full">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
             value={filter}
@@ -296,28 +338,30 @@ function SessionList({
             </button>
           )}
         </div>
-        <Input
-          value={agentFilter}
-          onChange={(e) => setAgentFilter(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") load(); }}
-          placeholder="Agent ID (server)"
-          className="h-9 w-[160px] shrink-0 text-xs font-mono"
-        />
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => setShowRawJson(!showRawJson)}
-          className={`shrink-0 ${showRawJson ? "bg-muted" : ""}`}
-          title="Toggle raw JSON"
-        >
-          <Braces className="w-4 h-4" />
-        </Button>
-        <Button variant="ghost" size="sm" onClick={load} className="shrink-0">
-          <RefreshCw className="w-4 h-4" />
-        </Button>
-        <span className="text-xs text-muted-foreground shrink-0">
-          {filtered.length} of {total} session{total !== 1 ? "s" : ""}
-        </span>
+        <div className="flex items-center gap-2 flex-wrap">
+          <Input
+            value={agentFilter}
+            onChange={(e) => setAgentFilter(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") load(); }}
+            placeholder="Agent ID (server)"
+            className="h-8 sm:h-9 flex-1 min-w-0 sm:flex-initial sm:w-[160px] text-xs font-mono"
+          />
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setShowRawJson(!showRawJson)}
+            className={`shrink-0 h-8 sm:h-9 ${showRawJson ? "bg-muted" : ""}`}
+            title="Toggle raw JSON"
+          >
+            <Braces className="w-4 h-4" />
+          </Button>
+          <Button variant="ghost" size="sm" onClick={load} className="shrink-0 h-8 sm:h-9" title="Refresh">
+            <RefreshCw className="w-4 h-4" />
+          </Button>
+          <span className="text-[11px] sm:text-xs text-muted-foreground shrink-0 ml-auto">
+            {filtered.length} / {total}
+          </span>
+        </div>
       </div>
 
       {/* Content */}
@@ -353,19 +397,19 @@ function SessionList({
               <div
                 key={vi.key}
                 data-index={vi.index}
+                ref={virtualizer.measureElement}
                 style={{
                   position: "absolute",
                   top: 0,
                   left: 0,
                   width: "100%",
-                  height: vi.size,
                   transform: `translateY(${vi.start}px)`,
                   paddingBottom: "8px",
                 }}
               >
                 <button
                   onClick={() => onSelect(s)}
-                  className="w-full h-full text-left rounded-lg border border-border bg-card hover:border-primary/40 hover:shadow-sm transition-all px-4 py-3 flex items-start gap-3"
+                  className="w-full text-left rounded-lg border border-border bg-card hover:border-primary/40 hover:shadow-sm transition-all px-3 sm:px-4 py-2.5 sm:py-3 flex items-start gap-2.5 sm:gap-3"
                 >
                   <span className={`mt-1.5 w-2 h-2 rounded-full ${style.dot} shrink-0`} />
                   <div className="flex-1 min-w-0">
@@ -677,7 +721,7 @@ function SessionDetailView({
   return (
     <div className="flex flex-col h-full">
       {/* Header */}
-      <div className="px-4 py-3 border-b border-border space-y-2">
+      <div className="px-3 sm:px-4 py-2 sm:py-3 border-b border-border space-y-2">
         <div className="flex items-center gap-2">
           <Button
             variant="ghost"
@@ -709,83 +753,76 @@ function SessionDetailView({
           </Button>
         </div>
 
-        {/* Metadata */}
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground ml-9">
-          <span>
-            <strong>Session key:</strong>{" "}
-            <span className="font-mono">{session.sessionKey}</span>
-          </span>
-          <span>
-            <strong>Session ID:</strong>{" "}
-            <span className="font-mono">{session.sessionId}</span>
-          </span>
-          <span>
-            <strong>Agent:</strong>{" "}
-            <span className="font-mono">{session.agentId}</span>
-          </span>
-          <span>
-            <strong>Model:</strong> {session.model ?? "-"}
-          </span>
-          {session.provider && (
-            <span>
-              <strong>Provider:</strong> {session.provider}
-            </span>
+        {/* Metadata — proper key/value grid instead of inline flex-wrap.
+            Long collections (Loaded tools, Loaded skills) collapse into
+            <details> so they don't dominate the panel above the message
+            list. Two cols on mobile, four on desktop. */}
+        <div className="ml-0 sm:ml-9 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-2 text-xs">
+          <MetaCell label="Session key" value={session.sessionKey} mono className="col-span-2 lg:col-span-4" />
+          {session.sessionId && (
+            <MetaCell label="Session ID" value={session.sessionId} mono className="col-span-2" />
           )}
-          <span>
-            <strong>Messages:</strong> {detail.totalMessages}
-          </span>
+          <MetaCell label="Agent" value={session.agentId} mono />
+          <MetaCell label="Model" value={session.model ?? "—"} />
+          {session.provider && <MetaCell label="Provider" value={session.provider} />}
+          <MetaCell label="Messages" value={String(detail.totalMessages)} />
           {detail.transcriptBytes != null && (
-            <span>
-              <strong>File:</strong> {formatBytes(detail.transcriptBytes)}
-            </span>
+            <MetaCell label="File" value={formatBytes(detail.transcriptBytes)} />
           )}
           {session.totalTokens != null && (
-            <span>
-              <strong>Tokens:</strong> {formatNumber(session.totalTokens)} (
-              {formatNumber(session.inputTokens)} in /{" "}
-              {formatNumber(session.outputTokens)} out)
-            </span>
+            <MetaCell
+              label="Tokens"
+              value={`${formatNumber(session.totalTokens)} (${formatNumber(session.inputTokens)} in / ${formatNumber(session.outputTokens)} out)`}
+              className="col-span-2"
+            />
           )}
           {detail.systemPromptLength != null && (
-            <span>
-              <strong>System prompt:</strong>{" "}
-              {formatNumber(detail.systemPromptLength)} chars / ~
-              {formatNumber(detail.systemPromptEstimatedTokens)} tok
-            </span>
+            <MetaCell
+              label="System prompt"
+              value={`${formatNumber(detail.systemPromptLength)} chars / ~${formatNumber(detail.systemPromptEstimatedTokens)} tok`}
+              className="col-span-2"
+            />
           )}
-          {session.spawnedBy && (
-            <span>
-              <strong>Spawned by:</strong>{" "}
-              <span className="font-mono">{session.spawnedBy}</span>
-            </span>
-          )}
+          {session.spawnedBy && <MetaCell label="Spawned by" value={session.spawnedBy} mono />}
           {session.spawnDepth != null && session.spawnDepth > 0 && (
-            <span>
-              <strong>Spawn depth:</strong> {session.spawnDepth}
-            </span>
-          )}
-          {session.loadedTools && session.loadedTools.length > 0 && (
-            <span title={session.loadedTools.join(", ")}>
-              <strong>Loaded tools ({session.loadedTools.length}):</strong>{" "}
-              <span className="font-mono">{session.loadedTools.join(", ")}</span>
-            </span>
-          )}
-          {session.loadedSkills && session.loadedSkills.length > 0 && (
-            <span title={session.loadedSkills.join(", ")}>
-              <strong>Loaded skills ({session.loadedSkills.length}):</strong>{" "}
-              <span className="font-mono">{session.loadedSkills.join(", ")}</span>
-            </span>
+            <MetaCell label="Spawn depth" value={String(session.spawnDepth)} />
           )}
           {session.updatedAt && (
-            <span>
-              <strong>Updated:</strong> {session.updatedAt}
-            </span>
+            <MetaCell label="Updated" value={session.updatedAt} className="col-span-2 lg:col-span-3" />
           )}
         </div>
+        {(session.loadedTools?.length || session.loadedSkills?.length) ? (
+          <div className="ml-0 sm:ml-9 space-y-1 text-xs">
+            {session.loadedTools && session.loadedTools.length > 0 && (
+              <details className="rounded-md border border-border bg-muted/30 px-2.5 py-1.5">
+                <summary className="cursor-pointer text-muted-foreground hover:text-foreground select-none">
+                  <strong className="text-foreground">Loaded tools ({session.loadedTools.length})</strong>
+                </summary>
+                <div className="mt-1.5 font-mono text-[11px] break-words text-muted-foreground">
+                  {session.loadedTools.join(", ")}
+                </div>
+              </details>
+            )}
+            {session.loadedSkills && session.loadedSkills.length > 0 && (
+              <details className="rounded-md border border-border bg-muted/30 px-2.5 py-1.5">
+                <summary className="cursor-pointer text-muted-foreground hover:text-foreground select-none">
+                  <strong className="text-foreground">Loaded skills ({session.loadedSkills.length})</strong>
+                </summary>
+                <div className="mt-1.5 font-mono text-[11px] break-words text-muted-foreground">
+                  {session.loadedSkills.join(", ")}
+                </div>
+              </details>
+            )}
+          </div>
+        ) : null}
 
-        {/* Search + role filter */}
-        <div className="flex items-center gap-2 ml-9">
-          <div className="relative flex-1 max-w-sm">
+        {/* Search + role filter — search on top, role pills + count
+            on their own row underneath so on narrow viewports the role
+            buttons stop wrapping each label onto two lines (which was
+            knocking the row out of alignment). The role row scrolls
+            horizontally when it doesn't fit. */}
+        <div className="ml-0 sm:ml-9 space-y-2">
+          <div className="relative w-full sm:max-w-sm">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
             <Input
               value={search}
@@ -802,10 +839,10 @@ function SessionDetailView({
               </button>
             )}
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
             <button
               onClick={() => setRoleFilter(null)}
-              className={`text-[11px] px-2 py-1 rounded transition-colors ${
+              className={`shrink-0 whitespace-nowrap text-[11px] px-2 py-1 rounded transition-colors ${
                 roleFilter === null
                   ? "bg-foreground text-background"
                   : "text-muted-foreground hover:text-foreground"
@@ -819,20 +856,19 @@ function SessionDetailView({
                 onClick={() =>
                   setRoleFilter(roleFilter === role ? null : role)
                 }
-                className={`text-[11px] px-2 py-1 rounded transition-colors ${
+                className={`shrink-0 whitespace-nowrap text-[11px] px-2 py-1 rounded transition-colors ${
                   roleFilter === role
                     ? roleBadgeColour(role)
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                {role} ({count})
+                {prettifyRole(role)} ({count})
               </button>
             ))}
+            <span className="shrink-0 whitespace-nowrap text-[10px] text-muted-foreground ml-auto pl-2">
+              {filteredMessages.length} message{filteredMessages.length !== 1 ? "s" : ""}
+            </span>
           </div>
-          <span className="text-[10px] text-muted-foreground ml-auto">
-            {filteredMessages.length} message
-            {filteredMessages.length !== 1 ? "s" : ""}
-          </span>
         </div>
       </div>
 
@@ -888,8 +924,8 @@ export default function DebugSessions() {
   const [selected, setSelected] = useState<SessionSummary | null>(null);
 
   return (
-    <PageShell maxWidth="full" padding="p-6" className="flex flex-col">
-      <div className="space-y-6 flex-1 min-h-0 flex flex-col">
+    <PageShell maxWidth="full" padding={selected ? "p-0" : "p-3 sm:p-6"} className="flex flex-col">
+      <div className={`${selected ? "" : "space-y-4 sm:space-y-6"} flex-1 min-h-0 flex flex-col`}>
         {!selected && (
           <PageHeader
             icon={Boxes}

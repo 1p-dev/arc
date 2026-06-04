@@ -234,13 +234,13 @@ export default function Observe() {
           description="Trace viewer over captured LLM calls — every system prompt, user turn, tool, and token count."
           actions={
             <>
-              <Badge variant="secondary">
-                {total} session{total === 1 ? "" : "s"}
+              <Badge variant="secondary" className="shrink-0">
+                {total}<span className="hidden sm:inline">&nbsp;session{total === 1 ? "" : "s"}</span>
               </Badge>
               <select
                 value={agentFilter}
                 onChange={(e) => setAgentFilter(e.target.value)}
-                className="h-9 rounded-full border border-border bg-card px-3 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
+                className="h-8 sm:h-9 min-w-0 rounded-full border border-border bg-card px-2 sm:px-3 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
               >
                 <option value="">All agents</option>
                 {agentIds.map((id) => (
@@ -249,9 +249,9 @@ export default function Observe() {
                   </option>
                 ))}
               </select>
-              <Button onClick={() => void refresh()} variant="outline" size="sm" disabled={loading} className="rounded-full">
-                <RefreshCw className={cn("w-3.5 h-3.5 mr-1.5", loading && "animate-spin")} />
-                Refresh
+              <Button onClick={() => void refresh()} variant="outline" size="sm" disabled={loading} className="rounded-full px-2 sm:px-3 shrink-0">
+                <RefreshCw className={cn("w-3.5 h-3.5 sm:mr-1.5", loading && "animate-spin")} />
+                <span className="hidden sm:inline">Refresh</span>
               </Button>
             </>
           }
@@ -285,20 +285,20 @@ export default function Observe() {
                         type="button"
                         onClick={() => setSelected({ agentId: s.agentId, fileHash: s.fileHash })}
                         className={cn(
-                          "w-full text-left px-5 py-3 hover:bg-muted/30 transition-colors",
+                          "w-full text-left px-3 sm:px-5 py-2.5 sm:py-3 hover:bg-muted/30 transition-colors",
                           isSelected && "bg-muted/50 border-l-2 border-l-brand-icon",
                         )}
                       >
-                        <div className="flex items-center gap-2 mb-1">
+                        <div className="flex items-center gap-2 mb-0.5 sm:mb-1">
                           <span className="text-sm font-semibold truncate flex-1 text-foreground">{s.agentId}</span>
                           {s.isLatest && (
-                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 font-medium">
+                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 font-medium shrink-0">
                               LATEST
                             </Badge>
                           )}
                           <span className="text-[11px] text-muted-foreground shrink-0">{timeAgo(s.capturedAt)}</span>
                         </div>
-                        <div className="text-xs text-muted-foreground truncate">
+                        <div className="text-[11px] sm:text-xs text-muted-foreground truncate">
                           {s.provider} / {s.model}
                         </div>
                         <div className="mt-1.5 flex items-center gap-3 text-[11px] text-muted-foreground">

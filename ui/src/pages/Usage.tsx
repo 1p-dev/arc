@@ -240,30 +240,37 @@ export default function Usage() {
       />
 
       <EstimateNotice />
-      {/* Period picker + totals bar — stacks on mobile so totals don't
-          collide with the period toggle. */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
+      {/* Period picker first on mobile, then a 2x2 grid of stat tiles —
+          the previous inline "12.3M tokens · $14.04 cost · 324 messages …"
+          row wrapped awkwardly and read as plain copy. Tile geometry
+          gives each metric the same visual weight on every viewport. */}
+      <div className="overflow-x-auto scrollbar-none -mx-1 px-1 sm:hidden">{periodPicker}</div>
+      <div className="flex items-center justify-between gap-4">
         {totals ? (
-          <div className="flex flex-wrap gap-x-3 sm:gap-x-6 gap-y-1 text-sm text-muted-foreground">
-            <span>
-              <span className="font-semibold text-card-foreground">{formatTokens(totals.totalTokens)}</span> tokens
-            </span>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 flex-1">
+            <div className="rounded-lg border border-border bg-card px-3 py-2.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Tokens</div>
+              <div className="text-sm sm:text-base font-bold text-card-foreground tabular-nums">{formatTokens(totals.totalTokens)}</div>
+            </div>
             {hasCost && (
-              <span>
-                <span className="font-semibold text-card-foreground">{formatCost(totals.totalCost)}</span> cost
-              </span>
+              <div className="rounded-lg border border-border bg-card px-3 py-2.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Cost</div>
+                <div className="text-sm sm:text-base font-bold text-card-foreground tabular-nums">{formatCost(totals.totalCost)}</div>
+              </div>
             )}
-            <span>
-              <span className="font-semibold text-card-foreground">{data?.messages.total ?? 0}</span> messages
-            </span>
-            <span>
-              <span className="font-semibold text-card-foreground">{data?.messages.toolCalls ?? 0}</span> tool calls
-            </span>
+            <div className="rounded-lg border border-border bg-card px-3 py-2.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Messages</div>
+              <div className="text-sm sm:text-base font-bold text-card-foreground tabular-nums">{data?.messages.total ?? 0}</div>
+            </div>
+            <div className="rounded-lg border border-border bg-card px-3 py-2.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Tool calls</div>
+              <div className="text-sm sm:text-base font-bold text-card-foreground tabular-nums">{data?.messages.toolCalls ?? 0}</div>
+            </div>
           </div>
         ) : (
           <span />
         )}
-        <div className="overflow-x-auto scrollbar-none -mx-1 px-1">
+        <div className="hidden sm:block overflow-x-auto scrollbar-none -mx-1 px-1">
           {periodPicker}
         </div>
       </div>

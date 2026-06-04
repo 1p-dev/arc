@@ -212,7 +212,8 @@ export default function Contacts() {
           );
         })()}
 
-        {/* Lists row */}
+        {/* Lists row: list tabs + New list + Add contact all share the same
+            rounded-full pill geometry so the row reads as one toolbar. */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
           {lists.map((l) => (
             <button
@@ -227,6 +228,15 @@ export default function Contacts() {
               {l.name}
             </button>
           ))}
+          {activeList && (
+            <button
+              onClick={() => setShowNewContact(true)}
+              className="px-3 py-1.5 rounded-full text-sm border border-primary bg-primary text-primary-foreground hover:bg-primary/90 whitespace-nowrap"
+            >
+              <Plus className="inline w-4 h-4 mr-1" />
+              Add contact
+            </button>
+          )}
           <button
             onClick={() => setShowNewList(true)}
             className="px-3 py-1.5 rounded-full text-sm border border-dashed text-muted-foreground hover:bg-muted whitespace-nowrap"
@@ -239,53 +249,48 @@ export default function Contacts() {
         {/* List header */}
         {activeList && (
           <div className="flex items-baseline justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <h2 className="text-lg font-semibold">{activeList.name}</h2>
               {activeList.description && <p className="text-sm text-muted-foreground">{activeList.description}</p>}
               <p className="text-xs text-muted-foreground mt-0.5">id: <code className="text-xs">{activeList.id}</code></p>
             </div>
-            <div className="flex gap-2">
-              <Button onClick={() => setShowNewContact(true)} size="sm">
-                <Plus className="w-4 h-4 mr-1" />
-                Add contact
+            {activeList.id !== "list_main" && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive shrink-0"
+                onClick={async () => {
+                  if (!confirm(`Delete list '${activeList.name}'? Only works if empty.`)) return;
+                  try {
+                    await gwCall(gw, "contacts.lists.delete", { id: activeList.id });
+                    setActiveListId("list_main");
+                    refreshLists();
+                  } catch (e) {
+                    setError((e as Error).message);
+                  }
+                }}
+              >
+                <Trash2 className="w-4 h-4 mr-1" />
+                Delete list
               </Button>
-              {activeList.id !== "list_main" && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                  onClick={async () => {
-                    if (!confirm(`Delete list '${activeList.name}'? Only works if empty.`)) return;
-                    try {
-                      await gwCall(gw, "contacts.lists.delete", { id: activeList.id });
-                      setActiveListId("list_main");
-                      refreshLists();
-                    } catch (e) {
-                      setError((e as Error).message);
-                    }
-                  }}
-                >
-                  <Trash2 className="w-4 h-4 mr-1" />
-                  Delete list
-                </Button>
-              )}
-            </div>
+            )}
           </div>
         )}
 
-        {/* Filters */}
-        <div className="flex gap-2">
+        {/* Filters — stack vertically on mobile so the "Filter tags (comma
+            separated)…" placeholder isn't clipped to "Filter tags (comma sep". */}
+        <div className="flex flex-col sm:flex-row gap-2">
           <Input
             placeholder="Search by name…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="flex-1"
+            className="flex-1 min-w-0"
           />
           <Input
             placeholder="Filter tags (comma separated)…"
             value={filterTags}
             onChange={(e) => setFilterTags(e.target.value)}
-            className="flex-1"
+            className="flex-1 min-w-0"
           />
         </div>
 

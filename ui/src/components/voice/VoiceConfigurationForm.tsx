@@ -77,13 +77,13 @@ function SectionHeader({
 }) {
   return (
     <div className="flex items-start gap-2.5">
-      <div className="w-8 h-8 rounded-xl bg-sidebar-accent flex items-center justify-center shrink-0">
-        <Icon className="w-4 h-4 text-brand-icon" strokeWidth={2} />
+      <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-sidebar-accent flex items-center justify-center shrink-0">
+        <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-brand-icon" strokeWidth={2} />
       </div>
       <div className="min-w-0 flex-1">
         <h3 className="text-sm font-semibold text-foreground leading-tight">{title}</h3>
         {description ? (
-          <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{description}</p>
+          <p className="text-xs text-muted-foreground mt-0.5 leading-snug line-clamp-2 sm:line-clamp-none">{description}</p>
         ) : null}
       </div>
     </div>
@@ -127,9 +127,9 @@ export function VoiceConfigurationForm({
   }, [value.ttsProvider, value.ttsModel]);
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2 sm:space-y-3">
       {/* Agent */}
-      <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-3">
+      <div className="rounded-lg border border-border bg-muted/30 p-3 sm:p-4 space-y-2 sm:space-y-3">
         <SectionHeader
           icon={Bot}
           title="Agent"
@@ -160,7 +160,7 @@ export function VoiceConfigurationForm({
       </div>
 
       {/* Voice LLM */}
-      <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-3">
+      <div className="rounded-lg border border-border bg-muted/30 p-3 sm:p-4 space-y-2 sm:space-y-3">
         <SectionHeader
           icon={BrainCircuit}
           title="Voice LLM"
@@ -199,7 +199,7 @@ export function VoiceConfigurationForm({
       </div>
 
       {/* Speech to text */}
-      <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-3">
+      <div className="rounded-lg border border-border bg-muted/30 p-3 sm:p-4 space-y-2 sm:space-y-3">
         <SectionHeader
           icon={Mic}
           title="Speech to text"
@@ -257,7 +257,7 @@ export function VoiceConfigurationForm({
       </div>
 
       {/* Text to speech */}
-      <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-3">
+      <div className="rounded-lg border border-border bg-muted/30 p-3 sm:p-4 space-y-2 sm:space-y-3">
         <SectionHeader
           icon={Volume2}
           title="Text to speech"
@@ -339,7 +339,7 @@ export function VoiceConfigurationForm({
       </div>
 
       {/* Advanced */}
-      <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-3">
+      <div className="rounded-lg border border-border bg-muted/30 p-3 sm:p-4 space-y-2 sm:space-y-3">
         <SectionHeader
           icon={Settings2}
           title="Advanced"

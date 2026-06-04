@@ -520,24 +520,24 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
                 key={p.id}
                 className="overflow-hidden rounded-lg border border-border"
               >
-                  <div className="flex min-h-[4.5rem] items-center gap-2 pr-3">
+                  <div className="flex min-h-[3.5rem] sm:min-h-[4.5rem] items-center gap-2 pr-2 sm:pr-3">
                     {/* Logo + identity open the full-detail modal; the action
                         buttons stay separate so they aren't nested in a button. */}
                     <button
                       type="button"
                       onClick={() => setDetailProvider(p)}
                       title="View provider details"
-                      className="flex flex-1 min-w-0 items-center gap-3 self-stretch text-left transition-colors hover:bg-accent/30 group"
+                      className="flex flex-1 min-w-0 items-center gap-2 sm:gap-3 self-stretch text-left transition-colors hover:bg-accent/30 group"
                     >
                     <ProviderLogo
                       providerId={p.provider}
                       name={providerName}
-                      className="h-[4.5rem] w-[4.5rem] rounded-none border-r border-border ring-0"
+                      className="h-[3.5rem] w-[3.5rem] sm:h-[4.5rem] sm:w-[4.5rem] rounded-none border-r border-border ring-0"
                       fallbackClassName={providerColor(p.provider)}
                       fallback={p.source === "env" ? (
-                        <Globe className="w-9 h-9" />
+                        <Globe className="w-7 h-7 sm:w-9 sm:h-9" />
                       ) : p.type === "oauth" ? (
-                        <Shield className="w-9 h-9" />
+                        <Shield className="w-7 h-7 sm:w-9 sm:h-9" />
                       ) : (
                         undefined
                       )}
@@ -590,11 +590,11 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
                     </button>
 
                     <div className="flex items-center gap-0.5 shrink-0">
-                      {/* Test button */}
+                      {/* Test button — label hidden on mobile, icon only. */}
                       <button
                         onClick={() => void handleTest(p)}
                         disabled={test.status === "testing"}
-                        className="flex items-center gap-1 px-2 py-1 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
+                        className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
                         title="Test credential"
                       >
                         {test.status === "testing" ? (
@@ -606,7 +606,7 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
                         ) : (
                           <Zap className="w-4 h-4" />
                         )}
-                        <span className="text-xs">Test</span>
+                        <span className="hidden sm:inline text-xs">Test</span>
                       </button>
 
                       {/* Refresh / Re-auth button -- only for OAuth providers */}

@@ -377,7 +377,7 @@ export default function Alerts() {
                 return (
                   <div
                     key={spec.id}
-                    className={`rounded-lg border transition-colors ${
+                    className={`rounded-lg border transition-colors overflow-hidden ${
                       enabled ? "border-border bg-card" : "border-border/60 bg-muted/20"
                     }`}
                   >
@@ -386,48 +386,51 @@ export default function Alerts() {
                         running the primary button off the right edge once you
                         added the icon, label, description, Test, and On/Off
                         chips together. From sm: up the inline layout returns. */}
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 px-3 sm:px-5 py-4">
-                      <div className="flex items-start sm:items-center gap-2 sm:gap-3 min-w-0 flex-1">
-                        <div className={`shrink-0 flex items-center justify-center w-10 h-10 rounded-xl ${enabled ? "bg-brand-icon/10 text-brand-icon" : "bg-muted text-muted-foreground"}`}>
-                          {spec.id === "in-app" ? <Bell className="w-4 h-4" /> : <MessageCircle className="w-4 h-4" />}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-sm font-bold text-foreground">{spec.label}</span>
-                            {enabled && spec.id !== "in-app" && (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[hsl(var(--status-done))/0.12] text-[hsl(var(--status-done))]">
-                                <Check className="w-2.5 h-2.5" /> on
-                                {targets.length > 1 && <span className="ml-0.5">· {targets.length}</span>}
-                              </span>
-                            )}
-                            {spec.id === "in-app" && (
-                              <span className="text-[11px] text-muted-foreground">always on</span>
-                            )}
-                          </div>
-                          <p className="text-xs text-muted-foreground mt-0.5 leading-snug sm:truncate">
-                            {enabled && targets.length === 0 ? "" : spec.blurb}
-                          </p>
-                        </div>
+                    {/* Single tight row on every breakpoint: icon · (title +
+                        single-line blurb) · action buttons. items-center keeps
+                        the button vertically centered with the title so the
+                        card feels balanced; truncate stops the blurb wrapping
+                        and pushing the height. */}
+                    <div className="flex items-center gap-2 sm:gap-3 px-2 sm:px-5 py-2.5 sm:py-4 min-w-0">
+                      <div className={`shrink-0 flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-xl ${enabled ? "bg-brand-icon/10 text-brand-icon" : "bg-muted text-muted-foreground"}`}>
+                        {spec.id === "in-app" ? <Bell className="w-4 h-4" /> : <MessageCircle className="w-4 h-4" />}
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto flex-wrap justify-end">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-bold text-foreground">{spec.label}</span>
+                          {enabled && spec.id !== "in-app" && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[hsl(var(--status-done))/0.12] text-[hsl(var(--status-done))]">
+                              <Check className="w-2.5 h-2.5" /> on
+                              {targets.length > 1 && <span className="ml-0.5">· {targets.length}</span>}
+                            </span>
+                          )}
+                          {spec.id === "in-app" && (
+                            <span className="text-[11px] text-muted-foreground">always on</span>
+                          )}
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-0.5 leading-snug truncate">
+                          {enabled && targets.length === 0 ? "" : spec.blurb}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                         {enabled && spec.id !== "in-app" && (
                           <button
                             onClick={() => void testChannel(spec.id)}
                             disabled={state === "testing"}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-accent disabled:opacity-50 cursor-pointer transition-colors"
+                            className="inline-flex items-center gap-1 rounded-full border border-border px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-accent disabled:opacity-50 cursor-pointer transition-colors"
                             title="Send a test notification to all configured targets"
                           >
                             {state === "ok" ? <Check className="w-3 h-3 text-[hsl(var(--status-done))]" /> :
                              state === "fail" ? <AlertTriangle className="w-3 h-3 text-destructive" /> :
                              <Send className="w-3 h-3" />}
-                            <span>{state === "testing" ? "Testing…" : state === "ok" ? "Test sent" : state === "fail" ? "Failed" : "Test"}</span>
+                            <span className="hidden sm:inline">{state === "testing" ? "Testing…" : state === "ok" ? "Test sent" : state === "fail" ? "Failed" : "Test"}</span>
                           </button>
                         )}
                         {spec.id !== "in-app" && (
                           enabled ? (
                             <button
                               onClick={() => void disableChannel(spec.id)}
-                              className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-destructive hover:border-destructive/40 cursor-pointer transition-colors"
+                              className="inline-flex items-center gap-1 rounded-full border border-border px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-muted-foreground hover:text-destructive hover:border-destructive/40 cursor-pointer transition-colors"
                               title="Turn off -- removes all targets for this channel"
                             >
                               <Power className="w-3 h-3" />
@@ -436,7 +439,7 @@ export default function Alerts() {
                           ) : (
                             <button
                               onClick={() => setExpandedId(isExpanded ? null : spec.id)}
-                              className="inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-3 py-1.5 text-xs font-semibold hover:bg-primary/90 cursor-pointer transition-colors"
+                              className="inline-flex items-center gap-1 rounded-full bg-primary text-primary-foreground px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold hover:bg-primary/90 cursor-pointer transition-colors"
                             >
                               Turn on
                               <ChevronDown className={`w-3 h-3 transition-transform ${isExpanded ? "rotate-180" : ""}`} />
