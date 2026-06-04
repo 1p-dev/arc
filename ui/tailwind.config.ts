@@ -125,6 +125,13 @@ export default {
           "60%": { opacity: "1", transform: "scale(1.06)" },
           "100%": { opacity: "1", transform: "scale(1)" },
         },
+        // Zoom + bounce a recent-agent card in when it (re)enters the row.
+        "card-bounce-in": {
+          "0%": { opacity: "0", transform: "scale(0.3)" },
+          "55%": { opacity: "1", transform: "scale(1.12)" },
+          "75%": { transform: "scale(0.96)" },
+          "100%": { opacity: "1", transform: "scale(1)" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
@@ -134,6 +141,7 @@ export default {
         "thinking-3": "thinking 1.2s ease-in-out 0.4s infinite",
         // Fade + slight overshoot bounce when the brand logo first paints.
         "logo-pop": "logo-pop 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) both",
+        "card-bounce-in": "card-bounce-in 0.42s ease-out both",
       },
     },
   },

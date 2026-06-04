@@ -35,6 +35,8 @@ interface ChatModelContextValue {
   activeModel: string | null;
   /** Resolved model: session override > per-agent model > global default. */
   effectiveModel: string | null;
+  /** The global default model (from config), regardless of session/agent override. */
+  defaultModel: string | null;
   /** Select a model. Sends `/model` immediately on a live chat; on a not-yet-
    *  started chat it only records the choice (the first message carries it). */
   selectModel: (modelId: string | null) => void;
@@ -168,6 +170,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
           value={{
             activeModel,
             effectiveModel,
+            defaultModel,
             selectModel,
             selectEffort,
             selectFast,

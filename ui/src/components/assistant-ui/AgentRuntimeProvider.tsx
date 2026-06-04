@@ -8,8 +8,9 @@ import {
 import type { ThreadMessageLike as AuiThreadMessageLike } from "@assistant-ui/react";
 import { toast } from "sonner";
 import type { SessionMessage } from "@/contexts/SessionContext";
-import { useSession } from "@/contexts/SessionContext";
+import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
 import { useGateway } from "@/gateway/hooks";
+import { recordAgentUsage } from "@/hooks/useAgentUsage";
 import { VoiceSendProvider, type VoiceSendFn } from "@/contexts/VoiceSendContext";
 import {
   useChatSync,
@@ -67,6 +68,12 @@ interface MessageWindowCtx {
 }
 const MessageWindowContext = createContext<MessageWindowCtx>({ hasOlder: false, loadOlder: () => {}, adjustedScrollIndex: undefined });
 export function useMessageWindow() { return useContext(MessageWindowContext); }
+
+// Loading-history signal -- lets the Thread drive its open skeleton off the
+// single authoritative loader (useChatSync) rather than a separate seed fetch
+// in SessionContext. True until useChatSync's first history fetch resolves.
+const ChatLoadingContext = createContext(false);
+export function useChatLoadingHistory() { return useContext(ChatLoadingContext); }
 
 interface ChatComposerCtx {
   sessionKey: string;
@@ -270,6 +277,7 @@ export function AgentRuntimeProvider({
     queuedMessages,
     queuedCount,
     isRunning,
+    isLoadingHistory,
     isQueuePaused,
     modelOverride,
     hasMoreOlder,
@@ -455,6 +463,10 @@ export function AgentRuntimeProvider({
         chatActiveFiredRef.current = true;
         setChatActive(true);
         onChatStartedRef.current?.(effectiveKey);
+        // Operator actually started a chat with this agent -> record usage
+        // (ranks the selector / agents page / quick-switch row). Fires once
+        // per chat thanks to the chatActiveFiredRef guard.
+        recordAgentUsage(gateway, parseAgentIdFromKey(effectiveKey) ?? agentName);
         // Brand-new chat (no explicit sessionKey): drain the picker's deferred
         // overrides into this first turn. After this the picker switches to
         // live mode (chatStartedRef), so subsequent picks send directives.
@@ -606,6 +618,7 @@ export function AgentRuntimeProvider({
       chatActiveFiredRef.current = true;
       setChatActive(true);
       onChatStartedRef.current?.(effectiveKey);
+      recordAgentUsage(gateway, parseAgentIdFromKey(effectiveKey) ?? agentName);
       if (!sessionKey) {
         const drained = consumePendingSessionSettings();
         if (Object.keys(drained).length > 0) firstTurnOverrides = drained;
@@ -678,6 +691,7 @@ export function AgentRuntimeProvider({
       chatActiveFiredRef.current = true;
       setChatActive(true);
       onChatStartedRef.current?.(effectiveKey);
+      recordAgentUsage(gateway, parseAgentIdFromKey(effectiveKey) ?? agentName);
       // Streaming voice has its own model config; just leave defer-mode so the
       // picker switches to live switching once the session is active.
       chatStartedRef.current = true;
@@ -756,9 +770,11 @@ export function AgentRuntimeProvider({
       <ChatUploadProgressContext.Provider value={uploadProgress}>
       <ChatComposerContext.Provider value={chatComposerCtx}>
       <MessageWindowContext.Provider value={messageWindowCtx}>
+      <ChatLoadingContext.Provider value={isLoadingHistory}>
         <AssistantRuntimeProvider runtime={runtime}>
           {children}
         </AssistantRuntimeProvider>
+      </ChatLoadingContext.Provider>
       </MessageWindowContext.Provider>
       </ChatComposerContext.Provider>
       </ChatUploadProgressContext.Provider>

@@ -2,8 +2,8 @@
 // states, the message list, and the composer + voice orb. Wires the message
 // callbacks and streaming flags into context for the message components.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { ThreadPrimitive, ComposerPrimitive } from "@assistant-ui/react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
+import { ThreadPrimitive, ComposerPrimitive, useMessage } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
 import { ArrowDown, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -13,13 +13,36 @@ import FlowingRope from "@/components/FlowingRope";
 import { SubagentInlineToggle } from "@/components/chat/HandoffCard";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useMessageWindow, useChatLoadingHistory } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { ArtifactStreamingContext, HandoffContext, MessageCallbacksContext, NowContext, type MessageCallbacks } from "./contexts";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
 import { UserMessage } from "./UserMessage";
 import { AssistantMessage } from "./AssistantMessage";
 import { SystemMessage } from "./SystemMessage";
+
+/** Entrance bounce for genuinely-new messages. Gating on message recency
+ *  (createdAt within ~2.5s of mount) -- not a global "live" flag -- means the
+ *  initial history load and scroll-up load-older (both old timestamps) never
+ *  bounce; only a fresh send or streamed reply does. Latched at mount via
+ *  useState so streaming / poll / reconcile re-renders never re-fire it. The
+ *  bounce is transform-only (see `.bounce-in`) so it can't reflow neighbours. */
+function withBounceIn(Comp: ComponentType): ComponentType {
+  return function BounceInMessage() {
+    const message = useMessage();
+    const [bounce] = useState(
+      () => message.createdAt instanceof Date && Date.now() - message.createdAt.getTime() < 2500,
+    );
+    if (!bounce) return <Comp />;
+    return (
+      <div className="bounce-in">
+        <Comp />
+      </div>
+    );
+  };
+}
+const BounceUserMessage = withBounceIn(UserMessage);
+const BounceAssistantMessage = withBounceIn(AssistantMessage);
 
 /** Reports mount/unmount so the parent can track whether the thread is empty. */
 function EmptyStateTracker({ onChange }: { onChange: (empty: boolean) => void }) {
@@ -355,6 +378,11 @@ const Thread = ({
   // Message window (progressive loading for large threads)
   const { hasOlder, loadOlder, adjustedScrollIndex } = useMessageWindow();
 
+  // Single-loader skeleton signal: true until useChatSync's first history fetch
+  // resolves. Drives the open skeleton now that SessionContext no longer does a
+  // separate seed fetch (the `historyLoading` prop is kept as a fallback).
+  const isLoadingHistory = useChatLoadingHistory();
+
   // When scrolling to a specific message, suppress the viewport's default
   // scroll-to-bottom behaviour so they don't fight each other.
   const hasScrollTarget = adjustedScrollIndex != null;
@@ -474,7 +502,9 @@ const Thread = ({
     <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center border-2 border-transparent data-[dragging]:border-dashed data-[dragging]:border-primary/40 transition-colors">
       <div className={`w-full ${compact ? "px-3 pt-2" : "max-w-[720px] mx-auto pt-2"}`}>
         <div className="flex justify-end items-center gap-2">
-          <SubagentInlineToggle />
+          {/* Subagent toggle is meaningless on the empty new-chat landing
+              (no thread, no subagents) -- only show it on a real thread. */}
+          {!centered && <SubagentInlineToggle />}
           {topRight}
         </div>
       </div>
@@ -488,7 +518,7 @@ const Thread = ({
       )}
       <ThreadPrimitive.Viewport
         ref={viewportRef}
-        className={cn("scrollbar-thin flex flex-col min-h-0 transition-all duration-300 ease-out", centered ? "p-0" : "p-4")}
+        className={cn("scrollbar-thin [scrollbar-gutter:stable_both-edges] flex flex-col min-h-0 transition-all duration-300 ease-out", centered ? "p-0" : "p-4")}
         style={{ flexGrow: centered ? 0 : 1 }}
         autoScroll={!suppressAutoScroll}
         scrollToBottomOnInitialize={!suppressAutoScroll}
@@ -503,7 +533,7 @@ const Thread = ({
               so it doesn't read as "still loading" forever. The centred landing
               and other no-key surfaces keep their welcome message. */}
           {!centered && voiceSessionKey && !voiceMode ? (
-            historyLoading || threadIsRunning ? (
+            historyLoading || isLoadingHistory || threadIsRunning ? (
               <ChatSkeleton />
             ) : (
               emptySessionHint
@@ -517,8 +547,8 @@ const Thread = ({
         {hasOlder && <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} />}
         <ThreadPrimitive.Messages
           components={{
-            UserMessage,
-            AssistantMessage,
+            UserMessage: BounceUserMessage,
+            AssistantMessage: BounceAssistantMessage,
             SystemMessage,
           }}
         />

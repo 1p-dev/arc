@@ -157,6 +157,10 @@ export interface UseChatSyncResult {
   queuedMessages: QueuedChatMessagePreview[];
   queuedCount: number;
   isRunning: boolean;
+  /** True until the first history fetch for this session resolves. Lets the
+   *  Thread drive its open skeleton off the single authoritative loader instead
+   *  of a separate seed fetch in SessionContext. */
+  isLoadingHistory: boolean;
   isQueuePaused: boolean;
   /** Session-level model override (provider/model) from the server, if any. */
   modelOverride: string | null;
@@ -708,6 +712,13 @@ export function useChatSync(
   const [serverMessages, setServerMessages] = useState<RawChatMessage[]>(
     () => options?.initialMessages ?? [],
   );
+  // True until the first authoritative fetch resolves for this session. The hook
+  // remounts per session (ChatArtifactWorkspace keys on the session key) so this
+  // re-initialises each open. A seeded session starts false -- it already has
+  // content to show, so no skeleton.
+  const [isLoadingHistory, setIsLoadingHistory] = useState(
+    () => (options?.initialMessages?.length ?? 0) === 0,
+  );
   // Older history pages loaded on demand via chat.history.page (server-backed
   // pagination beyond the polled tail). Kept separate from serverMessages so the
   // poll / stream / merge logic is completely untouched; combined only at render
@@ -1074,7 +1085,9 @@ export function useChatSync(
     // dependency of this effect.
     if (serverMessagesRef.current.length > 0) lastMsgCountRef.current = serverMessagesRef.current.length;
     void doFetch().then(() => {
-      if (isMountedRef.current) schedulePoll();
+      if (!isMountedRef.current) return;
+      setIsLoadingHistory(false);
+      schedulePoll();
     });
 
     return () => {
@@ -2285,6 +2298,7 @@ export function useChatSync(
     queuedMessages,
     queuedCount,
     isRunning,
+    isLoadingHistory,
     isQueuePaused,
     modelOverride,
     hasMoreOlder,

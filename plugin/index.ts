@@ -125,6 +125,7 @@ import { loadAgentOwnershipCache } from "./src/agent-ownership.js";
 import { loadSecretStoreCache } from "./src/dynamic-tools/secret-store.js";
 import { registerAllOnBoot as registerDynamicToolsOnBoot } from "./src/dynamic-tools/registrar.js";
 import { registerSiteSettingsRpc } from "./src/site-settings.js";
+import { registerAgentUsageRpc } from "./src/rpc/agent-usage.js";
 import { getBuildInfo } from "./src/build-info.js";
 const teamOrchestration = {
   id: "team-orchestration",
@@ -399,6 +400,10 @@ const teamOrchestration = {
     installVoiceTunnelAndRpcs(api, stateDir);
 
     registerSiteSettingsRpc(api, stateDir);
+
+    // Cross-device agent usage tracking (ranks the agent selector + quick-switch
+    // row). Recorded from the UI's chat-start path. See src/rpc/agent-usage.ts.
+    registerAgentUsageRpc(api);
 
     // Self-heal the hosted branding assets on boot: regenerate the resized
     // logo/favicon/icon set + manifest from the current site settings if the

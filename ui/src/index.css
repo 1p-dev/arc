@@ -704,6 +704,24 @@
   .fade-in-soft { animation: none; }
 }
 
+/* Entrance bounce for genuinely-new chat elements (a fresh send / streamed
+   reply, the thinking element). Transform-only (translateY) + opacity so it
+   animates paint, never layout -- it cannot reflow or shove neighbours, which
+   is what kept the thread jitter-free. The small negative overshoot at 55% is
+   the "bounce". Applied (in Thread.tsx) only to messages whose createdAt is
+   recent, so the initial history load and scroll-up load-older never bounce. */
+@keyframes bounce-in {
+  0%   { opacity: 0; transform: translateY(8px); }
+  55%  { opacity: 1; transform: translateY(-2px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+.bounce-in {
+  animation: bounce-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bounce-in { animation: none; }
+}
+
 /* Chat thread open reveal -- the whole message list fades in once when a chat
    is opened/switched (the Thread remounts per session). Applied to the shared
    messages container in Thread.tsx, so every chat surface and every message /

@@ -447,7 +447,7 @@ export const ActivityGroup = ({ parts, isActive, model, usage }: {
       />
     ))}
     {showBox && (
-    <div className={`my-2 rounded-lg overflow-hidden ${isActive ? "border-pulse" : "border border-border"}`}>
+    <div className={`my-2 rounded-lg overflow-hidden ${isActive ? "border-pulse" : "border-2 border-border"}`}>
       <button
         type="button"
         onClick={() => setExpanded(!expanded)}

@@ -7,9 +7,7 @@ import {
   useRef,
   type ReactNode,
 } from "react";
-import type { GatewayClient } from "@/gateway/client";
 import { GatewayContext } from "@/gateway/store";
-import { extractSeedMeta } from "@/lib/message-converter";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -27,14 +25,6 @@ export interface ChatContentBlock {
   tool_use_id?: string;
   content?: string | ChatContentBlock[];
   is_error?: boolean;
-  [key: string]: unknown;
-}
-
-/** Raw message shape returned by the `chat.history` RPC. */
-interface ChatHistoryMessage {
-  role: string;
-  content?: string | ChatContentBlock[];
-  text?: string;
   [key: string]: unknown;
 }
 
@@ -82,7 +72,7 @@ interface SessionContextValue {
   chatActive: boolean;
   /** Mark the implicit chat as active (messages have been sent). */
   setChatActive: (active: boolean) => void;
-  /** Continue an existing session: fetches full history and sets active. */
+  /** Continue an existing session: records it active. useChatSync loads its history. */
   continueSession: (sessionKey: string) => Promise<void>;
   /** Start a fresh session for an agent (generates a new key, no history). */
   newSession: (agentId: string) => void;
@@ -123,66 +113,6 @@ function generateSessionKey(agentId: string): string {
   return `agent:${agentId}:aa:${crypto.randomUUID()}`;
 }
 
-/** Extract content from a chat.history message, preserving rich blocks. */
-function extractContent(msg: ChatHistoryMessage): string | ChatContentBlock[] | null {
-  // Array content -- preserve as-is for rich rendering
-  if (Array.isArray(msg.content) && msg.content.length > 0) {
-    return msg.content;
-  }
-
-  // String content
-  if (typeof msg.content === "string" && msg.content) return msg.content;
-
-  // Fallback to .text field (some transcript formats use this)
-  if (typeof msg.text === "string" && msg.text) return msg.text;
-
-  return null;
-}
-
-/** Fetch full session history via the `chat.history` RPC. */
-async function fetchChatHistory(
-  gw: GatewayClient,
-  sessionKey: string,
-): Promise<SessionMessage[]> {
-  const res = await gw.request("chat.history", {
-    sessionKey,
-    // Matches useChatSync's HISTORY_FETCH_LIMIT. (This seed fetch is slated for
-    // removal under the single-loader work; kept in sync until then.)
-    limit: 175,
-  });
-  if (!res.ok || !res.payload) {
-    throw new Error(
-      (res.error as { message?: string } | undefined)?.message ?? "chat.history failed",
-    );
-  }
-  const payload = res.payload as { messages?: ChatHistoryMessage[] };
-  const raw = payload.messages ?? [];
-
-  const messages: SessionMessage[] = [];
-  for (const msg of raw) {
-    const meta = extractSeedMeta(msg as Record<string, unknown>);
-    // Include compaction boundary markers (role "system") so the divider seeds
-    // on the first paint; they carry no display content (the divider renders
-    // from metadata), so they bypass the content check below.
-    if (msg.role !== "user" && msg.role !== "assistant" && !meta.compaction) continue;
-    const content = meta.compaction ? "" : extractContent(msg);
-    if (content == null) continue;
-    const rawTs = msg.timestamp ?? msg.createdAt ?? msg.created_at;
-    const createdAt = rawTs ? new Date(rawTs as string | number) : undefined;
-    messages.push({
-      role: msg.role as SessionMessage["role"],
-      content,
-      createdAt,
-      id: meta.messageId,
-      transcriptSeqs: meta.transcriptSeqs,
-      model: meta.model,
-      usage: meta.usage,
-      compaction: meta.compaction,
-    });
-  }
-  return messages;
-}
-
 // ---------------------------------------------------------------------------
 // Context
 // ---------------------------------------------------------------------------
@@ -199,34 +129,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const fetchRef = useRef(0);
 
+  // useChatSync is the single authoritative loader for the thread: it fetches
+  // chat.history itself and drives the open skeleton via its isLoadingHistory
+  // signal. continueSession therefore only records which session is active --
+  // no redundant chat.history fetch here, and no lossy seed (it dropped
+  // toolResult rows) racing the live load. Messages stay empty; the runtime
+  // loads them. Returns a resolved promise to keep the Promise<void> contract.
   const continueSession = useCallback(
-    async (sessionKey: string) => {
-      const id = ++fetchRef.current;
-      setLoading(true);
-
-      try {
-        const messages = await fetchChatHistory(gw, sessionKey);
-        if (id !== fetchRef.current) return; // stale
-
-        setActiveSession({
-          key: sessionKey,
-          agentId: parseAgentIdFromKey(sessionKey),
-          messages,
-        });
-      } catch {
-        if (id !== fetchRef.current) return;
-        // Even if history fetch fails, set the session so we can still continue
-        // (the agent RPC will load full context from disk).
-        setActiveSession({
-          key: sessionKey,
-          agentId: parseAgentIdFromKey(sessionKey),
-          messages: [],
-        });
-      } finally {
-        if (id === fetchRef.current) setLoading(false);
-      }
+    (sessionKey: string): Promise<void> => {
+      fetchRef.current++;
+      setLoading(false);
+      setActiveSession({
+        key: sessionKey,
+        agentId: parseAgentIdFromKey(sessionKey),
+        messages: [],
+      });
+      return Promise.resolve();
     },
-    [gw],
+    [],
   );
 
   const newSession = useCallback((agentId: string) => {
