@@ -11,7 +11,6 @@ import {
 import { workspaceList } from "../tools/workspace-manager.js";
 import { emitWorkspaceFilesUpdated } from "../events/publishers.js";
 import { detectToolFailure, recordToolFailure } from "../turn-failures.js";
-import { recordToolCallOutcome } from "../tool-not-found-tracker.js";
 
 /** Tool names whose successful invocation should emit workspace.files.updated. */
 const FILE_WRITE_TOOLS = new Set(["write", "edit"]);
@@ -76,19 +75,12 @@ export function installLlmCaptureHooks(api: OpenClawPluginApi): void {
         // success-after-failure hint and trigger an unwanted save-the-lesson
         // ceremony on the next successful call. See EXPLORATORY_ERROR_CODES.
         if (failure && !failure.exploratory) recordToolFailure(sessionKey, tn, failure.summary);
-        // Track consecutive "Tool X not found" failures so the next prompt
-        // build can break the agent out of a retry loop with a strong
-        // warning. Catches the long-tail case where the in-memory promotion
-        // store died (gateway restart) AND disk persistence + history
-        // self-healing both missed.
-        recordToolCallOutcome({
-          sessionKey,
-          toolName: typeof tn === "string" ? tn : undefined,
-          isError: !!event?.isError,
-          resultText: typeof rawResult === "string"
-            ? rawResult
-            : (typeof event?.error === "string" ? event.error : ""),
-        });
+        // NOTE: consecutive-failure loop counting (the "Tool X not found" /
+        // repeated-identical-failure tracker) now happens in the
+        // before_message_write hook (assistant-images.ts), synchronous with the
+        // inline STOP-directive decision. Doing it there — on the tool-result
+        // channel — is what lets the loop-break fire mid-run, and keeping it in a
+        // single place avoids double-counting the streak.
       }
     } catch { /* never break the hook chain on failure tracking */ }
 

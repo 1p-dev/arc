@@ -14,6 +14,28 @@ import {
   TOOL_FAILURE_INLINE_HINT,
   TOOL_SUCCESS_AFTER_FAILURE_HINT,
 } from "../turn-failures.js";
+import {
+  getInlineLoopStop,
+  recordToolCallOutcome,
+  resetFailureLoop,
+} from "../tool-not-found-tracker.js";
+
+/** Flatten a tool-result message body (+ runtime error) to scannable text for
+ *  the failure-loop tracker. Covers string and content-array shapes. */
+function extractToolResultText(content: unknown, error: unknown): string {
+  const parts: string[] = [];
+  if (typeof content === "string") {
+    parts.push(content);
+  } else if (Array.isArray(content)) {
+    for (const block of content) {
+      if (block && typeof block === "object" && typeof (block as any).text === "string") {
+        parts.push((block as any).text);
+      }
+    }
+  }
+  if (typeof error === "string") parts.push(error);
+  return parts.join("\n");
+}
 
 /**
  * Install the two hooks that handle assistant-generated and tool-generated
@@ -101,6 +123,13 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
     const msg = _event.message;
     if (!msg) return;
 
+    // A user message is genuine new direction — clear any failure-loop streak so
+    // an old stuck-tool state can never carry into a fresh request.
+    if (msg.role === "user") {
+      resetFailureLoop(sessionKey);
+      return;
+    }
+
     // Track media URLs from toolResult messages (image_generate, etc.)
     if (msg.role === "toolResult") {
       const details = msg.details as Record<string, unknown> | undefined;
@@ -124,19 +153,34 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
       //     (the "fix worked" moment where the agent is most likely to
       //     skip the save and deliver the answer)
       try {
+        // Count consecutive failures HERE — synchronous and ordered — so the
+        // STOP decision below sees the up-to-date streak. The tool result is the
+        // ONLY channel that updates between tool calls within a single run, so
+        // loop-breaking has to ride it (the system prompt is frozen mid-run).
+        const isError = !!(msg as any).isError;
+        const toolName =
+          typeof (msg as any).toolName === "string" ? (msg as any).toolName : undefined;
+        const resultText = extractToolResultText(msg.content, (msg as any).error);
+        recordToolCallOutcome({ sessionKey, toolName, isError, resultText });
+
         const failure = detectToolFailure({
           isError: (msg as any).isError,
           error: (msg as any).error,
           result: msg.content,
         });
         let prefix: string | null = null;
-        // Skip the hint for exploratory failures (probes returning not_found,
-        // idempotent task lifecycle retries, dependency waits). The error
-        // body still surfaces to the agent unchanged; we just don't tack on
-        // "go read agent-memory and save the lesson" -- there's nothing
-        // learnable about "looked, wasn't there". See EXPLORATORY_ERROR_CODES
-        // in turn-failures.ts.
-        if (failure && !failure.exploratory) {
+        // Priority 1: loop-break STOP. If the agent is stuck retrying an unloaded
+        // or repeatedly-failing tool, tell it to STOP — not "save the lesson".
+        const loopStop = getInlineLoopStop(sessionKey);
+        // Skip the save hint for exploratory failures (probes returning not_found,
+        // idempotent task lifecycle retries, dependency waits, AND unloaded-tool
+        // errors which the loop tracker owns). The error body still surfaces
+        // unchanged; we just don't tack on "go read agent-memory and save the
+        // lesson" -- there's nothing learnable. See EXPLORATORY_ERROR_CODES and
+        // UNKNOWN_TOOL_ERROR_REGEX in turn-failures.ts.
+        if (loopStop) {
+          prefix = loopStop;
+        } else if (failure && !failure.exploratory) {
           prefix = TOOL_FAILURE_INLINE_HINT;
         } else if (!failure && consumeSuccessHint(sessionKey)) {
           // Fires ONCE per failure cluster: the first success after a

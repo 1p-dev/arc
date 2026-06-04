@@ -95,6 +95,19 @@ export const TOOL_SUCCESS_AFTER_FAILURE_HINT =
  * failures (`spawn_failed`), not for unexpected schema/data issues.
  * Those are real lessons the agent should save.
  */
+/**
+ * "Tool X not found" / "is not available" — the model called a tool that is not
+ * loaded in this session. This is NOT a save-the-lesson moment: there is nothing
+ * to learn (the fix is "load it or stop calling it"), and the dedicated
+ * consecutive-failure loop tracker (tool-not-found-tracker.ts) already owns this
+ * case with a targeted STOP directive on the tool-result channel. Classifying it
+ * exploratory here suppresses the redundant "read agent-memory and save the
+ * lesson" ceremony that otherwise fired on every iteration of a not-found loop
+ * (it both wasted Opus turns and competed with the real STOP message). See the
+ * 440x `process`-not-found incident.
+ */
+const UNKNOWN_TOOL_ERROR_REGEX = /\btool\s+["'`]?[A-Za-z0-9_:.-]+["'`]?\s+(?:not found|is not available)\b/i;
+
 const EXPLORATORY_ERROR_CODES: ReadonlySet<string> = new Set([
   // Resource probes: file/path doesn't exist, search returned nothing.
   // workspace_read_file / workspace_search / context_search / agent_inspect
@@ -147,8 +160,11 @@ export function detectToolFailure(input: {
   if (input?.isError === true) {
     const r = input.result ?? input.content;
     // isError flag bypasses the exploratory check -- runtime flagged
-    // this as an error; assume the agent should learn from it.
-    return { summary: summariseError(typeof r === "string" ? r : JSON.stringify(r ?? "isError flag")), exploratory: false };
+    // this as an error; assume the agent should learn from it. EXCEPT
+    // "Tool X not found" / "is not available", which is owned by the
+    // loop tracker, not the save-the-lesson ceremony (see regex note above).
+    const summary = summariseError(typeof r === "string" ? r : JSON.stringify(r ?? "isError flag"));
+    return { summary, exploratory: UNKNOWN_TOOL_ERROR_REGEX.test(summary) };
   }
   if (input?.error) {
     return { summary: summariseError(input.error), exploratory: false };
@@ -189,7 +205,12 @@ export function detectToolFailure(input: {
       .join("\n");
   }
   if (text && /^\s*error\b|unexpected EOF|command not found|permission denied|connection refused|HTTP\/[\d.]+\s+[45]\d\d|\(Command exited with code [^0]/i.test(text)) {
-    return { summary: summariseError(text), exploratory: false };
+    return { summary: summariseError(text), exploratory: UNKNOWN_TOOL_ERROR_REGEX.test(text) };
+  }
+  // "Tool X not found" on its own doesn't match the shell-error markers above,
+  // but it IS a failure the loop tracker must see surfaced as exploratory.
+  if (text && UNKNOWN_TOOL_ERROR_REGEX.test(text)) {
+    return { summary: summariseError(text), exploratory: true };
   }
   return null;
 }
