@@ -1,7 +1,4 @@
 import { randomUUID } from "crypto";
-import { statSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import type { PluginLogger } from "openclaw/plugin-sdk";
 import {
   appendActivity,
@@ -19,7 +16,7 @@ import {
   saveTasks,
   updateRun,
 } from "./registry.js";
-import { ensureJobWorkspace, makeCoordinationSessionKey } from "./coordination-context.js";
+import { ensureJobWorkspace, makeCoordinationSessionKey, transcriptAgeMs } from "./coordination-context.js";
 import { buildJobResumePrompt } from "./job-prompt.js";
 import { pollRunningSyncOperations } from "./tools/workspace-sync.js";
 import { createTaggedLogger, type TaggedLogger } from "./log.js";
@@ -169,33 +166,6 @@ async function resetTask(job: Job, task: Task, tasks: Task[], reason: string, lo
 }
 
 /**
- * Best-effort transcript path resolution for an arbitrary sessionKey.
- * Returns null when the agent/session metadata can't be located -- callers
- * treat that as "session unknown, skip the idleness gate" rather than
- * failing closed.
- */
-function resolveTranscriptPathForSession(sessionKey: string): string | null {
-  // sessionKey shape: "agent:<agentId>:..." or bare "<agentId>"
-  const m = sessionKey.match(/^agent:([^:]+)/);
-  const agentId = m ? m[1] : (sessionKey.includes(":") ? null : sessionKey);
-  if (!agentId) return null;
-  const storePath = join(homedir(), ".openclaw", "agents", agentId, "sessions", "sessions.json");
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const raw = require("node:fs").readFileSync(storePath, "utf-8");
-    const store: Record<string, { sessionFile?: string; sessionId?: string }> = JSON.parse(raw);
-    const entry = store[sessionKey];
-    if (!entry) return null;
-    const sessionFile = entry.sessionFile
-      ?? (entry.sessionId ? join(homedir(), ".openclaw", "agents", agentId, "sessions", `${entry.sessionId}.jsonl`) : undefined);
-    if (!sessionFile) return null;
-    return sessionFile.startsWith("/") ? sessionFile : join(homedir(), ".openclaw", sessionFile);
-  } catch {
-    return null;
-  }
-}
-
-/**
  * Did the user post anything to this session after `since`? Used to decide
  * whether to reset the per-session nudge counter -- if the user re-engaged,
  * the quiet window is over and we can nudge again on fresh completions.
@@ -227,41 +197,9 @@ function userSpokeAfter(sessionKey: string, since: string): boolean {
  * nudges, which aren't time-critical.
  */
 function isSessionBusy(sessionKey: string): boolean {
-  const transcriptPath = resolveTranscriptPathForSession(sessionKey);
-  if (!transcriptPath) return false; // unknown -> don't gate
-  try {
-    const stats = statSync(transcriptPath);
-    return Date.now() - stats.mtimeMs < SESSION_BUSY_WINDOW_MS;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * How long ago (ms) the session's transcript file was last written, or
- * null if the path can't be resolved / stat fails. Used as a worker
- * liveness signal: a worker grinding through a long compile makes many
- * tool calls, each of which appends to the transcript, so a FRESH
- * transcript means the worker is alive even when it hasn't emitted a
- * task_log activity entry. This is the deterministic backstop for the
- * false "agent likely died" reap -- the proof-of-life task_log prompt
- * in the worker skill is the visibility layer on top, but the LLM can
- * forget it or sit in a single long generation, so the transcript
- * mtime is what actually prevents the duplicate-worker respawn.
- *
- * Returns null (not Infinity) when unknown so callers can distinguish
- * "definitely stale" from "can't tell" and fail safe (don't reap on
- * unknown).
- */
-function transcriptAgeMs(sessionKey: string): number | null {
-  const transcriptPath = resolveTranscriptPathForSession(sessionKey);
-  if (!transcriptPath) return null;
-  try {
-    const stats = statSync(transcriptPath);
-    return Date.now() - stats.mtimeMs;
-  } catch {
-    return null;
-  }
+  const age = transcriptAgeMs(sessionKey);
+  if (age === null) return false; // unknown -> don't gate
+  return age < SESSION_BUSY_WINDOW_MS;
 }
 
 /**
