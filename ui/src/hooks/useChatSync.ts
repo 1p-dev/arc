@@ -24,6 +24,7 @@ import type { TransformAssistantText } from "@/components/assistant-ui/AgentRunt
 import { OC_COMPACTING_SENTINEL } from "@/components/chat/CompactionRunningIndicator";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
+import { classifyLLMError } from "@/lib/llm-error-classifier";
 import {
   buildSignedWorkspaceFileUrl,
   extractAttachmentManifest,
@@ -214,6 +215,16 @@ interface HumanisedError {
 // otherwise) so the underlying error is still visible for debugging.
 function humaniseProviderError(raw: string): HumanisedError {
   const detail = extractErrorDetail(raw);
+
+  // Aborts (user Stop, superseded run, candidate timeout, dropped connection)
+  // must not render as a raw "Request was aborted." error bubble.
+  const classified = classifyLLMError(detail);
+  if (classified?.type === "aborted") {
+    return {
+      heading: "Response stopped",
+      body: classified.reason ?? "Stopped (reason unknown).",
+    };
+  }
 
   // OpenAI Codex / ChatGPT OAuth: plan-gated model rejection.
   // Example: {"detail":"The 'gpt-5.2-codex' model is not supported when using Codex with a ChatGPT account."}
@@ -1601,6 +1612,61 @@ export function useChatSync(
           });
         }
       }
+    });
+
+    return unsub;
+  }, [sessionKey, gateway, doFetch, resetStreamState, setIsRunning]);
+
+  // -------------------------------------------------------------------------
+  // Instant abort teardown -- react to the gateway's "chat" state:"aborted"
+  // broadcast the moment it arrives, instead of waiting for the run to unwind
+  // into a lifecycle:end. Without this the spinner keeps "thinking" after an
+  // abort (user Stop from another client, or a gateway-initiated stop) until
+  // the slower lifecycle/sessions.changed signal lands.
+  // -------------------------------------------------------------------------
+  useEffect(() => {
+    if (!sessionKey) return;
+
+    const unsub = gateway.on("chat", (raw: unknown) => {
+      const evt = raw as
+        | { runId?: string; sessionKey?: string; state?: string; abortReason?: string }
+        | undefined;
+      if (!evt || evt.state !== "aborted") return;
+      if (evt.sessionKey !== sessionKey) return;
+      // Only react to the run we're tracking (or react when we have none, to be
+      // safe after a reconnect/late-join).
+      if (activeRunIdRef.current && evt.runId && activeRunIdRef.current !== evt.runId) return;
+
+      chatDebug.log("state", "chat-aborted", { sessionKey, runId: evt.runId },
+        `reason=${evt.abortReason ?? "unknown"}`);
+
+      // Ignore any late agent events for this aborted run.
+      if (evt.runId) cancelledRunIdsRef.current.add(evt.runId);
+
+      // Stop processing immediately.
+      if (animFrameRef.current) {
+        cancelAnimationFrame(animFrameRef.current);
+        animFrameRef.current = null;
+      }
+      queuedSendGraceUntilRef.current = 0;
+      activeRunIdRef.current = null;
+      lastRunClearedAtRef.current = Date.now();
+      setIsRunning(false);
+      setStreamingMessage(null);
+      resetStreamState();
+      queueMicrotask(() => {
+        void pumpSendQueueRef.current?.();
+      });
+
+      // Reconcile with the authoritative transcript (pulls the persisted abort
+      // notice / cleaned aborted message). Guard against a newer run starting.
+      const gen = streamGenRef.current;
+      void doFetch().then(() => {
+        if (!isMountedRef.current) return;
+        if (streamGenRef.current !== gen) return;
+        setStreamingMessage(null);
+        resetStreamState();
+      });
     });
 
     return unsub;

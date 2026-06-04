@@ -25,6 +25,7 @@ import { MarkdownText } from "./markdown";
 import {
   ABORT_NOTICE_RE,
   ASYNC_COMMAND_RE,
+  parseAbortNoticeReason,
   parseErrorBubble,
   HEARTBEAT_OK_RE,
   HEARTBEAT_POLL_RE,
@@ -248,10 +249,12 @@ const AsyncCommandCard = () => (
   </div>
 );
 
-const AbortNoticeBadge = () => (
+const AbortNoticeBadge = ({ reason }: { reason?: string | null }) => (
   <div className="my-2 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 py-1.5">
     <Square className="w-3 h-3 text-[hsl(var(--status-warn))] shrink-0 fill-orange-500" />
-    <span className="text-xs font-medium text-muted-foreground">Response interrupted</span>
+    <span className="text-xs font-medium text-muted-foreground">
+      {reason ? `Response interrupted — ${reason}` : "Response interrupted"}
+    </span>
   </div>
 );
 
@@ -461,7 +464,7 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
 export function parseSystemEventCard(text: string): React.ReactNode | null {
   const errorBubble = parseErrorBubble(text);
   if (errorBubble) return <ErrorBubbleCard message={errorBubble.message} model={errorBubble.model} />;
-  if (ABORT_NOTICE_RE.test(text)) return <AbortNoticeBadge />;
+  if (ABORT_NOTICE_RE.test(text)) return <AbortNoticeBadge reason={parseAbortNoticeReason(text)} />;
   if (HEARTBEAT_OK_RE.test(text)) return <HeartbeatOkBadge />;
   const job = parseJobCompletion(text);
   if (job) return <JobCompletionCard title={job.title} summary={job.summary} />;

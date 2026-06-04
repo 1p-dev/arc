@@ -207,7 +207,16 @@ export function statusStyle(status: string) {
 
 // ── System event markers ─────────────────────────────────────────────
 
-export const ABORT_NOTICE_RE = /\[Response interrupted by user\]/;
+// Matches both the canonical user-stop notice and the reason-tagged form
+// "[Response interrupted: <reason>]" emitted for non-user aborts.
+export const ABORT_NOTICE_RE = /\[Response interrupted(?::\s*[^\]]+|\s+by user)?\]/;
+
+/** Pull the human reason out of an abort notice, if present. */
+export function parseAbortNoticeReason(text: string): string | null {
+  const m = text.match(/\[Response interrupted(?::\s*([^\]]+)|\s+by user)?\]/);
+  if (!m) return null;
+  return m[1]?.trim() ?? "You stopped this response.";
+}
 export const HEARTBEAT_OK_RE = /^\s*HEARTBEAT_OK\s*$/;
 export const HEARTBEAT_POLL_RE = /Read HEARTBEAT\.md if it exists/;
 export const SCHEDULED_REMINDER_RE = /A scheduled reminder has been triggered/;

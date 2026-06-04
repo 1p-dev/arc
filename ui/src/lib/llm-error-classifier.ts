@@ -16,6 +16,7 @@ export type LLMErrorCategory =
   | { type: "rate_limit"; provider?: string; retryAfterMs?: number; raw: string }
   | { type: "quota_exhausted"; provider?: string; settingsUrl?: string; raw: string }
   | { type: "auth"; provider?: string; raw: string }
+  | { type: "aborted"; reason?: string; raw: string }
   | { type: "timeout"; raw: string }
   | { type: "model_error"; raw: string }
   | { type: "context_overflow"; raw: string }
@@ -80,10 +81,21 @@ export function classifyLLMError(text: string | undefined | null): LLMErrorCateg
     return { type: "auth", provider: detectProvider(t), raw: text };
   }
 
-  // Timeout / aborted / disconnected
+  // Aborted: a stop we initiated (user Stop, superseded run, candidate timeout,
+  // dropped connection). Distinct from a provider timeout so the UI can show a
+  // calm "stopped" affordance rather than an error. Check before timeout.
+  if (
+    /^request (?:was )?aborted\.?$/.test(t) ||
+    /^aborted(?::|$|\.)/.test(t) ||
+    /\[response interrupted/.test(t) ||
+    /^the operation was aborted\.?$/.test(t)
+  ) {
+    return { type: "aborted", reason: extractAbortReason(text), raw: text };
+  }
+
+  // Timeout / disconnected
   if (
     /\b(?:request|connection) timed out\b/.test(t) ||
-    /\baborted\b/.test(t) ||
     /\beconnreset\b/.test(t) ||
     /\betimedout\b/.test(t)
   ) {
@@ -148,8 +160,56 @@ export function describeLLMError(category: LLMErrorCategory): { title: string; h
         title: "This chat's history got out of sync",
         hint: "A tool result lost its matching step, so the model rejected the conversation. Start a new chat to carry on — your other chats aren't affected.",
       };
+    case "aborted":
+      return {
+        title: category.reason ?? "Response stopped",
+        hint: undefined,
+      };
     default:
       return null;
+  }
+}
+
+/**
+ * Best-effort extraction of a human abort reason from the gateway's notice or
+ * the structured carrier string. Returns undefined when nothing readable is
+ * present (caller falls back to a generic "stopped").
+ */
+function extractAbortReason(text: string): string | undefined {
+  // Gateway notice: "[Response interrupted: <reason text>]" or "by user".
+  const notice = text.match(/\[response interrupted(?::\s*([^\]]+)|\s+by user)\]/i);
+  if (notice) {
+    return notice[1]?.trim() || "You stopped this response.";
+  }
+  // Structured carrier: "aborted: <reason> (detail)".
+  const tagged = text.match(/^aborted:\s*([a-z_]+)/i);
+  if (tagged) {
+    return describeAbortReasonSlug(tagged[1].toLowerCase());
+  }
+  return undefined;
+}
+
+/** Mirror of the gateway's describeAbortReason for slugs that reach the UI raw. */
+function describeAbortReasonSlug(slug: string): string {
+  switch (slug) {
+    case "user_stop":
+      return "You stopped this response.";
+    case "stop_command":
+      return "Stopped by command.";
+    case "superseded":
+      return "Replaced by a newer message.";
+    case "request_timeout":
+      return "The response timed out.";
+    case "candidate_timeout":
+      return "A fallback model timed out.";
+    case "sessions_yield":
+      return "Paused to handle another task.";
+    case "compaction_timeout":
+      return "Timed out while compacting the conversation.";
+    case "connection_lost":
+      return "The connection dropped.";
+    default:
+      return "Stopped (reason unknown).";
   }
 }
 

@@ -36,6 +36,36 @@ describe("classifyLLMError — transcript corruption", () => {
   });
 });
 
+describe("classifyLLMError — aborts", () => {
+  it("classifies the bare SDK abort string as aborted, not timeout", () => {
+    const cat = classifyLLMError("Request was aborted.");
+    expect(cat?.type).toBe("aborted");
+  });
+
+  it("classifies the gateway interrupt notice and extracts the reason", () => {
+    const userStop = classifyLLMError("[Response interrupted by user]");
+    expect(userStop?.type).toBe("aborted");
+    expect(userStop?.type === "aborted" && userStop.reason).toMatch(/stopped/i);
+
+    const tagged = classifyLLMError("[Response interrupted: A fallback model timed out.]");
+    expect(tagged?.type === "aborted" && tagged.reason).toBe("A fallback model timed out.");
+  });
+
+  it("maps the structured carrier slug to human copy", () => {
+    const cat = classifyLLMError("aborted: candidate_timeout (120000ms)");
+    expect(cat?.type === "aborted" && cat.reason).toMatch(/fallback model/i);
+  });
+
+  it("describeLLMError surfaces the abort reason as the title", () => {
+    const cat = classifyLLMError("[Response interrupted: The connection dropped.]")!;
+    expect(describeLLMError(cat)?.title).toBe("The connection dropped.");
+  });
+
+  it("still classifies real timeouts as timeout", () => {
+    expect(classifyLLMError("connection timed out")?.type).toBe("timeout");
+  });
+});
+
 describe("describeLLMError", () => {
   it("returns friendly copy for transcript corruption", () => {
     const category = classifyLLMError(TOOL_RESULT_MISMATCH)!;
