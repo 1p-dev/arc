@@ -586,6 +586,14 @@ function cloudOllamaConfigured(ctx: {
 // raw config entries (flat 200k, openclaw#70303) are suppressed; these replace
 // them with real context windows. Name is the raw id — the picker's
 // displayModelName prettifies ollama ids from the id anyway.
+// Lowercased curated ids, for the suppress hook. The hook receives modelId
+// already lower-cased (model-suppression.ts), and every OLLAMA_CATALOG key is
+// lower-case, but normalise both sides so a future mixed-case key can't slip a
+// curated model into the suppressed (non-dispatchable) set.
+const CLOUD_OLLAMA_CURATED_IDS = new Set(
+  Object.keys(OLLAMA_CATALOG).map((id) => id.toLowerCase()),
+);
+
 function buildCloudOllamaCatalog(): ModelEntry[] {
   return Object.entries(OLLAMA_CATALOG).map(([id, meta]) => ({
     id,
@@ -767,8 +775,18 @@ export default definePluginEntry({
       },
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== CLOUD_OLLAMA_PROVIDER) return undefined;
-        // Drop every raw config entry (all carry the wrong flat 200k context);
-        // augmentModelCatalog above re-supplies the corrected keep-set.
+        // Curation is auth/display logic, but suppressBuiltInModel ALSO gates
+        // dispatch (model.ts resolveModelAsync returns "Unknown model" for a
+        // suppressed id). Suppressing the WHOLE family therefore made every
+        // curated cloud-ollama model undispatchable -- the provider test failed
+        // with "FailoverError: Unknown model: cloud-ollama/deepseek-v4-flash"
+        // while every other provider tested fine. Match the anthropic/openai/
+        // openai-codex/xai hooks: KEEP curated ids (they must stay dispatchable
+        // AND keep their corrected catalogue entry), suppress only the
+        // non-curated raw entries (old/weak/superseded models pruned from
+        // OLLAMA_CATALOG) so they stay hidden and unselectable.
+        const id = ctx.modelId.trim().toLowerCase();
+        if (CLOUD_OLLAMA_CURATED_IDS.has(id)) return undefined;
         return { suppress: true };
       },
     });
