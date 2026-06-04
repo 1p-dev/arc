@@ -10,8 +10,6 @@ disable-model-invocation: true
 
 # `hooks.*` -- inbound event mappings
 
-Schema: [openclaw/src/config/zod-schema.hooks.ts](../../../openclaw/src/config/zod-schema.hooks.ts). Root `HooksConfig` type is in [openclaw/src/config/types.hooks.ts](../../../openclaw/src/config/types.hooks.ts).
-
 `hooks.*` contains three distinct subsystems:
 
 1. **Channel/event hook mappings** -- top-level entries that map an inbound event (matched on `path` + `source`) to a `wake` or `agent` action.
@@ -143,7 +141,7 @@ hooks.gmail.thinking                    -- "off" | "minimal" | "low" | "medium" 
 
 ## `approvals.exec` (related)
 
-Schema: [openclaw/src/config/zod-schema.approvals.ts](../../../openclaw/src/config/zod-schema.approvals.ts). Approvals route exec approval prompts to channels outside the origin session.
+Approvals route exec approval prompts to channels outside the origin session.
 
 ```
 approvals.exec.enabled (default: false)
@@ -163,32 +161,51 @@ Each target is strict. Keep `agentFilter` narrow so approvals don't fan out to u
 
 ### Set up a webhook that wakes an agent
 
-```bash
-openclaw config set hooks '[
-  {"id":"stripe-cleared","match":{"path":"/hooks/stripe","source":"stripe"},"action":"wake","wakeMode":"now","agentId":"main","channel":"telegram","to":"555000123","textTemplate":"Charge cleared: {amount}"}
-]' --strict-json --dry-run
+`hooks` (the channel/event mappings list) is a top-level array under `hooks`; the merge-patch replaces the whole list, so read it first and write the full set back:
+
+```
+site_admin({
+  action: "update_config",
+  section: "hooks",
+  updates: [
+    /* existing mappings... */,
+    { id: "stripe-cleared", match: { path: "/hooks/stripe", source: "stripe" }, action: "wake", wakeMode: "now", agentId: "main", channel: "telegram", to: "555000123", textTemplate: "Charge cleared: {amount}" }
+  ]
+})
 ```
 
 ### Gmail push subscription
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"hooks.gmail.account","value":"alerts@example.com"},
-  {"path":"hooks.gmail.label","value":"alerts"},
-  {"path":"hooks.gmail.topic","value":"projects/foo/topics/openclaw-gmail"},
-  {"path":"hooks.gmail.subscription","value":"projects/foo/subscriptions/openclaw-gmail-sub"},
-  {"path":"hooks.gmail.pushToken","ref":{"source":"env","provider":"default","id":"GMAIL_PUSH_TOKEN"}}
-]' --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "hooks",
+  updates: {
+    gmail: {
+      account: "alerts@example.com",
+      label: "alerts",
+      topic: "projects/foo/topics/openclaw-gmail",
+      subscription: "projects/foo/subscriptions/openclaw-gmail-sub",
+      pushToken: { source: "env", provider: "default", id: "GMAIL_PUSH_TOKEN" }
+    }
+  }
+})
 ```
 
 ### Forward exec approvals to a Slack channel
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"approvals.exec.enabled","value":true},
-  {"path":"approvals.exec.mode","value":"targets"},
-  {"path":"approvals.exec.targets","value":[{"channel":"slack","to":"C0123456789"}]}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "approvals",
+  updates: {
+    exec: {
+      enabled: true,
+      mode: "targets",
+      targets: [{ channel: "slack", to: "C0123456789" }]
+    }
+  }
+})
 ```
 
 ## Failure modes

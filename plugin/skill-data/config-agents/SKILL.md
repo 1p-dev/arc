@@ -10,8 +10,6 @@ disable-model-invocation: true
 
 # `agents.*` -- agent registry and per-agent config
 
-Schemas: [openclaw/src/config/zod-schema.agents.ts](../../../openclaw/src/config/zod-schema.agents.ts), [openclaw/src/config/zod-schema.agent-runtime.ts](../../../openclaw/src/config/zod-schema.agent-runtime.ts), `AgentDefaultsSchema` in [openclaw/src/config/zod-schema.agent-defaults.ts](../../../openclaw/src/config/zod-schema.agent-defaults.ts).
-
 ## Shape
 
 ```jsonc
@@ -197,26 +195,36 @@ Most per-agent tool changes go in `agents.list[].tools` (not `tools.*`). See `co
 
 ### Create a new agent (also handled by the `agent_create` tool)
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"agents.list","value":[/* existing entries plus the new one */]}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "agents",
+  updates: { list: [/* existing entries plus the new one */] }
+})
 ```
 
 Prefer the `agent_create` tool over writing this directly -- it handles workspace bootstrap, defaults, and the `preloadSkills` field.
 
 ### Change an agent's primary model
 
-```bash
-openclaw config set 'agents.list[2].model.primary' "anthropic/sonnet-4.6" --dry-run
+```
+site_admin({
+  action: "update_agent",
+  agentId: "designer",
+  updates: { model: { primary: "anthropic/sonnet-4.6" } }
+})
 ```
 
-Use index notation. Be careful: the index changes if entries are added/removed.
+Address agents by `id`, not by array index -- `update_agent` finds the right `agents.list[]` entry by id, so reordering the list doesn't break the write.
 
 ### Change the global default model
 
-```bash
-openclaw config set agents.defaults.model.primary "openai/gpt-5.4" --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "agents",
+  updates: { defaults: { model: { primary: "openai/gpt-5.4" } } }
+})
 ```
 
 ## Restart impact

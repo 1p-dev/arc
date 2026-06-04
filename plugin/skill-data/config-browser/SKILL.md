@@ -10,8 +10,6 @@ disable-model-invocation: true
 
 # `browser.*`, `nodeHost.browserProxy.*`, `media.*`
 
-Type: [openclaw/src/config/types.browser.ts](../../../openclaw/src/config/types.browser.ts).
-
 ## `browser.*` -- launch and attach
 
 ```
@@ -97,31 +95,43 @@ media.ttlHours                           -- retention window for inbound media
 
 ### Attach to a Chromium profile owned by the operator
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"browser.enabled","value":true},
-  {"path":"browser.defaultProfile","value":"main"},
-  {"path":"browser.profiles.main.driver","value":"existing-session"},
-  {"path":"browser.profiles.main.userDataDir","value":"/home/op/.config/google-chrome"}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "browser",
+  updates: {
+    enabled: true,
+    defaultProfile: "main",
+    profiles: {
+      main: { driver: "existing-session", userDataDir: "/home/op/.config/google-chrome" }
+    }
+  }
+})
 ```
 
 ### Lock down SSRF policy for an exposed deployment
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"browser.ssrfPolicy.dangerouslyAllowPrivateNetwork","value":false},
-  {"path":"browser.ssrfPolicy.allowedHostnames","value":["api.example.com","*.internal.example.com"]}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "browser",
+  updates: {
+    ssrfPolicy: {
+      dangerouslyAllowPrivateNetwork: false,
+      allowedHostnames: ["api.example.com", "*.internal.example.com"]
+    }
+  }
+})
 ```
 
 ### Expose browser via node proxy with a narrow allowlist
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"nodeHost.browserProxy.enabled","value":true},
-  {"path":"nodeHost.browserProxy.allowProfiles","value":["scrape-bot"]}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "nodeHost",
+  updates: { browserProxy: { enabled: true, allowProfiles: ["scrape-bot"] } }
+})
 ```
 
 ## Restart impact

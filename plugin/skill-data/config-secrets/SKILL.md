@@ -10,8 +10,6 @@ disable-model-invocation: true
 
 # `secrets.*` -- credential sources + the SecretRef contract
 
-Schema: [openclaw/src/config/zod-schema.core.ts](../../../openclaw/src/config/zod-schema.core.ts), specifically `SecretsConfigSchema`, `SecretRefSchema`, `SecretProviderSchema`.
-
 ## The SecretRef shape (used everywhere)
 
 Anywhere a config field accepts a secret (`models.providers.*.apiKey`, `channels.discord.token`, `gateway.auth.token`, `plugins.entries.*.apiKey`, etc.), prefer a SecretRef object:
@@ -115,53 +113,82 @@ secrets.resolution.maxBatchBytes          (1..5MB)
 
 Keep defaults unless resolving many refs is a measurable bottleneck.
 
-## Writing a SecretRef anywhere -- use builder mode
+## Writing a SecretRef anywhere
 
-The CLI has dedicated builder flags so you can't accidentally inline a secret:
+Inline the SecretRef object as the update value -- the schema validates the shape before the write lands:
 
-```bash
-# Env ref
-openclaw config set models.providers.openai.apiKey \
-  --ref-provider default --ref-source env --ref-id OPENAI_API_KEY \
-  --dry-run
+```
+// Env ref
+site_admin({
+  action: "update_config",
+  section: "models",
+  updates: {
+    providers: {
+      openai: { apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" } }
+    }
+  }
+})
 
-# File ref
-openclaw config set models.providers.openai.apiKey \
-  --ref-provider vaultfile --ref-source file --ref-id /providers/openai/apiKey \
-  --dry-run
+// File ref
+site_admin({
+  action: "update_config",
+  section: "models",
+  updates: {
+    providers: {
+      openai: { apiKey: { source: "file", provider: "vaultfile", id: "/providers/openai/apiKey" } }
+    }
+  }
+})
 
-# Exec ref
-openclaw config set models.providers.openai.apiKey \
-  --ref-provider vault --ref-source exec --ref-id openai/api-key \
-  --dry-run
+// Exec ref
+site_admin({
+  action: "update_config",
+  section: "models",
+  updates: {
+    providers: {
+      openai: { apiKey: { source: "exec", provider: "vault", id: "openai/api-key" } }
+    }
+  }
+})
 ```
 
-`--dry-run` also runs SecretRef **resolvability checks** -- it actually tries to resolve the ref (except exec, unless you add `--allow-exec`). If a ref points at an unset env var, the resolvability check fails -- fix the env, don't fix the ref.
+`site_admin` does not eagerly resolve the ref at write time -- if the ref points at an unset env var, the write succeeds and the failure surfaces later as a runtime auth error. Verify the env var (or vault entry) exists before writing the ref.
 
-## Defining a provider via the CLI
+## Defining a provider
 
-Provider builder mode is dedicated to `secrets.providers.<alias>` paths:
+`secrets.providers.<alias>` is just another nested key under the `secrets` section -- write the provider object directly:
 
-```bash
-openclaw config set secrets.providers.vault \
-  --provider-source exec \
-  --provider-command /usr/local/bin/openclaw-vault \
-  --provider-arg read \
-  --provider-arg openai/api-key \
-  --provider-json-only \
-  --provider-pass-env VAULT_TOKEN \
-  --provider-trusted-dir /usr/local/bin \
-  --provider-timeout-ms 5000 \
-  --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "secrets",
+  updates: {
+    providers: {
+      vault: {
+        source: "exec",
+        command: "/usr/local/bin/openclaw-vault",
+        args: ["read", "openai/api-key"],
+        jsonOnly: true,
+        passEnv: ["VAULT_TOKEN"],
+        trustedDirs: ["/usr/local/bin"],
+        timeoutMs: 5000
+      }
+    }
+  }
+})
 ```
 
-Or batch via JSON:
+Or define an env provider plus default in one write:
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"secrets.providers.default","provider":{"source":"env"}},
-  {"path":"secrets.defaults.env","value":"default"}
-]' --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "secrets",
+  updates: {
+    providers: { default: { source: "env" } },
+    defaults: { env: "default" }
+  }
+})
 ```
 
 ## Eager resolution at startup
@@ -183,4 +210,4 @@ A bad write here means either:
 - Secrets are exposed in plaintext config (worst), OR
 - The gateway can't authenticate to providers/channels (causes silent runtime failures across the whole platform).
 
-Always SecretRef. Always dry-run. Always check the env id regex before writing.
+Always SecretRef. Always check the env id regex before writing -- `site_admin` validates against the schema, but it can't tell you whether the env var on the other side of the ref actually exists.

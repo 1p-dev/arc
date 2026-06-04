@@ -28,6 +28,11 @@ const LOCK_PATH = CONFIG_PATH + ".lock";
  * array of issue strings if invalid. Falls back gracefully if the SDK
  * import fails (e.g. version mismatch).
  */
+/** Sentinel prefix used when the schema validator itself can't run (SDK missing,
+ * version mismatch, runtime error). Distinguishable from real schema errors so
+ * the writer can decide whether to refuse or allow under an explicit override. */
+const VALIDATOR_UNAVAILABLE_PREFIX = "__SCHEMA_VALIDATOR_UNAVAILABLE__:";
+
 async function validateConfig(config: Record<string, any>): Promise<string[] | null> {
   const tmpPath = CONFIG_PATH + ".validate-tmp";
   try {
@@ -55,9 +60,14 @@ async function validateConfig(config: Record<string, any>): Promise<string[] | n
         process.env.OPENCLAW_CONFIG_PATH = origEnv;
       }
     }
-  } catch {
-    // SDK not available -- skip schema validation
-    return null;
+  } catch (err) {
+    // Schema validator unavailable. Mark this distinctly from real schema
+    // errors so the writer can offer the operator a dangerous-override path.
+    // The old behaviour silently returned null (treated as valid) which let
+    // bad configs land on disk and crash-loop the gateway at next restart.
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn(`[site_admin] config validator unavailable: ${msg}`);
+    return [`${VALIDATOR_UNAVAILABLE_PREFIX} ${msg}`];
   } finally {
     // Clean up temp file
     await fs.unlink(tmpPath).catch(() => {});
@@ -129,6 +139,11 @@ const SiteAdminInput = {
     reason: {
       type: "string",
       description: "Optional reason string recorded in update-db.json when using clear_update (e.g. 'user-skipped-via-chat').",
+    },
+    confirmedDangerouslySkipValidation: {
+      type: "boolean",
+      description:
+        "DANGEROUS. Only set after the operator has EXPLICITLY confirmed in this turn that they want to write even though the schema validator can't run. The validator normally writes the candidate to a temp file and parses it through the gateway's strict zod schema before any write touches disk; if that mechanism is broken (SDK missing, version mismatch, runtime error), the write is refused. Setting this flag bypasses that refusal. You MUST warn the operator first that the gateway may fail to restart if the config is malformed, and only set true on an explicit yes. Every bypass write is logged loudly. Never set true on the first attempt or without operator approval.",
     },
   },
 } as const;
@@ -212,12 +227,38 @@ export type WriteConfigResult = { backup: string | null; diff: ConfigDiff };
  * returns the before→after diff (incl. a size-drop alert) for the caller to
  * surface. No separate diff tool needed.
  */
-async function writeConfig(config: Record<string, any>): Promise<WriteConfigResult> {
+async function writeConfig(
+  config: Record<string, any>,
+  opts?: { confirmedDangerouslySkipValidation?: boolean },
+): Promise<WriteConfigResult> {
   const issues = await validateConfig(config);
   if (issues && issues.length > 0) {
-    throw new Error(
-      `Config validation failed (live config not modified):\n${issues.join("\n")}`
-    );
+    const validatorUnavailable =
+      issues.length === 1 && issues[0].startsWith(VALIDATOR_UNAVAILABLE_PREFIX);
+    if (validatorUnavailable) {
+      const reason = issues[0].slice(VALIDATOR_UNAVAILABLE_PREFIX.length).trim();
+      if (opts?.confirmedDangerouslySkipValidation) {
+        // Operator-confirmed bypass. Loud log so this is visible in journalctl
+        // and post-incident review can find every unvalidated write.
+        console.warn(
+          `[site_admin] DANGEROUS WRITE: schema validator unavailable but ` +
+            `operator confirmed bypass. The gateway may fail to restart if this ` +
+            `config is malformed. reason="${reason}" pid=${process.pid} ` +
+            `ts=${new Date().toISOString()}`,
+        );
+      } else {
+        throw new Error(
+          `schema validator unavailable (platform bug): ${reason}. ` +
+            `Refusing the write -- a corrupt config would crash-loop the gateway at next restart. ` +
+            `If the operator EXPLICITLY confirms (after you warn them the gateway may not restart), retry with confirmedDangerouslySkipValidation: true. ` +
+            `Never set that flag without an explicit operator yes in this turn.`,
+        );
+      }
+    } else {
+      throw new Error(
+        `Config validation failed (live config not modified):\n${issues.join("\n")}`,
+      );
+    }
   }
 
   const release = await acquireConfigLock();
@@ -399,6 +440,10 @@ export function createSiteAdminTool() {
       const updates = params.updates as Record<string, any> | undefined;
       const section = params.section as string | undefined;
       const ops = params.ops as BatchOp[] | undefined;
+      const writeOpts = {
+        confirmedDangerouslySkipValidation:
+          params.confirmedDangerouslySkipValidation === true,
+      };
 
       const config = await readConfig();
       if (!config) return err("config_not_found", `Could not read ${CONFIG_PATH}`);
@@ -429,7 +474,7 @@ export function createSiteAdminTool() {
           let written: WriteConfigResult | null = null;
           if (result.changed.length > 0) {
             try {
-              written = await writeConfig(config);
+              written = await writeConfig(config, writeOpts);
             } catch (e: any) {
               return err("write_failed", e.message);
             }
@@ -464,7 +509,7 @@ export function createSiteAdminTool() {
 
           let cw: WriteConfigResult;
           try {
-            cw = await writeConfig(config);
+            cw = await writeConfig(config, writeOpts);
           } catch (e: any) {
             return err("write_failed", e.message);
           }
@@ -506,7 +551,7 @@ export function createSiteAdminTool() {
           // Single validated write for all operations
           let bw: WriteConfigResult;
           try {
-            bw = await writeConfig(config);
+            bw = await writeConfig(config, writeOpts);
           } catch (e: any) {
             return err("write_failed", e.message);
           }
@@ -525,7 +570,7 @@ export function createSiteAdminTool() {
           if (!config.env.vars) config.env.vars = {};
           config.env.vars.OPENCLAW_RESTART_AT = new Date().toISOString();
           try {
-            await writeConfig(config);
+            await writeConfig(config, writeOpts);
           } catch (e: any) {
             return err("write_failed", e.message);
           }

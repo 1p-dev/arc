@@ -10,8 +10,6 @@ disable-model-invocation: true
 
 # `skills.*` -- skill discovery, loading, and per-skill config
 
-Type: [openclaw/src/config/types.skills.ts](../../../openclaw/src/config/types.skills.ts).
-
 ## Shape
 
 ```jsonc
@@ -63,10 +61,16 @@ Type: [openclaw/src/config/types.skills.ts](../../../openclaw/src/config/types.s
 
 ## Per-skill API keys -- SecretRef
 
-```bash
-openclaw config set skills.entries.firecrawl.apiKey \
-  --ref-provider default --ref-source env --ref-id FIRECRAWL_API_KEY \
-  --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "skills",
+  updates: {
+    entries: {
+      firecrawl: { apiKey: { source: "env", provider: "default", id: "FIRECRAWL_API_KEY" } }
+    }
+  }
+})
 ```
 
 ## Restart impact

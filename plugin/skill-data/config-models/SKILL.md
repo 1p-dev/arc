@@ -12,8 +12,6 @@ disable-model-invocation: true
 
 This is the most failure-prone section. Issue [#63](https://github.com/agency-agent/agency-agent/issues/63) was a write to this section.
 
-Schema: [openclaw/src/config/zod-schema.core.ts](../../../openclaw/src/config/zod-schema.core.ts) (`ModelsConfigSchema`, `ModelProviderSchema`, `ModelDefinitionSchema`).
-
 ## Shape
 
 ```jsonc
@@ -74,8 +72,6 @@ ollama
 
 **`api` is the API adapter, not the provider name.** `alibaba-dashscope` is a provider id; its `api` is most likely `openai-completions` because that's the protocol DashScope speaks. **Do not invent new `api` values.** This is exactly how #63 happened.
 
-Source: `MODEL_APIS` constant in [openclaw/src/config/types.models.ts](../../../openclaw/src/config/types.models.ts).
-
 ## Strict mode -- only the listed keys are allowed
 
 Both `ModelProviderSchema` and `ModelDefinitionSchema` are `.strict()`. **Unknown keys fail the load.**
@@ -123,12 +119,18 @@ If you don't know whether a quirk applies, leave the field unset. The defaults a
 
 Same for sensitive `headers` values. See `config-secrets` for the full SecretRef contract (the env id must match `/^[A-Z][A-Z0-9_]{0,127}$/`, etc.).
 
-The CLI builder mode is the safest way to write a SecretRef:
+Inline the SecretRef object as the update value:
 
-```bash
-openclaw config set models.providers.openai.apiKey \
-  --ref-provider default --ref-source env --ref-id OPENAI_API_KEY \
-  --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "models",
+  updates: {
+    providers: {
+      openai: { apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" } }
+    }
+  }
+})
 ```
 
 ## `bedrockDiscovery`
@@ -139,32 +141,54 @@ Only set when the operator actually uses AWS Bedrock. Fields: `enabled`, `region
 
 ### Add a new provider
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"models.providers.my-vllm.baseUrl","value":"https://vllm.example.com/v1"},
-  {"path":"models.providers.my-vllm.api","value":"openai-completions"},
-  {"path":"models.providers.my-vllm.models","value":[{"id":"qwen-72b","name":"Qwen 72B","contextWindow":131072}]}
-]' --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "models",
+  updates: {
+    providers: {
+      "my-vllm": {
+        baseUrl: "https://vllm.example.com/v1",
+        api: "openai-completions",
+        models: [{ id: "qwen-72b", name: "Qwen 72B", contextWindow: 131072 }]
+      }
+    }
+  }
+})
 ```
 
-If `--dry-run` returns `ok: true`, re-run without it.
+`site_admin` validates against the strict schema before writing -- if the call returns an error pointing at a path or enum, fix it and try again.
 
 ### Add a model to an existing provider
 
-```bash
-openclaw config set 'models.providers.openai.models' '[{"id":"gpt-5.4","name":"GPT-5.4","contextWindow":200000}]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "models",
+  updates: {
+    providers: {
+      openai: { models: [{ id: "gpt-5.4", name: "GPT-5.4", contextWindow: 200000 }] }
+    }
+  }
+})
 ```
 
-Note: writing the whole array replaces it. If you want to append, read the current array first, append in memory, then write.
+Note: writing the whole `models` array replaces it (the merge-patch sees the array as a leaf value, not as something to merge element-by-element). If you want to append, read the current array first, append in memory, then write the full array back.
 
 ### Set or change an API key
 
-Always SecretRef builder mode:
+Always inline a SecretRef -- never a raw string:
 
-```bash
-openclaw config set models.providers.openai.apiKey \
-  --ref-provider default --ref-source env --ref-id OPENAI_API_KEY \
-  --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "models",
+  updates: {
+    providers: {
+      openai: { apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" } }
+    }
+  }
+})
 ```
 
 ## What restarts

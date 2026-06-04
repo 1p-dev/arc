@@ -10,8 +10,6 @@ disable-model-invocation: true
 
 # `channels.*` -- per-provider messaging config
 
-Schemas: [openclaw/src/config/zod-schema.providers.ts](../../../openclaw/src/config/zod-schema.providers.ts) (root), [openclaw/src/config/zod-schema.providers-core.ts](../../../openclaw/src/config/zod-schema.providers-core.ts) (telegram/discord/slack/signal/imessage/bluebubbles/msteams/irc/googlechat), [openclaw/src/config/zod-schema.providers-whatsapp.ts](../../../openclaw/src/config/zod-schema.providers-whatsapp.ts) (WhatsApp), [openclaw/src/config/zod-schema.channels.ts](../../../openclaw/src/config/zod-schema.channels.ts) (heartbeat visibility).
-
 ## The one place where strict mode is relaxed
 
 `ChannelsSchema` uses **`.passthrough()`**, not `.strict()`. This is intentional: extension channels (matrix, zalo, nostr, etc.) plug in their own keys at runtime. The top-level `channels.<unknown-provider>` does NOT fail the load.
@@ -39,12 +37,14 @@ channels.<extension-channel>            -- e.g. matrix, zalo, nostr (passthrough
 
 ## Tokens and credentials -- always SecretRef
 
-Every channel that needs a token / bot token / API key / secret should use a SecretRef object, not a raw string. Use the CLI builder mode:
+Every channel that needs a token / bot token / API key / secret should use a SecretRef object, not a raw string. Inline the SecretRef as the update value:
 
-```bash
-openclaw config set channels.discord.token \
-  --ref-provider default --ref-source env --ref-id DISCORD_BOT_TOKEN \
-  --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "channels",
+  updates: { discord: { token: { source: "env", provider: "default", id: "DISCORD_BOT_TOKEN" } } }
+})
 ```
 
 Common token fields:
@@ -141,28 +141,42 @@ The shape is `Record<channel, Record<modelRole, string>>`.
 
 ### Set a Telegram bot token
 
-```bash
-openclaw config set channels.telegram.token \
-  --ref-provider default --ref-source env --ref-id TELEGRAM_BOT_TOKEN \
-  --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "channels",
+  updates: { telegram: { token: { source: "env", provider: "default", id: "TELEGRAM_BOT_TOKEN" } } }
+})
 ```
 
 ### Lock down DMs to a specific list
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"channels.telegram.dmPolicy","value":"allowlist"},
-  {"path":"channels.telegram.dmAllowFrom","value":["555000123","123456789"]}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "channels",
+  updates: {
+    telegram: {
+      dmPolicy: "allowlist",
+      dmAllowFrom: ["555000123", "123456789"]
+    }
+  }
+})
 ```
 
 ### Allow group replies only on mention
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"channels.slack.groupPolicy","value":"open"},
-  {"path":"channels.slack.groupChat.mentionPatterns","value":["<@U.+?>"]}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "channels",
+  updates: {
+    slack: {
+      groupPolicy: "open",
+      groupChat: { mentionPatterns: ["<@U.+?>"] }
+    }
+  }
+})
 ```
 
 ## Restart impact

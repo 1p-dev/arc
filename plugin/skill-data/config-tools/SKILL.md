@@ -10,8 +10,6 @@ disable-model-invocation: true
 
 # `tools.*` -- global and per-agent tool policy
 
-Schemas: parts of [openclaw/src/config/zod-schema.ts](../../../openclaw/src/config/zod-schema.ts), media/links in [openclaw/src/config/zod-schema.core.ts](../../../openclaw/src/config/zod-schema.core.ts), agent-runtime ToolsSchema in [openclaw/src/config/zod-schema.agent-runtime.ts](../../../openclaw/src/config/zod-schema.agent-runtime.ts).
-
 ## Resolution order (most agents are surprised by this)
 
 For any given tool call:
@@ -186,25 +184,41 @@ tools.message.broadcast.enabled (default true)
 
 ### Disable a tool everywhere
 
-```bash
-openclaw config set tools.deny '["risky_tool"]' --strict-json --dry-run
 ```
+site_admin({
+  action: "update_config",
+  section: "tools",
+  updates: { deny: ["image_generate"] }
+})
+```
+
+Use the canonical tool name as it appears in tool listings (`write`, `edit`, `exec`, `image_generate`, `host_site`, `oc_browser`, etc.) -- not dotted paths.
 
 ### Allow elevated bash from one specific operator
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"tools.elevated.enabled","value":true},
-  {"path":"tools.elevated.allowFrom","value":["telegram:555000123"]},
-  {"path":"commands.bash","value":true}
-]' --strict-json --dry-run
+`tools.elevated` and `commands.bash` live in different top-level sections; use `batch` to apply them atomically:
+
+```
+site_admin({
+  action: "batch",
+  operations: [
+    { action: "update_config", section: "tools", updates: { elevated: { enabled: true, allowFrom: ["telegram:555000123"] } } },
+    { action: "update_config", section: "commands", updates: { bash: true } }
+  ]
+})
 ```
 
 ### Tighten an agent's tools
 
-```bash
-openclaw config set 'agents.list[1].tools.deny' '["exec","fs.write"]' --strict-json --dry-run
 ```
+site_admin({
+  action: "update_agent",
+  agentId: "designer",
+  updates: { tools: { deny: ["exec", "write"] } }
+})
+```
+
+Address agents by `id`, not by `agents.list[]` index -- `update_agent` finds the right entry by id and survives list reordering.
 
 ## Restart impact
 

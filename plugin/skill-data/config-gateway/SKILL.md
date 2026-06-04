@@ -12,8 +12,6 @@ disable-model-invocation: true
 
 The gateway is the front door. A wrong write here locks every channel (UI, WebSockets, RPC). **Confirm with the operator first.**
 
-Schemas: top-level shape in [openclaw/src/config/zod-schema.ts](../../../openclaw/src/config/zod-schema.ts); types in [openclaw/src/config/types.gateway.ts](../../../openclaw/src/config/types.gateway.ts).
-
 ## Restart-impact ladder (worst at top)
 
 1. `gateway.bind`, `gateway.customBindHost`, `gateway.port`, `gateway.tls.*` -- listener rebind. Active WebSockets drop. Wrong value = nothing can connect. **Always pair `bind: "custom"` with `customBindHost`.**
@@ -35,13 +33,14 @@ custom    -- requires gateway.customBindHost
 tailnet   -- Tailscale-managed
 ```
 
-If you write `bind: "custom"`, `customBindHost` must be set in the same batch. Without it, the gateway has nothing to bind to.
+If you write `bind: "custom"`, `customBindHost` must be set in the same write. Without it, the gateway has nothing to bind to.
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"gateway.bind","value":"custom"},
-  {"path":"gateway.customBindHost","value":"10.0.1.5"}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "gateway",
+  updates: { bind: "custom", customBindHost: "10.0.1.5" }
+})
 ```
 
 ### `gateway.mode` enum
@@ -188,31 +187,39 @@ Safe to tune. Lower the threshold for faster fault detection.
 
 ### Change bind from auto to custom
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"gateway.bind","value":"custom"},
-  {"path":"gateway.customBindHost","value":"10.0.1.5"},
-  {"path":"gateway.port","value":18789}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "gateway",
+  updates: { bind: "custom", customBindHost: "10.0.1.5", port: 18789 }
+})
 ```
 
 ### Set/rotate the gateway auth token
 
 Use SecretRef -- never inline the token.
 
-```bash
-openclaw config set gateway.auth.token \
-  --ref-provider default --ref-source env --ref-id GATEWAY_TOKEN \
-  --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "gateway",
+  updates: { auth: { token: { source: "env", provider: "default", id: "GATEWAY_TOKEN" } } }
+})
 ```
 
 ### Enable Control UI on a known origin
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"gateway.controlUi.enabled","value":true},
-  {"path":"gateway.controlUi.allowedOrigins","value":["https://control.example.com"]}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "gateway",
+  updates: {
+    controlUi: {
+      enabled: true,
+      allowedOrigins: ["https://control.example.com"]
+    }
+  }
+})
 ```
 
 ## After the write

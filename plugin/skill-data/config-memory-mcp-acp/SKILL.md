@@ -87,31 +87,49 @@ If `acp.backend` doesn't match a known backend (typically `"acpx"`), all ACP run
 
 ### Switch memory to QMD
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"memory.backend","value":"qmd"},
-  {"path":"memory.qmd.command","value":"/usr/local/bin/qmd"},
-  {"path":"memory.qmd.update.interval","value":"5m"}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "memory",
+  updates: {
+    backend: "qmd",
+    qmd: {
+      command: "/usr/local/bin/qmd",
+      update: { interval: "5m" }
+    }
+  }
+})
 ```
 
 ### Add an MCP server
 
-```bash
-openclaw config set mcp.servers.my-server '{"command":"my-mcp","args":["serve"],"env":{"MCP_DEBUG":"1"}}' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "mcp",
+  updates: {
+    servers: {
+      "my-server": { command: "my-mcp", args: ["serve"], env: { MCP_DEBUG: "1" } }
+    }
+  }
+})
 ```
 
 (Exact shape depends on the adapter -- check before writing.)
 
 ### Enable ACP for a restricted agent set
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"acp.enabled","value":true},
-  {"path":"acp.backend","value":"acpx"},
-  {"path":"acp.allowedAgents","value":["coder","sysadmin"]},
-  {"path":"acp.defaultAgent","value":"coder"}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "acp",
+  updates: {
+    enabled: true,
+    backend: "acpx",
+    allowedAgents: ["coder", "sysadmin"],
+    defaultAgent: "coder"
+  }
+})
 ```
 
 ## Restart impact

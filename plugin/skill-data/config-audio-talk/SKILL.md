@@ -10,8 +10,6 @@ disable-model-invocation: true
 
 # `audio.*`, `talk.*`, `broadcast.*`, `messages.tts.*`
 
-Schemas in [openclaw/src/config/zod-schema.core.ts](../../../openclaw/src/config/zod-schema.core.ts) (`TtsConfigSchema`, `TranscribeAudioSchema`, `BroadcastSchema`) and [openclaw/src/config/zod-schema.agents.ts](../../../openclaw/src/config/zod-schema.agents.ts) (`AudioSchema`, `BroadcastSchema`).
-
 ## `audio.transcription`
 
 ```jsonc
@@ -109,29 +107,50 @@ Out-of-range values fail load.
 
 ### Set Talk to use ElevenLabs
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"talk.provider","value":"elevenlabs"},
-  {"path":"talk.providers.elevenlabs.voiceId","value":"EXAVITQu4vr4xnSDxMaL"},
-  {"path":"talk.providers.elevenlabs.apiKey","ref":{"source":"env","provider":"default","id":"ELEVENLABS_API_KEY"}}
-]' --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "talk",
+  updates: {
+    provider: "elevenlabs",
+    providers: {
+      elevenlabs: {
+        voiceId: "EXAVITQu4vr4xnSDxMaL",
+        apiKey: { source: "env", provider: "default", id: "ELEVENLABS_API_KEY" }
+      }
+    }
+  }
+})
 ```
 
 ### Enable TTS for tagged messages only
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"messages.tts.enabled","value":true},
-  {"path":"messages.tts.auto","value":"tagged"},
-  {"path":"messages.tts.provider","value":"openai"},
-  {"path":"messages.tts.openai.voice","value":"alloy"}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "messages",
+  updates: {
+    tts: {
+      enabled: true,
+      auto: "tagged",
+      provider: "openai",
+      openai: { voice: "alloy" }
+    }
+  }
+})
 ```
 
 ### Set up a broadcast
 
-```bash
-openclaw config set broadcast '{"strategy":"parallel","telegram:operator-main":["slack:C0123","discord:9876"]}' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "broadcast",
+  updates: {
+    strategy: "parallel",
+    "telegram:operator-main": ["slack:C0123", "discord:9876"]
+  }
+})
 ```
 
 ## Restart impact

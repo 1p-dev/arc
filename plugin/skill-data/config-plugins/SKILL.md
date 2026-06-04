@@ -111,31 +111,46 @@ plugins.installs.<id>.marketplaceName / marketplaceSource / marketplacePlugin
 
 ### Enable a plugin
 
-```bash
-openclaw config set plugins.entries.team-orchestration.enabled true --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "plugins",
+  updates: { entries: { "team-orchestration": { enabled: true } } }
+})
 ```
 
 ### Restrict to a strict allowlist
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"plugins.allow","value":["team-orchestration","email"]},
-  {"path":"plugins.deny","value":[]}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "plugins",
+  updates: { allow: ["team-orchestration", "email"], deny: [] }
+})
 ```
 
 ### Hand a plugin an API key
 
-```bash
-openclaw config set plugins.entries.firecrawl.apiKey \
-  --ref-provider default --ref-source env --ref-id FIRECRAWL_API_KEY \
-  --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "plugins",
+  updates: {
+    entries: {
+      firecrawl: { apiKey: { source: "env", provider: "default", id: "FIRECRAWL_API_KEY" } }
+    }
+  }
+})
 ```
 
 ### Change the memory slot
 
-```bash
-openclaw config set plugins.slots.memory "engram-plugin" --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "plugins",
+  updates: { slots: { memory: "engram-plugin" } }
+})
 ```
 
 (Memory slot changes are restart-triggering for memory-using agents.)

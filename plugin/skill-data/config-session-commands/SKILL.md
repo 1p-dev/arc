@@ -10,8 +10,6 @@ disable-model-invocation: true
 
 # `session.*`, `commands.*`, `messages.*`, `approvals.*`
 
-Schemas in [openclaw/src/config/zod-schema.session.ts](../../../openclaw/src/config/zod-schema.session.ts) and [openclaw/src/config/zod-schema.approvals.ts](../../../openclaw/src/config/zod-schema.approvals.ts).
-
 ## `session.*`
 
 Strict object. Top-level keys:
@@ -149,24 +147,38 @@ Each target is strict. Keep `agentFilter` narrow to avoid sending unrelated appr
 
 ### Daily 4am session reset for group chats only
 
-```bash
-openclaw config set session.resetByType.group '{"mode":"daily","atHour":4}' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "session",
+  updates: { resetByType: { group: { mode: "daily", atHour: 4 } } }
+})
 ```
 
 ### Forward all exec approvals to an ops Slack channel
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"approvals.exec.enabled","value":true},
-  {"path":"approvals.exec.mode","value":"targets"},
-  {"path":"approvals.exec.targets","value":[{"channel":"slack","to":"C0123456789"}]}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "approvals",
+  updates: {
+    exec: {
+      enabled: true,
+      mode: "targets",
+      targets: [{ channel: "slack", to: "C0123456789" }]
+    }
+  }
+})
 ```
 
 ### Set per-channel queue mode
 
-```bash
-openclaw config set messages.queue.byChannel.discord "interrupt" --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "messages",
+  updates: { queue: { byChannel: { discord: "interrupt" } } }
+})
 ```
 
 ## Restart impact

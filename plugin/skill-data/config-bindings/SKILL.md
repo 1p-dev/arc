@@ -10,8 +10,6 @@ disable-model-invocation: true
 
 # `bindings[]` -- routing rules
 
-Schema: `BindingsSchema` in [openclaw/src/config/zod-schema.agents.ts](../../../openclaw/src/config/zod-schema.agents.ts).
-
 `bindings` is a top-level array of binding objects. Two types:
 
 - `type: "route"` (default if omitted) -- normal channel routing.
@@ -91,21 +89,32 @@ Bindings are evaluated top-to-bottom. The first match wins. Put narrow matches (
 
 ### Pin one Telegram chat to a specific agent
 
-```bash
-openclaw config set bindings '[
-  {"type":"route","agentId":"designer","match":{"channel":"telegram","peer":{"kind":"direct","id":"555000123"}}},
-  {"type":"route","agentId":"main","match":{"channel":"telegram"}}
-]' --strict-json --dry-run
+`bindings` is a top-level array, so the merge-patch update replaces the whole list. Read the current value first, prepend the narrower binding, then write the full array back:
+
+```
+site_admin({
+  action: "update_config",
+  section: "bindings",
+  updates: [
+    { type: "route", agentId: "designer", match: { channel: "telegram", peer: { kind: "direct", id: "555000123" } } },
+    { type: "route", agentId: "main", match: { channel: "telegram" } }
+  ]
+})
 ```
 
 Note the narrower binding comes first.
 
 ### Add an ACP binding for a Discord channel
 
-```bash
-openclaw config set bindings '[
-  {"type":"acp","agentId":"coder","acp":{"mode":"persistent","backend":"acpx"},"match":{"channel":"discord","guildId":"123","peer":{"kind":"channel","id":"456"}}}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "bindings",
+  updates: [
+    /* existing bindings... */,
+    { type: "acp", agentId: "coder", acp: { mode: "persistent", backend: "acpx" }, match: { channel: "discord", guildId: "123", peer: { kind: "channel", id: "456" } } }
+  ]
+})
 ```
 
 Don't forget `acp.backend` -- it must match a registered backend, or fall back to the global `acp.backend`.

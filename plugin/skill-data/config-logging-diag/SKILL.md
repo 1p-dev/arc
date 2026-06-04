@@ -83,31 +83,42 @@ cli.banner.taglineMode                   -- "random" (default) | "default" | "of
 
 ### Enable OTel traces to a local collector
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"diagnostics.otel.enabled","value":true},
-  {"path":"diagnostics.otel.endpoint","value":"http://otel-collector:4318"},
-  {"path":"diagnostics.otel.protocol","value":"http/protobuf"},
-  {"path":"diagnostics.otel.traces","value":true},
-  {"path":"diagnostics.otel.metrics","value":false},
-  {"path":"diagnostics.otel.serviceName","value":"openclaw-prod"},
-  {"path":"diagnostics.otel.sampleRate","value":0.1}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "diagnostics",
+  updates: {
+    otel: {
+      enabled: true,
+      endpoint: "http://otel-collector:4318",
+      protocol: "http/protobuf",
+      traces: true,
+      metrics: false,
+      serviceName: "openclaw-prod",
+      sampleRate: 0.1
+    }
+  }
+})
 ```
 
 ### Quiet noisy console logs for one operator
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"logging.consoleLevel","value":"warn"},
-  {"path":"logging.consoleStyle","value":"compact"}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "logging",
+  updates: { consoleLevel: "warn", consoleStyle: "compact" }
+})
 ```
 
 ### Turn on Telegram HTTP diagnostics for one debug session
 
-```bash
-openclaw config set diagnostics.flags '["telegram.http"]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "diagnostics",
+  updates: { flags: ["telegram.http"] }
+})
 ```
 
 ## Restart impact

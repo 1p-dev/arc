@@ -59,17 +59,27 @@ When a profile fails with a billing-related error:
 
 ### Add a fallback auth profile
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"auth.profiles.openai-fallback","value":{"provider":"openai","mode":"oauth","email":"ops@example.com"}},
-  {"path":"auth.order.openai","value":["openai-primary","openai-fallback"]}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "auth",
+  updates: {
+    profiles: {
+      "openai-fallback": { provider: "openai", mode: "oauth", email: "ops@example.com" }
+    },
+    order: { openai: ["openai-primary", "openai-fallback"] }
+  }
+})
 ```
 
 ### Loosen billing cooldown for a flaky provider
 
-```bash
-openclaw config set auth.cooldowns.billingBackoffHoursByProvider '{"openai":2,"anthropic":8}' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "auth",
+  updates: { cooldowns: { billingBackoffHoursByProvider: { openai: 2, anthropic: 8 } } }
+})
 ```
 
 ## Restart impact

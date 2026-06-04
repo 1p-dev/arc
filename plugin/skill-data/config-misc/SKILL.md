@@ -99,8 +99,6 @@ discovery.wideArea.domain            -- unicast DNS-SD domain, e.g. openclaw.int
 
 ## `cron.*` -- scheduled agent jobs
 
-Type: [openclaw/src/config/types.cron.ts](../../../openclaw/src/config/types.cron.ts).
-
 Typical shape:
 
 ```
@@ -135,24 +133,37 @@ Cosmetic only.
 
 ### Set the UI accent
 
-```bash
-openclaw config set ui.seamColor "#3B82F6" --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "ui",
+  updates: { seamColor: "#3B82F6" }
+})
 ```
 
 ### Tune the web channel reconnect
 
-```bash
-openclaw config set web.reconnect '{"initialMs":500,"maxMs":30000,"factor":1.6,"jitter":0.3,"maxAttempts":10}' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "web",
+  updates: {
+    reconnect: { initialMs: 500, maxMs: 30000, factor: 1.6, jitter: 0.3, maxAttempts: 10 }
+  }
+})
 ```
 
 ### Switch to beta updates with auto-apply
 
-```bash
-openclaw config set --batch-json '[
-  {"path":"update.channel","value":"beta"},
-  {"path":"update.auto.enabled","value":true},
-  {"path":"update.auto.betaCheckIntervalHours","value":4}
-]' --strict-json --dry-run
+```
+site_admin({
+  action: "update_config",
+  section: "update",
+  updates: {
+    channel: "beta",
+    auto: { enabled: true, betaCheckIntervalHours: 4 }
+  }
+})
 ```
 
 ## Restart impact
