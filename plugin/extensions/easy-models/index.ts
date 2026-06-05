@@ -17,7 +17,6 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as nodePath from "node:path";
 
-import { OLLAMA_CATALOG, CLOUD_OLLAMA_PROVIDER } from "./ollama-catalog.js";
 
 // ── Curated allowlists (FIRST entry is the flagship) ────────────────────
 
@@ -578,41 +577,6 @@ function matchesPrefix(modelId: string, ids: readonly string[]): boolean {
   return ids.some((id) => trimmed === id || trimmed.startsWith(`${id}-`));
 }
 
-// ── Cloud Ollama curation ────────────────────────────────────────────────
-
-// True when the operator has actually added Cloud Ollama. We suppress every raw
-// cloud-ollama config entry, so we must only re-supply the curated set when the
-// provider is configured; otherwise augment adds nothing (nothing to show).
-function cloudOllamaConfigured(ctx: {
-  config?: { models?: { providers?: Record<string, unknown> } };
-}): boolean {
-  return Boolean(ctx.config?.models?.providers?.[CLOUD_OLLAMA_PROVIDER]);
-}
-
-// The corrected + pruned cloud-ollama catalogue, built from OLLAMA_CATALOG. The
-// raw config entries (flat 200k, openclaw#70303) are suppressed; these replace
-// them with real context windows. Name is the raw id — the picker's
-// displayModelName prettifies ollama ids from the id anyway.
-// Lowercased curated ids, for the suppress hook. The hook receives modelId
-// already lower-cased (model-suppression.ts), and every OLLAMA_CATALOG key is
-// lower-case, but normalise both sides so a future mixed-case key can't slip a
-// curated model into the suppressed (non-dispatchable) set.
-const CLOUD_OLLAMA_CURATED_IDS = new Set(
-  Object.keys(OLLAMA_CATALOG).map((id) => id.toLowerCase()),
-);
-
-function buildCloudOllamaCatalog(): ModelEntry[] {
-  return Object.entries(OLLAMA_CATALOG).map(([id, meta]) => ({
-    id,
-    name: id,
-    provider: CLOUD_OLLAMA_PROVIDER,
-    contextWindow: meta.contextWindow,
-    maxTokens: meta.maxTokens,
-    reasoning: meta.reasoning,
-    input: meta.input,
-  }));
-}
-
 // ── Plugin entry ─────────────────────────────────────────────────────────
 
 export default definePluginEntry({
@@ -759,46 +723,14 @@ export default definePluginEntry({
       },
     });
 
-    // Cloud Ollama — curated by the same hooks, but it is a CONFIG opt-in
-    // provider: the fork writes models.providers.cloud-ollama.models[] with a
-    // flat 200k context for every model (openclaw#70303). The fork now runs
-    // config opt-in models through suppressBuiltInModel too (see model-catalog.ts
-    // mergeConfiguredOptInProviderModels), so we suppress EVERY raw cloud-ollama
-    // entry and re-supply the corrected, pruned keep-set via augmentModelCatalog.
-    // Off-map ids (context < 200k, > 1yr old, unknown) never come back; kept ids
-    // get their real context window. Replaces the old boot-time
-    // ollama-catalog-reconcile (which only ran once and got clobbered by the next
-    // discovery rewrite). Self-healing on every catalogue rebuild.
-    (api as any).registerProvider({
-      id: "easy-curated-cloud-ollama",
-      label: "Cloud Ollama (curated)",
-      augmentModelCatalog: async (ctx: {
-        config?: { models?: { providers?: Record<string, unknown> } };
-      }) => {
-        if (!cloudOllamaConfigured(ctx)) return [];
-        const out = buildCloudOllamaCatalog();
-        api.logger.info(`[easy-models] cloud-ollama augment returning ${out.length} curated entries`);
-        return out;
-      },
-      suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
-        if (ctx.provider !== CLOUD_OLLAMA_PROVIDER) return undefined;
-        // Curation is auth/display logic, but suppressBuiltInModel ALSO gates
-        // dispatch (model.ts resolveModelAsync returns "Unknown model" for a
-        // suppressed id). Suppressing the WHOLE family therefore made every
-        // curated cloud-ollama model undispatchable -- the provider test failed
-        // with "FailoverError: Unknown model: cloud-ollama/deepseek-v4-flash"
-        // while every other provider tested fine. Match the anthropic/openai/
-        // openai-codex/xai hooks: KEEP curated ids (they must stay dispatchable
-        // AND keep their corrected catalogue entry), suppress only the
-        // non-curated raw entries (old/weak/superseded models pruned from
-        // OLLAMA_CATALOG) so they stay hidden and unselectable.
-        const id = ctx.modelId.trim().toLowerCase();
-        if (CLOUD_OLLAMA_CURATED_IDS.has(id)) return undefined;
-        return { suppress: true };
-      },
-    });
+    // Cloud Ollama is NOT curated here. It is a config opt-in provider whose
+    // curated STATIC subset is injected into models.providers.cloud-ollama.models
+    // by plugin/src/inject-curated-models.ts (CLOUD_OLLAMA_MODELS) -- that config
+    // entry IS the catalogue row (config opt-in models show directly) AND the
+    // dispatch definition, so no augment/suppress hook is needed here. One static
+    // source for display + dispatch, no live /api discovery.
 
-    api.logger.info("[easy-models] all 6 provider hooks registered");
+    api.logger.info("[easy-models] all 5 provider hooks registered");
 
     // Unified cache flush: the gateway clears its in-memory model/provider
     // caches on SIGUSR2; we clear our on-disk curated-catalogue cache on the
