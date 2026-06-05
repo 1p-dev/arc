@@ -12,6 +12,11 @@ disable-model-invocation: true
 
 When the operator reports something is broken, **do not jump to config changes**. Most problems are cosmetic, cached, or transient. Walk this list top to bottom before touching anything that could harm the system.
 
+
+## MOST IMPORTANT
+
+Whatever you do, remember it afterwards, remember in memory as a note beyond whatever repair or skill update you've done. Why? Because future sessions may need to understand what happened. DO NOT forget this, keep great records!
+
 ## 1. Understand the symptom before you act
 
 Ask, or work out, one thing: **is this a user-visible glitch, or is the platform actually failing?**
