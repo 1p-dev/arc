@@ -168,13 +168,21 @@ export function getComponentVersions(): ComponentVersions {
  * consume the same cache that the system-prompt block uses. One source
  * of truth on the server, two surfaces (system prompt + Site settings).
  *
- * Always responds with ok=true; missing slots come back as `undefined`
- * keys (filtered out over the wire by JSON.stringify). Cheap on the hot
- * path -- sync sources are re-read on each call, async sources are
- * served from the in-process cache.
+ * The RPC kicks a fresh refresh of the async sources (Fold + Search)
+ * BEFORE responding. This mirrors the live-call pattern that Settings
+ * used to follow (one `search.indexer.status` + one `fold.status` per
+ * Settings open) -- on k8s the gateway and search-indexer pods start
+ * at the same time, so the boot-time refresh can land while the
+ * indexer is still cold, leaving `searchVersion` stuck as undefined
+ * for the full 5-min cache window. Refreshing on RPC call closes that
+ * gap, and the prompt-builder's cached reads benefit as a side-effect.
+ *
+ * Sync sources (Gateway / Orchestrator / Voice) are already in-process
+ * and read on each call regardless.
  */
 export function registerComponentVersionsRpc(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("platform.versions", async ({ respond }: any) => {
+    await refreshAllAsync();
     respond(true, getComponentVersions());
   });
 }
