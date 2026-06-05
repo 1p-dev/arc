@@ -77,30 +77,28 @@ let gatewayConnectionDown = false;
 /** Local wall-clock time the event fired, e.g. "3:20 PM". */
 const nowLocalTime = (): string =>
   new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-gatewayClient.onStatus((status, error) => {
+gatewayClient.onStatus((status) => {
   if (status === "connected") {
     gatewayClient.request("sessions.subscribe").catch(() => {});
     if (gatewayConnectionDown) {
       gatewayConnectionDown = false;
-      toast.success("Gateway reconnected", {
+      // Warning (not success) icon so a drop-and-recovery actually draws the
+      // eye, and it never auto-dismisses -- the operator must acknowledge that
+      // a disconnect happened by closing it.
+      toast.warning("Gateway reconnected", {
         id: GATEWAY_CONN_TOAST,
         description: `The live connection is back. · ${nowLocalTime()}`,
+        duration: Number.POSITIVE_INFINITY,
         closeButton: true,
         dismissible: true,
       });
     }
     gatewayEverConnected = true;
   } else if (GATEWAY_DOWN_STATUSES.has(status) && gatewayEverConnected && !gatewayConnectionDown) {
+    // No "connection lost" toast -- the UI already surfaces the down state
+    // (connection indicator). We only arm the reconnect toast so the operator
+    // gets a single notification once the connection actually comes back.
     gatewayConnectionDown = true;
-    toast.error("Gateway connection lost", {
-      id: GATEWAY_CONN_TOAST,
-      description: `${error || "Trying to reconnect…"} · ${nowLocalTime()}`,
-      // Sticks open until reconnect replaces it, but the operator can dismiss it
-      // manually via the close button.
-      duration: Number.POSITIVE_INFINITY,
-      closeButton: true,
-      dismissible: true,
-    });
   }
 });
 
