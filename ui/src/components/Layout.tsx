@@ -372,12 +372,14 @@ function HeaderUsageIndicator() {
     { name: "Claude", percents: [0, 0], max: 0 },
     { name: "ChatGPT", percents: [0, 0], max: 0 },
     { name: "Ollama", percents: [0, 0], max: 0 },
+    { name: "Grok", percents: [0, 0], max: 0 },
   ];
   const merged = baseline.map((b) => {
     const live = summaries.find((s) => {
       if (b.name === "Claude") return /claude|anthrop/i.test(s.name);
       if (b.name === "ChatGPT") return /chatgpt|openai|codex|gpt/i.test(s.name);
       if (b.name === "Ollama") return /ollama/i.test(s.name);
+      if (b.name === "Grok") return /grok|xai/i.test(s.name);
       return false;
     });
     return live ?? b;
@@ -500,6 +502,7 @@ function ProviderUsageDropdown({
   const isClaude = /claude|anthrop/i.test(name);
   const isChatGPT = /chatgpt|openai|codex|gpt/i.test(name);
   const isOllama = /ollama/i.test(name);
+  const isGrok = /grok|xai/i.test(name);
   return (
     <div className="relative" ref={triggerRef}>
       <button
@@ -521,6 +524,13 @@ function ProviderUsageDropdown({
           // image sits legibly on the navy topbar background.
           <span className="w-5 h-5 inline-flex items-center justify-center rounded bg-white">
             <img src="/ollama-logo.png" alt="" aria-hidden className="w-4 h-4 object-contain" />
+          </span>
+        ) : isGrok ? (
+          // Grok mark is designed for dark backgrounds (see ProviderLogo.tsx
+          // bg-neutral-950); wrap in a near-black square so the white glyph
+          // stays legible on the navy topbar.
+          <span className="w-5 h-5 inline-flex items-center justify-center rounded bg-neutral-950">
+            <img src="/grok-logo.png" alt="" aria-hidden className="w-4 h-4 object-contain" />
           </span>
         ) : (
           <span className="text-[11px] uppercase tracking-wider opacity-70">{name}</span>
