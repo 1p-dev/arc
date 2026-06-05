@@ -65,11 +65,18 @@ const initialConnectPromise = tryInitialConnect();
 // initial connect is silent and we don't double-toast on the multi-step
 // handshake. A stable toast id means the "reconnected" toast replaces the
 // still-open "lost" toast rather than stacking.
+// A single stable toast id for ALL gateway connection state, so there is only
+// ever one gateway toast on screen -- a "reconnected" replaces the open "lost"
+// in place, and rapid flaps update that one toast rather than stacking three
+// "Gateway reconnected" toasts.
 const GATEWAY_CONN_TOAST = "gateway-connection";
 // Non-terminal states that mean an established connection has dropped.
 const GATEWAY_DOWN_STATUSES = new Set(["reconnecting", "error"]);
 let gatewayEverConnected = false;
 let gatewayConnectionDown = false;
+/** Local wall-clock time the event fired, e.g. "3:20 PM". */
+const nowLocalTime = (): string =>
+  new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 gatewayClient.onStatus((status, error) => {
   if (status === "connected") {
     gatewayClient.request("sessions.subscribe").catch(() => {});
@@ -77,7 +84,9 @@ gatewayClient.onStatus((status, error) => {
       gatewayConnectionDown = false;
       toast.success("Gateway reconnected", {
         id: GATEWAY_CONN_TOAST,
-        description: "The live connection is back.",
+        description: `The live connection is back. · ${nowLocalTime()}`,
+        closeButton: true,
+        dismissible: true,
       });
     }
     gatewayEverConnected = true;
@@ -85,8 +94,12 @@ gatewayClient.onStatus((status, error) => {
     gatewayConnectionDown = true;
     toast.error("Gateway connection lost", {
       id: GATEWAY_CONN_TOAST,
-      description: error || "Trying to reconnect…",
+      description: `${error || "Trying to reconnect…"} · ${nowLocalTime()}`,
+      // Sticks open until reconnect replaces it, but the operator can dismiss it
+      // manually via the close button.
       duration: Number.POSITIVE_INFINITY,
+      closeButton: true,
+      dismissible: true,
     });
   }
 });
