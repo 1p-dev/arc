@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
 import { fileURLToPath } from "node:url";
+import chokidar, { type FSWatcher as ChokidarWatcher } from "chokidar";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { initializeDomainEventBus, registerDomainEventSink } from "./bus.js";
 import { startWorkspaceWatcher, type WorkspaceWatcherStats } from "./workspace-watcher.js";
@@ -10,10 +11,20 @@ import { createWorkspaceSyncSink } from "./workspace-sync.js";
 import { emitAgentsUpdated, emitSkillsUpdated } from "./publishers.js";
 import { scheduleRefreshByPath } from "../message-offset-index.js";
 
+// Recursive watchers on skill / session trees consume one kernel inotify
+// watch per subdirectory. Without filtering, descending into `.git/`,
+// `node_modules/`, etc. exhausts the per-uid `max_user_watches` budget
+// (shared across containers running as the same uid on the same node).
+// Same ignore set as workspace-watcher.ts.
+const WATCH_IGNORED: RegExp[] = [
+  /(^|[/\\])\../,
+  /(^|[/\\])node_modules([/\\]|$)/,
+];
+
 let initialized = false;
 let watcherInstance: { stop: () => void; stats: () => WorkspaceWatcherStats } | null = null;
-let skillWatchers: fs.FSWatcher[] = [];
-let sessionWatcher: fs.FSWatcher | null = null;
+let skillWatchers: ChokidarWatcher[] = [];
+let sessionWatcher: ChokidarWatcher | null = null;
 
 export function initializePluginEvents(api: OpenClawPluginApi): void {
   if (initialized) return;
@@ -84,10 +95,17 @@ function startSkillWatchers(logger?: OpenClawPluginApi["logger"]): void {
   const roots = resolveSkillRoots();
   for (const root of roots) {
     try {
-      const watcher = fs.watch(root, { recursive: true }, (eventType, filename) => {
-        if (!filename) return;
+      const watcher = chokidar.watch(root, {
+        ignored: WATCH_IGNORED,
+        ignoreInitial: true,
+        persistent: true,
+        awaitWriteFinish: false,
+      });
+      watcher.on("all", (eventType: string, changedPath: string) => {
+        if (eventType === "ready" || eventType === "raw" || eventType === "error") return;
         // Only care about SKILL.md changes
-        if (!filename.endsWith("SKILL.md")) return;
+        if (nodePath.basename(changedPath) !== "SKILL.md") return;
+        const filename = nodePath.relative(root, changedPath);
 
         if (skillDebounceTimer) clearTimeout(skillDebounceTimer);
         skillDebounceTimer = setTimeout(() => {
@@ -96,8 +114,9 @@ function startSkillWatchers(logger?: OpenClawPluginApi["logger"]): void {
           emitSkillsUpdated({ action: "file_change", root, filename });
         }, SKILL_DEBOUNCE_MS);
       });
-      watcher.on("error", (err) => {
-        logger?.warn?.(`[events] skill watcher error root=${root}: ${err.message}`);
+      watcher.on("error", (err: unknown) => {
+        const message = err instanceof Error ? err.message : String(err);
+        logger?.warn?.(`[events] skill watcher error root=${root}: ${message}`);
       });
       skillWatchers.push(watcher);
       logger?.info?.(`[events] watching skills root=${root}`);
@@ -162,23 +181,30 @@ function startSessionTranscriptWatcher(logger?: OpenClawPluginApi["logger"]): vo
   if (!fs.existsSync(agentsRoot)) return;
 
   try {
-    sessionWatcher = fs.watch(agentsRoot, { recursive: true }, (_eventType, filename) => {
-      if (!filename) return;
-      const rel = filename.toString();
-      if (!rel.endsWith(".jsonl")) return;
+    const watcher = chokidar.watch(agentsRoot, {
+      ignored: WATCH_IGNORED,
+      ignoreInitial: true,
+      persistent: true,
+      awaitWriteFinish: false,
+    });
+    watcher.on("all", (eventType: string, changedPath: string) => {
+      if (eventType === "ready" || eventType === "raw" || eventType === "error") return;
+      if (!changedPath.endsWith(".jsonl")) return;
       // Only transcript files: <agentId>/sessions/<file>.jsonl
+      const rel = nodePath.relative(agentsRoot, changedPath);
       if (!rel.includes(`${nodePath.sep}sessions${nodePath.sep}`) && !rel.includes("/sessions/")) return;
-      const abs = nodePath.resolve(agentsRoot, rel);
       // The module debounces per-session (10s), so calling on every write is fine.
       try {
-        scheduleRefreshByPath(abs);
+        scheduleRefreshByPath(changedPath);
       } catch {
         // Best-effort; the next read self-heals the index.
       }
     });
-    sessionWatcher.on("error", (err) => {
-      logger?.warn?.(`[events] session transcript watcher error: ${err.message}`);
+    watcher.on("error", (err: unknown) => {
+      const message = err instanceof Error ? err.message : String(err);
+      logger?.warn?.(`[events] session transcript watcher error: ${message}`);
     });
+    sessionWatcher = watcher;
     logger?.info?.(`[events] watching session transcripts: ${agentsRoot}`);
   } catch (err) {
     logger?.warn?.(

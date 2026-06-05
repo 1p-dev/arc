@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
+import chokidar, { type FSWatcher } from "chokidar";
 import type { PluginLogger } from "openclaw/plugin-sdk";
 import { subscribeDomainEvents } from "./bus.js";
 import { emitWorkspaceFilesUpdated } from "./publishers.js";
@@ -10,6 +11,19 @@ import { createFoldChangeNotifier, type FoldChangeNotifier, type FoldChangeNotif
 
 const DEBOUNCE_MS = 3000;
 const SKIP_PREFIXES = ["/tmp", "/var/tmp"];
+
+// Recursive watching with the kernel inotify API consumes one watch per
+// subdirectory. Every tenant pod's workspaces include full git checkouts of
+// the agency-agent / agency-agent-admin repos (~5K dirs each), and the host's
+// `fs.inotify.max_user_watches` is shared across all containers running as the
+// same uid. Without filtering, a handful of tenants on one node exhaust the
+// quota and the workspace-watcher emits ENOSPC. `.git/objects/`, `node_modules/`
+// etc. are bulk dirs we never react to anyway, so excluding dot-prefixed paths
+// and `node_modules` typically reduces the watch count by ~95%.
+const WATCH_IGNORED: RegExp[] = [
+  /(^|[/\\])\../,
+  /(^|[/\\])node_modules([/\\]|$)/,
+];
 
 type WorkspaceEntry = { id: string; localPath: string; foldProjectId?: string; foldSubdir?: string };
 
@@ -39,7 +53,7 @@ export type WorkspaceWatcherStats = {
 };
 
 export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void; stats: () => WorkspaceWatcherStats } {
-  const watchers = new Map<string, fs.FSWatcher>();
+  const watchers = new Map<string, FSWatcher>();
   const watcherEntries = new Map<string, WorkspaceEntry[]>();
   const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const workspaceBase = nodePath.resolve(resolveWorkspaceBase());
@@ -63,9 +77,16 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
     if (!fs.existsSync(root)) return;
 
     try {
-      const watcher = fs.watch(root, { recursive: true }, (eventType: string, filename: string | null) => {
-        if (!filename) return;
-        const changed = nodePath.resolve(root, filename);
+      const watcher = chokidar.watch(root, {
+        ignored: WATCH_IGNORED,
+        ignoreInitial: true,
+        persistent: true,
+        awaitWriteFinish: false,
+      });
+      watcher.on("all", (eventType: string, changedPath: string) => {
+        // Synthetic lifecycle events; not real fs changes.
+        if (eventType === "ready" || eventType === "raw" || eventType === "error") return;
+        const changed = nodePath.resolve(changedPath);
         const allEntries = watcherEntries.get(root);
         if (!allEntries) return;
         const ws = matchWorkspace(changed, allEntries);
@@ -101,11 +122,16 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
             const subdir = ws.foldSubdir.replace(/^\/+|\/+$/g, "");
             if (rel !== subdir && !rel.startsWith(subdir + "/")) return;
           }
-          foldNotifier.recordChange(ws.id, ws.localPath, changed, eventType as "rename" | "change");
+          // Map chokidar events to the rename/change axis the fold notifier expects:
+          // deletions look like inotify renames; everything else is a content/metadata change.
+          const foldEvent: "rename" | "change" =
+            eventType === "unlink" || eventType === "unlinkDir" ? "rename" : "change";
+          foldNotifier.recordChange(ws.id, ws.localPath, changed, foldEvent);
         }
       });
-      watcher.on("error", (err) => {
-        logger?.warn?.(`[workspace-watcher] watcher error root=${root}: ${err.message}`);
+      watcher.on("error", (err: unknown) => {
+        const message = err instanceof Error ? err.message : String(err);
+        logger?.warn?.(`[workspace-watcher] watcher error root=${root}: ${message}`);
       });
       watchers.set(root, watcher);
       watcherEntries.set(root, entries);
