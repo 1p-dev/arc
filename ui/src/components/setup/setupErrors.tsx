@@ -1,4 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
+import { Info, TriangleAlert } from "lucide-react";
 import { SidecarHttpError, SidecarNetworkError } from "@/gateway/sidecarApi";
 
 export interface ErrorInfo {
@@ -6,7 +7,7 @@ export interface ErrorInfo {
   description: string;
 }
 
-const INSTANCE_UNAVAILABLE: ErrorInfo = {
+export const INSTANCE_UNAVAILABLE: ErrorInfo = {
   title: "Your instance is temporarily unavailable",
   description:
     "It should connect automatically, but this can take up to 10 minutes. Contact support if it doesn't resolve itself.",
@@ -121,12 +122,48 @@ function getMessageInfo(message: string): ErrorInfo {
   return GENERIC_SIGN_IN_FAILED;
 }
 
-export function ErrorDetail({ error }: { error: unknown }) {
-  const info = getErrorInfo(error);
+export type InfoBoxTone = "error" | "info";
+
+/**
+ * Presentational detail box for an already-resolved {@link ErrorInfo}.
+ * `error` (default) is the destructive variant for genuine failures; `info` is
+ * the calmer amber variant for reassuring "still working on it" messages (e.g.
+ * an instance that's simply waking up), so they don't read as alarms.
+ */
+export function ErrorInfoBox({ info, tone = "error" }: { info: ErrorInfo; tone?: InfoBoxTone }) {
+  const isInfo = tone === "info";
+  const Icon = isInfo ? Info : TriangleAlert;
   return (
-    <div className="bg-destructive/10 border border-destructive/20 px-4 py-3 text-left space-y-2">
-      <p className="text-[15px] font-medium text-destructive">{info.title}</p>
-      <p className="text-[15px] leading-relaxed text-muted-foreground">{info.description}</p>
+    <div
+      className={`flex items-start gap-3 rounded-xl border px-4 py-3.5 text-left ${
+        isInfo
+          ? "border-amber-300/50 bg-amber-50/70 dark:border-amber-400/20 dark:bg-amber-400/10"
+          : "border-destructive/20 bg-destructive/10"
+      }`}
+    >
+      <div
+        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+          isInfo
+            ? "bg-amber-400/15 text-amber-600 dark:text-amber-400"
+            : "bg-destructive/15 text-destructive"
+        }`}
+      >
+        <Icon className="h-4 w-4" />
+      </div>
+      <div className="space-y-1 min-w-0">
+        <p
+          className={`text-sm font-semibold ${
+            isInfo ? "text-amber-700 dark:text-amber-300" : "text-destructive"
+          }`}
+        >
+          {info.title}
+        </p>
+        <p className="text-sm leading-relaxed text-muted-foreground">{info.description}</p>
+      </div>
     </div>
   );
+}
+
+export function ErrorDetail({ error }: { error: unknown }) {
+  return <ErrorInfoBox info={getErrorInfo(error)} />;
 }

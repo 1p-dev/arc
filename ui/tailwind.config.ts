@@ -132,6 +132,13 @@ export default {
           "75%": { transform: "scale(0.96)" },
           "100%": { opacity: "1", transform: "scale(1)" },
         },
+        // Bounce + slight twist for the gateway connection modal as it enters.
+        "gateway-bounce-twist": {
+          "0%": { opacity: "0", transform: "scale(0.85) rotate(-8deg)" },
+          "55%": { opacity: "1", transform: "scale(1.06) rotate(3deg)" },
+          "75%": { transform: "scale(0.98) rotate(-1deg)" },
+          "100%": { opacity: "1", transform: "scale(1) rotate(0deg)" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
@@ -142,6 +149,7 @@ export default {
         // Fade + slight overshoot bounce when the brand logo first paints.
         "logo-pop": "logo-pop 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) both",
         "card-bounce-in": "card-bounce-in 0.42s ease-out both",
+        "gateway-bounce-twist": "gateway-bounce-twist 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both",
       },
     },
   },

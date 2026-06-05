@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams, useParams, useNavigate } from "react-router-dom";
 import { useTheme } from "next-themes";
 import { Loader2, Sun, Moon, Monitor, Code, RotateCw, DatabaseZap } from "lucide-react";
@@ -48,6 +48,40 @@ type SettingsTab = (typeof settingsTabs)[number];
 const ADVANCED_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set(["Search", "Fold"]);
 const DEVELOPMENT_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set(["Gateway"]);
 
+/**
+ * Drives a "Restart Gateway" button: fires gateway.restart and reports a
+ * `restarting` flag so the button can show a spinner + disable itself. The flag
+ * clears automatically once the socket has dropped and reconnected (the restart
+ * round-trip), with a safety timeout in case the request never lands.
+ */
+function useGatewayRestart() {
+  const gateway = useGateway();
+  const { status } = useGatewayStatus();
+  const [restarting, setRestarting] = useState(false);
+  const sawDropRef = useRef(false);
+
+  useEffect(() => {
+    if (!restarting) return;
+    if (status !== "connected") {
+      sawDropRef.current = true;
+    } else if (sawDropRef.current) {
+      setRestarting(false);
+      sawDropRef.current = false;
+    }
+  }, [status, restarting]);
+
+  const restart = useCallback(() => {
+    sawDropRef.current = false;
+    setRestarting(true);
+    gateway?.request("gateway.restart", {}).catch(() => {});
+    // Safety net: if the gateway never actually drops (request failed), don't
+    // leave the button spinning forever.
+    window.setTimeout(() => setRestarting(false), 30_000);
+  }, [gateway]);
+
+  return { restarting, restart };
+}
+
 export default function Settings() {
   // Development mode reveals the diagnostic tabs (Gateway / Search /
   // Fold) and the Development sidebar items. Persisted in localStorage
@@ -59,6 +93,7 @@ export default function Settings() {
   const { status, error } = useGatewayStatus();
   const serverInfo = useServerInfo();
   const agents = useAgentList();
+  const { restarting, restart } = useGatewayRestart();
   const [form, setForm] = useState<GatewayConfig>(loadConfig);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -260,7 +295,7 @@ export default function Settings() {
           <SiteSection
             uiVersion={UI_VERSION}
             pluginVersion={componentVersions.orchestrator}
-            gatewayVersion={componentVersions.gateway}
+            gatewayVersion={componentVersions.gateway ?? serverInfo?.version}
             buildCommit={pluginBuild && pluginBuild.commit !== "unknown" ? pluginBuild.commit : undefined}
             buildTime={pluginBuild?.builtAt}
             foldVersion={componentVersions.fold}
@@ -317,16 +352,19 @@ export default function Settings() {
 
               <div className="flex items-center gap-3 pt-1">
                 <button
+                  disabled={restarting}
                   onClick={() => {
                     if (!window.confirm("Restart the gateway? The UI will briefly disconnect.")) return;
-                    gateway?.request("gateway.restart", {}).catch(() => {});
-                    window.location.reload();
+                    // No reload -- the restart drops the socket and the
+                    // ConnectionManager rides out the reconnect with its overlay,
+                    // keeping app state intact (a reload here caused a white flash).
+                    restart();
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-border hover:bg-accent hover:text-accent-foreground transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-border hover:bg-accent hover:text-accent-foreground transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                   title="Restart gateway"
                 >
-                  <RotateCw className="w-3.5 h-3.5" />
-                  Restart Gateway
+                  <RotateCw className={`w-3.5 h-3.5 ${restarting ? "animate-spin" : ""}`} />
+                  {restarting ? "Restarting…" : "Restart Gateway"}
                 </button>
               </div>
             </div>
@@ -737,6 +775,7 @@ function SiteSection({
   const { devMode, setDevMode } = useDevMode();
   const { developmentMode, setDevelopmentMode } = useDevelopmentMode();
   const gateway = useGateway();
+  const { restarting, restart } = useGatewayRestart();
   const [showRestartModal, setShowRestartModal] = useState(false);
   const [flushState, setFlushState] = useState<"idle" | "flushing" | "done">("idle");
   const inputCls = "w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
@@ -833,12 +872,13 @@ function SiteSection({
           <span className="truncate">{flushState === "done" ? "Flushed" : "Flush Caches"}</span>
         </button>
         <button
+          disabled={restarting}
           onClick={() => setShowRestartModal(true)}
-          className="col-span-2 sm:col-span-1 flex items-center justify-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg border border-destructive bg-destructive text-xs sm:text-sm font-medium text-destructive-foreground hover:bg-destructive/90 transition-colors"
+          className="col-span-2 sm:col-span-1 flex items-center justify-center gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg border border-destructive bg-destructive text-xs sm:text-sm font-medium text-destructive-foreground hover:bg-destructive/90 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
           title="Restart gateway"
         >
-          <RotateCw className="w-4 h-4 shrink-0" />
-          <span className="truncate">Restart Gateway</span>
+          <RotateCw className={`w-4 h-4 shrink-0 ${restarting ? "animate-spin" : ""}`} />
+          <span className="truncate">{restarting ? "Restarting…" : "Restart Gateway"}</span>
         </button>
       </div>
     </div>
@@ -887,8 +927,8 @@ function SiteSection({
           <p className="text-sm text-muted-foreground mb-2">
             This is a <span className="font-medium text-foreground">light restart</span>. It
             restarts the gateway process so it reconnects and reloads its configuration. The UI
-            will briefly disconnect and reload, and chats resume once it is back. It should not
-            take too long.
+            will briefly disconnect and reconnect on its own, and chats resume once it is back. It
+            should not take too long.
           </p>
           <p className="text-sm text-muted-foreground mb-4">
             It is much quicker than a full restart, which is what a platform update or support
@@ -907,8 +947,10 @@ function SiteSection({
               type="button"
               onClick={() => {
                 setShowRestartModal(false);
-                gateway?.request("gateway.restart", {}).catch(() => {});
-                window.location.reload();
+                // No reload -- the ConnectionManager overlay covers the
+                // reconnect; reloading here flashed the page white. The trigger
+                // button shows the restarting spinner until the socket is back.
+                restart();
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-full bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors"
             >
