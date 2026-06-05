@@ -97,7 +97,18 @@ export default function Settings() {
   const [sessionIndexLoading, setSessionIndexLoading] = useState(false);
   const [sessionReindexing, setSessionReindexing] = useState(false);
   const [sessionReindexResult, setSessionReindexResult] = useState<SessionIndexReindexResult | null>(null);
-  const [voiceBotVersion, setVoiceBotVersion] = useState<string | null>(null);
+  // Live versions of the 5 platform components -- one centralised RPC
+  // backed by `plugin/src/component-versions.ts`. Replaces the previous
+  // four-call extraction (ping / voice.tunnel.status / fold.status /
+  // search.indexer.status) for the version display. The other RPCs are
+  // still called below for their non-version payloads.
+  const [componentVersions, setComponentVersions] = useState<{
+    gateway?: string;
+    orchestrator?: string;
+    fold?: string;
+    voice?: string;
+    search?: string;
+  }>({});
 
   // Persist on every change
   useEffect(() => {
@@ -210,12 +221,12 @@ export default function Settings() {
     void loadSearchStatus();
     void loadFoldStatus();
     void loadSessionIndexStats();
+    // ping is still called -- we need the build commit/builtAt for the Site
+    // panel below the version block; the `version` field is now ignored
+    // (centralised through `getComponentVersions` instead).
     void jobsApi.ping().then((r) => setPluginBuild(r?.build ?? null));
-    gateway?.request("voice.tunnel.status", {}).then((res) => {
-      const payload = res?.payload as { voiceBotVersion?: string } | undefined;
-      if (res?.ok && payload?.voiceBotVersion) setVoiceBotVersion(payload.voiceBotVersion);
-    }).catch(() => {});
-  }, [status, loadSearchStatus, loadFoldStatus, loadSessionIndexStats, jobsApi, gateway]);
+    void jobsApi.getComponentVersions().then(setComponentVersions).catch(() => {});
+  }, [status, loadSearchStatus, loadFoldStatus, loadSessionIndexStats, jobsApi]);
 
   const inputCls = "w-full bg-input border border-border rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring";
   const latestRun = searchStatus?.runs?.latest;
@@ -248,13 +259,13 @@ export default function Settings() {
         {activeTab === "Site" ? (
           <SiteSection
             uiVersion={UI_VERSION}
-            pluginVersion={pluginBuild?.version}
-            gatewayVersion={serverInfo?.version}
+            pluginVersion={componentVersions.orchestrator}
+            gatewayVersion={componentVersions.gateway}
             buildCommit={pluginBuild && pluginBuild.commit !== "unknown" ? pluginBuild.commit : undefined}
             buildTime={pluginBuild?.builtAt}
-            foldVersion={foldStatus?.version}
-            voiceVersion={voiceBotVersion}
-            searchVersion={searchStatus?.version}
+            foldVersion={componentVersions.fold}
+            voiceVersion={componentVersions.voice}
+            searchVersion={componentVersions.search}
           />
         ) : null}
 

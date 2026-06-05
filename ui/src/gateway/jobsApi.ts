@@ -819,6 +819,31 @@ export function useJobsApi() {
       return res.payload as { ok: boolean; jobCount: number; build?: { version?: string; commit: string; builtAt: string } };
     },
 
+    /**
+     * Live versions of the five platform components surfaced in the
+     * Settings → Site panel and the system prompt's `## Component
+     * versions` block. Backed by the server-side cache in
+     * `plugin/src/component-versions.ts` -- one source of truth for both
+     * surfaces. Any slot is `undefined` if that source isn't reachable.
+     */
+    getComponentVersions: async (): Promise<{
+      gateway?: string;
+      orchestrator?: string;
+      fold?: string;
+      voice?: string;
+      search?: string;
+    }> => {
+      const res = await gw.request("platform.versions");
+      if (!res.ok) return {};
+      return res.payload as {
+        gateway?: string;
+        orchestrator?: string;
+        fold?: string;
+        voice?: string;
+        search?: string;
+      };
+    },
+
     // `summary: true` drops each job's full description/plan (loaded on demand
     // via job.get); the list/dashboard only ever render summary fields.
     listJobs: (): Promise<JobSummary[]> =>
