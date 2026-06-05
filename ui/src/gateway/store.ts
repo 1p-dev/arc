@@ -1,5 +1,6 @@
 import { createContext, useEffect, useState, type ReactNode } from "react";
 import { createElement } from "react";
+import { TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { GatewayClient } from "./client";
 import { loadConfig, saveConfig, isConfigured, getSidecarUrl, resolveGatewayUrl, isDirectMode } from "./settings";
@@ -82,16 +83,41 @@ gatewayClient.onStatus((status) => {
     gatewayClient.request("sessions.subscribe").catch(() => {});
     if (gatewayConnectionDown) {
       gatewayConnectionDown = false;
-      // Warning (not success) icon so a drop-and-recovery actually draws the
-      // eye, and it never auto-dismisses -- the operator must acknowledge that
-      // a disconnect happened by closing it.
-      toast.warning("Gateway reconnected", {
-        id: GATEWAY_CONN_TOAST,
-        description: `The live connection is back. · ${nowLocalTime()}`,
-        duration: Number.POSITIVE_INFINITY,
-        closeButton: true,
-        dismissible: true,
-      });
+      // Custom toast so the WHOLE thing is click-to-dismiss (sonner 1.7.4 has no
+      // onClick on standard toasts). Warning icon so a drop-and-recovery draws
+      // the eye, and it never auto-dismisses -- the operator clears it by
+      // clicking. Single stable id => only ever one on screen.
+      const reconnectedAt = nowLocalTime();
+      toast.custom(
+        (id) =>
+          createElement(
+            "div",
+            {
+              role: "status",
+              onClick: () => toast.dismiss(id),
+              className:
+                "flex items-start gap-3 w-full cursor-pointer rounded-lg border border-border bg-background p-4 shadow-lg",
+            },
+            createElement(TriangleAlert, {
+              className: "w-5 h-5 shrink-0 mt-0.5 text-amber-500",
+            }),
+            createElement(
+              "div",
+              { className: "flex-1 min-w-0" },
+              createElement(
+                "div",
+                { className: "text-sm font-medium text-foreground" },
+                "Gateway reconnected",
+              ),
+              createElement(
+                "div",
+                { className: "text-sm text-muted-foreground" },
+                `The live connection is back. · ${reconnectedAt}`,
+              ),
+            ),
+          ),
+        { id: GATEWAY_CONN_TOAST, duration: Number.POSITIVE_INFINITY },
+      );
     }
     gatewayEverConnected = true;
   } else if (GATEWAY_DOWN_STATUSES.has(status) && gatewayEverConnected && !gatewayConnectionDown) {

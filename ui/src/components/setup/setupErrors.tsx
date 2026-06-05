@@ -9,7 +9,7 @@ export interface ErrorInfo {
 const INSTANCE_UNAVAILABLE: ErrorInfo = {
   title: "Your instance is temporarily unavailable",
   description:
-    "Please wait and try again in 5 to 10 minutes, or contact support if this doesn't resolve itself.",
+    "It should connect automatically, but this can take up to 10 minutes. Contact support if it doesn't resolve itself.",
 };
 
 const GENERIC_SIGN_IN_FAILED: ErrorInfo = {
@@ -81,7 +81,7 @@ function getMessageInfo(message: string): ErrorInfo {
     return {
       title: "Wrong gateway token",
       description:
-        "The token doesn't match what the gateway expects. Open Settings → Gateway and paste the correct token (the operator who set up this dashboard can share it). Or click 'Reconfigure gateway' to start over.",
+        "The token doesn't match what the gateway expects. Open Settings → Gateway and paste the correct token (the operator who set up this dashboard can share it). Or click 'Login again' to start over.",
     };
   }
 
@@ -124,7 +124,7 @@ function getMessageInfo(message: string): ErrorInfo {
 export function ErrorDetail({ error }: { error: unknown }) {
   const info = getErrorInfo(error);
   return (
-    <div className="rounded-full bg-destructive/10 border border-destructive/20 px-4 py-3 text-left space-y-2">
+    <div className="bg-destructive/10 border border-destructive/20 px-4 py-3 text-left space-y-2">
       <p className="text-[15px] font-medium text-destructive">{info.title}</p>
       <p className="text-[15px] leading-relaxed text-muted-foreground">{info.description}</p>
     </div>

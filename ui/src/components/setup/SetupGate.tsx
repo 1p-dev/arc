@@ -286,7 +286,7 @@ function ReconnectingBanner({ isInitial }: { isInitial?: boolean }) {
             }}
             className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2"
           >
-            Reconfigure gateway
+            Login again
           </button>
         )}
       </div>
