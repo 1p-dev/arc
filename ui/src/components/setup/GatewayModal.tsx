@@ -22,7 +22,7 @@ const PHASE_COPY: Record<ConnectionPhase, PhaseCopy> = {
   connecting: { title: "Connecting", subtitle: "Establishing connection…" },
   reconnecting: { title: "Reconnecting", subtitle: "This will happen automatically." },
   verifying: { title: "Checking gateway", subtitle: "Verifying connection…" },
-  error: { title: "Connection failed", subtitle: "Retrying automatically…" },
+  error: { title: "Establishing Connection", subtitle: "This is done automatically." },
 };
 
 // ---------------------------------------------------------------------------
