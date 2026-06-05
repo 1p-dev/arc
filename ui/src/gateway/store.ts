@@ -1,5 +1,6 @@
 import { createContext, useEffect, useState, type ReactNode } from "react";
 import { createElement } from "react";
+import { toast } from "sonner";
 import { GatewayClient } from "./client";
 import { loadConfig, saveConfig, isConfigured, getSidecarUrl, resolveGatewayUrl, isDirectMode } from "./settings";
 import { createSidecarApi } from "./sidecarApi";
@@ -58,9 +59,35 @@ const initialConnectPromise = tryInitialConnect();
 
 // Subscribe to session lifecycle events on every (re)connect so the UI
 // receives `sessions.changed` broadcasts for activity detection.
-gatewayClient.onStatus((status) => {
+//
+// Also surface the gateway connection state as toasts: one when the live
+// connection drops (for any reason) and one when it comes back. Guarded so the
+// initial connect is silent and we don't double-toast on the multi-step
+// handshake. A stable toast id means the "reconnected" toast replaces the
+// still-open "lost" toast rather than stacking.
+const GATEWAY_CONN_TOAST = "gateway-connection";
+// Non-terminal states that mean an established connection has dropped.
+const GATEWAY_DOWN_STATUSES = new Set(["reconnecting", "error"]);
+let gatewayEverConnected = false;
+let gatewayConnectionDown = false;
+gatewayClient.onStatus((status, error) => {
   if (status === "connected") {
     gatewayClient.request("sessions.subscribe").catch(() => {});
+    if (gatewayConnectionDown) {
+      gatewayConnectionDown = false;
+      toast.success("Gateway reconnected", {
+        id: GATEWAY_CONN_TOAST,
+        description: "The live connection is back.",
+      });
+    }
+    gatewayEverConnected = true;
+  } else if (GATEWAY_DOWN_STATUSES.has(status) && gatewayEverConnected && !gatewayConnectionDown) {
+    gatewayConnectionDown = true;
+    toast.error("Gateway connection lost", {
+      id: GATEWAY_CONN_TOAST,
+      description: error || "Trying to reconnect…",
+      duration: Number.POSITIVE_INFINITY,
+    });
   }
 });
 
