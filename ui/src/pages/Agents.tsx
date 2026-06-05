@@ -8,6 +8,7 @@ import { useChat } from "@/contexts/ChatContext";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useAgentsMonitor } from "@/monitors/hooks";
+import { useAgentUsage, rankAgentsByUsage } from "@/hooks/useAgentUsage";
 import { useAllTags, reorderTagsRpc } from "@/monitors/hooks";
 
 import { fuzzyMatch } from "@/lib/fuzzy-match";
@@ -27,14 +28,62 @@ const CARD_COLORS = [
   "bg-orange-100",
 ];
 
+// Banner wash gradients, mirrored from the dashboard AgentRow so an agent's
+// card reads the same on both surfaces. Indexed by the agent's position.
+const BANNER_GRADIENTS = [
+  "from-sky-400/30 to-sky-600/40",
+  "from-teal-400/30 to-teal-600/40",
+  "from-purple-400/30 to-purple-600/40",
+  "from-amber-400/30 to-amber-600/40",
+  "from-rose-400/30 to-rose-600/40",
+  "from-emerald-400/30 to-emerald-600/40",
+  "from-indigo-400/30 to-indigo-600/40",
+  "from-orange-400/30 to-orange-600/40",
+];
+
+// Soft bg + matching text pairs for tag chips. Each tag name maps
+// deterministically to one pair so the same tag is always the same colour
+// across cards, with just enough tint to read as a label rather than chrome.
+const TAG_COLORS = [
+  "bg-sky-100 text-sky-700",
+  "bg-teal-100 text-teal-700",
+  "bg-purple-100 text-purple-700",
+  "bg-amber-100 text-amber-700",
+  "bg-rose-100 text-rose-700",
+  "bg-emerald-100 text-emerald-700",
+  "bg-indigo-100 text-indigo-700",
+  "bg-orange-100 text-orange-700",
+];
+
 const PAGE_SIZE = 24;
 
 function cardColor(index: number): string {
   return CARD_COLORS[index % CARD_COLORS.length];
 }
 
+/** Stable subtle colour for a tag chip, hashed from the tag name. */
+function tagColor(tag: string): string {
+  let h = 0;
+  for (let i = 0; i < tag.length; i++) h = (h * 31 + tag.charCodeAt(i)) >>> 0;
+  return TAG_COLORS[h % TAG_COLORS.length];
+}
+
 function displayName(agent: { id: string; name?: string }): string {
   return agent.name || agent.id;
+}
+
+/** Compact relative time for an agent's last chat-start (e.g. "3h ago"). */
+function formatLastUsed(ts: number): string {
+  if (!ts) return "";
+  const diff = Date.now() - ts;
+  if (diff < 60_000) return "just now";
+  const mins = Math.floor(diff / 60_000);
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(ts).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 // Tab pill
 
@@ -102,13 +151,14 @@ export default function Agents() {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
 
-  // Sort: default agent first, then alphabetically by name
-  const sorted = useMemo(() =>
-    [...allAgents].sort((a, b) => {
-      if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
-      return displayName(a).localeCompare(displayName(b));
-    }),
-  [allAgents]);
+  // Sort by usage: main pinned first, then most-used (recency + frequency),
+  // then unused agents alphabetically. Mirrors the chat agent selector so the
+  // operator sees the same "who I actually work with" ordering everywhere.
+  const { usage } = useAgentUsage();
+  const sorted = useMemo(
+    () => rankAgentsByUsage(allAgents, usage, ["main", "general", "passthrough"]),
+    [allAgents, usage],
+  );
 
   // Count of untagged agents
   const untaggedCount = useMemo(
@@ -335,102 +385,97 @@ export default function Agents() {
       )}
 
       {/*
-       * Agents grid — operator feedback: "expand the cards to show more
-       * info about them and use full width". The earlier 7-column grid
-       * shrank each card so much that the description got truncated to
-       * one line and the model was hidden entirely.
+       * Agents grid — same card language as the dashboard AgentRow
+       * (navy banner with a gradient wash, a circular avatar straddling
+       * the banner/body seam, centred name) so an agent looks identical
+       * wherever it appears. The grid card just carries more detail than
+       * the dashboard strip: session status, a description summary, and
+       * coloured tag chips.
        *
-       * New layout:
        *   - PageShell uses `maxWidth="full"` so the grid spans edge to
        *     edge (sidebar to page right margin).
-       *   - 1 / 2 / 3 / 4 columns at sm / lg / xl / 2xl so each card has
-       *     room to breathe and show a multi-line description.
-       *   - Card structure: navy banner with the avatar on the left and
-       *     name + domain stacked on the right; info-rich white body
-       *     with description, model + session pills, and tag chips.
+       *   - 1 / 2 / 3 columns at base / sm / lg so desktop tops out at a
+       *     comfortable three-up row with generous gaps, rather than
+       *     squeezing the cards to four-up.
+       *   - NO outer overflow-hidden: that would clip the avatar's
+       *     bottom half. Only the banner clips, via rounded-t-2xl.
        */}
-      <div className="grid grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 sm:gap-5">
-        {agents.map((agent) => {
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-4 sm:gap-y-6 lg:gap-y-8 gap-x-6 sm:gap-x-10 lg:gap-x-14">
+        {agents.map((agent, i) => {
           const name = displayName(agent);
           const sessionCount = agent.sessions.count;
           const hasActivity = sessionCount > 0;
           const profileStrengths = agent.profile?.strengths;
           const profileDomain = agent.profile?.domain;
-          const profileDepth = agent.profile?.depth;
           const description = profileStrengths
+            || agent.profile?.description
             || (agent.isDefault ? "General-purpose assistant for everyday tasks across the platform." : null)
             || "Specialist agent ready to help with focused work in this domain.";
-          const model = agent.heartbeat?.model || agent.model;
+          const usageEntry = usage[agent.id];
+          const gradient = BANNER_GRADIENTS[i % BANNER_GRADIENTS.length];
 
           return (
             <div
               key={agent.id}
-              className="bg-card rounded-lg border border-border overflow-hidden hover:border-brand-icon/40 hover:shadow-[0_8px_24px_-6px_hsl(var(--brand-icon)/0.25)] transition-all cursor-pointer group relative flex flex-col"
+              className="bg-card rounded-lg border border-border shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)] hover:border-brand-icon/40 hover:shadow-[0_8px_24px_-6px_hsl(var(--brand-icon)/0.3)] transition-all duration-200 cursor-pointer group relative flex flex-col"
               onClick={() => navigate(`/agents/${agent.id}`)}
             >
-              {/* Navy banner — avatar left, identity stacked right. */}
-              <div
-                className="px-5 py-5 flex items-center gap-4 relative"
-                style={{ backgroundColor: "hsl(var(--brand-950))" }}
-              >
-                <div className="shrink-0 w-16 h-16 rounded-full overflow-hidden bg-white/10 ring-2 ring-white/15 shadow-lg">
-                  <img
-                    src={getAgentAvatarUrl(agent)}
-                    onError={handleAvatarError(agent)}
-                    alt={name}
-                    className="w-full h-full object-cover"
-                    draggable={false}
-                  />
-                </div>
-                <div className="min-w-0 flex-1 text-white">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <h3 className="text-[15px] font-bold truncate leading-tight">{name}</h3>
-                    {agent.isDefault && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/15 font-semibold tracking-wide uppercase">Default</span>
-                    )}
-                  </div>
-                  {profileDomain && (
-                    <div className="text-[12px] text-white/70 truncate mt-0.5">{profileDomain}</div>
-                  )}
-                  <div className="flex items-center gap-1.5 mt-2">
-                    <span className={`w-1.5 h-1.5 rounded-full ${hasActivity ? "bg-success" : "bg-white/30"}`} />
-                    <span className="text-[11px] text-white/70 whitespace-nowrap">
-                      {hasActivity ? `${sessionCount} session${sessionCount !== 1 ? "s" : ""}` : "Idle"}
-                    </span>
-                  </div>
-                </div>
-                {agent.sandbox ? <AgentAvatarLock size="lg" className="!bottom-2 !right-2" /> : null}
-                {/* Quick-chat shortcut — hovered out of the corner. */}
-                <button
-                  onClick={(e) => { e.stopPropagation(); openChat(agent.id); }}
-                  className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/10 backdrop-blur border border-white/15 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-white/20 text-white"
-                  title={`Chat with ${name}`}
-                >
-                  <MessageCircle className="w-4 h-4" />
-                </button>
+              {/* Navy banner with a gradient wash — clips its own rounded top. */}
+              <div className="h-24 rounded-t-2xl relative overflow-hidden" style={{ backgroundColor: "hsl(var(--brand-950))" }}>
+                <div className={`absolute inset-0 bg-gradient-to-br ${gradient} opacity-50`} />
               </div>
 
-              {/* Info body — description + model/depth + tags. */}
-              <div className="p-5 flex-1 flex flex-col gap-3">
-                <p className="text-[13px] text-muted-foreground leading-relaxed line-clamp-3">
-                  {description}
-                </p>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {model && (
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full border border-border text-[11px] font-medium text-muted-foreground bg-transparent">
-                      {model}
-                    </span>
-                  )}
-                  {profileDepth && (
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-brand-icon/10 text-brand-icon text-[11px] font-semibold capitalize">
-                      {profileDepth}
-                    </span>
+              {/* Avatar straddling the seam (banner 96px, avatar 72px → top 60px). */}
+              <div className="absolute left-1/2 -translate-x-1/2 top-[60px] w-[72px] h-[72px] z-10">
+                <img
+                  src={getAgentAvatarUrl(agent)}
+                  onError={handleAvatarError(agent)}
+                  alt={name}
+                  className="w-full h-full rounded-full object-cover ring-4 ring-card shadow-md bg-card"
+                  draggable={false}
+                />
+                {agent.sandbox ? <AgentAvatarLock size="lg" /> : null}
+              </div>
+
+              {/* Quick-chat shortcut — hovered out of the banner corner. */}
+              <button
+                onClick={(e) => { e.stopPropagation(); openChat(agent.id); }}
+                className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/10 backdrop-blur border border-white/15 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-white/20 text-white z-10"
+                title={`Chat with ${name}`}
+              >
+                <MessageCircle className="w-4 h-4" />
+              </button>
+
+              {/* Body — name, status, description, tags (clears the 36px avatar overlap). */}
+              <div className="pt-12 pb-5 px-5 flex-1 flex flex-col items-center text-center gap-2">
+                <div className="flex items-center gap-1.5 min-w-0 max-w-full">
+                  <h3 className="text-[15px] font-bold text-foreground truncate leading-tight">{name}</h3>
+                  {agent.isDefault && (
+                    <span className="shrink-0 text-[9px] px-1.5 py-0.5 rounded-full bg-brand-icon/12 text-brand-icon font-semibold tracking-wide uppercase">Default</span>
                   )}
                 </div>
+                {profileDomain && (
+                  <div className="text-[12px] text-muted-foreground/90 truncate max-w-full">{profileDomain}</div>
+                )}
+                <div className="flex items-center gap-1.5">
+                  <span className={`w-1.5 h-1.5 rounded-full ${hasActivity ? "bg-success" : "bg-muted-foreground/30"}`} />
+                  <span className="text-[11px] text-muted-foreground whitespace-nowrap">
+                    {hasActivity ? `${sessionCount} session${sessionCount !== 1 ? "s" : ""}` : "Idle"}
+                  </span>
+                </div>
+                <p className="text-[12px] text-muted-foreground leading-relaxed line-clamp-2 mt-0.5">
+                  {description}
+                </p>
+                {usageEntry && usageEntry.count > 0 && (
+                  <div className="text-[11px] text-muted-foreground/70">
+                    {usageEntry.count} chat{usageEntry.count !== 1 ? "s" : ""} started
+                    {usageEntry.lastUsedAt ? ` · last used ${formatLastUsed(usageEntry.lastUsedAt)}` : ""}
+                  </div>
+                )}
                 {agent.tags && agent.tags.length > 0 && (
-                  <div className="flex flex-wrap gap-1 mt-auto pt-1">
+                  <div className="flex flex-wrap justify-center gap-1 mt-auto pt-2">
                     {agent.tags.slice(0, 3).map((tag) => (
-                      <span key={tag} className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground font-medium">{tag}</span>
+                      <span key={tag} className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${tagColor(tag)}`}>{tag}</span>
                     ))}
                     {agent.tags.length > 3 && (
                       <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground font-medium">+{agent.tags.length - 3}</span>

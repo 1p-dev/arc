@@ -4,7 +4,14 @@ import * as fs from "fs/promises";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
-import { streamRewriteTranscript } from "../transcript-stream.js";
+import {
+  applyDeletePlan,
+  extractCoherentPath,
+  indexTranscript,
+  planDelete,
+  writeHeaderOnly,
+  writeRangesFromSource,
+} from "../transcript-tree.js";
 import {
   appendAttachmentManifestToText,
   buildAppendedTranscriptMessage,
@@ -145,11 +152,13 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
       return;
     }
 
-    // Accept new seq-based param, fall back to legacy messageCount
+    // Accept new seq-based param. `Infinity` => fork the whole session to its
+    // current tip. (The legacy positional `messageCount` is no longer honoured
+    // as a partial cutoff: it used a different counting basis and a line-level
+    // cut, which is exactly what orphaned forked leaves. A fork without an
+    // explicit transcriptSeq now copies the full coherent thread.)
     const useSeq = typeof p.transcriptSeq === "number" && p.transcriptSeq > 0;
     const cutoffSeq = useSeq ? p.transcriptSeq! : Infinity;
-    const legacyCutoff = !useSeq && typeof p.messageCount === "number" && p.messageCount > 0
-      ? p.messageCount : Infinity;
 
     try {
       // 1. Resolve source transcript
@@ -199,35 +208,51 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
       await fs.mkdir(sessionsDir, { recursive: true });
       const newFile = nodePath.join(sessionsDir, `${newSessionId}.jsonl`);
 
-      // 3. Stream-copy source -> destination, applying the cutoff. Peak
-      //    memory stays bounded regardless of source file size.
-      let msgCount = 0;
-      const result = await streamRewriteTranscript({
-        source: sourceFile,
-        destination: newFile,
-        decide: (parsed, _raw, seq) => {
-          if (!parsed) return "skip"; // Legacy fork drops unparseable lines
-          const hasMessage = !!parsed.message;
-          const isCompaction = parsed.type === "compaction";
-          const isMessageEntry = hasMessage || isCompaction;
+      // 3. Resolve the cutoff to a tree entry and extract the coherent
+      //    root -> leaf path. A line-level prefix copy would orphan the leaf
+      //    when the source was re-parented by compaction/branch (a parentId can
+      //    point at a line that sits *after* its child), leaving the model with
+      //    empty context even though the thread still shows every message. See
+      //    transcript-tree.ts for the full explanation.
+      const extract = await extractCoherentPath(sourceFile, cutoffSeq);
 
-          if (isMessageEntry) {
-            if (useSeq && seq > cutoffSeq) return "stop";
-            const role = hasMessage ? parsed.message?.role : null;
-            const isConversationMsg = role === "user" || role === "assistant";
-            if (!useSeq && isConversationMsg && msgCount >= legacyCutoff) return "stop";
-            if (isConversationMsg) msgCount++;
-          }
-          return "keep";
-        },
-      });
-
-      if (result.linesKept === 0) {
-        // Clean up the empty file we just created.
-        try { await fs.unlink(newFile); } catch { /* ignore */ }
-        respond(false, { error: "empty_transcript", message: "Source transcript has no messages to fork." });
+      if (!extract.targetFound || extract.pathRanges.length === 0) {
+        respond(false, {
+          error: "empty_transcript",
+          message: "Source transcript has no messages to fork at that point.",
+        });
         return;
       }
+      if (!extract.reachedRoot) {
+        // The chosen point cannot reach the start of the conversation -- the
+        // history is detached there (typically across a compaction or branch
+        // boundary). Refuse rather than write a session the model can't read.
+        respond(false, {
+          error: "incoherent_history",
+          message:
+            "Can't fork here: the history before this point is detached from the start of the conversation. This happens across a compaction or branch boundary -- pick a message that's on the main thread.",
+        });
+        return;
+      }
+
+      // 4. Write the new session: a fresh header (new id + parentSession link)
+      //    followed by the coherent path, so pi infers the chosen entry as the
+      //    leaf and buildSessionContext walks the whole thread up to it.
+      const baseHeader = (extract.header ?? { type: "session", version: 3 }) as Record<string, unknown>;
+      const newHeader = {
+        ...baseHeader,
+        type: "session",
+        id: newSessionId,
+        parentSession: sourceFile,
+      };
+      await writeRangesFromSource({
+        sourceFile,
+        destination: newFile,
+        headerLine: JSON.stringify(newHeader),
+        ranges: extract.pathRanges,
+        inPlace: false,
+      });
+      const msgCount = extract.messageCount;
 
       // 5. Register in the per-agent sessions.json
       const sessionsJsonPath = nodePath.join(sessionsDir, "sessions.json");
@@ -301,41 +326,34 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
         return;
       }
 
-      // 2. Stream-rewrite the transcript, dropping entries whose seq matches.
-      //    The helper writes to a sibling temp file and atomically renames on
-      //    success, so peak memory stays bounded and a crash mid-rewrite
-      //    leaves the original intact.
-      let removedCount = 0;
-      let totalMsgCount = 0;
+      // 2. Index the transcript (bounded memory: per-entry metadata + byte
+      //    offsets, never the whole file) and plan a tree-aware delete:
+      //    re-parent every survivor to its nearest surviving ancestor, and take
+      //    the toolResult children of a deleted tool-calling assistant with it
+      //    (so no orphaned tool result is left for a strict provider). The plan
+      //    is validated to still reach a root before anything is written; the
+      //    apply step streams a line rewrite with temp + atomic rename. See
+      //    transcript-tree.ts.
+      const index = await indexTranscript(filePath);
+      const plan = planDelete(index, seqsToRemove);
 
-      await streamRewriteTranscript({
-        source: filePath,
-        destination: filePath,
-        decide: (parsed, _raw, seq) => {
-          // Legacy behaviour: unparseable lines pass through.
-          if (!parsed) return "keep";
-
-          const hasMessage = !!parsed.message;
-          const isCompaction = parsed.type === "compaction";
-
-          if (hasMessage || isCompaction) {
-            if (hasMessage) totalMsgCount++;
-            if (seqsToRemove.has(seq)) {
-              if (hasMessage) removedCount++;
-              return "skip";
-            }
-          }
-          return "keep";
-        },
-      });
-
-      if (removedCount === 0) {
-        respond(false, { error: "message_not_found", message: "No matching transcript entries found." });
+      if (!plan.ok) {
+        if (plan.error === "no_match") {
+          respond(false, { error: "message_not_found", message: "No matching transcript entries found." });
+        } else {
+          respond(false, {
+            error: "incoherent_result",
+            message:
+              "Can't delete that here: it would detach the rest of the conversation from its start. Try deleting a different message.",
+          });
+        }
         return;
       }
 
+      await applyDeletePlan(filePath, plan);
+
       // 4. Update session index so search/sidebar reflect the change
-      const remaining = totalMsgCount - removedCount;
+      const remaining = plan.totalMessageCount - plan.removedMessageCount;
       sessionIndexOnEnd({ sessionKey, messageCount: remaining });
       emitSessionIndexUpdated(sessionKey, { action: "message_delete" });
 
@@ -375,40 +393,58 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
         return;
       }
 
-      // Stream-rewrite, dropping everything after cutoffSeq. In-place
-      //    rewrite uses the helper's temp-file + atomic rename so a crash
-      //    mid-rewrite leaves the original intact.
-      let totalMsgCount = 0;
-      let removedCount = 0;
+      // Rewind = make the entry at cutoffSeq the new tip, keeping only the
+      //    coherent root -> leaf path (drops everything after the cutoff *and*
+      //    any off-thread branches). A line-level cut would keep stranded
+      //    branches and could orphan the leaf -- see transcript-tree.ts. The
+      //    in-place write uses temp-file + atomic rename so a crash mid-rewrite
+      //    leaves the original intact.
+      //    cutoffSeq 0 = remove every message (keep only the header).
+      const extract = await extractCoherentPath(filePath, cutoffSeq === 0 ? -1 : cutoffSeq);
 
-      await streamRewriteTranscript({
-        source: filePath,
+      if (!extract.headerLine) {
+        respond(false, { error: "no_header", message: "Transcript has no session header to rewind onto." });
+        return;
+      }
+
+      if (cutoffSeq === 0) {
+        await writeHeaderOnly(filePath, extract.headerLine);
+        sessionIndexOnEnd({ sessionKey, messageCount: 0 });
+        emitSessionIndexUpdated(sessionKey, { action: "rewind" });
+        respond(true, { ok: true, messagesRemoved: extract.totalMessageCount, messagesRemaining: 0 });
+        return;
+      }
+
+      if (!extract.targetFound) {
+        // Nothing at/after that seq -- treat as a no-op rewind.
+        respond(true, { ok: true, messagesRemoved: 0, messagesRemaining: extract.totalMessageCount });
+        return;
+      }
+      if (!extract.reachedRoot) {
+        respond(false, {
+          error: "incoherent_history",
+          message:
+            "Can't rewind here: the history before this point is detached from the start of the conversation. This happens across a compaction or branch boundary -- pick a message that's on the main thread.",
+        });
+        return;
+      }
+
+      await writeRangesFromSource({
+        sourceFile: filePath,
         destination: filePath,
-        decide: (parsed, _raw, seq) => {
-          // Legacy behaviour: unparseable lines pass through.
-          if (!parsed) return "keep";
-
-          const hasMessage = !!parsed.message;
-          const isCompaction = parsed.type === "compaction";
-
-          if (hasMessage || isCompaction) {
-            if (hasMessage) totalMsgCount++;
-            if (seq > cutoffSeq) {
-              if (hasMessage) removedCount++;
-              return "skip";
-            }
-          }
-          return "keep";
-        },
+        headerLine: extract.headerLine,
+        ranges: extract.pathRanges,
+        inPlace: true,
       });
 
-      if (removedCount === 0) {
-        respond(true, { ok: true, messagesRemoved: 0, messagesRemaining: totalMsgCount });
+      const remaining = extract.messageCount;
+      const removedCount = extract.totalMessageCount - remaining;
+      if (removedCount <= 0) {
+        respond(true, { ok: true, messagesRemoved: 0, messagesRemaining: remaining });
         return;
       }
 
       // Update session index so search/sidebar reflect the change
-      const remaining = totalMsgCount - removedCount;
       sessionIndexOnEnd({ sessionKey, messageCount: remaining });
       emitSessionIndexUpdated(sessionKey, { action: "rewind" });
 

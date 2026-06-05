@@ -4,6 +4,7 @@ import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordT
 import type { MailboxMessage } from "../types.js";
 import { getTaggedLogger } from "../log.js";
 import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
+import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
 
 const log = getTaggedLogger("task-fail");
 
@@ -39,6 +40,15 @@ export function createTaskFailTool(agentId?: string, ctxSessionKey?: string, sub
         return {
           content: [{ type: "text", text: JSON.stringify({ error: "not_found", message: `Task ${taskId} not found.` }) }],
         };
+      }
+
+      const auth = await authoriseTaskMutation(task, ctxSessionKey);
+      if (!auth.ok) {
+        log.warn(
+          { evt: "task-mutation-refused", tool: "task_fail", job: jobId, task: taskId, session: ctxSessionKey, run: auth.run?.id },
+          auth.reason ?? "cross-lane mutation",
+        );
+        return refusedContent(auth);
       }
 
       task.status = "failed";

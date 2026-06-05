@@ -10,7 +10,7 @@ metadata:
 
 This is the hand-maintained map of every page in the Easy web UI. When you (the agent) want to point the user at a page, **link to a route from this file**. Do not invent paths or guess sub-routes — if the page you want is not below, say so in words and ask the operator to update this skill.
 
-Routes are **relative**. The webchat already lives on the same origin as the rest of the UI, so a plain markdown link to a relative path opens the page in-place:
+Routes are **root-relative** and **must start with a leading `/`**. The webchat already lives on the same origin as the rest of the UI, so a plain markdown link to a root-relative path opens the page in-place:
 
 ```markdown
 Have a look at the [Memories page](/manage/memories) — that's where saved memories live.
@@ -18,6 +18,8 @@ Your job is at [job <jobId>](/jobs/<jobId>).
 ```
 
 Always use real markdown links. Never paste a bare path like `/jobs` as plain text — operators see relative paths every day and won't realise it's clickable.
+
+> **The leading `/` is load-bearing.** `/agents/scarlett` always resolves from the site root. Drop the slash — `agents/scarlett` — and the browser treats it as document-relative and resolves it against whatever page the user is currently on: from a `/manage/…` page it silently becomes `/manage/agents/scarlett`, which 404s. Never emit a route without the leading slash.
 
 ### Webchat vs other channels
 
@@ -29,8 +31,9 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | Route | Page | What the user does here |
 |-------|------|------------------------|
 | `/` | New chat | Start a fresh chat with the main agent. |
+| `/chat/<agentId>` | New chat with an agent | Start a fresh (blank) chat pre-selected to a specific agent, e.g. `/chat/Example Org`. A single path segment is treated as an agent id; it does not resume any history. The default agent `main` uses the bare `/chat` (i.e. `/chat/main` canonicalises to `/chat`). |
 | `/dashboard` | Dashboard | Landing dashboard — active jobs, recent agents, quick actions. |
-| `/chat/<sessionPath>` | Open chat | Re-open a specific chat session. `sessionPath` is the sessionKey with `:` replaced by `/` (e.g. sessionKey `agent:main:abcd1234` → `/chat/agent/main/abcd1234`). |
+| `/chat/<sessionPath>` | Open chat | Re-open a specific chat session. `sessionPath` is the sessionKey with `:` replaced by `/` (e.g. sessionKey `agent:main:abcd1234` → `/chat/agent/main/abcd1234`). Session paths always start with `agent/` and have ≥3 segments, so they never collide with the single-segment `/chat/<agentId>` form above. |
 | `/agents` | Agents | Grid of every agent (default team + forged). Click into one to open its detail. |
 | `/agents/new` | Agent Forge | Create a new agent (name, avatar, role, tool profile, initial skills). |
 | `/agents/<name>` | Agent detail (default tab: Info) | Profile, settings, history for one agent. |
@@ -105,14 +108,15 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **Agent** — `/agents/<name>` · with tab `/agents/<name>/skills`
 - **Workspace** — `/workspaces/<workspaceId>` (browser); files inside use `workspace://<workspaceId>/<path>` instead
 - **Flow run** — `/manage/flows/<runId>`
-- **Chat session** — `/chat/<sessionPath>` where `sessionPath = sessionKey.replace(/:/g, "/")`
+- **New chat with an agent** — `/chat/<agentId>` (blank chat, agent pre-selected; single segment)
+- **Chat session** — `/chat/<sessionPath>` where `sessionPath = sessionKey.replace(/:/g, "/")` (starts `agent/…`, ≥3 segments)
 - **Search scoped** — `/search?scope=sessions&pinned=1`
 - **Settings tab** — `/settings/<tab>`
 
 ## Rules
 
 - **Always link, never bare paths.** `[Memories](/manage/memories)` not `/manage/memories`.
-- **Relative paths only.** No absolute URLs, no host names — the UI handles routing.
+- **Root-relative paths only — always lead with `/`.** No absolute URLs, no host names (webchat) — the UI handles routing. A slash-less path (`agents/x`) resolves against the user's current page, not the root, so on a `/manage/*` page it silently becomes `/manage/agents/x` and breaks.
 - **Use real IDs.** If you don't have the jobId / workspaceId / runId from a tool call, describe the page in words (e.g. "open the Jobs page and pick the one called 'X'") instead of inventing an ID.
 - **Job tabs are path segments, not query params** — `/jobs/<id>/team`, not `/jobs/<id>?tab=team`. Use the lowercase tab values shown in the tables above. (Other query params like `/search?scope=…` are still case-sensitive.)
 - **If a page isn't listed**, it isn't part of the maintained directory. Tell the operator and offer to add it rather than guessing.

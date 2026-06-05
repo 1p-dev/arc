@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ListChecks } from "lucide-react";
+import { ListChecks, X } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import PageShell from "@/components/PageShell";
 import ReactMarkdown from "react-markdown";
@@ -101,6 +101,21 @@ export default function Jobs() {
   const [coordinatorRuntimeNonce, setCoordinatorRuntimeNonce] = useState(0);
   const [startingRunId, setStartingRunId] = useState<string | null>(null);
   const [planContent, setPlanContent] = useState<string | null>(null);
+
+  // Persistent banner dismissal. Keyed on the job id; the stored value is
+  // the banner's "version" -- pendingReview.requestedAt or bailedOutAt --
+  // so a new occurrence (operator gets re-asked, orchestrator bails again)
+  // re-opens the banner automatically. localStorage so it survives reloads
+  // for the same operator on the same machine.
+  const [bannerDismissedVersion, setBannerDismissedVersion] = useState<string | null>(null);
+  useEffect(() => {
+    if (!routeJobId) return;
+    try {
+      setBannerDismissedVersion(localStorage.getItem(`oc:banner-dismissed:${routeJobId}`));
+    } catch {
+      setBannerDismissedVersion(null);
+    }
+  }, [routeJobId]);
   const [planLoading, setPlanLoading] = useState(false);
   const pageScrollRef = useRef<HTMLDivElement>(null);
 
@@ -647,6 +662,36 @@ export default function Jobs() {
   // states the operator must actually act on.
   const attentionBanner = (() => {
     const orch = job.orchestrator;
+    // The banner's "version" -- changes when the underlying condition is
+    // newly raised (re-bail / re-ask). Compared against the dismissed
+    // version in localStorage so a NEW occurrence re-opens the banner
+    // even after a previous dismissal, but the SAME occurrence stays
+    // hidden across reloads.
+    const bannerVersion = orch?.bailedOutAt
+      ? `bail:${orch.bailedOutAt}`
+      : orch?.pendingReview
+      ? `review:${orch.pendingReview.requestedAt}`
+      : null;
+    if (bannerVersion && bannerDismissedVersion === bannerVersion) return null;
+
+    const dismiss = () => {
+      if (!routeJobId || !bannerVersion) return;
+      try {
+        localStorage.setItem(`oc:banner-dismissed:${routeJobId}`, bannerVersion);
+      } catch { /* ignore quota errors */ }
+      setBannerDismissedVersion(bannerVersion);
+    };
+    const dismissBtn = (
+      <button
+        onClick={dismiss}
+        className="ml-1 shrink-0 inline-flex items-center justify-center w-6 h-6 rounded hover:bg-foreground/10 text-muted-foreground hover:text-foreground transition-colors"
+        title="Dismiss this banner (re-appears if a new question is raised)"
+        aria-label="Dismiss banner"
+      >
+        <X className="w-3.5 h-3.5" />
+      </button>
+    );
+
     if (orch?.bailedOutAt) {
       // Orchestrator gave up after repeated resume attempts. Red banner --
       // this is the most urgent live state a job can be in short of failed.
@@ -658,6 +703,7 @@ export default function Jobs() {
             <span className="ml-auto text-[11px] text-muted-foreground">
               Bailed {new Date(orch.bailedOutAt).toLocaleString()}
             </span>
+            {dismissBtn}
           </div>
           <p className="text-sm text-foreground/90 mt-2">
             The orchestrator gave up after repeated resume attempts. Manual intervention is needed -- inspect the runs and tasks, fix the underlying issue, then resume the job.
@@ -680,6 +726,7 @@ export default function Jobs() {
             <span className="ml-auto text-[11px] text-muted-foreground">
               Asked {new Date(orch.pendingReview.requestedAt).toLocaleString()}
             </span>
+            {dismissBtn}
           </div>
           {orch.pendingReview.summary && (
             <p className="text-sm text-foreground/90 mt-2">{orch.pendingReview.summary}</p>

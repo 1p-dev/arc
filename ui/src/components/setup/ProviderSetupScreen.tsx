@@ -60,17 +60,25 @@ interface ProviderDef {
 const SUBSCRIPTION_PROVIDER_IDS = new Set(["claude-code", "codex"]);
 
 /** Fallback models when the browser can't fetch the catalogue (CORS). */
+// Cloud Ollama is a curated STATIC subset -- we do NOT discover it live (no
+// /api/tags call). This list is what the add flow writes; the gateway's
+// inject-curated-models then reconciles it to the canonical curated set (same
+// ids, with full context/reasoning metadata) on the flush after save. Keep these
+// ids in sync with CLOUD_OLLAMA_MODELS in plugin/src/inject-curated-models.ts.
 const CLOUD_OLLAMA_FALLBACK_MODELS = [
-  { id: "deepseek-v3.2", name: "DeepSeek V3.2" },
-  { id: "qwen3.5:397b", name: "Qwen 3.5 397B" },
-  { id: "qwen3-coder:480b", name: "Qwen 3 Coder 480B" },
-  { id: "mistral-large-3:675b", name: "Mistral Large 3 675B" },
+  { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro" },
+  { id: "deepseek-v4-flash", name: "DeepSeek V4 Flash" },
+  { id: "gemini-3-flash-preview", name: "Gemini 3 Flash" },
+  { id: "minimax-m3", name: "MiniMax M3" },
   { id: "kimi-k2.6", name: "Kimi K2.6" },
-  { id: "glm-5.1", name: "GLM 5.1" },
-  { id: "nemotron-3-super", name: "Nemotron 3 Super" },
+  { id: "qwen3.5:397b", name: "Qwen 3.5 397B" },
+  { id: "qwen3-vl:235b", name: "Qwen 3 VL 235B" },
+  { id: "qwen3-coder:480b", name: "Qwen 3 Coder 480B" },
+  { id: "qwen3-next:80b", name: "Qwen 3 Next 80B" },
+  { id: "mistral-large-3:675b", name: "Mistral Large 3 675B" },
   { id: "devstral-2:123b", name: "Devstral 2 123B" },
-  { id: "cogito-2.1:671b", name: "Cogito 2.1 671B" },
-  { id: "gpt-oss:120b", name: "GPT-OSS 120B" },
+  { id: "nemotron-3-super", name: "Nemotron 3 Super" },
+  { id: "glm-5.1", name: "GLM 5.1" },
 ];
 
 const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
@@ -359,23 +367,27 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
         const { baseUrl, api } = selected.providerConfig;
         const providerId = selected.id;
 
-        // Fetch available models via gateway proxy (avoids CORS)
         let models: Array<{ id: string; name: string }> = [];
-        try {
-          const tagsUrl = api === "ollama" ? `${baseUrl}/api/tags` : `${baseUrl}/v1/models`;
-          const listRes = await gw.request("provider.test", { url: tagsUrl, authKey: apiKey.trim() || undefined });
-          if (listRes.ok) {
-            const listData = (listRes.payload as { data: Record<string, unknown> }).data;
-            if (api === "ollama" && Array.isArray(listData.models)) {
-              models = (listData.models as Array<{ name: string }>).map((m) => ({ id: m.name, name: m.name }));
-            } else if (Array.isArray((listData as { data?: unknown[] }).data)) {
-              models = ((listData as { data: Array<{ id: string }> }).data).map((m) => ({ id: m.id, name: m.id }));
-            }
-          }
-        } catch { /* fall through to fallback */ }
-
-        if (models.length === 0 && providerId === "cloud-ollama") {
+        if (providerId === "cloud-ollama") {
+          // Curated STATIC subset -- no live discovery. Write the hardcoded list;
+          // the gateway's inject-curated-models reconciles it to the canonical
+          // curated set on the flush below. (No /api/tags call.)
           models = [...CLOUD_OLLAMA_FALLBACK_MODELS];
+        } else {
+          // Other providers: discover available models via the gateway proxy
+          // (avoids CORS).
+          try {
+            const tagsUrl = api === "ollama" ? `${baseUrl}/api/tags` : `${baseUrl}/v1/models`;
+            const listRes = await gw.request("provider.test", { url: tagsUrl, authKey: apiKey.trim() || undefined });
+            if (listRes.ok) {
+              const listData = (listRes.payload as { data: Record<string, unknown> }).data;
+              if (api === "ollama" && Array.isArray(listData.models)) {
+                models = (listData.models as Array<{ name: string }>).map((m) => ({ id: m.name, name: m.name }));
+              } else if (Array.isArray((listData as { data?: unknown[] }).data)) {
+                models = ((listData as { data: Array<{ id: string }> }).data).map((m) => ({ id: m.id, name: m.id }));
+              }
+            }
+          } catch { /* fall through to empty */ }
         }
 
         patch.models = {

@@ -83,6 +83,25 @@ The cron run will be marked as failed even though the agent produced a valid res
 | `main` | `announce` | Agent runs in main session AND delivers to channel. Usually redundant. |
 | `main` | `none` | Agent runs in main session. Output visible only in chat. |
 
+## Pinning a model (and clearing the pin)
+
+An `agentTurn` payload can pin a specific model for the run via `payload.model` (and a thinking level via `payload.thinking`). With no pin, the run uses the gateway/agent default -- which is what you want for most maintenance tasks.
+
+**Pin only when the task genuinely needs a specific model.** A pin freezes the model id into the job. When that exact id is later retired or renamed, the run silently falls back at execution time -- the job keeps "working" but on the wrong model, and nothing surfaces the stale pin. If you don't have a reason to pin, leave `model` unset so the task tracks the default.
+
+### Update is a merge -- omitting a field leaves it unchanged
+
+`action="update"` applies the patch field by field: a field you omit is left as-is, and a field you set is changed. To **clear** the model or thinking pin, pass an explicit `null` (it is the unset sentinel for these two fields):
+
+```jsonc
+// Clears the model pin so the task tracks the gateway/agent default again
+{ "action": "update", "id": "…", "patch": { "payload": { "model": null } } }
+```
+
+`thinking` clears the same way (`"thinking": null`). For the other `agentTurn` fields update can set or change but not unset; to drop those, recreate the job.
+
+**Fallback -- recreate the job.** If you are unsure the gateway supports the `null` clear (older builds silently ignored it), or you need to unset a non-clearable field, recreate instead: `action="list"` to read the job, `action="add"` a fresh one with the same schedule/payload but no `model`, then `action="remove"` the old id. If a `services.json` / notes file references the old `scheduledTaskId`, update it to the new id.
+
 ## Failure alerts
 
 When `failureAlert` is configured, the system sends a notification after N consecutive errors. The failure alert destination can differ from the primary delivery channel -- useful for sending alerts to an ops channel while delivering results to a user channel.
@@ -106,6 +125,7 @@ Before saving any cron job:
 5. If `delivery.mode = "webhook"`: `delivery.to` contains a valid URL.
 6. If `sessionTarget = "main"` and `payloadKind = "systemEvent"`: delivery mode should be `none` (system events are injected, not delivered).
 7. Timeout is reasonable (default is fine for most jobs; set explicitly for long-running tasks).
+8. If removing a model/thinking pin: pass an explicit `payload.model: null` (or `payload.thinking: null`) on update -- omitting the field leaves it unchanged. See "Pinning a model".
 
 ## Known issue: generation vs delivery status
 

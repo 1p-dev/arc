@@ -38,6 +38,7 @@ import {
 } from "../prompt-helpers.js";
 import { buildMainUpdateDirective } from "../update-gate.js";
 import { getBuildInfo } from "../build-info.js";
+import { buildComponentVersionsSection } from "../component-versions.js";
 import { isCoordinatorAgent, isOrchestrationAgent } from "../tool-schemas.js";
 import {
   listJobs,
@@ -459,6 +460,12 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // the prompt cache outside the brief window after a big upload.
     const largeUploadSection = pendingLargeUploads.length > 0 ? renderLargeUploadSection(pendingLargeUploads) : "";
 
+    // Live component-versions block (Gateway / Orchestrator / Fold /
+    // Voice / Search). Cached in-memory, refreshed in the background by
+    // startComponentVersionRefresh(); returns empty string when nothing
+    // is known so the section disappears entirely.
+    const componentVersionsSection = buildComponentVersionsSection();
+
     const buildSystemPrompt = (jobContextText?: string): string => {
       // Stable ordering. The nano-* skills (force-loaded) define the
       // operating model before personality, user profile, or memory --
@@ -475,6 +482,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         skillsPrompt,        // nano-* are anchored first inside; load before anything else
         toolsPrompt,         // ## Available Tools (hinted tier)
         systemPaths,
+        componentVersionsSection, // ## Component versions (live, cached in-process)
         bootstrapBlock,      // ROLE.md, USER.md, AGENTS.md, memory dumps
         voiceContext,
         updatesDirective,
@@ -502,6 +510,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         skillsPrompt,
         toolsPrompt,
         systemPaths,
+        componentVersionsSection,
         preloadDirective,
         imageIntentDirective,
         customAppend,
@@ -674,7 +683,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
 
     // Legacy fallback: merge skills + job context + custom text. Channel guidance
     // ships via auto-force-loaded `channel-*` skills in skillsPrompt.
-    const parts = [customPrepend, voiceContext, updatesDirective, skillsPrompt, systemPaths, preloadDirective, sandboxKnowledge, jobContext?.appendSystemContext, customAppend].filter(Boolean);
+    const parts = [customPrepend, voiceContext, updatesDirective, skillsPrompt, systemPaths, componentVersionsSection, preloadDirective, sandboxKnowledge, jobContext?.appendSystemContext, customAppend].filter(Boolean);
     if (parts.length > 0) {
       return { appendSystemContext: parts.join("\n\n") };
     }

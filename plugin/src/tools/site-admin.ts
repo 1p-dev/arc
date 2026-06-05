@@ -273,26 +273,21 @@ async function writeConfig(
     const diff = diffConfig(before, config);
     const backup = await backupCurrentConfig();
 
-    // Resolve through any symlink: on k8s openclaw.json is a symlink
-    // to $OPENCLAW_STATE_DIR/openclaw.json (the file the gateway reads). Renaming
-    // onto the link path would replace the link with a regular file and re-split
-    // the config trees, so write to the real target and leave the link intact.
-    let target = CONFIG_PATH;
-    try {
-      target = await fs.realpath(CONFIG_PATH);
-    } catch {
-      /* first write -- path doesn't exist yet */
-    }
-
-    const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(config, null, 2) + "\n", "utf-8");
-    try {
-      await fs.rename(tmp, target);
-    } catch {
-      // Windows can reject rename-over-existing; fall back to copy + unlink.
-      await fs.copyFile(tmp, target);
-      await fs.unlink(tmp).catch(() => {});
-    }
+    // Persist via openclaw's writeConfigFile rather than a raw atomic write so
+    // the change is visible to the RUNNING gateway immediately -- not just on
+    // disk until a restart. writeConfigFile writes atomically to the resolved
+    // config path (the $OPENCLAW_STATE_DIR real file; the ~/.openclaw symlink is
+    // left intact, same as the old realpath dance) AND re-pins the in-process
+    // runtime config snapshot. A raw file write leaves the edit invisible to the
+    // live gateway because loadConfig() serves a pinned snapshot and the
+    // config-file watcher does not fire on k8s volumes (atomic writes onto
+    // /data/state deliver no fs events). `config` is the full disk-read config,
+    // so the merge never drops agents a stale snapshot is missing; SecretRefs
+    // are preserved on disk.
+    const { writeConfigFile } = await import(
+      /* webpackIgnore: true */ "openclaw/plugin-sdk/config-runtime"
+    );
+    await writeConfigFile(config);
 
     console.log(
       `[site_admin] config written (${summariseConfigDiff(diff)})${backup ? ` backup=${path.basename(backup)}` : ""}`,
@@ -566,15 +561,29 @@ export function createSiteAdminTool() {
         }
 
         case "restart": {
-          if (!config.env) config.env = {};
-          if (!config.env.vars) config.env.vars = {};
-          config.env.vars.OPENCLAW_RESTART_AT = new Date().toISOString();
+          // Trigger the gateway's in-process restart by sending SIGUSR1 to our
+          // own process -- the plugin runs INSIDE the gateway process. The run
+          // loop's SIGUSR1 handler re-runs gateway start(): it re-reads
+          // openclaw.json from disk (rebuilding a stale runtime config snapshot,
+          // so agents added since boot reappear) and recreates the server +
+          // channels. Same restart config.patch falls through to; works
+          // identically on k8s and bare-metal, no process-exit/supervisor
+          // dependency. Requires commands.restart !== false (the default).
+          //
+          // The OLD path stamped env.vars.OPENCLAW_RESTART_AT and relied on the
+          // config-file watcher to notice and restart -- but that watcher never
+          // fires on k8s volumes (atomic writes to /data/state deliver no fs
+          // events), so the button returned instantly and did nothing. See
+          // engram: how-the-gateway-restarts-and-config-propagates.
           try {
-            await writeConfig(config, writeOpts);
+            process.kill(process.pid, "SIGUSR1");
           } catch (e: any) {
-            return err("write_failed", e.message);
+            return err("restart_failed", e?.message ?? String(e));
           }
-          return ok({ restarting: true, message: "Gateway restart triggered." });
+          return ok({
+            restarting: true,
+            message: "Gateway restart triggered (SIGUSR1 in-process restart -- re-reads config and reloads agents).",
+          });
         }
 
         case "clear_update": {

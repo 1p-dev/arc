@@ -1,5 +1,4 @@
 import * as fs from "fs/promises";
-import { writeConfigAtomic } from "../config-atomic-write.js";
 import * as path from "path";
 import * as os from "os";
 import { execFile as execFileCb } from "child_process";
@@ -435,8 +434,8 @@ export function createAgentCreateTool() {
         // primitive. The CLI + Unix uid still bound sandboxed agents.
       }
 
-      // --- g) Write config LAST -- this triggers gateway restart via file watcher,
-      // so everything above must complete before this point ---
+      // --- g) Write config LAST (see writeConfigFile below) -- so everything
+      // above (workspace, DB, sandbox) is in place before the agent goes live ---
       // Route sandboxed agents through the `support` group so the initial
       // tool config matches what the provisioning sweep will produce on
       // subsequent boots. Previously we wrote `profile: "research"` + a
@@ -492,7 +491,39 @@ export function createAgentCreateTool() {
 
       config.agents.list.push(agentEntry);
 
-      await writeConfigAtomic(CONFIG_PATH, config);
+      // Persist via openclaw's writeConfigFile rather than a raw atomic write.
+      // A raw file write lands on disk but the running gateway never sees it:
+      // loadConfig() serves a runtime snapshot pinned at startup, and the
+      // config-file watcher that would refresh it does NOT fire on k8s (atomic
+      // writes onto the /data/state volume don't deliver fs events). So a
+      // file-only write leaves the agent on disk but invisible to agents.list,
+      // routing, and health until a gateway restart -- and the agent resolves
+      // "hollow" (default workspace/model, no sandbox) if chatted to meanwhile.
+      // writeConfigFile writes atomically to the resolved config path AND
+      // re-pins the in-process snapshot (same path the gateway's own config.patch
+      // uses), so the new agent is live immediately -- no restart. We pass the
+      // disk-read config (not loadConfig()'s snapshot): its merge ADDS any agents
+      // that exist on disk but not in a stale snapshot, so we never clobber
+      // agents created before this fix shipped. SecretRefs are preserved on disk.
+      const { writeConfigFile } = await import(
+        /* webpackIgnore: true */ "openclaw/plugin-sdk/config-runtime"
+      );
+      try {
+        await writeConfigFile(config);
+      } catch (writeErr: any) {
+        // A genuine file-write failure must propagate (triggers sandbox rollback).
+        // A snapshot-refresh failure means the agent IS persisted to disk -- it
+        // will activate on the next config write or restart -- so don't roll back.
+        const msg = writeErr?.message ?? String(writeErr);
+        if (/runtime snapshot refresh failed/i.test(msg)) {
+          console.warn(
+            `[agent_create] '${normalised}' written to config but live snapshot refresh failed; ` +
+              `it activates on the next config change or restart: ${msg}`,
+          );
+        } else {
+          throw writeErr;
+        }
+      }
 
       return {
         content: [{

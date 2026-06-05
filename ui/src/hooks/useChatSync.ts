@@ -20,10 +20,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
 import type { GatewayClient } from "@/gateway/client";
 import type { RawChatMessage, ChatContentBlock } from "@/lib/message-converter";
+import { mapRawChatMessages } from "@/lib/message-converter";
 import type { TransformAssistantText } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { OC_COMPACTING_SENTINEL } from "@/components/chat/CompactionRunningIndicator";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
-import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import { classifyLLMError } from "@/lib/llm-error-classifier";
 import {
   buildSignedWorkspaceFileUrl,
@@ -157,6 +157,10 @@ export interface UseChatSyncResult {
   queuedMessages: QueuedChatMessagePreview[];
   queuedCount: number;
   isRunning: boolean;
+  /** True until the first history fetch for this session resolves. Lets the
+   *  Thread drive its open skeleton off the single authoritative loader instead
+   *  of a separate seed fetch in SessionContext. */
+  isLoadingHistory: boolean;
   isQueuePaused: boolean;
   /** Session-level model override (provider/model) from the server, if any. */
   modelOverride: string | null;
@@ -189,13 +193,25 @@ export interface UseChatSyncResult {
 // Constants
 // ---------------------------------------------------------------------------
 
-const DEFAULT_POLL_INTERVAL = 8_000;
-const POLL_BACKOFF_MAX = 30_000;
+// Backstop heartbeat interval. The WebSocket carries all live changes -- new
+// messages (agent stream events) and mutations (session_index.updated:
+// delete/rewind/fork/append) -- plus an immediate reconcile on reconnect, so
+// this periodic fetch is just a safety net for silently-dropped events and
+// should be mostly inert. (Was 8s, which re-downloaded the whole transcript.)
+const DEFAULT_POLL_INTERVAL = 60_000;
+const POLL_BACKOFF_MAX = 120_000;
 const QUEUE_STORAGE_VERSION = 1;
 const QUEUED_SEND_GRACE_MS = 1_000;
 const QUEUE_NEXT_SEND_DELAY_MS = 1_500;
 /** Page size for server-backed load-older (chat.history.page). */
 const OLDER_PAGE_SIZE = 100;
+
+/** How many recent messages the initial load + each poll pulls via `chat.history`.
+ *  The thread only renders the last INITIAL_WINDOW (50); older history is virtual-
+ *  paged in on demand via chat.history.page (load-older). 175 gives a comfortable
+ *  scroll buffer above the window without re-downloading the whole transcript
+ *  (was 500 -- the source of the multi-hundred-KB poll payloads). */
+const HISTORY_FETCH_LIMIT = 175;
 
 /** Characters revealed per animation frame (~60fps = ~16ms per frame). */
 const CHARS_PER_FRAME = 3;
@@ -278,7 +294,7 @@ async function fetchHistory(
   sessionKey: string,
 ): Promise<FetchHistoryResult> {
   const t0 = Date.now();
-  const res = await gw.request("chat.history", { sessionKey, limit: 500 });
+  const res = await gw.request("chat.history", { sessionKey, limit: HISTORY_FETCH_LIMIT });
   const roundTripMs = Date.now() - t0;
   if (!res.ok || !res.payload) {
     chatDebug.log("perf", "chat.history:fail", { sessionKey, data: { roundTripMs } },
@@ -310,120 +326,6 @@ async function fetchHistory(
 
   const messages = mapRawChatMessages(raw);
   return { messages, status, activeRunId, modelOverride };
-}
-
-/**
- * Map raw gateway history records (from `chat.history` or `chat.history.page`,
- * which share a shape) into `RawChatMessage`s: strips clientId markers,
- * preserves model/usage, toolResult metadata, transcript seqs, compaction
- * markers, and a stable messageId. Shared by the poll path and the
- * server-backed load-older path so the two can't diverge.
- */
-function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessage[] {
-  const messages: RawChatMessage[] = [];
-  for (const msg of raw) {
-    const role = msg.role as string;
-    if (role !== "user" && role !== "assistant" && role !== "system" && role !== "toolResult") continue;
-    // Skip persisted abort partials -- these duplicate text already in the
-    // transcript from the Pi runner's own flush.  The gateway writes them as
-    // a safety net with an `openclawAbort` marker.
-    if ((msg as Record<string, unknown>).openclawAbort) continue;
-    const rawTs = (msg.timestamp ?? msg.createdAt ?? msg.created_at) as string | number | undefined;
-    const createdAt = rawTs ? new Date(rawTs) : undefined;
-
-    // Extract raw text for clientId extraction before stripping
-    const rawContentStr = typeof msg.content === "string"
-      ? msg.content
-      : typeof msg.text === "string"
-        ? msg.text as string
-        : Array.isArray(msg.content)
-          ? (msg.content as ChatContentBlock[]).filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n")
-          : "";
-    if (role === "user" && rawContentStr && isForgeBootstrapMessage(rawContentStr)) continue;
-    const clientIdMatch = rawContentStr.match(/<!-- clientId:([\w-]+) -->/);
-
-    // Strip <!-- clientId:... --> from content so it never reaches display
-    let content: string | ChatContentBlock[];
-    if (Array.isArray(msg.content)) {
-      content = (msg.content as ChatContentBlock[]).map((block) =>
-        block.type === "text" && typeof block.text === "string"
-          ? { ...block, text: block.text.replace(/\n?<!-- clientId:[\w-]+ -->/, "") }
-          : block,
-      );
-    } else if (typeof msg.content === "string") {
-      content = msg.content.replace(/\n?<!-- clientId:[\w-]+ -->/, "");
-    } else if (typeof msg.text === "string") {
-      content = (msg.text as string).replace(/\n?<!-- clientId:[\w-]+ -->/, "");
-    } else {
-      continue;
-    }
-
-    const entry: RawChatMessage = {
-      role: role as RawChatMessage["role"],
-      content,
-      createdAt,
-    };
-
-    // Preserve model name and usage for assistant messages
-    if (role === "assistant") {
-      if (typeof msg.model === "string" && msg.model) {
-        entry.model = msg.model;
-      }
-      const rawUsage = msg.usage as Record<string, unknown> | undefined;
-      if (rawUsage && typeof rawUsage === "object") {
-        const usage: RawChatMessage["usage"] = {};
-        if (typeof rawUsage.input === "number") usage.input = rawUsage.input;
-        if (typeof rawUsage.output === "number") usage.output = rawUsage.output;
-        const cacheRead = rawUsage.cacheRead ?? rawUsage.cache_read_input_tokens ?? rawUsage.cache_read;
-        const cacheWrite = rawUsage.cacheWrite ?? rawUsage.cache_creation_input_tokens ?? rawUsage.cache_write;
-        if (typeof cacheRead === "number") usage.cacheRead = cacheRead;
-        if (typeof cacheWrite === "number") usage.cacheWrite = cacheWrite;
-        if (Object.keys(usage).length > 0) entry.usage = usage;
-      }
-    }
-
-    // Preserve OpenClaw toolResult metadata for pairing
-    if (role === "toolResult") {
-      if (msg.toolCallId) entry.toolCallId = msg.toolCallId as string;
-      if (msg.toolName) entry.toolName = msg.toolName as string;
-      if (msg.isError) entry.isError = msg.isError as boolean;
-    }
-
-    // Preserve transcript sequence number for stable delete/rewind/fork addressing
-    const ocMeta = (msg as Record<string, unknown>).__openclaw as
-      | { seq?: number; id?: string; kind?: string }
-      | undefined;
-    if (typeof ocMeta?.seq === "number") {
-      entry.transcriptSeqs = [ocMeta.seq];
-    }
-
-    // Compaction boundary marker -- flag it so the converter routes it to the
-    // divider renderer instead of showing the bare "Compaction" placeholder.
-    if (ocMeta?.kind === "compaction") {
-      entry.compaction = { id: typeof ocMeta.id === "string" ? ocMeta.id : undefined };
-    }
-
-    // Store extracted clientId for orphan dedup (matched against client:UUID)
-    if (clientIdMatch) {
-      entry.clientId = clientIdMatch[1];
-    }
-
-    // Stable message identity for merge-by-ID.
-    // Prefer __openclaw.id, fall back to seq-based ID.
-    if (typeof ocMeta?.id === "string") {
-      entry.messageId = ocMeta.id;
-    } else if (typeof ocMeta?.seq === "number") {
-      entry.messageId = `seq:${ocMeta.seq}`;
-    } else {
-      // Messages without server identity get a positional fallback.
-      // This is stable within a single fetch but not across fetches,
-      // so these messages can still be replaced by a richer fetch.
-      entry.messageId = `pos:${messages.length}`;
-    }
-
-    messages.push(entry);
-  }
-  return messages;
 }
 
 /** Smallest transcript seq across the given messages, or null if none carry one. */
@@ -810,6 +712,13 @@ export function useChatSync(
   const [serverMessages, setServerMessages] = useState<RawChatMessage[]>(
     () => options?.initialMessages ?? [],
   );
+  // True until the first authoritative fetch resolves for this session. The hook
+  // remounts per session (ChatArtifactWorkspace keys on the session key) so this
+  // re-initialises each open. A seeded session starts false -- it already has
+  // content to show, so no skeleton.
+  const [isLoadingHistory, setIsLoadingHistory] = useState(
+    () => (options?.initialMessages?.length ?? 0) === 0,
+  );
   // Older history pages loaded on demand via chat.history.page (server-backed
   // pagination beyond the polled tail). Kept separate from serverMessages so the
   // poll / stream / merge logic is completely untouched; combined only at render
@@ -1106,15 +1015,55 @@ export function useChatSync(
     });
   }, [sessionKey, gateway.status, doFetch]);
 
+  // --- Rev-cursor heartbeat (the inert backstop) ---
+  // The WebSocket carries all live changes (stream + session_index.updated), so
+  // this periodic probe just asks the indexed history-page for the transcript's
+  // current `rev` -- its `fileSize:mtimeMs` change key -- via a tiny `after`
+  // request (limit 1). Unchanged rev => nothing happened => noop (a few bytes,
+  // not the whole transcript). Changed rev => adopt it and run ONE full reconcile
+  // via doFetch (which also refreshes run status). Falls back to a plain doFetch
+  // against a gateway that doesn't yet return `rev`.
+  const knownRevRef = useRef<string | null>(null);
+  const heartbeat = useCallback(async () => {
+    const key = sessionKeyRef.current;
+    if (!key || gateway.status !== "connected") return;
+    // Highest transcript seq we currently hold (the forward cursor).
+    let ourLatest = 0;
+    for (const m of serverMessagesRef.current) {
+      if (!m.transcriptSeqs) continue;
+      for (const s of m.transcriptSeqs) if (s > ourLatest) ourLatest = s;
+    }
+    try {
+      const res = await gateway.request("chat.history.page", { sessionKey: key, after: ourLatest, limit: 1 });
+      if (!isMountedRef.current) return;
+      const rev = res.ok && res.payload ? (res.payload as { rev?: string }).rev : undefined;
+      if (typeof rev !== "string") {
+        // Gateway without rev support (not yet deployed) -- full reconcile.
+        await doFetch();
+        return;
+      }
+      if (rev === knownRevRef.current) {
+        chatDebug.log("perf", "heartbeat:noop", { sessionKey: key }, `rev=${rev} unchanged`);
+        return;
+      }
+      chatDebug.log("perf", "heartbeat:changed", { sessionKey: key },
+        `rev ${knownRevRef.current ?? "none"} -> ${rev}, reconciling`);
+      knownRevRef.current = rev;
+      await doFetch();
+    } catch {
+      // ignore -- next heartbeat retries; the WS covers live changes meanwhile
+    }
+  }, [gateway, doFetch]);
+
   const schedulePoll = useCallback(() => {
     if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
     pollTimerRef.current = setTimeout(() => {
       if (!isMountedRef.current) return;
-      void doFetch().then(() => {
+      void heartbeat().then(() => {
         if (isMountedRef.current) schedulePoll();
       });
     }, pollBackoffRef.current);
-  }, [doFetch]);
+  }, [heartbeat]);
 
   // Start/stop polling when sessionKey changes
   useEffect(() => {
@@ -1123,29 +1072,23 @@ export function useChatSync(
       return;
     }
 
-    // If we have initial messages, use those for instant render, then
-    // immediately fetch full history (which includes model/usage metadata
-    // not present in preview messages).
-    if (options?.initialMessages && options.initialMessages.length > 0) {
-      lastMsgCountRef.current = options.initialMessages.length;
-      setServerMessages(options.initialMessages);
-      // Seed messages from SessionContext lack metadata (transcriptSeqs,
-      // model, usage). Force the first fetch to always apply so the full
-      // server response replaces the seed even when the count matches.
-      forceNextFetchRef.current = true;
-      void doFetch().then(() => {
-        if (isMountedRef.current) schedulePoll();
-      });
-    } else {
-      // No seed (e.g. a directly opened / deep-linked session): fetch
-      // immediately, THEN start the poll loop. Previously this called
-      // schedulePoll() alone, which waits a full poll interval (~8s) before the
-      // first fetch -- that delay was the "history spins for ages" on open for
-      // any session not opened via the sidebar's seeded path.
-      void doFetch().then(() => {
-        if (isMountedRef.current) schedulePoll();
-      });
-    }
+    // useChatSync is the single authoritative loader (chat.history + WS + poll).
+    // `serverMessages` is already seeded from `initialMessages` at mount (the
+    // useState initializer) for the sidebar's instant paint; this effect just
+    // runs the one authoritative fetch + starts the poll loop.
+    //
+    // Crucially we DON'T re-apply `initialMessages` when it changes: a deep-link
+    // mounts with no seed (continueSession resolves later), so re-applying that
+    // late seed would clobber the data this fetch already loaded -- and the seed
+    // is lossier (it drops toolResult rows) so it churns the count (e.g. 4→3→4).
+    // The seed lost the race; ignore it. `initialMessages` is therefore NOT a
+    // dependency of this effect.
+    if (serverMessagesRef.current.length > 0) lastMsgCountRef.current = serverMessagesRef.current.length;
+    void doFetch().then(() => {
+      if (!isMountedRef.current) return;
+      setIsLoadingHistory(false);
+      schedulePoll();
+    });
 
     return () => {
       if (pollTimerRef.current) {
@@ -1153,7 +1096,8 @@ export function useChatSync(
         pollTimerRef.current = null;
       }
     };
-  }, [sessionKey, schedulePoll, doFetch, options?.initialMessages]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionKey, schedulePoll, doFetch]);
 
   // Visibility-aware polling: pause when tab is hidden
   useEffect(() => {
@@ -1182,17 +1126,42 @@ export function useChatSync(
   // local sentinel that sendSlashCommand sets for /compact is harmless
   // redundancy -- it just shows instantly while this push event arrives a
   // poll-tick later (and survives the doFetch after the end event).
+  // Debounce timer for transcript-mutation reconciles (coalesce a burst of
+  // session_index.updated, e.g. streamed audio-chunk appends).
+  const mutationReconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useOrchestrationEvents(useCallback((event) => {
-    if (event.type !== "chat.compaction.start" && event.type !== "chat.compaction.end") return;
     if (event.entityId !== sessionKeyRef.current) return;
+
+    // Compaction: drive the animated "Compacting…" widget; reconcile on end.
     if (event.type === "chat.compaction.start") {
       setStreamingMessage(buildStreamingMessage(OC_COMPACTING_SENTINEL, []));
       return;
     }
-    // chat.compaction.end -- clear the indicator and pull fresh history so the
-    // new compaction divider + reply land in the thread without a reload.
-    setStreamingMessage(null);
-    void doFetch();
+    if (event.type === "chat.compaction.end") {
+      // Clear the indicator and pull fresh history so the new compaction divider
+      // + reply land in the thread without a reload.
+      setStreamingMessage(null);
+      void doFetch();
+      return;
+    }
+
+    // Transcript mutations from ANY browser (delete / rewind / fork / append)
+    // broadcast session_index.updated over the shared WS. React live so remote
+    // edits land immediately rather than waiting for the slow backstop -- this is
+    // what lets the periodic poll go inert. Skip `append_message` while a run is
+    // streaming: the WS agent-stream already drives that tail, and a reconcile
+    // would fight the optimistic / streaming overlay. Debounce so a burst (audio
+    // chunks, rapid appends) collapses into one fetch.
+    if (event.type === "session_index.updated") {
+      const action = (event.payload as { action?: string } | undefined)?.action;
+      if (action === "append_message" && isRunningRef.current) return;
+      if (mutationReconcileTimerRef.current) clearTimeout(mutationReconcileTimerRef.current);
+      mutationReconcileTimerRef.current = setTimeout(() => {
+        mutationReconcileTimerRef.current = null;
+        void doFetch();
+      }, 300);
+      return;
+    }
   }, [doFetch]));
 
   // Gateway reconnection: immediate re-fetch on reconnect
@@ -2329,6 +2298,7 @@ export function useChatSync(
     queuedMessages,
     queuedCount,
     isRunning,
+    isLoadingHistory,
     isQueuePaused,
     modelOverride,
     hasMoreOlder,

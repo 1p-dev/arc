@@ -7,7 +7,6 @@ import {
   useRef,
   type ReactNode,
 } from "react";
-import type { GatewayClient } from "@/gateway/client";
 import { GatewayContext } from "@/gateway/store";
 
 // ---------------------------------------------------------------------------
@@ -29,20 +28,22 @@ export interface ChatContentBlock {
   [key: string]: unknown;
 }
 
-/** Raw message shape returned by the `chat.history` RPC. */
-interface ChatHistoryMessage {
-  role: string;
-  content?: string | ChatContentBlock[];
-  text?: string;
-  [key: string]: unknown;
-}
-
 /** Message shape for thread initialisation -- preserves rich content blocks. */
 export interface SessionMessage {
   role: "user" | "assistant" | "system";
   content: string | ChatContentBlock[];
   id?: string;
   createdAt?: Date;
+  /** Transcript seq(s) from `__openclaw.seq`. Carried so the seeded first paint
+   *  keys messages identically to useChatSync's force-fetch -- no remount. */
+  transcriptSeqs?: number[];
+  /** Assistant model + usage, carried so the footer (model label, copy, overflow
+   *  menu) renders on the first paint instead of popping in after the fetch. */
+  model?: string;
+  usage?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number };
+  /** Compaction boundary marker -- carried so a seeded `system` row renders the
+   *  divider on the first paint rather than flicking in on the later fetch. */
+  compaction?: { id?: string };
 }
 
 export interface ActiveSession {
@@ -71,7 +72,7 @@ interface SessionContextValue {
   chatActive: boolean;
   /** Mark the implicit chat as active (messages have been sent). */
   setChatActive: (active: boolean) => void;
-  /** Continue an existing session: fetches full history and sets active. */
+  /** Continue an existing session: records it active. useChatSync loads its history. */
   continueSession: (sessionKey: string) => Promise<void>;
   /** Start a fresh session for an agent (generates a new key, no history). */
   newSession: (agentId: string) => void;
@@ -85,6 +86,16 @@ interface SessionContextValue {
   chatTitle: string | null;
   /** Update the display title for the active chat session. */
   setChatTitle: (title: string | null) => void;
+  /**
+   * The agent the operator is currently composing for / viewing on the chat
+   * surface. Set by Index.tsx from the agent selector (or the active session),
+   * read by the Sidebar so its pinned + recent lists scope to that agent.
+   * Null means "no scope" (show every agent's chats) -- Index clears it on
+   * unmount so the filter is a property of the chat surface, not global.
+   */
+  selectedAgentId: string | null;
+  /** Set the chat-surface agent scope (null = no scope). */
+  setSelectedAgentId: (agentId: string | null) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -102,51 +113,6 @@ function generateSessionKey(agentId: string): string {
   return `agent:${agentId}:aa:${crypto.randomUUID()}`;
 }
 
-/** Extract content from a chat.history message, preserving rich blocks. */
-function extractContent(msg: ChatHistoryMessage): string | ChatContentBlock[] | null {
-  // Array content -- preserve as-is for rich rendering
-  if (Array.isArray(msg.content) && msg.content.length > 0) {
-    return msg.content;
-  }
-
-  // String content
-  if (typeof msg.content === "string" && msg.content) return msg.content;
-
-  // Fallback to .text field (some transcript formats use this)
-  if (typeof msg.text === "string" && msg.text) return msg.text;
-
-  return null;
-}
-
-/** Fetch full session history via the `chat.history` RPC. */
-async function fetchChatHistory(
-  gw: GatewayClient,
-  sessionKey: string,
-): Promise<SessionMessage[]> {
-  const res = await gw.request("chat.history", {
-    sessionKey,
-    limit: 500,
-  });
-  if (!res.ok || !res.payload) {
-    throw new Error(
-      (res.error as { message?: string } | undefined)?.message ?? "chat.history failed",
-    );
-  }
-  const payload = res.payload as { messages?: ChatHistoryMessage[] };
-  const raw = payload.messages ?? [];
-
-  const messages: SessionMessage[] = [];
-  for (const msg of raw) {
-    if (msg.role !== "user" && msg.role !== "assistant") continue;
-    const content = extractContent(msg);
-    if (!content) continue;
-    const rawTs = msg.timestamp ?? msg.createdAt ?? msg.created_at;
-    const createdAt = rawTs ? new Date(rawTs as string | number) : undefined;
-    messages.push({ role: msg.role, content, createdAt });
-  }
-  return messages;
-}
-
 // ---------------------------------------------------------------------------
 // Context
 // ---------------------------------------------------------------------------
@@ -160,36 +126,27 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [chatNonce, setChatNonce] = useState(0);
   const [chatActive, setChatActive] = useState(false);
   const [chatTitle, setChatTitle] = useState<string | null>(null);
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const fetchRef = useRef(0);
 
+  // useChatSync is the single authoritative loader for the thread: it fetches
+  // chat.history itself and drives the open skeleton via its isLoadingHistory
+  // signal. continueSession therefore only records which session is active --
+  // no redundant chat.history fetch here, and no lossy seed (it dropped
+  // toolResult rows) racing the live load. Messages stay empty; the runtime
+  // loads them. Returns a resolved promise to keep the Promise<void> contract.
   const continueSession = useCallback(
-    async (sessionKey: string) => {
-      const id = ++fetchRef.current;
-      setLoading(true);
-
-      try {
-        const messages = await fetchChatHistory(gw, sessionKey);
-        if (id !== fetchRef.current) return; // stale
-
-        setActiveSession({
-          key: sessionKey,
-          agentId: parseAgentIdFromKey(sessionKey),
-          messages,
-        });
-      } catch {
-        if (id !== fetchRef.current) return;
-        // Even if history fetch fails, set the session so we can still continue
-        // (the agent RPC will load full context from disk).
-        setActiveSession({
-          key: sessionKey,
-          agentId: parseAgentIdFromKey(sessionKey),
-          messages: [],
-        });
-      } finally {
-        if (id === fetchRef.current) setLoading(false);
-      }
+    (sessionKey: string): Promise<void> => {
+      fetchRef.current++;
+      setLoading(false);
+      setActiveSession({
+        key: sessionKey,
+        agentId: parseAgentIdFromKey(sessionKey),
+        messages: [],
+      });
+      return Promise.resolve();
     },
-    [gw],
+    [],
   );
 
   const newSession = useCallback((agentId: string) => {
@@ -237,7 +194,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   return (
     <SessionContextInner.Provider
-      value={{ activeSession, loading, chatNonce, chatActive, setChatActive, continueSession, newSession, clearSession, resetChat, forkSession, chatTitle, setChatTitle }}
+      value={{ activeSession, loading, chatNonce, chatActive, setChatActive, continueSession, newSession, clearSession, resetChat, forkSession, chatTitle, setChatTitle, selectedAgentId, setSelectedAgentId }}
     >
       {children}
     </SessionContextInner.Provider>

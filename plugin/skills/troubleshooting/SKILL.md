@@ -12,6 +12,11 @@ disable-model-invocation: true
 
 When the operator reports something is broken, **do not jump to config changes**. Most problems are cosmetic, cached, or transient. Walk this list top to bottom before touching anything that could harm the system.
 
+
+## MOST IMPORTANT
+
+Whatever you do, remember it afterwards, remember in memory as a note beyond whatever repair or skill update you've done. Why? Because future sessions may need to understand what happened. DO NOT forget this, keep great records!
+
 ## 1. Understand the symptom before you act
 
 Ask, or work out, one thing: **is this a user-visible glitch, or is the platform actually failing?**
@@ -54,7 +59,7 @@ When chat itself errors, the platform already classifies the failure and renders
 - **Out of usage / quota / credits / billing** -- the subscription or API balance is exhausted. The operator must top up / upgrade with the provider, or switch provider. Not fixable from here.
 - **Auth / invalid key / 401 / 403** -- the credential is bad or expired. Re-authenticate (Settings -> Providers -> that provider's refresh / re-auth). If a just-refreshed credential still fails, it's a stale cache -> load `heal-models-providers`.
 - **Every model on one provider failing (5xx / timeouts)** -- likely an upstream outage, not us. Check the provider's status page (the list is in `heal-models-providers`; the same links are in the UI: Settings -> Providers status strip, each provider's detail panel, and the "/" usage panel). If the status page shows an incident, tell the operator it's the provider's outage and there's nothing to fix here -- do NOT flush or touch config.
-- **Context window exceeded / too long** -- the conversation outgrew the model's window. `/compact` or start a new chat, or switch to a larger-context model.
+- **Context window exceeded / too long** -- the conversation outgrew the model's window. `/compact` or start a new chat, or switch to a larger-context model. Auto-compaction behaviour differs by provider: direct OpenAI (api.openai.com, `openai-responses` api) gets a 70%-of-window server-side trigger; `openai-codex` (chatgpt.com backend) and every other provider compact only reactively when the model rejects the prompt. So a 70-95% gauge on `openai-codex`/Anthropic/OpenRouter means "real headroom is shrinking", while the same gauge on direct OpenAI usually means "server has already started a compaction". Details + the GPT-5.5 codex compact-endpoint flakiness (openai/codex#19558, #23733, #24618) are in `heal-models-providers`.
 - **"This chat's history got out of sync" / transcript corrupt** (raw form: "unexpected tool_use_id", "each tool_result block must have a corresponding tool_use block") -- the stored conversation is internally inconsistent and the provider rejects the whole request. Switching model will NOT fix it; only a fresh chat will. Load `heal-chat-history` for the recovery detail.
 
 Routing: model/provider-side classes (auth, outage, stale/`Unknown model`) -> `heal-models-providers`. History/transcript classes -> `heal-chat-history`. Benign aborts -> reassure, no action.

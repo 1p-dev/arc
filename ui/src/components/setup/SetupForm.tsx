@@ -99,11 +99,13 @@ export function SetupForm({ initialError }: SetupFormProps) {
 
   const displayError: unknown = loginError ?? error ?? initialError ?? null;
   const hasError = displayError != null && displayError !== "";
-  const canSubmit =
-    (direct
-      ? form.url.trim() && form.token.trim()
-      : username.trim() && password.trim()) &&
-    (direct || gatewayReachable);
+  // Gateway reachability no longer blocks login. If the sidecar can mint a
+  // session but the gateway is still waking, we let the user sign in and hand
+  // off to the ConnectionManager, which sits on the connecting/retry card until
+  // the gateway comes up -- same auto-retry as any other reconnect.
+  const canSubmit = Boolean(
+    direct ? form.url.trim() && form.token.trim() : username.trim() && password.trim(),
+  );
 
   return (
     <div className="auth-mobile-dark min-h-screen flex bg-background">
@@ -260,7 +262,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
             {!direct && !gatewayReachable && (
               <div className="flex items-start gap-2 rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
                 <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-                <span>Can't reach the gateway right now, so login is disabled. The sidecar is running but can't connect to the OpenClaw gateway. Try again shortly.</span>
+                <span>Your instance is still waking up. You can sign in now and we'll keep trying to connect, it can take up to 10 minutes.</span>
               </div>
             )}
 

@@ -169,7 +169,7 @@ function BootstrapChat() {
   }, []);
 
   return (
-    <BrowserRouter>
+    <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
     <div className="fixed inset-0 bg-background z-50 flex flex-col">
       {providerError && (
         <BootstrapErrorBanner

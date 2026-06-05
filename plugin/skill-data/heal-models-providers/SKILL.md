@@ -96,6 +96,30 @@ A provider-wide failure is NOT a cache problem; flushing will not help. Converse
 | Catalogue/config edit not visible | Gateway in-memory caches or the easy-models disk cache are stale | `oc_flush_model_caches`. The easy-models disk cache can mask a same-signature change for up to its TTL; the flush deletes it. |
 | New provider-side model (e.g. a new Grok) not appearing | easy-models curated set doesn't include it yet (curation is deliberate — it filters the noisy `/v1/models` list), or its disk cache is warm | First confirm it should be curated (it may be an intentionally-excluded snapshot). If it should appear, it needs adding to the curated list (a code change), not just a flush. |
 
+## Auto-compaction availability differs by provider
+
+When the operator says a model "ran out of context" or compacted unexpectedly, the recovery behaviour depends on which provider's path the request takes — not just the model. There are two distinct triggers in the fork.
+
+**Server-side trigger (OpenAI Responses API, ~70% of catalog window).** We pass `context_management: [{type: "compaction", compact_threshold: floor(contextWindow * 0.7)}]` on the request. OpenAI compacts inside their infrastructure when the rendered prompt crosses that token count, emits a compaction item in the stream, and continues. Per OpenAI docs (https://developers.openai.com/api/docs/guides/compaction). The plumbing lives in `openai-stream-wrappers.ts`. **Gated narrowly**:
+
+| Path | Server-side 70% trigger? |
+| --- | --- |
+| `openai` provider + `openai-responses` api + direct `api.openai.com` baseUrl | **YES** — fires at ~70% of catalog |
+| `azure-openai` / `azure-openai-responses` + `openai-responses` api + direct URL | YES |
+| `openai-codex` provider (chatgpt.com backend-api) | **NO** — gate excludes `openai-codex-responses` and `openai-codex` |
+| `anthropic`, `openrouter`, `xai`, `google`, `mistral`, `groq`, `deepseek`, `cohere`, `together`, `cloud-ollama`, anyone else | NO |
+
+**Reactive overflow recovery (every other path).** When the provider returns a `context_window_exceeded`-style error, the embedded-Pi runner matches it via `isLikelyContextOverflowError`, runs an in-attempt compact, and retries (up to 3 attempts). Triggers effectively at ~100% of whatever the *provider* enforces.
+
+Why this matters for healing:
+
+- **"GPT model on OpenAI quietly stayed responsive past 60-70%"** — that's the server-side 70% trigger firing, not us. No fault.
+- **"My openai-codex / chatgpt-login GPT-5.5 hit a long stall around the wall and then recovered"** — that's the reactive path. GPT-5.5 on the chatgpt.com `/responses/compact` endpoint is also publicly flaky (openai/codex#19558, #23733, #24618 — stream-disconnect, 504, multi-minute hangs). If the symptom is "compaction takes ages, sometimes fails" specifically on `openai-codex` + GPT-5.5, this is an upstream-known issue. Surface it as such; do not flush caches or change config.
+- **"Compaction stalled / Compacting indicator stuck for many minutes"** — bigger transcripts on the reactive path take longer (the summary call has to read the whole prompt). Not a fault unless it exceeds the runner's retry budget. Confirm by reading the JSONL transcript tail (`agent main` session file under `~/.openclaw/agents/<agentId>/sessions/<sid>.jsonl`) — a successful compaction lands a `type:"compaction"` entry; failure lands an `error` row.
+- **"Different gpt-5.5 catalog values across the picker, the gauge, and the runtime"** — same shape as openai/codex#19409 (catalog drift between cache, debug, and runtime). Check `whoami` for the live `contextWindow` the runner is using vs the picker's displayed value. If they differ, that's curation/cache drift, not the model itself.
+
+The operator-facing UI gauge in the composer reads `lastTurnPromptTokens / model.contextWindow` and is the same view for all providers — but the *trigger* underneath is provider-specific. A gauge showing 65% on an openai-direct session is genuinely "no action needed yet" (server will compact at 70%); the same 65% on an openai-codex session means "you have ~35% headroom before the wall".
+
 ## Guardrails
 
 - Flushing is cheap and safe — no restart, no dropped connections. Prefer it over "Restart Gateway" for any model/provider staleness.

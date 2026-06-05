@@ -2,8 +2,8 @@
 // states, the message list, and the composer + voice orb. Wires the message
 // callbacks and streaming flags into context for the message components.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { ThreadPrimitive, ComposerPrimitive } from "@assistant-ui/react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
+import { ThreadPrimitive, ComposerPrimitive, useMessage } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
 import { ArrowDown, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -13,13 +13,36 @@ import FlowingRope from "@/components/FlowingRope";
 import { SubagentInlineToggle } from "@/components/chat/HandoffCard";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { useMessageWindow } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useMessageWindow, useChatLoadingHistory } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { ArtifactStreamingContext, HandoffContext, MessageCallbacksContext, NowContext, type MessageCallbacks } from "./contexts";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
 import { UserMessage } from "./UserMessage";
 import { AssistantMessage } from "./AssistantMessage";
 import { SystemMessage } from "./SystemMessage";
+
+/** Entrance bounce for genuinely-new messages. Gating on message recency
+ *  (createdAt within ~2.5s of mount) -- not a global "live" flag -- means the
+ *  initial history load and scroll-up load-older (both old timestamps) never
+ *  bounce; only a fresh send or streamed reply does. Latched at mount via
+ *  useState so streaming / poll / reconcile re-renders never re-fire it. The
+ *  bounce is transform-only (see `.bounce-in`) so it can't reflow neighbours. */
+function withBounceIn(Comp: ComponentType): ComponentType {
+  return function BounceInMessage() {
+    const message = useMessage();
+    const [bounce] = useState(
+      () => message.createdAt instanceof Date && Date.now() - message.createdAt.getTime() < 2500,
+    );
+    if (!bounce) return <Comp />;
+    return (
+      <div className="bounce-in">
+        <Comp />
+      </div>
+    );
+  };
+}
+const BounceUserMessage = withBounceIn(UserMessage);
+const BounceAssistantMessage = withBounceIn(AssistantMessage);
 
 /** Reports mount/unmount so the parent can track whether the thread is empty. */
 function EmptyStateTracker({ onChange }: { onChange: (empty: boolean) => void }) {
@@ -317,6 +340,26 @@ const Thread = ({
   const isMobile = useIsMobile();
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
 
+  // Open reveal (see the settle-then-reveal effect below, after the viewport
+  // refs are declared). Latched so it fires once on load and never replays on
+  // streaming chunks, polls, or in-place reconciles; resets naturally because
+  // the Thread remounts per session. Driven off the aui message count so it's
+  // agnostic to chat type/surface. See `.chat-thread-reveal` in index.css.
+  const messageCount = useAuiState((s) => s.thread.messages.length);
+  const [threadRevealed, setThreadRevealed] = useState(false);
+
+  // Delayed settle skeleton: only if the thread is still hidden 100ms after
+  // content arrived (a genuinely slow settle). Fast loads -- now the norm since
+  // the double-load is fixed -- never show it, so it can't flash or jump. When
+  // it does show it fades in. Gated on messageCount>0 so empty sessions show
+  // the "no messages" hint, not a skeleton.
+  const [showSettleSkeleton, setShowSettleSkeleton] = useState(false);
+  useEffect(() => {
+    if (threadRevealed || messageCount === 0) { setShowSettleSkeleton(false); return; }
+    const t = setTimeout(() => setShowSettleSkeleton(true), 100);
+    return () => clearTimeout(t);
+  }, [threadRevealed, messageCount]);
+
   // Memoise callbacks object so the context value is stable across renders.
   // The individual callbacks may change, but the context ref only updates
   // when they actually do -- avoiding message component remounts.
@@ -335,6 +378,11 @@ const Thread = ({
   // Message window (progressive loading for large threads)
   const { hasOlder, loadOlder, adjustedScrollIndex } = useMessageWindow();
 
+  // Single-loader skeleton signal: true until useChatSync's first history fetch
+  // resolves. Drives the open skeleton now that SessionContext no longer does a
+  // separate seed fetch (the `historyLoading` prop is kept as a fallback).
+  const isLoadingHistory = useChatLoadingHistory();
+
   // When scrolling to a specific message, suppress the viewport's default
   // scroll-to-bottom behaviour so they don't fight each other.
   const hasScrollTarget = adjustedScrollIndex != null;
@@ -345,6 +393,38 @@ const Thread = ({
   const scrollAttempted = useRef<number | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+
+  // Settle-then-reveal: once content first appears, keep the thread hidden
+  // (opacity-0) and pinned to the bottom until its height stops changing, then
+  // fade it in. This hides the load-time scroll/height churn -- late content
+  // growth (images, markdown, the compaction summary) re-pinning the bottom,
+  // and the dev-only StrictMode double seed/fetch -- so the operator never sees
+  // the "shows an earlier part, then jumps to the end" flash or the scrollbar
+  // jumping. A scroll target (search deep-link) reveals immediately without
+  // force-pinning, so it doesn't fight the scroll-to-message.
+  useEffect(() => {
+    if (threadRevealed || messageCount === 0) return;
+    if (suppressAutoScroll) { setThreadRevealed(true); return; }
+    let raf = 0;
+    let stableFrames = 0;
+    let lastH = -1;
+    const start = Date.now();
+    const tick = () => {
+      const el = viewportRef.current;
+      if (!el) { setThreadRevealed(true); return; }
+      el.scrollTop = el.scrollHeight; // hold at the bottom while settling
+      const h = el.scrollHeight;
+      if (h === lastH) stableFrames += 1;
+      else { stableFrames = 0; lastH = h; }
+      // Reveal once height has held for a few frames, or after a safety cap so
+      // a never-quiet thread (e.g. actively streaming) still shows promptly.
+      if (stableFrames >= 3 || Date.now() - start > 450) { setThreadRevealed(true); return; }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [messageCount, threadRevealed, suppressAutoScroll]);
+
   useEffect(() => {
     if (adjustedScrollIndex == null || adjustedScrollIndex === scrollAttempted.current) return;
     let attempts = 0;
@@ -422,13 +502,24 @@ const Thread = ({
     <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center border-2 border-transparent data-[dragging]:border-dashed data-[dragging]:border-primary/40 transition-colors">
       <div className={`w-full ${compact ? "px-3 pt-2" : "max-w-[720px] mx-auto pt-2"}`}>
         <div className="flex justify-end items-center gap-2">
-          <SubagentInlineToggle />
+          {/* Subagent toggle is meaningless until there's an actual conversation
+              (no messages -> no subagents). Gating on messageCount covers every
+              surface, incl. mobile where the landing isn't "centered". */}
+          {messageCount > 0 && <SubagentInlineToggle />}
           {topRight}
         </div>
       </div>
+      {/* Settle skeleton -- only for a slow settle (>100ms), faded in, absolute
+          so it never affects layout. The content underneath is already laid out
+          at opacity 0; this just covers the brief hidden window without a jump. */}
+      {!centered && messageCount > 0 && !threadRevealed && showSettleSkeleton && (
+        <div className="absolute inset-x-0 top-12 bottom-24 z-[5] overflow-hidden pointer-events-none animate-[fade-in-soft_100ms_ease-out_both]" aria-hidden>
+          <ChatSkeleton />
+        </div>
+      )}
       <ThreadPrimitive.Viewport
         ref={viewportRef}
-        className={cn("scrollbar-thin flex flex-col min-h-0 transition-all duration-300 ease-out", centered ? "p-0" : "p-4")}
+        className={cn("scrollbar-thin [scrollbar-gutter:stable_both-edges] flex flex-col min-h-0 transition-all duration-300 ease-out", centered ? "p-0" : "p-4")}
         style={{ flexGrow: centered ? 0 : 1 }}
         autoScroll={!suppressAutoScroll}
         scrollToBottomOnInitialize={!suppressAutoScroll}
@@ -443,7 +534,7 @@ const Thread = ({
               so it doesn't read as "still loading" forever. The centred landing
               and other no-key surfaces keep their welcome message. */}
           {!centered && voiceSessionKey && !voiceMode ? (
-            historyLoading || threadIsRunning ? (
+            historyLoading || isLoadingHistory || threadIsRunning ? (
               <ChatSkeleton />
             ) : (
               emptySessionHint
@@ -452,13 +543,13 @@ const Thread = ({
             welcomeMessage ?? emptySessionHint
           )}
         </ThreadPrimitive.Empty>
-        <div ref={contentRef} className={cn("space-y-4 w-full", compact ? "" : "max-w-[720px] mx-auto", centered && "hidden")}>
+        <div ref={contentRef} className={cn("space-y-4 w-full", compact ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "opacity-0"))}>
 
         {hasOlder && <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} />}
         <ThreadPrimitive.Messages
           components={{
-            UserMessage,
-            AssistantMessage,
+            UserMessage: BounceUserMessage,
+            AssistantMessage: BounceAssistantMessage,
             SystemMessage,
           }}
         />

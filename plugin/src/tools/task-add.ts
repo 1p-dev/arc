@@ -2,14 +2,18 @@ import { randomUUID } from "crypto";
 import { TaskAddInput } from "../tool-schemas.js";
 import { appendActivity, buildActivity, getJob, listRuns, listTasks, insertRun, updateRun, appendJobRunId, saveTasks } from "../registry.js";
 import { withJobLock } from "../job-mutex.js";
+import { getTaggedLogger } from "../log.js";
+import { authoriseRunMutation, refusedContent } from "./task-authorise.js";
 import type { Run, Task } from "../types.js";
 import { reactivateJobIfNeeded } from "./reactivate-job.js";
+
+const log = getTaggedLogger("task-add");
 
 function fallbackRunInstruction(jobTitle: string): string {
   return `Legacy run for ${jobTitle}`;
 }
 
-export function createTaskAddTool(agentId?: string) {
+export function createTaskAddTool(agentId?: string, ctxSessionKey?: string) {
   return {
     name: "task_add",
     label: "Add Task",
@@ -90,6 +94,15 @@ export function createTaskAddTool(agentId?: string) {
           await appendJobRunId(input.jobId, run.id);
         }
 
+        const auth = await authoriseRunMutation(input.jobId, run.id, ctxSessionKey);
+        if (!auth.ok) {
+          log.warn(
+            { evt: "task-mutation-refused", tool: "task_add", job: input.jobId, run: run.id, session: ctxSessionKey },
+            auth.reason ?? "cross-lane mutation",
+          );
+          return { authRefused: auth } as const;
+        }
+
         if (run.status === "planned" || run.status === "pending") {
           await updateRun(run.id, { status: "active" });
         }
@@ -119,6 +132,9 @@ export function createTaskAddTool(agentId?: string) {
         return { task } as const;
       });
 
+      if ("authRefused" in result && result.authRefused) {
+        return refusedContent(result.authRefused);
+      }
       if ("error" in result) {
         return {
           content: [{ type: "text", text: JSON.stringify(result.error) }],

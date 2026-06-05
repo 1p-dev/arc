@@ -95,7 +95,7 @@ function rowToSidebarSession(r: SessionIndexListRow): SidebarSession {
   };
 }
 
-function useSidebarSessions(agents: { id: string }[]) {
+function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | null) {
   const gw = useContext(GatewayContext);
   const [sessions, setSessions] = useState<SidebarSession[]>([]);
   const [pinned, setPinned] = useState<SidebarSession[]>([]);
@@ -129,8 +129,13 @@ function useSidebarSessions(agents: { id: string }[]) {
     // showed 12+ chats while the sidebar showed only "New Agent" stubs.
     // Hidden/system sessions are filtered server-side so they do not consume
     // the limited recents window. The client filter below is kept as a guard.
+    // When the chat surface has an agent selected, scope BOTH the recent and
+    // pinned queries to that agent so the sidebar mirrors who you're talking
+    // to. Null (no selection / off the chat surface) keeps the all-agents view.
+    const agentScope = filterAgentId ? { agentId: filterAgentId } : {};
     Promise.all([
       gw.request("session_index.list", {
+        ...agentScope,
         limit: 150, // fetch a 1.5x window (was 2x = 200) to absorb passthrough/subagent drops, then slice to SIDEBAR_SESSIONS_LIMIT
         orderBy: "lastTextAt",
         order: "desc",
@@ -141,6 +146,7 @@ function useSidebarSessions(agents: { id: string }[]) {
         excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
       }),
       gw.request("session_index.list", {
+        ...agentScope,
         isPinned: true,
         limit: PINNED_FETCH_LIMIT,
         orderBy: "updatedAt",
@@ -192,7 +198,7 @@ function useSidebarSessions(agents: { id: string }[]) {
       // Run the single queued trailing refresh, if one was coalesced.
       if (pendingRef.current) { pendingRef.current = false; doFetch(); }
     });
-  }, [gw, hasAgents]);
+  }, [gw, hasAgents, filterAgentId]);
 
   // Initial fetch + refetch on gateway reconnect
   useEffect(() => {
@@ -254,12 +260,33 @@ const PINS_EXPANDED = 50;
 export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } = {}) {
   const agents = useAgentList();
   const navigate = useNavigate();
-  const { continueSession, forkSession } = useSession();
+  const { continueSession, forkSession, selectedAgentId } = useSession();
   const gw = useContext(GatewayContext);
 
-  const { sessions, pinned, loading, refetch } = useSidebarSessions(agents);
-  const mainAgent = useMemo(() => agents.find((a) => a.id === "main"), [agents]);
-  const agentName = mainAgent?.name || mainAgent?.identity?.name || "Main";
+  const { sessions, pinned, loading, refetch } = useSidebarSessions(agents, selectedAgentId);
+  // When the chat surface has scoped us to one agent, label the recent group
+  // with that agent's name so it's clear why the list is filtered. Off the
+  // chat surface (selectedAgentId null) we drop the suffix entirely.
+  const filterAgent = useMemo(() => agents.find((a) => a.id === selectedAgentId), [agents, selectedAgentId]);
+  const filterAgentName = selectedAgentId
+    ? filterAgent?.name || filterAgent?.identity?.name || selectedAgentId
+    : null;
+
+  // Crossfade on scope change: fade the list OUT the moment the agent scope
+  // changes, then back IN only once the new scope's data has loaded -- so we
+  // never fade the OLD rows in under a new agent's heading. Background polls
+  // (which also toggle `loading`) don't trigger this; they leave the scope
+  // unchanged, so `scopeFading` stays false and the list never flickers.
+  const [scopeFading, setScopeFading] = useState(false);
+  const scopeRef = useRef(selectedAgentId);
+  useEffect(() => {
+    if (scopeRef.current === selectedAgentId) return;
+    scopeRef.current = selectedAgentId;
+    setScopeFading(true);
+  }, [selectedAgentId]);
+  useEffect(() => {
+    if (scopeFading && !loading) setScopeFading(false);
+  }, [scopeFading, loading]);
 
   // Pinned items come from a dedicated `isPinned: true` query so they're not
   // limited to the recent-chats window.
@@ -394,7 +421,10 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
   }
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pl-2 mt-2">
+    <div
+      className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pl-2 mt-2 transition-opacity duration-150 ease-out"
+      style={{ opacity: scopeFading ? 0 : 1 }}
+    >
       {/* Pinned section */}
       {pinnedSessions.length > 0 && (
         <>
@@ -476,7 +506,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
                 onClick={() => navigate("/search?scope=sessions")}
                 className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
               >
-                {gi === 0 ? `${group.label} (${agentName})` : group.label}
+                {gi === 0 && filterAgentName ? `${group.label} · ${filterAgentName}` : group.label}
               </button>
               <div className="h-px flex-1 bg-sidebar-border" />
             </div>
@@ -796,7 +826,7 @@ export default function Sidebar() {
       <nav className={`${collapsed && !mobileOpen ? "py-3 px-1 space-y-1.5" : "py-2 px-3 space-y-1"} shrink-0`}>
         {visibleNavItems.map((item) => {
           const isActive = item.to === "/"
-            ? location.pathname === "/" || location.pathname.startsWith("/chat/")
+            ? location.pathname === "/" || location.pathname === "/chat" || location.pathname.startsWith("/chat/")
             : item.to === "/automations"
               ? AUTOMATIONS_PATHS.some((p) => location.pathname === p || location.pathname.startsWith(p + "/"))
               : location.pathname === item.to;

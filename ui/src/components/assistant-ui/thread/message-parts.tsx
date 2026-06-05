@@ -50,7 +50,7 @@ export const MessageCopyButton = ({ text }: { text: string }) => {
         setTimeout(() => setCopied(false), 1500);
       }}
       title="Copy message"
-      className="inline-flex items-center p-1 rounded text-muted-foreground/50 hover:text-foreground transition-colors"
+      className="inline-flex items-center p-1 rounded text-muted-foreground/50 hover:text-foreground transition-colors fade-in-soft"
     >
       {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
     </button>
@@ -68,7 +68,7 @@ export const MessageReplayButton = ({ text }: { text: string }) => {
       type="button"
       onClick={() => onReplayMessage(seqs, text)}
       title="Try again"
-      className="inline-flex items-center p-1 rounded text-muted-foreground/50 hover:text-foreground transition-colors"
+      className="inline-flex items-center p-1 rounded text-muted-foreground/50 hover:text-foreground transition-colors fade-in-soft"
     >
       <RefreshCw className="w-3.5 h-3.5" />
     </button>
@@ -134,7 +134,7 @@ export const MessageEditButton = ({ text }: { text: string }) => {
       type="button"
       onClick={() => { setEditText(text); setEditing(true); }}
       title="Edit and resend"
-      className="inline-flex items-center p-1 rounded text-muted-foreground/50 hover:text-foreground transition-colors"
+      className="inline-flex items-center p-1 rounded text-muted-foreground/50 hover:text-foreground transition-colors fade-in-soft"
     >
       <Pencil className="w-3.5 h-3.5" />
     </button>
@@ -145,8 +145,14 @@ export const MessageOverflowMenu = () => {
   const { onForkAtMessage, onDeleteMessage, onRewindToMessage } = useContext(MessageCallbacksContext);
   const message = useMessage();
   const seqs = getTranscriptSeqs(message);
-  if (!seqs.length) return null;
-  if (!onForkAtMessage && !onDeleteMessage && !onRewindToMessage) return null;
+  const hasActions = Boolean(onForkAtMessage || onDeleteMessage || onRewindToMessage);
+  // No actions wired on this surface -> the menu never appears; reserve nothing.
+  if (!hasActions) return null;
+  // Actions exist but the message has no transcript seq yet (fresh optimistic
+  // send): the menu can't act until the seq lands, but it will. Reserve its exact
+  // w-7 h-7 footprint now so the action row holds its height AND width -- the
+  // button then just fades into the slot, no reflow / page jump when it appears.
+  if (!seqs.length) return <span className="w-7 h-7 shrink-0" aria-hidden />;
 
   return (
     <DropdownMenu>
@@ -154,7 +160,7 @@ export const MessageOverflowMenu = () => {
         <button
           type="button"
           title="Message actions"
-          className="inline-flex items-center justify-center w-7 h-7 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted data-[state=open]:text-foreground data-[state=open]:bg-muted transition-colors"
+          className="inline-flex items-center justify-center w-7 h-7 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted data-[state=open]:text-foreground data-[state=open]:bg-muted transition-colors fade-in-soft"
         >
           <MoreHorizontal className="w-4 h-4" />
         </button>
@@ -321,7 +327,7 @@ export const UserFilePart = ({
         >
           {content}
         </button>
-      ) : (
+      ) : data ? (
         <a
           href={data}
           download={filename || "attachment"}
@@ -329,16 +335,28 @@ export const UserFilePart = ({
         >
           {content}
         </a>
+      ) : (
+        // Seed/pre-injection render: the signed download URL isn't resolved yet,
+        // so there's no workspace fallback and no href to attach. Render the
+        // same card body inert (same height) -- the URL fills in on injection.
+        <div className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2">
+          {content}
+        </div>
       )}
-      <a
-        href={data}
-        download={filename || "attachment"}
-        className="flex shrink-0 items-center justify-center border-l border-border/70 px-3 text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
-        aria-label={`Download ${label}`}
-        title={`Download ${label}`}
-      >
-        <Download className="h-4 w-4" />
-      </a>
+      {/* Download affordance only once the signed URL exists -- avoids a broken
+          empty-href link during the seed/pre-injection paint. Its appearance is
+          a small horizontal change inside the fixed-height card (no page shift). */}
+      {data && (
+        <a
+          href={data}
+          download={filename || "attachment"}
+          className="flex shrink-0 items-center justify-center border-l border-border/70 px-3 text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+          aria-label={`Download ${label}`}
+          title={`Download ${label}`}
+        >
+          <Download className="h-4 w-4" />
+        </a>
+      )}
     </div>
   );
 };

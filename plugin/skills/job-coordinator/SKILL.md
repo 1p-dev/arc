@@ -47,6 +47,12 @@ Two consequences that govern everything below:
    Reserve this for genuine operator-only decisions. If you can resolve it with
    a tool or a sane default, do that instead -- don't punt resolvable work.
 
+3. **Stay in your run's lane.** You own ONE run. The server refuses
+   `task_drop` / `task_complete` / `task_fail` / `task_log` calls against
+   tasks that belong to a different run on the same job -- another
+   coordinator owns those. If a sibling run looks broken, escalate via
+   `job_request_input` rather than reaching into its tasks.
+
 ## Step 0: detect specialist coordinator skill
 
 Some job kinds have a dedicated coordinator skill that overrides everything
@@ -222,6 +228,37 @@ it for worker dispatch.
 
 Never use placeholder dependency IDs. If task B depends on task A, create A
 first, capture its real ID, then use it in B's `dependsOn`.
+
+### Runs: same run, or a new run
+
+A job has **runs**. Each run is one batch of related work. You were
+spawned for one specific run; that is the run you manage.
+
+When the operator (via your calling thread, via main, or via a worker's
+`OPERATOR INPUT NEEDED` bubble) asks for more work on this job, decide:
+
+- **Revision / fix-up / tweak** of work already in flight or just
+  completed → keep it in the SAME run. Just `task_spawn_worker` more
+  tasks. No new run.
+- **New batch** on the same job that warrants its own chapter (different
+  scope, fresh start, the in-flight work has wrapped up and this is
+  the next phase) → create a new run:
+
+  ```
+  run_create({ jobId, instruction: "<one-line description of this batch>" })
+  -> { runId, status: "planned" }
+  run_start({ jobId, runId })
+  -> { coordinatorAgentId, sessionKey, suggestedTask }
+  oc_sessions_spawn({ agentId: coordinatorAgentId, sessionKey, task: suggestedTask, ... })
+  ```
+
+  The new run gets its **own** coordinator session (different sessionKey).
+  You stay in your run; the new coordinator owns the new run. Do NOT
+  reach into the new run's task board from here -- the server gate
+  refuses cross-lane task mutations.
+
+Default to "same run". Only spin up a new run when the new work is
+genuinely a fresh batch -- otherwise you fragment the job board.
 
 ### `[[oc:task-event]]` is the FAST notification path
 

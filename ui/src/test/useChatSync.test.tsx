@@ -283,6 +283,74 @@ describe("useChatSync", () => {
     });
   });
 
+  it("stops processing instantly when the gateway broadcasts an abort", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:session-abort";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    // A run is live (adopted via the agent lifecycle:start path).
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-1",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+    });
+    expect(result.current.isRunning).toBe(true);
+
+    // The gateway aborts the run (user Stop elsewhere, or a gateway-initiated
+    // stop) and broadcasts it on the "chat" channel with a reason. The spinner
+    // must drop immediately, without waiting for a lifecycle:end.
+    act(() => {
+      gateway.emit("chat", {
+        sessionKey,
+        runId: "run-1",
+        state: "aborted",
+        abortReason: "candidate_timeout",
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.isRunning).toBe(false);
+    });
+  });
+
+  it("ignores an abort broadcast for a different run", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:session-abort-other";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-active",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+    });
+    expect(result.current.isRunning).toBe(true);
+
+    // Abort for a stale/unrelated run id must not tear down the live run.
+    act(() => {
+      gateway.emit("chat", {
+        sessionKey,
+        runId: "run-stale",
+        state: "aborted",
+        abortReason: "user_stop",
+      });
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(result.current.isRunning).toBe(true);
+  });
+
   it("does not drain the next queued item when idle is reported during the initial send grace window", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:session-6";

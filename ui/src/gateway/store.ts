@@ -1,5 +1,7 @@
 import { createContext, useEffect, useState, type ReactNode } from "react";
 import { createElement } from "react";
+import { TriangleAlert } from "lucide-react";
+import { toast } from "sonner";
 import { GatewayClient } from "./client";
 import { loadConfig, saveConfig, isConfigured, getSidecarUrl, resolveGatewayUrl, isDirectMode } from "./settings";
 import { createSidecarApi } from "./sidecarApi";
@@ -58,9 +60,71 @@ const initialConnectPromise = tryInitialConnect();
 
 // Subscribe to session lifecycle events on every (re)connect so the UI
 // receives `sessions.changed` broadcasts for activity detection.
+//
+// Also surface the gateway connection state as toasts: one when the live
+// connection drops (for any reason) and one when it comes back. Guarded so the
+// initial connect is silent and we don't double-toast on the multi-step
+// handshake. A stable toast id means the "reconnected" toast replaces the
+// still-open "lost" toast rather than stacking.
+// A single stable toast id for ALL gateway connection state, so there is only
+// ever one gateway toast on screen -- a "reconnected" replaces the open "lost"
+// in place, and rapid flaps update that one toast rather than stacking three
+// "Gateway reconnected" toasts.
+const GATEWAY_CONN_TOAST = "gateway-connection";
+// Non-terminal states that mean an established connection has dropped.
+const GATEWAY_DOWN_STATUSES = new Set(["reconnecting", "error"]);
+let gatewayEverConnected = false;
+let gatewayConnectionDown = false;
+/** Local wall-clock time the event fired, e.g. "3:20 PM". */
+const nowLocalTime = (): string =>
+  new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 gatewayClient.onStatus((status) => {
   if (status === "connected") {
     gatewayClient.request("sessions.subscribe").catch(() => {});
+    if (gatewayConnectionDown) {
+      gatewayConnectionDown = false;
+      // Custom toast so the WHOLE thing is click-to-dismiss (sonner 1.7.4 has no
+      // onClick on standard toasts). Warning icon so a drop-and-recovery draws
+      // the eye, and it never auto-dismisses -- the operator clears it by
+      // clicking. Single stable id => only ever one on screen.
+      const reconnectedAt = nowLocalTime();
+      toast.custom(
+        (id) =>
+          createElement(
+            "div",
+            {
+              role: "status",
+              onClick: () => toast.dismiss(id),
+              className:
+                "flex items-start gap-3 w-full cursor-pointer rounded-lg border border-border bg-background p-4 shadow-lg",
+            },
+            createElement(TriangleAlert, {
+              className: "w-5 h-5 shrink-0 mt-0.5 text-amber-500",
+            }),
+            createElement(
+              "div",
+              { className: "flex-1 min-w-0" },
+              createElement(
+                "div",
+                { className: "text-sm font-medium text-foreground" },
+                "Gateway reconnected",
+              ),
+              createElement(
+                "div",
+                { className: "text-sm text-muted-foreground" },
+                `The live connection is back. · ${reconnectedAt}`,
+              ),
+            ),
+          ),
+        { id: GATEWAY_CONN_TOAST, duration: Number.POSITIVE_INFINITY },
+      );
+    }
+    gatewayEverConnected = true;
+  } else if (GATEWAY_DOWN_STATUSES.has(status) && gatewayEverConnected && !gatewayConnectionDown) {
+    // No "connection lost" toast -- the UI already surfaces the down state
+    // (connection indicator). We only arm the reconnect toast so the operator
+    // gets a single notification once the connection actually comes back.
+    gatewayConnectionDown = true;
   }
 });
 

@@ -31,7 +31,14 @@ import { formatModelLabel } from "./utils";
 const THINKING_MIN_MS = 400;
 
 function useMessageSegments(message: MessageState) {
-  const isRunning = message.status?.type === "running";
+  // Only the genuinely-last message may be considered "running". assistant-ui's
+  // auto-status can leave a stale "running" on a message that is no longer the
+  // active turn (e.g. after an out-of-order event or a missed lifecycle:end),
+  // which otherwise renders the thinking ribbons / pulsing activity forever
+  // mid-thread. Gating on isLast guarantees at most one live indicator per page
+  // and ties every indicator (thinking, activity pulse, tool spinner, artifact)
+  // to the same single source of truth.
+  const isRunning = message.status?.type === "running" && message.isLast === true;
   const content = Array.isArray(message.content) ? message.content : [];
 
   type Segment =
@@ -324,7 +331,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
           )}
         </div>
         {!thinking && !showArtifactIndicator && !isCompacting && (
-          <span className="flex items-center gap-2 -mt-2 mb-1">
+          <span className="flex h-[30px] items-center gap-2 -mt-2 mb-1">
             <span className="text-xs text-muted-foreground">
               <MessageTime date={message.createdAt} />
               {msgModel ? ` · ${formatModelLabel(msgModel)}` : null}

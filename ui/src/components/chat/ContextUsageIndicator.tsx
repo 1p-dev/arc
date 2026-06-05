@@ -18,6 +18,23 @@
  *   - Colour ramps from muted to warn to destructive as the % grows, so the
  *     operator notices when the thread is approaching the compaction
  *     threshold (~80%) without having to read the number.
+ *
+ * IMPORTANT: the gauge means different things on different providers.
+ *   - Direct OpenAI (api.openai.com, openai-responses api): the gateway
+ *     passes `compact_threshold: 70% * contextWindow` so OpenAI's server
+ *     auto-compacts inline at ~70%. A 70-79% reading there means
+ *     "server is about to / has just compacted, no action needed".
+ *   - openai-codex (chatgpt.com), Anthropic, OpenRouter, xAI, Google, etc:
+ *     NO proactive trigger. The runner only reacts to a
+ *     `context_window_exceeded` error from the provider, which lands at
+ *     ~100%. A 70-95% reading on these means "real headroom is shrinking
+ *     and the next big turn could trigger a slow reactive compact".
+ *   - The colour bands are deliberately conservative (destructive >=80%)
+ *     because we render one gauge for all providers and the
+ *     non-OpenAI-direct case dominates in practice.
+ *   - See openclaw/src/agents/pi-embedded-runner/openai-stream-wrappers.ts
+ *     for the server-side trigger code path, and run.ts:1075+ for the
+ *     reactive fallback that covers everything else.
  */
 
 import { useCallback, useMemo, useState } from "react";

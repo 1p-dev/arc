@@ -5,6 +5,8 @@
  */
 
 import { parseAssistantTaggedText } from "./sanitize-text";
+import { extractAttachmentManifest } from "./chat-attachment-store";
+import { isForgeBootstrapMessage } from "./forgeBootstrap";
 
 // ---------------------------------------------------------------------------
 // Gateway types (matches the shapes returned by `chat.history`)
@@ -61,6 +63,170 @@ export type RawChatMessage = {
    */
   compaction?: { id?: string };
 };
+
+/** Per-message metadata that `chat.history` / `chat.history.page` attach via
+ *  `__openclaw` plus the assistant `model`/`usage` fields. */
+export interface SeedMessageMeta {
+  /** Stable id (`__openclaw.id`, else `seq:<n>`) for useChatSync's merge-by-id. */
+  messageId?: string;
+  transcriptSeqs?: number[];
+  model?: string;
+  usage?: RawChatMessage["usage"];
+  /** Compaction boundary marker, so a seeded `system` row renders the divider
+   *  from the first paint instead of popping in on the later fetch. */
+  compaction?: { id?: string };
+}
+
+/**
+ * Extract the seq / id / model / usage a raw gateway history message carries.
+ * Mirrors the extraction in useChatSync's `mapRawChatMessages` so a *seeded*
+ * first paint keys (via `transcriptSeqs`) and footers (via `model`/`usage`)
+ * identically to the polled `chat.history` fetch. Without this the seed paints
+ * with positional ids and no model footer, then the fetch flips every id to
+ * `msg-seq-*` -- remounting the whole list and popping the footer in (the
+ * open-time "jitter"). Shared by every seed builder so they can't diverge.
+ */
+export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
+  const meta: SeedMessageMeta = {};
+  const oc = msg.__openclaw as { seq?: number; id?: string; kind?: string } | undefined;
+  if (typeof oc?.seq === "number") {
+    meta.transcriptSeqs = [oc.seq];
+    meta.messageId = typeof oc.id === "string" ? oc.id : `seq:${oc.seq}`;
+  }
+  if (oc?.kind === "compaction") {
+    meta.compaction = { id: typeof oc.id === "string" ? oc.id : undefined };
+  }
+  if (msg.role === "assistant") {
+    if (typeof msg.model === "string" && msg.model) meta.model = msg.model;
+    const rawUsage = msg.usage as Record<string, unknown> | undefined;
+    if (rawUsage && typeof rawUsage === "object") {
+      const usage: NonNullable<RawChatMessage["usage"]> = {};
+      if (typeof rawUsage.input === "number") usage.input = rawUsage.input;
+      if (typeof rawUsage.output === "number") usage.output = rawUsage.output;
+      const cacheRead = rawUsage.cacheRead ?? rawUsage.cache_read_input_tokens ?? rawUsage.cache_read;
+      const cacheWrite = rawUsage.cacheWrite ?? rawUsage.cache_creation_input_tokens ?? rawUsage.cache_write;
+      if (typeof cacheRead === "number") usage.cacheRead = cacheRead;
+      if (typeof cacheWrite === "number") usage.cacheWrite = cacheWrite;
+      if (Object.keys(usage).length > 0) meta.usage = usage;
+    }
+  }
+  return meta;
+}
+
+/**
+ * Canonical mapper: raw gateway history records (from `chat.history` or
+ * `chat.history.page`, which share a shape) → `RawChatMessage[]`. Strips
+ * clientId markers, preserves model/usage, toolResult metadata, transcript
+ * seqs, compaction markers, and a stable messageId. This is the ONE place
+ * gateway messages become app messages -- the seed builders and useChatSync
+ * (poll + load-older) all go through it so they can't diverge.
+ */
+export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessage[] {
+  const messages: RawChatMessage[] = [];
+  for (const msg of raw) {
+    const role = msg.role as string;
+    if (role !== "user" && role !== "assistant" && role !== "system" && role !== "toolResult") continue;
+    // Skip persisted abort partials -- these duplicate text already in the
+    // transcript from the Pi runner's own flush.  The gateway writes them as
+    // a safety net with an `openclawAbort` marker.
+    if ((msg as Record<string, unknown>).openclawAbort) continue;
+    const rawTs = (msg.timestamp ?? msg.createdAt ?? msg.created_at) as string | number | undefined;
+    const createdAt = rawTs ? new Date(rawTs) : undefined;
+
+    // Extract raw text for clientId extraction before stripping
+    const rawContentStr = typeof msg.content === "string"
+      ? msg.content
+      : typeof msg.text === "string"
+        ? msg.text as string
+        : Array.isArray(msg.content)
+          ? (msg.content as ChatContentBlock[]).filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n")
+          : "";
+    if (role === "user" && rawContentStr && isForgeBootstrapMessage(rawContentStr)) continue;
+    const clientIdMatch = rawContentStr.match(/<!-- clientId:([\w-]+) -->/);
+
+    // Strip <!-- clientId:... --> from content so it never reaches display
+    let content: string | ChatContentBlock[];
+    if (Array.isArray(msg.content)) {
+      content = (msg.content as ChatContentBlock[]).map((block) =>
+        block.type === "text" && typeof block.text === "string"
+          ? { ...block, text: block.text.replace(/\n?<!-- clientId:[\w-]+ -->/, "") }
+          : block,
+      );
+    } else if (typeof msg.content === "string") {
+      content = msg.content.replace(/\n?<!-- clientId:[\w-]+ -->/, "");
+    } else if (typeof msg.text === "string") {
+      content = (msg.text as string).replace(/\n?<!-- clientId:[\w-]+ -->/, "");
+    } else {
+      continue;
+    }
+
+    const entry: RawChatMessage = {
+      role: role as RawChatMessage["role"],
+      content,
+      createdAt,
+    };
+
+    // Preserve model name and usage for assistant messages
+    if (role === "assistant") {
+      if (typeof msg.model === "string" && msg.model) {
+        entry.model = msg.model;
+      }
+      const rawUsage = msg.usage as Record<string, unknown> | undefined;
+      if (rawUsage && typeof rawUsage === "object") {
+        const usage: RawChatMessage["usage"] = {};
+        if (typeof rawUsage.input === "number") usage.input = rawUsage.input;
+        if (typeof rawUsage.output === "number") usage.output = rawUsage.output;
+        const cacheRead = rawUsage.cacheRead ?? rawUsage.cache_read_input_tokens ?? rawUsage.cache_read;
+        const cacheWrite = rawUsage.cacheWrite ?? rawUsage.cache_creation_input_tokens ?? rawUsage.cache_write;
+        if (typeof cacheRead === "number") usage.cacheRead = cacheRead;
+        if (typeof cacheWrite === "number") usage.cacheWrite = cacheWrite;
+        if (Object.keys(usage).length > 0) entry.usage = usage;
+      }
+    }
+
+    // Preserve OpenClaw toolResult metadata for pairing
+    if (role === "toolResult") {
+      if (msg.toolCallId) entry.toolCallId = msg.toolCallId as string;
+      if (msg.toolName) entry.toolName = msg.toolName as string;
+      if (msg.isError) entry.isError = msg.isError as boolean;
+    }
+
+    // Preserve transcript sequence number for stable delete/rewind/fork addressing
+    const ocMeta = (msg as Record<string, unknown>).__openclaw as
+      | { seq?: number; id?: string; kind?: string }
+      | undefined;
+    if (typeof ocMeta?.seq === "number") {
+      entry.transcriptSeqs = [ocMeta.seq];
+    }
+
+    // Compaction boundary marker -- flag it so the converter routes it to the
+    // divider renderer instead of showing the bare "Compaction" placeholder.
+    if (ocMeta?.kind === "compaction") {
+      entry.compaction = { id: typeof ocMeta.id === "string" ? ocMeta.id : undefined };
+    }
+
+    // Store extracted clientId for orphan dedup (matched against client:UUID)
+    if (clientIdMatch) {
+      entry.clientId = clientIdMatch[1];
+    }
+
+    // Stable message identity for merge-by-ID.
+    // Prefer __openclaw.id, fall back to seq-based ID.
+    if (typeof ocMeta?.id === "string") {
+      entry.messageId = ocMeta.id;
+    } else if (typeof ocMeta?.seq === "number") {
+      entry.messageId = `seq:${ocMeta.seq}`;
+    } else {
+      // Messages without server identity get a positional fallback.
+      // This is stable within a single fetch but not across fetches,
+      // so these messages can still be replaced by a richer fetch.
+      entry.messageId = `pos:${messages.length}`;
+    }
+
+    messages.push(entry);
+  }
+  return messages;
+}
 
 // ---------------------------------------------------------------------------
 // assistant-ui ThreadMessageLike content parts
@@ -425,7 +591,37 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
     const metadata = seqs?.length ? { custom: { transcriptSeqs: seqs } } : undefined;
     if (typeof msg.content === "string") {
       if (!msg.content) return null;
-      return { role, content: cleanUserDisplayText(msg.content), id, createdAt, metadata };
+      // Strip the <chat-attachments> manifest and render its file/clipboard
+      // cards synchronously from the first paint. Without this the manifest
+      // shows raw (or the message shows text-only) until the async
+      // injectPersistedAttachments lands and the card pops in -- the "starts
+      // raw, then settles" jump. The signed download URL still fills in via
+      // injection later; the card height is identical with or without it, so
+      // no layout shift. Images/audio need a resolvable src to render, so they
+      // keep coming through injection (their refs stay stripped from display).
+      const { text: strippedText, attachments } = extractAttachmentManifest(msg.content);
+      const displayText = cleanUserDisplayText(strippedText);
+      const fileRefs = attachments.filter(
+        (a) => !a.mimeType.startsWith("image/") && !a.mimeType.startsWith("audio/"),
+      );
+      if (fileRefs.length > 0) {
+        const parts: ContentPart[] = [];
+        if (displayText.trim()) parts.push({ type: "text", text: displayText });
+        for (const ref of fileRefs) {
+          parts.push({
+            type: "file",
+            data: "",
+            filename: ref.fileName,
+            mimeType: ref.mimeType || "application/octet-stream",
+            workspaceId: ref.workspaceId,
+            path: ref.path,
+            size: ref.size,
+          });
+        }
+        return { role, content: parts, id, createdAt, metadata };
+      }
+      if (!displayText) return null;
+      return { role, content: displayText, id, createdAt, metadata };
     }
     const parts = convertUserContentBlocks(msg.content);
     if (parts.length === 0) return null;

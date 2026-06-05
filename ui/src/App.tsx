@@ -10,7 +10,8 @@ import ChatWidget from "./components/ChatWidget";
 import { ChatDebugPanel } from "./components/ChatDebugPanel";
 import { StickyLayer } from "./components/notes/StickyLayer";
 import Layout from "./components/Layout";
-import { OnboardingGate } from "./components/setup/OnboardingGate";
+import { OnboardingGate, ReadinessProvider } from "./components/setup/OnboardingGate";
+import { ConnectionManager } from "./components/setup/ConnectionManager";
 import { BootstrapGate, TestBootstrapChat } from "./components/setup/BootstrapGate";
 import { SetupGate } from "./components/setup/SetupGate";
 import { UpdateGate } from "./components/setup/UpdateGate";
@@ -90,6 +91,8 @@ const App = () => (
         {/* Phase 46: keep Node-RED's editor brand in sync with siteSettings */}
         <AutomationsBrandSync />
         <PageSubtitleProvider>
+        <ReadinessProvider>
+        <ConnectionManager />
         <SetupGate>
         <OnboardingGate>
           <NotesProvider>
@@ -175,6 +178,7 @@ const App = () => (
           </NotesProvider>
         </OnboardingGate>
         </SetupGate>
+        </ReadinessProvider>
         </PageSubtitleProvider>
         </SiteSettingsProvider>
       </GatewayProvider>
