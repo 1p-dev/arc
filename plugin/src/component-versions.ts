@@ -53,7 +53,32 @@ let refreshTimer: NodeJS.Timeout | null = null;
 
 function readGatewayVersion(): string | undefined {
   try {
-    const pkgPath = require.resolve("openclaw/package.json");
+    // Prefer the direct require.resolve, but modern openclaw builds don't
+    // list `./package.json` in their exports map, so we have to fall back
+    // to walking up from the package's main entry to find the file.
+    let pkgPath: string | undefined;
+    try {
+      pkgPath = require.resolve("openclaw/package.json");
+    } catch {
+      try {
+        const mainPath = require.resolve("openclaw");
+        let dir = nodePath.dirname(mainPath);
+        for (let i = 0; i < 8; i++) {
+          const candidate = nodePath.join(dir, "package.json");
+          if (fs.existsSync(candidate)) {
+            const raw = fs.readFileSync(candidate, "utf-8");
+            if (JSON.parse(raw)?.name === "openclaw") {
+              pkgPath = candidate;
+              break;
+            }
+          }
+          const parent = nodePath.dirname(dir);
+          if (parent === dir) break;
+          dir = parent;
+        }
+      } catch { /* fall through to undefined */ }
+    }
+    if (!pkgPath) return undefined;
     const raw = fs.readFileSync(pkgPath, "utf-8");
     const v = JSON.parse(raw)?.version;
     return typeof v === "string" && v.length > 0 ? v : undefined;
