@@ -348,7 +348,7 @@ const ComposerDraftPersister = ({ draftKey }: { draftKey: string | null }) => {
   return null;
 };
 
-export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean }) => {
+export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall, onComposeActivity }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean; onComposeActivity?: () => void }) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const composerRef = useRef<HTMLFormElement>(null);
   const [recorderState, recorderControls] = useAudioRecorder();
@@ -411,12 +411,15 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall
   // Allow Enter to queue messages while the LLM is running.
   // The library's ComposerInput blocks Enter when isRunning, so we intercept first.
   const handleComposerKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // Typing pulls the thread to the latest message (Thread.scrollToLatestOnCompose)
+    // so the operator never composes a reply while scrolled up in history.
+    onComposeActivity?.();
     if (e.nativeEvent.isComposing) return;
     if (e.key === "Enter" && !e.shiftKey && isRunning && !composerIsEmpty) {
       e.preventDefault();
       queueComposerDraft();
     }
-  }, [isRunning, composerIsEmpty, queueComposerDraft]);
+  }, [isRunning, composerIsEmpty, queueComposerDraft, onComposeActivity]);
 
   // Mobile: submit when the keyboard is dismissed (iOS checkmark / swipe-down).
   // These fire blur with no relatedTarget. Ignore blur when focus moves to
@@ -634,6 +637,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall
               maxRows={8}
               autoFocus
               enterKeyHint="send"
+              onFocus={onComposeActivity}
               onKeyDown={handleComposerKeyDown}
               onBlur={handleComposerBlur}
               onPaste={handleComposerPaste}
