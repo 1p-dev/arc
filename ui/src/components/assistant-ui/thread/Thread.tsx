@@ -394,6 +394,19 @@ const Thread = ({
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
 
+  // Composing pulls the operator to the latest message -- the same jump the
+  // "New messages" pill does -- so they're never typing a reply while scrolled
+  // up in history. Wired to the composer's focus + keydown (below). Guarded on
+  // "not already near the bottom" so it's a no-op while pinned (no yank on every
+  // keystroke). Instant (not smooth) to match the pill and to stay pinned if a
+  // reply is streaming in.
+  const scrollToLatestOnCompose = useCallback(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * 0.2) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: "auto" });
+  }, []);
+
   // Settle-then-reveal: once content first appears, keep the thread hidden
   // (opacity-0) and pinned to the bottom until its height stops changing, then
   // fade it in. This hides the load-time scroll/height churn -- late content
@@ -563,7 +576,7 @@ const Thread = ({
       <ScrollOnUserSend viewportRef={viewportRef} />
       <div className="relative">
         <ScrollToBottomPill viewportRef={viewportRef} contentRef={contentRef} />
-        <Composer extra={composerExtra} placeholder={placeholder} compact={compact} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} />
+        <Composer extra={composerExtra} placeholder={placeholder} compact={compact} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} onComposeActivity={scrollToLatestOnCompose} />
       </div>
       {centered && !voiceMode && centerFooter}
 
