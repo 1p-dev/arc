@@ -160,8 +160,11 @@ export default function Skills() {
     setPage(0);
   }, [show.system, show.custom, query]);
 
+  // Disabled skills are hidden everywhere.
+  const visibleSkills = skills.filter((s) => !s.disabled);
+
   // Per-category counts across the full list (ignoring search), for the toggles.
-  const counts = skills.reduce(
+  const counts = visibleSkills.reduce(
     (acc, s) => {
       acc[skillCategory(s)] += 1;
       return acc;
@@ -169,7 +172,7 @@ export default function Skills() {
     { system: 0, custom: 0 } as Record<SkillCategory, number>,
   );
 
-  const filtered = skills
+  const filtered = visibleSkills
     .filter((s) => show[skillCategory(s)])
     .filter((s) => (query ? fuzzyMatch(query, [s.name, s.description]) : true))
     .sort((a, b) => sortOrder(a) - sortOrder(b) || a.name.localeCompare(b.name));

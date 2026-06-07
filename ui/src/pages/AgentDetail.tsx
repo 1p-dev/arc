@@ -1013,6 +1013,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
   const categorised = useMemo(() => {
     return skills
       .filter((s) => !s.name.startsWith("skill-catalogue-"))
+      .filter((s) => !s.disabled)
       .map((s) => ({
         ...s,
         tier: (forceLoadedSet.has(s.name) ? "force-loaded" : hintedSet.has(s.name) ? "hinted" : "discoverable") as SkillTier,
