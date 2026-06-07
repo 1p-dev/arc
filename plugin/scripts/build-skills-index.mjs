@@ -1,0 +1,127 @@
+#!/usr/bin/env node
+/**
+ * Pre-build the bundled-skill index at `plugin/skills-index.json`.
+ *
+ * Our bundled skills are static between releases, yet boot used to walk the
+ * whole tree (`plugin/skills/`, `plugin/skill-data/`, `plugin/skills-agent/<role>/`)
+ * and frontmatter-parse every SKILL.md on every run. This emits the metadata
+ * once at build time so the runtime (`skills-sync.ts discoverSkills`) can read a
+ * single JSON file instead of re-parsing ~270 files. It also gives the prune
+ * pass (`syncSkillFiles`) an authoritative "what the plugin bundles" set that is
+ * immune to a momentarily-incomplete live scan.
+ *
+ * Each entry carries an md5 of its SKILL.md so the sync can skip reading source
+ * content on a warm boot (target md5 == index md5 -> no work).
+ *
+ * Usage:  node plugin/scripts/build-skills-index.mjs
+ * Called automatically as a prebuild step by `npm run build` (via build.mjs).
+ *
+ * Workspace skills and the instance custom-skills dir are NOT indexed here --
+ * they are dynamic and stay live-scanned at runtime. This index is bundled-only.
+ */
+import * as fs from "fs/promises";
+import * as crypto from "crypto";
+import * as path from "path";
+import { fileURLToPath } from "url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const pluginRoot = path.resolve(__dirname, "..");
+const outputPath = path.join(pluginRoot, "skills-index.json");
+
+// Mirror of ROLE_SKILL_DIRS in src/skills-sync.ts. Keep in sync.
+const ROLES = ["main", "worker", "coordinator", "sandbox"];
+
+function md5(s) {
+  return crypto.createHash("md5").update(s).digest("hex");
+}
+
+// --- minimal frontmatter parse (mirrors src/skills-sync.ts) ---------------
+function field(content, name) {
+  const norm = content.replace(/\r\n/g, "\n");
+  const m = norm.match(/^---\n([\s\S]*?)\n---/);
+  if (!m) return undefined;
+  const fm = m[1];
+  const q = fm.match(new RegExp(`^${name}:\\s*"([^"\\n]*)"`, "m"));
+  if (q) return q[1].trim();
+  const sq = fm.match(new RegExp(`^${name}:\\s*'([^'\\n]*)'`, "m"));
+  if (sq) return sq[1].trim();
+  const u = fm.match(new RegExp(`^${name}:\\s*(.+)`, "m"));
+  return u?.[1]?.trim();
+}
+function arrayField(content, name) {
+  const raw = field(content, name);
+  if (!raw) return [];
+  const arr = raw.match(/^\[([^\]]+)\]$/);
+  if (arr) return arr[1].split(",").map((s) => s.trim()).filter(Boolean);
+  return raw ? [raw] : [];
+}
+function emoji(content) {
+  const e = field(content, "emoji");
+  if (e) return e;
+  const meta = field(content, "metadata");
+  if (meta) {
+    try { const j = JSON.parse(meta)?.openclaw?.emoji; if (j) return j; } catch { /* multi-line / json5 */ }
+  }
+  // Fallback for multi-line or JSON5 metadata blocks (trailing commas, etc.):
+  // pull the emoji straight out of the frontmatter.
+  const fm = content.replace(/\r\n/g, "\n").match(/^---\n([\s\S]*?)\n---/);
+  const m = fm?.[1].match(/"emoji"\s*:\s*"([^"]+)"/);
+  return m?.[1];
+}
+
+async function readDirs(dir) {
+  try {
+    return (await fs.readdir(dir, { withFileTypes: true }))
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name);
+  } catch {
+    return [];
+  }
+}
+
+async function indexEntry(name, kind, role, dir) {
+  const content = await fs.readFile(path.join(dir, name, "SKILL.md"), "utf-8").catch(() => null);
+  if (!content) return null;
+  const tier = field(content, "tier") === "deferred" ? "deferred" : "core";
+  return {
+    name,
+    kind,
+    ...(role ? { role } : {}),
+    tier,
+    description: field(content, "description") || "",
+    emoji: emoji(content),
+    tags: arrayField(content, "tags"),
+    md5: md5(content),
+  };
+}
+
+const skills = [];
+
+// Universal (skip generated catalogue + README).
+for (const name of await readDirs(path.join(pluginRoot, "skills"))) {
+  if (name === "skill-catalogue" || name.startsWith("skill-catalogue-")) continue;
+  const e = await indexEntry(name, "universal", null, path.join(pluginRoot, "skills"));
+  if (e) skills.push(e);
+}
+// Children.
+for (const name of await readDirs(path.join(pluginRoot, "skill-data"))) {
+  const e = await indexEntry(name, "child", null, path.join(pluginRoot, "skill-data"));
+  if (e) skills.push(e);
+}
+// Role-scoped.
+for (const role of ROLES) {
+  for (const name of await readDirs(path.join(pluginRoot, "skills-agent", role))) {
+    const e = await indexEntry(name, "role", role, path.join(pluginRoot, "skills-agent", role));
+    if (e) skills.push(e);
+  }
+}
+
+skills.sort((a, b) => (a.kind + a.name).localeCompare(b.kind + b.name));
+
+const index = { version: 1, skills };
+await fs.writeFile(outputPath, JSON.stringify(index, null, 2) + "\n", "utf8");
+
+const counts = skills.reduce((m, s) => ((m[s.kind] = (m[s.kind] || 0) + 1), m), {});
+const sizeKb = (JSON.stringify(index).length / 1024).toFixed(1);
+console.log(`Skills index built: ${skills.length} bundled skills -> ${path.relative(pluginRoot, outputPath)} (${sizeKb} KB)`);
+console.log(`  universal=${counts.universal || 0} child=${counts.child || 0} role=${counts.role || 0}`);
