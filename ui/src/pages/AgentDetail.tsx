@@ -15,6 +15,7 @@ import { toModelList, fromModelList, parseModelConfig, modelListsEqual, type Mod
 import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, useAgentSessions, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent, getSkillDefaults, saveSkillsConfig, useAgentTags, useAllTags, setAgentTagsRpc } from "@/monitors/hooks";
 import type { SkillsConfig } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
+import SkillPreviewModal from "@/components/skills/SkillPreviewModal";
 import { agentsMonitor, skillsMonitor } from "@/monitors/instances";
 import type { AgentProfile } from "@/monitors/agents";
 import type { ModelChoice, SessionRow as SessionRowData } from "@/monitors/hooks";
@@ -873,6 +874,13 @@ const TIER_SUBTEXT: Record<SkillTier, string> = {
   hinted: "Name + description linked in prompt",
   discoverable: "Found via skills_search tool",
 };
+const TIER_BADGE: Record<SkillTier, string> = {
+  "force-loaded": "bg-primary/10 text-primary",
+  hinted: "bg-warning/10 text-warning",
+  discoverable: "bg-muted text-muted-foreground",
+};
+
+const SKILLS_PAGE_SIZE = 50;
 
 interface PendingSession { key: string; message: string }
 
@@ -1018,20 +1026,19 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
       .sort((a, b) => (TIER_ORDER[a.tier] - TIER_ORDER[b.tier]) || a.name.localeCompare(b.name));
   }, [categorised, filter, search]);
 
-  // Group by tier for section headers
-  const groups = useMemo(() => {
-    const g: Partial<Record<SkillTier, typeof filtered>> = {};
-    for (const s of filtered) {
-      (g[s.tier] ??= []).push(s);
-    }
-    return g;
-  }, [filtered]);
-
   const tierCounts = useMemo(() => {
     const c: Record<SkillTier, number> = { "force-loaded": 0, hinted: 0, discoverable: 0 };
     for (const s of categorised) c[s.tier]++;
     return c;
   }, [categorised]);
+
+  // Flat paginated list + preview modal (mirrors the global Skills page).
+  const [page, setPage] = useState(0);
+  const [preview, setPreview] = useState<SkillEntry | null>(null);
+  useEffect(() => { setPage(0); }, [search, filter]);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / SKILLS_PAGE_SIZE));
+  const safePage = Math.min(page, pageCount - 1);
+  const pageItems = filtered.slice(safePage * SKILLS_PAGE_SIZE, safePage * SKILLS_PAGE_SIZE + SKILLS_PAGE_SIZE);
 
   // Drag and drop + URL import
   const [dragOver, setDragOver] = useState(false);
@@ -1225,107 +1232,142 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
             </button>
           </div>
 
-          {/* Unified skills list */}
+          {/* Unified skills list (flat, paginated) */}
           {filtered.length === 0 ? (
             <div className="text-sm text-muted-foreground py-8 text-center">
               {search ? `No skills match "${search}"` : "No skills to show"}
             </div>
           ) : (
             <div className="space-y-4">
-              {(["force-loaded", "hinted", "discoverable"] as SkillTier[]).map((tier) => {
-                const items = groups[tier];
-                if (!items?.length) return null;
-                return (
-                  <div key={tier}>
-                    <div className="flex items-center gap-2 mb-2">
-                      <h3 className="text-sm font-medium text-foreground">
-                        {TIER_HEADING[tier]}
-                        <span className="text-muted-foreground font-normal ml-1.5">({items.length})</span>
-                      </h3>
-                      <span className="text-xs text-muted-foreground">{TIER_SUBTEXT[tier]}</span>
+              <div className="bg-card rounded-xl border border-border divide-y divide-border/50">
+                {pageItems.map((s) => (
+                  <div
+                    key={s.name}
+                    onClick={() => setPreview(s)}
+                    className="flex items-center gap-3 px-4 py-2.5 group cursor-pointer hover:bg-muted/30 transition-colors"
+                  >
+                    {s.emoji ? (
+                      <span className="text-base w-6 text-center flex-shrink-0">{s.emoji}</span>
+                    ) : (
+                      <span className="w-6 flex-shrink-0" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium text-foreground">{s.name}</span>
+                        <span
+                          className={`text-xs px-1.5 py-0.5 rounded font-medium shrink-0 ${TIER_BADGE[s.tier]}`}
+                          title={TIER_SUBTEXT[s.tier]}
+                        >
+                          {TIER_HEADING[s.tier]}
+                        </span>
+                      </div>
+                      {s.description && (
+                        <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{s.description}</p>
+                      )}
                     </div>
-                    <div className="bg-card rounded-xl border border-border divide-y divide-border/50">
-                      {items.map((s) => (
-                        <div key={s.name} className="flex items-center gap-3 px-4 py-2.5 group">
-                          {s.emoji ? (
-                            <span className="text-base w-6 text-center flex-shrink-0">{s.emoji}</span>
-                          ) : (
-                            <span className="w-6 flex-shrink-0" />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <span className="text-sm font-medium text-foreground">{s.name}</span>
-                            {s.description && (
-                              <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{s.description}</p>
-                            )}
-                          </div>
-                          {tier === "force-loaded" && (
-                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all">
-                              <button
-                                onClick={() => addHinted(s.name)}
-                                disabled={saving}
-                                className="px-2 py-1 text-xs rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/50"
-                                title="Demote to hinted"
-                              >
-                                Hint
-                              </button>
-                              <button
-                                onClick={() => removeSkill(s.name)}
-                                disabled={saving}
-                                className="p-1 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                                title="Remove"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          )}
-                          {tier === "hinted" && (
-                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all">
-                              <button
-                                onClick={() => addForceLoaded(s.name)}
-                                disabled={saving}
-                                className="px-2 py-1 text-xs rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10"
-                                title="Promote to force-loaded"
-                              >
-                                Force
-                              </button>
-                              <button
-                                onClick={() => removeSkill(s.name)}
-                                disabled={saving}
-                                className="p-1 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                                title="Remove"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          )}
-                          {tier === "discoverable" && (
-                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all">
-                              <button
-                                onClick={() => addForceLoaded(s.name)}
-                                disabled={saving}
-                                className="px-2 py-1 text-xs rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10"
-                                title="Force-load"
-                              >
-                                Force
-                              </button>
-                              <button
-                                onClick={() => addHinted(s.name)}
-                                disabled={saving}
-                                className="px-2 py-1 text-xs rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/50"
-                                title="Add as hint"
-                              >
-                                Hint
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      ))}
+                    {/* Management actions (don't trigger the preview) */}
+                    <div
+                      className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {s.tier === "force-loaded" && (
+                        <>
+                          <button
+                            onClick={() => addHinted(s.name)}
+                            disabled={saving}
+                            className="px-2 py-1 text-xs rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                            title="Demote to hinted"
+                          >
+                            Hint
+                          </button>
+                          <button
+                            onClick={() => removeSkill(s.name)}
+                            disabled={saving}
+                            className="p-1 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                            title="Remove"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+                      {s.tier === "hinted" && (
+                        <>
+                          <button
+                            onClick={() => addForceLoaded(s.name)}
+                            disabled={saving}
+                            className="px-2 py-1 text-xs rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10"
+                            title="Promote to force-loaded"
+                          >
+                            Force
+                          </button>
+                          <button
+                            onClick={() => removeSkill(s.name)}
+                            disabled={saving}
+                            className="p-1 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                            title="Remove"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+                      {s.tier === "discoverable" && (
+                        <>
+                          <button
+                            onClick={() => addForceLoaded(s.name)}
+                            disabled={saving}
+                            className="px-2 py-1 text-xs rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10"
+                            title="Force-load"
+                          >
+                            Force
+                          </button>
+                          <button
+                            onClick={() => addHinted(s.name)}
+                            disabled={saving}
+                            className="px-2 py-1 text-xs rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                            title="Add as hint"
+                          >
+                            Hint
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
-                );
-              })}
+                ))}
+              </div>
+
+              {filtered.length > SKILLS_PAGE_SIZE && (
+                <div className="flex items-center justify-between text-sm text-muted-foreground">
+                  <span>
+                    {safePage * SKILLS_PAGE_SIZE + 1}–{Math.min((safePage + 1) * SKILLS_PAGE_SIZE, filtered.length)} of{" "}
+                    {filtered.length}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => setPage((p) => Math.max(0, p - 1))}
+                      disabled={safePage === 0}
+                      className="flex items-center gap-1 h-8 px-2 rounded-lg border border-border hover:bg-muted transition-colors disabled:opacity-40"
+                    >
+                      <ChevronLeft className="w-4 h-4" /> Prev
+                    </button>
+                    <span className="px-2 tabular-nums">{safePage + 1} / {pageCount}</span>
+                    <button
+                      onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+                      disabled={safePage >= pageCount - 1}
+                      className="flex items-center gap-1 h-8 px-2 rounded-lg border border-border hover:bg-muted transition-colors disabled:opacity-40"
+                    >
+                      Next <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
+
+          <SkillPreviewModal
+            skill={preview}
+            workspaceDir=""
+            onClose={() => setPreview(null)}
+          />
         </div>
       )}
 
