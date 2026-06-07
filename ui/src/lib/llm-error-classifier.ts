@@ -14,6 +14,7 @@
 
 export type LLMErrorCategory =
   | { type: "rate_limit"; provider?: string; retryAfterMs?: number; raw: string }
+  | { type: "overloaded"; provider?: string; raw: string }
   | { type: "quota_exhausted"; provider?: string; settingsUrl?: string; raw: string }
   | { type: "auth"; provider?: string; raw: string }
   | { type: "aborted"; reason?: string; raw: string }
@@ -35,6 +36,23 @@ export function classifyLLMError(text: string | undefined | null): LLMErrorCateg
   // like `tool_use_id` in code spans, and we don't want those to defeat the
   // word patterns below.
   const t = text.toLowerCase().replace(/`/g, "");
+
+  // Overloaded (HTTP 529): the provider's servers are temporarily at capacity.
+  // This is NOT the user's rate limit or quota — Anthropic's own copy even spells
+  // it out: "Server is temporarily limiting requests (not your usage limit)".
+  // Must be checked first: the rate_limit branch's /rate[- ]?limit/ pattern would
+  // otherwise swallow the trailing "... · Rate limited", and we'd wrongly tell the
+  // user to slow down their own usage. Retrying (or switching provider) is the fix.
+  if (
+    /overloaded/.test(t) ||
+    /\b529\b/.test(t) ||
+    /temporarily (?:limiting requests|overloaded|unavailable|at capacity)/.test(t) ||
+    /server is temporarily/.test(t) ||
+    /not your usage limit/.test(t) ||
+    /high demand/.test(t)
+  ) {
+    return { type: "overloaded", provider: detectProvider(t), raw: text };
+  }
 
   // Quota exhausted: more specific than rate-limit; check first.
   // Anthropic's wording: "You're out of extra usage. Add more at <url>"
@@ -160,6 +178,13 @@ export function describeLLMError(category: LLMErrorCategory): { title: string; h
         title: "This chat's history got out of sync",
         hint: "A tool result lost its matching step, so the model rejected the conversation. Start a new chat to carry on — your other chats aren't affected.",
       };
+    case "overloaded":
+      return {
+        title: category.provider
+          ? `${capitalize(category.provider)} is busy right now`
+          : "The AI provider is busy right now",
+        hint: "This is a temporary overload on the provider's side, not your usage limit. Try again in a moment, or switch to another model below.",
+      };
     case "aborted":
       return {
         title: category.reason ?? "Response stopped",
@@ -213,6 +238,10 @@ function describeAbortReasonSlug(slug: string): string {
   }
 }
 
+function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 function detectProvider(lowered: string): string | undefined {
   if (/anthropic|claude/.test(lowered)) return "anthropic";
   if (/openai|chatgpt|gpt-/.test(lowered)) return "openai";
@@ -246,8 +275,9 @@ export function suggestFallbackModels(
   currentProvider: string | undefined,
   category: LLMErrorCategory["type"],
 ): string[] {
-  // Different provider = different quota pool, the most useful suggestion.
-  if (category === "rate_limit" || category === "quota_exhausted") {
+  // Different provider = different quota pool (and a way around one provider's
+  // overload), the most useful suggestion.
+  if (category === "rate_limit" || category === "quota_exhausted" || category === "overloaded") {
     if (currentProvider === "anthropic") {
       return ["GPT-5.4", "Claude Haiku 4.5"];
     }
