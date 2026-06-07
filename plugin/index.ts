@@ -80,6 +80,7 @@ import {
   createFlowDescribeTool as createFlowDescribeToolV4,
   createFlowRunsEventsTool as createFlowRunsEventsToolV4,
   createFlowRunsTreeTool as createFlowRunsTreeToolV4,
+  createFlowRunsClearTool as createFlowRunsClearToolV4,
 } from "./src/runtime/flowRunsTool.js";
 import { createFlowBuildTool as createFlowBuildToolV4 } from "./src/runtime/flowBuildTool.js";
 import { createFlowPatchTool } from "./src/runtime/flowPatchTool.js";
@@ -280,6 +281,7 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createFlowRunsListToolV4());
     api.registerTool((_ctx: any) => createFlowRunsEventsToolV4());
     api.registerTool((_ctx: any) => createFlowRunsTreeToolV4());
+    api.registerTool((_ctx: any) => createFlowRunsClearToolV4());
     // flow_build is the v4 build acceptance gate — workers used to hand-roll
     // a WebSocket gateway client to reach flow.build (an anti-pattern lifted
     // into flowdown-compiler-node/SKILL.md the hard way after several worker
