@@ -90,6 +90,7 @@ type ProfilerState = {
   firstSpanAt?: number;
   tablePrints: number;
   stopped: boolean;
+  heapSnapDone?: boolean;
 };
 
 function nowMs(): number {
@@ -138,6 +139,22 @@ function ensureSampler(st: ProfilerState): void {
     const r = rssMb();
     if (r > st.peakRssMb) st.peakRssMb = r;
     if (st.samples.length < MAX_SAMPLES) st.samples.push({ tOffsetMs: nowMs(), rssMb: r });
+    // #89 spike attribution: when EASY_BOOT_HEAPSNAPSHOT=1, write ONE heap
+    // snapshot the moment RSS crosses 1.5GB -- i.e. at the transient boot peak
+    // (steady state is well under this, so it only fires during a real spike).
+    if (!st.heapSnapDone && r > 1500 && process.env.EASY_BOOT_HEAPSNAPSHOT === "1") {
+      st.heapSnapDone = true;
+      void (async () => {
+        try {
+          const v8 = await import("node:v8");
+          const p = `/tmp/heap-peak-${Math.round(r)}MB.heapsnapshot`;
+          v8.writeHeapSnapshot(p);
+          st.logger.info?.(`[heap] PEAK snapshot at rss=${r}MB written: ${p}`);
+        } catch (err) {
+          st.logger.warn?.(`[heap] peak snapshot failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      })();
+    }
   }, SAMPLE_INTERVAL_MS);
   sampler.unref?.();
   st.sampler = sampler;
