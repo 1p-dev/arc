@@ -128,6 +128,7 @@ import { registerAllOnBoot as registerDynamicToolsOnBoot } from "./src/dynamic-t
 import { registerSiteSettingsRpc } from "./src/site-settings.js";
 import { registerAgentUsageRpc } from "./src/rpc/agent-usage.js";
 import { getBuildInfo } from "./src/build-info.js";
+import { bootTime, bootTimeSync } from "./src/boot/boot-profiler.js";
 const teamOrchestration = {
   id: "team-orchestration",
   name: "Job Orchestration",
@@ -136,13 +137,13 @@ const teamOrchestration = {
   configSchema: emptyPluginConfigSchema(),
 
   register(api: OpenClawPluginApi) {
-    const { stateDir } = runBootSequence(api);
+    const { stateDir } = bootTimeSync("runBootSequence", () => runBootSequence(api));
     // Wire the global tagged-logger sink so tools executed via the tool
     // registry (which don't receive `api` per call) can emit structured
     // [orch]/[task-claim]/etc. log lines without threading the logger
     // through every helper. See plugin/src/log.ts.
     setGlobalPluginLogger(api.logger);
-    registerAgentTools(api);
+    bootTimeSync("register:agent-tools", () => registerAgentTools(api));
 
     // --- /trace hidden command ---
     // Creates the debugger agent on demand and tells the user how to use it.
@@ -151,7 +152,7 @@ const teamOrchestration = {
     registerTraceCommand(api);
 
     // HTTP routes moved to src/register/http-routes.ts.
-    registerHttpRoutes(api, stateDir);
+    bootTimeSync("register:http-routes", () => registerHttpRoutes(api, stateDir));
 
     // agent:bootstrap hook moved to src/hooks/agent-bootstrap.ts.
     installAgentBootstrapHook(api);
@@ -215,7 +216,7 @@ const teamOrchestration = {
 
     // §15 lifecycle: recover runs orphaned by a restart (left `running` with no
     // live process). Best-effort, fire-and-forget so boot is never blocked.
-    void reconcileOrphanedRunsOnBoot()
+    void bootTime("flow:reconcile-orphans", () => reconcileOrphanedRunsOnBoot())
       .then((r) => {
         if (r.suspended.length || r.failed.length) {
           api.logger?.info?.(
@@ -350,7 +351,7 @@ const teamOrchestration = {
     // Prime the per-agent tool-config cache so the provisioning sweep
     // (ensureCoreAgents) sees operator overrides on startup.
     try {
-      loadToolConfigCache();
+      bootTimeSync("cache:tool-config", () => loadToolConfigCache());
     } catch (err) {
       api.logger.warn(`[agent-tool-config] failed to prime cache: ${String(err)}`);
     }
@@ -358,7 +359,7 @@ const teamOrchestration = {
     // Prime ownership cache (ownerAgentId per agent). Used by owner-only
     // RPCs (sandbox_agent_edit, sandbox_workspace_share, tool_create, ...).
     try {
-      loadAgentOwnershipCache();
+      bootTimeSync("cache:agent-ownership", () => loadAgentOwnershipCache());
     } catch (err) {
       api.logger.warn(`[agent-ownership] failed to prime cache: ${String(err)}`);
     }
@@ -366,7 +367,7 @@ const teamOrchestration = {
     // Prime the dynamic-tool secret store (names + values in memory for fast
     // resolution on every invocation).
     try {
-      loadSecretStoreCache();
+      bootTimeSync("cache:secret-store", () => loadSecretStoreCache());
     } catch (err) {
       api.logger.warn(`[dynamic-tools] failed to prime secret store: ${String(err)}`);
     }
@@ -374,10 +375,10 @@ const teamOrchestration = {
     // Scan dynamic-tools/ and register each non-retired definition. Must
     // happen before the provisioning sweep so the group resolver sees them.
     try {
-      registerDynamicToolsOnBoot(api as unknown as {
+      bootTimeSync("dynamic-tools:register", () => registerDynamicToolsOnBoot(api as unknown as {
         registerTool: (f: (ctx: unknown) => unknown) => void;
         logger: { info: (m: string) => void; warn: (m: string) => void };
-      });
+      }));
     } catch (err) {
       api.logger.warn(`[dynamic-tools] registrar boot failed: ${String(err)}`);
     }
@@ -389,10 +390,10 @@ const teamOrchestration = {
     (async () => {
       try {
         const { reconcileMountsOnStartup } = await import("./src/sandbox-workspaces.js");
-        await reconcileMountsOnStartup({
+        await bootTime("sandbox:reconcile-mounts", () => reconcileMountsOnStartup({
           info: (m) => api.logger.info(m),
           warn: (m) => api.logger.warn(m),
-        });
+        }));
       } catch (err) {
         api.logger.warn(`[sandbox-workspaces] reconcile failed: ${String(err)}`);
       }
@@ -416,7 +417,7 @@ const teamOrchestration = {
       try {
         const { reconcileBranding, brandSourceFromSettings } = await import("./src/branding/index.js");
         const { readSiteSettings } = await import("./src/site-settings.js");
-        const result = await reconcileBranding(stateDir, brandSourceFromSettings(await readSiteSettings(stateDir)));
+        const result = await bootTime("branding:reconcile", async () => reconcileBranding(stateDir, brandSourceFromSettings(await readSiteSettings(stateDir))));
         if (result.regenerated) console.log("[branding] reconciled hosted assets on boot");
       } catch (err) {
         console.error("[branding] boot reconcile failed:", err);
@@ -433,7 +434,7 @@ const teamOrchestration = {
     // guard the 5 dynamic imports + wiring repeated on every re-register.
     if (!(globalThis as any).__backupWired) {
       (globalThis as any).__backupWired = true;
-      (async () => {
+      void bootTime("backup:wire", async () => {
         try {
           const { configureSkillRoots } = await import("./src/backup/pack.js");
           const { configureSkillApplyRoot } = await import("./src/backup/apply.js");
@@ -452,7 +453,7 @@ const teamOrchestration = {
             `backup module wiring failed: ${err instanceof Error ? err.message : String(err)}`,
           );
         }
-      })();
+      });
     }
 
     // --- Gateway methods ---
@@ -460,6 +461,10 @@ const teamOrchestration = {
     // All workspace.* gateway methods live in src/rpc/workspace.ts. Both
     // register in-place via api.registerGatewayMethod -- ordering relative
     // to other RPC groups does not matter (each method is independent).
+    // Whole RPC-group block timed as one span: each registerXxxRpcs runs its
+    // gateway-method registrations synchronously, and the registerTool factory
+    // probes fire here too, so this captures the real registration cost.
+    bootTimeSync("rpc-registration", () => {
     registerJobRpcs(api);
     registerWorkspaceRpcs(api);
 
@@ -517,6 +522,7 @@ const teamOrchestration = {
     // observe.* — trace viewer surface over the prompt-capture data already
     // written to disk by hooks/llm-capture.ts. Powers the /observe UI page.
     registerObserveRpcs(api);
+    });
   },
 };
 

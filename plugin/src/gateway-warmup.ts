@@ -11,6 +11,7 @@
 import fsSync from "node:fs";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import { bootRecord, bootEmitNow } from "./boot/boot-profiler.js";
 
 export type GatewayWarmupStatus = "idle" | "starting" | "ready" | "failed";
 
@@ -55,6 +56,27 @@ export function persistGatewayWarmupState(state: GatewayWarmupState): void {
   }
 }
 
+function recordWarmupSpan(
+  wallMs: number,
+  cpu0: NodeJS.CpuUsage,
+  rss0: number,
+  status: "ok" | "fail",
+  error?: string,
+): void {
+  const cpu = process.cpuUsage(cpu0);
+  const mem = process.memoryUsage();
+  const MB = 1024 * 1024;
+  bootRecord({
+    name: "warmup:model-catalog",
+    wallMs,
+    cpuMs: Math.round((cpu.user + cpu.system) / 1000),
+    rssDeltaMb: Math.round(((mem.rss - rss0) / MB) * 10) / 10,
+    rssAfterMb: Math.round((mem.rss / MB) * 10) / 10,
+    status,
+    error,
+  });
+}
+
 export function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
   const g = globalThis as Record<string, unknown>;
   const current = getGatewayWarmupState();
@@ -76,6 +98,8 @@ export function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
 
   const warmupPromise = (async () => {
     const t0 = Date.now();
+    const cpu0 = process.cpuUsage();
+    const rss0 = process.memoryUsage().rss;
     api.logger.info("[warm-up] loading model catalog (expect <2s with build-time cache)...");
     try {
       const distDir = nodePath.join(nodePath.dirname(require.main?.filename || "/app/openclaw.mjs"), "dist");
@@ -90,6 +114,7 @@ export function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
       const elapsed = Date.now() - t0;
       const hitOrMiss = elapsed < 5000 ? "cache hit" : "cache miss (cold compile)";
       api.logger.info(`[warm-up] model catalog loaded in ${elapsed}ms (${hitOrMiss})`);
+      recordWarmupSpan(elapsed, cpu0, rss0, "ok");
       g.__gatewayReady = true;
       persistGatewayWarmupState({
         status: "ready",
@@ -98,10 +123,14 @@ export function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
         elapsedMs: elapsed,
       });
       api.logger.info("[warm-up] readiness marker written to /tmp/gateway-ready");
+      // Gateway is now ready -- force the boot-timing report to emit so the
+      // summary + JSON land by the time the gateway accepts traffic.
+      bootEmitNow("ready");
     } catch (err: any) {
       const elapsed = Date.now() - t0;
       const error = err?.message ?? String(err);
       api.logger.warn(`[warm-up] failed (${elapsed}ms): ${error}`);
+      recordWarmupSpan(elapsed, cpu0, rss0, "fail", error);
       g.__gatewayReady = false;
       persistGatewayWarmupState({
         status: "failed",
@@ -110,6 +139,7 @@ export function ensureGatewayWarmup(api: OpenClawPluginApi): Promise<void> {
         elapsedMs: elapsed,
         error,
       });
+      bootEmitNow("ready");
     } finally {
       delete g.__gatewayWarmupPromise;
     }
