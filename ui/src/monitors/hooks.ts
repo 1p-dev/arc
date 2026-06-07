@@ -1035,6 +1035,49 @@ export async function installSkillDep(
 }
 
 // ---------------------------------------------------------------------------
+// Skill files (preview modal: list a skill's dir, read one file)
+// ---------------------------------------------------------------------------
+
+export interface SkillFileEntry {
+  path: string;
+  size: number;
+}
+
+export interface SkillFileContent {
+  path: string;
+  encoding: "utf8" | "base64";
+  content: string;
+  truncated?: boolean;
+}
+
+/** List the files in a skill's on-disk directory (recursive, capped). */
+export async function listSkillFiles(
+  gw: GatewayClient,
+  name: string,
+  workspaceDir?: string,
+): Promise<SkillFileEntry[]> {
+  const res = await gw.request("skills.files", { name, workspaceDir });
+  if (!res.ok) {
+    throw new Error(res.error?.message ?? "skills.files failed");
+  }
+  return (res.payload as { files?: SkillFileEntry[] })?.files ?? [];
+}
+
+/** Read a single file from a skill's directory (sandboxed to the skill dir). */
+export async function readSkillFile(
+  gw: GatewayClient,
+  name: string,
+  path: string,
+  workspaceDir?: string,
+): Promise<SkillFileContent> {
+  const res = await gw.request("skills.files", { name, workspaceDir, path });
+  if (!res.ok) {
+    throw new Error(res.error?.message ?? "skills.files failed");
+  }
+  return res.payload as SkillFileContent;
+}
+
+// ---------------------------------------------------------------------------
 // Agent files (per-agent, on-demand fetch via gateway)
 // ---------------------------------------------------------------------------
 

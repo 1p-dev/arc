@@ -88,6 +88,7 @@ Child skills are excluded from the search index. Only parent skills appear in se
 |----------|---------|
 | `skills.search` | Search the skill index by query string. Returns matching skills with metadata. |
 | `skills.status` | Full skill list with requirements, missing deps, install specs. Used by the UI. |
+| `skills.files` | Browse one skill's directory for the UI preview. Without `path`, lists the skill's files (recursive, capped). With `path`, returns that file's content (sandboxed to the skill dir, base64 for binary). |
 | `skills.update` | Enable/disable a skill. |
 | `skills.installDep` | Install a missing dependency for a skill. |
 
