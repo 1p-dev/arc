@@ -1042,7 +1042,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
   const handleUrlImport = useCallback((url: string) => {
     if (!onStartImportChat) return;
     const sessionKey = `agent:${agentId}:aa:${crypto.randomUUID()}`;
-    const message = `Please import the skill at this URL using the universal-skills-manager skill.\n\nURL: ${url}\n\nUse skills_search to find "universal-skills-manager", read the SKILL.md, then follow its installation procedure to fetch, scan, and install the skill. If the skill's frontmatter doesn't include an emoji in metadata.openclaw.emoji, add an appropriate one. After installing, call skills_refresh to rebuild the skills index.`;
+    const message = `Please import the skill at this URL using the skill-marketplace skill.\n\nURL: ${url}\n\nUse skills_search to find "skill-marketplace", read the SKILL.md, then follow its installation procedure to fetch, scan, and install the skill. If the skill's frontmatter doesn't include an emoji in metadata.openclaw.emoji, add an appropriate one. After installing, call skills_refresh to rebuild the skills index.`;
     onStartImportChat({ key: sessionKey, message });
   }, [agentId, onStartImportChat]);
 
@@ -1115,7 +1115,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
 
     const fileList = collected.map((f) => f.path).join(", ");
     const sessionKey = `agent:${agentId}:aa:${crypto.randomUUID()}`;
-    const message = `I've uploaded ${collected.length} file(s) to your workspace for skill import.\n\nFiles: ${fileList}\nWorkspace path: ${tmpDir}/\n\nPlease import this skill using the universal-skills-manager skill. Use skills_search to find "universal-skills-manager", read the SKILL.md, then follow its installation procedure to scan and install the skill from the workspace path above. If the skill's frontmatter doesn't include an emoji in metadata.openclaw.emoji, add an appropriate one. After installing, call skills_refresh to rebuild the skills index.`;
+    const message = `I've uploaded ${collected.length} file(s) to your workspace for skill import.\n\nFiles: ${fileList}\nWorkspace path: ${tmpDir}/\n\nPlease import this skill using the skill-marketplace skill. Use skills_search to find "skill-marketplace", read the SKILL.md, then follow its installation procedure to scan and install the skill from the workspace path above. If the skill's frontmatter doesn't include an emoji in metadata.openclaw.emoji, add an appropriate one. After installing, call skills_refresh to rebuild the skills index.`;
 
     onStartImportChat({ key: sessionKey, message });
   }, [agentId, workspaceId, gw, onStartImportChat, handleUrlImport]);
@@ -1151,7 +1151,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
 
     const fileList = collected.map((f) => f.path).join(", ");
     const sessionKey = `agent:${agentId}:aa:${crypto.randomUUID()}`;
-    const message = `I've uploaded ${collected.length} file(s) to your workspace for skill import.\n\nFiles: ${fileList}\nWorkspace path: ${tmpDir}/\n\nPlease import this skill using the universal-skills-manager skill. Use skills_search to find "universal-skills-manager", read the SKILL.md, then follow its installation procedure to scan and install the skill from the workspace path above. If the skill's frontmatter doesn't include an emoji in metadata.openclaw.emoji, add an appropriate one. After installing, call skills_refresh to rebuild the skills index.`;
+    const message = `I've uploaded ${collected.length} file(s) to your workspace for skill import.\n\nFiles: ${fileList}\nWorkspace path: ${tmpDir}/\n\nPlease import this skill using the skill-marketplace skill. Use skills_search to find "skill-marketplace", read the SKILL.md, then follow its installation procedure to scan and install the skill from the workspace path above. If the skill's frontmatter doesn't include an emoji in metadata.openclaw.emoji, add an appropriate one. After installing, call skills_refresh to rebuild the skills index.`;
 
     onStartImportChat({ key: sessionKey, message });
 

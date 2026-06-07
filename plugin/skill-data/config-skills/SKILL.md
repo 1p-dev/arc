@@ -86,4 +86,4 @@ site_admin({
 ## Related
 
 - `skill-router` skill -- for actually adding/refactoring skills (separate from config).
-- `universal-skills-manager` skill -- for install/sync mechanics.
+- `skill-marketplace` skill -- for importing skills from a marketplace.

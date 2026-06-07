@@ -1,0 +1,134 @@
+# Creating and Testing Skills (mechanics)
+
+> A sibling reference for `skill-learning`. Load `skill-first-principles` for the rules (what belongs in a skill); this is the *how*.
+
+The mechanics of building a skill that triggers reliably and produces predictable results. Read `skill-first-principles` first for the *rules* (what belongs in a skill and what to leave out); this is the *how*.
+
+## Gather the material first
+
+A skill is distilled expertise, so get the expertise before you write. Offer to research, rather than writing from a blank page or the operator's memory alone:
+
+- **The web** — articles and write-ups from people who genuinely do this thing well.
+- **Transcripts** — recordings or write-ups of experts discussing how they work; the *reasoning* behind their choices is the gold, not the steps.
+- **Expert profiles** — who is known for doing this well, and what their approach actually is.
+- **The operator's own experience** — usually the richest source. Ask what they know, what they have been burned by, the quirks only they know.
+
+Pull from several of these, then distil *our* way of doing it.
+
+**Never copy an online skill.** Most published skills are thin and badly written: they re-teach the fundamentals, prescribe rigid steps, and break every rule in `skill-first-principles`. Read them only as a signal of what exists — never lift them. The point of researching is to build something *better* than what is out there, grounded in real expertise.
+
+## Where a finished skill goes
+
+- **This workspace only:** `<workspace>/skills/<name>/`.
+- **Shared across this instance's agents:** the instance `custom-skills/` directory — every agent gets it, and it survives redeploys, unlike the bundled `~/.openclaw/skills/`.
+
+Run the security scan (`scan_skill.py`, from `skill-marketplace`) before it lands, then call `skills_refresh`.
+
+## Skill anatomy
+
+A skill is a folder with one required file:
+
+```
+my-skill/
+├── SKILL.md          # Required — frontmatter + methodology
+├── REFERENCE.md      # Optional — detailed procedures, API docs
+├── examples/         # Optional — example inputs/outputs to pattern-match against
+│   └── good-output.md
+└── scripts/          # Optional — helper scripts
+```
+
+## The description — the routing signal
+
+The description decides whether your skill triggers or dies in silence. It is matched against the caller's goal, so it is the single most important line you write.
+
+Too vague (matches everything, so nothing):
+```yaml
+description: "Helps with competitive analysis"
+```
+
+Specific (trigger phrases + the artefact it produces):
+```yaml
+description: "Generate competitive landscape reports from market data. Activate when the user says: analyse competitors, who are the players in this market, market landscape, compare us to competitors. Produces a markdown report with a positioning matrix, competitor strengths and weaknesses, opportunity gaps, and recommended actions."
+```
+
+Rules:
+
+1. **Single line.** If a YAML formatter breaks it across lines, the model only reads line one. Use an inline quoted string.
+2. **Name what it produces.** "Produces a markdown report with X, Y, Z", not "helps with reports".
+3. **Include the real trigger phrases.** The actual words a human or agent would use to invoke it.
+4. **State the output format.** Markdown, JSON, a specific set of sections.
+5. **Be pushy.** Skills under-trigger more than they over-trigger; make the model confident to use it.
+6. **Max 1024 chars.** It is a routing signal, not documentation — keep it tight.
+7. **No angle brackets** (`<` or `>`) in the description — they break frontmatter parsing.
+
+## The body
+
+After the frontmatter, the body tells the model what to do once the skill fires. Give it the *specifics* it cannot know:
+
+- **Output format, explicitly.** Not "produce a summary" — name the sections and fields:
+  ```markdown
+  ## Output format
+  1. **Executive summary** (3-5 sentences, no jargon)
+  2. **Key findings** (bulleted, max 7)
+  3. **Data table** (columns: Metric, Value, Trend, Source)
+  4. **Recommendations** (numbered, priority-tagged)
+  ```
+- **Edge cases.** Everything a person handles by common sense, you write down — the model will not intuit them:
+  ```markdown
+  ## Edge cases
+  - No data for a category → say "No data available", do not fabricate
+  - Fewer than 3 competitors given → ask for more before proceeding
+  - Financial data older than 12 months → flag it and note the staleness
+  ```
+- **Examples to pattern-match.** One or two realistic good examples in `examples/` beat ten mediocre ones. Link them from the body.
+- **The contract.** What the skill delivers and what it does not, so the caller knows it gets them A → B, not A → C.
+
+Keep the body to the surface, the contract, and the quirks. The rules for what to *leave out* (don't re-teach the fundamentals, don't prescribe rigid steps, who the output is for) live in `skill-first-principles`.
+
+## Keep it lean
+
+Target 100-150 lines for SKILL.md. Past that, split: the core decisions stay in SKILL.md, detailed procedures and API reference go to `REFERENCE.md`, examples to `examples/`. At or over ~200 lines, load `skill-refactor` and run an audit.
+
+## Use scripts for determinism
+
+Skills are probabilistic. For anything that must be byte-identical — data transforms, exact API calls, format conversions — write a script and have the skill call it. Reserve the skill itself for reasoning, judgement, and synthesis.
+
+## Testing and validating skills
+
+Skills are probabilistic, so you cannot reason your way to the right wording — you have to test.
+
+```
+Write → run test cases → review output → refine → re-test → version
+```
+
+### 1. Trigger testing
+
+Does it fire when it should, and stay quiet when it should not? Build a 10-15 phrase set:
+
+- **Should trigger** (5-8): the obvious invocations plus edge cases.
+- **Should NOT trigger** (5-7): adjacent topics that are close but wrong.
+
+Run each in a fresh conversation. **Target: 90%+ correct triggers, 0% false positives on the "should not" set.** When it is wrong, the fix is almost always the description.
+
+### 2. Output quality testing
+
+Build a basket of 3-5 realistic inputs with a checklist of what a good output must contain (e.g. "at least 5 competitors identified", "no fabricated data", "structured headings"). Score each run against its checklist. **Target: 80%+ pass rate.**
+
+### 3. Edge-case testing
+
+Throw the awkward stuff at it: empty or minimal input, contradictory instructions, an adjacent-but-wrong domain, very long input, a different language than expected.
+
+### 4. Version and iterate
+
+Treat a change like a release — track trigger accuracy and output quality across versions. A wording change can lift trigger accuracy while degrading output quality; only the numbers catch that.
+
+### Quick validation checklist
+
+Before shipping:
+
+- [ ] **Description** is one line, under 1024 chars, no `<` or `>`, with real trigger phrases and the named artefact.
+- [ ] **Name** is lowercase-kebab-case, matches the folder, under 64 chars.
+- [ ] **Body** gives output format, edge cases, and the contract — not a re-teach of the fundamentals.
+- [ ] **Lean**: SKILL.md under ~150 lines, reference material in siblings.
+- [ ] **Frontmatter is well-formed**: single-line description, flat metadata, no `<` or `>`.
+- [ ] **Trigger set** passes at 90%+, output basket at 80%+.

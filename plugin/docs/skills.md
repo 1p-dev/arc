@@ -67,7 +67,7 @@ Preloaded skills are configured per-agent via the UI (Agent Detail > Skills tab)
 Operators can import external skills by dropping a `SKILL.md` file onto the Skills tab drop zone. This triggers an LLM-assisted review:
 
 1. The file content is sent as a chat message to the agent
-2. The agent runs `scan_skill.py` (security scanner from universal-skills-manager)
+2. The agent runs `scan_skill.py` (security scanner from skill-marketplace)
 3. The agent reviews for prompt injection, credential exfiltration, invisible unicode
 4. If clean, the agent installs it to the workspace skills directory
 5. The skills list refreshes automatically
@@ -104,7 +104,7 @@ plugin/
   skills/              # Skill directories synced to ~/.openclaw/skills/
     skill-catalogue/   # Core skill pointing agents to skills_search
     frontend-design/   # Example deferred skill
-    universal-skills-manager/  # External skill registry management
+    skill-marketplace/  # External skill registry management
     ...
   skill-data/          # Child skills (not scanned by OpenClaw)
     ...

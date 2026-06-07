@@ -6,7 +6,7 @@ A robust, zero-dependency Python script for downloading and installing AI skills
 from GitHub repositories. Uses atomic install pattern for safety.
 
 Usage:
-    python3 install_skill.py --url "https://github.com/user/repo/tree/main/skills/my-skill" --dest "~/.claude/skills/my-skill"
+    python3 install_skill.py --url "https://github.com/user/repo/tree/main/skills/my-skill" --dest "<workspace>/skills/my-skill"
 
 Features:
     - Atomic install: Downloads to temp, validates, then moves to destination
@@ -889,7 +889,7 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  %(prog)s --url "https://github.com/user/repo/tree/main/skills/my-skill" --dest "~/.claude/skills/my-skill"
+  %(prog)s --url "https://github.com/user/repo/tree/main/skills/my-skill" --dest "<workspace>/skills/my-skill"
   %(prog)s --url "https://github.com/user/repo/tree/main/skills/my-skill" --dest "/tmp/test" --dry-run
         """
     )
@@ -932,7 +932,7 @@ Examples:
     )
     parser.add_argument(
         '--manifest',
-        help='Show installed skills from manifest (e.g., ~/.claude/skills/skills.lock.json)'
+        help='Show installed skills from manifest (e.g., <workspace>/skills/skills.lock.json)'
     )
     
     args = parser.parse_args()

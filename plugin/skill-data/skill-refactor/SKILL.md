@@ -1,5 +1,6 @@
 ---
-name: refactor-skill
+name: skill-refactor
+parent: skill-router
 description: "Audits an existing SKILL.md and proposes a refactor when it has grown too large or grown distinct mutually-exclusive branches. Activate when the operator says: refactor this skill, split this skill, this skill is too long, break this skill out, turn this into a router, my skill is bloated, audit this skill -- or whenever a skill being saved/edited is at or over 200 lines. Produces a router-plus-sub-skills proposal; never auto-applies. Operator vetoes or accepts before any file is written."
 tier: deferred
 tags: [skills, refactor, router, audit, split, progressive-disclosure, maintenance]
@@ -138,4 +139,4 @@ If accepted:
 
 - `skill-router` -- read the cross-cutting rules there before proposing; the refactor must preserve them.
 - `skill-learning` -- the create/edit flow that produced the bloat in the first place. Its Maintenance section calls into this skill.
-- `universal-skills-manager` -- runs the `skills_refresh` at the end and can package the result for export.
+- `skill-marketplace` -- imports existing skills; runs `skills_refresh` after an install.

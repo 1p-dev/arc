@@ -65,7 +65,7 @@ export function createSkillsSearchTool(workspaceDir?: string, agentId?: string) 
               "No matching skills found. Try these alternatives: " +
               "(1) rephrase your query with different words, " +
               "(2) run context_search for relevant code, docs, or learned patterns in your memory systems, " +
-              "(3) use the universal-skills-manager skill to search external registries (SkillsMP, SkillHub, ClawHub).",
+              "(3) use the skill-marketplace skill to search external registries (SkillsMP, SkillHub, ClawHub).",
           });
         }
 

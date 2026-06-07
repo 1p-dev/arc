@@ -631,6 +631,7 @@ const AUTOMATIONS_PATHS = ["/automations", "/manage/flows", "/manage/automations
 
 const manageNavItems: NavItem[] = [
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
+  { to: "/skills", label: "Skills", icon: Sparkles },
   { to: "/manage/memories", label: "Memories", icon: Brain },
   { to: "/manage/alerts", label: "Alerts", icon: MessageSquare },
   { to: "/manage/contacts", label: "Contacts", icon: Contact },

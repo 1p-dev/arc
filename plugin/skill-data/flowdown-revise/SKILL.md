@@ -86,7 +86,7 @@ doesn't exist. Resolve by class:
 When you do escalate, **speak to the operator in plain language** — they are a regular
 person, not a developer. "Your finance list is empty, so this flow has no-one to
 email. Who should be on it?" not "recipient list finance resolved 0 contacts". See
-[[FIRST-PRINCIPLE]] → Who the output is for.
+[[skill-first-principles]] → Who the output is for.
 
 ## Invariants that aren't obvious (the why)
 

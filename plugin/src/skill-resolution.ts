@@ -16,6 +16,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
 import { resolveAgentSkillRole } from "./agent-role.js";
+import { getCustomSkillsDir } from "./openclaw-paths.js";
 
 export interface ResolvedSkill {
   /** Directory containing SKILL.md and any sibling files like NOTES.md. */
@@ -113,6 +114,19 @@ export async function resolveSkill(
         source: `global/${agentRole}`,
       };
     }
+  }
+
+  // Instance custom-skills (shared across this instance's agents). Precedence:
+  // workspace-local > role > custom > global/bundled > child.
+  const customDir = path.join(getCustomSkillsDir(), skillName);
+  const customContent = await readIfExists(path.join(customDir, "SKILL.md"));
+  if (customContent) {
+    return {
+      dir: customDir,
+      skillFile: path.join(customDir, "SKILL.md"),
+      content: customContent,
+      source: "custom",
+    };
   }
 
   const globalDir = path.join(home, ".openclaw", "skills", skillName);
