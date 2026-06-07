@@ -128,7 +128,7 @@ import { registerAllOnBoot as registerDynamicToolsOnBoot } from "./src/dynamic-t
 import { registerSiteSettingsRpc } from "./src/site-settings.js";
 import { registerAgentUsageRpc } from "./src/rpc/agent-usage.js";
 import { getBuildInfo } from "./src/build-info.js";
-import { bootTime, bootTimeSync } from "./src/boot/boot-profiler.js";
+import { bootTime, bootTimeSync, bootRun } from "./src/boot/boot-profiler.js";
 const teamOrchestration = {
   id: "team-orchestration",
   name: "Job Orchestration",
@@ -216,15 +216,21 @@ const teamOrchestration = {
 
     // §15 lifecycle: recover runs orphaned by a restart (left `running` with no
     // live process). Best-effort, fire-and-forget so boot is never blocked.
-    void bootTime("flow:reconcile-orphans", () => reconcileOrphanedRunsOnBoot())
-      .then((r) => {
-        if (r.suspended.length || r.failed.length) {
-          api.logger?.info?.(
-            `[flow-boot-reconcile] recovered orphaned runs: suspended=${r.suspended.length} failed=${r.failed.length}`,
-          );
-        }
-      })
-      .catch((err) => api.logger?.warn?.(`[flow-boot-reconcile] ${err instanceof Error ? err.message : String(err)}`));
+    // Guarded once-per-process + routed through the boot limiter: recovering
+    // orphaned runs from ~7 concurrent register contexts races on the same runs,
+    // and unbounded it piled onto the boot-contention wave (#89, ~38s in trace).
+    if (!(globalThis as any).__orphanRunsReconciled) {
+      (globalThis as any).__orphanRunsReconciled = true;
+      void bootRun("flow:reconcile-orphans", () => reconcileOrphanedRunsOnBoot())
+        .then((r) => {
+          if (r.suspended.length || r.failed.length) {
+            api.logger?.info?.(
+              `[flow-boot-reconcile] recovered orphaned runs: suspended=${r.suspended.length} failed=${r.failed.length}`,
+            );
+          }
+        })
+        .catch((err) => api.logger?.warn?.(`[flow-boot-reconcile] ${err instanceof Error ? err.message : String(err)}`));
+    }
 
     // Contacts directory mutation tool. The agent runs all CRUD over
     // contacts + their channel rows through this single tool; reads
@@ -413,16 +419,25 @@ const teamOrchestration = {
     // branding dir is missing or stale (fresh pod, volume reset, or a logo that
     // predates the hosted-asset pipeline). Best-effort and non-blocking — a
     // transcode failure must never hold up gateway startup.
-    void (async () => {
-      try {
-        const { reconcileBranding, brandSourceFromSettings } = await import("./src/branding/index.js");
-        const { readSiteSettings } = await import("./src/site-settings.js");
-        const result = await bootTime("branding:reconcile", async () => reconcileBranding(stateDir, brandSourceFromSettings(await readSiteSettings(stateDir))));
-        if (result.regenerated) console.log("[branding] reconciled hosted assets on boot");
-      } catch (err) {
-        console.error("[branding] boot reconcile failed:", err);
-      }
-    })();
+    //
+    // Guarded so it runs ONCE per process. register() fires from ~6 plugin
+    // contexts; unguarded, this re-ran the sharp transcode pipeline concurrently
+    // (the live #89 boot trace showed branding:reconcile firing ~5x, ~10-14s and
+    // +110-210MB each, all contending). The asset output is process-global, so a
+    // single reconcile serves every context.
+    if (!(globalThis as any).__brandingReconciled) {
+      (globalThis as any).__brandingReconciled = true;
+      void (async () => {
+        try {
+          const { reconcileBranding, brandSourceFromSettings } = await import("./src/branding/index.js");
+          const { readSiteSettings } = await import("./src/site-settings.js");
+          const result = await bootRun("branding:reconcile", async () => reconcileBranding(stateDir, brandSourceFromSettings(await readSiteSettings(stateDir))));
+          if (result.regenerated) console.log("[branding] reconciled hosted assets on boot");
+        } catch (err) {
+          console.error("[branding] boot reconcile failed:", err);
+        }
+      })();
+    }
 
     // onboard.* gateway methods moved to src/rpc/onboard.ts.
     registerOnboardRpcs(api, stateDir);
@@ -434,7 +449,7 @@ const teamOrchestration = {
     // guard the 5 dynamic imports + wiring repeated on every re-register.
     if (!(globalThis as any).__backupWired) {
       (globalThis as any).__backupWired = true;
-      void bootTime("backup:wire", async () => {
+      void bootRun("backup:wire", async () => {
         try {
           const { configureSkillRoots } = await import("./src/backup/pack.js");
           const { configureSkillApplyRoot } = await import("./src/backup/apply.js");

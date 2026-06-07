@@ -261,6 +261,74 @@ export function bootRecord(span: Partial<BootSpan> & { name: string; wallMs: num
   commitSpan(st, full);
 }
 
+// ---------------------------------------------------------------------------
+// Bounded-concurrency boot scheduler
+// ---------------------------------------------------------------------------
+// runBootSequence + register() fire ~12 heavy async tasks at once. Unbounded,
+// they saturate the event loop and inflate every wall time 3-5x (the #89 live
+// trace shows nearly every task starting at ~+98s and running 38-95s under
+// mutual contention). Routing the heavy ones through a small semaphore caps how
+// many run concurrently, keeping the loop responsive and the peak RSS lower.
+//
+// Concurrency: EASY_BOOT_CONCURRENCY overrides; 0 disables the bound (restores
+// the old fire-everything-at-once behaviour); default = cpus-1 (min 3).
+
+type LimiterState = { active: number; max: number; queue: Array<() => void> };
+
+function bootConcurrency(): number {
+  const raw = process.env.EASY_BOOT_CONCURRENCY;
+  if (raw !== undefined && raw.trim() !== "") {
+    const n = Number(raw);
+    if (Number.isFinite(n)) return n <= 0 ? Infinity : n;
+  }
+  let cpus = 4;
+  try { cpus = os.cpus().length || 4; } catch { /* container quirk */ }
+  return Math.max(3, cpus - 1);
+}
+
+function getLimiter(): LimiterState {
+  const g = globalThis as Record<string, unknown>;
+  let lim = g.__easyBootLimiter as LimiterState | undefined;
+  if (!lim) {
+    lim = { active: 0, max: bootConcurrency(), queue: [] };
+    g.__easyBootLimiter = lim;
+  }
+  return lim;
+}
+
+async function acquireSlot(lim: LimiterState): Promise<void> {
+  if (lim.active < lim.max) {
+    lim.active++;
+    return;
+  }
+  await new Promise<void>((resolve) => lim.queue.push(resolve));
+  lim.active++;
+}
+
+function releaseSlot(lim: LimiterState): void {
+  lim.active--;
+  const next = lim.queue.shift();
+  if (next) next();
+}
+
+/**
+ * Run a heavy boot task through the shared concurrency limiter, timed like
+ * bootTime. The recorded wall is execution time after acquiring a slot (queue
+ * wait is excluded, but the later startOffsetMs reflects when it actually ran).
+ * After boot winds down this is a pass-through, same as the timing wrappers.
+ */
+export async function bootRun<T>(name: string, fn: () => Promise<T>): Promise<T> {
+  const st = getState();
+  if (st.stopped) return fn();
+  const lim = getLimiter();
+  await acquireSlot(lim);
+  try {
+    return await bootTime(name, fn);
+  } finally {
+    releaseSlot(lim);
+  }
+}
+
 function scheduleEmit(st: ProfilerState): void {
   if (st.stopped) return;
   if (st.settleTimer) clearTimeout(st.settleTimer);
