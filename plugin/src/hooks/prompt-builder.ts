@@ -191,6 +191,29 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         `Config file (single source of truth, ${configFile === nodePath.join(stateDir, "openclaw.json") ? "lives inside the state dir above" : "explicit override via OPENCLAW_CONFIG_PATH"}): \`${configFile}\``,
         `OpenClaw docs: \`${openclawDocs}\``,
       ];
+      // Persistence note -- only on k8s/Docker tenants, where all state lives on
+      // the single `/data` PVC and everything else is the read-only image layer
+      // or the container's scratch space, wiped on every pod restart/reschedule.
+      // On bare-metal (stateDir = ~/.openclaw) the whole home dir persists, so we
+      // skip this to avoid scaring agents about paths that are actually durable.
+      // Shown by default on /data hosts; local installs with a durable filesystem
+      // (e.g. mai, host.example.com) can suppress it by setting OPENCLAW_HIDE_PERSISTENCE_NOTE
+      // to a truthy value (1/true/yes/on).
+      const persistenceNoteOff = /^(1|true|yes|on)$/i.test(
+        (process.env.OPENCLAW_HIDE_PERSISTENCE_NOTE ?? "").trim(),
+      );
+      if (stateDir.startsWith("/data") && !persistenceNoteOff) {
+        lines.push(
+          "",
+          "## What survives a restart",
+          "Only the directories listed above persist across restarts and redeploys. In plain terms, only these folders persist:",
+          "  - the State directory (and the Config directory inside it) — config, agents, skills, engram, jobs",
+          "  - your Workspace directory — your own files and notes",
+          "  - the toolbox on your PATH — packages you install there survive too",
+          "Everything else is temporary scratch space, wiped on every restart: the home directory, the app code, temp files, and anything you install or save outside those directories.",
+          "So only keep things you need under the State or Workspace directory. Files written anywhere else disappear when the pod restarts.",
+        );
+      }
       const publicUrl = process.env.OPENCLAW_PUBLIC_URL?.trim().replace(/\/+$/, "");
       if (publicUrl) {
         lines.push(`Public UI base URL: \`${publicUrl}\` (prepend to relative UI routes like \`/jobs/<id>\` when linking from non-webchat channels)`);
