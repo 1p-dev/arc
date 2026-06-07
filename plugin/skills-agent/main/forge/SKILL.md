@@ -318,6 +318,12 @@ gateway:
    **you** walk `tool-author` with the operator before installing them.
 9. The UI navigates the operator to the new agent's detail page.
 
+The commit is the human gate, not the finish line. **Once it succeeds,
+continue the one-go build** from `create-agent` -- memory system, any
+agreed skill/channel follow-ups, Fold verify -- without asking for fresh
+confirmation. The shape was agreed before the click; just finish it and
+point the operator at the new agent.
+
 ## Common mistakes
 
 - **Calling `agent_create` while the Forge is open**. The Create agent
