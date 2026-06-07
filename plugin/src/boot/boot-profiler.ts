@@ -281,9 +281,11 @@ function bootConcurrency(): number {
     const n = Number(raw);
     if (Number.isFinite(n)) return n <= 0 ? Infinity : n;
   }
-  let cpus = 4;
-  try { cpus = os.cpus().length || 4; } catch { /* container quirk */ }
-  return Math.max(3, cpus - 1);
+  // Default 2: a mai sweep showed boot peak RSS plateaus at concurrency 2
+  // (cutting ~560MB of boot-task stacking vs cpus-1, with no further gain at 1).
+  // The boot tasks are mostly IO/compile-bound, so 2 in flight balances
+  // de-contention against wall time. Override with EASY_BOOT_CONCURRENCY.
+  return 2;
 }
 
 function getLimiter(): LimiterState {
