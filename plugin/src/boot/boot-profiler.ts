@@ -91,6 +91,8 @@ type ProfilerState = {
   tablePrints: number;
   stopped: boolean;
   heapSnapDone?: boolean;
+  lastGCAt?: number;
+  bootGCs?: number;
 };
 
 function nowMs(): number {
@@ -100,6 +102,66 @@ function nowMs(): number {
 
 function rssMb(): number {
   return Math.round((process.memoryUsage().rss / MB) * 10) / 10;
+}
+
+// ---------------------------------------------------------------------------
+// Force-GC after each boot wave settles (#89 transient-spike mitigation)
+// ---------------------------------------------------------------------------
+// The boot RSS spike is V8 heap reservation + native compile scratch during
+// allocation churn; the live JS heap stays ~400-450MB throughout. V8 hands the
+// reserved pages back to the OS eventually (the spike self-resolves to ~680MB),
+// but slowly -- long enough for the k8s eviction selector to catch it. Forcing a
+// full GC right after each boot wave settles collapses the tail early, shrinking
+// the high-RSS window. GC only frees memory, so there is no OOM risk (unlike a
+// heap cap). Enabled at runtime via v8.setFlagsFromString so no --expose-gc
+// launch flag is needed. Escape hatch: EASY_BOOT_GC=off.
+
+let gcFn: (() => void) | null = null;
+let gcResolved = false;
+
+function getGC(): (() => void) | null {
+  if (gcResolved) return gcFn;
+  gcResolved = true;
+  try {
+    const existing = (globalThis as Record<string, unknown>).gc;
+    if (typeof existing === "function") {
+      gcFn = existing as () => void;
+      return gcFn;
+    }
+    const v8 = require("node:v8");
+    const vm = require("node:vm");
+    v8.setFlagsFromString("--expose-gc");
+    const g = vm.runInNewContext("gc");
+    gcFn = typeof g === "function" ? g : null;
+  } catch {
+    gcFn = null;
+  }
+  return gcFn;
+}
+
+// Opt-in (EASY_BOOT_GC=on) -- OFF by default. Measured ineffective for the #89
+// boot spike: a forced gc() frees the transient boot GARBAGE (heapUsed dropped
+// 2212->398MB in one call) but V8 keeps the freed pages reserved, so RSS barely
+// moves (~80MB). Kept as a diagnostic (it logs heapUsed vs rss so you can see the
+// garbage-vs-reservation split), not a fix. Throttled + capped + sampler-only, so
+// runtime is never touched even when enabled.
+function samplerGC(st: ProfilerState, rssNow: number): void {
+  if (process.env.EASY_BOOT_GC !== "on") return;
+  if (rssNow < 1500) return;
+  if ((st.bootGCs ?? 0) >= 10) return;
+  if (nowMs() - (st.lastGCAt ?? 0) < 3000) return;
+  st.lastGCAt = nowMs();
+  st.bootGCs = (st.bootGCs ?? 0) + 1;
+  const gc = getGC();
+  if (!gc) { st.logger.warn?.(`[boot] gc UNAVAILABLE (rss=${rssNow}MB)`); return; }
+  const heapBefore = Math.round(process.memoryUsage().heapUsed / MB);
+  try { gc(); } catch (err) { st.logger.warn?.(`[boot] gc threw: ${err}`); return; }
+  const after = rssMb();
+  const heapAfter = Math.round(process.memoryUsage().heapUsed / MB);
+  st.logger.info?.(
+    `[boot] gc #${st.bootGCs}: rss ${rssNow}->${after}MB (Δ${Math.round(rssNow - after)}) ` +
+      `heapUsed ${heapBefore}->${heapAfter}MB`,
+  );
 }
 
 function getState(): ProfilerState {
@@ -139,6 +201,7 @@ function ensureSampler(st: ProfilerState): void {
     const r = rssMb();
     if (r > st.peakRssMb) st.peakRssMb = r;
     if (st.samples.length < MAX_SAMPLES) st.samples.push({ tOffsetMs: nowMs(), rssMb: r });
+    samplerGC(st, r);
     // #89 spike attribution: when EASY_BOOT_HEAPSNAPSHOT=1, write ONE heap
     // snapshot the moment RSS crosses 1.5GB -- i.e. at the transient boot peak
     // (steady state is well under this, so it only fires during a real spike).
