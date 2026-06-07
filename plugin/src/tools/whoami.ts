@@ -14,8 +14,6 @@
  *     profile is.
  */
 
-import * as os from "os";
-import * as path from "path";
 import {
   checkOnboardStatus,
   backfillAccountProfiles,
@@ -24,12 +22,9 @@ import {
 } from "../onboard-auth.js";
 import { getSessionContextUsage } from "../session-context-usage.js";
 import { resolveProviderDisplay } from "../provider-display.js";
+import { getStateDir } from "../openclaw-paths.js";
 
 const NOOP_LOG = { info: () => {}, warn: () => {}, error: () => {} };
-
-function resolveStateDir(): string {
-  return process.env.OPENCLAW_STATE_DIR?.trim() || path.join(os.homedir(), ".openclaw");
-}
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -42,7 +37,7 @@ function err(code: string, message: string) {
  *  onboard.status data, resolved in-process. Best-effort on the backfill so a
  *  flaky provider endpoint never fails the tool. */
 async function loadProviderStatus(): Promise<OnboardStatus> {
-  const stateDir = resolveStateDir();
+  const stateDir = getStateDir();
   const status = checkOnboardStatus(stateDir);
   try {
     await backfillAccountProfiles(stateDir, status, NOOP_LOG);

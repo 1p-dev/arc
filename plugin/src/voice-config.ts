@@ -6,8 +6,8 @@
  */
 
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
+import { getConfigPath, getStateDir, getWorkspacesDir } from "./openclaw-paths.js";
 
 const CONFIG_FILENAME = "voice-config.json";
 
@@ -24,8 +24,7 @@ let cachedVoiceBotPublicUrl: string | null | undefined;
 function readVoiceBotUrlFromConfig(): string | undefined {
   if (cachedVoiceBotUrl !== undefined) return cachedVoiceBotUrl ?? undefined;
   try {
-    const configPath = path.join(os.homedir(), ".openclaw", "openclaw.json");
-    const parsed = JSON.parse(fs.readFileSync(configPath, "utf-8")) as {
+    const parsed = JSON.parse(fs.readFileSync(getConfigPath(), "utf-8")) as {
       voice?: { botUrl?: unknown };
     };
     const url = parsed?.voice?.botUrl;
@@ -46,8 +45,7 @@ function readVoiceBotUrlFromConfig(): string | undefined {
 function readVoiceBotPublicUrlFromConfig(): string | undefined {
   if (cachedVoiceBotPublicUrl !== undefined) return cachedVoiceBotPublicUrl ?? undefined;
   try {
-    const configPath = path.join(os.homedir(), ".openclaw", "openclaw.json");
-    const parsed = JSON.parse(fs.readFileSync(configPath, "utf-8")) as {
+    const parsed = JSON.parse(fs.readFileSync(getConfigPath(), "utf-8")) as {
       voice?: { publicBotUrl?: unknown };
     };
     const url = parsed?.voice?.publicBotUrl;
@@ -84,7 +82,7 @@ export type AgentVoiceConfig = {
 };
 
 function resolveWorkspace(agentId: string, stateDir?: string): string {
-  const base = stateDir?.trim() || process.env.OPENCLAW_STATE_DIR?.trim() || path.join(os.homedir(), ".openclaw");
+  const base = stateDir?.trim() || getStateDir();
   // Try to read the config to find the workspace path.
   try {
     const configPath = path.join(base, "openclaw.json");
@@ -95,7 +93,9 @@ function resolveWorkspace(agentId: string, stateDir?: string): string {
       if (agent?.workspace) return agent.workspace;
     }
   } catch { /* fall through to default */ }
-  return path.join(base, "workspaces", agentId);
+  // Workspaces are HOME-relative regardless of stateDir override (matches
+  // openclaw's default-agent workspace resolver).
+  return path.join(getWorkspacesDir(), agentId);
 }
 
 export function getAgentVoiceConfig(agentId: string, stateDir?: string): AgentVoiceConfig | null {

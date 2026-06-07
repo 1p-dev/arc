@@ -7,8 +7,8 @@
 
 import * as fs from "fs/promises";
 import { readFileSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import * as path from "path";
+import { getStateDir, statePath } from "./openclaw-paths.js";
 import { buildSandboxConstraints } from "./sandbox.js";
 import { getDb } from "./db.js";
 import { saveJob } from "./registry.js";
@@ -88,16 +88,16 @@ export function resolveTranscriptPathForSession(sessionKey: string): string | nu
   const m = sessionKey.match(/^agent:([^:]+)/);
   const agentId = m ? m[1] : (sessionKey.includes(":") ? null : sessionKey);
   if (!agentId) return null;
-  const storePath = path.join(homedir(), ".openclaw", "agents", agentId, "sessions", "sessions.json");
+  const storePath = statePath("agents", agentId, "sessions", "sessions.json");
   try {
     const raw = readFileSync(storePath, "utf-8");
     const store: Record<string, { sessionFile?: string; sessionId?: string }> = JSON.parse(raw);
     const entry = store[sessionKey];
     if (!entry) return null;
     const sessionFile = entry.sessionFile
-      ?? (entry.sessionId ? path.join(homedir(), ".openclaw", "agents", agentId, "sessions", `${entry.sessionId}.jsonl`) : undefined);
+      ?? (entry.sessionId ? statePath("agents", agentId, "sessions", `${entry.sessionId}.jsonl`) : undefined);
     if (!sessionFile) return null;
-    return sessionFile.startsWith("/") ? sessionFile : path.join(homedir(), ".openclaw", sessionFile);
+    return sessionFile.startsWith("/") ? sessionFile : path.join(getStateDir(), sessionFile);
   } catch {
     return null;
   }

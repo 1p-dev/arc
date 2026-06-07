@@ -15,9 +15,9 @@
 // survive the other concurrent boot-time openclaw.json writers.
 
 import * as fs from "node:fs/promises";
-import { writeConfigAtomic } from "../config-atomic-write.js";
-import * as os from "node:os";
 import * as path from "node:path";
+import { writeConfigAtomic } from "../config-atomic-write.js";
+import { getConfigPath, statePath, workspaceDir as workspaceDirFor } from "../openclaw-paths.js";
 
 import {
   DEV_FAKE_MODELS,
@@ -47,21 +47,12 @@ export function isDevFakeProviderEnabled(): boolean {
   return (process.env.EASY_DEV_FAKE_PROVIDER ?? "").trim() === "1";
 }
 
-// Resolve the state dir / config path the way openclaw does: state dir first,
-// then HOME. Workspaces and agent dirs hang off the same state dir so config
-// and on-disk layout agree.
-function stateDir(): string {
-  return process.env.OPENCLAW_STATE_DIR?.trim() || path.join(os.homedir(), ".openclaw");
-}
-function resolveConfigPath(): string {
-  const override = process.env.OPENCLAW_CONFIG_PATH?.trim();
-  return override || path.join(stateDir(), "openclaw.json");
-}
-function workspaceDirFor(agentId: string): string {
-  return path.join(stateDir(), "workspaces", agentId);
-}
+// Path helpers: config + agent dir come from the openclaw-paths state-dir
+// helper (so OPENCLAW_STATE_DIR / OPENCLAW_CONFIG_PATH overrides are honoured),
+// while workspaces stay HOME-relative to match openclaw's default workspace
+// resolver (see openclaw/src/agents/workspace.ts).
 function agentDirFor(agentId: string): string {
-  return path.join(stateDir(), "agents", agentId);
+  return statePath("agents", agentId);
 }
 
 interface OpenClawConfig {
@@ -180,7 +171,7 @@ function applyDevFakeMutations(config: OpenClawConfig, enabled: boolean): boolea
  * each fire once per boot, so a few passes outlast them.
  */
 async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): Promise<void> {
-  const configPath = resolveConfigPath();
+  const configPath = getConfigPath();
   const MAX_PASSES = 6;
   let wrote = false;
   for (let pass = 0; pass < MAX_PASSES; pass++) {

@@ -13,8 +13,7 @@
  */
 import * as fs from "fs/promises";
 import { writeConfigAtomic } from "../config-atomic-write.js";
-import * as path from "path";
-import * as os from "os";
+import { getConfigPath } from "../openclaw-paths.js";
 
 import {
   getGroupTemplate,
@@ -30,8 +29,6 @@ import {
   setAgentToolConfig,
 } from "../agent-tool-config.js";
 import { listTools } from "../tool-registry.js";
-
-const CONFIG_PATH = path.join(os.homedir(), ".openclaw", "openclaw.json");
 
 type Logger = {
   info: (msg: string) => void;
@@ -168,7 +165,7 @@ function sanitiseList(value: unknown): string[] {
 
 async function readCurrentAgentTools(agentId: string): Promise<ResolvedToolConfig> {
   try {
-    const raw = await fs.readFile(CONFIG_PATH, "utf-8");
+    const raw = await fs.readFile(getConfigPath(), "utf-8");
     const config = JSON.parse(raw);
     const entry = (config?.agents?.list ?? []).find((a: any) => a.id === agentId);
     return (entry?.tools as ResolvedToolConfig | undefined) ?? {};
@@ -202,7 +199,7 @@ async function reconcileAgentTools(
 ): Promise<ResolvedToolConfig> {
   let raw: string;
   try {
-    raw = await fs.readFile(CONFIG_PATH, "utf-8");
+    raw = await fs.readFile(getConfigPath(), "utf-8");
   } catch (err) {
     logger.warn(`agent.tools.set: failed to read openclaw.json: ${String(err)}`);
     return {};
@@ -241,7 +238,7 @@ async function reconcileAgentTools(
   entry.tools = target;
 
   try {
-    await writeConfigAtomic(CONFIG_PATH, config);
+    await writeConfigAtomic(getConfigPath(), config);
     logger.info(
       `agent.tools.set: wrote ${agentId} (${target.profile ?? "no-profile"}, ${((target.allow ?? target.alsoAllow) ?? []).length} allow, ${(target.deny ?? []).length} deny)`,
     );

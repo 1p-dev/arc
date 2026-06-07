@@ -20,6 +20,7 @@ import * as fsSync from "fs";
 import * as path from "path";
 import * as os from "os";
 import { serveFilePath, removeServedFile } from "./serve-file.js";
+import { getConfigPath, statePath } from "../openclaw-paths.js";
 
 
 // ── Dynamic import of whatsapp extension ─────────────────────────────────
@@ -37,7 +38,7 @@ import { serveFilePath, removeServedFile } from "./serve-file.js";
 const WHATSAPP_PATHS = [
   "/app/dist/extensions/whatsapp/login-qr-api.js",
   "/data/state/extensions/whatsapp/login-qr-api.js",
-  path.join(os.homedir(), ".openclaw", "extensions", "whatsapp", "login-qr-api.js"),
+  statePath("extensions", "whatsapp", "login-qr-api.js"),
 ];
 
 interface LoginResult {
@@ -184,8 +185,8 @@ export function createWhatsAppConnectTool(_sessionKey?: string) {
             // Check dmPolicy BEFORE generating QR.
             // Refuse if it's "pairing" (default) or not configured.
             try {
-              const configPath = fsSync.existsSync(path.join(os.homedir(), ".openclaw", "openclaw.json"))
-                ? path.join(os.homedir(), ".openclaw", "openclaw.json")
+              const configPath = fsSync.existsSync(getConfigPath())
+                ? getConfigPath()
                 : "/data/state/openclaw.json";
               const configRaw = fsSync.readFileSync(configPath, "utf-8");
               const config = JSON.parse(configRaw);
@@ -288,7 +289,7 @@ export function createWhatsAppConnectTool(_sessionKey?: string) {
           case "disconnect": {
             // Resolve the WhatsApp auth directory and delete it.
             // This mirrors what logoutWeb() in the extension does.
-            const credBase = path.join(os.homedir(), ".openclaw", "credentials", "whatsapp");
+            const credBase = statePath("credentials", "whatsapp");
             const stateBase = path.join(
               process.env.OPENCLAW_STATE_DIR || "/data/state",
               "credentials", "whatsapp",

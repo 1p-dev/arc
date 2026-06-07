@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, isAbsolute, join } from "node:path";
-import { homedir } from "node:os";
+import { getConfigPath } from "./openclaw-paths.js";
 import { completeAskWithReply } from "./runtime/dispatcher.js";
 import { listAsks } from "./runtime/pendingAsks.js";
 import {
@@ -38,6 +38,7 @@ import {
 } from "./flowBuildRegistry.js";
 import {
   appendRuntimeEvent,
+  clearRuns,
   countRuns,
   getRun,
   listEvents,
@@ -260,6 +261,17 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
       limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
     }),
   }));
+
+  // Clear terminal run history (#81). Deletes flow_runs + their flow_events /
+  // flow_run_waits in one transaction; never touches non-terminal runs.
+  handlers.set("flow.runs.clear", async (params) =>
+    clearRuns({
+      workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
+      flowName: typeof params.flowName === "string" ? params.flowName : undefined,
+      status: parseRunStatusFilter(params.status),
+      olderThanMs: params.olderThanMs == null ? undefined : numberParam(params.olderThanMs, "olderThanMs"),
+    }),
+  );
 
   handlers.set("flow.conversation-locks.list", async () => ({
     locks: listConversationLocks(),
@@ -2444,7 +2456,7 @@ function deriveEmailSubject(body: string): string {
  */
 function resolveDefaultEmailAccountId(): string | null {
   try {
-    const cfgPath = join(homedir(), ".openclaw", "openclaw.json");
+    const cfgPath = getConfigPath();
     if (!existsSync(cfgPath)) return null;
     const cfg = JSON.parse(readFileSync(cfgPath, "utf8")) as {
       channels?: { email?: { defaultAccount?: string; accounts?: Record<string, unknown> } };
@@ -2471,7 +2483,7 @@ export function isEmailSenderAllowed(accountIdInput: string | null | undefined, 
   try {
     const addr = address.trim().toLowerCase();
     if (!addr) return true;
-    const cfgPath = join(homedir(), ".openclaw", "openclaw.json");
+    const cfgPath = getConfigPath();
     if (!existsSync(cfgPath)) return true;
     const cfg = JSON.parse(readFileSync(cfgPath, "utf8")) as {
       channels?: { email?: { accounts?: Record<string, { filters?: { allowFrom?: unknown } }> } };

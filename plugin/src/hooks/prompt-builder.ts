@@ -2,6 +2,7 @@ import * as fs from "fs/promises";
 import * as os from "os";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import { getStateDir, getWorkspacesDir } from "../openclaw-paths.js";
 
 import type { Run } from "../types.js";
 import {
@@ -96,7 +97,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
           (a: any) => a.id === agentId || (a.default && agentId === "main"),
         );
         const workspaceDir = agentEntry?.workspace
-          ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+          ?? nodePath.join(getWorkspacesDir(), agentId);
         const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
 
         // Loaded tools live on SessionEntry.loadedTools (G1 patch
@@ -131,7 +132,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
 
     // Resolve agent workspace for prompt config lookup
     const agentEntry = (ctx.config?.agents?.list ?? []).find((a: any) => a.id === agentId || (a.default && agentId === "main"));
-    const workspaceDir = agentEntry?.workspace ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+    const workspaceDir = agentEntry?.workspace ?? nodePath.join(getWorkspacesDir(), agentId);
     const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
 
     // Large attachments: if a big/archive upload recently landed in this
@@ -171,8 +172,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       // ~/.openclaw. The previous version hardcoded os.homedir() here,
       // which silently misled agents on k8s -- they hunted for
       // openclaw.json under /home/node and didn't find it.
-      const stateDir =
-        process.env.OPENCLAW_STATE_DIR?.trim() || nodePath.join(os.homedir(), ".openclaw");
+      const stateDir = getStateDir();
       const configFile =
         process.env.OPENCLAW_CONFIG_PATH?.trim() || nodePath.join(stateDir, "openclaw.json");
       // Public UI/gateway base URL (OPENCLAW_PUBLIC_URL). When unset, omit the
@@ -212,7 +212,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       try {
         const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
           ?? agentEntry?.workspace
-          ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", "main");
+          ?? nodePath.join(getWorkspacesDir(), "main");
         const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
           ?? getBuildInfo().version;
         updateGateDirective = await buildMainUpdateDirective({ mainWorkspace: mainWs, currentVersion });
