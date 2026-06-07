@@ -31,6 +31,20 @@ const outputPath = path.join(pluginRoot, "skills-index.json");
 // Mirror of ROLE_SKILL_DIRS in src/skills-sync.ts. Keep in sync.
 const ROLES = ["main", "worker", "coordinator", "sandbox"];
 
+// Retired universal skills -- names the plugin USED to bundle in
+// ~/.openclaw/skills/ and has since renamed or moved (mostly to children).
+// The boot prune removes ONLY these exact names from the mixed universal dir
+// (which also holds forge packs + operator-authored skills), so it is the one
+// place to maintain when you rename/move one of OUR bundled universal skills.
+// Emitted into skills-index.json; the runtime reads it from there.
+const RETIRED_UNIVERSAL = [
+  "universal-skills-manager", // -> skill-marketplace (child)
+  "refactor-skill",           // -> skill-refactor (child)
+  "skill-learning",           // -> moved to child; stale top-level shadows it
+  "west-first-principles",    // -> skill-first-principles (child)
+  "skill-create",             // -> merged into skill-learning/CREATING.md
+];
+
 function md5(s) {
   return crypto.createHash("md5").update(s).digest("hex");
 }
@@ -118,7 +132,7 @@ for (const role of ROLES) {
 
 skills.sort((a, b) => (a.kind + a.name).localeCompare(b.kind + b.name));
 
-const index = { version: 1, skills };
+const index = { version: 1, retired: RETIRED_UNIVERSAL, skills };
 await fs.writeFile(outputPath, JSON.stringify(index, null, 2) + "\n", "utf8");
 
 const counts = skills.reduce((m, s) => ((m[s.kind] = (m[s.kind] || 0) + 1), m), {});

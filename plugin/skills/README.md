@@ -1,156 +1,110 @@
-# Plugin Skills
+# Skills
 
-Skills are lazy-loaded playbooks that tell agents how to handle specific tasks. Easy injects a compact XML list of skill names and descriptions into the system prompt (~50-100 tokens each). The full SKILL.md content loads only when the agent reads it.
+Skills are lazy-loaded playbooks: a folder with a `SKILL.md` that tells an agent how to do one thing well. The agent does not need a skill to act, but a skill captures the specifics (output format, edge cases, the exact CLI flags, the contract) that an agent cannot reliably guess. Easy keeps the cost low by listing only a few skills in the prompt and letting the agent search for the rest on demand.
 
-## The problem
+This README orients both **agents** who wander into this folder and **developers** who add or change skills. For the rules of *what makes a good skill*, read the `skill-first-principles` skill; for *authoring one with an operator*, read `skill-learning`. Both are reachable from `skill-router`.
 
-With 65+ skills, the XML list alone costs 3,000-6,000 tokens per session -- even when most skills are never used. Every session pays this cost upfront.
+## Where skills live
 
-## Solution: tiered loading + search
+There are several skill locations. Each has a clear owner and lifetime.
 
-Split skills into two tiers:
+| Location (source in this repo) | Synced to (runtime) | What it holds |
+|---|---|---|
+| `plugin/skills/` | `~/.openclaw/skills/` | Universal bundled skills, visible to every agent. Core ones sit in the prompt; deferred ones are found by search. |
+| `plugin/skill-data/` | `~/.openclaw/skill-data/` | **Child** skills. Excluded from search; a parent router skill points to them. Lives outside `skills/` so the harness scanner does not surface dozens of entries. |
+| `plugin/skills-agent/<role>/` | `~/.openclaw/skills-<role>/` | Role-scoped skills (`main`, `worker`, `sandbox`, `coordinator`). Only visible to agents of that role. |
+| `plugin/skills-lanonly/` | (not synced) | Holding area for skills that need the operator's local network (Hue, Sonos, cameras). Nothing scans, syncs, or indexes this dir. Move a folder into `plugin/skills/` to activate it. |
 
-### Tier 1: Core (always in prompt)
+Two runtime-only locations are never bundled in this repo:
 
-These appear in the system prompt XML list as normal. They cover routing, orchestration, and high-frequency tasks.
+| Runtime location | What it holds |
+|---|---|
+| `~/.openclaw/custom-skills/` | Instance-shared skills authored by an agent or operator. Survives redeploys, shared across every agent on the instance. |
+| `<workspace>/skills/` | Per-agent, workspace-local skills. Only that agent sees them. |
 
-| Skill | Why it's core |
-|-------|--------------|
-| `work-router` | Mandatory routing for every work request (replaces `work-router`) |
-| `job-worker` | Generic task execution |
-| `google-workspace` | Router for 20+ GWS sub-skills |
-| `fold-search` | Memory/codebase search |
-| `workspace-guide` | File operations |
-| `toolbox` | Tool installation |
-| `skill-catalogue` | Points agents to `skills_search` tool |
-| `skill-router` | Read-only map of skill-management capabilities + cross-cutting rules every SKILL.md must follow |
+`~/.openclaw/skills/` is **mixed**: alongside the synced bundled skills it also holds forge-installed pack skills and any operator-authored skill from before `custom-skills` existed. That is why cleanup never blanket-deletes it (see Pruning below).
 
-### Tier 2: Deferred (discoverable via search)
+### Resolution precedence
 
-Everything else. These skills are excluded from the system prompt and discoverable via the `skills_search` agent tool.
-
-When an agent's task doesn't match any core skill, it reads the `skill-catalogue` SKILL.md which tells it to use the `skills_search` tool. The tool returns matching skill names; the agent then loads them with `skills_load` (one name in `skill`, several in `skills`) — never via the file-reading tool, which misses hidden `skill-data/` entries and skips each skill's `NOTES.md`.
-
-**Cost:** ~50 tokens in the prompt for the catalogue entry + ~60 tokens for the search tool schema. Zero tokens for deferred skills until searched. Saves ~2,500-5,000 tokens per session vs listing all skills in the prompt.
-
-### How it works
+When a skill is loaded by name, the first match wins, in this order:
 
 ```
-User: "Send an email to John"
-    |
-    v
-Agent scans prompt skills:
-  - work-router: yes, mandatory --> reads it
-  - Triage says: QUICK, do inline
-  - google-workspace: yes, matches --> reads it
-  - GWS router points to gws-gmail-send --> reads it
-  - Agent sends the email
-
-User: "Write a literature review on X"
-    |
-    v
-Agent scans prompt skills:
-  - work-router: mandatory --> reads it
-  - Nothing else matches
-  - skill-catalogue: "capabilities beyond what's listed" --> reads it
-  - Catalogue says: use skills_search tool
-  - Agent calls skills_search("literature review")
-  - Gets back: literature-review with path
-  - Agent reads literature-review/SKILL.md --> follows it
+workspace (<workspace>/skills/) > role (~/.openclaw/skills-<role>/) > custom (~/.openclaw/custom-skills/) > global (~/.openclaw/skills/) > child (~/.openclaw/skill-data/)
 ```
 
-## Implementation
+So a workspace-local skill shadows a custom one of the same name, which shadows a bundled one. (A stale bundled copy shadowing a renamed child is exactly the bug the prune fixes.)
 
-### Frontmatter fields
+## How agents find and load skills (the tiered model)
+
+Listing every skill in the system prompt would cost thousands of tokens per session, most of it never used. Instead skills are split into two tiers:
+
+- **Core** (`tier: core`, or no tier): listed in the prompt. Reserved for routers and high-frequency, mandatory skills.
+- **Deferred** (`tier: deferred`): kept out of the prompt, found at runtime via the `skills_search` tool. Costs nothing until searched.
+
+The flow:
+
+```
+1. The agent scans the core skills already in its prompt. If one matches, it reads it.
+2. If nothing matches, it uses skills_search({ query: "..." }) to find a deferred skill.
+3. It loads the chosen skill with skills_load (one name in `skill`, several in `skills`).
+```
+
+Always load with `skills_load`, never the file-reading tool: `skills_load` resolves hidden `skill-data/` children and attaches each skill's `NOTES.md` (accumulated lessons); reading the path directly drops both.
+
+Search scores word overlap on name, description, and tags, with a bonus for name and tag hits. Short, distinctive names and a sharp description matter far more than length. The same index backs the `skills.search` gateway RPC the UI uses.
+
+## Frontmatter
 
 ```yaml
 ---
 name: literature-review
-description: "Conduct structured literature reviews with systematic source discovery."
+description: "Conduct structured literature reviews with systematic source discovery. Activate when the user says: review the literature on X, find the research on Y. Produces a referenced markdown report."
 tier: deferred
 tags: [research, academic, writing]
+metadata: { "openclaw": { "emoji": "📚" } }
 ---
 ```
 
-- `tier: deferred` -- excluded from the prompt, discoverable via search. Omit or set to `core` to keep in prompt.
-- `tags` -- optional array used to improve search relevance. The `skills_search` tool matches against name, description, and tags.
+- `name`: lowercase-kebab-case, matches the folder.
+- `description`: the routing signal, and the single most important line. State the trigger phrases a human would use and what the skill produces. One line, under 1024 chars, no `<` or `>`.
+- `tier`: `deferred` keeps it out of the prompt (the default choice for most skills); `core` or omitted keeps it in.
+- `tags`: improve search relevance.
+- `metadata.openclaw`: the platform metadata namespace. `emoji` shows in the UI; `requires` (bins/config) gates whether the skill is offered. Keep this key as-is, it is structural, not branding.
 
-Skills without a `tier` field (or with `tier: core`) remain in the prompt as normal.
+## Lifecycle (for developers)
 
-### Search tool
+1. **Build time.** `scripts/build-skills-index.mjs` scans `skills/`, `skill-data/`, and `skills-agent/<role>/` and emits `plugin/skills-index.json`: the metadata for every bundled skill plus an md5 of each `SKILL.md` and the `retired` prune list. It runs automatically in every build path (`npm run build`, `build:dev`, `build:index`, and the Docker build via `build.mjs`).
+2. **Boot.** `skills-sync.ts` reads `skills-index.json` instead of walking the tree, prunes stale synced folders (see below), syncs each bundled skill to its runtime dir (skipping unchanged ones by md5), and builds the in-memory search index. Workspace and `custom-skills` are scanned live, not from the index.
+3. **Runtime.** `skills_search` / `skills.search` query the in-memory index; `skills_load` resolves a skill by the precedence above.
 
-The `skills_search` tool is registered as an agent tool by the plugin. Agents call it with a natural language query describing what capability they need:
+### Pruning
 
-```
-skills_search({ query: "write a literature review" })
-```
+`skills-sync` removes stale synced folders left behind by renames or removals on persisted volumes, using `skills-index.json` as the authoritative bundled set:
 
-Returns matching skills with names, descriptions, and file paths. The agent loads the chosen skill(s) via `skills_load` by name — single in `skill`, multiple in `skills` — never via the file-reading tool, which misses hidden `skill-data/` entries and each skill's `NOTES.md` lessons.
+- `~/.openclaw/skill-data/` and `~/.openclaw/skills-<role>/` are plugin-exclusive, so anything not in the index is deleted (full-set).
+- `~/.openclaw/skills/` is mixed (forge packs, operator skills), so only the names on the `retired` list are removed (surgical). Add a name to `RETIRED_UNIVERSAL` in `build-skills-index.mjs` when you rename or move one of our bundled universal skills.
 
-The search uses word overlap matching on name + description + tags. Name matches get a bonus score, tag matches get a smaller bonus. Simple and fast -- no embeddings needed for short, distinctive skill names.
+The prune is skipped entirely if the index is missing or looks unhealthy, and never touches `custom-skills` or workspace dirs.
 
-### Search RPC
+## Per-agent preloading
 
-The UI can also search skills via the `skills.search` gateway RPC:
+Separate from tier, an agent profile can list `preloadSkills`: skills loaded automatically at session start (the `before_prompt_build` hook injects a single `skills_load` directive). Tier decides prompt-vs-search; preload decides what an agent reads up front regardless of tier. Pass `preloadSkills` to `agent_create` to override the per-domain default.
 
-```json
-{ "method": "skills.search", "params": { "query": "gmail", "limit": 10 } }
-```
+## The skill-management skills
 
-Returns the same results as the agent tool but includes tier information for display.
+Managing skills is itself a small skill cluster, all reachable from one searchable entry:
 
-### Child skills
+- `skill-router`: the map. The only skill-management entry that search surfaces; it routes to the rest.
+- `skill-first-principles`: the rules. What belongs in a skill, what to leave out.
+- `skill-learning`: authoring a skill with an operator (research, draft, trigger-test, install), plus its `CREATING.md` mechanics.
+- `skill-marketplace`: finding and importing skills from public hubs, behind a security scan and a first-principles review.
+- `skill-refactor`: splitting a skill that has grown past ~200 lines.
 
-Skills nested inside a parent skill directory (e.g. `google-workspace/gws-gmail/`) are synced to `~/.openclaw/skill-data/` (not `skills/`) to avoid the harness's recursive scanner. They are excluded from the search index -- the parent skill acts as a router.
+## Adding a skill (developer quickstart)
 
-## Per-agent skill preloading
+1. Create `plugin/skills/<name>/SKILL.md` with the frontmatter above.
+2. Default to `tier: deferred` unless it must be in every prompt.
+3. Build (`npm run build`, or just `npm run build:index` to refresh the manifest) and restart the plugin. `skills-sync` indexes and syncs it; the prune leaves it alone (it is in the index).
+4. Test that it triggers: a handful of should-fire and should-not-fire phrases against the description. The fix for poor triggering is almost always the description.
 
-Agents can have skills automatically loaded at session start via `preloadSkills` in their agent profile (`agent-registry.ts`). On the first turn of any session, the `before_prompt_build` hook injects a mandatory directive telling the agent to load them all in a single `skills_load({ skills: [...] })` call (never via the file-reading tool) before starting work.
-
-This is distinct from tier:
-- **Tier** controls whether a skill is in the prompt list (core) or discoverable via search (deferred).
-- **preloadSkills** controls which skills an agent reads automatically at session start, regardless of tier.
-
-### Built-in defaults
-
-| Agent | Preloaded skills |
-|-------|-----------------|
-| coder | `job-worker-code`, `git-workspace` |
-| researcher | `job-worker-research`, `fact-checker`, `jina-reader` |
-| designer | `job-worker-creative`, `frontend-design`, `laws-of-ux` |
-| writer | `job-worker-writing`, `british-writing-style` |
-| sysadmin | `job-worker-sysadmin`, `toolbox` |
-| debugger | `job-debugger` |
-| main, coordinator, general | (none) |
-
-### Custom agents
-
-When creating agents via `agent_create`, pass `preloadSkills` to override the default (which is `["job-worker-<domain>"]`):
-
-```json
-{
-  "agentId": "data-engineer",
-  "name": "Data Engineer",
-  "domain": "code",
-  "preloadSkills": ["job-worker-code", "gws-sheets-read", "gws-sheets-append"]
-}
-```
-
-## Adding a new skill
-
-1. Create `plugin/skills/<name>/SKILL.md` with frontmatter.
-2. Set `tier: deferred` unless it needs to be in every session's prompt.
-3. Optionally add `tags: [keyword1, keyword2]` to improve search relevance.
-4. Restart the plugin. `skills-sync.ts` picks it up and indexes it automatically.
-
-## Deciding on tier
-
-Use core (`tier: core` or omit) when:
-- The skill is mandatory (must be checked every request)
-- The skill is a router for a family of sub-skills
-- The skill is used in >50% of sessions
-
-Use deferred (`tier: deferred`) when:
-- The skill is domain-specific (research, writing styles, design)
-- The skill is a sub-skill routed to by a core router
-- The skill is used in <20% of sessions
+For anything beyond the mechanics, read `skill-first-principles`.
