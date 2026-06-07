@@ -43,6 +43,7 @@ const RETIRED_UNIVERSAL = [
   "skill-learning",           // -> moved to child; stale top-level shadows it
   "west-first-principles",    // -> skill-first-principles (child)
   "skill-create",             // -> merged into skill-learning/CREATING.md
+  "agent-core",               // -> split into the nano-* skills (commit d405648b)
 ];
 
 function md5(s) {
