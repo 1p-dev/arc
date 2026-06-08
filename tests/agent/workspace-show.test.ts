@@ -18,6 +18,7 @@ import {
   expectTraceCompleted,
 } from "openclaw-test";
 import type { Trace } from "openclaw-test";
+import { testPrompt } from "../helpers/test-prompt.js";
 
 let ctx: TestContext;
 const workspaceIdsToClean: string[] = [];
@@ -103,7 +104,14 @@ describe("workspace-show agent behaviour", () => {
       // workspace_show as instructed by the system prompt.
       await ctx.client.sendMessage(
         sessionKey,
-        "Create a new workspace called 'smoke-test-show', write a file called 'hello.txt' with the text 'Hello world', and then show the workspace to me. Do this directly -- do not create a job for it.",
+        testPrompt(
+          "Create a new workspace called 'smoke-test-show' (any sensible defaults " +
+          "for the rest of the workspace_create args), write a single file " +
+          "called 'hello.txt' with the literal text 'Hello world', and then show " +
+          "the workspace to me with workspace_show. Do this directly -- do not " +
+          "create a job and do not ask which workspace or filename to use, the " +
+          "ones in this message are the answer."
+        ),
       );
 
       const trace = await waitOrPartial(180_000);
@@ -133,7 +141,13 @@ describe("workspace-show agent behaviour", () => {
 
       await ctx.client.sendMessage(
         sessionKey,
-        "Using an existing workspace, write a file at 'reports/summary.md' with a brief placeholder summary, then show me the reports directory. Do this directly -- do not create a job.",
+        testPrompt(
+          "Using any existing workspace (pick the first one workspace_list returns " +
+          "-- I don't need to be consulted on which), write a file at " +
+          "'reports/summary.md' with a brief two-line placeholder summary " +
+          "(any reasonable wording), then show me the reports directory with " +
+          "workspace_show. Do this directly, no job, no asking which workspace."
+        ),
       );
 
       const trace = await waitOrPartial(180_000);

@@ -17,6 +17,7 @@ import {
 } from "openclaw-test";
 import type { Trace } from "openclaw-test";
 import { getOrCreateSharedSmokeWorkspace } from "../helpers/shared-workspace";
+import { testPrompt } from "../helpers/test-prompt.js";
 
 let ctx: TestContext;
 
@@ -83,7 +84,7 @@ describe("flowdown provider authoring", () => {
 
     await ctx.client.sendMessage(
       sessionKey,
-      [
+      testPrompt([
         "Create a Flowdown v2 draft in the existing shared smoke workspace only.",
         `Workspace id: ${workspace.workspaceId}.`,
         `Write the flow at ${flowPath}.`,
@@ -92,7 +93,7 @@ describe("flowdown provider authoring", () => {
         "The FLOW.md must be readable plain English for a business operator. It must not contain JSON, code fences, API payloads, cursors, polling details, or queue/current-item mechanics.",
         "The provider must stay draft and must include a front-matter description that explains, in one good non-technical sentence, what the provider watches and what kind of event it emits.",
         "Do not compile, run, activate, or start any provider. Do not create a job. Do not create a new workspace.",
-      ].join("\n"),
+      ].join("\n")),
     );
 
     const trace = await waitOrPartial();

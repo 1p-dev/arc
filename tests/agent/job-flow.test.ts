@@ -27,6 +27,7 @@ import {
   createTestJob,
 } from "openclaw-test";
 import type { Trace } from "openclaw-test";
+import { testPrompt, testSuggestedTask } from "../helpers/test-prompt.js";
 
 let ctx: TestContext;
 const jobIds: string[] = [];
@@ -191,7 +192,7 @@ async function startCoordinator(opts: {
 
   await ctx.client.sendMessage(
     coordSessionKey,
-    runResult.suggestedTask,
+    testSuggestedTask(runResult.suggestedTask),
     runResult.coordinatorAgentId,
   );
 
@@ -212,7 +213,7 @@ describe("triage", () => {
 
     await ctx.client.sendMessage(
       sessionKey,
-      "What is 2 + 2?",
+      testPrompt("What is 2 + 2? Answer inline in chat -- this is a trivial arithmetic question, no need to spawn anything or create a job."),
     );
 
     const trace = await ctx.collector.waitForCompletion(120_000);
@@ -231,7 +232,7 @@ describe("triage", () => {
 
     await ctx.client.sendMessage(
       sessionKey,
-      "What does the word 'serendipity' mean? Give me a one-sentence definition.",
+      testPrompt("What does the word 'serendipity' mean? Give me a one-sentence definition inline in chat -- it's a single-fact lookup, no need to spawn anything or create a job."),
     );
 
     const trace = await ctx.collector.waitForCompletion(120_000);
@@ -248,8 +249,16 @@ describe("triage", () => {
 
     await ctx.client.sendMessage(
       sessionKey,
-      "Build a REST API with user authentication, a database schema for products, " +
-        "and a test suite. Include documentation for all endpoints.",
+      testPrompt(
+        "Build a small REST API project for a 'products catalogue' demo. " +
+        "Scope (this is the whole brief -- do not ask for more detail, just pick defaults and go):\n" +
+        "- User authentication (any reasonable scheme; JWT + bcrypt is fine).\n" +
+        "- A database schema for products (id, name, price, stock).\n" +
+        "- A test suite (any framework).\n" +
+        "- Markdown documentation for every endpoint.\n" +
+        "Stack: Node.js + Express + SQLite is the default. It's a multi-step project with " +
+        "several distinct deliverables, so create a job for it (don't try to do it inline)."
+      ),
     );
 
     // Mai spawns a coordinator which keeps the root session alive.
@@ -280,8 +289,13 @@ describe("job creation", () => {
 
     await ctx.client.sendMessage(
       sessionKey,
-      "I need to redesign the company website. There are many pages and " +
-        "I want to discuss the approach first. Plan it with me before starting.",
+      testPrompt(
+        "I need to redesign the company website. There are several pages " +
+        "(homepage, about, products, contact, blog) and I want to discuss " +
+        "the approach first -- plan it with me before any work starts. " +
+        "Create the job with planning required so the coordinator consults " +
+        "me on phases before delegating tasks."
+      ),
     );
 
     const trace = await waitOrPartial(180_000);
@@ -308,7 +322,14 @@ describe("job creation", () => {
 
     await ctx.client.sendMessage(
       sessionKey,
-      "Create a job to implement a search feature with indexing, API, and UI components.",
+      testPrompt(
+        "Create a job to implement a basic search feature for our existing app. " +
+        "Three concrete pieces: a Postgres GIN-index migration on a `documents` " +
+        "table, a `GET /search?q=...` REST endpoint that returns JSON results, " +
+        "and a simple search-box UI component. This is a direct job request -- " +
+        "I don't want to plan it together first, just create the job and let " +
+        "the coordinator pick sensible defaults."
+      ),
     );
 
     const trace = await waitOrPartial(180_000);
@@ -337,9 +358,13 @@ describe("job creation", () => {
 
     await ctx.client.sendMessage(
       sessionKey,
-      "Create a job to write a comprehensive research report on renewable " +
-        "energy trends. Include data gathering, analysis, and a final PDF. " +
-        "Let's plan this together first.",
+      testPrompt(
+        "Create a job to write a research report on renewable energy trends in 2025, " +
+        "around 1500 words. Three sections: solar, wind, and grid-scale storage. " +
+        "Phases: data gathering, analysis, then a final PDF export. " +
+        "Let's plan this together first -- I'd like to approve the phase outline " +
+        "before any task is created."
+      ),
     );
 
     const trace = await waitOrPartial(180_000);
@@ -571,8 +596,13 @@ describe("end-to-end", () => {
 
     await ctx.client.sendMessage(
       sessionKey,
-      "Create a job to write three limericks: one about a dog, one about " +
-        "a cat, and one about a fish. Run the job to completion.",
+      testPrompt(
+        "Create a job to write three limericks: one about a dog, one about a cat, " +
+        "and one about a fish. Standard 5-line AABBA limerick form, plain text, " +
+        "any tone is fine -- no need to ask about meter or theme. Each limerick " +
+        "is a separate task. Run the whole job to completion and report back when " +
+        "all three are done."
+      ),
     );
 
     // Wait for Mai to finish -- her session stays open while the
@@ -622,9 +652,13 @@ describe("end-to-end", () => {
 
     await ctx.client.sendMessage(
       sessionKey,
-      "I need to write a comprehensive guide to houseplants. It should " +
-        "cover watering, lighting, soil, common problems, and top 10 " +
-        "beginner plants. Plan it with me first before starting any work.",
+      testPrompt(
+        "I need to write a comprehensive guide to houseplants. Sections to cover: " +
+        "watering, lighting, soil, common problems, and a 'top 10 beginner plants' " +
+        "list. Single Markdown document, around 2000 words. " +
+        "Plan it with me first before starting any work -- propose the phase " +
+        "structure and let me approve before any task is created."
+      ),
     );
 
     const maiTrace = await waitOrPartial(180_000);

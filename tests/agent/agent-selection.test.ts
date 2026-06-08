@@ -20,6 +20,7 @@ import {
   saveTestPlan,
 } from "openclaw-test";
 import type { Trace } from "openclaw-test";
+import { testSuggestedTask } from "../helpers/test-prompt.js";
 
 let ctx: TestContext;
 const jobIds: string[] = [];
@@ -109,7 +110,7 @@ async function runCoordinatorJob(opts: {
 
   await ctx.client.sendMessage(
     coordSessionKey,
-    runResult.suggestedTask,
+    testSuggestedTask(runResult.suggestedTask),
     runResult.coordinatorAgentId,
   );
 
