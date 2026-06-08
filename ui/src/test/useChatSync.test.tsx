@@ -17,9 +17,11 @@ class MockGatewayClient {
     status: null,
     activeRunId: null,
   };
+  orchestrationEvents: Record<string, unknown>[] = [];
 
   private eventSubs = new Map<string, Set<(payload: unknown) => void>>();
   private statusSubs = new Set<(status: string, error?: string) => void>();
+  private orchestrationCursor = 0;
 
   request = vi.fn(async (method: string, params: Record<string, unknown> = {}) => {
     switch (method) {
@@ -27,6 +29,18 @@ class MockGatewayClient {
         return { ok: true, payload: { aborted: true } };
       case "chat.history":
         return { ok: true, payload: this.historyPayload };
+      case "orchestration.events.cursor":
+        return { ok: true, payload: { cursor: this.orchestrationCursor } };
+      case "orchestration.events.since": {
+        const events = this.orchestrationEvents.splice(0).map((event) => ({
+          seq: ++this.orchestrationCursor,
+          scopeKey: "test",
+          entityType: "session",
+          createdAt: new Date().toISOString(),
+          ...event,
+        }));
+        return { ok: true, payload: { events, nextCursor: this.orchestrationCursor } };
+      }
       case "agent":
         return { ok: true, payload: { runId: "run-2" } };
       default:
@@ -421,6 +435,261 @@ describe("useChatSync", () => {
         expect.objectContaining({ message: expect.stringContaining("queued during reload gap") }),
       );
     });
+  });
+
+  it("adopts queued same-session work from chat history after a reload", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:session-queued-reload";
+    gateway.historyPayload = {
+      messages: [],
+      status: "running",
+      activeRunId: null,
+      queuedRunPending: true,
+    };
+
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await waitFor(() => {
+      expect(result.current.isRunning).toBe(true);
+    });
+
+    await act(async () => {
+      await result.current.sendMessage("hold until queued run starts");
+    });
+
+    expect(result.current.queuedCount).toBe(1);
+    expect(gateway.request).not.toHaveBeenCalledWith(
+      "agent",
+      expect.objectContaining({ message: expect.stringContaining("hold until queued run starts") }),
+    );
+  });
+
+  it("uses chat history to recover tools_load continuation state when websocket lifecycle blips", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:session-tools-load-history";
+    const toolsLoadResult = JSON.stringify({
+      status: "ok",
+      loaded: ["web_search"],
+      autoBump: { scheduled: true, remaining: 4 },
+    });
+
+    const baseMessages = [
+      {
+        role: "user",
+        content: [{ type: "text", text: "weather in malta" }],
+        timestamp: Date.now(),
+        __openclaw: { id: "u1", seq: 1 },
+      },
+      {
+        role: "assistant",
+        content: [
+          { type: "text", text: "Let me check." },
+          {
+            type: "toolCall",
+            id: "tool-load-1",
+            name: "tools_load",
+            arguments: { tools: ["web_search"] },
+          },
+        ],
+        timestamp: Date.now(),
+        __openclaw: { id: "a1", seq: 2 },
+      },
+      {
+        role: "toolResult",
+        toolCallId: "tool-load-1",
+        toolName: "tools_load",
+        content: [{ type: "text", text: toolsLoadResult }],
+        isError: false,
+        timestamp: Date.now(),
+        __openclaw: { id: "t1", seq: 3 },
+      },
+    ];
+
+    gateway.historyPayload = {
+      messages: baseMessages,
+      status: null,
+      activeRunId: null,
+      autoContinuationPending: null,
+    };
+
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-load",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-load",
+        stream: "tool",
+        data: { phase: "start", name: "tools_load", toolCallId: "tool-load-1" },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-load",
+        stream: "lifecycle",
+        data: { phase: "end" },
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.isRunning).toBe(true);
+    });
+
+    gateway.historyPayload = {
+      messages: [
+        ...baseMessages,
+        {
+          role: "user",
+          content: [{ type: "text", text: "[[oc:tools-loaded]] {\"tools\":[\"web_search\"],\"bumpsRemaining\":4}" }],
+          timestamp: Date.now(),
+          __openclaw: { id: "u2", seq: 4 },
+        },
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "It is warm and sunny in Malta." }],
+          timestamp: Date.now(),
+          __openclaw: { id: "a2", seq: 5 },
+        },
+      ],
+      status: null,
+      activeRunId: null,
+      autoContinuationPending: null,
+    };
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "end",
+        runId: "run-continuation",
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.isRunning).toBe(false);
+      expect(JSON.stringify(result.current.messages)).toContain("warm and sunny");
+    });
+  });
+
+  it("clears stale running state when refreshed history has the final assistant reply", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:session-final-history";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-final",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+    });
+    expect(result.current.isRunning).toBe(true);
+
+    gateway.historyPayload = {
+      messages: [
+        {
+          role: "user",
+          content: [{ type: "text", text: "search cars" }],
+          timestamp: Date.now(),
+          __openclaw: { id: "u1", seq: 1 },
+        },
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "Search finished." }],
+          timestamp: Date.now(),
+          __openclaw: { id: "a1", seq: 2 },
+        },
+      ],
+      status: null,
+      activeRunId: null,
+    };
+
+    act(() => {
+      gateway.emitStatus("connected");
+    });
+
+    await waitFor(() => {
+      expect(result.current.isRunning).toBe(false);
+      expect(JSON.stringify(result.current.messages)).toContain("Search finished");
+    });
+  });
+
+  it("reconciles transcript append events while a run still appears active", async () => {
+    vi.useFakeTimers();
+    try {
+      const gateway = new MockGatewayClient();
+      const sessionKey = "agent:test:aa:session-append-reconcile";
+      const { result } = renderHook(
+        () => useChatSync(sessionKey, { agentId: "test" }),
+        { wrapper: createWrapper(gateway) },
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      act(() => {
+        gateway.emit("agent", {
+          sessionKey,
+          runId: "run-append",
+          stream: "lifecycle",
+          data: { phase: "start" },
+        });
+      });
+      expect(result.current.isRunning).toBe(true);
+
+      gateway.historyPayload = {
+        messages: [
+          {
+            role: "user",
+            content: [{ type: "text", text: "search cars" }],
+            timestamp: Date.now(),
+            __openclaw: { id: "u1", seq: 1 },
+          },
+          {
+            role: "assistant",
+            content: [{ type: "text", text: "Search finished after append." }],
+            timestamp: Date.now(),
+            __openclaw: { id: "a1", seq: 2 },
+          },
+        ],
+        status: null,
+        activeRunId: null,
+      };
+      gateway.orchestrationEvents.push({
+        type: "session_index.updated",
+        entityId: sessionKey,
+        payload: { action: "append_message" },
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_500);
+      });
+      expect(result.current.isRunning).toBe(true);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(700);
+      });
+
+      expect(result.current.isRunning).toBe(false);
+      expect(JSON.stringify(result.current.messages)).toContain("Search finished after append");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stops processing instantly when the gateway broadcasts an abort", async () => {
