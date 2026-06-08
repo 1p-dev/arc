@@ -1373,7 +1373,6 @@ export default function Layout() {
               {(
                 [
                   { key: "", label: "All" },
-                  { key: "agents", label: "Agents" },
                   { key: "jobs", label: "Jobs" },
                   { key: "sessions", label: "Chats" },
                   { key: "files", label: "Files" },
