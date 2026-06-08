@@ -14,7 +14,7 @@ export type Database = {
   prepare: (sql: string) => Statement;
   exec: (sql: string) => void;
   close: () => void;
-  pragma: (source: string) => unknown;
+  pragma: (source: string, options?: { simple?: boolean }) => unknown;
 };
 
 export function openDatabase(dbPath: string): Database {
@@ -28,7 +28,38 @@ export function openDatabase(dbPath: string): Database {
   const db = new BetterSqlite3(dbPath);
   db.pragma("journal_mode = WAL");
   db.pragma("synchronous = NORMAL");
+  // Performance tuning. The index can be hundreds of MB and lives on network-backed
+  // (PVC) storage, so cold queries previously paid heavy read latency. mmap lets reads
+  // hit the OS page cache without syscalls (shared, reclaimable -- not heap), a larger
+  // page cache keeps hot FTS pages resident, and in-memory temp store keeps any sort
+  // spill off disk. These bound steady memory modestly while cutting cold-query latency.
+  db.pragma("mmap_size = 268435456"); // 256 MB memory-mapped I/O
+  db.pragma("cache_size = -65536");   // ~64 MB page cache (negative = KiB)
+  db.pragma("temp_store = MEMORY");
   return db;
+}
+
+/**
+ * Index schema/document-shape version. Bump this whenever the *shape* of indexed
+ * documents changes (fields, titles, what gets indexed/skipped, tokenizer, ranking
+ * columns) so the service self-heals: on startup a stored version older than this
+ * triggers one streaming full reindex (see index.ts), then the version is bumped.
+ *
+ * History:
+ *   1 - original FTS5 document shape
+ *   2 - drop tool-result messages; session-title titles on message hits
+ */
+export const CURRENT_INDEX_VERSION = 2;
+
+/** Read the stored index schema version (0 on a fresh DB). */
+export function readIndexVersion(db: Database): number {
+  const v = db.pragma("user_version", { simple: true });
+  return typeof v === "number" ? v : Number(v) || 0;
+}
+
+/** Record the index schema version after a successful full reindex. */
+export function writeIndexVersion(db: Database, version: number): void {
+  db.pragma(`user_version = ${Math.floor(version)}`);
 }
 
 export function ensureSchema(db: Database): void {
@@ -123,6 +154,13 @@ export function ensureSchema(db: Database): void {
       VALUES (new.rowid, new.title, new.body, new.session_title, new.workspace_path, new.message_role, new.tags);
     END
   `);
+
+  // Weighted bm25 ranking. Column order matches the FTS table: title, body, session_title,
+  // workspace_path, message_role, tags. Boost the title and session_title (the chat name)
+  // well above body, and down-weight message_role/tags so type-filter tokens don't dominate
+  // ranking. Setting it as the table's default rank means `ORDER BY search_fts.rank` uses
+  // these weights while keeping FTS5's top-N optimisation. Idempotent; safe to re-run.
+  db.exec("INSERT INTO search_fts(search_fts, rank) VALUES('rank', 'bm25(8.0, 1.0, 6.0, 2.0, 0.1, 0.1)')");
 
   // Only rebuild the FTS index on first creation. On subsequent startups the triggers
   // keep it in sync -- rebuilding every startup blocks the event loop for 500ms+ at scale.

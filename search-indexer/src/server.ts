@@ -63,17 +63,23 @@ const SLOW_SEARCH_MS = readPositiveIntEnv("SEARCH_INDEXER_SLOW_SEARCH_MS", 250);
 // FTS5 search helpers
 // ---------------------------------------------------------------------------
 
-/** Convert user input to FTS5 MATCH syntax. Quotes each token, adds prefix wildcard to the last. */
-function toFtsQuery(raw: string): string {
+/**
+ * Convert user input to FTS5 MATCH syntax. Quotes each token, adds a prefix wildcard to the
+ * last. `orMode=false` ANDs the tokens (all must match); `orMode=true` ORs them (any match) --
+ * used as a recall fallback when strict AND is too narrow.
+ */
+function toFtsQuery(raw: string, orMode = false): string {
   const tokens = raw.trim().split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return "";
 
-  return tokens.map((t, i) => {
+  const parts = tokens.map((t, i) => {
     const clean = t.replace(/["'*(){}[\]^~:]/g, "");
     if (!clean) return null;
     // Prefix match on the last token (like Meilisearch behaviour)
     return i === tokens.length - 1 ? `"${clean}"*` : `"${clean}"`;
-  }).filter(Boolean).join(" ");
+  }).filter(Boolean);
+
+  return parts.join(orMode ? " OR " : " ");
 }
 
 /**
@@ -655,16 +661,20 @@ export function createServer(params: {
       // Extract type filters and fold them into the FTS5 MATCH expression
       // so SQLite can use the FTS5 index for type filtering (avoids slow post-filter JOIN)
       const { typeValues, remainingFilters } = extractTypeFilters(type, filterParam);
-      const ftsQuery = hasQuery ? toFtsQuery(query) : "";
       const ftsTypeClause = typeValues.length > 0
         ? typeValues.map((t) => `tags:${t}`).join(" OR ")
         : "";
-      const combinedFts = [ftsQuery, ftsTypeClause].filter(Boolean).join(" ") || "";
+      // Build the FTS MATCH expression. orMode flips the user terms from AND to OR (recall
+      // fallback). The type clause is always ANDed so type filtering still constrains.
+      const buildMatch = (orMode: boolean): string => {
+        const userExpr = hasQuery ? toFtsQuery(query, orMode) : "";
+        if (userExpr && ftsTypeClause) return `(${userExpr}) AND (${ftsTypeClause})`;
+        return userExpr || ftsTypeClause || "";
+      };
+      const combinedFts = buildMatch(false);
+      const tokenCount = query.trim().split(/\s+/).filter(Boolean).length;
       const parsed = parseMeiliFilter(remainingFilters.length > 0 ? remainingFilters : undefined);
       profile.buildMs = performance.now() - start;
-
-      const sqlParams: unknown[] = [];
-      let sql: string;
 
       const SELECT_COLS = `d.doc_id, d.type, d.source_id, d.title, substr(d.body, 1, 300) AS body,
           d.scope_key, d.created_at, d.updated_at, d.created_at_ts, d.updated_at_ts,
@@ -673,42 +683,65 @@ export function createServer(params: {
           d.session_key, d.session_title, d.message_index, d.message_role, d.message_created_at, d.tags`;
 
       const hasFts = combinedFts.length > 0;
+      // Over-fetch to absorb chunk dedup; the JS recency tiebreak runs over this set.
+      const fetchLimit = limit + Math.ceil(limit * 0.5);
 
-      if (hasFts) {
-        sql = `SELECT ${SELECT_COLS},
+      // Recency tiebreak in JS over the fetched rows. The SQL orders by weighted bm25
+      // (search_fts.rank) only -- adding a secondary updated_at_ts to the SQL ORDER BY would
+      // force a temp-b-tree sort of EVERY match (~100ms on broad queries), so we tiebreak the
+      // small fetched set here instead.
+      const orderByRecency = (rows: Array<Record<string, unknown>>): void => {
+        if (sort?.length) return;
+        rows.sort((a, b) => {
+          const ra = Number(a.score ?? 0);
+          const rb = Number(b.score ?? 0);
+          if (ra !== rb) return ra - rb; // bm25: lower (more negative) is better
+          return Number(b.updated_at_ts ?? 0) - Number(a.updated_at_ts ?? 0);
+        });
+      };
+
+      const runFts = (matchExpr: string): Array<Record<string, unknown>> => {
+        const p: unknown[] = [matchExpr];
+        let sql = `SELECT ${SELECT_COLS},
+          search_fts.rank AS score,
           highlight(search_fts, 0, '<mark>', '</mark>') AS hl_title,
           snippet(search_fts, 1, '<mark>', '</mark>', '...', 48) AS hl_body,
           highlight(search_fts, 2, '<mark>', '</mark>') AS hl_session_title
         FROM search_fts
         JOIN search_documents d ON d.rowid = search_fts.rowid
         WHERE search_fts MATCH ?`;
-        sqlParams.push(combinedFts);
-      } else {
-        sql = `SELECT ${SELECT_COLS}, NULL AS hl_title, NULL AS hl_body, NULL AS hl_session_title FROM search_documents d WHERE 1=1`;
-      }
+        if (parsed.sql) { sql += ` AND ${parsed.sql}`; p.push(...parsed.params); }
+        sql += sort?.length ? ` ORDER BY ${parseSortClauses(sort)}` : " ORDER BY search_fts.rank";
+        sql += " LIMIT ? OFFSET ?";
+        p.push(fetchLimit, offset);
+        const rows = params.db.prepare(sql).all(...p) as Array<Record<string, unknown>>;
+        orderByRecency(rows);
+        return rows;
+      };
 
-      if (parsed.sql) {
-        sql += ` AND ${parsed.sql}`;
-        sqlParams.push(...parsed.params);
-      }
-
-      if (sort?.length) {
-        sql += ` ORDER BY ${parseSortClauses(sort)}`;
-      } else if (hasFts) {
-        sql += " ORDER BY search_fts.rank, d.updated_at_ts DESC";
-      } else {
-        sql += " ORDER BY d.updated_at_ts DESC";
-      }
-
-      sql += " LIMIT ? OFFSET ?";
-      sqlParams.push(limit, offset);
-
-      // Fetch extra rows to account for chunk deduplication
-      const fetchLimit = limit + Math.ceil(limit * 0.5);
-      const fetchSql = sql.replace(/LIMIT \? OFFSET \?$/, "LIMIT ? OFFSET ?");
-      sqlParams[sqlParams.length - 2] = fetchLimit;
       const sqlStart = performance.now();
-      const rows = params.db.prepare(fetchSql).all(...sqlParams);
+      let rows: Array<Record<string, unknown>>;
+      let usedOr = false;
+      if (hasFts) {
+        rows = runFts(combinedFts);
+        // Recall fallback: strict AND on a multi-word query can be too narrow. If it
+        // under-fills the page, retry with OR (any term) and use it when it finds more.
+        if (hasQuery && tokenCount > 1 && deduplicateChunkHits(rows.map(formatHit)).length < limit) {
+          const orMatch = buildMatch(true);
+          if (orMatch && orMatch !== combinedFts) {
+            const orRows = runFts(orMatch);
+            if (orRows.length > rows.length) { rows = orRows; usedOr = true; }
+          }
+        }
+      } else {
+        const p: unknown[] = [];
+        let sql = `SELECT ${SELECT_COLS}, NULL AS score, NULL AS hl_title, NULL AS hl_body, NULL AS hl_session_title FROM search_documents d WHERE 1=1`;
+        if (parsed.sql) { sql += ` AND ${parsed.sql}`; p.push(...parsed.params); }
+        sql += sort?.length ? ` ORDER BY ${parseSortClauses(sort)}` : " ORDER BY d.updated_at_ts DESC";
+        sql += " LIMIT ? OFFSET ?";
+        p.push(fetchLimit, offset);
+        rows = params.db.prepare(sql).all(...p) as Array<Record<string, unknown>>;
+      }
       profile.sqlMs = performance.now() - sqlStart;
       const formatStart = performance.now();
       const allHits = rows.map(formatHit);
@@ -736,7 +769,7 @@ export function createServer(params: {
             + `sql=${Math.round(profile.sqlMs)}ms format=${Math.round(profile.formatMs)}ms `
             + `dedup=${Math.round(profile.dedupMs)}ms json=${Math.round(profile.jsonMs)}ms `
             + `rows=${rows.length} hits=${deduped.length} fetchLimit=${fetchLimit} `
-            + `fts=${hasFts ? "yes" : "no"} q=${JSON.stringify(query).slice(0, 120)}`,
+            + `fts=${hasFts ? "yes" : "no"} or=${usedOr} q=${JSON.stringify(query).slice(0, 120)}`,
         );
       }
 

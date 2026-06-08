@@ -1,7 +1,7 @@
 import http from "node:http";
 import https from "node:https";
 import { loadConfig } from "./config.js";
-import { openDatabase, ensureSchema } from "./db.js";
+import { openDatabase, ensureSchema, readIndexVersion, writeIndexVersion, CURRENT_INDEX_VERSION } from "./db.js";
 import { createServer } from "./server.js";
 
 // Fallback startup delay used only when no gateway health URL is configured.
@@ -39,13 +39,23 @@ function startReconciliation(
   config: ReturnType<typeof loadConfig>,
   db: ReturnType<typeof openDatabase>,
 ): void {
-  // First start (or after an index wipe): the index is empty, so do one streaming full
-  // rebuild. It is bounded per-scope and commits as it goes, so a restart resumes safely.
+  // Decide whether a full rebuild is needed:
+  //  - empty index (first start or after a wipe), or
+  //  - the index was built by an older document-shape version (self-healing v2+ upgrades:
+  //    when the indexing logic changes, the stored version lags CURRENT_INDEX_VERSION, so
+  //    we reprocess everything once with the new shape -- no manual reindex needed).
+  // A full reindex reprocesses every scope (ignores the delta rev-skip), so it applies the
+  // new shape and deletes documents the new logic no longer emits (e.g. tool results).
   const docCount = db.prepare("SELECT COUNT(*) AS n FROM search_documents WHERE title != ''").get() as { n: number } | undefined;
   const empty = !docCount || docCount.n === 0;
-  if (empty) {
-    console.log("[startup] FTS index empty -- triggering full reindex");
-    runReconcile(server, "full");
+  const storedVersion = readIndexVersion(db);
+  const versionStale = storedVersion < CURRENT_INDEX_VERSION;
+  const needsFull = empty || versionStale;
+
+  if (needsFull) {
+    const why = empty ? "index empty" : `index v${storedVersion} < v${CURRENT_INDEX_VERSION}`;
+    console.log(`[startup] ${why} -- triggering full reindex`);
+    runReconcile(server, "full", db);
   }
 
   // Periodic delta reconciliation (default: hourly). Cheap: only sessions whose transcript
@@ -53,19 +63,26 @@ function startReconciliation(
   if (config.reindexIntervalMs > 0) {
     const intervalHours = (config.reindexIntervalMs / 3_600_000).toFixed(1);
     console.log(`periodic delta reconciliation enabled: every ${intervalHours}h`);
-    // A non-empty index gets an immediate first sweep; an empty one was just fully rebuilt
-    // above, so we only schedule the recurring sweeps.
-    if (!empty) runReconcile(server, "delta");
-    setInterval(() => runReconcile(server, "delta"), config.reindexIntervalMs);
+    // A current, non-empty index gets an immediate first sweep; if we just kicked off a full
+    // rebuild above, skip the immediate delta (the full covers it) and only schedule recurring.
+    if (!needsFull) runReconcile(server, "delta", db);
+    setInterval(() => runReconcile(server, "delta", db), config.reindexIntervalMs);
   }
 }
 
-function runReconcile(srv: ReturnType<typeof createServer>, mode: "full" | "delta"): void {
+function runReconcile(
+  srv: ReturnType<typeof createServer>,
+  mode: "full" | "delta",
+  db: ReturnType<typeof openDatabase>,
+): void {
   const label = mode === "delta" ? "delta-reconcile" : "full-reindex";
   console.log(`[${label}] starting at ${new Date().toISOString()}`);
   const run = mode === "delta" ? srv.runDeltaReindex() : srv.runFullReindex();
   run
     .then((result) => {
+      // Stamp the index version only after a *successful* full rebuild, so an interrupted
+      // rebuild re-triggers on the next start rather than leaving the index half-migrated.
+      if (mode === "full") writeIndexVersion(db, CURRENT_INDEX_VERSION);
       if (result.skipped) {
         console.log(`[${label}] done: no changes detected`);
       } else {

@@ -1,12 +1,15 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import http from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
-import { ensureSchema, openDatabase } from "../db.js";
+import { ensureSchema, openDatabase, readIndexVersion, writeIndexVersion, CURRENT_INDEX_VERSION } from "../db.js";
 import type { Database } from "../db.js";
 import { createServer } from "../server.js";
 import { listDistinctScopeKeys, loadScopeMarkers, upsertDocumentRows } from "../tracking.js";
 import type { SearchIndexerConfig } from "../config.js";
+
+type MsgSpec = string | { role: string; text: string };
 
 const tempDirs = new Set<string>();
 
@@ -138,8 +141,103 @@ describe("streaming reindex", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Relevance: tool-result skipping, readable titles, OR recall fallback
+// ---------------------------------------------------------------------------
+
+describe("search relevance", () => {
+  it("does not index tool-result messages and titles message hits with the chat name", async () => {
+    const env = makeOpenClawFixture({
+      "telegram:900": [
+        { role: "user", text: "please refund the customer" },
+        { role: "toolResult", text: "refund executed refund refund refund noise" },
+        { role: "assistant", text: "done, refunded" },
+      ],
+    });
+    const { db } = makeDb();
+    try {
+      await createServer({ config: env.config, db }).runFullReindex();
+
+      const msgs = db.prepare(
+        "SELECT title, message_role FROM search_documents WHERE type='session_message' AND session_key='telegram:900'",
+      ).all() as Array<{ title: string; message_role: string }>;
+      // user + assistant only -- the toolResult message is skipped.
+      expect(msgs.length).toBe(2);
+      expect(msgs.some((m) => (m.message_role ?? "").toLowerCase() === "toolresult")).toBe(false);
+
+      const sessionTitle = (db.prepare(
+        "SELECT title FROM search_documents WHERE type='session' AND session_key='telegram:900'",
+      ).get() as { title: string }).title;
+      // Hits are titled by the chat name, not "role #n (<uuid>)".
+      expect(sessionTitle).toBe("please refund the customer");
+      expect(msgs.every((m) => m.title === sessionTitle)).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("finds a multi-word query via the OR recall fallback when strict AND would miss", async () => {
+    const env = makeOpenClawFixture({
+      "telegram:901": [{ role: "user", text: "the quarterly invoice was sent today" }],
+    });
+    const { db } = makeDb();
+    const server = createServer({ config: env.config, db });
+    try {
+      await server.runFullReindex();
+      // "invoice payment": AND needs both terms (doc has only "invoice") -> 0; OR finds it.
+      const hits = await searchViaHttp(server, "invoice payment");
+      expect(hits.length).toBeGreaterThan(0);
+      expect(hits.some((h) => h.session_key === "telegram:901")).toBe(true);
+    } finally {
+      await closeServer(server);
+      db.close();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Index schema version (v2 self-healing reindex gate)
+// ---------------------------------------------------------------------------
+
+describe("index version", () => {
+  it("round-trips and starts at 0 on a fresh DB", () => {
+    const { db } = makeDb();
+    try {
+      expect(readIndexVersion(db)).toBe(0);
+      writeIndexVersion(db, CURRENT_INDEX_VERSION);
+      expect(readIndexVersion(db)).toBe(CURRENT_INDEX_VERSION);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
+
+function searchViaHttp(server: ReturnType<typeof createServer>, query: string): Promise<Array<Record<string, unknown>>> {
+  return new Promise((resolve, reject) => {
+    server.listen(0, () => {
+      const addr = server.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+      http.get(`http://127.0.0.1:${port}/search?q=${encodeURIComponent(query)}`, (res) => {
+        let body = "";
+        res.on("data", (d) => (body += d));
+        res.on("end", () => {
+          try {
+            resolve((JSON.parse(body).hits ?? []) as Array<Record<string, unknown>>);
+          } catch (e) {
+            reject(e);
+          }
+        });
+      }).on("error", reject);
+    });
+  });
+}
+
+function closeServer(server: ReturnType<typeof createServer>): Promise<void> {
+  return new Promise((resolve) => server.close(() => resolve()));
+}
 
 function makeDb(): { db: Database } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "search-indexer-stream-"));
@@ -157,7 +255,7 @@ type Fixture = {
 };
 
 /** Build a minimal openclaw state dir with a `main` agent session store + transcripts. */
-function makeOpenClawFixture(sessions: Record<string, string[]>): Fixture {
+function makeOpenClawFixture(sessions: Record<string, MsgSpec[]>): Fixture {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "search-indexer-oc-"));
   tempDirs.add(root);
 
@@ -172,16 +270,20 @@ function makeOpenClawFixture(sessions: Record<string, string[]>): Fixture {
   let sessionSeq = 0;
   const sessionIdFor = new Map<string, string>();
 
-  const writeTranscript = (sessionId: string, texts: string[]): void => {
-    const lines = texts.map((text) => JSON.stringify({ message: { role: "user", content: text } }));
-    fs.writeFileSync(path.join(sessionsDir, `${sessionId}.jsonl`), lines.join("\n") + "\n");
+  const lineFor = (m: MsgSpec): string =>
+    typeof m === "string"
+      ? JSON.stringify({ message: { role: "user", content: m } })
+      : JSON.stringify({ message: { role: m.role, content: m.text } });
+
+  const writeTranscript = (sessionId: string, msgs: MsgSpec[]): void => {
+    fs.writeFileSync(path.join(sessionsDir, `${sessionId}.jsonl`), msgs.map(lineFor).join("\n") + "\n");
   };
 
-  for (const [sessionKey, texts] of Object.entries(sessions)) {
+  for (const [sessionKey, msgs] of Object.entries(sessions)) {
     const sessionId = `s${sessionSeq++}`;
     sessionIdFor.set(sessionKey, sessionId);
     store[sessionKey] = { sessionId, updatedAt: 100 + sessionSeq };
-    writeTranscript(sessionId, texts);
+    writeTranscript(sessionId, msgs);
   }
   const storePath = path.join(sessionsDir, "sessions.json");
   fs.writeFileSync(storePath, JSON.stringify(store));

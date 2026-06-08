@@ -420,6 +420,8 @@ function sessionEntryToDocs(params: {
   });
   for (const doc of messageDocs) {
     doc.session_title = title;
+    // Readable title for the hit: the chat's human title, not "role #n (<uuid>)".
+    doc.title = title;
     docs.push(doc);
   }
 
@@ -477,6 +479,15 @@ function extractMessageText(message: TranscriptMessage): string {
 
 const CHUNK_SIZE_CHARS = 4_000;
 
+/**
+ * Message roles we do NOT index. Tool results / tool-call payloads are large, noisy
+ * machine output (command dumps, JSON blobs) that match keywords incidentally and bury
+ * the actual conversation in search results -- and they dominate the index by volume.
+ * Skipping them sharpens relevance and shrinks the index. The conversational content
+ * (user / assistant / system text) is what people actually search for.
+ */
+const SKIP_MESSAGE_ROLES = new Set(["toolresult", "tool", "tool_result", "tool-result"]);
+
 export function chunkText(text: string, maxChars: number): string[] {
   if (text.length <= maxChars) return [text];
   const chunks: string[] = [];
@@ -503,6 +514,7 @@ function buildSessionMessageDocuments(params: {
 }): SearchDocument[] {
   const docs: SearchDocument[] = [];
   params.messages.forEach((message, index) => {
+    if (SKIP_MESSAGE_ROLES.has((message.role ?? "").toLowerCase())) return;
     const text = extractMessageText(message);
     if (!text) return;
     const messageCreatedAt = coerceTimestamp(message) ?? params.fallbackUpdatedAt;
@@ -515,7 +527,9 @@ function buildSessionMessageDocuments(params: {
           : `session_message:${params.sessionKey}:${index}`,
         type: "session_message",
         source_id: `${params.sessionKey}:${message.id ?? index}`,
-        title: buildSessionMessageTitle(params.sessionKey, index, message.role),
+        // Title is set to the session's human-readable title by sessionEntryToDocs after
+        // build (so a hit reads as the chat name, not "toolResult #25 (<uuid>)").
+        title: "",
         body: chunks[ci],
         scope_key: params.scopeKey,
         session_key: params.sessionKey,
@@ -596,11 +610,6 @@ function humaniseSessionKey(sessionKey: string): string {
     .trim();
 
   return `${label}: ${humanised}`;
-}
-
-function buildSessionMessageTitle(sessionKey: string, index: number, role?: string): string {
-  const displayKey = humaniseSessionKey(sessionKey);
-  return `${role ?? "message"} #${index + 1} (${displayKey})`;
 }
 
 function coerceTimestamp(message: TranscriptMessage): string | undefined {
