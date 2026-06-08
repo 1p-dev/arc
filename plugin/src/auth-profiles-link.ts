@@ -18,14 +18,14 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import * as os from "os";
+import { getCanonicalAuthDir, statePath } from "./openclaw-paths.js";
 
 const AUTH_PROFILE_FILENAME = "auth-profiles.json";
-const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 
-/** Canonical auth-profiles.json -- the single source of truth. */
+/** Canonical auth-profiles.json -- the single source of truth. HOME-relative
+ * by openclaw's design (see getCanonicalAuthDir docs). */
 function canonicalPath(): string {
-  return path.join(OPENCLAW_DIR, "agents", "default", "agent", AUTH_PROFILE_FILENAME);
+  return path.join(getCanonicalAuthDir(), AUTH_PROFILE_FILENAME);
 }
 
 /**
@@ -69,7 +69,7 @@ export function ensureAuthProfileSymlink(dirPath: string): void {
  * symlinked to the canonical file. Run on plugin startup.
  */
 export function ensureAuthProfileSymlinks(log?: { info(msg: string): void; warn(msg: string): void }): void {
-  const agentsRoot = path.join(OPENCLAW_DIR, "agents");
+  const agentsRoot = statePath("agents");
 
   // Make sure the canonical file exists.
   const target = canonicalPath();

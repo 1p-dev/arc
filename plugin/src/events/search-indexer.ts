@@ -3,6 +3,7 @@ import https from "node:https";
 import type { PluginLogger } from "openclaw/plugin-sdk";
 import { buildJobSearchDocuments, buildTaskSearchDocuments, buildWorkspaceFileSearchDocuments } from "./search-documents.js";
 import type { DomainEvent, DomainEventSink } from "./types.js";
+import { bootTime } from "../boot/boot-profiler.js";
 
 type SearchIndexerConfig = {
   url?: string;
@@ -200,7 +201,7 @@ export function createSearchIndexerSink(logger?: PluginLogger): DomainEventSink 
 
     state.dirty = false;
     logger?.info?.(`[events] search-indexer: flushing workspace reindex for ${workspaceId}`);
-    const run = buildWorkspaceFileSearchDocuments(workspaceId)
+    const run = bootTime(`search:ws-docs:${workspaceId}`, () => buildWorkspaceFileSearchDocuments(workspaceId))
       .then((docs) => replaceScope(config, `workspace_files:${workspaceId}`, docs))
       .catch((err) => {
         logger?.warn?.(`[events] search indexer workspace reindex failed for ${workspaceId}: ${err instanceof Error ? err.message : String(err)}`);

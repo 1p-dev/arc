@@ -115,6 +115,51 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
     }
   });
 
+  // --- Memory breakdown (cheap; tells us where RSS lives) ---
+  // rss = total resident; heapUsed = live JS objects (what a heap snapshot
+  // attributes); external + arrayBuffers = off-heap native/buffers (a JS heap
+  // snapshot will NOT show these). If rss >> heapUsed, the memory is native/
+  // buffers/code, not JS objects.
+  api.registerGatewayMethod("debug.meminfo", async ({ respond }: any) => {
+    try {
+      const v8 = await import("node:v8");
+      const mu = process.memoryUsage();
+      const hs = v8.getHeapStatistics();
+      const mb = (n: number) => Math.round((n / 1048576) * 10) / 10;
+      respond(true, {
+        rssMB: mb(mu.rss),
+        heapTotalMB: mb(mu.heapTotal),
+        heapUsedMB: mb(mu.heapUsed),
+        externalMB: mb(mu.external),
+        arrayBuffersMB: mb(mu.arrayBuffers),
+        nativeIshMB: mb(mu.rss - mu.heapTotal - mu.external),
+        heapSizeLimitMB: mb(hs.heap_size_limit),
+        uptime: Math.round(process.uptime()),
+      });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? String(err) });
+    }
+  });
+
+  // --- Heap snapshot (writes a .heapsnapshot to /tmp for attribution) ---
+  // Synchronous serialize -- briefly blocks the loop while it writes (seconds
+  // for a multi-GB heap). Copy out with kubectl cp / scp and open in Chrome
+  // DevTools (Memory tab), or summarise top retainers by constructor offline.
+  api.registerGatewayMethod("debug.heapsnapshot", async ({ respond }: any) => {
+    try {
+      const v8 = await import("node:v8");
+      const fsSync = await import("node:fs");
+      const outPath = `/tmp/heap-${Date.now()}.heapsnapshot`;
+      const t0 = Date.now();
+      v8.writeHeapSnapshot(outPath);
+      const sizeMB = Math.round(fsSync.statSync(outPath).size / 1048576);
+      api.logger.info(`[debug] heap snapshot saved: ${outPath} (${sizeMB}MB, ${Date.now() - t0}ms)`);
+      respond(true, { path: outPath, sizeMB, elapsedMs: Date.now() - t0 });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to write heap snapshot" });
+    }
+  });
+
   // --- Debug session inspection (UI) ---
 
   api.registerGatewayMethod("debug.session.list", async ({ params, respond }: any) => {

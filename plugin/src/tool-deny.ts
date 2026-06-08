@@ -10,8 +10,7 @@
 
 import * as fs from "fs/promises";
 import { writeConfigAtomic } from "./config-atomic-write.js";
-import * as path from "path";
-import * as os from "os";
+import { getConfigPath } from "./openclaw-paths.js";
 
 /** Tools that should never be available to agents. */
 export const DENIED_TOOLS: string[] = [
@@ -54,7 +53,7 @@ const PROTECTED_FILES: Array<{
 export async function ensureToolsDenied(
   log: { info: (msg: string) => void; warn: (msg: string) => void },
 ): Promise<void> {
-  const configPath = path.join(os.homedir(), ".openclaw", "openclaw.json");
+  const configPath = getConfigPath();
 
   let raw: string;
   try {

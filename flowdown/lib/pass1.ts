@@ -377,7 +377,7 @@ CHECKERS.R2 = (flow, options) => {
           `"${s.name}": RUN SKILL "${rs.target}" -- no skill by that name installed in the workspace or global catalog`,
           s.name,
           rs.line,
-          `Check the spelling, install the skill via universal-skills-manager, or remove the reference if the step doesn't need it`,
+          `Check the spelling, install the skill via skill-marketplace, or remove the reference if the step doesn't need it`,
         ));
       }
     }

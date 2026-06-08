@@ -13,8 +13,8 @@
  */
 
 import * as fs from "fs/promises";
-import * as os from "os";
 import * as path from "path";
+import { getWorkspacesDir } from "./openclaw-paths.js";
 import {
   getMemorySystem,
   registerMemorySystem,
@@ -147,7 +147,7 @@ const CORE_SPECS: CoreMemorySpec[] = [
 
 function memWorkspacePath(slug: string): string {
   // slug already carries the `<agent>-mem` shape (e.g. `coordinator-mem`).
-  return path.join(os.homedir(), ".openclaw", "workspaces", slug);
+  return path.join(getWorkspacesDir(), slug);
 }
 
 async function pathExists(p: string): Promise<boolean> {

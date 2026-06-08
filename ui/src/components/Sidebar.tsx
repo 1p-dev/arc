@@ -636,6 +636,7 @@ const manageNavItems: NavItem[] = [
   { to: "/manage/contacts", label: "Contacts", icon: Contact },
   { to: "/manage/webhooks", label: "Webhooks", icon: Webhook },
   { to: "/manage/messaging", label: "Communications", icon: PlugZap },
+  { to: "/skills", label: "Skills", icon: Sparkles },
   { to: "/usage", label: "Usage", icon: BarChart3 },
   { to: "/activity", label: "Messages", icon: MessageSquare },
 ];

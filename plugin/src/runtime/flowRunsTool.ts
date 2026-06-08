@@ -20,7 +20,7 @@
 
 import { startArtifactRun, instantiateAgentFlowArtifact, vendorRuntimeIntoFlow } from "../flowArtifactRunner.js";
 import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
-import { getRun, listRuns, listEvents, getRunTree } from "../flowRegistry.js";
+import { getRun, listRuns, listEvents, getRunTree, clearRuns } from "../flowRegistry.js";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
@@ -581,6 +581,58 @@ export function createFlowRunsListTool() {
         });
       } catch (e) {
         return err("list_failed", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// flow_runs_clear
+// ---------------------------------------------------------------------------
+
+export function createFlowRunsClearTool() {
+  return {
+    name: "flow_runs_clear",
+    label: "Clear Flow Run History",
+    description:
+      "Delete TERMINAL flow run history (and its events) to reclaim space / cut noise. " +
+      "Filter by workspaceId (required), flowName, status, and/or olderThanMs. Running, " +
+      "suspended and awaiting_child runs are NEVER deleted (reported as `skipped`). " +
+      "Returns {deleted, skipped, eventsDeleted, waitsDeleted}. Examples: clear all of a " +
+      "flow's failed runs -> {workspaceId, flowName, status:'failed'}; trim history older " +
+      "than 7 days -> {workspaceId, olderThanMs: 604800000}.",
+    parameters: {
+      type: "object",
+      required: ["workspaceId"],
+      properties: {
+        workspaceId: { type: "string", description: "Workspace id to clear runs for (required, to avoid cross-workspace wipes)." },
+        flowName: { type: "string", description: "Restrict to one flow (kebab-case). Omit to clear across all flows in the workspace." },
+        status: {
+          oneOf: [
+            { type: "string", enum: ["completed", "failed", "stopped", "cancelled"] },
+            { type: "array", items: { type: "string", enum: ["completed", "failed", "stopped", "cancelled"] } },
+          ],
+          description: "Restrict to these terminal statuses. Non-terminal statuses are ignored.",
+        },
+        olderThanMs: { type: "number", description: "Only clear runs older than this many ms (by completedAt, fallback startedAt)." },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
+      try {
+        const workspaceId = optString(params.workspaceId) || undefined;
+        if (!workspaceId) return err("missing_param", "workspaceId is required for flow_runs_clear");
+        const flowName = optString(params.flowName) || undefined;
+        const status = params.status as FlowRunStatus | FlowRunStatus[] | undefined;
+        const olderThanMs = typeof params.olderThanMs === "number" ? params.olderThanMs : undefined;
+        const result = clearRuns({ workspaceId, flowName, status, olderThanMs });
+        return ok({
+          ...result,
+          message:
+            `Cleared ${result.deleted} terminal run(s) (${result.eventsDeleted} events, ${result.waitsDeleted} waits).` +
+            (result.skipped > 0 ? ` Left ${result.skipped} non-terminal run(s) untouched.` : ""),
+        });
+      } catch (e) {
+        return err("clear_failed", e instanceof Error ? e.message : String(e));
       }
     },
   };

@@ -9,8 +9,7 @@
  * sandboxed agent (`ownerAgentId`, default "main").
  */
 import * as fs from "fs/promises";
-import * as path from "path";
-import * as os from "os";
+import { getConfigPath } from "../openclaw-paths.js";
 
 import { assertOwnerOrThrow } from "../agent-ownership.js";
 import { workspaceGet } from "./workspace-manager.js";
@@ -24,8 +23,6 @@ import {
   unmountShare,
 } from "../sandbox-workspaces.js";
 
-const CONFIG_PATH = path.join(os.homedir(), ".openclaw", "openclaw.json");
-
 type AgentEntry = {
   id: string;
   sandbox?: {
@@ -35,7 +32,7 @@ type AgentEntry = {
 
 async function readAgentEntry(agentId: string): Promise<AgentEntry | null> {
   try {
-    const raw = await fs.readFile(CONFIG_PATH, "utf-8");
+    const raw = await fs.readFile(getConfigPath(), "utf-8");
     const config = JSON.parse(raw);
     const list = config?.agents?.list;
     if (!Array.isArray(list)) return null;

@@ -12,6 +12,11 @@ class MockGatewayClient {
   snapshot = null;
   serverInfo = null;
   features = null;
+  historyPayload: Record<string, unknown> = {
+    messages: [],
+    status: null,
+    activeRunId: null,
+  };
 
   private eventSubs = new Map<string, Set<(payload: unknown) => void>>();
   private statusSubs = new Set<(status: string, error?: string) => void>();
@@ -21,7 +26,7 @@ class MockGatewayClient {
       case "chat.abort":
         return { ok: true, payload: { aborted: true } };
       case "chat.history":
-        return { ok: true, payload: { messages: [], status: null, activeRunId: null } };
+        return { ok: true, payload: this.historyPayload };
       case "agent":
         return { ok: true, payload: { runId: "run-2" } };
       default:
@@ -279,6 +284,141 @@ describe("useChatSync", () => {
       expect(secondGateway.request).toHaveBeenCalledWith(
         "agent",
         expect.objectContaining({ message: expect.stringContaining("persist me") }),
+      );
+    });
+  });
+
+  it("keeps the thread active after tools_load while the automatic continuation is pending", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:session-tools-load";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-load",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-load",
+        stream: "tool",
+        data: { phase: "start", name: "tools_load", toolCallId: "tool-load-1" },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-load",
+        stream: "tool",
+        data: {
+          phase: "end",
+          name: "tools_load",
+          toolCallId: "tool-load-1",
+          result: { status: "ok", autoBump: { scheduled: true } },
+        },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-load",
+        stream: "lifecycle",
+        data: { phase: "end" },
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.isRunning).toBe(true);
+    });
+
+    await act(async () => {
+      await result.current.sendMessage("do this after continuation");
+    });
+
+    expect(result.current.queuedCount).toBe(1);
+    expect(gateway.request).not.toHaveBeenCalledWith(
+      "agent",
+      expect.objectContaining({ message: expect.stringContaining("do this after continuation") }),
+    );
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "start",
+        runId: "run-continuation",
+      });
+    });
+
+    expect(result.current.isRunning).toBe(true);
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "end",
+        runId: "run-continuation",
+      });
+    });
+
+    await waitFor(() => {
+      expect(gateway.request).toHaveBeenCalledWith(
+        "agent",
+        expect.objectContaining({ message: expect.stringContaining("do this after continuation") }),
+      );
+    });
+  });
+
+  it("adopts pending auto-continuation from chat history after a reload", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:session-tools-load-reload";
+    gateway.historyPayload = {
+      messages: [],
+      status: null,
+      activeRunId: null,
+      autoContinuationPending: {
+        kind: "tools_load",
+        scheduledAt: Date.now(),
+        expiresAt: Date.now() + 60_000,
+      },
+    };
+
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await waitFor(() => {
+      expect(result.current.isRunning).toBe(true);
+    });
+
+    await act(async () => {
+      await result.current.sendMessage("queued during reload gap");
+    });
+
+    expect(result.current.queuedCount).toBe(1);
+    expect(gateway.request).not.toHaveBeenCalledWith(
+      "agent",
+      expect.objectContaining({ message: expect.stringContaining("queued during reload gap") }),
+    );
+
+    gateway.historyPayload = { messages: [], status: null, activeRunId: null };
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "start",
+        runId: "run-continuation",
+      });
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "end",
+        runId: "run-continuation",
+      });
+    });
+
+    await waitFor(() => {
+      expect(gateway.request).toHaveBeenCalledWith(
+        "agent",
+        expect.objectContaining({ message: expect.stringContaining("queued during reload gap") }),
       );
     });
   });

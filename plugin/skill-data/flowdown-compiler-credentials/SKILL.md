@@ -99,7 +99,7 @@ session-bound mediator), do this in the artifact:
    SKILL.md bodies via `flow.runtime.skills.resolve` (workspace → role
    → global → child catalogue) and prepends them. The bound LLM does
    not need to call `skills_load` itself — the body is already in its
-   prompt. The `nano-skill-loading` / `universal-skills-manager`
+   prompt. The `nano-skill-loading` / `skill-marketplace`
    skills still apply for agents calling `skills_load` interactively
    (chat sessions etc.), not for flow runtime calls.
 

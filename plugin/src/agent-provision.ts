@@ -14,7 +14,7 @@ import * as fs from "fs/promises";
 import { writeConfigAtomic } from "./config-atomic-write.js";
 import { existsSync } from "fs";
 import * as path from "path";
-import * as os from "os";
+import { getConfigPath, getStateDir, statePath, workspaceDir } from "./openclaw-paths.js";
 import { bootstrapAgentWorkspace, cleanPassthroughWorkspace, seedMainAgentWorkspace, type AgentRole } from "./agent-workspace-bootstrap.js";
 import {
   getDefaultConfig,
@@ -35,8 +35,6 @@ import { listToolsForAgent } from "./dynamic-tools/catalogue.js";
 import { isActiveSandboxMode } from "./agent-sandbox.js";
 import { BUILTIN_PROFILES, type AgentProfile } from "./agent-registry.js";
 
-const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
-const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
 
 const AVATAR_FILENAME = "avatar.webp";
 const FLOWDOWN_COMPILER_AGENT_ID = "flowdown-compiler";
@@ -175,11 +173,11 @@ const CORE_AGENTS: AgentDef[] = BUILTIN_PROFILES.filter(
 }));
 
 function agentWorkspaceDir(agentId: string): string {
-  return path.join(OPENCLAW_DIR, "workspaces", agentId);
+  return workspaceDir(agentId);
 }
 
 function agentDir(agentId: string): string {
-  return path.join(OPENCLAW_DIR, "agents", agentId);
+  return statePath("agents", agentId);
 }
 
 function findAgent(config: Record<string, any>, agentId: string): Record<string, any> | undefined {
@@ -323,7 +321,7 @@ export async function ensureDebuggerAgent(
 ): Promise<void> {
   let raw: string;
   try {
-    raw = await fs.readFile(CONFIG_PATH, "utf-8");
+    raw = await fs.readFile(getConfigPath(), "utf-8");
   } catch {
     throw new Error("Could not read openclaw.json");
   }
@@ -380,7 +378,7 @@ export async function ensureDebuggerAgent(
   await copyAvatarToWorkspace(workspace, "general.webp", log);
 
   try {
-    await writeConfigAtomic(CONFIG_PATH, config);
+    await writeConfigAtomic(getConfigPath(), config);
     log.info("agent-provision: wrote debugger agent to openclaw.json");
   } catch (err) {
     throw new Error(`Failed to write openclaw.json: ${err}`);
@@ -393,7 +391,7 @@ export async function ensureCoreAgents(
   // Read config
   let raw: string;
   try {
-    raw = await fs.readFile(CONFIG_PATH, "utf-8");
+    raw = await fs.readFile(getConfigPath(), "utf-8");
   } catch {
     log.warn("agent-provision: could not read openclaw.json, skipping");
     return;
@@ -665,7 +663,7 @@ export async function ensureCoreAgents(
     // Re-read the config to avoid race conditions (OpenClaw may load the plugin
     // in multiple contexts). Apply our tool changes to the fresh config.
     try {
-      const freshRaw = await fs.readFile(CONFIG_PATH, "utf-8");
+      const freshRaw = await fs.readFile(getConfigPath(), "utf-8");
       const freshConfig = JSON.parse(freshRaw);
       if (Array.isArray(freshConfig.agents?.list)) {
         for (const agent of freshConfig.agents.list) {
@@ -681,9 +679,9 @@ export async function ensureCoreAgents(
             freshConfig.agents.list.push(ours);
           }
         }
-        await writeConfigAtomic(CONFIG_PATH, freshConfig);
+        await writeConfigAtomic(getConfigPath(), freshConfig);
       } else {
-        await writeConfigAtomic(CONFIG_PATH, config);
+        await writeConfigAtomic(getConfigPath(), config);
       }
       log.info("agent-provision: updated openclaw.json with core agents");
     } catch (err) {
@@ -700,7 +698,7 @@ export async function ensureCoreAgents(
   // `default: true`, or the first agent in the list). Fall back to the
   // legacy path if no config is available.
   const mainAgent = config.agents?.list?.find((a: any) => a.default) ?? config.agents?.list?.[0];
-  const defaultWorkspace = mainAgent?.workspace ?? path.join(OPENCLAW_DIR, "workspace");
+  const defaultWorkspace = mainAgent?.workspace ?? path.join(getStateDir(), "workspace");
   try {
     const seeded = await seedMainAgentWorkspace(defaultWorkspace);
     if (seeded.length > 0) {

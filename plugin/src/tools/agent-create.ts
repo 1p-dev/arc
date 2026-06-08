@@ -1,9 +1,9 @@
 import * as fs from "fs/promises";
 import * as path from "path";
-import * as os from "os";
 import { execFile as execFileCb } from "child_process";
 import { promisify } from "util";
 import { AgentCreateInput } from "../tool-schemas.js";
+import { getConfigPath, statePath, workspaceDir } from "../openclaw-paths.js";
 
 const execFile = promisify(execFileCb);
 
@@ -93,8 +93,6 @@ import { persistPreloadSkills, persistAgentProfile } from "./debug-utils.js";
 import { ensureDefaultGroup, assignAgentToGroup, linkCredentials } from "../security-groups.js";
 import { setAgentOwner } from "../agent-ownership.js";
 
-const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
-const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
 const AVATAR_FILENAME = "avatar.webp";
 
 /** Map domain to a bundled avatar asset filename. Falls back to planner.png. */
@@ -134,16 +132,16 @@ async function copyAvatarToWorkspace(workspace: string, domain: string): Promise
 }
 
 function agentWorkspaceDir(agentId: string): string {
-  return path.join(OPENCLAW_DIR, "workspaces", agentId);
+  return workspaceDir(agentId);
 }
 
 function agentDir(agentId: string): string {
-  return path.join(OPENCLAW_DIR, "agents", agentId);
+  return statePath("agents", agentId);
 }
 
 async function readConfigOrNull(): Promise<Record<string, any> | null> {
   try {
-    const raw = await fs.readFile(CONFIG_PATH, "utf-8");
+    const raw = await fs.readFile(getConfigPath(), "utf-8");
     return JSON.parse(raw);
   } catch {
     return null;

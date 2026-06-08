@@ -1,8 +1,8 @@
 ---
 name: skill-router
-description: "Read-only map of the platform's skill-management capabilities. Tells you what skills are, where they live, the cross-cutting rules that apply to every skill, and which sub-skill to load for a given task (author, install, refactor). Has no workflows of its own -- always defers to skill-learning, universal-skills-manager, or refactor-skill for actual work."
+description: "The map and single search entry for everything to do with skills: how skills work, where they live, and which sub-skill to load for any skill task. Covers the rules of writing skills (first principles), creating or authoring a skill with the operator (mechanics, research, testing), finding and importing a skill from a marketplace, refactoring or splitting a long skill, and configuring skill discovery. Activate when the user says: make a skill, create a skill, write a skill, build a skill, edit a skill, author a skill, capture this as a skill, how do I write a skill, find a skill, search for skills, install a skill, import a skill, refactor a skill, split a skill, the skills system. Load this first; it names the child sub-skill to load next."
 tier: core
-tags: [skills, routing, meta, map, reference]
+tags: [skills, routing, map, overview, create, author, write, edit, first-principles, marketplace, import, install, refactor, split, configure, capture, learn]
 metadata:
   openclaw:
     emoji: "\U0001F5FA"
@@ -10,81 +10,28 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Skill Router
+# Skill Router — how the skills system works
 
-This is a **map**, not a workflow. Read it to know what skill-management capabilities exist and where to find them. When you need to do anything, load the relevant sub-skill via `skills_load` or `skills_search`.
+A thin orientation map and the single search entry for skill work. The sub-skills below are **children of this router** (search surfaces only this map), so load this first, then load the one it names with `skills_load`.
 
-If you find yourself running an interactive loop or installing a file from this skill, stop -- you're in the wrong place. Load the sub-skill that owns that work.
+## How it works, briefly
 
-## What a skill is
+- A **skill** is stored experience -- the particular way *we* do a thing here (code, writing, a business process, a personal preference, a third-party system). It is a `SKILL.md` with frontmatter (the `description` is the routing signal) and instructions written to a future agent.
+- **Finding one to use:** `context_search` (your default first search) indexes every skill an agent can *use*. The skill-management skills below are children of this router, so search routes you here; load them by name.
+- **Loading:** always `skills_load` by name, never the file-reading tool. Full rule in `nano-skill-loading`.
+- **Where they live:** `plugin/skills/<name>/` (platform), `<workspace>/skills/<name>/` (workspace-local, overrides a platform skill of the same name), and the instance's `custom-skills/` directory for skills this instance's agents create and share -- kept out of the bundled set so a redeploy never clears them.
+- **The rules for writing one** live in `skill-first-principles`. This router holds none of them.
 
-A self-contained unit of agent capability. Lives at `plugin/skills/<name>/SKILL.md` (workspace-shared) or `<workspace>/skills/<name>/SKILL.md` (workspace-local). Contains:
+## Which skill owns what
 
-- **Frontmatter** -- `name`, `description`, `tier`, `tags`, `disable-model-invocation`. The description is the routing signal (see invariants below).
-- **Body** -- markdown instructions written *to a future agent*, not as documentation for a human.
-- **Optional sibling files** -- `REFERENCE.md`, `CREATING.md`, examples, scripts, templates. Loaded only when the SKILL.md links to them.
-
-## Where skills live -- the tier system
-
-| Tier | Loaded | Use for |
-|---|---|---|
-| `core` | Always (every prompt) | Foundational behaviour every agent needs (`nano-loop`, `work-router`, this router) |
-| `deferred` | On demand via `skills_search` / `skills_load` | Domain capability surfaced when its triggers fire |
-
-Workspace-local skills (`<workspace>/skills/`) override platform skills with the same name. Six precedence-ordered sources are documented in [plugin/docs/skills.md](../../docs/skills.md).
-
-## Triage -- which sub-skill owns what
-
-| If the operator wants to... | Load this skill |
+| Task | Load |
 |---|---|
-| Build a new skill interactively (training mode, Socratic co-design) | `skill-learning` |
-| Search marketplaces, install, sync between tools, package for cloud | `universal-skills-manager` |
-| Validate frontmatter, scan for security, run install mechanics | `universal-skills-manager` |
-| Split a too-long skill into router + sub-skills, audit a skill's shape | `refactor-skill` |
-| Just find a skill by topic at runtime | `skills_search` tool (no skill needed) |
-| Load one or more skills by exact name (batch when you know the names) | `skills_load` tool (no skill needed) |
-| Force-loaded skills for an agent role / template | edit the agent's `prompt-config.json` or template `skills.yaml` |
+| The rules -- how we write skills here | `skill-first-principles` |
+| Create or author a skill (co-design with the operator, the mechanics, testing) | `skill-learning` |
+| Capture a repeatable process (nano-loop already prompts this) | `skill-learning` |
+| Find and import a skill from a marketplace (SkillsMP / SkillHub / ClawHub) | `skill-marketplace` |
+| Split a too-long skill into router + subs, or audit its shape | `skill-refactor` |
+| Enable/disable a skill, change discovery dirs or load limits | `config-skills` |
+| Load skills correctly (and why the file tool is wrong) | `nano-skill-loading` |
 
-The two write paths -- `skill-learning` (author) and `universal-skills-manager` (mechanics) -- frequently chain: skill-learning runs the co-design loop, then hands off to universal-skills-manager for install / scan / refresh.
-
-`refactor-skill` is the third write path. It runs *during* save/edit, not as a separate flow -- both `skill-learning` and `universal-skills-manager` should surface it when the result is over the threshold.
-
-## Cross-cutting invariants -- apply to every skill
-
-These are facts about *all* skills, not any one operation. Carry them whenever you touch a SKILL.md.
-
-1. **Description is king.** ~80% of skill quality lives in the description -- it's the routing signal callers (human and agent) match against. Single-line, under 1024 chars, no `<` or `>`. Include the verbatim phrases the operator (or another agent) would use to invoke it.
-2. **Lean over long.** Target 100-150 lines for the SKILL.md core. Push detailed reference, examples, and API contracts into sibling files (`REFERENCE.md`, `CREATING.md`, intention-revealing names).
-3. **200-line refactor check.** When saving or editing a SKILL.md, check the line count. At >=200 lines, load `refactor-skill` and run an audit. The threshold is a heuristic; shape (mutually-exclusive branches) matters more than count, but past 200 you must at least look.
-4. **No credentials in the body.** Never hardcode API keys, tokens, OAuth secrets, or any other credential in SKILL.md, scripts, or examples. Collect via `user_prompt` `type: "secret"`; reference vault tokens by name. See `agent-security`.
-5. **Write to an agent, not a human.** Direct, imperative. Say "do X", not "this skill helps you do X". Future agents read it as instructions, not as docs.
-6. **Frontmatter contract is fragile.** Cloud platforms (claude.ai, ChatGPT) parse with strict YAML. Single-line description, no block scalars, flat metadata. `universal-skills-manager`'s `validate_frontmatter.py --fix` enforces this.
-7. **Workspace-shared vs workspace-local scope.** Default to workspace-shared (`plugin/skills/`). Use workspace-local (`<workspace>/skills/`) only when the skill is genuinely tied to one workspace's data or contracts.
-8. **`skills_refresh` after install.** Any new or moved SKILL.md needs a `skills_refresh` to land in the search index. Otherwise nothing can find it.
-9. **Never bypass `universal-skills-manager` for installs.** It runs the security scan (`scan_skill.py`) and atomic-write logic. Don't `cp` or `Write` skill files into the skills directory directly.
-10. **Never load a skill with the file-reading tool.** Use `skills_load({ skill: "name" })` or `skills_load({ skills: ["a", "b"] })` (batches many in one call). This applies even when `context_search` or `skills_search` returned a concrete path -- the path is a debug breadcrumb, not an instruction to Read it. `skills_load` resolves hidden `skill-data/` entries that the file tool cannot find and auto-attaches the skill's sibling `NOTES.md` (accumulated lessons). Reading the path with Read/cat returns a stale, partial skill. The only file-tool exception is editing a skill's source. Full rule lives in `nano-skill-loading`.
-
-## Where this fits with other routers
-
-- `work-router` -- META path explicitly routes "Skills" requests to `skill-learning` / `universal-skills-manager`. This router is the deeper map for that branch.
-- `flow-router`, `hyperframes-router`, `google-workspace` -- siblings; same pattern (read-only triage layer over a domain's sub-skills).
-
-## Where this fits with `nano-loop`
-
-`nano-loop`'s SAVE step routes new lessons to `skill-learning` ("if no skill covers this lesson, offer to create one"). That trigger fires *before* anything in this router runs -- the agent learns, decides to capture, then enters skill-learning's co-design loop. This router is read by the agent that wants to *understand the skill ecosystem*; nano-loop is read every turn.
-
-## Anti-patterns -- do not
-
-- **Run a workflow from this file.** It's a map. If you find yourself doing operator interaction, you missed the dispatch.
-- **Duplicate sub-skill content here.** The triage table names the sub-skill -- don't paste its procedures into the router.
-- **Treat the 200-line check as optional.** Either you ran the audit, or you didn't. "It looked fine" is not running the audit.
-- **Edit SKILL.md files outside this system.** Anything under `~/.claude/skills/`, `~/.codex/skills/`, etc. is a different ecosystem. This router is for `plugin/skills/` and `<workspace>/skills/` only.
-- **Bake credentials into a skill.** Re-route to `agent-security` and use the vault.
-
-## See also
-
-- [plugin/docs/skills.md](../../docs/skills.md) -- platform-level skill system docs (tiers, sources, RPC endpoints)
-- `skill-learning`, `universal-skills-manager`, `refactor-skill` -- the three write paths
-- `work-router` -- META path for skill requests
-- `agent-security` -- credential handling
-- `agent-memory` -- when a lesson should become a skill vs an engram entry
+Pick the one that matches and load it. Each owns its own rules and steps -- this router does not repeat them.

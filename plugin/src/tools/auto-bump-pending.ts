@@ -26,7 +26,14 @@ interface PendingEntry {
   scheduledAt: number;
 }
 
+export interface AutoContinuationPending {
+  kind: "tools_load";
+  scheduledAt: number;
+  expiresAt: number;
+}
+
 const PENDING: Map<string, PendingEntry> = new Map();
+const AUTO_CONTINUATION_PENDING: Map<string, AutoContinuationPending> = new Map();
 /**
  * Safety TTL so a leaked entry doesn't suppress real announces forever.
  * Sized to comfortably outlast a single LLM turn (LLM emits NO_REPLY, run
@@ -36,6 +43,7 @@ const PENDING: Map<string, PendingEntry> = new Map();
  * follow-up never fires (gateway restart mid-bump, scheduling crash, etc.).
  */
 const PENDING_TTL_MS = 300_000;
+const AUTO_CONTINUATION_PENDING_TTL_MS = 120_000;
 
 /**
  * Mark a session as having an auto-bump follow-up scheduled. Called
@@ -54,6 +62,31 @@ export function markAutoBumpPending(sessionKey: string, followUpRunId?: string):
  */
 export function clearAutoBumpPending(sessionKey: string): void {
   PENDING.delete(sessionKey);
+}
+
+export function markAutoContinuationPending(sessionKey: string, kind: "tools_load"): AutoContinuationPending {
+  const scheduledAt = Date.now();
+  const entry = {
+    kind,
+    scheduledAt,
+    expiresAt: scheduledAt + AUTO_CONTINUATION_PENDING_TTL_MS,
+  };
+  AUTO_CONTINUATION_PENDING.set(sessionKey, entry);
+  return entry;
+}
+
+export function clearAutoContinuationPending(sessionKey: string): void {
+  AUTO_CONTINUATION_PENDING.delete(sessionKey);
+}
+
+export function peekAutoContinuationPending(sessionKey: string): AutoContinuationPending | null {
+  const entry = AUTO_CONTINUATION_PENDING.get(sessionKey);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    AUTO_CONTINUATION_PENDING.delete(sessionKey);
+    return null;
+  }
+  return entry;
 }
 
 /**
@@ -98,4 +131,10 @@ export function peekAutoBumpPending(sessionKey: string): boolean {
 const g = globalThis as Record<string, unknown>;
 if (typeof g.__g1_hasAutoBumpPending !== "function") {
   g.__g1_hasAutoBumpPending = hasAutoBumpPending;
+}
+if (typeof g.__g1_peekAutoContinuationPending !== "function") {
+  g.__g1_peekAutoContinuationPending = peekAutoContinuationPending;
+}
+if (typeof g.__g1_clearAutoContinuationPending !== "function") {
+  g.__g1_clearAutoContinuationPending = clearAutoContinuationPending;
 }

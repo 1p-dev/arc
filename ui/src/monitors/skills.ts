@@ -36,10 +36,51 @@ export interface SkillEntry {
   requirements: SkillRequirements;
   missing: SkillRequirements;
   install: SkillInstallSpec[];
+  /** Directory the skill was loaded from. Present in skills.status payload. */
+  baseDir?: string;
+  /** Absolute path to the skill's SKILL.md. Present in skills.status payload. */
+  filePath?: string;
 }
 
 export interface SkillsState {
   skills: SkillEntry[];
+  /** Default-agent workspace dir; passed to skills.files so per-agent skills resolve. */
+  workspaceDir: string;
+}
+
+// ---------------------------------------------------------------------------
+// Categorisation
+// ---------------------------------------------------------------------------
+
+export type SkillCategory = "system" | "custom";
+
+/**
+ * Map a skill to an operator-facing category. Two buckets on the global page:
+ *
+ *   Custom  -- operator-authored skills, identified by *where they live*: the
+ *              `~/.openclaw/custom-skills` dir, the personal/project agent-skills
+ *              dirs, and per-agent workspace skills.
+ *   System  -- everything else. OpenClaw reserves the managed dir
+ *              (`~/.openclaw/skills`) for "system and plugin-bundled skills" and
+ *              operators are forbidden from installing there, so anything in the
+ *              managed / plugin-extra / openclaw-bundled dirs is platform. This
+ *              deliberately classifies *stale* platform skills too -- e.g. a
+ *              deprecated `agent-core` left behind in the managed dir after the
+ *              agent-core -> nano-* migration is still System, not Custom.
+ *
+ * Source values are set in openclaw/src/agents/skills/workspace.ts. Per-agent
+ * skills are managed on the agent page, so there is no separate Agent bucket.
+ */
+export function skillCategory(skill: SkillEntry): SkillCategory {
+  const baseDir = skill.baseDir ?? "";
+  const src = skill.source ?? "";
+  // Operator-authored locations -> Custom (checked first so a custom override
+  // of a platform-named skill still reads as Custom).
+  if (/[\\/]custom-skills[\\/]/.test(baseDir)) return "custom";
+  if (src.includes("personal") || src.includes("project")) return "custom";
+  if (src.includes("workspace")) return "custom";
+  // Platform-reserved dirs: managed, plugin-extra, openclaw-bundled.
+  return "system";
 }
 
 // ---------------------------------------------------------------------------
@@ -103,6 +144,7 @@ export class SkillsMonitor extends ResourceMonitor<SkillsState> {
     const payload = res.payload as SkillsStatusPayload;
     return {
       skills: payload.skills ?? [],
+      workspaceDir: payload.workspaceDir ?? "",
     };
   }
 

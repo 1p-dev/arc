@@ -10,12 +10,10 @@
  */
 import * as fs from "fs/promises";
 import * as path from "path";
-import * as os from "os";
-
-const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
+import { workspaceDir } from "../openclaw-paths.js";
 
 function agentWorkspaceDir(agentId: string): string {
-  return path.join(OPENCLAW_DIR, "workspaces", agentId);
+  return workspaceDir(agentId);
 }
 
 const VALID_KINDS = new Set(["observation", "request", "question"]);

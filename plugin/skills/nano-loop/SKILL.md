@@ -105,6 +105,13 @@ Sandboxed agents have a separate path -- see `sandbox-remember`.
 
 "I'll remember that" without a written record means you didn't remember it.
 
+### A repeatable process is a skill waiting to exist
+
+Skills aren't only for code or mistakes. They store any process worth doing more than once: "connect to my PC", "how I talk to a customer", "find my local weather", "the way we onboard a client". When you just did something the operator could want again, or they describe a routine, that's the signal.
+
+- **In conversation with the operator?** Offer it, simply, one line: *"Want me to remember how to do this, so I can just do it next time?"* On a yes, load `skill-learning` and follow it.
+- **In a background process or a long workflow, with no operator to ask?** Make the call yourself, load `skill-learning` and follow it, then report what you built to your coordinator (or in the result you hand back).
+
 ### Triggers -- any one means: stop, route, record, continue
 
 **Things went wrong (must record):**

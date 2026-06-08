@@ -9,9 +9,7 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import * as os from "os";
-
-const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
+import { getConfigPath, getWorkspacesDir } from "../openclaw-paths.js";
 
 function resolveWorkspace(agentId: string, config: Record<string, any>): string | null {
   const list = config?.agents?.list;
@@ -20,7 +18,7 @@ function resolveWorkspace(agentId: string, config: Record<string, any>): string 
   if (!agent) return null;
   return typeof agent.workspace === "string"
     ? agent.workspace
-    : path.join(OPENCLAW_DIR, "workspaces", agentId);
+    : path.join(getWorkspacesDir(), agentId);
 }
 
 export function createOnboardingCompleteTool(agentId: string) {
@@ -41,7 +39,7 @@ export function createOnboardingCompleteTool(agentId: string) {
       let config: Record<string, any>;
       try {
         config = JSON.parse(
-          await fs.readFile(path.join(OPENCLAW_DIR, "openclaw.json"), "utf-8"),
+          await fs.readFile(getConfigPath(), "utf-8"),
         );
       } catch {
         return { content: [{ type: "text", text: JSON.stringify({ error: "config_not_found" }) }] };

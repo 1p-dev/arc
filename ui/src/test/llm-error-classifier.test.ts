@@ -36,6 +36,38 @@ describe("classifyLLMError — transcript corruption", () => {
   });
 });
 
+describe("classifyLLMError — overloaded", () => {
+  // The exact string the user reported: a 529 server overload that upstream
+  // copy labels "· Rate limited", with the "(not your usage limit)" hint.
+  const OVERLOADED =
+    "API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited";
+
+  it("classifies the 529 overload as overloaded, not rate_limit", () => {
+    expect(classifyLLMError(OVERLOADED)?.type).toBe("overloaded");
+  });
+
+  it("classifies the bare overloaded_error / 529 shapes", () => {
+    expect(classifyLLMError('{"type":"overloaded_error","message":"busy"}')?.type)
+      .toBe("overloaded");
+    expect(classifyLLMError("Error 529: Overloaded")?.type).toBe("overloaded");
+    expect(classifyLLMError("The AI service is temporarily overloaded.")?.type)
+      .toBe("overloaded");
+  });
+
+  it("still classifies a genuine rate limit as rate_limit", () => {
+    expect(classifyLLMError("API rate limit reached. Please try again later.")?.type)
+      .toBe("rate_limit");
+  });
+
+  it("describeLLMError gives friendly, non-blaming copy and detects the provider", () => {
+    const cat = classifyLLMError("Anthropic is temporarily overloaded, try again shortly.")!;
+    expect(cat.type === "overloaded" && cat.provider).toBe("anthropic");
+    const copy = describeLLMError(cat);
+    expect(copy?.title).toMatch(/anthropic is busy/i);
+    expect(copy?.hint).toMatch(/not your usage limit/i);
+  });
+});
+
 describe("classifyLLMError — aborts", () => {
   it("classifies the bare SDK abort string as aborted, not timeout", () => {
     const cat = classifyLLMError("Request was aborted.");

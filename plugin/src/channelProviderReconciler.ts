@@ -27,8 +27,7 @@
 
 import * as fsSync from "node:fs";
 import { writeConfigAtomicSync } from "./config-atomic-write.js";
-import * as os from "node:os";
-import * as path from "node:path";
+import { getConfigPath } from "./openclaw-paths.js";
 import {
   listFlowProvidersByManagedBy,
   setFlowProviderState,
@@ -38,8 +37,6 @@ import {
 import { listOperatorChannelAdapters } from "./operatorChannel.js";
 import { findChannelByAddress } from "./runtime/contacts.js";
 
-const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
-const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
 const CHANNEL_PROVIDER_WORKSPACE_ID = "*";
 const RECONCILE_INTERVAL_MS = 60_000;
 
@@ -48,7 +45,7 @@ let _running = false;
 
 function readOpenClawConfig(): Record<string, unknown> | null {
   try {
-    const raw = fsSync.readFileSync(CONFIG_PATH, "utf-8");
+    const raw = fsSync.readFileSync(getConfigPath(), "utf-8");
     if (!raw.trim()) return null;
     return JSON.parse(raw);
   } catch {
@@ -95,7 +92,7 @@ export function parseChannelAdapterProviderId(providerId: string): ChannelAdapte
  * flips the channel-level `enabled`.
  */
 export function setChannelAdapterEnabled(target: ChannelAdapterTarget, enabled: boolean): void {
-  const raw = fsSync.readFileSync(CONFIG_PATH, "utf-8");
+  const raw = fsSync.readFileSync(getConfigPath(), "utf-8");
   const config = JSON.parse(raw) as Record<string, unknown>;
   const channels = isPlainObject(config.channels) ? config.channels : (config.channels = {} as Record<string, unknown>);
   const channelValueRaw = channels[target.channelId];
@@ -112,7 +109,7 @@ export function setChannelAdapterEnabled(target: ChannelAdapterTarget, enabled: 
   } else {
     throw new Error(`channel account "${target.channelId}/${target.accountId}" not found in openclaw.json`);
   }
-  writeConfigAtomicSync(CONFIG_PATH, config);
+  writeConfigAtomicSync(getConfigPath(), config);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

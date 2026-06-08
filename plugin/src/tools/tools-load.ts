@@ -26,7 +26,12 @@ import { getTool } from "../tool-registry.js";
 import { getToolset, listToolsets } from "../toolsets.js";
 import { extractGatewayChannelFromSessionKey } from "../session-key-channel.js";
 import { randomUUID } from "node:crypto";
-import { clearAutoBumpPending, markAutoBumpPending } from "./auto-bump-pending.js";
+import {
+  clearAutoBumpPending,
+  clearAutoContinuationPending,
+  markAutoBumpPending,
+  markAutoContinuationPending,
+} from "./auto-bump-pending.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -134,6 +139,7 @@ function scheduleAutoBump(
   // hit: job a09f4b50). The announce check itself consumes the marker; TTL
   // catches the case where the follow-up never reaches OpenClaw.
   markAutoBumpPending(sessionKey);
+  markAutoContinuationPending(sessionKey, "tools_load");
   // G1 patch (auto-yield-after-tools-load): end the current attempt NOW via the
   // fork's sessions_yield abort path (published on globalThis by attempt.ts), so
   // the auto-bump continuation below can fire WITHOUT the model emitting a bare
@@ -160,6 +166,7 @@ function scheduleAutoBump(
     pendingFlushes.delete(sessionKey);
     if (!flush || flush.loads.length === 0) {
       clearAutoBumpPending(sessionKey);
+      clearAutoContinuationPending(sessionKey);
       return;
     }
     incrementBump(sessionKey);
@@ -188,6 +195,7 @@ function scheduleAutoBump(
       // announce check on the current run-end consumes it.
       console.warn(`[tools_load] auto-bump delivery failed for ${sessionKey}: ${(error as Error).message}`);
       clearAutoBumpPending(sessionKey);
+      clearAutoContinuationPending(sessionKey);
     });
   });
 

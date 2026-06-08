@@ -1,0 +1,530 @@
+/**
+ * Boot profiler -- one place that records where startup time, CPU, and memory
+ * go, so we can optimise the gateway boot sequence (issue #89: the gateway
+ * grows past its memory request at boot and we need to know which subsystem
+ * dominates -- workspace watcher, skills-sync, search-doc build, etc.).
+ *
+ * Every boot step is wrapped with `bootTime` / `bootTimeSync` (or fed via
+ * `bootRecord` for code that already self-times, e.g. gateway-warmup). Each
+ * span captures:
+ *   - wall time   (elapsed ms)
+ *   - CPU time    (process.cpuUsage() delta -- tells compile/CPU work apart
+ *                  from disk/network waits)
+ *   - memory      (RSS + heapUsed delta, and the RSS after the span)
+ *
+ * A 250ms sampler records a process-wide RSS timeline + peak. Because a
+ * synchronously blocked event loop also blocks the sampler, a gap in the
+ * timeline (plus the last `[boot] start` log line) pinpoints the subsystem
+ * that owns a blocking stall -- directly the "6-minute log gap" in #89.
+ *
+ * Output (always on):
+ *   - `[boot] start name=...` before each span and `[boot] done name=... wall=
+ *     ... cpu=... rssΔ=... rss=...` after.
+ *   - a sorted summary table once boot settles (debounced), and again when
+ *     gateway-warmup reports ready.
+ *   - the full dataset as JSON at a single fixed path (overwritten every boot,
+ *     never timestamped -- no archive accumulates).
+ *
+ * State lives on globalThis: the plugin module is evaluated several times per
+ * process (hook ctx vs gateway ctx vs each agent ctx), so the profiler must be
+ * a process singleton -- the same pattern as the `__*` guards in boot/init.ts.
+ * Each unique span name is recorded only the FIRST time it completes, so the
+ * report stays a clean cold-boot picture despite register() firing ~6 times.
+ *
+ * No `api` dependency (only node builtins) so api-less modules -- skills-sync,
+ * events, search-documents -- can call it. All static imports (no static/dynamic
+ * mix; openclaw guardrail).
+ */
+
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as nodePath from "node:path";
+
+const MB = 1024 * 1024;
+const SAMPLE_INTERVAL_MS = 250;
+const SETTLE_DEBOUNCE_MS = 3000;
+// Keep sampling for a grace window after gateway-warmup reports ready, so the
+// t+15s startup-emit search-doc build (a #89 memory suspect) still lands in the
+// report on a fast cache-hit boot where "ready" fires within ~2s.
+const READY_GRACE_MS = 30_000;
+// Backstop wind-down for a boot that never reaches "ready" (e.g. a stall). Set
+// generously so it spans the multi-minute blocking gaps described in #89.
+const HARD_STOP_MS = 420_000;
+const MAX_SAMPLES = 8192;
+const MAX_TABLE_PRINTS = 5;
+const REPORT_PATH = nodePath.join(os.tmpdir(), "easy-boot-timing.json");
+
+type BootLogger = {
+  info?: (msg: string) => void;
+  warn?: (msg: string) => void;
+};
+
+export type BootSpan = {
+  name: string;
+  /** ms since process start when the span began. */
+  startOffsetMs: number;
+  wallMs: number;
+  cpuMs: number;
+  rssDeltaMb: number;
+  heapDeltaMb: number;
+  rssAfterMb: number;
+  status: "ok" | "fail";
+  error?: string;
+};
+
+type RssSample = { tOffsetMs: number; rssMb: number };
+
+type ProfilerState = {
+  /** process.uptime()*1000 at first profiler load = time spent in OpenClaw
+   *  core before our plugin first registered. */
+  anchorOffsetMs: number;
+  spans: BootSpan[];
+  seen: Set<string>;
+  samples: RssSample[];
+  peakRssMb: number;
+  logger: BootLogger;
+  sampler?: ReturnType<typeof setInterval>;
+  settleTimer?: ReturnType<typeof setTimeout>;
+  hardTimer?: ReturnType<typeof setTimeout>;
+  readyGraceTimer?: ReturnType<typeof setTimeout>;
+  firstSpanAt?: number;
+  tablePrints: number;
+  stopped: boolean;
+  heapSnapDone?: boolean;
+  lastGCAt?: number;
+  bootGCs?: number;
+};
+
+function nowMs(): number {
+  // ms since process start. Monotonic-ish and survives wall-clock changes.
+  return Math.round(process.uptime() * 1000);
+}
+
+function rssMb(): number {
+  return Math.round((process.memoryUsage().rss / MB) * 10) / 10;
+}
+
+// ---------------------------------------------------------------------------
+// Force-GC after each boot wave settles (#89 transient-spike mitigation)
+// ---------------------------------------------------------------------------
+// The boot RSS spike is V8 heap reservation + native compile scratch during
+// allocation churn; the live JS heap stays ~400-450MB throughout. V8 hands the
+// reserved pages back to the OS eventually (the spike self-resolves to ~680MB),
+// but slowly -- long enough for the k8s eviction selector to catch it. Forcing a
+// full GC right after each boot wave settles collapses the tail early, shrinking
+// the high-RSS window. GC only frees memory, so there is no OOM risk (unlike a
+// heap cap). Enabled at runtime via v8.setFlagsFromString so no --expose-gc
+// launch flag is needed. Escape hatch: EASY_BOOT_GC=off.
+
+let gcFn: (() => void) | null = null;
+let gcResolved = false;
+
+function getGC(): (() => void) | null {
+  if (gcResolved) return gcFn;
+  gcResolved = true;
+  try {
+    const existing = (globalThis as Record<string, unknown>).gc;
+    if (typeof existing === "function") {
+      gcFn = existing as () => void;
+      return gcFn;
+    }
+    const v8 = require("node:v8");
+    const vm = require("node:vm");
+    v8.setFlagsFromString("--expose-gc");
+    const g = vm.runInNewContext("gc");
+    gcFn = typeof g === "function" ? g : null;
+  } catch {
+    gcFn = null;
+  }
+  return gcFn;
+}
+
+// Opt-in (EASY_BOOT_GC=on) -- OFF by default. Measured ineffective for the #89
+// boot spike: a forced gc() frees the transient boot GARBAGE (heapUsed dropped
+// 2212->398MB in one call) but V8 keeps the freed pages reserved, so RSS barely
+// moves (~80MB). Kept as a diagnostic (it logs heapUsed vs rss so you can see the
+// garbage-vs-reservation split), not a fix. Throttled + capped + sampler-only, so
+// runtime is never touched even when enabled.
+function samplerGC(st: ProfilerState, rssNow: number): void {
+  if (process.env.EASY_BOOT_GC !== "on") return;
+  if (rssNow < 1500) return;
+  if ((st.bootGCs ?? 0) >= 10) return;
+  if (nowMs() - (st.lastGCAt ?? 0) < 3000) return;
+  st.lastGCAt = nowMs();
+  st.bootGCs = (st.bootGCs ?? 0) + 1;
+  const gc = getGC();
+  if (!gc) { st.logger.warn?.(`[boot] gc UNAVAILABLE (rss=${rssNow}MB)`); return; }
+  const heapBefore = Math.round(process.memoryUsage().heapUsed / MB);
+  try { gc(); } catch (err) { st.logger.warn?.(`[boot] gc threw: ${err}`); return; }
+  const after = rssMb();
+  const heapAfter = Math.round(process.memoryUsage().heapUsed / MB);
+  st.logger.info?.(
+    `[boot] gc #${st.bootGCs}: rss ${rssNow}->${after}MB (Δ${Math.round(rssNow - after)}) ` +
+      `heapUsed ${heapBefore}->${heapAfter}MB`,
+  );
+}
+
+function getState(): ProfilerState {
+  const g = globalThis as Record<string, unknown>;
+  let st = g.__easyBootProfiler as ProfilerState | undefined;
+  if (!st) {
+    st = {
+      anchorOffsetMs: nowMs(),
+      spans: [],
+      seen: new Set<string>(),
+      samples: [],
+      peakRssMb: rssMb(),
+      logger: { info: (m) => console.log(m), warn: (m) => console.warn(m) },
+      tablePrints: 0,
+      stopped: false,
+    };
+    g.__easyBootProfiler = st;
+  }
+  return st;
+}
+
+/** Point the profiler at the plugin logger (else it falls back to console). */
+export function setBootLogger(logger: BootLogger): void {
+  const st = getState();
+  if (logger && (logger.info || logger.warn)) st.logger = logger;
+}
+
+/** ms spent in OpenClaw core before our plugin first loaded. */
+export function bootStartOffsetMs(): number {
+  return getState().anchorOffsetMs;
+}
+
+function ensureSampler(st: ProfilerState): void {
+  if (st.sampler || st.stopped) return;
+  st.firstSpanAt ??= nowMs();
+  const sampler = setInterval(() => {
+    const r = rssMb();
+    if (r > st.peakRssMb) st.peakRssMb = r;
+    if (st.samples.length < MAX_SAMPLES) st.samples.push({ tOffsetMs: nowMs(), rssMb: r });
+    samplerGC(st, r);
+    // #89 spike attribution: when EASY_BOOT_HEAPSNAPSHOT=1, write ONE heap
+    // snapshot the moment RSS crosses 1.5GB -- i.e. at the transient boot peak
+    // (steady state is well under this, so it only fires during a real spike).
+    if (!st.heapSnapDone && r > 1500 && process.env.EASY_BOOT_HEAPSNAPSHOT === "1") {
+      st.heapSnapDone = true;
+      void (async () => {
+        try {
+          const v8 = await import("node:v8");
+          const p = `/tmp/heap-peak-${Math.round(r)}MB.heapsnapshot`;
+          v8.writeHeapSnapshot(p);
+          st.logger.info?.(`[heap] PEAK snapshot at rss=${r}MB written: ${p}`);
+        } catch (err) {
+          st.logger.warn?.(`[heap] peak snapshot failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      })();
+    }
+  }, SAMPLE_INTERVAL_MS);
+  sampler.unref?.();
+  st.sampler = sampler;
+
+  const hard = setTimeout(() => emitReport("hard-stop"), HARD_STOP_MS);
+  hard.unref?.();
+  st.hardTimer = hard;
+}
+
+function commitSpan(st: ProfilerState, span: BootSpan): void {
+  if (span.rssAfterMb > st.peakRssMb) st.peakRssMb = span.rssAfterMb;
+  // First-occurrence only: keep the cold-boot picture clean despite repeated
+  // register() passes and runtime re-invocations of wrapped helpers.
+  if (st.seen.has(span.name)) return;
+  st.seen.add(span.name);
+  st.spans.push(span);
+  scheduleEmit(st);
+}
+
+function logDone(st: ProfilerState, span: BootSpan): void {
+  const sign = span.rssDeltaMb >= 0 ? "+" : "";
+  st.logger.info?.(
+    `[boot] done name=${span.name} wall=${span.wallMs}ms cpu=${span.cpuMs}ms ` +
+      `rssΔ=${sign}${span.rssDeltaMb}MB rss=${span.rssAfterMb}MB` +
+      (span.status === "fail" ? ` status=fail` : ""),
+  );
+}
+
+/** Time an async boot step. Records once per unique name; re-throws errors. */
+export async function bootTime<T>(name: string, fn: () => Promise<T>): Promise<T> {
+  const st = getState();
+  // After boot winds down the wrappers are pass-throughs -- the same helpers
+  // sit on runtime hot paths (e.g. workspace reindex) and must add nothing.
+  if (st.stopped) return fn();
+  ensureSampler(st);
+  const firstTime = !st.seen.has(name);
+  if (firstTime) st.logger.info?.(`[boot] start name=${name} rss=${rssMb()}MB`);
+  const startOffsetMs = nowMs();
+  const cpu0 = process.cpuUsage();
+  const mem0 = process.memoryUsage();
+  let status: "ok" | "fail" = "ok";
+  let error: string | undefined;
+  try {
+    return await fn();
+  } catch (err) {
+    status = "fail";
+    error = err instanceof Error ? err.message : String(err);
+    throw err;
+  } finally {
+    const span = buildSpan(name, startOffsetMs, cpu0, mem0, status, error);
+    if (firstTime) logDone(st, span);
+    commitSpan(st, span);
+  }
+}
+
+/** Time a synchronous boot step. Records once per unique name; re-throws errors. */
+export function bootTimeSync<T>(name: string, fn: () => T): T {
+  const st = getState();
+  if (st.stopped) return fn();
+  ensureSampler(st);
+  const firstTime = !st.seen.has(name);
+  if (firstTime) st.logger.info?.(`[boot] start name=${name} rss=${rssMb()}MB`);
+  const startOffsetMs = nowMs();
+  const cpu0 = process.cpuUsage();
+  const mem0 = process.memoryUsage();
+  let status: "ok" | "fail" = "ok";
+  let error: string | undefined;
+  try {
+    return fn();
+  } catch (err) {
+    status = "fail";
+    error = err instanceof Error ? err.message : String(err);
+    throw err;
+  } finally {
+    const span = buildSpan(name, startOffsetMs, cpu0, mem0, status, error);
+    if (firstTime) logDone(st, span);
+    commitSpan(st, span);
+  }
+}
+
+function buildSpan(
+  name: string,
+  startOffsetMs: number,
+  cpu0: NodeJS.CpuUsage,
+  mem0: NodeJS.MemoryUsage,
+  status: "ok" | "fail",
+  error: string | undefined,
+): BootSpan {
+  const cpu = process.cpuUsage(cpu0);
+  const mem1 = process.memoryUsage();
+  return {
+    name,
+    startOffsetMs,
+    wallMs: nowMs() - startOffsetMs,
+    cpuMs: Math.round((cpu.user + cpu.system) / 1000),
+    rssDeltaMb: Math.round(((mem1.rss - mem0.rss) / MB) * 10) / 10,
+    heapDeltaMb: Math.round(((mem1.heapUsed - mem0.heapUsed) / MB) * 10) / 10,
+    rssAfterMb: Math.round((mem1.rss / MB) * 10) / 10,
+    status,
+    error,
+  };
+}
+
+/** Feed a pre-measured span (for code that already self-times, e.g. warmup). */
+export function bootRecord(span: Partial<BootSpan> & { name: string; wallMs: number }): void {
+  const st = getState();
+  if (st.stopped) return;
+  ensureSampler(st);
+  const full: BootSpan = {
+    name: span.name,
+    startOffsetMs: span.startOffsetMs ?? nowMs() - span.wallMs,
+    wallMs: span.wallMs,
+    cpuMs: span.cpuMs ?? 0,
+    rssDeltaMb: span.rssDeltaMb ?? 0,
+    heapDeltaMb: span.heapDeltaMb ?? 0,
+    rssAfterMb: span.rssAfterMb ?? rssMb(),
+    status: span.status ?? "ok",
+    error: span.error,
+  };
+  if (!st.seen.has(full.name)) logDone(st, full);
+  commitSpan(st, full);
+}
+
+// ---------------------------------------------------------------------------
+// Bounded-concurrency boot scheduler
+// ---------------------------------------------------------------------------
+// runBootSequence + register() fire ~12 heavy async tasks at once. Unbounded,
+// they saturate the event loop and inflate every wall time 3-5x (the #89 live
+// trace shows nearly every task starting at ~+98s and running 38-95s under
+// mutual contention). Routing the heavy ones through a small semaphore caps how
+// many run concurrently, keeping the loop responsive and the peak RSS lower.
+//
+// Concurrency: EASY_BOOT_CONCURRENCY overrides; 0 disables the bound (restores
+// the old fire-everything-at-once behaviour); default = cpus-1 (min 3).
+
+type LimiterState = { active: number; max: number; queue: Array<() => void> };
+
+function bootConcurrency(): number {
+  const raw = process.env.EASY_BOOT_CONCURRENCY;
+  if (raw !== undefined && raw.trim() !== "") {
+    const n = Number(raw);
+    if (Number.isFinite(n)) return n <= 0 ? Infinity : n;
+  }
+  // Default 2: a mai sweep showed boot peak RSS plateaus at concurrency 2
+  // (cutting ~560MB of boot-task stacking vs cpus-1, with no further gain at 1).
+  // The boot tasks are mostly IO/compile-bound, so 2 in flight balances
+  // de-contention against wall time. Override with EASY_BOOT_CONCURRENCY.
+  return 2;
+}
+
+function getLimiter(): LimiterState {
+  const g = globalThis as Record<string, unknown>;
+  let lim = g.__easyBootLimiter as LimiterState | undefined;
+  if (!lim) {
+    lim = { active: 0, max: bootConcurrency(), queue: [] };
+    g.__easyBootLimiter = lim;
+  }
+  return lim;
+}
+
+async function acquireSlot(lim: LimiterState): Promise<void> {
+  if (lim.active < lim.max) {
+    lim.active++;
+    return;
+  }
+  await new Promise<void>((resolve) => lim.queue.push(resolve));
+  lim.active++;
+}
+
+function releaseSlot(lim: LimiterState): void {
+  lim.active--;
+  const next = lim.queue.shift();
+  if (next) next();
+}
+
+/**
+ * Run a heavy boot task through the shared concurrency limiter, timed like
+ * bootTime. The recorded wall is execution time after acquiring a slot (queue
+ * wait is excluded, but the later startOffsetMs reflects when it actually ran).
+ * After boot winds down this is a pass-through, same as the timing wrappers.
+ */
+export async function bootRun<T>(name: string, fn: () => Promise<T>): Promise<T> {
+  const st = getState();
+  if (st.stopped) return fn();
+  const lim = getLimiter();
+  await acquireSlot(lim);
+  try {
+    return await bootTime(name, fn);
+  } finally {
+    releaseSlot(lim);
+  }
+}
+
+function scheduleEmit(st: ProfilerState): void {
+  if (st.stopped) return;
+  if (st.settleTimer) clearTimeout(st.settleTimer);
+  const t = setTimeout(() => emitReport("settle"), SETTLE_DEBOUNCE_MS);
+  t.unref?.();
+  st.settleTimer = t;
+}
+
+/** Force an immediate emit (e.g. gateway-warmup ready transition). */
+export function bootEmitNow(reason: string): void {
+  emitReport(reason);
+}
+
+function emitReport(reason: string): void {
+  const st = getState();
+  if (st.spans.length === 0) return;
+
+  writeJsonReport(st, reason);
+
+  // Cap full-table prints so a long boot with trickling background spans
+  // doesn't spam journald; the JSON is always rewritten with the latest data.
+  if (st.tablePrints >= MAX_TABLE_PRINTS) {
+    st.logger.info?.(`[boot] report updated (${st.spans.length} spans, reason=${reason}) -> ${REPORT_PATH}`);
+  } else {
+    st.tablePrints++;
+    logSummary(st, reason);
+  }
+
+  // Don't wind down immediately on "ready": keep the sampler alive for a grace
+  // window so late background spans (the t+15s search-doc build) still land.
+  if (reason === "ready" && !st.readyGraceTimer && !st.stopped) {
+    const t = setTimeout(() => stopProfiler(st, "ready-grace"), READY_GRACE_MS);
+    t.unref?.();
+    st.readyGraceTimer = t;
+  }
+  if (reason === "hard-stop") stopProfiler(st, "hard-stop");
+}
+
+/** Final wind-down: write the last report and stop the sampler/timers so the
+ *  profiler doesn't tick for the life of a long-lived gateway process. */
+function stopProfiler(st: ProfilerState, why: string): void {
+  if (st.stopped) return;
+  st.stopped = true;
+  writeJsonReport(st, why);
+  if (st.sampler) clearInterval(st.sampler);
+  if (st.hardTimer) clearTimeout(st.hardTimer);
+  if (st.settleTimer) clearTimeout(st.settleTimer);
+  if (st.readyGraceTimer) clearTimeout(st.readyGraceTimer);
+}
+
+function pad(s: string, n: number): string {
+  return s.length >= n ? s : s + " ".repeat(n - s.length);
+}
+function padL(s: string, n: number): string {
+  return s.length >= n ? s : " ".repeat(n - s.length) + s;
+}
+
+function logSummary(st: ProfilerState, reason: string): void {
+  const totalCpu = st.spans.reduce((a, s) => a + s.cpuMs, 0);
+  const lastEnd = Math.max(...st.spans.map((s) => s.startOffsetMs + s.wallMs));
+
+  const lines: string[] = [];
+  lines.push(
+    `[boot] ===== boot timing summary (reason=${reason}) ===== ` +
+      `core-before-plugin=${st.anchorOffsetMs}ms spans=${st.spans.length} ` +
+      `peakRss=${st.peakRssMb}MB nowRss=${rssMb()}MB cpuTotal=${totalCpu}ms lastEnd=+${lastEnd}ms`,
+  );
+
+  const header =
+    `  ${pad("name", 34)} ${padL("start", 8)} ${padL("wall", 8)} ${padL("cpu", 7)} ${padL("rssΔ", 8)} ${padL("rss", 8)}`;
+
+  // Primary view: by wall time.
+  lines.push("[boot] -- by wall time --");
+  lines.push(header);
+  for (const s of [...st.spans].sort((a, b) => b.wallMs - a.wallMs)) lines.push(rowFor(s));
+
+  // #89 view: by RSS delta.
+  lines.push("[boot] -- by RSS delta (memory) --");
+  for (const s of [...st.spans].sort((a, b) => b.rssDeltaMb - a.rssDeltaMb)) lines.push(rowFor(s));
+
+  // CPU view.
+  lines.push("[boot] -- by CPU time --");
+  for (const s of [...st.spans].sort((a, b) => b.cpuMs - a.cpuMs)) lines.push(rowFor(s));
+
+  for (const l of lines) st.logger.info?.(l);
+}
+
+function rowFor(s: BootSpan): string {
+  const sign = s.rssDeltaMb >= 0 ? "+" : "";
+  const flag = s.status === "fail" ? " FAIL" : "";
+  return (
+    `  ${pad(s.name, 34)} ${padL(`+${s.startOffsetMs}`, 8)} ${padL(`${s.wallMs}ms`, 8)} ` +
+    `${padL(`${s.cpuMs}ms`, 7)} ${padL(`${sign}${s.rssDeltaMb}MB`, 8)} ${padL(`${s.rssAfterMb}MB`, 8)}${flag}`
+  );
+}
+
+function writeJsonReport(st: ProfilerState, reason: string): void {
+  const report = {
+    generatedAtUptimeMs: nowMs(),
+    reason,
+    coreBeforePluginMs: st.anchorOffsetMs,
+    peakRssMb: st.peakRssMb,
+    nowRssMb: rssMb(),
+    cpuTotalMs: st.spans.reduce((a, s) => a + s.cpuMs, 0),
+    spanCount: st.spans.length,
+    spans: st.spans,
+    rssTimeline: st.samples,
+  };
+  try {
+    // Single fixed path, truncated + overwritten every boot. No archive.
+    fs.writeFileSync(REPORT_PATH, JSON.stringify(report, null, 2));
+  } catch (err) {
+    st.logger.warn?.(`[boot] failed to write ${REPORT_PATH}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+export const __reportPath = REPORT_PATH;

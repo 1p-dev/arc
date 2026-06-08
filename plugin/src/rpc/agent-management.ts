@@ -1,8 +1,8 @@
 import * as fs from "fs/promises";
 import { writeConfigAtomic } from "../config-atomic-write.js";
-import * as os from "os";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import { getConfigPath, getStateDir, getWorkspacesDir, statePath } from "../openclaw-paths.js";
 
 import { createAgentCreateTool } from "../tools/agent-create.js";
 import { registerAgentToolsRpc } from "../tools/agent-tools-rpc.js";
@@ -64,7 +64,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     let toolsConfigMap = new Map<string, { profile?: string; allow?: string[]; alsoAllow?: string[]; deny?: string[] }>();
     let globalToolsConfig: { profile?: string; allow?: string[]; alsoAllow?: string[]; deny?: string[] } = {};
     try {
-      const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+      const configPath = getConfigPath();
       const raw = await fs.readFile(configPath, "utf-8");
       const config = JSON.parse(raw);
 
@@ -172,7 +172,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     if (buffer.length > 2 * 1024 * 1024) { respond(false, { error: "avatar too large (max 2 MB)" }); return; }
 
     // Resolve the agent's workspace directory from openclaw.json
-    const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+    const configPath = getConfigPath();
     let config: any;
     try {
       config = JSON.parse(await fs.readFile(configPath, "utf-8"));
@@ -183,7 +183,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     const agentEntry = (config?.agents?.list ?? []).find((a: any) => a.id === agentId);
     if (!agentEntry) { respond(false, { error: "agent_not_found" }); return; }
 
-    const workspace = agentEntry.workspace ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+    const workspace = agentEntry.workspace ?? nodePath.join(getWorkspacesDir(), agentId);
     const avatarPath = nodePath.join(workspace, "avatar.webp");
 
     try {
@@ -490,7 +490,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
        .replace(/^-+|-+$/g, "");
     let existingIds = new Set<string>();
     try {
-      const cfgPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+      const cfgPath = getConfigPath();
       const cfg = JSON.parse(await fs.readFile(cfgPath, "utf-8"));
       existingIds = new Set<string>(
         (cfg.agents?.list ?? []).map((a: any) => a?.id).filter(Boolean),
@@ -716,7 +716,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       //      already customised.
       if (draft.sourceTemplateId) {
         try {
-          const openclawHome = nodePath.join(os.homedir(), ".openclaw");
+          const openclawHome = getStateDir();
           const globalSkillsDir = nodePath.join(openclawHome, "skills");
           // Resolve the pack source dir (bundled plugin install).
           const thisFile = new URL(import.meta.url).pathname;
@@ -810,7 +810,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
             // which agent_create already set.
             if (filename === "avatar.png") {
               try {
-                const cfgPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+                const cfgPath = getConfigPath();
                 const cfg = JSON.parse(await fs.readFile(cfgPath, "utf-8"));
                 const entry = (cfg.agents?.list ?? []).find((a: any) => a.id === newAgentId);
                 if (entry?.identity) {
@@ -865,7 +865,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     if (!agentId) { respond(false, { error: "missing agentId" }); return; }
 
     // Prevent deleting the default/main agent
-    const configPath = nodePath.join(os.homedir(), ".openclaw", "openclaw.json");
+    const configPath = getConfigPath();
     let config: any;
     try {
       config = JSON.parse(await fs.readFile(configPath, "utf-8"));
@@ -879,7 +879,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       respond(false, { error: "cannot_delete_default", message: "Cannot delete the default agent." }); return;
     }
 
-    const agentWorkspace = agentEntry.workspace ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", agentId);
+    const agentWorkspace = agentEntry.workspace ?? nodePath.join(getWorkspacesDir(), agentId);
     const { getDb } = await import("../db.js");
     const db = getDb();
 
@@ -968,14 +968,14 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       unregisterAgent(agentId);
     } catch { /* non-critical */ }
     try {
-      const agentDir = nodePath.join(os.homedir(), ".openclaw", "agents", agentId);
+      const agentDir = statePath("agents", agentId);
       const profilePath = nodePath.join(agentDir, "profile.json");
       await fs.unlink(profilePath).catch(() => {});
     } catch { /* non-critical */ }
 
     // 7) Remove from plugin-state.json (preloadSkills)
     try {
-      const pluginStatePath = nodePath.join(os.homedir(), ".openclaw", "extensions", "team-orchestration", "plugin-state.json");
+      const pluginStatePath = statePath("extensions", "team-orchestration", "plugin-state.json");
       const raw = await fs.readFile(pluginStatePath, "utf-8");
       const state = JSON.parse(raw);
       if (state.preloadSkills?.[agentId]) {
@@ -986,13 +986,13 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
 
     // 8) Move workspace + agent dirs to trash (before the config prune below)
     try {
-      const trashBase = nodePath.join(os.homedir(), ".openclaw", ".trash");
+      const trashBase = statePath(".trash");
       await fs.mkdir(trashBase, { recursive: true });
       const ts = Date.now();
       if (agentWorkspace) {
         try { await fs.rename(agentWorkspace, nodePath.join(trashBase, `ws-${agentId}-${ts}`)); } catch { /* best effort */ }
       }
-      const agentDir = nodePath.join(os.homedir(), ".openclaw", "agents", agentId);
+      const agentDir = statePath("agents", agentId);
       try { await fs.rename(agentDir, nodePath.join(trashBase, `agent-${agentId}-${ts}`)); } catch { /* best effort */ }
     } catch { /* non-critical */ }
 

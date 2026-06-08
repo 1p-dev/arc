@@ -236,6 +236,57 @@ Get-EventLog -LogName System -Newest 50
 
 For OBS / camera issues, combine this skill with the `obs-studio` skill: use OBS WebSocket to inspect scenes and sources, and Windows SSH to inspect USB / camera driver state and process locks.
 
+## Use encoded PowerShell for anything non-trivial
+
+A command travels through three layers of quoting before it runs: bash on Easy, the SSH transport, then PowerShell on Windows. Each layer can mangle quotes, and the failures are silent -- a `-match 'rustdesk'` quietly loses its quotes, a path with spaces splits into two arguments. This is the root cause of most messy first attempts.
+
+For anything beyond a one-line `Get-*`, build the script as a here-document, base64-encode it as UTF-16LE, and pass it with `-EncodedCommand`. The encoded blob has no quotes, spaces, or newlines for the lower layers to break:
+
+```bash
+ENC=$(python3 - <<'PY'
+import base64
+script = r'''
+Get-Process | Where-Object { $_.ProcessName -match 'rustdesk' } |
+  Select-Object ProcessName,Id,Path | Format-Table -AutoSize
+'''
+print(base64.b64encode(script.encode('utf-16le')).decode())
+PY
+)
+
+ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new \
+  '<username>@<host-or-ip>' \
+  "powershell -NoProfile -OutputFormat Text -ExecutionPolicy Bypass -EncodedCommand $ENC"
+```
+
+`-EncodedCommand` must be passed as an argument, not piped via stdin. Use UTF-16LE encoding -- that is what PowerShell expects; UTF-8 will fail to decode.
+
+## Launching GUI apps in the active Windows session
+
+SSH commands run in non-interactive session 0, with no desktop attached. A GUI app (RustDesk, OBS, a browser) started with `Start-Process` may exit immediately or launch where the logged-in user cannot see it. To put it on the operator's actual screen, hand it to the active console session via a temporary scheduled task whose principal is the interactive user.
+
+Check there is one first: `quser` must show a row in state `Active` on a `console` session, and that row's username is who you launch as. If nobody is logged in at the machine, there is no desktop to launch into -- stop and ask the operator to log in.
+
+Register a one-shot task, run it, then verify. Send this via the encoded transport above:
+
+```powershell
+$task = 'EasyStartRustDesk'
+$exe  = 'C:\Program Files\RustDesk\RustDesk.exe'
+
+Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
+$action    = New-ScheduledTaskAction -Execute $exe -WorkingDirectory (Split-Path $exe)
+$trigger   = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5)
+$principal = New-ScheduledTaskPrincipal -UserId '<desktopuser>' -LogonType Interactive -RunLevel Limited
+Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Principal $principal -Force | Out-Null
+Start-ScheduledTask -TaskName $task
+
+Start-Sleep -Seconds 5
+Get-Process | Where-Object { $_.ProcessName -match 'rustdesk' } | Select-Object ProcessName,Id,Path
+```
+
+The two non-obvious parts: `-LogonType Interactive` is what lands the app in the visible desktop rather than headless session 0; and the `ScheduledTasks` cmdlets take the executable as a real argument, unlike `schtasks /Create`, whose command-line quoting breaks on paths with spaces such as `C:\Program Files\...`. End on the `Get-Process` check so success is a definite signal, not an assumption.
+
+The executable path and the interactive username are operator-specific -- discover them (the path via a recursive search under `C:\Program Files*` and `%LOCALAPPDATA%` if unknown) and save them to memory rather than hard-coding here.
+
 ## What to record after a successful setup
 
 Once a Windows machine is set up and working, save the connection facts (host / IP, username, whether the account is admin, which key file the key landed in) to the operator's memory system so future sessions don't have to redo the discovery. Do **not** save them in this skill file -- those are operator-specific and belong in memory, not in committed skill text.

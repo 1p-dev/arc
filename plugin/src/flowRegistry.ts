@@ -238,9 +238,100 @@ export function countRuns(params: ListRunsParams = {}): number {
   return row ? Number(row.n) : 0;
 }
 
+/** Run statuses that are NOT terminal -- a run in one of these is still live. */
+export const NON_TERMINAL_RUN_STATUSES = ["running", "suspended", "awaiting_child"] as const;
+
+export interface ClearRunsParams {
+  workspaceId?: string;
+  flowName?: string;
+  /** Restrict to these statuses. Non-terminal statuses are ignored (never cleared). */
+  status?: FlowRunStatus | FlowRunStatus[];
+  /** Only clear terminal runs whose completedAt (fallback startedAt) is older than now - olderThanMs. */
+  olderThanMs?: number;
+}
+
+export interface ClearRunsResult {
+  /** flow_runs rows deleted. */
+  deleted: number;
+  /** Non-terminal runs that matched the filter and were protected (not deleted). */
+  skipped: number;
+  eventsDeleted: number;
+  waitsDeleted: number;
+}
+
+/**
+ * Clear terminal flow-run history (#81). Deletes the matching `flow_runs` rows
+ * together with their `flow_events` and `flow_run_waits` in a single
+ * transaction. NEVER deletes a non-terminal run (running/suspended/
+ * awaiting_child); those are counted in `skipped`. This is the single source of
+ * truth -- the `flow.runs.clear` gateway method AND the `flow_runs_clear` agent
+ * tool both call it.
+ */
+export function clearRuns(params: ClearRunsParams = {}): ClearRunsResult {
+  const db = getDb();
+  const nt = NON_TERMINAL_RUN_STATUSES as readonly string[];
+  const ntPlaceholders = nt.map(() => "?").join(",");
+
+  // Shared filter: workspace / flow / age. (Never an empty WHERE on its own --
+  // the status guard below is always appended, so we can't wipe live runs.)
+  const filter: string[] = [];
+  const fargs: SQLInputValue[] = [];
+  if (params.workspaceId) { filter.push("workspaceId = ?"); fargs.push(params.workspaceId); }
+  if (params.flowName) { filter.push("flowName = ?"); fargs.push(params.flowName); }
+  if (typeof params.olderThanMs === "number" && Number.isFinite(params.olderThanMs)) {
+    const cutoff = new Date(Date.now() - Math.max(0, params.olderThanMs)).toISOString();
+    filter.push("COALESCE(completedAt, startedAt) < ?");
+    fargs.push(cutoff);
+  }
+
+  // Optional caller-requested status restriction -- terminal subset only.
+  let requestedTerminal: string[] | null = null;
+  if (params.status) {
+    const arr = (Array.isArray(params.status) ? params.status : [params.status]).filter(Boolean) as string[];
+    requestedTerminal = arr.filter((s) => !nt.includes(s));
+  }
+
+  // `skipped`: non-terminal runs that matched the filter (protected).
+  const skipWhere = [...filter, `status IN (${ntPlaceholders})`].join(" AND ");
+  const skipRow = db.prepare(`SELECT COUNT(*) AS n FROM flow_runs WHERE ${skipWhere}`).get(...fargs, ...nt) as
+    | { n: number | bigint }
+    | undefined;
+  const skipped = skipRow ? Number(skipRow.n) : 0;
+
+  // Terminal selection to delete.
+  const termClauses = [...filter, `status NOT IN (${ntPlaceholders})`];
+  const termArgs: SQLInputValue[] = [...fargs, ...nt];
+  if (requestedTerminal) {
+    if (requestedTerminal.length === 0) {
+      return { deleted: 0, skipped, eventsDeleted: 0, waitsDeleted: 0 };
+    }
+    termClauses.push(`status IN (${requestedTerminal.map(() => "?").join(",")})`);
+    termArgs.push(...requestedTerminal);
+  }
+  const termWhere = `WHERE ${termClauses.join(" AND ")}`;
+  const subSelect = `SELECT id FROM flow_runs ${termWhere}`;
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const ev = db.prepare(`DELETE FROM flow_events WHERE runId IN (${subSelect})`).run(...termArgs);
+    const wt = db.prepare(`DELETE FROM flow_run_waits WHERE runId IN (${subSelect})`).run(...termArgs);
+    const rn = db.prepare(`DELETE FROM flow_runs ${termWhere}`).run(...termArgs);
+    db.exec("COMMIT");
+    return {
+      deleted: Number(rn.changes ?? 0),
+      skipped,
+      eventsDeleted: Number(ev.changes ?? 0),
+      waitsDeleted: Number(wt.changes ?? 0),
+    };
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
 export function getActiveRuns(workspaceId?: string): FlowRun[] {
   const db = getDb();
-  const active = ["running", "suspended", "awaiting_child"];
+  const active = [...NON_TERMINAL_RUN_STATUSES];
   const placeholders = active.map(() => "?").join(",");
   const args: SQLInputValue[] = [...active];
   let sqlStr = `SELECT * FROM flow_runs WHERE status IN (${placeholders})`;

@@ -220,10 +220,10 @@ operator actually typed.
   KNOWLEDGE-backed). If knowledge is empty, that's fine -- operators
   can drop files in post-creation.
 
-## STRONG recommendation: offer `universal-skills-manager` before the commit
+## STRONG recommendation: offer `skill-marketplace` before the commit
 
 The 74 bundled skills in CATALOGUE.md are a starting set, not the
-ceiling. The `universal-skills-manager` skill searches three public
+ceiling. The `skill-marketplace` skill searches three public
 marketplaces (skillsmp.com, skills.palebluedot.live, clawhub.ai) and
 installs skills locally so future agents can force-load or hint them.
 
@@ -239,7 +239,7 @@ installs skills locally so future agents can force-load or hint them.
    add specialist skills (e.g. hashtag-research, portuguese-localisation),
    say the word and I'll search the skill marketplaces before we commit."*
 
-   On a "yes", invoke the `universal-skills-manager` skill's Search
+   On a "yes", invoke the `skill-marketplace` skill's Search
    flow. Install any confirmed picks, then add them to `draft.skills`
    via `forge.set_field` (or note them for the operator to add
    post-create).
@@ -251,7 +251,7 @@ installs skills locally so future agents can force-load or hint them.
    *"Before we create [name], I can search the skill marketplaces for
    ones that match [domain]. Want me to pull a shortlist?"*
 
-   On a "yes", use `universal-skills-manager` → Search → Install. Add
+   On a "yes", use `skill-marketplace` → Search → Install. Add
    each installed skill to the blank form's skills via `forge.set_field`
    / `forge.add_skill`. On a "no" or silence, proceed with whatever's
    there.
@@ -317,6 +317,12 @@ gateway:
    Pending tool definitions from packs come back in the response so
    **you** walk `tool-author` with the operator before installing them.
 9. The UI navigates the operator to the new agent's detail page.
+
+The commit is the human gate, not the finish line. **Once it succeeds,
+continue the one-go build** from `create-agent` -- memory system, any
+agreed skill/channel follow-ups, Fold verify -- without asking for fresh
+confirmation. The shape was agreed before the click; just finish it and
+point the operator at the new agent.
 
 ## Common mistakes
 

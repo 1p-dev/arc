@@ -1,6 +1,6 @@
-import * as os from "os";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import { getWorkspacesDir } from "../openclaw-paths.js";
 
 import { getBuildInfo } from "../build-info.js";
 import { ensureGatewayWarmup, getGatewayWarmupState } from "../gateway-warmup.js";
@@ -37,7 +37,7 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
     if (!g.__onboardingDone) {
       try {
         const fsSync = require("fs");
-        const wsDir = nodePath.join(os.homedir(), ".openclaw", "workspaces", "main");
+        const wsDir = nodePath.join(getWorkspacesDir(), "main");
         const statePath = nodePath.join(wsDir, ".openclaw", "workspace-state.json");
         const raw = fsSync.readFileSync(statePath, "utf-8");
         if (raw.includes('"setupCompletedAt"')) g.__onboardingDone = true;
@@ -53,7 +53,7 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("update.status", async ({ respond }: any) => {
     try {
       const mainWs = (globalThis as any).__updateGateMainWorkspace as string | undefined
-        ?? nodePath.join(os.homedir(), ".openclaw", "workspaces", "main");
+        ?? nodePath.join(getWorkspacesDir(), "main");
       const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
         ?? getBuildInfo().version;
       const status = await readUpdateStatus({ mainWorkspace: mainWs, currentVersion });

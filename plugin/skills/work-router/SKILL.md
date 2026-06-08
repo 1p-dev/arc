@@ -106,8 +106,8 @@ The request is to change *how the agent platform works*, not to produce a delive
 |---|---|
 | Skills (overview, where things live, cross-cutting rules) | `skill-router` |
 | Skills (interactive co-design / training mode) | `skill-learning` |
-| Skills (search / install / test / sync / package mechanics) | `universal-skills-manager` |
-| Skills (split a too-long skill, audit shape) | `refactor-skill` |
+| Skills (find and import from a marketplace) | `skill-marketplace` |
+| Skills (split a too-long skill, audit shape) | `skill-refactor` |
 | Agents | `agent-ops` (then `site_admin` tools) |
 | Flows (authoring / editing / compiling / running) | `flow-select` (picks the flow shape, then routes to that shape's router; state-machine → `flow-router`) |
 | Triggers / webhooks / pollers that fire a flow, providers | `flow-select` → `flow-router`, then `provider-setup` if a new external source is needed |
@@ -426,7 +426,7 @@ Operator says "do X"
 | When you reach... | Read this skill |
 |---|---|
 | META path (skills, overview/rules) | `skill-router` |
-| META path (skills, co-design / mechanics / refactor) | `skill-learning`, `universal-skills-manager`, `refactor-skill` |
+| META path (skills, co-design / mechanics / refactor) | `skill-learning`, `skill-marketplace`, `skill-refactor` |
 | META/FLOW path (any Flowdown work) | `flow-select` (shape selector) → that shape's router (state-machine → `flow-router`) |
 | Flow authoring/editing | `flowdown` after `flow-select` → `flow-router` chooses that path |
 | Trigger/provider setup | `provider-setup` after `flow-select` → `flow-router` chooses that path |

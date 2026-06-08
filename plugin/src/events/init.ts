@@ -10,6 +10,7 @@ import { createDomainEventStoreSink } from "./store.js";
 import { createWorkspaceSyncSink } from "./workspace-sync.js";
 import { emitAgentsUpdated, emitSkillsUpdated } from "./publishers.js";
 import { scheduleRefreshByPath } from "../message-offset-index.js";
+import { bootTimeSync } from "../boot/boot-profiler.js";
 
 // Recursive watchers on skill / session trees consume one kernel inotify
 // watch per subdirectory. Without filtering, descending into `.git/`,
@@ -30,34 +31,38 @@ export function initializePluginEvents(api: OpenClawPluginApi): void {
   if (initialized) return;
   initialized = true;
 
-  initializeDomainEventBus(api.logger);
-  registerDomainEventSink(createDomainEventStoreSink());
-  registerDomainEventSink(createWorkspaceSyncSink(api.logger));
+  bootTimeSync("events:domain-bus+sinks", () => {
+    initializeDomainEventBus(api.logger);
+    registerDomainEventSink(createDomainEventStoreSink());
+    registerDomainEventSink(createWorkspaceSyncSink(api.logger));
 
-  const searchSink = createSearchIndexerSink(api.logger);
-  if (searchSink) {
-    registerDomainEventSink(searchSink);
-  }
+    const searchSink = createSearchIndexerSink(api.logger);
+    if (searchSink) {
+      registerDomainEventSink(searchSink);
+    }
+  });
 
-  watcherInstance = startWorkspaceWatcher(api.logger);
+  watcherInstance = bootTimeSync("events:workspace-watcher", () => startWorkspaceWatcher(api.logger));
 
   // Emit startup events so the search indexer picks up any changes
   // that happened while the gateway was down. Delayed to let the
   // search indexer service finish starting.
   setTimeout(() => {
-    api.logger.info("[events] emitting startup agents.updated + skills.updated");
-    emitAgentsUpdated({ action: "startup" });
-    emitSkillsUpdated({ action: "startup" });
+    bootTimeSync("events:startup-emit", () => {
+      api.logger.info("[events] emitting startup agents.updated + skills.updated");
+      emitAgentsUpdated({ action: "startup" });
+      emitSkillsUpdated({ action: "startup" });
+    });
   }, 15_000);
 
   // Watch skill directories for changes
-  startSkillWatchers(api.logger);
+  bootTimeSync("events:skill-watchers", () => startSkillWatchers(api.logger));
 
   // Watch agent config for changes
-  startAgentConfigWatcher(api.logger);
+  bootTimeSync("events:agent-config-watcher", () => startAgentConfigWatcher(api.logger));
 
   // Watch session transcripts to keep the chat-history byte-offset index warm.
-  startSessionTranscriptWatcher(api.logger);
+  bootTimeSync("events:session-watcher", () => startSessionTranscriptWatcher(api.logger));
 }
 
 export function getReindexSchedulerStats(): WorkspaceWatcherStats | null {

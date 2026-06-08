@@ -14,7 +14,7 @@
  */
 import * as fs from "fs/promises";
 import * as path from "path";
-import * as os from "os";
+import { getConfigPath, workspaceDir } from "../openclaw-paths.js";
 
 import { assertOwnerOrThrow } from "../agent-ownership.js";
 import { setAgentToolConfig, deleteAgentToolConfig } from "../agent-tool-config.js";
@@ -30,8 +30,6 @@ import {
 } from "../sandbox-workspaces.js";
 import { workspaceGet } from "./workspace-manager.js";
 import { isAgentSandboxed } from "../agent-sandbox.js";
-
-const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
 
 type Edits = {
   group?: string;
@@ -54,7 +52,7 @@ function err(code: string, message: string, extra: Record<string, unknown> = {})
 }
 
 function agentWorkspaceDir(agentId: string): string {
-  return path.join(OPENCLAW_DIR, "workspaces", agentId);
+  return workspaceDir(agentId);
 }
 
 function sanitiseKnowledgePath(relPath: string): string | null {
@@ -69,7 +67,7 @@ function sanitiseKnowledgePath(relPath: string): string | null {
 
 async function readSandboxUser(agentId: string): Promise<string | null> {
   try {
-    const raw = await fs.readFile(path.join(OPENCLAW_DIR, "openclaw.json"), "utf-8");
+    const raw = await fs.readFile(getConfigPath(), "utf-8");
     const config = JSON.parse(raw);
     const list = config?.agents?.list;
     if (!Array.isArray(list)) return null;

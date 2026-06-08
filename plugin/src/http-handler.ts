@@ -7,6 +7,7 @@ import { randomUUID } from "crypto";
 import { homedir, tmpdir } from "os";
 import { workspaceGet } from "./tools/workspace-manager.js";
 import { getStateDir } from "./tools/debug-utils.js";
+import { getConfigPath, statePath } from "./openclaw-paths.js";
 import { listVoiceCredentials, removeVoiceCredential, resolveVoiceCredentials, upsertVoiceCredential } from "./voice-credentials.js";
 import { endVoiceSession, getVoiceSession, startVoiceSession } from "./voice-sessions.js";
 import { setAgentVoiceConfig, getVoiceBotPublicUrl } from "./voice-config.js";
@@ -93,7 +94,7 @@ let cachedConfigToken: string | null | undefined;
 function readGatewayTokenFromConfig(): string | undefined {
   if (cachedConfigToken !== undefined) return cachedConfigToken ?? undefined;
   try {
-    const configPath = join(homedir(), ".openclaw", "openclaw.json");
+    const configPath = getConfigPath();
     const parsed = JSON.parse(readFileSync(configPath, "utf-8")) as {
       gateway?: { auth?: { token?: unknown } };
     };
@@ -832,7 +833,7 @@ async function handleMediaFile(req: any, res: any, url: URL): Promise<void> {
   }
 
   // Security: only allow files under ~/.openclaw/media/
-  const mediaRoot = resolve(path.join(require("os").homedir(), ".openclaw", "media"));
+  const mediaRoot = resolve(statePath("media"));
   const abs = resolve(filePath);
   const rootPrefix = `${mediaRoot}${sep}`;
   if (!abs.startsWith(rootPrefix)) {

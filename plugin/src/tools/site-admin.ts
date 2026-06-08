@@ -14,10 +14,15 @@ import { clearUpdateGate } from "../update-gate.js";
 import { getBuildInfo } from "../build-info.js";
 import { diffConfig, summariseConfigDiff, type ConfigDiff } from "./config-diff.js";
 
-const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
-const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
-const BACKUP_DIR = path.join(OPENCLAW_DIR, "config-backups");
-const LOCK_PATH = CONFIG_PATH + ".lock";
+// The config path is resolved lazily through openclaw-paths so it honours
+// OPENCLAW_CONFIG_PATH and OPENCLAW_STATE_DIR (k8s tenants put the real file at
+// `<state-dir>/openclaw.json`, NOT `~/.openclaw/openclaw.json`). Use the getter
+// at every read/write site, never cache the value -- setStateDir() may not have
+// run yet when this module is first imported.
+import { getConfigPath, getStateDir } from "../openclaw-paths.js";
+function configPath(): string { return getConfigPath(); }
+function backupDir(): string { return path.join(getStateDir(), "config-backups"); }
+function lockPath(): string { return getConfigPath() + ".lock"; }
 
 /**
  * Validate a config object against the gateway's Zod schema by writing it
@@ -34,7 +39,7 @@ const LOCK_PATH = CONFIG_PATH + ".lock";
 const VALIDATOR_UNAVAILABLE_PREFIX = "__SCHEMA_VALIDATOR_UNAVAILABLE__:";
 
 async function validateConfig(config: Record<string, any>): Promise<string[] | null> {
-  const tmpPath = CONFIG_PATH + ".validate-tmp";
+  const tmpPath = configPath() + ".validate-tmp";
   try {
     const { readConfigFileSnapshotForWrite } = await import(
       /* webpackIgnore: true */ "openclaw/plugin-sdk/config-runtime"
@@ -150,9 +155,9 @@ const SiteAdminInput = {
 
 async function readConfig(): Promise<Record<string, any> | null> {
   try {
-    return JSON.parse(await fs.readFile(CONFIG_PATH, "utf-8"));
+    return JSON.parse(await fs.readFile(configPath(), "utf-8"));
   } catch (e: any) {
-    console.error(`[site_admin] readConfig failed (path=${CONFIG_PATH}): ${e.message}`);
+    console.error(`[site_admin] readConfig failed (path=${configPath()}): ${e.message}`);
     return null;
   }
 }
@@ -166,18 +171,18 @@ async function acquireConfigLock(timeoutMs = 5000): Promise<() => Promise<void>>
   const start = Date.now();
   for (;;) {
     try {
-      const fh = await fs.open(LOCK_PATH, "wx");
+      const fh = await fs.open(lockPath(), "wx");
       await fh.writeFile(`${process.pid} ${new Date().toISOString()}`);
       await fh.close();
       return async () => {
-        await fs.unlink(LOCK_PATH).catch(() => {});
+        await fs.unlink(lockPath()).catch(() => {});
       };
     } catch (e: any) {
       if (e?.code !== "EEXIST") throw e;
       try {
-        const st = await fs.stat(LOCK_PATH);
+        const st = await fs.stat(lockPath());
         if (Date.now() - st.mtimeMs > 30_000) {
-          await fs.unlink(LOCK_PATH).catch(() => {}); // steal a stale lock
+          await fs.unlink(lockPath()).catch(() => {}); // steal a stale lock
           continue;
         }
       } catch {
@@ -195,21 +200,21 @@ async function acquireConfigLock(timeoutMs = 5000): Promise<() => Promise<void>>
 async function backupCurrentConfig(): Promise<string | null> {
   let current: string;
   try {
-    current = await fs.readFile(CONFIG_PATH, "utf-8");
+    current = await fs.readFile(configPath(), "utf-8");
   } catch {
     return null; // nothing to back up (first write)
   }
-  await fs.mkdir(BACKUP_DIR, { recursive: true });
+  await fs.mkdir(backupDir(), { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const dest = path.join(BACKUP_DIR, `openclaw.${stamp}.bak.json`);
+  const dest = path.join(backupDir(), `openclaw.${stamp}.bak.json`);
   await fs.writeFile(dest, current, "utf-8");
   // Keep the ring bounded; ISO names sort chronologically.
   try {
-    const entries = (await fs.readdir(BACKUP_DIR))
+    const entries = (await fs.readdir(backupDir()))
       .filter((f) => f.startsWith("openclaw.") && f.endsWith(".bak.json"))
       .sort();
     for (let i = 0; i < entries.length - 30; i++) {
-      await fs.unlink(path.join(BACKUP_DIR, entries[i])).catch(() => {});
+      await fs.unlink(path.join(backupDir(), entries[i])).catch(() => {});
     }
   } catch {
     /* best effort */
@@ -265,7 +270,7 @@ async function writeConfig(
   try {
     let before: Record<string, any> = {};
     try {
-      before = JSON.parse(await fs.readFile(CONFIG_PATH, "utf-8"));
+      before = JSON.parse(await fs.readFile(configPath(), "utf-8"));
     } catch {
       before = {}; // first write or unreadable -- diff against empty
     }
@@ -441,7 +446,7 @@ export function createSiteAdminTool() {
       };
 
       const config = await readConfig();
-      if (!config) return err("config_not_found", `Could not read ${CONFIG_PATH}`);
+      if (!config) return err("config_not_found", `Could not read ${configPath()}`);
 
       switch (action) {
         case "list_agents": {

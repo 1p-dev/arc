@@ -9,10 +9,8 @@
 import * as fs from "fs/promises";
 import { writeConfigAtomic } from "../config-atomic-write.js";
 import * as path from "path";
-import * as os from "os";
+import { getConfigPath, getWorkspacesDir } from "../openclaw-paths.js";
 
-const OPENCLAW_DIR = path.join(os.homedir(), ".openclaw");
-const CONFIG_PATH = path.join(OPENCLAW_DIR, "openclaw.json");
 const AVATAR_FILENAME = "avatar.webp";
 
 const AvatarSetInput = {
@@ -33,7 +31,7 @@ const AvatarSetInput = {
 
 async function readConfig(): Promise<Record<string, any> | null> {
   try {
-    return JSON.parse(await fs.readFile(CONFIG_PATH, "utf-8"));
+    return JSON.parse(await fs.readFile(getConfigPath(), "utf-8"));
   } catch {
     return null;
   }
@@ -48,7 +46,7 @@ function findAgent(config: Record<string, any>, agentId: string): Record<string,
 function resolveWorkspace(agent: Record<string, any>, agentId: string): string {
   return typeof agent.workspace === "string"
     ? agent.workspace
-    : path.join(OPENCLAW_DIR, "workspaces", agentId);
+    : path.join(getWorkspacesDir(), agentId);
 }
 
 async function downloadImage(url: string): Promise<Buffer> {
@@ -127,7 +125,7 @@ export function createAvatarSetTool() {
       if (agent.identity.avatar !== AVATAR_FILENAME) {
         agent.identity.avatar = AVATAR_FILENAME;
         try {
-          await writeConfigAtomic(CONFIG_PATH, config);
+          await writeConfigAtomic(getConfigPath(), config);
         } catch {
           // Non-fatal
         }

@@ -12,7 +12,7 @@
 import { readdirSync, readFileSync, statSync, mkdirSync, copyFileSync, existsSync } from "node:fs";
 import { writeConfigAtomicSync } from "../config-atomic-write.js";
 import { dirname, join, relative } from "node:path";
-import { homedir } from "node:os";
+import { getConfigPath } from "../openclaw-paths.js";
 import { getDb, sqlParams } from "../db.js";
 import type { EntityType, ManifestEntity } from "./manifest.js";
 
@@ -217,20 +217,18 @@ export const workspaceApplier: EntityApplier = {
 // Agent applier
 // ---------------------------------------------------------------------------
 
-const OPENCLAW_CONFIG = join(homedir(), ".openclaw", "openclaw.json");
-
 interface OpenClawAgentEntry {
   id: string;
   [k: string]: unknown;
 }
 
 function readOpenClawConfig(): Record<string, unknown> {
-  const raw = readFileSync(OPENCLAW_CONFIG, "utf-8");
+  const raw = readFileSync(getConfigPath(), "utf-8");
   return JSON.parse(raw) as Record<string, unknown>;
 }
 
 function writeOpenClawConfig(config: Record<string, unknown>): void {
-  writeConfigAtomicSync(OPENCLAW_CONFIG, config);
+  writeConfigAtomicSync(getConfigPath(), config);
 }
 
 function findAgentIndex(

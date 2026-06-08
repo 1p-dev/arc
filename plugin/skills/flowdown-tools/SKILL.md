@@ -336,6 +336,7 @@ Load via `tools_load({toolsets: ["flow-runs"]})`.
 | `flow_runs_get` | One run's full record: status, terminalReason, output, waitState, timestamps. `runId` is from `flow_runs_start` / `flow_runs_list` / `flow_build.acceptance.smokeRunId` — **never a `flow_build_*` id** (that's a build id, not a run id). |
 | `flow_runs_events` | Event timeline for a single run. Optional `since` (ms), `kinds` filter, `limit` (default 1000, max 10000). For `runtime_log`, level is in `payload.level`. |
 | `flow_runs_tree` | Walk parent + child runs from a root id. |
+| `flow_runs_clear` | **Delete terminal run history** (+ their events/waits) to reclaim space / cut noise. `workspaceId` required; optional `flowName` / `status` / `olderThanMs`. NEVER deletes running/suspended/awaiting_child runs (returned as `skipped`). Returns `{deleted, skipped, eventsDeleted, waitsDeleted}`. |
 | `flow_runs_start` | **Invoke a compiled direct-callable flow.** Requires `## Entry Point` — others return `not_direct_callable`. Always run `flow_describe` first; this tool validates before spawning. Hand-written artifacts skip the gate: pass `artifact:{command,args,cwd}`. |
 | `flow_describe` | **Discover-before-call.** Returns `{flow: {name, description, triggers, entryPoint?, directCallable, howToInvoke}}`. Check `directCallable` FIRST. If true, `entryPoint.inputSchema` is the contract and `exampleCall` is a natural-language model. See `flowdown-invoke`. |
 

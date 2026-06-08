@@ -344,10 +344,8 @@ function readFoldConfigFromOpenclaw(): { url: string | null; token: string | nul
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const fs = require("fs") as typeof import("fs");
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const os = require("os") as typeof import("os");
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const path = require("path") as typeof import("path");
-    const raw = fs.readFileSync(path.join(os.homedir(), ".openclaw", "openclaw.json"), "utf-8");
+    const { getConfigPath } = require("../openclaw-paths.js") as typeof import("../openclaw-paths.js");
+    const raw = fs.readFileSync(getConfigPath(), "utf-8");
     const parsed = JSON.parse(raw) as { fold?: { url?: unknown; token?: unknown } };
     const url = typeof parsed?.fold?.url === "string" && parsed.fold.url.trim() ? parsed.fold.url.trim() : null;
     const token = typeof parsed?.fold?.token === "string" && parsed.fold.token.trim() ? parsed.fold.token.trim() : null;

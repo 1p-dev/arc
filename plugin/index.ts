@@ -80,6 +80,7 @@ import {
   createFlowDescribeTool as createFlowDescribeToolV4,
   createFlowRunsEventsTool as createFlowRunsEventsToolV4,
   createFlowRunsTreeTool as createFlowRunsTreeToolV4,
+  createFlowRunsClearTool as createFlowRunsClearToolV4,
 } from "./src/runtime/flowRunsTool.js";
 import { createFlowBuildTool as createFlowBuildToolV4 } from "./src/runtime/flowBuildTool.js";
 import { createFlowPatchTool } from "./src/runtime/flowPatchTool.js";
@@ -127,6 +128,7 @@ import { registerAllOnBoot as registerDynamicToolsOnBoot } from "./src/dynamic-t
 import { registerSiteSettingsRpc } from "./src/site-settings.js";
 import { registerAgentUsageRpc } from "./src/rpc/agent-usage.js";
 import { getBuildInfo } from "./src/build-info.js";
+import { bootTime, bootTimeSync, bootRun } from "./src/boot/boot-profiler.js";
 const teamOrchestration = {
   id: "team-orchestration",
   name: "Job Orchestration",
@@ -135,13 +137,13 @@ const teamOrchestration = {
   configSchema: emptyPluginConfigSchema(),
 
   register(api: OpenClawPluginApi) {
-    const { stateDir } = runBootSequence(api);
+    const { stateDir } = bootTimeSync("runBootSequence", () => runBootSequence(api));
     // Wire the global tagged-logger sink so tools executed via the tool
     // registry (which don't receive `api` per call) can emit structured
     // [orch]/[task-claim]/etc. log lines without threading the logger
     // through every helper. See plugin/src/log.ts.
     setGlobalPluginLogger(api.logger);
-    registerAgentTools(api);
+    bootTimeSync("register:agent-tools", () => registerAgentTools(api));
 
     // --- /trace hidden command ---
     // Creates the debugger agent on demand and tells the user how to use it.
@@ -150,7 +152,7 @@ const teamOrchestration = {
     registerTraceCommand(api);
 
     // HTTP routes moved to src/register/http-routes.ts.
-    registerHttpRoutes(api, stateDir);
+    bootTimeSync("register:http-routes", () => registerHttpRoutes(api, stateDir));
 
     // agent:bootstrap hook moved to src/hooks/agent-bootstrap.ts.
     installAgentBootstrapHook(api);
@@ -214,15 +216,21 @@ const teamOrchestration = {
 
     // §15 lifecycle: recover runs orphaned by a restart (left `running` with no
     // live process). Best-effort, fire-and-forget so boot is never blocked.
-    void reconcileOrphanedRunsOnBoot()
-      .then((r) => {
-        if (r.suspended.length || r.failed.length) {
-          api.logger?.info?.(
-            `[flow-boot-reconcile] recovered orphaned runs: suspended=${r.suspended.length} failed=${r.failed.length}`,
-          );
-        }
-      })
-      .catch((err) => api.logger?.warn?.(`[flow-boot-reconcile] ${err instanceof Error ? err.message : String(err)}`));
+    // Guarded once-per-process + routed through the boot limiter: recovering
+    // orphaned runs from ~7 concurrent register contexts races on the same runs,
+    // and unbounded it piled onto the boot-contention wave (#89, ~38s in trace).
+    if (!(globalThis as any).__orphanRunsReconciled) {
+      (globalThis as any).__orphanRunsReconciled = true;
+      void bootRun("flow:reconcile-orphans", () => reconcileOrphanedRunsOnBoot())
+        .then((r) => {
+          if (r.suspended.length || r.failed.length) {
+            api.logger?.info?.(
+              `[flow-boot-reconcile] recovered orphaned runs: suspended=${r.suspended.length} failed=${r.failed.length}`,
+            );
+          }
+        })
+        .catch((err) => api.logger?.warn?.(`[flow-boot-reconcile] ${err instanceof Error ? err.message : String(err)}`));
+    }
 
     // Contacts directory mutation tool. The agent runs all CRUD over
     // contacts + their channel rows through this single tool; reads
@@ -280,6 +288,7 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createFlowRunsListToolV4());
     api.registerTool((_ctx: any) => createFlowRunsEventsToolV4());
     api.registerTool((_ctx: any) => createFlowRunsTreeToolV4());
+    api.registerTool((_ctx: any) => createFlowRunsClearToolV4());
     // flow_build is the v4 build acceptance gate — workers used to hand-roll
     // a WebSocket gateway client to reach flow.build (an anti-pattern lifted
     // into flowdown-compiler-node/SKILL.md the hard way after several worker
@@ -348,7 +357,7 @@ const teamOrchestration = {
     // Prime the per-agent tool-config cache so the provisioning sweep
     // (ensureCoreAgents) sees operator overrides on startup.
     try {
-      loadToolConfigCache();
+      bootTimeSync("cache:tool-config", () => loadToolConfigCache());
     } catch (err) {
       api.logger.warn(`[agent-tool-config] failed to prime cache: ${String(err)}`);
     }
@@ -356,7 +365,7 @@ const teamOrchestration = {
     // Prime ownership cache (ownerAgentId per agent). Used by owner-only
     // RPCs (sandbox_agent_edit, sandbox_workspace_share, tool_create, ...).
     try {
-      loadAgentOwnershipCache();
+      bootTimeSync("cache:agent-ownership", () => loadAgentOwnershipCache());
     } catch (err) {
       api.logger.warn(`[agent-ownership] failed to prime cache: ${String(err)}`);
     }
@@ -364,7 +373,7 @@ const teamOrchestration = {
     // Prime the dynamic-tool secret store (names + values in memory for fast
     // resolution on every invocation).
     try {
-      loadSecretStoreCache();
+      bootTimeSync("cache:secret-store", () => loadSecretStoreCache());
     } catch (err) {
       api.logger.warn(`[dynamic-tools] failed to prime secret store: ${String(err)}`);
     }
@@ -372,10 +381,10 @@ const teamOrchestration = {
     // Scan dynamic-tools/ and register each non-retired definition. Must
     // happen before the provisioning sweep so the group resolver sees them.
     try {
-      registerDynamicToolsOnBoot(api as unknown as {
+      bootTimeSync("dynamic-tools:register", () => registerDynamicToolsOnBoot(api as unknown as {
         registerTool: (f: (ctx: unknown) => unknown) => void;
         logger: { info: (m: string) => void; warn: (m: string) => void };
-      });
+      }));
     } catch (err) {
       api.logger.warn(`[dynamic-tools] registrar boot failed: ${String(err)}`);
     }
@@ -387,10 +396,10 @@ const teamOrchestration = {
     (async () => {
       try {
         const { reconcileMountsOnStartup } = await import("./src/sandbox-workspaces.js");
-        await reconcileMountsOnStartup({
+        await bootTime("sandbox:reconcile-mounts", () => reconcileMountsOnStartup({
           info: (m) => api.logger.info(m),
           warn: (m) => api.logger.warn(m),
-        });
+        }));
       } catch (err) {
         api.logger.warn(`[sandbox-workspaces] reconcile failed: ${String(err)}`);
       }
@@ -410,16 +419,25 @@ const teamOrchestration = {
     // branding dir is missing or stale (fresh pod, volume reset, or a logo that
     // predates the hosted-asset pipeline). Best-effort and non-blocking — a
     // transcode failure must never hold up gateway startup.
-    void (async () => {
-      try {
-        const { reconcileBranding, brandSourceFromSettings } = await import("./src/branding/index.js");
-        const { readSiteSettings } = await import("./src/site-settings.js");
-        const result = await reconcileBranding(stateDir, brandSourceFromSettings(await readSiteSettings(stateDir)));
-        if (result.regenerated) console.log("[branding] reconciled hosted assets on boot");
-      } catch (err) {
-        console.error("[branding] boot reconcile failed:", err);
-      }
-    })();
+    //
+    // Guarded so it runs ONCE per process. register() fires from ~6 plugin
+    // contexts; unguarded, this re-ran the sharp transcode pipeline concurrently
+    // (the live #89 boot trace showed branding:reconcile firing ~5x, ~10-14s and
+    // +110-210MB each, all contending). The asset output is process-global, so a
+    // single reconcile serves every context.
+    if (!(globalThis as any).__brandingReconciled) {
+      (globalThis as any).__brandingReconciled = true;
+      void (async () => {
+        try {
+          const { reconcileBranding, brandSourceFromSettings } = await import("./src/branding/index.js");
+          const { readSiteSettings } = await import("./src/site-settings.js");
+          const result = await bootRun("branding:reconcile", async () => reconcileBranding(stateDir, brandSourceFromSettings(await readSiteSettings(stateDir))));
+          if (result.regenerated) console.log("[branding] reconciled hosted assets on boot");
+        } catch (err) {
+          console.error("[branding] boot reconcile failed:", err);
+        }
+      })();
+    }
 
     // onboard.* gateway methods moved to src/rpc/onboard.ts.
     registerOnboardRpcs(api, stateDir);
@@ -431,7 +449,7 @@ const teamOrchestration = {
     // guard the 5 dynamic imports + wiring repeated on every re-register.
     if (!(globalThis as any).__backupWired) {
       (globalThis as any).__backupWired = true;
-      (async () => {
+      void bootRun("backup:wire", async () => {
         try {
           const { configureSkillRoots } = await import("./src/backup/pack.js");
           const { configureSkillApplyRoot } = await import("./src/backup/apply.js");
@@ -450,7 +468,7 @@ const teamOrchestration = {
             `backup module wiring failed: ${err instanceof Error ? err.message : String(err)}`,
           );
         }
-      })();
+      });
     }
 
     // --- Gateway methods ---
@@ -458,6 +476,10 @@ const teamOrchestration = {
     // All workspace.* gateway methods live in src/rpc/workspace.ts. Both
     // register in-place via api.registerGatewayMethod -- ordering relative
     // to other RPC groups does not matter (each method is independent).
+    // Whole RPC-group block timed as one span: each registerXxxRpcs runs its
+    // gateway-method registrations synchronously, and the registerTool factory
+    // probes fire here too, so this captures the real registration cost.
+    bootTimeSync("rpc-registration", () => {
     registerJobRpcs(api);
     registerWorkspaceRpcs(api);
 
@@ -515,6 +537,7 @@ const teamOrchestration = {
     // observe.* — trace viewer surface over the prompt-capture data already
     // written to disk by hooks/llm-capture.ts. Powers the /observe UI page.
     registerObserveRpcs(api);
+    });
   },
 };
 

@@ -169,7 +169,10 @@ export async function checkAndFixModelRouting(params: {
   apply?: boolean;
 }): Promise<ModelRoutingCheckResult> {
   const apply = params.apply ?? true;
-  const configPath = path.join(params.stateDir, "openclaw.json");
+  // Use the central resolver so OPENCLAW_CONFIG_PATH (if set) wins, not just
+  // `<params.stateDir>/openclaw.json`. params.stateDir is retained on the
+  // signature for callers that pass it for logging / scoping.
+  const configPath = getConfigPath();
 
   let raw: string;
   try {

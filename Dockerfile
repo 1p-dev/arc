@@ -13,7 +13,7 @@
 # `g1-${SHORT_SHA}` using `git rev-parse --short=7`, so an 8-char value here
 # produces `ghcr.io/agency-agent/openclaw:g1-<longer>: not found` at CI build
 # time. Get the right SHA with: git -C openclaw rev-parse --short=7 origin/g1
-ARG OPENCLAW_COMMIT=697a5ef
+ARG OPENCLAW_COMMIT=888ee59
 
 # Claw binary image. CI passes the claw-code submodule short-sha; local builds
 # default to :latest. Published by .github/workflows/claw-code-build.yml.
@@ -248,9 +248,15 @@ ENV NPM_CONFIG_PREFIX=/data/tools/npm
 # ── Jiti build-time warm-up ──────────────────────────────────────────
 # Start the actual gateway briefly to warm up Jiti through the real code
 # path (same Jiti options, alias maps, and tryNative settings as runtime).
-# The G1 fork patch writes the fs cache to node_modules/.cache/jiti/.
-# This bakes ~700 compiled files into the image layer, cutting container
-# start-up from 26-112s to <2s.
+# The G1 fork patch (sdk-alias.ts buildPluginLoaderJitiOptions) points
+# Jiti's fsCache straight at /app/node_modules/.cache/jiti -- so the
+# warm-up writes the compiled cache there DIRECTLY, no copy step needed,
+# and it is reused at runtime (verified: baked files keep their build
+# mtime on a live pod). This bakes ~670 files into the image layer; the
+# runtime then compiles only the per-tenant delta (channels/agents the
+# minimal warm-up config below doesn't load). NOTE: this only removes the
+# plugin/provider Jiti compile -- the larger ~90s pre-plugin core startup
+# is a separate, non-Jiti cost (see #89).
 RUN mkdir -p /app/node_modules/.cache/jiti \
     && mkdir -p /home/node/.openclaw \
     && echo '{"gateway":{"mode":"local"},"agents":{"list":[]},"plugins":{"allow":["team-orchestration","email","easy-models"],"entries":{"easy-models":{"enabled":true}},"load":{"paths":["/app/team-orchestration","/app/email","/app/easy-models"]}}}' > /home/node/.openclaw/openclaw.json \
@@ -270,10 +276,9 @@ RUN su -s /bin/sh node -c ' \
       sleep 1; \
     done; \
     kill $GW_PID 2>/dev/null; wait $GW_PID 2>/dev/null; \
-    echo "Jiti cache: $(ls /tmp/jiti/ 2>/dev/null | wc -l) files compiled"; \
-    mkdir -p /app/node_modules/.cache/jiti; \
-    cp /tmp/jiti/* /app/node_modules/.cache/jiti/ 2>/dev/null; \
-    echo "Jiti cache: $(ls /app/node_modules/.cache/jiti/ 2>/dev/null | wc -l) files baked into image"; \
+    BAKED=$(ls /app/node_modules/.cache/jiti/ 2>/dev/null | wc -l); \
+    echo "Jiti cache: $BAKED files baked into image"; \
+    [ "$BAKED" -lt 100 ] && echo "WARNING: jiti warm-up baked only $BAKED files -- cache likely incomplete, cold boots will be slow (warm-up may have failed or timed out)"; \
     rm -rf /tmp/jiti /tmp/gateway-ready /tmp/gateway-ready.json /tmp/openclaw \
            /home/node/.openclaw/sessions /home/node/.openclaw/agents \
            /home/node/.openclaw/skills /home/node/.openclaw/workspaces \
