@@ -4,6 +4,7 @@ import { getTaggedLogger } from "../log.js";
 import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 import { classifyTerminal } from "../job-safety.js";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
+import { clearWorkerInFlight } from "./worker-inflight-tracker.js";
 
 const log = getTaggedLogger("task-complete");
 
@@ -50,6 +51,8 @@ export function createTaskCompleteTool(ctxSessionKey?: string, subagentRun?: Sub
       await saveTasks(jobId, tasks);
       await appendActivity(jobId, buildActivity(jobId, taskId, "completed", task.assignedTo ?? "unknown", result.slice(0, 120), ctxSessionKey));
       recordTaskSession({ jobId, taskId, sessionKey: ctxSessionKey, role: "complete", agentId: task.assignedTo });
+      // Worker is done -- stop suppressing its coordinator's run-end announce.
+      clearWorkerInFlight(ctxSessionKey);
       log.info(
         { evt: "task-completed", job: jobId, task: taskId, session: ctxSessionKey, agent: task.assignedTo ?? "unknown" },
         task.title,

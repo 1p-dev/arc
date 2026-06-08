@@ -5,6 +5,7 @@ import type { MailboxMessage } from "../types.js";
 import { getTaggedLogger } from "../log.js";
 import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
+import { clearWorkerInFlight } from "./worker-inflight-tracker.js";
 
 const log = getTaggedLogger("task-fail");
 
@@ -58,6 +59,8 @@ export function createTaskFailTool(agentId?: string, ctxSessionKey?: string, sub
       const reporter = agentId ?? task.assignedTo ?? "unknown";
       await appendActivity(jobId, buildActivity(jobId, taskId, "failed", reporter, reason.slice(0, 120), ctxSessionKey));
       recordTaskSession({ jobId, taskId, sessionKey: ctxSessionKey, role: "fail", agentId: reporter, message: reason.slice(0, 200) });
+      // Worker is done (failed) -- stop suppressing its coordinator's run-end announce.
+      clearWorkerInFlight(ctxSessionKey);
       log.warn(
         { evt: "task-failed", job: jobId, task: taskId, session: ctxSessionKey, reporter, title: task.title },
         reason.slice(0, 200),

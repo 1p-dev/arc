@@ -46,6 +46,7 @@ import { claimTaskInternal, rollbackClaim } from "./task-claim.js";
 import { getJob, listTasks } from "../registry.js";
 import { getTaggedLogger } from "../log.js";
 import { authoriseRunMutation } from "./task-authorise.js";
+import { markWorkerInFlight } from "./worker-inflight-tracker.js";
 
 const log = getTaggedLogger("task-spawn-worker");
 
@@ -180,6 +181,13 @@ export function createTaskSpawnWorkerTool(
           agentId,
           idempotencyKey: `task-spawn:${jobId}:${taskId}:${randomUUID()}`,
         });
+
+        // Record the worker as in flight for this coordinator so its
+        // imminent `oc_sessions_yield` (wait-for-worker) run-end doesn't
+        // post a false "task completed" announce up to the operator chat.
+        // Cleared when the worker calls task_complete/fail/drop. See
+        // worker-inflight-tracker.ts + patches/suppress-coordinator-yield-announce.md.
+        markWorkerInFlight(callerSessionKey, workerSessionKey);
 
         // Fetch the freshly claimed task so the response shows the
         // post-claim shape (assignedTo, claimedAt, etc.) without an

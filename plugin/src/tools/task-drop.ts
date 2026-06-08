@@ -3,6 +3,7 @@ import { appendActivity, buildActivity, getJob, listTasks, recordTaskSession, sa
 import { getTaggedLogger } from "../log.js";
 import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
+import { clearWorkerInFlight } from "./worker-inflight-tracker.js";
 
 const log = getTaggedLogger("task-drop");
 
@@ -71,6 +72,8 @@ export function createTaskDropTool(agentId?: string, ctxSessionKey?: string, sub
       const reporter = agentId ?? task.assignedTo ?? "unknown";
       await appendActivity(jobId, buildActivity(jobId, taskId, "dropped", reporter, reason.slice(0, 120), ctxSessionKey));
       recordTaskSession({ jobId, taskId, sessionKey: ctxSessionKey, role: "drop", agentId: reporter, message: reason.slice(0, 200) });
+      // Worker is done (dropped) -- stop suppressing its coordinator's run-end announce.
+      clearWorkerInFlight(ctxSessionKey);
       log.info(
         { evt: "task-dropped", job: jobId, task: taskId, session: ctxSessionKey, reporter, title: task.title },
         reason.slice(0, 200),
