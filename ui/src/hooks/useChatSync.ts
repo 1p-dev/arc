@@ -691,6 +691,38 @@ function withModelFooter(body: string, model: string | null | undefined): string
   return model ? `${body}\n\n_Model: \`${model}\`_` : body;
 }
 
+function stringifyRunError(raw: unknown, fallback = "The agent run failed."): string {
+  if (typeof raw === "string" && raw.trim()) return raw;
+  if (raw && typeof raw === "object") {
+    const message = (raw as { message?: unknown }).message;
+    if (typeof message === "string" && message.trim()) return message;
+    try {
+      const json = JSON.stringify(raw, null, 2);
+      if (json && json !== "{}") return json;
+    } catch {
+      // Fall through to fallback.
+    }
+  }
+  return fallback;
+}
+
+function buildRunErrorMessage(errorId: string, errText: string, model: string | null): RawChatMessage {
+  const humanised = humaniseProviderError(errText);
+  const isMultiLine = humanised.body.includes("\n");
+  const baseBody = isMultiLine
+    ? `**${humanised.heading}**\n\n${humanised.body}`
+    : `**${humanised.heading}:** ${humanised.body}`;
+  const withHint = humanised.hint
+    ? `${baseBody}\n\n${humanised.hint}`
+    : baseBody;
+  return {
+    role: "assistant",
+    content: [{ type: "text", text: withModelFooter(withHint, model) }],
+    createdAt: new Date(),
+    messageId: errorId,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Hook
 // ---------------------------------------------------------------------------
@@ -781,6 +813,30 @@ export function useChatSync(
   const queuePumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [editingQueuedId, _setEditingQueuedId] = useState<string | null>(null);
   const editingQueuedIdRef = useRef<string | null>(null);
+
+  const injectRunFailure = useCallback((params: {
+    runId?: string | null;
+    error?: unknown;
+    fallback?: string;
+  }): string => {
+    const runId = params.runId?.trim() || `status:${sessionKeyRef.current ?? "session"}`;
+    const errorPrefix = `error:${runId}`;
+    const errText = stringifyRunError(params.error, params.fallback);
+    if (
+      Array.from(injectedErrorRef.current.keys()).some((id) => id.startsWith(errorPrefix)) ||
+      serverMessagesRef.current.some((msg) => msg.messageId?.startsWith(errorPrefix))
+    ) {
+      return errText;
+    }
+    const errorMsg = buildRunErrorMessage(errorPrefix, errText, runModelRef.current);
+    injectedErrorRef.current.set(errorPrefix, Date.now());
+    chatDebug.log("state", "error-injected", { sessionKey: sessionKeyRef.current ?? undefined, runId: params.runId ?? undefined }, errText.slice(0, 100));
+    setServerMessages((prev) => (
+      prev.some((msg) => msg.messageId?.startsWith(errorPrefix)) ? prev : [...prev, errorMsg]
+    ));
+    lastMsgCountRef.current += 1;
+    return errText;
+  }, []);
 
   const syncPendingSends = useCallback((next: PendingSend[]) => {
     pendingSendsRef.current = next;
@@ -981,6 +1037,12 @@ export function useChatSync(
         if (wsSilent && !withinQueuedSendGrace) {
           chatDebug.log("state", "fetch-detected-idle", { sessionKey: key },
             `Server reports idle, clearing isRunning (was runId=${activeRunIdRef.current?.slice(-6) ?? "none"})`);
+          if (result.status === "failed") {
+            injectRunFailure({
+              runId: activeRunIdRef.current ?? result.activeRunId ?? `status:${key}`,
+              fallback: "The agent run failed. The server session status is `failed`, but no detailed lifecycle error reached this browser.",
+            });
+          }
           activeRunIdRef.current = null;
           lastRunClearedAtRef.current = Date.now();
           setIsRunning(false);
@@ -1003,7 +1065,7 @@ export function useChatSync(
       // Back off on failure
       pollBackoffRef.current = Math.min(pollBackoffRef.current * 2, POLL_BACKOFF_MAX);
     }
-  }, [gateway, pollInterval, setIsRunning]);
+  }, [gateway, pollInterval, setIsRunning, injectRunFailure]);
 
   useEffect(() => {
     if (!sessionKey || gateway.status !== "connected" || !restoreNeedsPumpRef.current) return;
@@ -1426,33 +1488,11 @@ export function useChatSync(
           const hasError = phase === "error" || p.data?.error;
           let runErrorText: string | undefined;
           if (hasError) {
-            const errRaw = p.data?.error;
-            const errText = typeof errRaw === "string"
-              ? errRaw
-              : (errRaw as { message?: string })?.message
-                ?? JSON.stringify(errRaw, null, 2)
-                ?? "Unknown error";
-            runErrorText = errText;
-            const humanised = humaniseProviderError(errText);
-            const isMultiLine = humanised.body.includes("\n");
-            const baseBody = isMultiLine
-              ? `**${humanised.heading}**\n\n${humanised.body}`
-              : `**${humanised.heading}:** ${humanised.body}`;
-            const withHint = humanised.hint
-              ? `${baseBody}\n\n${humanised.hint}`
-              : baseBody;
-            const formatted = withModelFooter(withHint, runModelRef.current);
-            const errorId = `error:${p.runId ?? crypto.randomUUID()}`;
-            const errorMsg: RawChatMessage = {
-              role: "assistant",
-              content: [{ type: "text", text: formatted }],
-              createdAt: new Date(),
-              messageId: errorId,
-            };
-            injectedErrorRef.current.set(errorId, Date.now());
-            chatDebug.log("state", "error-injected", { sessionKey, runId: p.runId }, errText.slice(0, 100));
-            setServerMessages((prev) => [...prev, errorMsg]);
-            lastMsgCountRef.current += 1;
+            runErrorText = injectRunFailure({
+              runId: p.runId,
+              error: p.data?.error,
+              fallback: "The agent run failed. No detailed error was included in the lifecycle event.",
+            });
           }
 
           const completedRunId = activeRunIdRef.current;
@@ -1510,7 +1550,7 @@ export function useChatSync(
     });
 
     return unsub;
-  }, [sessionKey, gateway, doFetch, startAnimation, emitStreamingMsg, resetStreamState, setIsRunning]);
+  }, [sessionKey, gateway, doFetch, startAnimation, emitStreamingMsg, resetStreamState, setIsRunning, injectRunFailure]);
 
   // -------------------------------------------------------------------------
   // Layer 2: sessions.changed events -- independent signal for run lifecycle
@@ -1528,6 +1568,8 @@ export function useChatSync(
         phase?: string;
         runId?: string;
         status?: string;
+        error?: unknown;
+        session?: { status?: string; error?: unknown };
       };
       if (evt.sessionKey !== sessionKey) return;
 
@@ -1565,6 +1607,17 @@ export function useChatSync(
         if (!activeRunIdRef.current || activeRunIdRef.current === evt.runId) {
           chatDebug.log("state", "session-event-end", { sessionKey, runId: evt.runId },
             `phase=${evt.phase}`);
+          const failed =
+            evt.phase === "error" ||
+            evt.status === "failed" ||
+            evt.session?.status === "failed";
+          if (failed) {
+            injectRunFailure({
+              runId: evt.runId ?? activeRunIdRef.current,
+              error: evt.error ?? evt.session?.error,
+              fallback: "The agent run failed. No detailed error was included in the session event.",
+            });
+          }
           queuedSendGraceUntilRef.current = 0;
           activeRunIdRef.current = null;
           lastRunClearedAtRef.current = Date.now();
@@ -1584,7 +1637,7 @@ export function useChatSync(
     });
 
     return unsub;
-  }, [sessionKey, gateway, doFetch, resetStreamState, setIsRunning]);
+  }, [sessionKey, gateway, doFetch, resetStreamState, setIsRunning, injectRunFailure]);
 
   // -------------------------------------------------------------------------
   // Instant abort teardown -- react to the gateway's "chat" state:"aborted"
