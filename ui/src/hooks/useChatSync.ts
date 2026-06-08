@@ -1226,6 +1226,7 @@ export function useChatSync(
     activity: SessionActivityInfo,
     reason: string,
     logSessionKey?: string,
+    repliedInHistory?: boolean,
   ): boolean => {
     const key = logSessionKey ?? sessionKeyRef.current ?? undefined;
 
@@ -1277,10 +1278,22 @@ export function useChatSync(
         return true;
       }
       if (activity.state === "failed") {
-        injectRunFailure({
-          runId: activeRunIdRef.current ?? activity.activeRunId ?? `status:${key ?? "session"}`,
-          fallback: "The agent run failed. The server session activity is `failed`, but no detailed lifecycle error reached this browser.",
-        });
+        // A sticky `failed` status can linger from an earlier turn that errored
+        // and then fell back to a working model. If the visible transcript
+        // already ends with an assistant reply, the run succeeded as far as the
+        // user is concerned -- don't surface a detail-less "run failed" bubble.
+        if (repliedInHistory) {
+          chatDebug.log("state", "activity-failed-suppressed-after-reply", {
+            sessionKey: key,
+            runId: activity.activeRunId,
+            data: { reason },
+          }, "transcript ends with assistant reply");
+        } else {
+          injectRunFailure({
+            runId: activeRunIdRef.current ?? activity.activeRunId ?? `status:${key ?? "session"}`,
+            fallback: "The agent run failed. The server session activity is `failed`, but no detailed lifecycle error reached this browser.",
+          });
+        }
       }
       clearRuntimeState(`activity-${activity.state}:${reason}`, key, activity.activeRunId);
       return true;
@@ -1466,7 +1479,7 @@ export function useChatSync(
             data: { state: activity.state },
           }, "Ignoring stale post-end activity");
         } else {
-          applySessionActivitySnapshot(activity, "history", key);
+          applySessionActivitySnapshot(activity, "history", key, historyCompletedWithAssistantText);
         }
       } else if (serverRunning) {
         clearAutoContinuationPending("history-running", key);
@@ -1551,7 +1564,10 @@ export function useChatSync(
         ) {
           chatDebug.log("state", "fetch-detected-idle", { sessionKey: key },
             `Server reports idle, clearing isRunning (was runId=${activeRunIdRef.current?.slice(-6) ?? "none"})`);
-          if (result.status === "failed" || activity?.state === "failed") {
+          if (
+            (result.status === "failed" || activity?.state === "failed") &&
+            !historyCompletedWithAssistantText
+          ) {
             injectRunFailure({
               runId: activeRunIdRef.current ?? activity?.activeRunId ?? result.activeRunId ?? `status:${key}`,
               fallback: "The agent run failed. The server session status is `failed`, but no detailed lifecycle error reached this browser.",
@@ -1605,7 +1621,12 @@ export function useChatSync(
         data: { reason, state: activity.state, active: activity.active },
       }, `${activity.state} via ${reason}`);
 
-      applySessionActivitySnapshot(activity, reason, key);
+      applySessionActivitySnapshot(
+        activity,
+        reason,
+        key,
+        historyEndsWithAssistantText(serverMessagesRef.current),
+      );
       await doFetch();
     } catch {
       await doFetch();

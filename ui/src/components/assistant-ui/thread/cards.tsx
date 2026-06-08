@@ -17,6 +17,9 @@ import {
 } from "lucide-react";
 import { useAgentList, useConnectedModels, type ModelChoice } from "@/monitors/hooks";
 import { useChatModelOptional, useChatModelSendRef } from "@/contexts/ChatModelContext";
+import { groupModelsByFamily, resolveProviderFamily, compareOllamaModels, compareModelsByRelease } from "@/components/modelProviders";
+import { getModelMeta } from "@/components/modelMeta";
+import { isModelFresh } from "@/components/ModelPickerModal";
 import { classifyLLMError, describeLLMError } from "@/lib/llm-error-classifier";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { MessageCallbacksContext } from "./contexts";
@@ -312,25 +315,34 @@ function failedProviderOf(
   return cat && "provider" in cat ? cat.provider : undefined;
 }
 
-/** Pick switch targets: the newest model from each provider *other* than the
- *  dead one (a different provider is a different quota pool -- the useful
- *  escape from a rate-limited / out-of-credit model). Sourced from the
- *  operator's actually-connected models so every chip is a model they can run;
- *  one per provider keeps the row short. */
+/** Pick switch targets: the *flagship* model of each provider family *other*
+ *  than the dead one (a different provider is a different quota pool -- the
+ *  useful escape from a rate-limited / out-of-credit model). Sourced from the
+ *  operator's actually-connected models so every chip is a model they can run.
+ *
+ *  Ranking mirrors the model picker exactly: enrich each model with the
+ *  UI-side `releasedAt` (the raw catalogue entries often omit it, which made
+ *  the old date-only sort a no-op and surfaced whatever small model happened
+ *  to be listed first), then group by family and take the top row of each --
+ *  the same flagship that sits at the top of that family's picker column
+ *  (Claude Opus, GPT-5.5, ...), not a random newest-but-tiny preview. One per
+ *  family keeps the row short and avoids offering the same quota pool twice
+ *  (e.g. openai + openai-codex collapse to a single ChatGPT chip). */
 function pickSwitchTargets(
   models: ModelChoice[],
   failedProvider: string | undefined,
 ): ModelChoice[] {
-  const sorted = [...models].sort((a, b) =>
-    (b.releasedAt ?? "").localeCompare(a.releasedAt ?? ""),
-  );
-  const seenProvider = new Set<string>();
+  const failedFamily = failedProvider ? resolveProviderFamily(failedProvider).id : undefined;
+  const enriched = models
+    .filter(isModelFresh)
+    .map((m) => (m.releasedAt ? m : { ...m, releasedAt: getModelMeta(m)?.releasedAt }));
   const out: ModelChoice[] = [];
-  for (const m of sorted) {
-    if (failedProvider && m.provider === failedProvider) continue;
-    if (seenProvider.has(m.provider)) continue;
-    seenProvider.add(m.provider);
-    out.push(m);
+  for (const { family, models: famModels } of groupModelsByFamily(enriched)) {
+    if (failedFamily && family.id === failedFamily) continue;
+    const top = [...famModels].sort(
+      family.id === "ollama" ? compareOllamaModels : compareModelsByRelease,
+    )[0];
+    if (top) out.push(top);
     if (out.length >= 4) break;
   }
   return out;
@@ -393,24 +405,24 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
       <div className="flex items-start gap-2">
         <AlertTriangle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
         <div className="min-w-0 flex-1">
-          <div className="text-sm text-destructive break-words">{headline}</div>
+          <div className="text-sm font-medium text-destructive break-words">{headline}</div>
           {copy?.hint && (
-            <div className="mt-1 text-[12px] text-destructive/80 break-words">{copy.hint}</div>
+            <div className="mt-1 text-[12px] text-foreground/75 break-words">{copy.hint}</div>
           )}
           {model && (
-            <div className="mt-1 text-[11px] font-mono text-destructive/70 break-all">{model}</div>
+            <div className="mt-1 text-[11px] font-mono text-muted-foreground break-all">{model}</div>
           )}
           {copy && (
             <div className="mt-1.5">
               <button
                 type="button"
                 onClick={() => setDetailsOpen((v) => !v)}
-                className="text-[11px] text-destructive/70 hover:text-destructive transition-colors"
+                className="text-[11px] text-muted-foreground hover:text-foreground transition-colors"
               >
                 {detailsOpen ? "Hide details" : "Details"}
               </button>
               <AnimatedCollapse open={detailsOpen}>
-                <div className="mt-1 text-[11px] font-mono text-destructive/60 break-words whitespace-pre-wrap">
+                <div className="mt-1 text-[11px] font-mono text-muted-foreground break-words whitespace-pre-wrap">
                   {message}
                 </div>
               </AnimatedCollapse>
@@ -429,7 +441,7 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
           )}
           {canSwitch && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-destructive/70 mr-0.5">Switch model:</span>
+              <span className="text-[11px] text-muted-foreground mr-0.5">Switch model:</span>
               {switchTargets.map((m) => (
                 <button
                   key={`${m.provider}/${m.id}`}
@@ -450,7 +462,7 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
         <button
           type="button"
           onClick={() => setDismissed(true)}
-          className="shrink-0 -mr-1 -mt-0.5 p-1 rounded text-destructive/60 hover:text-destructive hover:bg-destructive/10 transition-colors"
+          className="shrink-0 -mr-1 -mt-0.5 p-1 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
           title="Dismiss"
         >
           <X className="w-3.5 h-3.5" />

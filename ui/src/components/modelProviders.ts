@@ -185,3 +185,47 @@ export function compareOllamaModels(
   if (vb !== va) return vb - va; // highest model number next
   return a.id.localeCompare(b.id);
 }
+
+/* -------------------------------------------------------------------------- */
+/* Curated-tier (Claude / GPT / Gemini / ...) sort                            */
+/* -------------------------------------------------------------------------- */
+
+function extractModelIdVersion(id: string): number {
+  // Claude pattern: "*-MAJOR-MINOR" (e.g. claude-opus-4-8, claude-haiku-4-5-20251001).
+  const claudeMatch = id.match(/-(\d+)-(\d+)(?:-|$)/);
+  if (claudeMatch) {
+    return Number(claudeMatch[1]) + Number(claudeMatch[2]) / 100;
+  }
+  // GPT / Gemma / others: "*-MAJOR.MINOR" (e.g. gpt-5.5, gpt-5.4-pro, glm-4.6).
+  const dottedMatch = id.match(/-(\d+(?:\.\d+)?)/);
+  if (dottedMatch) {
+    return Number(dottedMatch[1]);
+  }
+  return 0;
+}
+
+/**
+ * Newest-first within a curated family. Prefer the catalogue's `releasedAt`
+ * (ISO YYYY-MM-DD), then fall back to a version-from-id heuristic so models
+ * without an explicit date still sort sensibly. Shared by the chat picker
+ * (`ModelMenuPopover`) and the failure escape-hatch chips (`ErrorBubbleCard`)
+ * so both rank a family identically -- the model at index 0 is the family's
+ * flagship/top row in either surface.
+ *
+ *   compareModelsByRelease(opus48, opus47) -> negative (4.8 first)
+ *   compareModelsByRelease(gpt55,  gpt54)  -> negative (5.5 first)
+ *   compareModelsByRelease(opus47, haiku45)-> negative (4-7 > 4-5)
+ */
+export function compareModelsByRelease(
+  a: { id: string; releasedAt?: string },
+  b: { id: string; releasedAt?: string },
+): number {
+  if (a.releasedAt && b.releasedAt) {
+    return b.releasedAt.localeCompare(a.releasedAt);
+  }
+  if (a.releasedAt && !b.releasedAt) return -1;
+  if (!a.releasedAt && b.releasedAt) return 1;
+  const diff = extractModelIdVersion(b.id) - extractModelIdVersion(a.id);
+  if (diff !== 0) return diff;
+  return 0; // stable
+}
