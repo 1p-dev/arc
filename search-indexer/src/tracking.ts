@@ -83,6 +83,30 @@ export function loadExistingDocumentIds(db: Database): Set<string> {
   return new Set(rows.map((row) => String(row.doc_id)));
 }
 
+/**
+ * Load the stored change marker (`staleness_key`) per scope for a given document type --
+ * one row per scope, not per document. The streaming delta sweep compares these to the
+ * freshly-computed transcript `rev` to decide which sessions to skip without parsing.
+ */
+export function loadScopeMarkers(db: Database, type: string): Map<string, string> {
+  const rows = db.prepare(
+    "SELECT scope_key, staleness_key FROM search_documents WHERE type = ? AND scope_key IS NOT NULL",
+  ).all(type);
+  const markers = new Map<string, string>();
+  for (const row of rows) {
+    if (row.staleness_key != null) markers.set(String(row.scope_key), String(row.staleness_key));
+  }
+  return markers;
+}
+
+/** Every distinct, non-null scope_key currently in the index -- used for the orphan sweep. */
+export function listDistinctScopeKeys(db: Database): string[] {
+  return db
+    .prepare("SELECT DISTINCT scope_key FROM search_documents WHERE scope_key IS NOT NULL")
+    .all()
+    .map((row) => String(row.scope_key));
+}
+
 export function loadExistingDocumentStates(db: Database): Map<string, { stalenessKey?: string; contentHash?: string }> {
   const rows = db.prepare(
     "SELECT doc_id, staleness_key, content_hash FROM search_documents",

@@ -39,7 +39,13 @@ function requireSqlite(): { DatabaseSync: DatabaseSyncCtor } {
   }
 }
 
-export function readPluginDocuments(pluginDbPath: string, workspaceBasePath: string): SearchDocument[] {
+/**
+ * Build job and task documents from the plugin DB. These are bounded metadata (no file
+ * bodies), so they are read in one pass; the caller groups them by `scope_key` and applies
+ * each scope independently. Workspace files are handled separately by
+ * {@link iterateWorkspaceScopes} so a large workspace tree never accumulates in memory.
+ */
+export function readJobTaskDocuments(pluginDbPath: string): SearchDocument[] {
   if (!fs.existsSync(pluginDbPath)) return [];
   const { DatabaseSync } = requireSqlite();
   const db = new DatabaseSync(pluginDbPath);
@@ -107,6 +113,28 @@ export function readPluginDocuments(pluginDbPath: string, workspaceBasePath: str
       });
     }
 
+    return docs;
+  } finally {
+    db.close();
+  }
+}
+
+export type WorkspaceScope = { scopeKey: string; documents: SearchDocument[] };
+
+/**
+ * Yield one scope of workspace_file documents per workspace, crawling each workspace's
+ * tree lazily. Streaming per workspace means the reindex holds at most one workspace's
+ * file list at a time instead of every file across every workspace.
+ */
+export function* iterateWorkspaceScopes(
+  pluginDbPath: string,
+  workspaceBasePath: string,
+): Generator<WorkspaceScope> {
+  if (!fs.existsSync(pluginDbPath)) return;
+  const { DatabaseSync } = requireSqlite();
+  const db = new DatabaseSync(pluginDbPath);
+
+  try {
     const workspaces = db.prepare("SELECT * FROM workspaces").all();
     for (const row of workspaces) {
       const workspaceId = String(row.id);
@@ -114,8 +142,9 @@ export function readPluginDocuments(pluginDbPath: string, workspaceBasePath: str
       const effectiveRoot = localPath || path.join(workspaceBasePath, String(row.slug ?? workspaceId));
       if (!effectiveRoot || !fs.existsSync(effectiveRoot)) continue;
 
+      const documents: SearchDocument[] = [];
       for (const entry of crawlWorkspaceFiles(effectiveRoot)) {
-        docs.push({
+        documents.push({
           id: truncateId(`workspace_file:${workspaceId}:${entry.relativePath}`),
           type: "workspace_file",
           source_id: truncateId(`${workspaceId}:${entry.relativePath}`),
@@ -133,9 +162,8 @@ export function readPluginDocuments(pluginDbPath: string, workspaceBasePath: str
           tags: compactTags(["workspace_file", entry.extension || "noext"]),
         });
       }
+      yield { scopeKey: `workspace_files:${workspaceId}`, documents };
     }
-
-    return docs;
   } finally {
     db.close();
   }

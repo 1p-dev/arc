@@ -29,20 +29,80 @@ type TranscriptMessage = {
   created_at?: string | number;
 };
 
-export function readOpenClawDocuments(params: {
+/**
+ * A pointer to one session's transcript, cheap to produce: resolving it reads the
+ * (small) session-store JSON and `stat`s the transcript for its `rev`, but never parses
+ * the transcript. The streaming reindex uses `rev` to skip unchanged sessions before
+ * paying the parse cost, and `buildSessionDocuments` turns a ref into the full document
+ * set only when it has actually changed.
+ */
+export type SessionRef = {
+  sessionKey: string;
+  agentId: string;
+  entry: SessionEntry;
+  sessionsDir: string;
+  transcriptPath: string;
+  /** `"<fileSize>:<mtimeMs>"`, or undefined if the transcript is missing. */
+  rev?: string;
+};
+
+/**
+ * List every session as a lightweight ref (no transcript parse). Mirrors the store
+ * resolution in the legacy whole-corpus reader but yields refs, so the caller can decide
+ * per session whether to parse it.
+ */
+export function listSessionRefs(params: {
   configPath: string;
   stateDir: string;
-  homeDir?: string;
-}): SearchDocument[] {
+}): SessionRef[] {
   const config = loadOpenClawConfig(params.configPath);
-  const configUpdatedAt = safeFileMtimeIso(params.configPath);
-  const docs: SearchDocument[] = [];
+  const refs: SessionRef[] = [];
 
-  docs.push(...readAgentDocuments({ config, stateDir: params.stateDir, configUpdatedAt }));
-  docs.push(...readSkillDocuments({ config, stateDir: params.stateDir, homeDir: params.homeDir }));
-  docs.push(...readSessionDocuments({ config, stateDir: params.stateDir }));
+  const addStore = (storePath: string, agentId: string): void => {
+    const store = loadSessionStore(storePath);
+    const sessionsDir = path.dirname(storePath);
+    for (const [sessionKey, entry] of Object.entries(store)) {
+      if (!entry?.sessionId) continue;
+      const resolvedAgentId = deriveAgentIdFromSessionKey(sessionKey) || agentId;
+      const transcriptPath = resolveTranscriptPath({
+        sessionsDir,
+        sessionId: entry.sessionId ?? "",
+        sessionFile: entry.sessionFile,
+      });
+      refs.push({
+        sessionKey,
+        agentId: resolvedAgentId,
+        entry,
+        sessionsDir,
+        transcriptPath,
+        rev: safeFileRev(transcriptPath),
+      });
+    }
+  };
 
-  return docs;
+  const sharedStorePath = config.session?.store && !config.session.store.includes("{agentId}")
+    ? path.resolve(config.session.store)
+    : null;
+
+  if (sharedStorePath) {
+    addStore(sharedStorePath, "main");
+  } else {
+    for (const agentId of resolveAgentIds(config)) {
+      addStore(resolveSessionStorePath({ config, stateDir: params.stateDir, agentId }), agentId);
+    }
+  }
+
+  return dedupeBy(refs, (ref) => ref.sessionKey);
+}
+
+/** Build the full document set (parent + message chunks) for a single session ref. */
+export function buildSessionDocuments(ref: SessionRef): SearchDocument[] {
+  return sessionEntryToDocs({
+    sessionKey: ref.sessionKey,
+    entry: ref.entry,
+    sessionsDir: ref.sessionsDir,
+    agentId: ref.agentId,
+  });
 }
 
 /** Re-read agent documents only. */
@@ -96,15 +156,6 @@ export function readOpenClawSingleSessionDocuments(params: {
     sessionsDir,
     agentId,
   });
-}
-
-/** Re-read all session documents. */
-export function readOpenClawSessionDocuments(params: {
-  configPath: string;
-  stateDir: string;
-}): SearchDocument[] {
-  const config = loadOpenClawConfig(params.configPath);
-  return readSessionDocuments({ config, stateDir: params.stateDir });
 }
 
 function readAgentDocuments(params: {
@@ -194,34 +245,6 @@ function readSkillDocuments(params: {
   }
 
   return docs;
-}
-
-function readSessionDocuments(params: {
-  config: OpenClawConfigLite;
-  stateDir: string;
-}): SearchDocument[] {
-  const docs: SearchDocument[] = [];
-  const sharedStorePath = params.config.session?.store && !params.config.session.store.includes("{agentId}")
-    ? path.resolve(params.config.session.store)
-    : null;
-
-  if (sharedStorePath) {
-    const store = loadSessionStore(sharedStorePath);
-    docs.push(...sessionStoreToDocs({ store, storePath: sharedStorePath, agentId: "main" }));
-    return dedupeById(docs);
-  }
-
-  for (const agentId of resolveAgentIds(params.config)) {
-    const storePath = resolveSessionStorePath({
-      config: params.config,
-      stateDir: params.stateDir,
-      agentId,
-    });
-    const store = loadSessionStore(storePath);
-    docs.push(...sessionStoreToDocs({ store, storePath, agentId }));
-  }
-
-  return dedupeById(docs);
 }
 
 function resolveSkillRoots(params: {
@@ -335,22 +358,6 @@ function loadSessionStore(storePath: string): Record<string, SessionEntry> {
   }
 }
 
-function sessionStoreToDocs(params: {
-  store: Record<string, SessionEntry>;
-  storePath: string;
-  agentId: string;
-}): SearchDocument[] {
-  const docs: SearchDocument[] = [];
-  const sessionsDir = path.dirname(params.storePath);
-
-  for (const [sessionKey, entry] of Object.entries(params.store)) {
-    if (!entry?.sessionId) continue;
-    docs.push(...sessionEntryToDocs({ sessionKey, entry, sessionsDir, agentId: params.agentId }));
-  }
-
-  return docs;
-}
-
 const SESSION_SUMMARY_MESSAGES = 12;
 
 function sessionEntryToDocs(params: {
@@ -367,6 +374,7 @@ function sessionEntryToDocs(params: {
     sessionFile: entry.sessionFile,
   });
   const transcriptUpdatedAt = safeFileMtimeIso(transcriptPath);
+  const transcriptRev = safeFileRev(transcriptPath);
   const messages = readTranscriptMessages(transcriptPath);
   const resolvedAgentId = deriveAgentIdFromSessionKey(sessionKey) || agentId;
   const messageDocs = buildSessionMessageDocuments({
@@ -397,6 +405,11 @@ function sessionEntryToDocs(params: {
     title,
     body: bodyParts.join("\n"),
     scope_key: `session:${sessionKey}`,
+    // The transcript rev (fileSize:mtimeMs) is the canonical change marker. Stamping it
+    // here means both the periodic delta sweep and the live per-session reindex store the
+    // same marker, so a sweep correctly skips a session the live path already indexed.
+    // Falls back to the default updated_at marker only when the transcript is missing.
+    staleness_key: transcriptRev,
     updated_at:
       typeof entry.updatedAt === "number"
         ? new Date(entry.updatedAt).toISOString()
@@ -528,6 +541,21 @@ function safeFileMtimeIso(filePath: string): string | undefined {
   }
 }
 
+/**
+ * Cheap, file-derived change marker: `"<fileSize>:<mtimeMs>"`. Mirrors the transcript
+ * `rev` the plugin's message-offset-index uses -- it moves on any write (append, edit,
+ * delete, truncate) and cannot silently drift because it is read from the file itself.
+ * Returns undefined when the transcript does not exist.
+ */
+function safeFileRev(filePath: string): string | undefined {
+  try {
+    const stat = fs.statSync(filePath);
+    return `${stat.size}:${Math.floor(stat.mtimeMs)}`;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Known channel prefixes → display labels. */
 const CHANNEL_LABELS: Record<string, string> = {
   telegram: "Telegram",
@@ -606,12 +634,13 @@ function deriveAgentIdFromSessionKey(sessionKey: string): string | undefined {
   return undefined;
 }
 
-function dedupeById<T extends { id: string }>(items: T[]): T[] {
+function dedupeBy<T>(items: T[], keyFn: (item: T) => string): T[] {
   const seen = new Set<string>();
   const out: T[] = [];
   for (const item of items) {
-    if (seen.has(item.id)) continue;
-    seen.add(item.id);
+    const key = keyFn(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
     out.push(item);
   }
   return out;

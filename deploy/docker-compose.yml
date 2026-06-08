@@ -222,6 +222,9 @@ services:
       SEARCH_INDEXER_WORKSPACE_BASE_PATH: /openclaw/workspaces
       SEARCH_INDEXER_HOME_DIR: /home/node
       SEARCH_INDEXER_API_KEY: ${SEARCH_INDEXER_API_KEY:-}
+      # Wait for the gateway to report healthy before the first reconcile, so the indexer
+      # never adds load during a long gateway boot.
+      SEARCH_INDEXER_GATEWAY_HEALTH_URL: http://gateway:8080/health
     volumes:
       - ../.docker-volumes/openclaw:/openclaw:ro
       - ../.docker-volumes/state:/state:ro

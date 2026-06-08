@@ -1,7 +1,9 @@
 import path from "node:path";
 import { z } from "zod";
 
-const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
+// Default cadence for the periodic delta reconciliation sweep. It is cheap (only changed
+// sessions are parsed), so it runs hourly rather than the old 12h full-reindex cadence.
+const ONE_HOUR_MS = 60 * 60 * 1000;
 
 const ConfigSchema = z.object({
   port: z.coerce.number().int().positive().default(4318),
@@ -13,7 +15,13 @@ const ConfigSchema = z.object({
   workspaceBasePath: z.string().min(1),
   homeDir: z.string().min(1).optional(),
   logLevel: z.enum(["debug", "info", "warn", "error"]).default("info"),
-  reindexIntervalMs: z.coerce.number().int().nonnegative().default(TWELVE_HOURS_MS),
+  reindexIntervalMs: z.coerce.number().int().nonnegative().default(ONE_HOUR_MS),
+  /**
+   * Optional gateway health URL. When set, the first reconciliation (and the empty-index
+   * bootstrap) waits until the gateway reports healthy, so the indexer does not add load
+   * during a long gateway boot. When unset, a fixed startup delay is used instead.
+   */
+  gatewayHealthUrl: z.string().url().optional(),
 });
 
 export type SearchIndexerConfig = z.infer<typeof ConfigSchema>;
@@ -30,5 +38,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SearchIndexerC
     homeDir: env.SEARCH_INDEXER_HOME_DIR ? path.resolve(env.SEARCH_INDEXER_HOME_DIR) : undefined,
     logLevel: env.SEARCH_INDEXER_LOG_LEVEL,
     reindexIntervalMs: env.SEARCH_INDEXER_REINDEX_INTERVAL_MS,
+    gatewayHealthUrl: env.SEARCH_INDEXER_GATEWAY_HEALTH_URL?.trim() || undefined,
   });
 }

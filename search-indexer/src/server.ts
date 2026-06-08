@@ -3,13 +3,13 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Database } from "./db.js";
-import { readPluginDocuments, readDeletedSessionKeys } from "./sources/plugin-db.js";
+import { readJobTaskDocuments, iterateWorkspaceScopes, readDeletedSessionKeys } from "./sources/plugin-db.js";
 import {
-  readOpenClawDocuments,
   readOpenClawAgentDocuments,
   readOpenClawSkillDocuments,
   readOpenClawSingleSessionDocuments,
-  readOpenClawSessionDocuments,
+  listSessionRefs,
+  buildSessionDocuments,
 } from "./sources/openclaw.js";
 import type { SearchIndexerConfig } from "./config.js";
 import {
@@ -18,10 +18,11 @@ import {
   completeRun,
   createRunId,
   deleteDocumentsByType,
+  deleteScopeRows,
   deleteStaleDocumentRows,
-  loadExistingDocumentStates,
+  listDistinctScopeKeys,
   loadScopeDocumentStates,
-  resolveStalenessKey,
+  loadScopeMarkers,
   upsertDocumentRows,
 } from "./tracking.js";
 import type { SearchDocument } from "./types.js";
@@ -233,12 +234,19 @@ export function deduplicateChunkHits(hits: Record<string, unknown>[]): Record<st
 // HTTP server
 // ---------------------------------------------------------------------------
 
+type ReindexResultPublic = { ok: boolean; indexed: number; deleted: number; skipped?: boolean };
+
 export function createServer(params: {
   config: SearchIndexerConfig;
   db: Database;
-}): http.Server & { runFullReindex: () => Promise<{ ok: boolean; indexed: number; deleted: number; skipped?: boolean }> } {
+}): http.Server & {
+  runFullReindex: () => Promise<ReindexResultPublic>;
+  runDeltaReindex: () => Promise<ReindexResultPublic>;
+} {
 
-  type FullReindexResult = {
+  type ReindexMode = "full" | "delta";
+
+  type ReindexResult = {
     ok: boolean;
     runId: string;
     indexed: number;
@@ -246,79 +254,133 @@ export function createServer(params: {
     skipped?: boolean;
   };
 
-  type ActiveFullReindex = {
+  type ActiveReindex = {
     runId: string;
-    promise: Promise<FullReindexResult>;
+    mode: ReindexMode;
+    promise: Promise<ReindexResult>;
   };
 
-  let activeFullReindex: ActiveFullReindex | null = null;
+  type Counters = { processed: number; upserted: number; deleted: number };
 
-  async function runFullReindexTask(runId: string): Promise<FullReindexResult> {
-    let processedCount = 0;
-    let upsertedCount = 0;
-    let deletedCount = 0;
-    beginRun({ db: params.db, runId, runType: "full", source: "all" });
+  let activeReindex: ActiveReindex | null = null;
+
+  /**
+   * Apply one complete scope: diff the produced documents against what is currently
+   * indexed for that scope_key, upsert only the changed ones, and delete any that
+   * disappeared. The whole scope is committed before the caller moves on, so peak memory
+   * is one scope and a crash leaves all earlier scopes durably indexed.
+   */
+  async function applyScope(scopeKey: string, docs: SearchDocument[], counters: Counters, live: Set<string>): Promise<void> {
+    live.add(scopeKey);
+    normalizeDocumentsInPlace(docs);
+    const existing = loadScopeDocumentStates(params.db, scopeKey);
+    const { activeIds, documentsToUpsert } = classifyDocumentsToUpsert({ documents: docs, existingStates: existing });
+    const staleIds = await deleteStaleDocumentRows({ db: params.db, activeIds, existingIds: existing });
+    if (documentsToUpsert.length > 0) {
+      await upsertDocumentRows({ db: params.db, documents: documentsToUpsert });
+    }
+    counters.processed += docs.length;
+    counters.upserted += documentsToUpsert.length;
+    counters.deleted += staleIds.length;
+    await yieldEventLoop();
+  }
+
+  /**
+   * Stream sessions one at a time. In delta mode a session whose transcript `rev` matches
+   * the stored marker is skipped before its transcript is ever read or parsed -- the whole
+   * point of the cheap periodic sweep. Soft-deleted sessions are left out of `live` so the
+   * orphan sweep removes their indexed rows.
+   */
+  async function streamSessions(mode: ReindexMode, counters: Counters, live: Set<string>): Promise<void> {
+    const deletedSessionKeys = readDeletedSessionKeys(params.config.pluginDbPath);
+    const storedMarkers = mode === "delta" ? loadScopeMarkers(params.db, "session") : null;
+    const refs = listSessionRefs({
+      configPath: params.config.openclawConfigPath,
+      stateDir: params.config.openclawStateDir,
+    });
+    for (const ref of refs) {
+      if (deletedSessionKeys.has(ref.sessionKey)) continue;
+      const scopeKey = `session:${ref.sessionKey}`;
+      live.add(scopeKey);
+      if (storedMarkers && ref.rev) {
+        const prev = storedMarkers.get(scopeKey);
+        if (prev && prev === ref.rev) continue; // unchanged -> skip the parse
+      }
+      await applyScope(scopeKey, buildSessionDocuments(ref), counters, live);
+    }
+  }
+
+  /** Delete whole scopes that are indexed but no longer produced by the crawl. */
+  async function sweepOrphanScopes(live: Set<string>, counters: Counters, prefix?: string): Promise<void> {
+    for (const scopeKey of listDistinctScopeKeys(params.db)) {
+      if (prefix && !scopeKey.startsWith(prefix)) continue;
+      if (live.has(scopeKey)) continue;
+      counters.deleted += await deleteScopeRows({ db: params.db, scopeKey });
+      await yieldEventLoop();
+    }
+  }
+
+  /**
+   * Streaming reindex. Processes sources scope-by-scope so the whole corpus is never held
+   * in memory at once. `full` reprocesses every scope; `delta` skips sessions whose `rev`
+   * is unchanged (the cheap periodic reconciliation).
+   */
+  async function runReindexTask(runId: string, mode: ReindexMode): Promise<ReindexResult> {
+    const counters: Counters = { processed: 0, upserted: 0, deleted: 0 };
+    const live = new Set<string>();
+    beginRun({ db: params.db, runId, runType: mode === "delta" ? "incremental" : "full", source: "all" });
     invalidateAdminStatusCache();
 
     try {
-      const documents = await collectAllDocuments(params.config);
-      normalizeDocumentsInPlace(documents);
-      processedCount = documents.length;
-      await yieldEventLoop();
-
-      const existingStates = loadExistingDocumentStates(params.db);
-      await yieldEventLoop();
-
-      const documentsToUpsert: SearchDocument[] = [];
-      const activeIds = new Set<string>();
-      const DIFF_YIELD_EVERY = 1000;
-      for (let i = 0; i < documents.length; i++) {
-        const doc = documents[i];
-        activeIds.add(doc.id);
-        const existing = existingStates.get(doc.id);
-        if (!existing) {
-          documentsToUpsert.push(doc);
-        } else {
-          const nextStalenessKey = resolveStalenessKey(doc);
-          if (existing.stalenessKey ? existing.stalenessKey !== nextStalenessKey : existing.contentHash !== hashDocument(doc)) {
-            documentsToUpsert.push(doc);
-          }
-        }
-        if ((i + 1) % DIFF_YIELD_EVERY === 0) {
-          await yieldEventLoop();
-        }
+      // Jobs + tasks: bounded metadata, grouped by scope_key.
+      for (const [scopeKey, docs] of groupByScope(readJobTaskDocuments(params.config.pluginDbPath))) {
+        await applyScope(scopeKey, docs, counters, live);
       }
-
-      const staleIds = await deleteStaleDocumentRows({ db: params.db, activeIds, existingIds: existingStates });
-      deletedCount = staleIds.length;
-      upsertedCount = documentsToUpsert.length;
-
-      if (documentsToUpsert.length === 0 && staleIds.length === 0) {
-        completeRun({
-          db: params.db,
-          runId,
-          status: "done",
-          stats: { processed: processedCount, upserted: 0, deleted: 0, errors: 0 },
-        });
-        invalidateAdminStatusCache();
-        return { ok: true, runId, indexed: 0, deleted: 0, skipped: true };
+      // Workspace files: streamed one workspace at a time.
+      for (const { scopeKey, documents } of iterateWorkspaceScopes(params.config.pluginDbPath, params.config.workspaceBasePath)) {
+        await applyScope(scopeKey, documents, counters, live);
       }
+      // Agents + skills: bounded, grouped by scope_key.
+      const agentDocs = readOpenClawAgentDocuments({
+        configPath: params.config.openclawConfigPath,
+        stateDir: params.config.openclawStateDir,
+      });
+      for (const [scopeKey, docs] of groupByScope(agentDocs)) {
+        await applyScope(scopeKey, docs, counters, live);
+      }
+      const skillDocs = readOpenClawSkillDocuments({
+        configPath: params.config.openclawConfigPath,
+        stateDir: params.config.openclawStateDir,
+        homeDir: params.config.homeDir,
+      });
+      for (const [scopeKey, docs] of groupByScope(skillDocs)) {
+        await applyScope(scopeKey, docs, counters, live);
+      }
+      // Sessions: streamed per session, delta-aware (the memory-critical source).
+      await streamSessions(mode, counters, live);
+      // Whole scopes that vanished entirely.
+      await sweepOrphanScopes(live, counters);
 
-      await upsertDocumentRows({ db: params.db, documents: documentsToUpsert });
       completeRun({
         db: params.db,
         runId,
         status: "done",
-        stats: { processed: processedCount, upserted: upsertedCount, deleted: deletedCount, errors: 0 },
+        stats: { ...counters, errors: 0 },
       });
       invalidateAdminStatusCache();
-      return { ok: true, runId, indexed: upsertedCount, deleted: deletedCount };
+      return {
+        ok: true,
+        runId,
+        indexed: counters.upserted,
+        deleted: counters.deleted,
+        skipped: counters.upserted === 0 && counters.deleted === 0,
+      };
     } catch (error) {
       completeRun({
         db: params.db,
         runId,
         status: "failed",
-        stats: { processed: processedCount, upserted: upsertedCount, deleted: deletedCount, errors: 1 },
+        stats: { ...counters, errors: 1 },
         errorText: error instanceof Error ? error.message : String(error),
       });
       invalidateAdminStatusCache();
@@ -326,31 +388,29 @@ export function createServer(params: {
     }
   }
 
-  function ensureFullReindexRunning(): ActiveFullReindex & { alreadyRunning: boolean } {
-    if (activeFullReindex) {
-      return { ...activeFullReindex, alreadyRunning: true };
+  function ensureReindexRunning(mode: ReindexMode): ActiveReindex & { alreadyRunning: boolean } {
+    if (activeReindex) {
+      return { ...activeReindex, alreadyRunning: true };
     }
 
     const runId = createRunId();
-    const promise = runFullReindexTask(runId).finally(() => {
-      if (activeFullReindex?.runId === runId) {
-        activeFullReindex = null;
+    const promise = runReindexTask(runId, mode).finally(() => {
+      if (activeReindex?.runId === runId) {
+        activeReindex = null;
       }
     });
-    activeFullReindex = { runId, promise };
-    return { runId, promise, alreadyRunning: false };
+    activeReindex = { runId, mode, promise };
+    return { runId, mode, promise, alreadyRunning: false };
   }
 
-  async function runFullReindex(): Promise<{ ok: boolean; indexed: number; deleted: number; skipped?: boolean }> {
-    const { promise } = ensureFullReindexRunning();
+  async function runReindex(mode: ReindexMode): Promise<ReindexResultPublic> {
+    const { promise } = ensureReindexRunning(mode);
     const result = await promise;
-    return {
-      ok: result.ok,
-      indexed: result.indexed,
-      deleted: result.deleted,
-      skipped: result.skipped,
-    };
+    return { ok: result.ok, indexed: result.indexed, deleted: result.deleted, skipped: result.skipped };
   }
+
+  const runFullReindex = (): Promise<ReindexResultPublic> => runReindex("full");
+  const runDeltaReindex = (): Promise<ReindexResultPublic> => runReindex("delta");
 
   const server = http.createServer(async (req: http.IncomingMessage, res: http.ServerResponse) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
@@ -373,7 +433,7 @@ export function createServer(params: {
         return;
       }
       try {
-        const { runId, alreadyRunning } = ensureFullReindexRunning();
+        const { runId, alreadyRunning } = ensureReindexRunning("full");
         res.writeHead(202, { "content-type": "application/json" });
         res.end(JSON.stringify({
           ok: true,
@@ -483,19 +543,16 @@ export function createServer(params: {
             break;
           }
           case "sessions": {
+            // Reindex every session, but streamed one at a time (force mode) so the whole
+            // transcript corpus is never materialised at once.
             beginRun({ db: params.db, runId, runType: "scope", source: "sessions" });
-            documents = readOpenClawSessionDocuments({
-              configPath: params.config.openclawConfigPath,
-              stateDir: params.config.openclawStateDir,
-            });
-            normalizeDocumentsInPlace(documents);
-            deleted = await deleteDocumentsByType({ db: params.db, types: ["session", "session_message"] });
-            if (documents.length > 0) {
-              await upsertDocumentRows({ db: params.db, documents });
-            }
-            completeRun({ db: params.db, runId, status: "done", stats: { processed: documents.length, upserted: documents.length, deleted, errors: 0 } });
+            const counters: Counters = { processed: 0, upserted: 0, deleted: 0 };
+            const live = new Set<string>();
+            await streamSessions("full", counters, live);
+            await sweepOrphanScopes(live, counters, "session:");
+            completeRun({ db: params.db, runId, status: "done", stats: { ...counters, errors: 0 } });
             res.writeHead(200, { "content-type": "application/json" });
-            res.end(JSON.stringify({ ok: true, scope, indexed: documents.length, deleted }));
+            res.end(JSON.stringify({ ok: true, scope, indexed: counters.upserted, deleted: counters.deleted }));
             return;
           }
           case "agents": {
@@ -692,7 +749,19 @@ export function createServer(params: {
     res.end(JSON.stringify({ ok: false, error: "not_found" }));
   });
 
-  return Object.assign(server, { runFullReindex });
+  return Object.assign(server, { runFullReindex, runDeltaReindex });
+}
+
+/** Group documents by their scope_key so each scope can be diffed and applied independently. */
+function groupByScope(docs: SearchDocument[]): Map<string, SearchDocument[]> {
+  const groups = new Map<string, SearchDocument[]>();
+  for (const doc of docs) {
+    const key = doc.scope_key ?? `doc:${doc.id}`;
+    const group = groups.get(key);
+    if (group) group.push(doc);
+    else groups.set(key, [doc]);
+  }
+  return groups;
 }
 
 // ---------------------------------------------------------------------------
@@ -812,27 +881,6 @@ function stringValue(value: unknown): string | undefined {
   return undefined;
 }
 
-async function collectAllDocuments(config: SearchIndexerConfig): Promise<SearchDocument[]> {
-  const deletedSessionKeys = readDeletedSessionKeys(config.pluginDbPath);
-  await yieldEventLoop();
-
-  const docs = readPluginDocuments(config.pluginDbPath, config.workspaceBasePath);
-  await yieldEventLoop();
-
-  docs.push(...readOpenClawDocuments({
-    configPath: config.openclawConfigPath,
-    stateDir: config.openclawStateDir,
-    homeDir: config.homeDir,
-  }));
-  await yieldEventLoop();
-
-  if (deletedSessionKeys.size === 0) return docs;
-  return docs.filter((doc) => {
-    if (doc.type !== "session" && doc.type !== "session_message") return true;
-    return !doc.session_key || !deletedSessionKeys.has(doc.session_key);
-  });
-}
-
 function isoToEpoch(iso: string | undefined): number | undefined {
   if (!iso) return undefined;
   const ms = new Date(iso).getTime();
@@ -861,22 +909,6 @@ function normalizeDocumentId(value: string): string {
     return value;
   }
   return `doc_${crypto.createHash("sha256").update(value).digest("hex")}`;
-}
-
-function hashDocument(doc: SearchDocument): string {
-  return crypto
-    .createHash("sha256")
-    .update(
-      JSON.stringify({
-        type: doc.type,
-        source_id: doc.source_id,
-        title: doc.title,
-        body: doc.body,
-        updated_at: doc.updated_at,
-        tags: doc.tags ?? [],
-      }),
-    )
-    .digest("hex");
 }
 
 function isAuthorized(req: http.IncomingMessage, config: SearchIndexerConfig): boolean {
