@@ -176,7 +176,7 @@ export const NotesPopover = forwardRef<HTMLDivElement, NotesPopoverProps>(
     return (
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-        <PopoverContent align="end" className="w-[24rem] p-0">
+        <PopoverContent align="end" sideOffset={12} className="w-[24rem] p-0 rounded-t-none">
           {view === "list" ? (
             <ListView
               notes={filtered}

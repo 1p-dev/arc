@@ -451,12 +451,15 @@ export default function OperatorInbox() {
       <PopoverTrigger asChild>
         <button
           className={cn(
-            "relative h-10 w-10 rounded-xl flex items-center justify-center transition-all",
+            "group relative h-10 w-10 rounded-xl flex items-center justify-center transition-all",
             showFailed
               ? "border border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
               : showDone
               ? "border border-[hsl(var(--status-done))] bg-[hsl(var(--status-done))] text-white shadow-sm hover:bg-[hsl(var(--status-done))]/90"
               : "topbar-frost",
+            // Selected state: white chip + black glyph, with a caret beneath
+            // pointing to the panel squared up under the header.
+            "data-[state=open]:bg-white data-[state=open]:text-black data-[state=open]:border-white",
             shouldFlash && "alert-bell-flash",
           )}
           aria-label={
@@ -486,6 +489,9 @@ export default function OperatorInbox() {
                 // foreground) reaches the icon. Using `text-muted-foreground`
                 // here ignored the override entirely.
                 : undefined,
+              // Selected (popover open): force black on the white chip,
+              // overriding the failure/done glyph colours above.
+              "group-data-[state=open]:text-black",
               shouldFlash && "alert-bell-icon-flash",
             )}
           />
@@ -504,9 +510,15 @@ export default function OperatorInbox() {
               {positiveUnreadCount > 9 ? "9+" : positiveUnreadCount}
             </span>
           ) : null}
+          {/* White caret shown while the alerts panel is open, bridging the
+              gutter between the icon and the panel squared up below. */}
+          <span
+            aria-hidden
+            className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-white origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"
+          />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[24rem] p-0">
+      <PopoverContent align="end" sideOffset={12} className="w-[24rem] p-0 rounded-t-none">
         <div className="flex items-center justify-between px-4 py-3 border-b border-border">
           <span className="text-sm font-semibold text-foreground">Operator Alerts</span>
           {effectiveUnread > 0 && (

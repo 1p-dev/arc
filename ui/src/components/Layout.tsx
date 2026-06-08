@@ -286,33 +286,40 @@ function formatTokenCount(tokens: number): string {
   return String(tokens);
 }
 
-interface OllamaWindowBucket {
+interface SessionTokenWindowBucket {
   totalTokens: number;
   sessionCount: number;
 }
 
-interface OllamaTokenUsage {
-  hour: OllamaWindowBucket;
-  day: OllamaWindowBucket;
-  week: OllamaWindowBucket;
+interface SessionTokenUsage {
+  hour: SessionTokenWindowBucket;
+  day: SessionTokenWindowBucket;
+  week: SessionTokenWindowBucket;
 }
 
+// Token-usage chips (Ollama, Grok) reflect live activity, so they poll faster
+// than the slow provider rate-limit chips (Claude / ChatGPT). useVisiblePolling
+// still tears the interval down on hidden tabs, so this only fires while the tab
+// is visible.
+const TOKEN_USAGE_POLL_INTERVAL_MS = 30_000;
+
 /**
- * Aggregate cloud-ollama / ollama token usage from the gateway's session list,
- * for three rolling windows (1h / 24h / 7d) in one pass.
+ * Common hook: aggregate session-derived token usage for a provider from the
+ * gateway's session list, across three rolling windows (1h / 24h / 7d) in one
+ * pass. Used by any provider whose usage isn't surfaced through `usage.status`
+ * rate-limit windows (Ollama, xAI/Grok) — these aren't capped the same way as
+ * Anthropic/OpenAI, so we sum per-session token counts instead.
  *
- * `usage.status` only tracks rate-limit windows, which Ollama doesn't have
- * (local + cloud variants aren't capped the same way as Anthropic/OpenAI),
- * so we fall back to summing per-session token counts from
- * `debug.session.list`. The chip in the topbar still gets a single headline
- * number (the 24h bucket — closest to "today's usage") and the dropdown
- * panel breaks it down across all three windows to match the Claude /
- * ChatGPT rate-limit panels.
+ * `providerContains` is a case-insensitive substring matched against each
+ * session's `modelProvider` server-side (e.g. "ollama", "xai"). The chip in
+ * the topbar gets a single headline number (the 24h bucket — closest to
+ * "today's usage") and the dropdown panel breaks it down across all three
+ * windows to match the Claude / ChatGPT rate-limit panels.
  */
-function useOllamaTokenUsage(): OllamaTokenUsage | null {
+function useSessionTokenUsage(providerContains: string): SessionTokenUsage | null {
   const gw = useGateway();
   const { status } = useGatewayStatus();
-  const [data, setData] = useState<OllamaTokenUsage | null>(null);
+  const [data, setData] = useState<SessionTokenUsage | null>(null);
   const fetchRef = useRef(0);
 
   const doFetch = useCallback(() => {
@@ -320,29 +327,27 @@ function useOllamaTokenUsage(): OllamaTokenUsage | null {
     const id = ++fetchRef.current;
     void (async () => {
       // Server-side aggregate (debug.session.tokenUsage) returns just the
-      // per-window Ollama token sums — a few numbers — instead of the old
-      // 500-session pull (~100KB) we summed client-side on every poll.
+      // per-window token sums — a few numbers — instead of the old 500-session
+      // pull (~100KB) we summed client-side on every poll.
       const res = await gw.request("debug.session.tokenUsage", {
-        providerContains: "ollama",
+        providerContains,
         windowsHours: [1, 24, 168],
       });
       if (id !== fetchRef.current || !res.ok) return;
       const windows = (res.payload as { windows?: Array<{ hours: number; totalTokens: number; sessionCount: number }> })?.windows ?? [];
-      const bucket = (hours: number): OllamaWindowBucket => {
+      const bucket = (hours: number): SessionTokenWindowBucket => {
         const w = windows.find((x) => x.hours === hours);
         return { totalTokens: w?.totalTokens ?? 0, sessionCount: w?.sessionCount ?? 0 };
       };
       setData({ hour: bucket(1), day: bucket(24), week: bucket(168) });
     })();
-  }, [gw, status]);
+  }, [gw, status, providerContains]);
 
   useEffect(() => {
     doFetch();
   }, [doFetch]);
 
-  // Shares the 2-min usage cadence with the other header chips (was a bare 30s
-  // interval that kept polling in backgrounded tabs).
-  useVisiblePolling(doFetch, status === "connected");
+  useVisiblePolling(doFetch, status === "connected", TOKEN_USAGE_POLL_INTERVAL_MS);
 
   return data;
 }
@@ -364,7 +369,8 @@ function HeaderUsageIndicator() {
   const { data: sessionUsage } = useSessionUsage(5);
   const { data: providerData } = useProviderUsage();
   const { data: accounts } = useProviderAccounts();
-  const ollamaTokens = useOllamaTokenUsage();
+  const ollamaTokens = useSessionTokenUsage("ollama");
+  const grokTokens = useSessionTokenUsage("xai");
   const providers = providerData?.providers ?? [];
   const summaries = getProviderUsageSummaries(providers);
 
@@ -390,15 +396,21 @@ function HeaderUsageIndicator() {
   const hasAnyLive = summaries.length > 0;
   if (hasAnyLive) {
     return (
-      <div className="flex items-start gap-3">
+      <div className="flex items-stretch gap-3">
         {merged.map((s) => {
           const exact = providers.find((p) => shortProviderName(p.displayName) === s.name);
           const loose = exact ?? providers.find((p) => new RegExp(s.name, "i").test(p.displayName));
           const provider = loose ?? null;
-          // Ollama doesn't surface rate-limit windows like Claude/ChatGPT, so
-          // when we have no matching provider for it, fall back to the local
-          // token-aggregate count so the chip still shows a meaningful number.
-          const tokenUsage = s.name === "Ollama" && !provider ? ollamaTokens : null;
+          // Ollama and Grok don't surface rate-limit windows like Claude/ChatGPT,
+          // so when we have no matching provider for them, fall back to the local
+          // session-token aggregate so the chip still shows a meaningful number.
+          const tokenUsage = !provider
+            ? s.name === "Ollama"
+              ? ollamaTokens
+              : s.name === "Grok"
+                ? grokTokens
+                : null
+            : null;
           return (
             <ProviderUsageDropdown
               key={s.name}
@@ -436,7 +448,7 @@ function HeaderUsageIndicator() {
           percents={s.percents}
           max={s.max}
           provider={null}
-          tokenUsage={s.name === "Ollama" ? ollamaTokens : null}
+          tokenUsage={s.name === "Ollama" ? ollamaTokens : s.name === "Grok" ? grokTokens : null}
           account={accountForDropdown(s.name, accounts)}
         />
       ))}
@@ -461,7 +473,7 @@ function ProviderUsageDropdown({
    *  "37-12" percent display to a compact "9.4M" token count, and the
    *  dropdown panel renders 1h / 24h / 7d rows instead of rate-limit
    *  bars. The 24h bucket drives the headline number on the chip. */
-  tokenUsage?: OllamaTokenUsage | null;
+  tokenUsage?: SessionTokenUsage | null;
   /** Signed-in account for OAuth subscription providers (Claude / ChatGPT).
    *  Rendered as a "signed in as ..." header above the usage content. */
   account?: ProviderAccount | null;
@@ -507,7 +519,7 @@ function ProviderUsageDropdown({
     <div className="relative" ref={triggerRef}>
       <button
         type="button"
-        className="flex flex-col items-center gap-1 cursor-pointer hover:opacity-80 transition-opacity select-none"
+        className={`flex flex-col items-center justify-center gap-1 cursor-pointer transition-opacity select-none px-2.5 h-full ${open ? "bg-card text-foreground" : "hover:opacity-80"}`}
         onClick={() => setOpen((v) => !v)}
         title={name}
       >
@@ -517,7 +529,7 @@ function ProviderUsageDropdown({
           // Force white explicitly — the topbar's text color cascade
           // resolves to the dark foreground token, which made the
           // OpenAI blossom render invisible (dark on dark navy).
-          <OpenAISwirl className="w-5 h-5 text-white" />
+          <OpenAISwirl className={`w-5 h-5 ${open ? "text-foreground" : "text-white"}`} />
         ) : isOllama ? (
           // Use the project's existing ollama-logo.png (the same brand asset
           // shown in the providers picker). Wrapped in a white square so the
@@ -535,7 +547,7 @@ function ProviderUsageDropdown({
         ) : (
           <span className="text-[11px] uppercase tracking-wider opacity-70">{name}</span>
         )}
-        <div className={`text-sm font-bold tabular-nums ${tokenUsage && tokenUsage.day.totalTokens > 0 ? "text-[hsl(var(--topbar-icon-color))]" : usageColor(max)}`}>
+        <div className={`text-sm font-bold tabular-nums ${tokenUsage && tokenUsage.day.totalTokens > 0 ? (open ? "text-foreground" : "text-[hsl(var(--topbar-icon-color))]") : usageColor(max)}`}>
           {tokenUsage && tokenUsage.day.totalTokens > 0
             ? formatTokenCount(tokenUsage.day.totalTokens)
             : percents.join("-")}
@@ -545,7 +557,7 @@ function ProviderUsageDropdown({
       {open && (
         <div
           ref={panelRef}
-          className="absolute top-full right-0 mt-2 w-72 bg-card border border-border rounded-xl shadow-lg z-50 overflow-hidden"
+          className="absolute top-full right-0 w-72 bg-card border-x border-b border-border rounded-b-xl shadow-lg z-50 overflow-hidden"
         >
           {/* Settings cog -- jumps to the Providers settings tab. Shown on every
               provider dropdown, pinned to the panel's top-right corner. */}
@@ -1081,7 +1093,7 @@ export default function Layout() {
        * readable on a dark color and flips to dark on a light color.
        */}
       <header
-        className={`${topbarIsDark ? "topbar-dark" : "topbar-light"} relative h-[var(--topbar-height)] shrink-0 border-b border-border flex items-center px-4 md:px-6 gap-3 md:gap-4 z-20`}
+        className={`${topbarIsDark ? "topbar-dark" : "topbar-light"} relative h-[var(--topbar-height)] shrink-0 border-b border-border flex items-center px-4 md:px-6 gap-3 md:gap-4 z-30`}
         style={{ background: topbarBackground }}
       >
         {/*
@@ -1346,7 +1358,7 @@ export default function Layout() {
            * stacked text since the numbers themselves are the content, not
            * a badge on an icon button.
            */}
-          <div className="hidden md:flex items-start gap-5 text-sm">
+          <div className="hidden md:flex items-stretch self-stretch gap-5 text-sm">
             <HeaderUsageIndicator />
           </div>
         </header>
