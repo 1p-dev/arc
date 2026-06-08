@@ -306,7 +306,20 @@ export class GatewayTestClient {
     if (frame.ok) {
       match.resolve(frame.payload);
     } else {
-      match.reject(new Error(frame.error?.message ?? `gateway error: ${match.method}`));
+      // Some handlers (notably runtime verbs registered via
+      // registerRuntimeMethod) return controlled-failure envelopes as
+      // respond(false, {error, message}) — the diagnostic lives in
+      // frame.payload, not frame.error. Surface either so tests see
+      // something more useful than "gateway error: <method>".
+      const payload = frame.payload as { error?: unknown; message?: unknown } | undefined;
+      const payloadMessage = typeof payload?.message === "string" ? payload.message : undefined;
+      const payloadError = typeof payload?.error === "string" ? payload.error : undefined;
+      const detail =
+        frame.error?.message
+        ?? payloadMessage
+        ?? payloadError
+        ?? `gateway error: ${match.method}`;
+      match.reject(new Error(detail));
     }
   }
 
