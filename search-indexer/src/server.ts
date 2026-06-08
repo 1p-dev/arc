@@ -58,26 +58,30 @@ function readPositiveIntEnv(envName: string, fallback: number): number {
 
 const PROFILE_SEARCH = process.env.SEARCH_INDEXER_PROFILE_SEARCH === "1";
 const SLOW_SEARCH_MS = readPositiveIntEnv("SEARCH_INDEXER_SLOW_SEARCH_MS", 250);
+// Disk reclaim (FTS optimize + VACUUM) after a full reindex. Off by default because it spikes
+// and holds memory; opt in where disk matters more than peak memory.
+const RECLAIM_ON_FULL = process.env.SEARCH_INDEXER_RECLAIM_ON_FULL === "1";
 
 // ---------------------------------------------------------------------------
 // FTS5 search helpers
 // ---------------------------------------------------------------------------
 
 /**
- * Convert user input to FTS5 MATCH syntax. Quotes each token, adds a prefix wildcard to the
- * last. `orMode=false` ANDs the tokens (all must match); `orMode=true` ORs them (any match) --
- * used as a recall fallback when strict AND is too narrow.
+ * Convert user input to FTS5 MATCH syntax. Splits on non-alphanumeric (so punctuation like
+ * "#" can't smuggle in a bare-number token), quotes each token, and prefix-wildcards the last
+ * token ONLY when it is long enough to be selective. A short or numeric last token like "1"
+ * must not become "1*" -- that prefix matches every token starting with 1 (ids, dates) and
+ * floods results (this was the "mission #1" garbage). `orMode` ORs the terms (recall fallback).
  */
-function toFtsQuery(raw: string, orMode = false): string {
-  const tokens = raw.trim().split(/\s+/).filter(Boolean);
+export function toFtsQuery(raw: string, orMode = false): string {
+  const tokens = raw.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   if (tokens.length === 0) return "";
 
-  const parts = tokens.map((t, i) => {
-    const clean = t.replace(/["'*(){}[\]^~:]/g, "");
-    if (!clean) return null;
-    // Prefix match on the last token (like Meilisearch behaviour)
-    return i === tokens.length - 1 ? `"${clean}"*` : `"${clean}"`;
-  }).filter(Boolean);
+  const parts = tokens.map((tok, i) => {
+    const last = i === tokens.length - 1;
+    // Prefix only the last token, and only if it is >= 3 chars (avoids near-match-all prefixes).
+    return last && tok.length >= 3 ? `"${tok}"*` : `"${tok}"`;
+  });
 
   return parts.join(orMode ? " OR " : " ");
 }
@@ -382,11 +386,11 @@ export function createServer(params: {
         status: "done",
         stats: { ...counters, errors: 0 },
       });
-      // After a full rebuild, reclaim disk and tighten the FTS index: merge FTS segments
-      // (removes delete tombstones, speeds queries) and VACUUM (returns the pages freed by
-      // deleted rows to the OS -- a big delete otherwise just leaves free pages in the file).
-      // Full reindex is infrequent, so the one-off lock/cost is acceptable. Best-effort.
-      if (force) reclaimDiskAfterFullReindex(params.db);
+      // Disk reclaim (FTS optimize + VACUUM) is OFF by default: it briefly spikes and holds
+      // memory (~+120MB) and memory is the priority here. SQLite reuses freed pages internally
+      // so the file plateaus rather than growing unbounded. Opt in with SEARCH_INDEXER_RECLAIM_ON_FULL=1
+      // on hosts where reclaiming disk matters more than peak memory.
+      if (force && RECLAIM_ON_FULL) reclaimDiskAfterFullReindex(params.db);
       invalidateAdminStatusCache();
       return {
         ok: true,

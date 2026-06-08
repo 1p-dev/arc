@@ -48,8 +48,9 @@ export function openDatabase(dbPath: string): Database {
  * History:
  *   1 - original FTS5 document shape
  *   2 - drop tool-result messages; session-title titles on message hits
+ *   3 - strip injected "(untrusted metadata)" JSON blocks from message text
  */
-export const CURRENT_INDEX_VERSION = 2;
+export const CURRENT_INDEX_VERSION = 3;
 
 /** Read the stored index schema version (0 on a fresh DB). */
 export function readIndexVersion(db: Database): number {

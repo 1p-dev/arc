@@ -465,16 +465,32 @@ function readTranscriptMessages(filePath: string): TranscriptMessage[] {
   }
 }
 
+/**
+ * Channel turns are prefixed by the gateway with injected context blocks of the form
+ *   `<Label> (untrusted metadata):\n```json\n{...}\n````\n`
+ * (e.g. "Conversation info", "Sender"). That JSON is machine context, not conversation --
+ * indexing it floods search with noise that outranks real text (a query like "mission #1"
+ * surfaced these blocks). Strip them, leaving the user's actual message.
+ */
+const INJECTED_METADATA_BLOCK = /^[^\n]*\(untrusted metadata\):\s*```[\w-]*\s*[\s\S]*?```[ \t]*\n?/gim;
+
+export function stripInjectedContext(text: string): string {
+  return text.replace(INJECTED_METADATA_BLOCK, "").trim();
+}
+
 function extractMessageText(message: TranscriptMessage): string {
-  if (typeof message.content === "string") return message.content.trim();
-  if (Array.isArray(message.content)) {
-    return message.content
+  let raw = "";
+  if (typeof message.content === "string") {
+    raw = message.content;
+  } else if (Array.isArray(message.content)) {
+    raw = message.content
       .map((part) => (typeof part.text === "string" ? part.text.trim() : ""))
       .filter(Boolean)
       .join("\n");
+  } else if (typeof message.text === "string") {
+    raw = message.text;
   }
-  if (typeof message.text === "string") return message.text.trim();
-  return "";
+  return stripInjectedContext(raw.trim());
 }
 
 const CHUNK_SIZE_CHARS = 4_000;

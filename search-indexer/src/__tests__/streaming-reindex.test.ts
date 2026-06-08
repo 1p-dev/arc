@@ -7,6 +7,8 @@ import { ensureSchema, openDatabase, readIndexVersion, writeIndexVersion, CURREN
 import type { Database } from "../db.js";
 import { createServer } from "../server.js";
 import { listDistinctScopeKeys, loadScopeMarkers, upsertDocumentRows } from "../tracking.js";
+import { stripInjectedContext } from "../sources/openclaw.js";
+import { toFtsQuery } from "../server.js";
 import type { SearchIndexerConfig } from "../config.js";
 
 type MsgSpec = string | { role: string; text: string };
@@ -215,6 +217,48 @@ describe("search relevance", () => {
       await closeServer(server);
       db.close();
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Query tokenisation + injected-metadata stripping
+// ---------------------------------------------------------------------------
+
+describe("stripInjectedContext", () => {
+  it("removes injected (untrusted metadata) JSON blocks, keeping the real text", () => {
+    const raw = [
+      "Conversation info (untrusted metadata):",
+      "```json",
+      '{ "message_id": "79", "sender": "West" }',
+      "```",
+      "",
+      "Sender (untrusted metadata):",
+      "```json",
+      '{ "id": "555000123" }',
+      "```",
+      "",
+      "Test the mission",
+    ].join("\n");
+    expect(stripInjectedContext(raw)).toBe("Test the mission");
+  });
+
+  it("leaves ordinary text untouched", () => {
+    expect(stripInjectedContext("just a normal message")).toBe("just a normal message");
+  });
+});
+
+describe("toFtsQuery", () => {
+  it("does not prefix-wildcard a short/numeric trailing token (the #1 garbage fix)", () => {
+    // "#1" -> bare "1"; must be exact, never "1*" (which matches every 1-prefixed token).
+    expect(toFtsQuery("mission #1")).toBe('"mission" "1"');
+  });
+
+  it("prefix-wildcards a substantial trailing token", () => {
+    expect(toFtsQuery("deploy gatewa")).toBe('"deploy" "gatewa"*');
+  });
+
+  it("ORs terms in orMode", () => {
+    expect(toFtsQuery("invoice payment", true)).toBe('"invoice" OR "payment"*');
   });
 });
 
