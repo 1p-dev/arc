@@ -133,6 +133,7 @@ export const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => 
   const storeKey = `internal-${data.events.map((e) => e.task).join(",")}`;
   const [expandedIdx, setExpandedIdx] = useCardExpanded(storeKey);
   const agents = useAgentList();
+  const { onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen } = useContext(MessageCallbacksContext);
 
   return (
     <div className="my-2 rounded-lg border border-border overflow-hidden">
@@ -197,12 +198,17 @@ export const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => 
                     </span>
                   </div>
                   {hasResult && (
-                    <p className="text-[13.5px] text-foreground whitespace-pre-wrap leading-relaxed mt-1 break-words">
-                      {isExpanded ? ev.result : previewText}
+                    <div className="text-[13.5px] text-foreground leading-relaxed mt-1 break-words [&_p]:my-1 [&_>:first-child]:mt-0 [&_>:last-child]:mb-0">
+                      <MarkdownText
+                        text={isExpanded ? ev.result : previewText}
+                        onArtifactOpen={onArtifactOpen}
+                        onWorkspaceOpen={onWorkspaceOpen}
+                        onPreviewUrlOpen={onPreviewUrlOpen}
+                      />
                       {!isExpanded && isTruncated && (
                         <span className="text-muted-foreground italic"> … show full</span>
                       )}
-                    </p>
+                    </div>
                   )}
                   {ev.statsLine && (
                     <div className="text-[11px] text-muted-foreground mt-1.5">
