@@ -175,6 +175,30 @@ describe("search relevance", () => {
     }
   });
 
+  it("a full reindex re-upserts existing docs even when the staleness marker is unchanged", async () => {
+    // Regression: a document-shape change (e.g. new titles) is not reflected in the
+    // staleness_key, so a full rebuild must force re-upsert rather than skip unchanged keys.
+    const env = makeOpenClawFixture({ "telegram:902": [{ role: "user", text: "hello world" }] });
+    const { db } = makeDb();
+    const server = createServer({ config: env.config, db });
+    try {
+      await server.runFullReindex();
+      const row = db.prepare(
+        "SELECT doc_id, title FROM search_documents WHERE type='session_message' AND session_key='telegram:902'",
+      ).get() as { doc_id: string; title: string };
+      expect(row.title).toBe("hello world");
+
+      // Simulate a pre-existing row with an old title but unchanged staleness marker.
+      db.prepare("UPDATE search_documents SET title='OLD GARBAGE' WHERE doc_id=?").run(row.doc_id);
+      await server.runFullReindex();
+
+      const after = db.prepare("SELECT title FROM search_documents WHERE doc_id=?").get(row.doc_id) as { title: string };
+      expect(after.title).toBe("hello world");
+    } finally {
+      db.close();
+    }
+  });
+
   it("finds a multi-word query via the OR recall fallback when strict AND would miss", async () => {
     const env = makeOpenClawFixture({
       "telegram:901": [{ role: "user", text: "the quarterly invoice was sent today" }],

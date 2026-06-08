@@ -276,11 +276,18 @@ export function createServer(params: {
    * disappeared. The whole scope is committed before the caller moves on, so peak memory
    * is one scope and a crash leaves all earlier scopes durably indexed.
    */
-  async function applyScope(scopeKey: string, docs: SearchDocument[], counters: Counters, live: Set<string>): Promise<void> {
+  async function applyScope(scopeKey: string, docs: SearchDocument[], counters: Counters, live: Set<string>, force = false): Promise<void> {
     live.add(scopeKey);
     normalizeDocumentsInPlace(docs);
     const existing = loadScopeDocumentStates(params.db, scopeKey);
-    const { activeIds, documentsToUpsert } = classifyDocumentsToUpsert({ documents: docs, existingStates: existing });
+    // A full rebuild forces re-upsert of every produced doc: it is the operation that
+    // applies a new document shape (titles, fields, what's indexed), and those changes are
+    // NOT reflected in the staleness_key (updated_at/rev), so the normal skip would wrongly
+    // keep stale rows. Delta sweeps keep the staleness skip (fast). Either way activeIds is
+    // the full produced set, so docs the new logic no longer emits are deleted as stale.
+    const { activeIds, documentsToUpsert } = force
+      ? { activeIds: new Set(docs.map((d) => d.id)), documentsToUpsert: docs }
+      : classifyDocumentsToUpsert({ documents: docs, existingStates: existing });
     const staleIds = await deleteStaleDocumentRows({ db: params.db, activeIds, existingIds: existing });
     if (documentsToUpsert.length > 0) {
       await upsertDocumentRows({ db: params.db, documents: documentsToUpsert });
@@ -298,6 +305,7 @@ export function createServer(params: {
    * orphan sweep removes their indexed rows.
    */
   async function streamSessions(mode: ReindexMode, counters: Counters, live: Set<string>): Promise<void> {
+    const force = mode === "full";
     const deletedSessionKeys = readDeletedSessionKeys(params.config.pluginDbPath);
     const storedMarkers = mode === "delta" ? loadScopeMarkers(params.db, "session") : null;
     const refs = listSessionRefs({
@@ -312,7 +320,7 @@ export function createServer(params: {
         const prev = storedMarkers.get(scopeKey);
         if (prev && prev === ref.rev) continue; // unchanged -> skip the parse
       }
-      await applyScope(scopeKey, buildSessionDocuments(ref), counters, live);
+      await applyScope(scopeKey, buildSessionDocuments(ref), counters, live, force);
     }
   }
 
@@ -334,17 +342,18 @@ export function createServer(params: {
   async function runReindexTask(runId: string, mode: ReindexMode): Promise<ReindexResult> {
     const counters: Counters = { processed: 0, upserted: 0, deleted: 0 };
     const live = new Set<string>();
+    const force = mode === "full";
     beginRun({ db: params.db, runId, runType: mode === "delta" ? "incremental" : "full", source: "all" });
     invalidateAdminStatusCache();
 
     try {
       // Jobs + tasks: bounded metadata, grouped by scope_key.
       for (const [scopeKey, docs] of groupByScope(readJobTaskDocuments(params.config.pluginDbPath))) {
-        await applyScope(scopeKey, docs, counters, live);
+        await applyScope(scopeKey, docs, counters, live, force);
       }
       // Workspace files: streamed one workspace at a time.
       for (const { scopeKey, documents } of iterateWorkspaceScopes(params.config.pluginDbPath, params.config.workspaceBasePath)) {
-        await applyScope(scopeKey, documents, counters, live);
+        await applyScope(scopeKey, documents, counters, live, force);
       }
       // Agents + skills: bounded, grouped by scope_key.
       const agentDocs = readOpenClawAgentDocuments({
@@ -352,7 +361,7 @@ export function createServer(params: {
         stateDir: params.config.openclawStateDir,
       });
       for (const [scopeKey, docs] of groupByScope(agentDocs)) {
-        await applyScope(scopeKey, docs, counters, live);
+        await applyScope(scopeKey, docs, counters, live, force);
       }
       const skillDocs = readOpenClawSkillDocuments({
         configPath: params.config.openclawConfigPath,
@@ -360,7 +369,7 @@ export function createServer(params: {
         homeDir: params.config.homeDir,
       });
       for (const [scopeKey, docs] of groupByScope(skillDocs)) {
-        await applyScope(scopeKey, docs, counters, live);
+        await applyScope(scopeKey, docs, counters, live, force);
       }
       // Sessions: streamed per session, delta-aware (the memory-critical source).
       await streamSessions(mode, counters, live);
@@ -373,6 +382,11 @@ export function createServer(params: {
         status: "done",
         stats: { ...counters, errors: 0 },
       });
+      // After a full rebuild, reclaim disk and tighten the FTS index: merge FTS segments
+      // (removes delete tombstones, speeds queries) and VACUUM (returns the pages freed by
+      // deleted rows to the OS -- a big delete otherwise just leaves free pages in the file).
+      // Full reindex is infrequent, so the one-off lock/cost is acceptable. Best-effort.
+      if (force) reclaimDiskAfterFullReindex(params.db);
       invalidateAdminStatusCache();
       return {
         ok: true,
@@ -783,6 +797,27 @@ export function createServer(params: {
   });
 
   return Object.assign(server, { runFullReindex, runDeltaReindex });
+}
+
+/**
+ * Reclaim disk and tighten the index after a full rebuild. A big delete (e.g. dropping all
+ * tool-result rows) only frees pages *inside* the SQLite file; VACUUM returns them to the OS,
+ * the FTS5 'optimize' merges index segments (clears delete tombstones, speeds queries), and a
+ * truncating WAL checkpoint shrinks the -wal sidecar. Best-effort: failures are logged, never
+ * fatal to the reindex. VACUUM briefly takes an exclusive lock, acceptable post-rebuild.
+ */
+function reclaimDiskAfterFullReindex(db: Database): void {
+  try {
+    db.exec("INSERT INTO search_fts(search_fts) VALUES('optimize')");
+  } catch (err) {
+    console.error(`[reindex] FTS optimize failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    db.exec("VACUUM");
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  } catch (err) {
+    console.error(`[reindex] VACUUM failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 /** Group documents by their scope_key so each scope can be diffed and applied independently. */
