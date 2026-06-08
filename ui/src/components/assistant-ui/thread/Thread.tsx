@@ -269,7 +269,7 @@ function ScrollToBottomPill({
         aria-hidden={!visible}
         tabIndex={visible ? 0 : -1}
         className={cn(
-          "inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-lg ring-1 ring-black/5 hover:bg-primary/90 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]",
+          "inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-lg ring-1 ring-black/5 hover:bg-primary/90 transition-[transform,opacity] duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]",
           visible
             ? "scale-100 opacity-100 translate-y-0 pointer-events-auto"
             : "scale-50 opacity-0 translate-y-1 pointer-events-none",
