@@ -45,10 +45,33 @@ interface InFlightEntry {
   markedAt: number;
 }
 
-/** worker session key -> { coordinator, markedAt } */
-const WORKER_TO_COORDINATOR: Map<string, InFlightEntry> = new Map();
-/** coordinator session key -> set of worker session keys in flight */
-const COORDINATOR_WORKERS: Map<string, Set<string>> = new Map();
+// State MUST live on globalThis, not in module-local Maps. OpenClaw
+// double-evaluates plugin exports, so this module is instantiated more than
+// once: `markWorkerInFlight` (called from task_spawn_worker) and the
+// `hasInFlightWorker` published to globalThis (called by the announce patch)
+// can land in DIFFERENT module instances with DIFFERENT module-local Maps --
+// the mark is written to one map and the check reads an empty other map, so
+// the suppression never fires. Anchoring the maps on globalThis makes every
+// instance share one set of maps. (Same lesson as the reminder-dedup fix:
+// "dedup state must live on globalThis rather than module-local Maps".)
+interface InFlightState {
+  /** worker session key -> { coordinator, markedAt } */
+  workerToCoordinator: Map<string, InFlightEntry>;
+  /** coordinator session key -> set of worker session keys in flight */
+  coordinatorWorkers: Map<string, Set<string>>;
+}
+
+const STATE_KEY = "__g1_workerInFlightState";
+
+function getState(): InFlightState {
+  const g = globalThis as Record<string, unknown>;
+  let state = g[STATE_KEY] as InFlightState | undefined;
+  if (!state) {
+    state = { workerToCoordinator: new Map(), coordinatorWorkers: new Map() };
+    g[STATE_KEY] = state;
+  }
+  return state;
+}
 
 /**
  * Leak guard. Normal cleanup is the terminal-state clear
@@ -70,11 +93,12 @@ export function markWorkerInFlight(
   if (!coord || !worker) {
     return;
   }
-  WORKER_TO_COORDINATOR.set(worker, { coordinatorSessionKey: coord, markedAt: Date.now() });
-  let set = COORDINATOR_WORKERS.get(coord);
+  const { workerToCoordinator, coordinatorWorkers } = getState();
+  workerToCoordinator.set(worker, { coordinatorSessionKey: coord, markedAt: Date.now() });
+  let set = coordinatorWorkers.get(coord);
   if (!set) {
     set = new Set();
-    COORDINATOR_WORKERS.set(coord, set);
+    coordinatorWorkers.set(coord, set);
   }
   set.add(worker);
 }
@@ -89,18 +113,19 @@ export function clearWorkerInFlight(workerSessionKey: string | undefined): void 
   if (!worker) {
     return;
   }
-  const entry = WORKER_TO_COORDINATOR.get(worker);
-  WORKER_TO_COORDINATOR.delete(worker);
+  const { workerToCoordinator, coordinatorWorkers } = getState();
+  const entry = workerToCoordinator.get(worker);
+  workerToCoordinator.delete(worker);
   if (!entry) {
     return;
   }
-  const set = COORDINATOR_WORKERS.get(entry.coordinatorSessionKey);
+  const set = coordinatorWorkers.get(entry.coordinatorSessionKey);
   if (!set) {
     return;
   }
   set.delete(worker);
   if (set.size === 0) {
-    COORDINATOR_WORKERS.delete(entry.coordinatorSessionKey);
+    coordinatorWorkers.delete(entry.coordinatorSessionKey);
   }
 }
 
@@ -115,23 +140,24 @@ export function hasInFlightWorker(coordinatorSessionKey: string | undefined): bo
   if (!coord) {
     return false;
   }
-  const set = COORDINATOR_WORKERS.get(coord);
+  const { workerToCoordinator, coordinatorWorkers } = getState();
+  const set = coordinatorWorkers.get(coord);
   if (!set || set.size === 0) {
     return false;
   }
   const now = Date.now();
   let alive = false;
   for (const worker of [...set]) {
-    const entry = WORKER_TO_COORDINATOR.get(worker);
+    const entry = workerToCoordinator.get(worker);
     if (!entry || now - entry.markedAt > INFLIGHT_TTL_MS) {
       set.delete(worker);
-      WORKER_TO_COORDINATOR.delete(worker);
+      workerToCoordinator.delete(worker);
       continue;
     }
     alive = true;
   }
   if (set.size === 0) {
-    COORDINATOR_WORKERS.delete(coord);
+    coordinatorWorkers.delete(coord);
   }
   return alive;
 }
