@@ -38,6 +38,7 @@ import {
   CURATED_CODEX_MODELS,
   CURATED_OPENAI_MODELS,
 } from "./inject-curated-models.js";
+import { getConfigPath } from "./openclaw-paths.js";
 import { isRemovedModel } from "./removed-models.js";
 
 // --- Provider flagship + curated lookup ------------------------------------

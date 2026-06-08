@@ -79,10 +79,10 @@ export async function saveTestPlan(
   jobId: string,
   plan = "# Test Plan\n\n1. Step one\n2. Step two",
 ): Promise<void> {
-  const workspaceId = await getJobWorkspaceId(client, jobId);
+  const { workspaceId, planPath } = await getJobWorkspaceRef(client, jobId);
   await client.invokeTool("workspace_write_file", {
     workspaceId,
-    path: "plan.md",
+    path: planPath,
     content: plan,
   });
 }
@@ -92,29 +92,39 @@ export async function getTestPlan(
   client: GatewayTestClient,
   jobId: string,
 ): Promise<{ plan: string | null; planUpdatedAt?: string }> {
-  const workspaceId = await getJobWorkspaceId(client, jobId);
+  const { workspaceId, planPath } = await getJobWorkspaceRef(client, jobId);
   try {
     const result = await client.invokeTool<{
       content: string;
       encoding: string;
-    }>("workspace_read_file", { workspaceId, path: "plan.md" });
+    }>("workspace_read_file", { workspaceId, path: planPath });
     return { plan: result.content };
   } catch {
     return { plan: null };
   }
 }
 
-/** Get the primary workspace ID for a job. */
-async function getJobWorkspaceId(
+/**
+ * Get the primary workspace reference for a job: the workspaceId AND the
+ * relative path to plan.md inside that workspace. Post the basePath
+ * refactor jobs no longer have their own per-job workspace; they live as
+ * a subdirectory of the default workspace (path = `jobs/YYYY/MMM/<slug>`).
+ * plan.md must be written/read at `<path>/plan.md` to match
+ * `readPlanFile` in plugin/src/coordination-context.ts.
+ */
+async function getJobWorkspaceRef(
   client: GatewayTestClient,
   jobId: string,
-): Promise<string> {
+): Promise<{ workspaceId: string; planPath: string }> {
   const result = await client.invokeTool<{
-    job: { workspaces: Array<{ workspaceId?: string }> };
+    job: { workspaces: Array<{ workspaceId?: string; path?: string }> };
   }>("job_status", { jobId });
-  const wsId = result.job?.workspaces?.[0]?.workspaceId;
-  if (!wsId) throw new Error(`Job ${jobId} has no workspace`);
-  return wsId;
+  const ws = result.job?.workspaces?.[0];
+  const workspaceId = ws?.workspaceId;
+  if (!workspaceId) throw new Error(`Job ${jobId} has no workspace`);
+  const basePath = (ws?.path ?? "").replace(/^\/+|\/+$/g, "");
+  const planPath = basePath ? `${basePath}/plan.md` : "plan.md";
+  return { workspaceId, planPath };
 }
 
 /** Complete a run. */

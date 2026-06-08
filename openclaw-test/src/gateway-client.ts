@@ -339,11 +339,27 @@ export class GatewayTestClient {
     });
   }
 
-  /** Invoke a tool via the HTTP /tools/invoke endpoint. */
+  /** Invoke a tool via the HTTP /tools/invoke endpoint.
+   *
+   * Default sessionKey "agent:coordinator:test-fixtures" maps the request
+   * to the coordinator agent's tool policy. Progressive tool disclosure
+   * means a bare sessionKey like "test" gets only force-loaded tools;
+   * tests need broader access. The coordinator group's COORDINATOR_TOOLS
+   * is the smallest single profile that grants BOTH the orchestration
+   * surface the admin fixtures need (job_create, run_create, job_status,
+   * workspace_*) AND the worker-task tools the task fixtures need
+   * (task_add / task_claim / task_complete), so it covers every fixture
+   * with one sessionKey. The main agent's profile denies the worker-task
+   * tools so it cannot be used here.
+   *
+   * Callers can override with an explicit sessionKey for tests that need a
+   * specific agent context (e.g. forcing a worker session for a particular
+   * tool's policy path).
+   */
   async invokeTool<T = unknown>(
     toolName: string,
     args: Record<string, unknown> = {},
-    sessionKey = "test",
+    sessionKey = "agent:coordinator:test-fixtures",
   ): Promise<T> {
     const response = await fetch(`${this.httpUrl}/tools/invoke`, {
       method: "POST",

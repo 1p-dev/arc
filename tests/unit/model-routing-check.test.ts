@@ -4,9 +4,14 @@ import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 
 import { checkAndFixModelRouting } from "../../plugin/src/model-routing-check.js";
-import { CURATED_ANTHROPIC_MODELS } from "../../plugin/src/anthropic-catalog.js";
-import { CURATED_OPENAI_MODELS } from "../../plugin/src/openai-catalog.js";
-import { CURATED_CODEX_MODELS } from "../../plugin/src/openai-codex-catalog.js";
+// The per-provider catalog modules (anthropic-catalog, openai-catalog,
+// openai-codex-catalog) were consolidated into inject-curated-models.ts;
+// the CURATED_* constants are now re-exported from there.
+import {
+  CURATED_ANTHROPIC_MODELS,
+  CURATED_OPENAI_MODELS,
+  CURATED_CODEX_MODELS,
+} from "../../plugin/src/inject-curated-models.js";
 
 // Flagships are the first entry of each curated list, by convention.
 const ANTHROPIC_FLAGSHIP = [...CURATED_ANTHROPIC_MODELS][0];
@@ -33,13 +38,26 @@ function makeLogger(): CapturedLogger {
 
 let tmpDir: string;
 let configPath: string;
+let previousConfigPath: string | undefined;
 
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "model-routing-check-"));
   configPath = nodePath.join(tmpDir, "openclaw.json");
+  // After the 2026-06-07 paths-central-resolver refactor, checkAndFixModelRouting
+  // resolves openclaw.json via getConfigPath() in plugin/src/openclaw-paths.ts,
+  // which prefers OPENCLAW_CONFIG_PATH over <stateDir>/openclaw.json. The test's
+  // `stateDir` param is retained for logging only; we point the resolver at the
+  // per-test tmp file by setting the env var here.
+  previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
+  process.env.OPENCLAW_CONFIG_PATH = configPath;
 });
 
 afterEach(() => {
+  if (previousConfigPath === undefined) {
+    delete process.env.OPENCLAW_CONFIG_PATH;
+  } else {
+    process.env.OPENCLAW_CONFIG_PATH = previousConfigPath;
+  }
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {

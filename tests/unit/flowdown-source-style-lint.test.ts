@@ -113,16 +113,16 @@ Return each email with the identifiers needed for replying and logging.
     expect(y6.every((result) => result.status === "error")).toBe(true);
   });
 
-  it("rejects tool-bound capability ids in source", () => {
+  it("rejects tool-bound capability ids in step bodies", () => {
+    // Y6 was updated to allow backticked capability ids inside `## Requires`
+    // (the documented place to declare them) but still flags them in step
+    // bodies, where source should read like plain business language.
     const results = lint(`# Flow: support-review
 
 > Review unread support emails.
 
 ## Trigger
 Run every weekday morning.
-
-## Requires
-- \`service:support-inbox\` - access to read support emails.
 
 ## Healing
 Runtime healing may repair generated-code defects only.
@@ -139,7 +139,7 @@ Use the source flow and run events to judge failures.
 ## Steps
 
 ### Review emails
-Check the support inbox for unread messages.
+Pull unread messages from \`service:support-inbox\` and classify each.
 
 **RETURN** the final summary
 
@@ -147,9 +147,14 @@ Check the support inbox for unread messages.
 Notify the operator and **STOP**
 `);
 
-    const y6 = results.filter((result) => result.rule === "Y6");
-    expect(y6.length).toBeGreaterThanOrEqual(1);
-    expect(y6.every((result) => result.status === "error")).toBe(true);
+    // The lint result array may also include a per-rule `status: "pass"`
+    // entry when no violations are emitted; filter to just the violations
+    // before asserting they're all errors.
+    const y6Errors = results.filter(
+      (result) => result.rule === "Y6" && result.status !== "pass",
+    );
+    expect(y6Errors.length).toBeGreaterThanOrEqual(1);
+    expect(y6Errors.every((result) => result.status === "error")).toBe(true);
   });
 
   it("rejects source that leaves compile-blocking external details vague", () => {
