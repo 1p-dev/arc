@@ -206,6 +206,8 @@ const QUEUE_NEXT_SEND_DELAY_MS = 1_500;
 const AUTO_CONTINUATION_PENDING_TIMEOUT_MS = 120_000;
 const MUTATION_RECONCILE_DELAY_MS = 300;
 const RUNNING_APPEND_RECONCILE_DELAY_MS = 600;
+const ACTIVITY_RECONCILE_DELAY_MS = 1_250;
+const ACTIVITY_RECONCILE_SILENCE_MS = 3_500;
 /** Page size for server-backed load-older (chat.history.page). */
 const OLDER_PAGE_SIZE = 100;
 
@@ -294,12 +296,34 @@ interface FetchHistoryResult {
   modelOverride: string | null;
   /** Server-side marker that the current turn is between tools_load and its automatic follow-up. */
   autoContinuationPending: AutoContinuationPendingInfo | null;
+  /** Gateway-owned summary of the current user-visible session state. */
+  sessionActivity: SessionActivityInfo | null;
 }
 
 interface AutoContinuationPendingInfo {
   kind: string;
   scheduledAt?: number;
   expiresAt?: number;
+}
+
+type SessionActivityState =
+  | "running"
+  | "queued"
+  | "tool_continuation"
+  | "waiting_for_user"
+  | "failed"
+  | "stopped"
+  | "idle";
+
+interface SessionActivityInfo {
+  state: SessionActivityState;
+  active: boolean;
+  awaitingUser: boolean;
+  source?: string;
+  activeRunId?: string;
+  queuedRunPending?: boolean;
+  autoContinuationPending?: AutoContinuationPendingInfo | null;
+  status?: string | null;
 }
 
 interface AutoContinuationPendingState extends AutoContinuationPendingInfo {
@@ -324,6 +348,41 @@ function normalizeAutoContinuationPending(raw: unknown): AutoContinuationPending
     kind,
     ...(scheduledAt !== undefined ? { scheduledAt } : {}),
     ...(expiresAt !== undefined ? { expiresAt } : {}),
+  };
+}
+
+const SESSION_ACTIVITY_STATES = new Set<SessionActivityState>([
+  "running",
+  "queued",
+  "tool_continuation",
+  "waiting_for_user",
+  "failed",
+  "stopped",
+  "idle",
+]);
+
+function normalizeSessionActivity(raw: unknown): SessionActivityInfo | null {
+  if (!raw || typeof raw !== "object") return null;
+  const data = raw as Record<string, unknown>;
+  const state =
+    typeof data.state === "string" && SESSION_ACTIVITY_STATES.has(data.state as SessionActivityState)
+      ? data.state as SessionActivityState
+      : null;
+  if (!state) return null;
+  const active =
+    typeof data.active === "boolean"
+      ? data.active
+      : state === "running" || state === "queued" || state === "tool_continuation";
+  const autoContinuationPending = normalizeAutoContinuationPending(data.autoContinuationPending);
+  return {
+    state,
+    active,
+    awaitingUser: data.awaitingUser === true || state === "waiting_for_user",
+    source: typeof data.source === "string" ? data.source : undefined,
+    activeRunId: typeof data.activeRunId === "string" ? data.activeRunId : undefined,
+    queuedRunPending: data.queuedRunPending === true || state === "queued",
+    autoContinuationPending,
+    status: typeof data.status === "string" ? data.status : null,
   };
 }
 
@@ -443,6 +502,7 @@ async function fetchHistory(
       queuedRunPending: false,
       modelOverride: null,
       autoContinuationPending: null,
+      sessionActivity: null,
     };
   }
   const payload = res.payload as {
@@ -453,6 +513,8 @@ async function fetchHistory(
     providerOverride?: string;
     modelOverride?: string;
     autoContinuationPending?: unknown;
+    sessionActivity?: unknown;
+    activity?: unknown;
   };
   const raw = payload.messages ?? [];
   // Phase 0 load-time instrumentation: server round-trip + payload size. The
@@ -471,9 +533,51 @@ async function fetchHistory(
   const model = typeof payload.modelOverride === "string" ? payload.modelOverride : null;
   const modelOverride = prov && model ? `${prov}/${model}` : null;
   const autoContinuationPending = normalizeAutoContinuationPending(payload.autoContinuationPending);
+  const sessionActivity = normalizeSessionActivity(payload.sessionActivity ?? payload.activity);
 
   const messages = mapRawChatMessages(raw);
-  return { messages, status, activeRunId, queuedRunPending, modelOverride, autoContinuationPending };
+  return {
+    messages,
+    status,
+    activeRunId,
+    queuedRunPending,
+    modelOverride,
+    autoContinuationPending,
+    sessionActivity,
+  };
+}
+
+async function fetchSessionActivity(
+  gw: GatewayClient,
+  sessionKey: string,
+): Promise<SessionActivityInfo | null> {
+  const t0 = Date.now();
+  const res = await gw.request("chat.activity", { sessionKey });
+  const roundTripMs = Date.now() - t0;
+  if (!res.ok || !res.payload) {
+    chatDebug.log("perf", "chat.activity:fail", { sessionKey, data: { roundTripMs } },
+      `${roundTripMs}ms · request failed`);
+    return null;
+  }
+  const payload = res.payload as {
+    sessionActivity?: unknown;
+    activity?: unknown;
+  };
+  const activity = normalizeSessionActivity(payload.sessionActivity ?? payload.activity ?? payload);
+  chatDebug.log("perf", "chat.activity:resp", {
+    sessionKey,
+    data: { roundTripMs, state: activity?.state, active: activity?.active },
+  }, `${roundTripMs}ms · ${activity?.state ?? "unknown"}`);
+  return activity;
+}
+
+function isAuthoritativeInactiveActivity(activity: SessionActivityInfo): boolean {
+  return !activity.active && (
+    activity.state === "waiting_for_user" ||
+    activity.state === "failed" ||
+    activity.state === "stopped" ||
+    activity.state === "idle"
+  );
 }
 
 /** Smallest transcript seq across the given messages, or null if none carry one. */
@@ -963,6 +1067,7 @@ export function useChatSync(
   const queuedSendGraceUntilRef = useRef(0);
   const queuePumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mutationReconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activityReconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [editingQueuedId, _setEditingQueuedId] = useState<string | null>(null);
   const editingQueuedIdRef = useRef<string | null>(null);
 
@@ -1090,6 +1195,107 @@ export function useChatSync(
     }, `${pending.kind} via ${pending.source}`);
   }, [getActiveAutoContinuationPending, resetStreamState, setIsRunning]);
 
+  const clearRuntimeState = useCallback((reason: string, logSessionKey?: string, runId?: string | null) => {
+    const key = logSessionKey ?? sessionKeyRef.current ?? undefined;
+    chatDebug.log("state", "runtime-cleared", {
+      sessionKey: key,
+      runId: runId ?? activeRunIdRef.current ?? undefined,
+      data: { reason },
+    }, reason);
+
+    if (animFrameRef.current) {
+      cancelAnimationFrame(animFrameRef.current);
+      animFrameRef.current = null;
+    }
+    queuedSendGraceUntilRef.current = 0;
+    clearAutoContinuationPending(reason, key);
+    activeRunIdRef.current = null;
+    lastRunClearedAtRef.current = Date.now();
+    setIsRunning(false);
+    setStreamingMessage(null);
+    resetStreamState();
+
+    if (queuePumpTimerRef.current) clearTimeout(queuePumpTimerRef.current);
+    queuePumpTimerRef.current = setTimeout(() => {
+      queuePumpTimerRef.current = null;
+      void pumpSendQueueRef.current?.();
+    }, QUEUE_NEXT_SEND_DELAY_MS);
+  }, [clearAutoContinuationPending, resetStreamState, setIsRunning]);
+
+  const applySessionActivitySnapshot = useCallback((
+    activity: SessionActivityInfo,
+    reason: string,
+    logSessionKey?: string,
+  ): boolean => {
+    const key = logSessionKey ?? sessionKeyRef.current ?? undefined;
+
+    if (activity.state === "tool_continuation" && activity.active) {
+      const pending = activity.autoContinuationPending ?? { kind: "tools_load" };
+      markAutoContinuationPending({
+        source: "history",
+        kind: pending.kind,
+        scheduledAt: pending.scheduledAt,
+        expiresAt: pending.expiresAt,
+        sessionKey: key,
+      });
+      activeRunIdRef.current = null;
+      setStreamingMessage((prev) => prev ?? buildStreamingMessage("", streamToolsRef.current));
+      chatDebug.log("state", "activity-tool-continuation", {
+        sessionKey: key,
+        data: { reason },
+      }, reason);
+      return true;
+    }
+
+    if (activity.active) {
+      clearAutoContinuationPending(`activity-${activity.state}`, key);
+      queuedSendGraceUntilRef.current = 0;
+      if (activity.activeRunId) activeRunIdRef.current = activity.activeRunId;
+      if (!isRunningRef.current) streamGenRef.current += 1;
+      setIsRunning(true);
+      setStreamingMessage((prev) => prev ?? {
+        role: "assistant",
+        content: [],
+        createdAt: new Date(),
+      });
+      chatDebug.log("state", "activity-active", {
+        sessionKey: key,
+        runId: activity.activeRunId,
+        data: { state: activity.state, reason },
+      }, `${activity.state} via ${reason}`);
+      return true;
+    }
+
+    if (isAuthoritativeInactiveActivity(activity)) {
+      const hasLocalRuntimeState =
+        isRunningRef.current ||
+        Boolean(activeRunIdRef.current) ||
+        Boolean(getActiveAutoContinuationPending());
+      if (activity.state === "idle" && !hasLocalRuntimeState) {
+        clearAutoContinuationPending(`activity-${activity.state}`, key);
+        activeRunIdRef.current = null;
+        return true;
+      }
+      if (activity.state === "failed") {
+        injectRunFailure({
+          runId: activeRunIdRef.current ?? activity.activeRunId ?? `status:${key ?? "session"}`,
+          fallback: "The agent run failed. The server session activity is `failed`, but no detailed lifecycle error reached this browser.",
+        });
+      }
+      clearRuntimeState(`activity-${activity.state}:${reason}`, key, activity.activeRunId);
+      return true;
+    }
+
+    return false;
+  }, [
+    clearAutoContinuationPending,
+    clearRuntimeState,
+    getActiveAutoContinuationPending,
+    injectRunFailure,
+    markAutoContinuationPending,
+    setIsRunning,
+  ]);
+
   // Cleanup on unmount
   useEffect(() => {
     isMountedRef.current = true;
@@ -1099,6 +1305,7 @@ export function useChatSync(
       if (queuePumpTimerRef.current) clearTimeout(queuePumpTimerRef.current);
       if (autoContinuationTimerRef.current) clearTimeout(autoContinuationTimerRef.current);
       if (mutationReconcileTimerRef.current) clearTimeout(mutationReconcileTimerRef.current);
+      if (activityReconcileTimerRef.current) clearTimeout(activityReconcileTimerRef.current);
     };
   }, []);
 
@@ -1108,6 +1315,10 @@ export function useChatSync(
     setOlderMessages([]);
     loadingOlderRef.current = false;
     clearAutoContinuationPending("session-change", sessionKey ?? undefined);
+    if (activityReconcileTimerRef.current) {
+      clearTimeout(activityReconcileTimerRef.current);
+      activityReconcileTimerRef.current = null;
+    }
   }, [clearAutoContinuationPending, sessionKey]);
 
   useEffect(() => {
@@ -1229,15 +1440,35 @@ export function useChatSync(
       setModelOverride(result.modelOverride);
 
       // --- Server-authoritative activity detection ---
-      // The server returns `status` ("running" when a run is active) and
-      // `activeRunId` so we can detect activity on session open, tab
-      // refocus, reconnect, and as a fallback for missed lifecycle events.
-      const serverRunning = result.status === "running";
-      const serverQueuedRunning = result.queuedRunPending === true;
+      // New gateways return `sessionActivity`, a single resolved state for the
+      // session. Older gateways still expose the legacy fields below.
+      const activity = result.sessionActivity;
+      // Don't re-adopt a "running" status if we just cleared isRunning
+      // from a lifecycle:end event -- the server may not have cleaned up
+      // its abort controller yet (race condition).
+      const recentlyClearedRun = Date.now() - lastRunClearedAtRef.current < 5000;
+      const serverRunning = activity ? activity.active : result.status === "running";
+      const serverQueuedRunning = activity?.state === "queued" || result.queuedRunPending === true;
       const historyAutoContinuationPending = deriveAutoContinuationPendingFromHistory(msgs);
       const historyCompletedWithAssistantText = historyEndsWithAssistantText(msgs);
       let historyRecoveredContinuation = false;
-      if (serverRunning) {
+      if (activity) {
+        const suppressStaleHistoryRunning =
+          activity.active &&
+          !isRunningRef.current &&
+          recentlyClearedRun &&
+          activity.state !== "queued" &&
+          activity.state !== "tool_continuation";
+        if (suppressStaleHistoryRunning) {
+          chatDebug.log("state", "history-active-suppressed", {
+            sessionKey: key,
+            runId: activity.activeRunId,
+            data: { state: activity.state },
+          }, "Ignoring stale post-end activity");
+        } else {
+          applySessionActivitySnapshot(activity, "history", key);
+        }
+      } else if (serverRunning) {
         clearAutoContinuationPending("history-running", key);
         queuedSendGraceUntilRef.current = 0;
       } else if (result.autoContinuationPending) {
@@ -1265,11 +1496,6 @@ export function useChatSync(
         }
       }
 
-      // Don't re-adopt a "running" status if we just cleared isRunning
-      // from a lifecycle:end event -- the server may not have cleaned up
-      // its abort controller yet (race condition).
-      const recentlyClearedRun = Date.now() - lastRunClearedAtRef.current < 5000;
-
       // Server confirms run is still active -- reset the stale-run
       // watchdog so it doesn't auto-abort a healthy long-running call
       // that just hasn't emitted streaming events recently.
@@ -1284,10 +1510,11 @@ export function useChatSync(
       ) {
         // Server says a run is active but we didn't know -- adopt it.
         // This handles returning to a mid-run session or tab refocus.
-        chatDebug.log("state", "fetch-detected-running", { sessionKey: key, runId: result.activeRunId ?? undefined },
+        const runId = activity?.activeRunId ?? result.activeRunId;
+        chatDebug.log("state", "fetch-detected-running", { sessionKey: key, runId: runId ?? undefined },
           `Server reports running, adopting`);
-        if (result.activeRunId) {
-          activeRunIdRef.current = result.activeRunId;
+        if (runId) {
+          activeRunIdRef.current = runId;
         }
         streamGenRef.current += 1;
         setIsRunning(true);
@@ -1307,16 +1534,26 @@ export function useChatSync(
         const wsSilent = Date.now() - lastWsEventRef.current > 3000;
         const withinQueuedSendGrace = Date.now() < queuedSendGraceUntilRef.current;
         const continuationPending = Boolean(getActiveAutoContinuationPending());
+        const authoritativeInactive = Boolean(activity && !activity.active);
+        const forceClearInactive =
+          activity?.state === "waiting_for_user" ||
+          activity?.state === "failed" ||
+          activity?.state === "stopped";
         if (
-          (wsSilent || historyRecoveredContinuation || historyCompletedWithAssistantText) &&
-          !withinQueuedSendGrace &&
+          (
+            authoritativeInactive ||
+            wsSilent ||
+            historyRecoveredContinuation ||
+            historyCompletedWithAssistantText
+          ) &&
+          (!withinQueuedSendGrace || forceClearInactive) &&
           !continuationPending
         ) {
           chatDebug.log("state", "fetch-detected-idle", { sessionKey: key },
             `Server reports idle, clearing isRunning (was runId=${activeRunIdRef.current?.slice(-6) ?? "none"})`);
-          if (result.status === "failed") {
+          if (result.status === "failed" || activity?.state === "failed") {
             injectRunFailure({
-              runId: activeRunIdRef.current ?? result.activeRunId ?? `status:${key}`,
+              runId: activeRunIdRef.current ?? activity?.activeRunId ?? result.activeRunId ?? `status:${key}`,
               fallback: "The agent run failed. The server session status is `failed`, but no detailed lifecycle error reached this browser.",
             });
           }
@@ -1342,6 +1579,7 @@ export function useChatSync(
   }, [
     gateway,
     pollInterval,
+    applySessionActivitySnapshot,
     clearAutoContinuationPending,
     getActiveAutoContinuationPending,
     injectRunFailure,
@@ -1349,6 +1587,38 @@ export function useChatSync(
     resetStreamState,
     setIsRunning,
   ]);
+
+  const reconcileSessionActivity = useCallback(async (reason: string) => {
+    const key = sessionKeyRef.current;
+    if (!key || gateway.status !== "connected") return;
+    try {
+      const activity = await fetchSessionActivity(gateway, key);
+      if (!isMountedRef.current || sessionKeyRef.current !== key) return;
+      if (!activity) {
+        await doFetch();
+        return;
+      }
+
+      chatDebug.log("state", "activity-reconcile", {
+        sessionKey: key,
+        runId: activity.activeRunId,
+        data: { reason, state: activity.state, active: activity.active },
+      }, `${activity.state} via ${reason}`);
+
+      applySessionActivitySnapshot(activity, reason, key);
+      await doFetch();
+    } catch {
+      await doFetch();
+    }
+  }, [applySessionActivitySnapshot, doFetch, gateway]);
+
+  const scheduleActivityReconcile = useCallback((delayMs: number, reason: string) => {
+    if (activityReconcileTimerRef.current) clearTimeout(activityReconcileTimerRef.current);
+    activityReconcileTimerRef.current = setTimeout(() => {
+      activityReconcileTimerRef.current = null;
+      void reconcileSessionActivity(reason);
+    }, delayMs);
+  }, [reconcileSessionActivity]);
 
   useEffect(() => {
     if (!sessionKey || gateway.status !== "connected" || !restoreNeedsPumpRef.current) return;
@@ -1532,11 +1802,13 @@ export function useChatSync(
     return unsub;
   }, [gateway, doFetch, schedulePoll]);
 
-  // Stale-run watchdog: every 30s, if we think a run is active but have
-  // received no streaming content, check how long it's been silent.
+  // Stale-run watchdog: when the UI believes a run is active but the stream
+  // goes quiet, reconcile against `chat.activity`, the gateway-owned session
+  // state snapshot. This is deliberately a state check, not a local timeout
+  // guess: activity decides whether the UI remains active, adopts a missed run,
+  // or clears to waiting/failed/stopped.
   //
-  // - After 15s silence: force a doFetch() to reconcile with the gateway
-  //   (catches runs that died without lifecycle:end).
+  // - After a short silence: read `chat.activity` and then reconcile history.
   // - After 10 min silence: the LLM call is likely hung (Anthropic HTTP
   //   request hanging, network issue, etc.). The gateway's abort controller
   //   won't expire for hours (48h default timeout), so the server will keep
@@ -1545,7 +1817,7 @@ export function useChatSync(
   //   (Was 2 min, but long-running tool calls -- code generation, web search,
   //   multi-step reasoning -- legitimately go silent for several minutes.)
   useEffect(() => {
-    const WATCHDOG_INTERVAL_MS = 30_000;
+    const WATCHDOG_INTERVAL_MS = 3_000;
     const STALE_ABORT_THRESHOLD_MS = 10 * 60_000; // 10 minutes
     const timer = setInterval(() => {
       if (!isMountedRef.current || !sessionKeyRef.current) return;
@@ -1556,7 +1828,7 @@ export function useChatSync(
       const silenceMs = now - silenceSince;
 
       // If we got a WS event recently, the run is healthy
-      if (silenceMs < 15_000) return;
+      if (silenceMs < ACTIVITY_RECONCILE_SILENCE_MS) return;
 
       const sessionKey = sessionKeyRef.current;
 
@@ -1571,14 +1843,14 @@ export function useChatSync(
         return;
       }
 
-      // Shorter silence: just reconcile with the gateway in case the run
-      // ended and we missed the lifecycle event.
+      // Shorter silence: reconcile with the gateway-owned session activity in
+      // case the stream slipped but the session has moved on.
       chatDebug.log("state", "stale-run-watchdog", { sessionKey },
-        `No WS activity for ${Math.round(silenceMs / 1000)}s, forcing reconcile`);
-      void doFetch();
+        `No WS activity for ${Math.round(silenceMs / 1000)}s, reconciling activity`);
+      void reconcileSessionActivity("stale-run-watchdog");
     }, WATCHDOG_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [doFetch]);
+  }, [reconcileSessionActivity]);
 
   // -------------------------------------------------------------------------
   // Tier 1: WebSocket streaming (persistent, session-scoped)
@@ -1746,6 +2018,7 @@ export function useChatSync(
                 sourceRunId: p.runId,
                 sessionKey,
               });
+              scheduleActivityReconcile(ACTIVITY_RECONCILE_DELAY_MS, "tools-load-result");
             }
             onToolCompleteRef.current?.({
               toolName: existing.toolName,
@@ -1804,10 +2077,12 @@ export function useChatSync(
           if (continuationPending) {
             setIsRunning(true);
             setStreamingMessage((prev) => prev ?? buildStreamingMessage("", streamToolsRef.current));
+            scheduleActivityReconcile(ACTIVITY_RECONCILE_DELAY_MS, "lifecycle-continuation-handoff");
             chatDebug.log("state", "run-ended-awaiting-continuation", { sessionKey, runId: completedRunId },
               "Keeping thread active for tools_load continuation");
           } else {
             setIsRunning(false);
+            scheduleActivityReconcile(ACTIVITY_RECONCILE_DELAY_MS, `lifecycle-${phase}`);
             queueMicrotask(() => {
               void pumpSendQueueRef.current?.();
             });
@@ -1873,6 +2148,7 @@ export function useChatSync(
     injectRunFailure,
     markAutoContinuationPending,
     resetStreamState,
+    scheduleActivityReconcile,
     setIsRunning,
     startAnimation,
   ]);
@@ -1895,11 +2171,14 @@ export function useChatSync(
         status?: string;
         error?: unknown;
         session?: { status?: string; error?: unknown };
+        sessionActivity?: unknown;
+        activity?: unknown;
       };
       if (evt.sessionKey !== sessionKey) return;
+      const activity = normalizeSessionActivity(evt.sessionActivity ?? evt.activity);
 
       chatDebug.log("ws", `sessions.changed:${evt.phase ?? "?"}`, { sessionKey, runId: evt.runId },
-        `status=${evt.status ?? "?"}`);
+        `status=${evt.status ?? "?"} activity=${activity?.state ?? "?"}`);
 
       if (evt.phase === "start" && evt.runId) {
         // A run started on our session -- enter streaming mode if we
@@ -1927,16 +2206,53 @@ export function useChatSync(
         }
       }
 
-      if ((evt.phase === "end" || evt.phase === "error") && isRunningRef.current) {
+      if (activity?.state === "queued" && activity.active && !isRunningRef.current) {
+        activeRunIdRef.current = null;
+        queuedSendGraceUntilRef.current = 0;
+        streamGenRef.current += 1;
+        setIsRunning(true);
+        setStreamingMessage((prev) => prev ?? {
+          role: "assistant",
+          content: [],
+          createdAt: new Date(),
+        });
+        chatDebug.log("state", "session-event-queued", { sessionKey, runId: evt.runId },
+          `gen=${streamGenRef.current}`);
+      }
+
+      if (activity?.state === "tool_continuation" && activity.active && !isRunningRef.current) {
+        const pending = activity.autoContinuationPending ?? { kind: "tools_load" };
+        markAutoContinuationPending({
+          source: "history",
+          kind: pending.kind,
+          scheduledAt: pending.scheduledAt,
+          expiresAt: pending.expiresAt,
+          sessionKey,
+        });
+        activeRunIdRef.current = null;
+        streamGenRef.current += 1;
+        setIsRunning(true);
+        setStreamingMessage((prev) => prev ?? buildStreamingMessage("", streamToolsRef.current));
+        chatDebug.log("state", "session-event-tool-continuation", { sessionKey, runId: evt.runId },
+          `gen=${streamGenRef.current}`);
+      }
+
+      const authoritativeActivityEnd =
+        activity?.state === "tool_continuation" ||
+        activity?.state === "waiting_for_user" ||
+        activity?.state === "failed" ||
+        activity?.state === "stopped";
+      if ((evt.phase === "end" || evt.phase === "error") && (isRunningRef.current || authoritativeActivityEnd)) {
         // Run ended -- only clear if it matches the run we're tracking
         // (or we have no tracked run, meaning we adopted via fetch).
-        if (!activeRunIdRef.current || activeRunIdRef.current === evt.runId) {
+        if (!activeRunIdRef.current || activeRunIdRef.current === evt.runId || authoritativeActivityEnd) {
           chatDebug.log("state", "session-event-end", { sessionKey, runId: evt.runId },
             `phase=${evt.phase}`);
           const failed =
             evt.phase === "error" ||
             evt.status === "failed" ||
-            evt.session?.status === "failed";
+            evt.session?.status === "failed" ||
+            activity?.state === "failed";
           if (failed) {
             clearAutoContinuationPending("session-error", sessionKey);
             injectRunFailure({
@@ -1945,7 +2261,19 @@ export function useChatSync(
               fallback: "The agent run failed. No detailed error was included in the session event.",
             });
           }
+          const activityContinuationPending = !failed && activity?.state === "tool_continuation" && activity.active;
+          if (activityContinuationPending) {
+            const pending = activity.autoContinuationPending ?? { kind: "tools_load" };
+            markAutoContinuationPending({
+              source: "history",
+              kind: pending.kind,
+              scheduledAt: pending.scheduledAt,
+              expiresAt: pending.expiresAt,
+              sessionKey,
+            });
+          }
           const continuationPending = !failed && (
+            activityContinuationPending ||
             Boolean(getActiveAutoContinuationPending()) ||
             hasToolsLoadContinuationCandidate(streamToolsRef.current)
           );
@@ -1957,10 +2285,12 @@ export function useChatSync(
           if (continuationPending) {
             setIsRunning(true);
             setStreamingMessage((prev) => prev ?? buildStreamingMessage("", streamToolsRef.current));
+            scheduleActivityReconcile(ACTIVITY_RECONCILE_DELAY_MS, "session-continuation-handoff");
             chatDebug.log("state", "session-ended-awaiting-continuation", { sessionKey, runId: evt.runId },
               "Keeping thread active for tools_load continuation");
           } else {
             setIsRunning(false);
+            scheduleActivityReconcile(ACTIVITY_RECONCILE_DELAY_MS, `session-${evt.phase}`);
             queueMicrotask(() => {
               void pumpSendQueueRef.current?.();
             });
@@ -1985,7 +2315,9 @@ export function useChatSync(
     doFetch,
     getActiveAutoContinuationPending,
     injectRunFailure,
+    markAutoContinuationPending,
     resetStreamState,
+    scheduleActivityReconcile,
     setIsRunning,
   ]);
 

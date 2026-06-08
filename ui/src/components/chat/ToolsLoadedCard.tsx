@@ -19,10 +19,9 @@ export function ToolsLoadedCard({ toolsets, tools, bumpsRemaining }: ToolsLoaded
   const loadedLabel = toolsets.length > 0
     ? `Loaded ${toolsets.length} toolset${toolsets.length === 1 ? "" : "s"}`
     : `Loaded ${tools.length} tool${tools.length === 1 ? "" : "s"}`;
-  // The runtime auto-continues the turn after a tools_load (auto-yield), so the
-  // card explicitly reads as a continuation -- the operator sees the agent is
-  // picking up with the new tools, not that the turn stalled.
-  const headline = `${loadedLabel} · continuing`;
+  // This card remains in history after the continuation finishes, so keep it
+  // factual. The live active state comes from gateway sessionActivity.
+  const headline = loadedLabel;
 
   const subline = toolsets.length > 0
     ? toolsets.join(", ")

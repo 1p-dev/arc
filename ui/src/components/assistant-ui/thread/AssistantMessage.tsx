@@ -4,6 +4,7 @@
 import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import type { MessageState } from "@assistant-ui/react";
+import { useAuiState } from "@assistant-ui/store";
 import { HandoffCard } from "@/components/chat/HandoffCard";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import {
@@ -31,14 +32,13 @@ import { formatModelLabel } from "./utils";
 const THINKING_MIN_MS = 400;
 
 function useMessageSegments(message: MessageState) {
-  // Only the genuinely-last message may be considered "running". assistant-ui's
-  // auto-status can leave a stale "running" on a message that is no longer the
-  // active turn (e.g. after an out-of-order event or a missed lifecycle:end),
-  // which otherwise renders the thinking ribbons / pulsing activity forever
-  // mid-thread. Gating on isLast guarantees at most one live indicator per page
-  // and ties every indicator (thinking, activity pulse, tool spinner, artifact)
-  // to the same single source of truth.
-  const isRunning = message.status?.type === "running" && message.isLast === true;
+  const threadIsRunning = useAuiState((s) => s.thread.isRunning);
+  // Only the genuinely-last message may be considered "running", and only
+  // while the thread itself is running. assistant-ui's message auto-status can
+  // occasionally lag behind the thread state after a missed/late lifecycle
+  // edge; without this guard the ribbons stop but the last assistant bubble can
+  // keep showing the thinking indicator forever.
+  const isRunning = threadIsRunning && message.status?.type === "running" && message.isLast === true;
   const content = Array.isArray(message.content) ? message.content : [];
 
   type Segment =
@@ -169,20 +169,27 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (rawThinking) {
-      setHoldThinking(true);
-      holdTimerRef.current = setTimeout(() => {
-        holdTimerRef.current = null;
-        setHoldThinking(false);
-      }, THINKING_MIN_MS);
+    if (!rawThinking) {
+      if (!holdTimerRef.current) setHoldThinking(false);
+      return;
     }
+
+    setHoldThinking(true);
+    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    holdTimerRef.current = setTimeout(() => {
+      holdTimerRef.current = null;
+      setHoldThinking(false);
+    }, THINKING_MIN_MS);
+  }, [rawThinking]);
+
+  useEffect(() => {
     return () => {
       if (holdTimerRef.current) {
         clearTimeout(holdTimerRef.current);
         holdTimerRef.current = null;
       }
     };
-  }, [rawThinking]);
+  }, []);
 
   const thinking = rawThinking || holdThinking;
 
@@ -197,6 +204,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
 
   // Safe to bail now -- all hooks above ran unconditionally.
   if (isModelDirectiveAck) return null;
+  if (!hasAnyContent && !thinking && !showArtifactIndicator && !isCompacting) return null;
 
   return (
     <div className={`flex items-start gap-3 transition-[height] duration-300 ease-in-out ${thinking && !showArtifactIndicator ? "h-[40px]" : ""}`}>

@@ -467,6 +467,89 @@ describe("useChatSync", () => {
     );
   });
 
+  it("adopts tool continuation from sessionActivity after a reload", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:session-activity-continuation";
+    gateway.historyPayload = {
+      messages: [],
+      status: null,
+      activeRunId: null,
+      sessionActivity: {
+        state: "tool_continuation",
+        active: true,
+        awaitingUser: false,
+        autoContinuationPending: {
+          kind: "tools_load",
+          scheduledAt: Date.now(),
+          expiresAt: Date.now() + 60_000,
+        },
+      },
+    };
+
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    await waitFor(() => {
+      expect(result.current.isRunning).toBe(true);
+    });
+
+    await act(async () => {
+      await result.current.sendMessage("hold behind activity");
+    });
+
+    expect(result.current.queuedCount).toBe(1);
+    expect(gateway.request).not.toHaveBeenCalledWith(
+      "agent",
+      expect.objectContaining({ message: expect.stringContaining("hold behind activity") }),
+    );
+  });
+
+  it("clears a stale spinner when sessionActivity reports waiting for the user", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:session-activity-waiting";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-waiting",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+    });
+    expect(result.current.isRunning).toBe(true);
+
+    gateway.historyPayload = {
+      messages: [],
+      status: "running",
+      activeRunId: null,
+      sessionActivity: {
+        state: "waiting_for_user",
+        active: false,
+        awaitingUser: true,
+        prompt: {
+          toolName: "user_prompt",
+          toolCallId: "tool-prompt",
+          promptId: "prompt-1",
+          status: "waiting",
+        },
+      },
+    };
+
+    act(() => {
+      gateway.emitStatus("connected");
+    });
+
+    await waitFor(() => {
+      expect(result.current.isRunning).toBe(false);
+    });
+  });
+
   it("uses chat history to recover tools_load continuation state when websocket lifecycle blips", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:session-tools-load-history";
