@@ -19,6 +19,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ModelMenuPopover } from "@/components/chat/ModelMenuPopover";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
 import { ContextUsageIndicator } from "@/components/chat/ContextUsageIndicator";
@@ -348,8 +349,16 @@ const ComposerDraftPersister = ({ draftKey }: { draftKey: string | null }) => {
   return null;
 };
 
-export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall, onComposeActivity }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean; onComposeActivity?: () => void }) => {
+export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall, onComposeActivity }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean; onComposeActivity?: () => void }) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
+  const isMobile = useIsMobile();
+  // On phones, once the conversation has started (the thread has messages), the
+  // composer drops to an edge-to-edge flat bar: no side padding, no radius, top
+  // border only, no gap below. While the thread is still empty (incl. the mobile
+  // homepage, which isn't "centered") it keeps the original rounded card, and
+  // animates down into the flat position when the page populates. (Same flat
+  // treatment the sidebar-hidden embed always uses.)
+  const flat = sidebarHidden || (isMobile && !!started);
   const composerRef = useRef<HTMLFormElement>(null);
   const [recorderState, recorderControls] = useAudioRecorder();
   const audioCtx = useAudioRecording();
@@ -547,7 +556,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall
   }
 
   return (
-    <div className={cn("relative z-30", sidebarHidden ? "px-0 w-full" : cn("px-3", compact ? "w-full" : "w-full max-w-[795px] mx-auto"))} style={{ paddingBottom: sidebarHidden ? "0px" : `calc(${compact ? "0.75rem" : "2rem"} + env(safe-area-inset-bottom, 0px))`, ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
+    <div className={cn("relative z-30 transition-[padding] duration-300 ease-out", flat ? "px-0 w-full" : cn("px-3", compact ? "w-full" : "w-full max-w-[795px] mx-auto"))} style={{ paddingBottom: sidebarHidden ? "0px" : flat ? "env(safe-area-inset-bottom, 0px)" : `calc(${compact ? "0.75rem" : "2rem"} + env(safe-area-inset-bottom, 0px))`, ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
       {/* Composer -- fades out but holds space when voiceMode is on */}
       <div
         style={{
@@ -572,7 +581,8 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, onVoiceCall
         onSubmit={handleComposerSubmit}
         className={cn(
           "composer-root flex bg-card transition-all",
-          sidebarHidden
+          flat
+            // Phones / sidebar-hidden embed: flat bar, top border only.
             ? "border-t border-border"
             : cn(
                 "border border-border/80 shadow-[0_2px_8px_-2px_rgba(13,13,18,0.06)] hover:border-border focus-within:border-brand-icon/40 focus-within:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",

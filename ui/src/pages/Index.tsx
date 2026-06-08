@@ -10,6 +10,8 @@ import { Drawer, DrawerTrigger, DrawerContent, DrawerHeader, DrawerTitle, Drawer
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage, type AgentUsageMap } from "@/hooks/useAgentUsage";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { cn } from "@/lib/utils";
+import { selectorTriggerOpen, selectorChevron, selectorPanelMotion } from "@/components/chat/selectorSource";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
 import { useJobsApi } from "@/gateway/jobsApi";
 import { useGatewayStatus } from "@/gateway/hooks";
@@ -357,6 +359,9 @@ function AgentSelector({
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  // Whether the agent list is scrolled away from the top -- drives the search
+  // box's lower shadow so it only appears once content slides under it.
+  const [scrolled, setScrolled] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const isMobile = useIsMobile();
 
@@ -391,6 +396,7 @@ function AgentSelector({
       }
     } else {
       setSearch("");
+      setScrolled(false);
     }
   }, [open, isMobile]);
 
@@ -413,18 +419,19 @@ function AgentSelector({
     );
   }
 
+  // Search sits flush against the top of the panel -- no inset box, no border,
+  // no margin. A soft downward shadow on its lower edge (instead of a divider
+  // line) lifts it above the list. rounded-t-xl follows the panel's corners.
   const searchBox = (
-    <div className="p-2 border-b border-border">
-      <div className="relative">
-        <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-        <input
-          ref={inputRef}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search agents..."
-          className="w-full bg-muted rounded-xl pl-7 pr-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring"
-        />
-      </div>
+    <div className={cn("relative z-10 rounded-t-xl bg-popover transition-shadow", scrolled && "shadow-[0_5px_8px_-4px_rgba(0,0,0,0.18)]")}>
+      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+      <input
+        ref={inputRef}
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder="Search agents..."
+        className="w-full bg-transparent rounded-t-xl pl-9 pr-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground outline-none"
+      />
     </div>
   );
 
@@ -436,21 +443,26 @@ function AgentSelector({
         const profile = agent.profile;
         return (
           <button
+            type="button"
             key={agent.id}
             onClick={() => { onSelect(index); setOpen(false); }}
-            className={`w-full flex items-start gap-3 px-3 py-3 text-left hover:bg-accent transition-colors ${
-              isSelected ? "bg-accent" : ""
-            }`}
+            className={cn(
+              // Match the model picker's row rhythm (px-2.5, ~2.6rem tall,
+              // 13px label / 11px subtitle) so the two pickers read as one system.
+              // Selected = dark, hover = grey -- same as the model + provider rows.
+              "w-full flex items-center gap-2 px-2.5 min-h-[3rem] py-1.5 text-left transition-colors",
+              isSelected ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
+            )}
           >
-            <img src={getAgentAvatarUrl(agent)} alt={aName} className="w-9 h-9 rounded-full object-cover shrink-0 mt-0.5" />
+            <img src={getAgentAvatarUrl(agent)} alt={aName} className="w-7 h-7 rounded-full object-cover shrink-0" />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                <span className="text-sm font-medium text-foreground">{aName}</span>
+                <span className={cn("text-[13px] font-medium truncate", isSelected ? "text-white" : "text-foreground")}>{aName}</span>
                 {isSelected && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-white shrink-0" />
                 )}
               </div>
-              <div className="text-[11px] text-muted-foreground line-clamp-1 mt-0.5">
+              <div className={cn("text-[11px] line-clamp-1", isSelected ? "text-white/70" : "text-muted-foreground")}>
                 {profile ? profile.strengths : agentSubtitle(agent)}
               </div>
             </div>
@@ -469,11 +481,12 @@ function AgentSelector({
       <Drawer open={open} onOpenChange={setOpen}>
         <DrawerTrigger asChild>
           <button
+            type="button"
             className="flex items-center gap-1.5 shrink-0 rounded-full pl-1 pr-2.5 py-1 bg-muted/60 hover:bg-accent transition-colors"
             title={`Talking to ${name}`}
           >
             <img data-agent-avatar-target src={getAgentAvatarUrl(selected ?? { name })} alt={name} className="w-8 h-8 rounded-full object-cover" />
-            <span className="text-sm font-medium text-foreground max-w-[120px] truncate">{name}</span>
+            <span className="text-[11px] font-normal text-foreground max-w-[84px] truncate">{name}</span>
             <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
           </button>
         </DrawerTrigger>
@@ -483,7 +496,10 @@ function AgentSelector({
             <DrawerDescription>Choose which agent to chat with.</DrawerDescription>
           </DrawerHeader>
           {searchBox}
-          <div className="overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+          <div
+            className="overflow-y-auto pb-[env(safe-area-inset-bottom)]"
+            onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
+          >
             {agentList}
           </div>
         </DrawerContent>
@@ -491,19 +507,52 @@ function AgentSelector({
     );
   }
 
-  // Desktop: compact popover anchored to the avatar.
+  // Desktop: compact popover anchored to the avatar. Non-modal so a second
+  // click on the avatar toggles it shut (a modal popover fights the trigger's
+  // own toggle and re-opens). The cross-menu race -- the model picker is a modal
+  // DropdownMenu whose focus-restore-on-close yanked focus out of here and
+  // snapped us shut -- is handled by ignoring focus-outside on the content
+  // (real outside *clicks* still dismiss).
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button className="flex items-center gap-1.5 shrink-0 group" title={`Talking to ${name}`}>
+        {/* type=button: the composer is a <form>, and a default-type button
+            submits it -- that tore the popover down on the first click (open
+            then immediately close). */}
+        <button
+          type="button"
+          className={cn(
+            "flex items-center gap-1.5 shrink-0 group rounded-full p-1 transition-colors",
+            // Shared "selected source" highlight while open, see selectorSource.
+            selectorTriggerOpen,
+          )}
+          title={`Talking to ${name}`}
+        >
           {/* Always renders a face via the helper — uploaded avatar or DiceBear seeded fallback. */}
           <img data-agent-avatar-target src={getAgentAvatarUrl(selected ?? { name })} alt={name} className="w-8 h-8 rounded-full object-cover" />
-          <ChevronDown className="w-3 h-3 text-muted-foreground group-hover:text-foreground transition-colors" />
+          <ChevronDown className={cn("w-3 h-3 text-muted-foreground group-hover:text-foreground transition-colors group-data-[state=open]:text-black", selectorChevron)} />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" side="top" className="w-72 p-0">
+      <PopoverContent
+        align="start"
+        side="top"
+        arrow
+        // Ignore focus-outside (e.g. the model menu's focus-restore-on-close)
+        // so it can't snap us shut; real outside clicks still dismiss.
+        onFocusOutside={(e) => e.preventDefault()}
+        // Focus the search input on open instead of Radix's default (the first
+        // row), so you can type straight away.
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          inputRef.current?.focus();
+        }}
+        className={cn("w-72 p-0", selectorPanelMotion)}
+      >
         {searchBox}
-        <div className="max-h-72 overflow-y-auto">
+        <div
+          className="max-h-72 overflow-y-auto rounded-b-xl"
+          onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
+        >
           {agentList}
         </div>
       </PopoverContent>

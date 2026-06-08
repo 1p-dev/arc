@@ -570,13 +570,13 @@ const Thread = ({
         </div>
       </ThreadPrimitive.Viewport>
 
-      <div className="absolute left-0 right-0 pointer-events-none z-0" style={{ bottom: "env(safe-area-inset-bottom, 0px)", height: "200px" }}>
+      <div className="absolute left-0 right-0 pointer-events-none z-0" style={{ bottom: isMobile ? "calc(env(safe-area-inset-bottom, 0px) + 16px)" : "env(safe-area-inset-bottom, 0px)", height: "200px" }}>
         <FlowingRope active={threadIsRunning} />
       </div>
       <ScrollOnUserSend viewportRef={viewportRef} />
       <div className="relative">
         <ScrollToBottomPill viewportRef={viewportRef} contentRef={contentRef} />
-        <Composer extra={composerExtra} placeholder={placeholder} compact={compact} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} onComposeActivity={scrollToLatestOnCompose} />
+        <Composer extra={composerExtra} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} onComposeActivity={scrollToLatestOnCompose} />
       </div>
       {centered && !voiceMode && centerFooter}
 
