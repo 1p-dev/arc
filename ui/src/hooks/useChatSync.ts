@@ -204,6 +204,8 @@ const QUEUE_STORAGE_VERSION = 1;
 const QUEUED_SEND_GRACE_MS = 1_000;
 const QUEUE_NEXT_SEND_DELAY_MS = 1_500;
 const AUTO_CONTINUATION_PENDING_TIMEOUT_MS = 120_000;
+const MUTATION_RECONCILE_DELAY_MS = 300;
+const RUNNING_APPEND_RECONCILE_DELAY_MS = 600;
 /** Page size for server-backed load-older (chat.history.page). */
 const OLDER_PAGE_SIZE = 100;
 
@@ -286,6 +288,8 @@ interface FetchHistoryResult {
   status: string | null;
   /** Run ID of the currently active run, if any. */
   activeRunId: string | null;
+  /** Server observed same-session work queued or active even without a run id. */
+  queuedRunPending: boolean;
   /** Session-level model override (provider/model) set via /model directive, if any. */
   modelOverride: string | null;
   /** Server-side marker that the current turn is between tools_load and its automatic follow-up. */
@@ -347,6 +351,81 @@ function isToolsLoadAutoContinuationScheduled(value: unknown): boolean {
   );
 }
 
+const TOOLS_LOADED_CONTINUATION_MARKER = "[[oc:tools-loaded]]";
+
+function messageText(msg: RawChatMessage): string {
+  if (typeof msg.content === "string") return msg.content;
+  return msg.content
+    .filter((block) => block.type === "text" && typeof block.text === "string")
+    .map((block) => block.text ?? "")
+    .join("\n");
+}
+
+function isToolsLoadedContinuationMessage(msg: RawChatMessage): boolean {
+  return msg.role === "user" && messageText(msg).includes(TOOLS_LOADED_CONTINUATION_MARKER);
+}
+
+function findLastToolsLoadedContinuationIndex(messages: RawChatMessage[]): number {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (isToolsLoadedContinuationMessage(messages[i])) return i;
+  }
+  return -1;
+}
+
+function historyShowsAutoContinuationProgress(messages: RawChatMessage[]): boolean {
+  const markerIndex = findLastToolsLoadedContinuationIndex(messages);
+  if (markerIndex < 0) return false;
+
+  for (let i = markerIndex + 1; i < messages.length; i++) {
+    const msg = messages[i];
+    if (msg.role === "assistant" || msg.role === "toolResult") return true;
+  }
+  return false;
+}
+
+function historyEndsWithAssistantText(messages: RawChatMessage[]): boolean {
+  const last = messages.at(-1);
+  return Boolean(last && last.role === "assistant" && messageText(last).trim());
+}
+
+function isScheduledToolsLoadResult(msg: RawChatMessage): boolean {
+  return (
+    msg.role === "toolResult" &&
+    msg.toolName === "tools_load" &&
+    !msg.isError &&
+    isToolsLoadAutoContinuationScheduled(messageText(msg))
+  );
+}
+
+function pendingInfoFromMessage(msg: RawChatMessage): AutoContinuationPendingInfo | null {
+  const scheduledAt = msg.createdAt?.getTime();
+  const baseTime = finiteNumber(scheduledAt) ?? Date.now();
+  const expiresAt = baseTime + AUTO_CONTINUATION_PENDING_TIMEOUT_MS;
+  if (Date.now() > expiresAt) return null;
+  return { kind: "tools_load", scheduledAt: baseTime, expiresAt };
+}
+
+function deriveAutoContinuationPendingFromHistory(messages: RawChatMessage[]): AutoContinuationPendingInfo | null {
+  const markerIndex = findLastToolsLoadedContinuationIndex(messages);
+  if (markerIndex >= 0) {
+    if (historyShowsAutoContinuationProgress(messages)) return null;
+    return pendingInfoFromMessage(messages[markerIndex]);
+  }
+
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i];
+    if (isScheduledToolsLoadResult(msg)) {
+      return pendingInfoFromMessage(msg);
+    }
+    if (msg.role === "assistant" || msg.role === "toolResult") return null;
+  }
+  return null;
+}
+
+function hasToolsLoadContinuationCandidate(tools: ActiveTool[]): boolean {
+  return tools.some((tool) => tool.toolName === "tools_load" && !tool.isError);
+}
+
 async function fetchHistory(
   gw: GatewayClient,
   sessionKey: string,
@@ -361,6 +440,7 @@ async function fetchHistory(
       messages: [],
       status: null,
       activeRunId: null,
+      queuedRunPending: false,
       modelOverride: null,
       autoContinuationPending: null,
     };
@@ -369,6 +449,7 @@ async function fetchHistory(
     messages?: Record<string, unknown>[];
     status?: string;
     activeRunId?: string;
+    queuedRunPending?: boolean;
     providerOverride?: string;
     modelOverride?: string;
     autoContinuationPending?: unknown;
@@ -385,13 +466,14 @@ async function fetchHistory(
   }
   const status = typeof payload.status === "string" ? payload.status : null;
   const activeRunId = typeof payload.activeRunId === "string" ? payload.activeRunId : null;
+  const queuedRunPending = payload.queuedRunPending === true;
   const prov = typeof payload.providerOverride === "string" ? payload.providerOverride : null;
   const model = typeof payload.modelOverride === "string" ? payload.modelOverride : null;
   const modelOverride = prov && model ? `${prov}/${model}` : null;
   const autoContinuationPending = normalizeAutoContinuationPending(payload.autoContinuationPending);
 
   const messages = mapRawChatMessages(raw);
-  return { messages, status, activeRunId, modelOverride, autoContinuationPending };
+  return { messages, status, activeRunId, queuedRunPending, modelOverride, autoContinuationPending };
 }
 
 /** Smallest transcript seq across the given messages, or null if none carry one. */
@@ -880,6 +962,7 @@ export function useChatSync(
   const restoreNeedsPumpRef = useRef(false);
   const queuedSendGraceUntilRef = useRef(0);
   const queuePumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mutationReconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [editingQueuedId, _setEditingQueuedId] = useState<string | null>(null);
   const editingQueuedIdRef = useRef<string | null>(null);
 
@@ -1015,6 +1098,7 @@ export function useChatSync(
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
       if (queuePumpTimerRef.current) clearTimeout(queuePumpTimerRef.current);
       if (autoContinuationTimerRef.current) clearTimeout(autoContinuationTimerRef.current);
+      if (mutationReconcileTimerRef.current) clearTimeout(mutationReconcileTimerRef.current);
     };
   }, []);
 
@@ -1149,6 +1233,10 @@ export function useChatSync(
       // `activeRunId` so we can detect activity on session open, tab
       // refocus, reconnect, and as a fallback for missed lifecycle events.
       const serverRunning = result.status === "running";
+      const serverQueuedRunning = result.queuedRunPending === true;
+      const historyAutoContinuationPending = deriveAutoContinuationPendingFromHistory(msgs);
+      const historyCompletedWithAssistantText = historyEndsWithAssistantText(msgs);
+      let historyRecoveredContinuation = false;
       if (serverRunning) {
         clearAutoContinuationPending("history-running", key);
         queuedSendGraceUntilRef.current = 0;
@@ -1160,6 +1248,21 @@ export function useChatSync(
           expiresAt: result.autoContinuationPending.expiresAt,
           sessionKey: key,
         });
+      } else if (historyAutoContinuationPending) {
+        markAutoContinuationPending({
+          source: "history",
+          kind: historyAutoContinuationPending.kind,
+          scheduledAt: historyAutoContinuationPending.scheduledAt,
+          expiresAt: historyAutoContinuationPending.expiresAt,
+          sessionKey: key,
+        });
+      } else if (getActiveAutoContinuationPending()) {
+        historyRecoveredContinuation =
+          result.status === "failed" || historyShowsAutoContinuationProgress(msgs);
+        if (historyRecoveredContinuation) {
+          clearAutoContinuationPending("history-continuation-recovered", key);
+          queuedSendGraceUntilRef.current = 0;
+        }
       }
 
       // Don't re-adopt a "running" status if we just cleared isRunning
@@ -1174,7 +1277,11 @@ export function useChatSync(
         lastWsEventRef.current = Date.now();
       }
 
-      if (serverRunning && !isRunningRef.current && !recentlyClearedRun) {
+      if (
+        serverRunning &&
+        !isRunningRef.current &&
+        (!recentlyClearedRun || serverQueuedRunning)
+      ) {
         // Server says a run is active but we didn't know -- adopt it.
         // This handles returning to a mid-run session or tab refocus.
         chatDebug.log("state", "fetch-detected-running", { sessionKey: key, runId: result.activeRunId ?? undefined },
@@ -1200,7 +1307,11 @@ export function useChatSync(
         const wsSilent = Date.now() - lastWsEventRef.current > 3000;
         const withinQueuedSendGrace = Date.now() < queuedSendGraceUntilRef.current;
         const continuationPending = Boolean(getActiveAutoContinuationPending());
-        if (wsSilent && !withinQueuedSendGrace && !continuationPending) {
+        if (
+          (wsSilent || historyRecoveredContinuation || historyCompletedWithAssistantText) &&
+          !withinQueuedSendGrace &&
+          !continuationPending
+        ) {
           chatDebug.log("state", "fetch-detected-idle", { sessionKey: key },
             `Server reports idle, clearing isRunning (was runId=${activeRunIdRef.current?.slice(-6) ?? "none"})`);
           if (result.status === "failed") {
@@ -1351,6 +1462,18 @@ export function useChatSync(
     return () => document.removeEventListener("visibilitychange", handler);
   }, [doFetch, schedulePoll]);
 
+  const scheduleMutationReconcile = useCallback((delayMs: number, reason: string) => {
+    if (mutationReconcileTimerRef.current) clearTimeout(mutationReconcileTimerRef.current);
+    mutationReconcileTimerRef.current = setTimeout(() => {
+      mutationReconcileTimerRef.current = null;
+      chatDebug.log("fetch", "mutation-reconcile", {
+        sessionKey: sessionKeyRef.current ?? undefined,
+        data: { reason, delayMs },
+      }, reason);
+      void doFetch();
+    }, delayMs);
+  }, [doFetch]);
+
   // Unified compaction signal -- the server fires chat.compaction.start /
   // .end from the embedded runner's before/after compaction hooks, which BOTH
   // the manual `/compact` and the in-run overflow auto-compaction go through.
@@ -1361,7 +1484,6 @@ export function useChatSync(
   // poll-tick later (and survives the doFetch after the end event).
   // Debounce timer for transcript-mutation reconciles (coalesce a burst of
   // session_index.updated, e.g. streamed audio-chunk appends).
-  const mutationReconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useOrchestrationEvents(useCallback((event) => {
     if (event.entityId !== sessionKeyRef.current) return;
 
@@ -1381,21 +1503,19 @@ export function useChatSync(
     // Transcript mutations from ANY browser (delete / rewind / fork / append)
     // broadcast session_index.updated over the shared WS. React live so remote
     // edits land immediately rather than waiting for the slow backstop -- this is
-    // what lets the periodic poll go inert. Skip `append_message` while a run is
-    // streaming: the WS agent-stream already drives that tail, and a reconcile
-    // would fight the optimistic / streaming overlay. Debounce so a burst (audio
-    // chunks, rapid appends) collapses into one fetch.
+    // what lets the periodic poll go inert. During an active run, append events
+    // are still useful as a missed-lifecycle recovery signal; delay that fetch
+    // briefly so it does not fight the live stream, but do not drop it.
     if (event.type === "session_index.updated") {
       const action = (event.payload as { action?: string } | undefined)?.action;
-      if (action === "append_message" && (isRunningRef.current || getActiveAutoContinuationPending())) return;
-      if (mutationReconcileTimerRef.current) clearTimeout(mutationReconcileTimerRef.current);
-      mutationReconcileTimerRef.current = setTimeout(() => {
-        mutationReconcileTimerRef.current = null;
-        void doFetch();
-      }, 300);
+      if (action === "append_message" && (isRunningRef.current || getActiveAutoContinuationPending())) {
+        scheduleMutationReconcile(RUNNING_APPEND_RECONCILE_DELAY_MS, "append-during-run");
+        return;
+      }
+      scheduleMutationReconcile(MUTATION_RECONCILE_DELAY_MS, action ?? "session-index-updated");
       return;
     }
-  }, [doFetch, getActiveAutoContinuationPending]));
+  }, [doFetch, getActiveAutoContinuationPending, scheduleMutationReconcile]));
 
   // Gateway reconnection: immediate re-fetch on reconnect
   useEffect(() => {
@@ -1672,7 +1792,10 @@ export function useChatSync(
 
           const completedRunId = activeRunIdRef.current;
           const runSuccess = phase !== "error" && !p.data?.error;
-          const continuationPending = runSuccess && Boolean(getActiveAutoContinuationPending());
+          const continuationPending = runSuccess && (
+            Boolean(getActiveAutoContinuationPending()) ||
+            hasToolsLoadContinuationCandidate(streamToolsRef.current)
+          );
           if (!continuationPending) {
             queuedSendGraceUntilRef.current = 0;
           }
@@ -1822,7 +1945,10 @@ export function useChatSync(
               fallback: "The agent run failed. No detailed error was included in the session event.",
             });
           }
-          const continuationPending = !failed && Boolean(getActiveAutoContinuationPending());
+          const continuationPending = !failed && (
+            Boolean(getActiveAutoContinuationPending()) ||
+            hasToolsLoadContinuationCandidate(streamToolsRef.current)
+          );
           if (!continuationPending) {
             queuedSendGraceUntilRef.current = 0;
           }

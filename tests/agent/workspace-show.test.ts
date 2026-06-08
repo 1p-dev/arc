@@ -73,9 +73,12 @@ function extractWorkspaceIds(trace: Trace): string[] {
   const ids: string[] = [];
   for (const event of trace.events) {
     if (event.type !== "tool_result") continue;
-    const text = typeof event.toolResult === "string"
-      ? event.toolResult
-      : JSON.stringify(event.toolResult);
+    // Some tool_result events arrive without a toolResult payload (e.g. when
+    // the agent's tool call errored before producing one); guard so a single
+    // missing value doesn't poison the whole cleanup pass.
+    const raw = event.toolResult;
+    if (raw === undefined || raw === null) continue;
+    const text = typeof raw === "string" ? raw : JSON.stringify(raw);
     // Match workspace IDs from workspace_create or workspace_list results
     const matches = text.matchAll(/"id"\s*:\s*"([0-9a-f-]{36})"/g);
     for (const m of matches) ids.push(m[1]);

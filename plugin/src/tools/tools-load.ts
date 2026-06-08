@@ -51,6 +51,7 @@ function err(code: string, message: string) {
  * still works but no more bumps fire.
  */
 const MAX_AUTO_BUMPS_PER_SESSION = 5;
+const TOOLS_LOAD_YIELD_SETTLE_TIMEOUT_MS = 250;
 
 interface BumpStore {
   counts: Map<string, number>;
@@ -101,6 +102,25 @@ interface PendingFlush {
 const pendingFlushes: Map<string, PendingFlush> =
   ((globalThis as any).__toolLoadFlushes ??= new Map());
 
+function triggerToolsLoadYield(sessionKey: string, payload: ContinuationPayload): void {
+  try {
+    const registry = (globalThis as Record<string, unknown>).__g1_sessionYieldTriggers as
+      | Map<string, (message?: string, options?: { settleTimeoutMs?: number; source?: string }) => void>
+      | undefined;
+    const trigger = registry?.get(sessionKey);
+    if (typeof trigger !== "function") {
+      return;
+    }
+    const loaded = payload.tools.length ? payload.tools.join(", ") : payload.toolsets.join(", ");
+    trigger(`Loaded ${loaded || "tools"} — continuing with the new tools attached.`, {
+      settleTimeoutMs: TOOLS_LOAD_YIELD_SETTLE_TIMEOUT_MS,
+      source: "tools_load",
+    });
+  } catch {
+    /* best-effort; falls back to the NO_REPLY continuation path */
+  }
+}
+
 /**
  * Aggregates loads made within the same tick into a SINGLE auto-bump.
  * With array params one call usually carries everything, but we keep the
@@ -140,27 +160,6 @@ function scheduleAutoBump(
   // catches the case where the follow-up never reaches OpenClaw.
   markAutoBumpPending(sessionKey);
   markAutoContinuationPending(sessionKey, "tools_load");
-  // G1 patch (auto-yield-after-tools-load): end the current attempt NOW via the
-  // fork's sessions_yield abort path (published on globalThis by attempt.ts), so
-  // the auto-bump continuation below can fire WITHOUT the model emitting a bare
-  // NO_REPLY. Some models (Grok/grok-4.3) never yield on their own — they spin on
-  // `exec` echoes until the run dies and the continuation never runs (live: tenant
-  // b4c5d6e8). The eval (.local/xai-noreply-eval.mjs) proved no wording fixes this
-  // (0/8) but a runtime yield does. Synchronous, mirroring the sessions_yield
-  // tool's own onYield. No-op on older forks that don't register the trigger — the
-  // NO_REPLY path still works there. See plugin/patches/auto-yield-after-tools-load.md.
-  try {
-    const registry = (globalThis as Record<string, unknown>).__g1_sessionYieldTriggers as
-      | Map<string, (message?: string) => void>
-      | undefined;
-    const trigger = registry?.get(sessionKey);
-    if (typeof trigger === "function") {
-      const loaded = load.tools.length ? load.tools.join(", ") : load.toolsets.join(", ");
-      trigger(`Loaded ${loaded || "tools"} — continuing with the new tools attached.`);
-    }
-  } catch {
-    /* best-effort; falls back to the NO_REPLY continuation path */
-  }
   setImmediate(() => {
     const flush = pendingFlushes.get(sessionKey);
     pendingFlushes.delete(sessionKey);
@@ -171,6 +170,7 @@ function scheduleAutoBump(
     }
     incrementBump(sessionKey);
     const payload = buildContinuationPayload(sessionKey, flush.loads);
+    triggerToolsLoadYield(sessionKey, payload);
     const message = `${CONTINUATION_MARKER} ${JSON.stringify(payload)}`;
     const channel = extractGatewayChannelFromSessionKey(sessionKey);
     // Decision: if we can extract a real channel from the sessionKey (4-part
