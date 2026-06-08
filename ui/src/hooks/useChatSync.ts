@@ -203,6 +203,7 @@ const POLL_BACKOFF_MAX = 120_000;
 const QUEUE_STORAGE_VERSION = 1;
 const QUEUED_SEND_GRACE_MS = 1_000;
 const QUEUE_NEXT_SEND_DELAY_MS = 1_500;
+const AUTO_CONTINUATION_PENDING_TIMEOUT_MS = 120_000;
 /** Page size for server-backed load-older (chat.history.page). */
 const OLDER_PAGE_SIZE = 100;
 
@@ -287,6 +288,63 @@ interface FetchHistoryResult {
   activeRunId: string | null;
   /** Session-level model override (provider/model) set via /model directive, if any. */
   modelOverride: string | null;
+  /** Server-side marker that the current turn is between tools_load and its automatic follow-up. */
+  autoContinuationPending: AutoContinuationPendingInfo | null;
+}
+
+interface AutoContinuationPendingInfo {
+  kind: string;
+  scheduledAt?: number;
+  expiresAt?: number;
+}
+
+interface AutoContinuationPendingState extends AutoContinuationPendingInfo {
+  source: "history" | "tool-result";
+  sourceRunId?: string;
+  expiresAt: number;
+}
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function normalizeAutoContinuationPending(raw: unknown): AutoContinuationPendingInfo | null {
+  if (!raw || typeof raw !== "object") return null;
+  const data = raw as Record<string, unknown>;
+  const kind = typeof data.kind === "string" && data.kind.trim() ? data.kind.trim() : "";
+  if (!kind) return null;
+  const scheduledAt = finiteNumber(data.scheduledAt);
+  const expiresAt = finiteNumber(data.expiresAt);
+  if (expiresAt !== undefined && Date.now() > expiresAt) return null;
+  return {
+    kind,
+    ...(scheduledAt !== undefined ? { scheduledAt } : {}),
+    ...(expiresAt !== undefined ? { expiresAt } : {}),
+  };
+}
+
+function resultObject(value: unknown): Record<string, unknown> | null {
+  if (!value) return null;
+  if (typeof value === "object") return value as Record<string, unknown>;
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed.startsWith("{")) return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return parsed && typeof parsed === "object" ? parsed as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+function isToolsLoadAutoContinuationScheduled(value: unknown): boolean {
+  const obj = resultObject(value);
+  const autoBump = obj?.autoBump;
+  return Boolean(
+    autoBump &&
+    typeof autoBump === "object" &&
+    (autoBump as { scheduled?: unknown }).scheduled === true,
+  );
 }
 
 async function fetchHistory(
@@ -299,7 +357,13 @@ async function fetchHistory(
   if (!res.ok || !res.payload) {
     chatDebug.log("perf", "chat.history:fail", { sessionKey, data: { roundTripMs } },
       `${roundTripMs}ms · request failed`);
-    return { messages: [], status: null, activeRunId: null, modelOverride: null };
+    return {
+      messages: [],
+      status: null,
+      activeRunId: null,
+      modelOverride: null,
+      autoContinuationPending: null,
+    };
   }
   const payload = res.payload as {
     messages?: Record<string, unknown>[];
@@ -307,6 +371,7 @@ async function fetchHistory(
     activeRunId?: string;
     providerOverride?: string;
     modelOverride?: string;
+    autoContinuationPending?: unknown;
   };
   const raw = payload.messages ?? [];
   // Phase 0 load-time instrumentation: server round-trip + payload size. The
@@ -323,9 +388,10 @@ async function fetchHistory(
   const prov = typeof payload.providerOverride === "string" ? payload.providerOverride : null;
   const model = typeof payload.modelOverride === "string" ? payload.modelOverride : null;
   const modelOverride = prov && model ? `${prov}/${model}` : null;
+  const autoContinuationPending = normalizeAutoContinuationPending(payload.autoContinuationPending);
 
   const messages = mapRawChatMessages(raw);
-  return { messages, status, activeRunId, modelOverride };
+  return { messages, status, activeRunId, modelOverride, autoContinuationPending };
 }
 
 /** Smallest transcript seq across the given messages, or null if none carry one. */
@@ -775,10 +841,13 @@ export function useChatSync(
   const streamTextRef = useRef("");           // Full target text from gateway
   const displayedTextRef = useRef("");        // Currently displayed (animated) text
   const streamToolsRef = useRef<ActiveTool[]>([]);
+  const lastEmittedRef = useRef({ text: "", toolCount: 0, toolsDone: 0 });
   const [streamingMessage, setStreamingMessage] = useState<RawChatMessage | null>(null);
   const activeRunIdRef = useRef<string | null>(null);
   const cancelledRunIdsRef = useRef<Set<string>>(new Set());
   const streamGenRef = useRef(0);  // bumped on each new run; guards stale cleanup
+  const autoContinuationPendingRef = useRef<AutoContinuationPendingState | null>(null);
+  const autoContinuationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Track the model selection so error messages can name the model the run was using.
   // currentModelRef follows the latest option value; runModelRef snapshots it at send time
   // so a mid-run model switch doesn't misattribute the failure.
@@ -853,6 +922,91 @@ export function useChatSync(
     _setEditingQueuedId(next);
   }, []);
 
+  const resetStreamState = useCallback(() => {
+    streamTextRef.current = "";
+    displayedTextRef.current = "";
+    streamToolsRef.current = [];
+    lastEmittedRef.current = { text: "", toolCount: 0, toolsDone: 0 };
+  }, []);
+
+  const clearAutoContinuationPending = useCallback((reason: string, logSessionKey?: string) => {
+    const existing = autoContinuationPendingRef.current;
+    if (!existing) return;
+    autoContinuationPendingRef.current = null;
+    if (autoContinuationTimerRef.current) {
+      clearTimeout(autoContinuationTimerRef.current);
+      autoContinuationTimerRef.current = null;
+    }
+    chatDebug.log("state", "auto-continuation-cleared", {
+      sessionKey: logSessionKey ?? sessionKeyRef.current ?? undefined,
+      runId: existing.sourceRunId,
+      data: { reason, source: existing.source, kind: existing.kind },
+    }, reason);
+  }, []);
+
+  const getActiveAutoContinuationPending = useCallback(() => {
+    const pending = autoContinuationPendingRef.current;
+    if (!pending) return null;
+    if (Date.now() <= pending.expiresAt) return pending;
+    clearAutoContinuationPending("expired");
+    return null;
+  }, [clearAutoContinuationPending]);
+
+  const markAutoContinuationPending = useCallback((params: {
+    source: AutoContinuationPendingState["source"];
+    kind?: string;
+    scheduledAt?: number;
+    expiresAt?: number;
+    sourceRunId?: string | null;
+    sessionKey?: string;
+  }) => {
+    const now = Date.now();
+    const expiresAt = Math.max(
+      finiteNumber(params.expiresAt) ?? now + AUTO_CONTINUATION_PENDING_TIMEOUT_MS,
+      now + 1_000,
+    );
+    const pending: AutoContinuationPendingState = {
+      kind: params.kind?.trim() || "tools_load",
+      source: params.source,
+      ...(finiteNumber(params.scheduledAt) !== undefined ? { scheduledAt: params.scheduledAt } : {}),
+      expiresAt,
+      ...(params.sourceRunId ? { sourceRunId: params.sourceRunId } : {}),
+    };
+    autoContinuationPendingRef.current = pending;
+    queuedSendGraceUntilRef.current = Math.max(queuedSendGraceUntilRef.current, expiresAt);
+    if (autoContinuationTimerRef.current) clearTimeout(autoContinuationTimerRef.current);
+    const timeoutMs = Math.max(1_000, expiresAt - now + 250);
+    autoContinuationTimerRef.current = setTimeout(() => {
+      if (!isMountedRef.current) return;
+      const active = getActiveAutoContinuationPending();
+      if (active) return;
+      autoContinuationTimerRef.current = null;
+      if (!activeRunIdRef.current && isRunningRef.current) {
+        chatDebug.log("state", "auto-continuation-timeout", {
+          sessionKey: sessionKeyRef.current ?? undefined,
+          runId: pending.sourceRunId,
+          data: { source: pending.source, kind: pending.kind },
+        }, "Clearing stalled auto-continuation state");
+        lastRunClearedAtRef.current = Date.now();
+        queuedSendGraceUntilRef.current = 0;
+        setIsRunning(false);
+        setStreamingMessage(null);
+        resetStreamState();
+        queueMicrotask(() => {
+          void pumpSendQueueRef.current?.();
+        });
+      }
+    }, timeoutMs);
+
+    setIsRunning(true);
+    setStreamingMessage((prev) => prev ?? buildStreamingMessage("", streamToolsRef.current));
+    chatDebug.log("state", "auto-continuation-pending", {
+      sessionKey: params.sessionKey ?? sessionKeyRef.current ?? undefined,
+      runId: pending.sourceRunId,
+      data: { source: pending.source, kind: pending.kind, expiresAt },
+    }, `${pending.kind} via ${pending.source}`);
+  }, [getActiveAutoContinuationPending, resetStreamState, setIsRunning]);
+
   // Cleanup on unmount
   useEffect(() => {
     isMountedRef.current = true;
@@ -860,6 +1014,7 @@ export function useChatSync(
       isMountedRef.current = false;
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
       if (queuePumpTimerRef.current) clearTimeout(queuePumpTimerRef.current);
+      if (autoContinuationTimerRef.current) clearTimeout(autoContinuationTimerRef.current);
     };
   }, []);
 
@@ -868,7 +1023,8 @@ export function useChatSync(
   useEffect(() => {
     setOlderMessages([]);
     loadingOlderRef.current = false;
-  }, [sessionKey]);
+    clearAutoContinuationPending("session-change", sessionKey ?? undefined);
+  }, [clearAutoContinuationPending, sessionKey]);
 
   useEffect(() => {
     sendBusyRef.current = false;
@@ -994,7 +1150,16 @@ export function useChatSync(
       // refocus, reconnect, and as a fallback for missed lifecycle events.
       const serverRunning = result.status === "running";
       if (serverRunning) {
+        clearAutoContinuationPending("history-running", key);
         queuedSendGraceUntilRef.current = 0;
+      } else if (result.autoContinuationPending) {
+        markAutoContinuationPending({
+          source: "history",
+          kind: result.autoContinuationPending.kind,
+          scheduledAt: result.autoContinuationPending.scheduledAt,
+          expiresAt: result.autoContinuationPending.expiresAt,
+          sessionKey: key,
+        });
       }
 
       // Don't re-adopt a "running" status if we just cleared isRunning
@@ -1034,7 +1199,8 @@ export function useChatSync(
         // that are in-flight from the same run.
         const wsSilent = Date.now() - lastWsEventRef.current > 3000;
         const withinQueuedSendGrace = Date.now() < queuedSendGraceUntilRef.current;
-        if (wsSilent && !withinQueuedSendGrace) {
+        const continuationPending = Boolean(getActiveAutoContinuationPending());
+        if (wsSilent && !withinQueuedSendGrace && !continuationPending) {
           chatDebug.log("state", "fetch-detected-idle", { sessionKey: key },
             `Server reports idle, clearing isRunning (was runId=${activeRunIdRef.current?.slice(-6) ?? "none"})`);
           if (result.status === "failed") {
@@ -1047,10 +1213,7 @@ export function useChatSync(
           lastRunClearedAtRef.current = Date.now();
           setIsRunning(false);
           setStreamingMessage(null);
-          streamTextRef.current = "";
-          displayedTextRef.current = "";
-          streamToolsRef.current = [];
-          lastEmittedRef.current = { text: "", toolCount: 0, toolsDone: 0 };
+          resetStreamState();
           if (queuePumpTimerRef.current) clearTimeout(queuePumpTimerRef.current);
           queuePumpTimerRef.current = setTimeout(() => {
             queuePumpTimerRef.current = null;
@@ -1065,7 +1228,16 @@ export function useChatSync(
       // Back off on failure
       pollBackoffRef.current = Math.min(pollBackoffRef.current * 2, POLL_BACKOFF_MAX);
     }
-  }, [gateway, pollInterval, setIsRunning, injectRunFailure]);
+  }, [
+    gateway,
+    pollInterval,
+    clearAutoContinuationPending,
+    getActiveAutoContinuationPending,
+    injectRunFailure,
+    markAutoContinuationPending,
+    resetStreamState,
+    setIsRunning,
+  ]);
 
   useEffect(() => {
     if (!sessionKey || gateway.status !== "connected" || !restoreNeedsPumpRef.current) return;
@@ -1158,7 +1330,6 @@ export function useChatSync(
         pollTimerRef.current = null;
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionKey, schedulePoll, doFetch]);
 
   // Visibility-aware polling: pause when tab is hidden
@@ -1216,7 +1387,7 @@ export function useChatSync(
     // chunks, rapid appends) collapses into one fetch.
     if (event.type === "session_index.updated") {
       const action = (event.payload as { action?: string } | undefined)?.action;
-      if (action === "append_message" && isRunningRef.current) return;
+      if (action === "append_message" && (isRunningRef.current || getActiveAutoContinuationPending())) return;
       if (mutationReconcileTimerRef.current) clearTimeout(mutationReconcileTimerRef.current);
       mutationReconcileTimerRef.current = setTimeout(() => {
         mutationReconcileTimerRef.current = null;
@@ -1224,7 +1395,7 @@ export function useChatSync(
       }, 300);
       return;
     }
-  }, [doFetch]));
+  }, [doFetch, getActiveAutoContinuationPending]));
 
   // Gateway reconnection: immediate re-fetch on reconnect
   useEffect(() => {
@@ -1297,7 +1468,6 @@ export function useChatSync(
   // Defined outside sendMessage so the persistent listener can use it.
   // Caches the last emitted text + tool count to skip redundant state
   // updates (which would cause expensive re-renders on every frame).
-  const lastEmittedRef = useRef({ text: "", toolCount: 0, toolsDone: 0 });
 
   const emitStreamingMsg = useCallback((displayText: string, forceUpdate?: boolean) => {
     const key = sessionKeyRef.current ?? "";
@@ -1354,15 +1524,6 @@ export function useChatSync(
     }
   }, [animateText]);
 
-  // Reset streaming state for a new run (reusable across user-initiated and
-  // gateway-initiated follow-up runs).
-  const resetStreamState = useCallback(() => {
-    streamTextRef.current = "";
-    displayedTextRef.current = "";
-    streamToolsRef.current = [];
-    lastEmittedRef.current = { text: "", toolCount: 0, toolsDone: 0 };
-  }, []);
-
   // Persistent agent event listener -- lives for the lifetime of the
   // sessionKey.  Filters by sessionKey so follow-up runs (new runIds on the
   // same session) are picked up immediately.
@@ -1400,6 +1561,7 @@ export function useChatSync(
         }
         // New run starting on our session -- enter streaming mode
         if (activeRunIdRef.current !== p.runId) {
+          clearAutoContinuationPending("lifecycle-start", sessionKey);
           // Flush the previous run's streamed text into server messages
           // before starting a new overlay.
           if (streamTextRef.current || streamToolsRef.current.length > 0) {
@@ -1453,6 +1615,18 @@ export function useChatSync(
             existing.isError = Boolean(p.data.error);
             chatDebug.log("state", "tool-done", { sessionKey, runId: p.runId },
               `${name} [${toolCallId.slice(-6)}] isError=${existing.isError}`);
+            if (
+              name === "tools_load" &&
+              !existing.isError &&
+              isToolsLoadAutoContinuationScheduled(existing.result)
+            ) {
+              markAutoContinuationPending({
+                source: "tool-result",
+                kind: "tools_load",
+                sourceRunId: p.runId,
+                sessionKey,
+              });
+            }
             onToolCompleteRef.current?.({
               toolName: existing.toolName,
               toolCallId: existing.toolCallId,
@@ -1488,6 +1662,7 @@ export function useChatSync(
           const hasError = phase === "error" || p.data?.error;
           let runErrorText: string | undefined;
           if (hasError) {
+            clearAutoContinuationPending("lifecycle-error", sessionKey);
             runErrorText = injectRunFailure({
               runId: p.runId,
               error: p.data?.error,
@@ -1497,13 +1672,23 @@ export function useChatSync(
 
           const completedRunId = activeRunIdRef.current;
           const runSuccess = phase !== "error" && !p.data?.error;
-          queuedSendGraceUntilRef.current = 0;
+          const continuationPending = runSuccess && Boolean(getActiveAutoContinuationPending());
+          if (!continuationPending) {
+            queuedSendGraceUntilRef.current = 0;
+          }
           activeRunIdRef.current = null;
           lastRunClearedAtRef.current = Date.now();
-          setIsRunning(false);
-          queueMicrotask(() => {
-            void pumpSendQueueRef.current?.();
-          });
+          if (continuationPending) {
+            setIsRunning(true);
+            setStreamingMessage((prev) => prev ?? buildStreamingMessage("", streamToolsRef.current));
+            chatDebug.log("state", "run-ended-awaiting-continuation", { sessionKey, runId: completedRunId },
+              "Keeping thread active for tools_load continuation");
+          } else {
+            setIsRunning(false);
+            queueMicrotask(() => {
+              void pumpSendQueueRef.current?.();
+            });
+          }
           // Fetch authoritative server version, then clear streaming overlay.
           // Guard: if a new run started while we were fetching, don't wipe
           // the new streaming message.
@@ -1515,6 +1700,11 @@ export function useChatSync(
             if (streamGenRef.current !== gen) {
               chatDebug.log("state", "post-run-fetch-stale", { sessionKey, runId: completedRunId },
                 `gen was ${gen}, now ${streamGenRef.current} -- skipping overlay clear`);
+              return;
+            }
+            if (continuationPending && getActiveAutoContinuationPending()) {
+              chatDebug.log("state", "overlay-kept-for-continuation", { sessionKey, runId: completedRunId },
+                "Auto-continuation still pending after post-run fetch");
               return;
             }
 
@@ -1550,7 +1740,19 @@ export function useChatSync(
     });
 
     return unsub;
-  }, [sessionKey, gateway, doFetch, startAnimation, emitStreamingMsg, resetStreamState, setIsRunning, injectRunFailure]);
+  }, [
+    sessionKey,
+    gateway,
+    clearAutoContinuationPending,
+    doFetch,
+    emitStreamingMsg,
+    getActiveAutoContinuationPending,
+    injectRunFailure,
+    markAutoContinuationPending,
+    resetStreamState,
+    setIsRunning,
+    startAnimation,
+  ]);
 
   // -------------------------------------------------------------------------
   // Layer 2: sessions.changed events -- independent signal for run lifecycle
@@ -1584,6 +1786,7 @@ export function useChatSync(
           // Skip if we already cancelled this run
           if (cancelledRunIdsRef.current.has(evt.runId)) return;
 
+          clearAutoContinuationPending("session-start", sessionKey);
           resetStreamState();
           activeRunIdRef.current = evt.runId;
           queuedSendGraceUntilRef.current = 0;
@@ -1612,23 +1815,35 @@ export function useChatSync(
             evt.status === "failed" ||
             evt.session?.status === "failed";
           if (failed) {
+            clearAutoContinuationPending("session-error", sessionKey);
             injectRunFailure({
               runId: evt.runId ?? activeRunIdRef.current,
               error: evt.error ?? evt.session?.error,
               fallback: "The agent run failed. No detailed error was included in the session event.",
             });
           }
-          queuedSendGraceUntilRef.current = 0;
+          const continuationPending = !failed && Boolean(getActiveAutoContinuationPending());
+          if (!continuationPending) {
+            queuedSendGraceUntilRef.current = 0;
+          }
           activeRunIdRef.current = null;
           lastRunClearedAtRef.current = Date.now();
-          setIsRunning(false);
-          queueMicrotask(() => {
-            void pumpSendQueueRef.current?.();
-          });
+          if (continuationPending) {
+            setIsRunning(true);
+            setStreamingMessage((prev) => prev ?? buildStreamingMessage("", streamToolsRef.current));
+            chatDebug.log("state", "session-ended-awaiting-continuation", { sessionKey, runId: evt.runId },
+              "Keeping thread active for tools_load continuation");
+          } else {
+            setIsRunning(false);
+            queueMicrotask(() => {
+              void pumpSendQueueRef.current?.();
+            });
+          }
           const gen = streamGenRef.current;
           void doFetch().then(() => {
             if (!isMountedRef.current) return;
             if (streamGenRef.current !== gen) return;
+            if (continuationPending && getActiveAutoContinuationPending()) return;
             setStreamingMessage(null);
             resetStreamState();
           });
@@ -1637,7 +1852,16 @@ export function useChatSync(
     });
 
     return unsub;
-  }, [sessionKey, gateway, doFetch, resetStreamState, setIsRunning, injectRunFailure]);
+  }, [
+    sessionKey,
+    gateway,
+    clearAutoContinuationPending,
+    doFetch,
+    getActiveAutoContinuationPending,
+    injectRunFailure,
+    resetStreamState,
+    setIsRunning,
+  ]);
 
   // -------------------------------------------------------------------------
   // Instant abort teardown -- react to the gateway's "chat" state:"aborted"
@@ -1671,6 +1895,7 @@ export function useChatSync(
         animFrameRef.current = null;
       }
       queuedSendGraceUntilRef.current = 0;
+      clearAutoContinuationPending("chat-aborted", sessionKey);
       activeRunIdRef.current = null;
       lastRunClearedAtRef.current = Date.now();
       setIsRunning(false);
@@ -1692,7 +1917,7 @@ export function useChatSync(
     });
 
     return unsub;
-  }, [sessionKey, gateway, doFetch, resetStreamState, setIsRunning]);
+  }, [sessionKey, gateway, clearAutoContinuationPending, doFetch, resetStreamState, setIsRunning]);
 
   // Slash commands have no command layer on the `agent` gateway method, so we
   // route them through `chat.send`: it intercepts the command server-side and
@@ -1925,6 +2150,7 @@ export function useChatSync(
     const runId = activeRunIdRef.current;
     if (runId) cancelledRunIdsRef.current.add(runId);
     queuedSendGraceUntilRef.current = 0;
+    clearAutoContinuationPending("cancel-run", key);
     setIsRunning(false);
     activeRunIdRef.current = null;
     // Bump generation so any in-flight fetches from the old run are ignored
@@ -1943,13 +2169,13 @@ export function useChatSync(
     if (streamGenRef.current === gen) {
       void doFetch();
     }
-  }, [gateway, setIsRunning, resetStreamState, doFetch]);
+  }, [gateway, clearAutoContinuationPending, setIsRunning, resetStreamState, doFetch]);
   cancelRunCoreRef.current = cancelRunCore;
 
   const pumpSendQueue = useCallback(async () => {
     if (sendBusyRef.current || isQueuePausedRef.current) return;
 
-    if (isRunningRef.current) return;
+    if (isRunningRef.current || getActiveAutoContinuationPending()) return;
 
     const pending = pendingSendsRef.current;
     if (pending.length === 0) return;
@@ -1969,7 +2195,7 @@ export function useChatSync(
         });
       }
     }
-  }, [performSendMessageNow, syncPendingSends]);
+  }, [getActiveAutoContinuationPending, performSendMessageNow, syncPendingSends]);
   pumpSendQueueRef.current = pumpSendQueue;
 
   const sendMessage = useCallback(async (
