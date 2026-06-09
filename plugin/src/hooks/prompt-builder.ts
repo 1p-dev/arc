@@ -59,6 +59,7 @@ import {
   readPlanFile,
 } from "../coordination-context.js";
 import { buildSandboxStatusLine } from "../sandbox.js";
+import { recordPromptBuildPhase, turnTimingEnabled } from "../turn-timing.js";
 
 /**
  * Register the `before_prompt_build` hook on the OpenClaw plugin API.
@@ -81,7 +82,25 @@ import { buildSandboxStatusLine } from "../sandbox.js";
  * is a module import.
  */
 export function installPromptBuilderHook(api: OpenClawPluginApi): void {
+  // Per-turn timing (EASY_TURN_TIMING=1): time each hook phase so the
+  // "delay before the response starts" can be attributed. The wrapper is a
+  // pass-through when the flag is off. See ../turn-timing.ts.
   api.on("before_prompt_build", async (_event: any, ctx: any) => {
+    if (!turnTimingEnabled()) return buildPromptForTurn(_event, ctx);
+    const t0 = Date.now();
+    try {
+      return await buildPromptForTurn(_event, ctx);
+    } finally {
+      recordPromptBuildPhase(
+        ctx?.agentId ?? "unknown",
+        typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "",
+        (_event as any)?.phase === "tools" ? "tools" : "context",
+        Date.now() - t0,
+      );
+    }
+  });
+
+  const buildPromptForTurn = async (_event: any, ctx: any) => {
     const agentId = ctx.agentId ?? "unknown";
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
     const event = _event as { messages?: unknown[]; extraSystemPrompt?: string; phase?: "tools" | "context" };
@@ -711,5 +730,5 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       return { appendSystemContext: parts.join("\n\n") };
     }
     return {};
-  });
+  };
 }

@@ -11,6 +11,7 @@ import {
 import { workspaceList } from "../tools/workspace-manager.js";
 import { emitWorkspaceFilesUpdated } from "../events/publishers.js";
 import { detectToolFailure, recordToolFailure } from "../turn-failures.js";
+import { recordLlmInput, recordLlmOutput } from "../turn-timing.js";
 
 /** Tool names whose successful invocation should emit workspace.files.updated. */
 const FILE_WRITE_TOOLS = new Set(["write", "edit"]);
@@ -112,6 +113,10 @@ export function installLlmCaptureHooks(api: OpenClawPluginApi): void {
     "llm_input",
     async (event: any, ctx: any) => {
       const agentId = ctx?.agentId;
+      // Turn timing (EASY_TURN_TIMING=1): mark "request is about to hit the
+      // provider", before the capture guards below — timing must record even
+      // when there is nothing to capture.
+      recordLlmInput(agentId ?? "unknown", typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "");
       const systemPrompt = event?.systemPrompt;
       if (!agentId || typeof systemPrompt !== "string") return;
       const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : null;
@@ -151,6 +156,10 @@ export function installLlmCaptureHooks(api: OpenClawPluginApi): void {
     "llm_output",
     (event: any, ctx: any) => {
       const agentId = ctx?.agentId;
+      // Turn timing companion to the llm_input mark above: the provider
+      // response (full stream) has landed. Before the usage guards — a
+      // response with no usage payload still ends the provider span.
+      recordLlmOutput(agentId ?? "unknown", typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "");
       if (!agentId) return;
       const usage = event?.usage;
       if (!usage) return;
