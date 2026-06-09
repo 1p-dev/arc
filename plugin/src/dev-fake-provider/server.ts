@@ -20,6 +20,7 @@
 import * as http from "node:http";
 
 import { contextWindowFor } from "./catalog.js";
+import { decideFailure, failureResponseFor, parseFailDirective } from "./failure-modes.js";
 
 type Logger = { info: (m: string) => void; warn: (m: string) => void };
 
@@ -70,15 +71,18 @@ export function lastUserText(messages: ChatMessage[] | undefined): string {
 
 // Normalise the raw user text before command parsing. On the agent path the
 // gateway/UI decorate the message with framing our grammar must ignore:
-//   - a leading bracketed timestamp, e.g. "[Tue 2026-06-02 17:27 GMT+2] "
-//   - trailing UI correlation comments, e.g. "\n<!-- clientId:<uuid> -->"
-// Strip both (and any HTML comment) so `time` / `lorem N` match, and so the
-// echo reply is the clean message. Raw API callers (curl) send none of this,
-// so it is a no-op for them.
+//   - a leading "Sender (untrusted metadata):" fenced-json envelope
+//   - a bracketed timestamp, e.g. "[Tue 2026-06-02 17:27 GMT+2] "
+//   - UI correlation comments, e.g. "<!-- clientId:<uuid> -->"
+// Strip all three so `time` / `lorem N` / `fail <mode>` match the trailing
+// command, and so the echo reply is the clean message. Raw API callers (curl)
+// send none of this, so it is a no-op for them.
 function cleanUserText(text: string): string {
   return text
-    .replace(/^\[[^\]]*\d{4}-\d{2}-\d{2}[^\]]*\]\s*/, "")
+    .replace(/Sender \(untrusted metadata\):\s*```json[\s\S]*?```/g, "")
     .replace(/<!--[\s\S]*?-->/g, "")
+    .trim()
+    .replace(/^\[[^\]]*\d{4}-\d{2}-\d{2}[^\]]*\]\s*/, "")
     .trim();
 }
 
@@ -198,7 +202,12 @@ function streamChat(
   res.end();
 }
 
-function handleChatCompletions(rawBody: string, res: http.ServerResponse, logger?: Logger): void {
+function handleChatCompletions(
+  rawBody: string,
+  res: http.ServerResponse,
+  opts?: { override?: string | null; count?: number; logger?: Logger },
+): void {
+  const logger = opts?.logger;
   let req: ChatCompletionRequest;
   try {
     req = JSON.parse(rawBody) as ChatCompletionRequest;
@@ -206,6 +215,21 @@ function handleChatCompletions(rawBody: string, res: http.ServerResponse, logger
     writeJson(res, 400, {
       error: { type: "invalid_request_error", message: "request body is not valid JSON" },
     });
+    return;
+  }
+
+  // Failure injection: a per-request override (?fail / header), an in-band
+  // `fail <mode>` user-message directive, or the env fail-every cadence. Decided
+  // here so the message directive can be read from the parsed body.
+  const messageDirective = parseFailDirective(cleanUserText(lastUserText(req.messages)));
+  const failMode = decideFailure({
+    override: opts?.override ?? null,
+    messageDirective,
+    count: opts?.count ?? 0,
+  });
+  if (failMode) {
+    logger?.info(`[dev-fake] injecting failure: mode=${failMode}`);
+    writeFailure(res, failMode);
     return;
   }
 
@@ -239,8 +263,27 @@ function handleChatCompletions(rawBody: string, res: http.ServerResponse, logger
   }
 }
 
+/** Write an injected failure response (JSON or verbatim HTML) at the given status. */
+function writeFailure(res: http.ServerResponse, mode: string): void {
+  const { status, contentType, body } = failureResponseFor(
+    mode as Parameters<typeof failureResponseFor>[0],
+  );
+  if (contentType === "html") {
+    const html = typeof body === "string" ? body : String(body);
+    res.writeHead(status, {
+      "content-type": "text/html",
+      "content-length": Buffer.byteLength(html),
+    });
+    res.end(html);
+    return;
+  }
+  writeJson(res, status, body);
+}
+
 /** Build the bare HTTP server. Caller is responsible for listen()/close(). */
 export function createDevFakeServer(logger?: Logger): http.Server {
+  // Per-server request counter, used by the fail-every cadence (see failure-modes.ts).
+  let chatRequestCount = 0;
   return http.createServer((req, res) => {
     const url = req.url ?? "";
     if (req.method !== "POST" || !url.startsWith("/v1/chat/completions")) {
@@ -249,6 +292,20 @@ export function createDevFakeServer(logger?: Logger): http.Server {
       });
       return;
     }
+    // A per-request override (?fail=<mode> or x-dev-fake-fail header) lets a test
+    // provoke a specific failure deterministically; otherwise the env fail-every
+    // cadence applies. Resolved before reading the body -- failure ignores it.
+    const overrideHeader = req.headers["x-dev-fake-fail"];
+    let overrideQuery: string | null = null;
+    try {
+      overrideQuery = new URL(url, "http://localhost").searchParams.get("fail");
+    } catch {
+      overrideQuery = null;
+    }
+    const override =
+      overrideQuery ?? (Array.isArray(overrideHeader) ? overrideHeader[0] : overrideHeader) ?? null;
+    chatRequestCount += 1;
+    const count = chatRequestCount;
     let body = "";
     req.setEncoding("utf8");
     req.on("data", (chunk) => {
@@ -256,7 +313,7 @@ export function createDevFakeServer(logger?: Logger): http.Server {
     });
     req.on("end", () => {
       try {
-        handleChatCompletions(body, res, logger);
+        handleChatCompletions(body, res, { override, count, logger });
       } catch (err) {
         logger?.warn(`[dev-fake] handler error: ${err instanceof Error ? err.message : String(err)}`);
         if (!res.headersSent) {

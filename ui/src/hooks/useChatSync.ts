@@ -51,6 +51,11 @@ interface AgentEventPayload {
     args?: Record<string, unknown>;
     result?: unknown;
     partialResult?: unknown;
+    /** Lifecycle `fallback` frames: the model that actually answered, and
+     *  whether it was sticky-promoted to the session selection. */
+    promoted?: boolean;
+    activeProvider?: string;
+    activeModel?: string;
   };
 }
 
@@ -1417,13 +1422,23 @@ export function useChatSync(
         // Collect client IDs extracted during fetchHistory (from the
         // <!-- clientId:UUID --> embedded in message text before stripping).
         const serverClientIds = new Set<string>();
+        // Runs for which the gateway has now persisted a system error entry --
+        // the client-injected transient error for the same run is redundant and
+        // should be dropped so we don't render two error cards.
+        const persistedErrorRunIds = new Set<string>();
         for (const m of msgs) {
           if (m.clientId) serverClientIds.add(m.clientId);
+          const runId = m.system?.data?.runId;
+          if (m.system && typeof runId === "string") persistedErrorRunIds.add(runId);
         }
 
         const clientOrphans = prev.filter((m) => {
-          // Preserve synthetic error messages (injected client-side on run failure).
-          if (m.messageId?.startsWith("error:")) return true;
+          // Preserve synthetic error messages (injected client-side on run
+          // failure) -- unless the gateway has since persisted a system entry
+          // for the same run, in which case drop the transient duplicate.
+          if (m.messageId?.startsWith("error:")) {
+            return !persistedErrorRunIds.has(m.messageId.slice("error:".length));
+          }
           if (!m.messageId?.startsWith("client:")) return false;
           if (serverIdSet.has(m.messageId)) return false;
           // Extract the UUID from client:UUID and check if the server has it
@@ -2076,6 +2091,18 @@ export function useChatSync(
 
       if (p.stream === "lifecycle") {
         const phase = p.data?.phase;
+        // Sticky fallback promotion: the gateway moved the session's model
+        // selection onto the fallback that answered. Update the override live so
+        // the composer picker follows without waiting for the next history poll.
+        // Transient fallbacks (promoted=false) leave the selection alone.
+        if (phase === "fallback" && p.data?.promoted === true) {
+          const prov = typeof p.data?.activeProvider === "string" ? p.data.activeProvider : "";
+          const model = typeof p.data?.activeModel === "string" ? p.data.activeModel : "";
+          if (prov && model) {
+            chatDebug.log("state", "fallback-promoted", { sessionKey, runId: p.runId }, `${prov}/${model}`);
+            setModelOverride(`${prov}/${model}`);
+          }
+        }
         if (phase === "end" || phase === "error") {
           chatDebug.log("state", `lifecycle:${phase}`, { sessionKey, runId: p.runId },
             `text=${streamTextRef.current.length} tools=${streamToolsRef.current.length} displayed=${displayedTextRef.current.length}`);

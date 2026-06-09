@@ -86,7 +86,12 @@ function buildAgentEntry(model: DevFakeModel): Record<string, unknown> {
     name,
     workspace: workspaceDirFor(id),
     agentDir: agentDirFor(id),
-    model: { primary: devFakeModelRef(model) },
+    // fallbacks: [] disables model fallback (an explicit empty array is the
+    // documented disable). A dev-fake agent must surface its own echo-provider
+    // failures, never silently fall back to a real model -- both so the failure
+    // injection is testable and so FAKE-AGENTS' "no fallback to a real model"
+    // promise actually holds on failure.
+    model: { primary: devFakeModelRef(model), fallbacks: [] },
     skills: [],
     tools: { profile: "coding" },
     identity: { name, emoji: "🧪" },
@@ -125,11 +130,13 @@ function applyDevFakeMutations(config: OpenClawConfig, enabled: boolean): boolea
         list.push(buildAgentEntry(model));
         changed = true;
       } else {
-        // Keep each agent pinned to its own window.
+        // Keep each agent pinned to its own window with fallbacks disabled.
         const entry = list[idx]!;
-        const model0 = entry.model as { primary?: string } | undefined;
-        if (model0?.primary !== ref) {
-          entry.model = { primary: ref };
+        const model0 = entry.model as { primary?: string; fallbacks?: unknown } | undefined;
+        const fallbacksDisabled =
+          Array.isArray(model0?.fallbacks) && model0.fallbacks.length === 0;
+        if (model0?.primary !== ref || !fallbacksDisabled) {
+          entry.model = { primary: ref, fallbacks: [] };
           changed = true;
         }
       }

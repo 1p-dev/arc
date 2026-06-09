@@ -100,6 +100,7 @@ import {
   createSessionsRestoreFromArchiveTool,
   createSessionsFindResetStubsTool,
 } from "./src/tools/session-recovery.js";
+import { createActiveRunsTool } from "./src/tools/active-runs.js";
 import {
   registerModelCacheFlushMethod,
   createFlushModelCachesTool,
@@ -265,6 +266,9 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createSessionsRecoverAllTool());
     api.registerTool((_ctx: any) => createSessionsRestoreFromArchiveTool());
     api.registerTool((_ctx: any) => createSessionsFindResetStubsTool());
+    // Read-only view of the gateway's in-flight run set (gateway-restart
+    // detection). See plugin/skills/troubleshooting + skill-data/active-runs.
+    api.registerTool((_ctx: any) => createActiveRunsTool());
     // Permanent in-process repair -- runs alongside the temp WS tools.
     api.registerTool((_ctx: any) => createSessionIndexRepairTool());
     // Zero-param context-usage self-check, force-loaded for every

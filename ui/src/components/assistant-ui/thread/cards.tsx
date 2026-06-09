@@ -494,3 +494,65 @@ export function parseSystemEventCard(text: string): React.ReactNode | null {
   if (SYSTEM_EVENT_RE.test(text)) return <SystemEventCard content={parseSystemEventContent(text)} />;
   return null;
 }
+
+/** System-entry types that are provider/run errors -- rendered via the existing
+ *  ErrorBubbleCard so persisted entries look identical to the live error bubble
+ *  (headline, details, switch-model chips). Everything else is a plain notice. */
+const SYSTEM_ERROR_TYPES = new Set([
+  "api-error",
+  "rate-limit",
+  "usage-limit",
+  "overloaded",
+  "billing",
+  "auth",
+  "timeout",
+  "context-overflow",
+  "transport",
+]);
+
+type SystemNoticeMeta = {
+  type: string;
+  severity: "info" | "warn" | "error";
+  data?: Record<string, unknown>;
+};
+
+/** A non-error system entry (model-fallback, gateway-restart, notice): a small
+ *  muted strip with a severity-toned icon. */
+const SystemNoticeStrip = ({
+  severity,
+  text,
+}: {
+  severity: "info" | "warn" | "error";
+  text: string;
+}) => {
+  const tone =
+    severity === "error"
+      ? "border-destructive/30 bg-destructive/5"
+      : severity === "warn"
+        ? "border-amber-500/30 bg-amber-500/5"
+        : "border-border bg-muted/40";
+  const Icon = severity === "info" ? Bell : AlertTriangle;
+  const iconTone =
+    severity === "error"
+      ? "text-destructive"
+      : severity === "warn"
+        ? "text-amber-600 dark:text-amber-400"
+        : "text-muted-foreground";
+  return (
+    <div className={`my-2 rounded-lg border px-3 py-2 text-xs flex items-start gap-2 ${tone}`}>
+      <Icon className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${iconTone}`} />
+      <div className="min-w-0 break-words whitespace-pre-wrap text-foreground/80">{text}</div>
+    </div>
+  );
+};
+
+/** Render a structured system entry (gateway `__openclaw.kind:"system"`). Error
+ *  families reuse ErrorBubbleCard; other notices render a muted strip. */
+export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; text: string }) {
+  if (SYSTEM_ERROR_TYPES.has(system.type)) {
+    const raw = typeof system.data?.rawError === "string" ? (system.data.rawError as string) : text;
+    const model = typeof system.data?.model === "string" ? (system.data.model as string) : undefined;
+    return <ErrorBubbleCard message={raw} model={model} />;
+  }
+  return <SystemNoticeStrip severity={system.severity} text={text} />;
+}

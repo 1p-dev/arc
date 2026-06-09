@@ -38,11 +38,17 @@ export interface DevFakeModel {
 }
 
 // Window-explicit ids so the threshold is obvious at a glance. All >= 16_000.
+// The echo-* models mirror the last user message and overflow at their pinned
+// window (for compaction testing). echo-error is for ERROR testing: a roomy
+// window so it doesn't overflow, and it generates a provider error on the
+// `error` / `error <type>` command (random if no type). See server.ts +
+// failure-modes.ts.
 export const DEV_FAKE_MODELS: readonly DevFakeModel[] = [
   { id: "echo-16k", contextWindow: 16_000, maxTokens: 4_096 },
   { id: "echo-32k", contextWindow: 32_000, maxTokens: 4_096 },
   { id: "echo-64k", contextWindow: 64_000, maxTokens: 8_192 },
   { id: "echo-128k", contextWindow: 128_000, maxTokens: 8_192 },
+  { id: "echo-error", contextWindow: 200_000, maxTokens: 8_192 },
 ] as const;
 
 // One dedicated agent is provisioned per fake model when the flag is on, each

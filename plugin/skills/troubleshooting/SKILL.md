@@ -26,6 +26,7 @@ Ask, or work out, one thing: **is this a user-visible glitch, or is the platform
 - "The AI isn't replying / a model errors on every message / a whole provider seems down" -- could be an upstream provider outage rather than our platform. Go to section 3a.
 - "I had a chat earlier and it's gone / the sidebar entry is there but clicking it opens nothing / I can't find a conversation I know I had" -- known fault class; safe repair tool exists. Go to section 4.
 - "A job says complete but workers are still running / stop didn't stop it / a coordinator spawned duplicates" -- orchestration fault. Load `job-debugger` and `tools_load({toolsets: ["job-debug", "coordinator-control"]})`; inspect `job_status` and `worker_list` before proposing a fix.
+- "The reply just stopped mid-sentence and never finished / the chat shows a 'gateway restarted' notice / it's been 'thinking' for ages" -- in-flight run state. Load `active-runs` and inspect with `oc_active_runs` (toolset `sessions`) before proposing anything.
 - "The gateway won't start / the service is crashing / restart loops" -- real platform fault. Go to section 5.
 
 Do not propose a fix until you have placed the symptom in one of these buckets.
@@ -47,7 +48,7 @@ Only **then** investigate the platform. Do not skip ahead to config.
 ## 3. Connection and service issues
 
 1. **Is the gateway reachable?** A WebSocket disconnect shows as "reconnecting..." or a greyed-out chat.
-2. **Has the gateway been restarted recently?** A restart drops open sessions; the UI should reconnect automatically but sometimes needs a page reload.
+2. **Has the gateway been restarted recently?** A restart drops open sessions; the UI should reconnect automatically but sometimes needs a page reload. A restart that interrupted a reply mid-response also leaves an in-line "gateway restarted" notice in that chat on its next turn -- to confirm or inspect abandoned runs, load the `active-runs` skill and use `oc_active_runs`.
 3. **Check the service registry** (`~/.openclaw/services.json`) and ask the operator whether anything else on the box was changed.
 4. **Network / VPN / firewall** on the operator's side -- a surprising amount of "it broke" is local network.
 

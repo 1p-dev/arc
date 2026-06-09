@@ -62,7 +62,45 @@ export type RawChatMessage = {
    * entry id, used to lazily fetch its summary via the `compaction.summary` RPC.
    */
   compaction?: { id?: string };
+  /**
+   * Set when this is a system entry (error / limit / restart / notice) the
+   * gateway tagged `__openclaw.kind:"system"`. Carries the typed metadata so the
+   * converter routes it to the SystemNoticeCard instead of a plain user bubble.
+   * See openclaw/src/sessions/system-entry.ts.
+   */
+  system?: UiSystemEntryMeta;
 };
+
+/** UI-side mirror of the gateway's SystemEntryMeta (kept loose -- the UI only
+ *  renders it, so `type` stays a string rather than the gateway's union). */
+export type UiSystemEntryMeta = {
+  type: string;
+  severity: "info" | "warn" | "error";
+  forwardToModel?: boolean;
+  rollupKey?: string;
+  data?: Record<string, unknown>;
+};
+
+/** Read + lightly validate the `__openclaw.system` meta a system entry carries. */
+function readSystemEntryMeta(value: unknown): UiSystemEntryMeta | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const r = value as Record<string, unknown>;
+  if (typeof r.type !== "string") return undefined;
+  const severity =
+    r.severity === "warn" || r.severity === "error" || r.severity === "info"
+      ? r.severity
+      : "info";
+  return {
+    type: r.type,
+    severity,
+    forwardToModel: typeof r.forwardToModel === "boolean" ? r.forwardToModel : undefined,
+    rollupKey: typeof r.rollupKey === "string" ? r.rollupKey : undefined,
+    data:
+      r.data && typeof r.data === "object" && !Array.isArray(r.data)
+        ? (r.data as Record<string, unknown>)
+        : undefined,
+  };
+}
 
 /** Per-message metadata that `chat.history` / `chat.history.page` attach via
  *  `__openclaw` plus the assistant `model`/`usage` fields. */
@@ -193,7 +231,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
 
     // Preserve transcript sequence number for stable delete/rewind/fork addressing
     const ocMeta = (msg as Record<string, unknown>).__openclaw as
-      | { seq?: number; id?: string; kind?: string }
+      | { seq?: number; id?: string; kind?: string; system?: unknown }
       | undefined;
     if (typeof ocMeta?.seq === "number") {
       entry.transcriptSeqs = [ocMeta.seq];
@@ -203,6 +241,13 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
     // divider renderer instead of showing the bare "Compaction" placeholder.
     if (ocMeta?.kind === "compaction") {
       entry.compaction = { id: typeof ocMeta.id === "string" ? ocMeta.id : undefined };
+    }
+
+    // System entry (error / limit / restart / notice) -- carry the typed meta so
+    // the converter routes it to the SystemNoticeCard instead of a user bubble.
+    if (ocMeta?.kind === "system") {
+      const systemMeta = readSystemEntryMeta(ocMeta.system);
+      if (systemMeta) entry.system = systemMeta;
     }
 
     // Store extracted clientId for orphan dedup (matched against client:UUID)
@@ -568,6 +613,17 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
   const createdAt = resolveTimestamp(msg);
   const id = stableMessageId(msg, index);
   const seqs = msg.transcriptSeqs;
+
+  // System entry (error / limit / restart / notice): the gateway stores it as a
+  // user-role message tagged with structured meta. Route it to the system-notice
+  // card regardless of the stored role, so it never renders as a user bubble.
+  if (msg.system) {
+    const raw = typeof msg.content === "string" ? msg.content : extractPlainText(msg.content);
+    const text = raw.replace(/^\[system\]\s*/i, "");
+    const custom: Record<string, unknown> = { system: msg.system };
+    if (seqs?.length) custom.transcriptSeqs = seqs;
+    return { role: "system", content: text, id, createdAt, metadata: { custom } };
+  }
 
   // Compaction boundary marker: a system message tagged by the gateway.
   // Rendered as a divider by SystemMessage, not as text -- carry the entry id
