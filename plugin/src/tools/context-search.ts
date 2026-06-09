@@ -795,7 +795,7 @@ async function searchSkillsProvider(
   return results.map((s: SearchableSkill) => ({
     provider: "skills",
     path: `${s.name} -> ${s.path}`,
-    snippet: truncate(s.description, 120),
+    snippet: truncate(s.description, 200),
   }));
 }
 
@@ -808,7 +808,7 @@ async function searchToolsProvider(
     provider: "tools",
     type: t.source, // "plugin" | "openclaw"
     path: t.name,
-    snippet: truncate(t.description, 120),
+    snippet: truncate(t.description, 200),
   }));
 }
 
@@ -859,7 +859,7 @@ async function searchFlowsProvider(
       provider: "flows",
       type: "flow",
       path: `${f.name}${callTag} [${scope}${wsTag}] -> ${f.path}`,
-      snippet: truncate(f.description || fallbackSnippet, 160),
+      snippet: truncate(f.description || fallbackSnippet, 220),
     };
   });
 }
@@ -879,7 +879,7 @@ async function searchTriggersProvider(
       const errTag = h.lastError ? ` ⚠ ${truncate(h.lastError, 60)}` : "";
       const snippet = truncate(
         h.description || `(${h.providerKind} provider, ${h.state}, no description)`,
-        160,
+        220,
       );
       return {
         provider: "triggers",
@@ -924,7 +924,7 @@ async function searchAgentsProvider(
   return scored.slice(0, 5).map(({ profile: p, score }) => {
     const label = p.name || p.agentId;
     const domain = p.domain ? `[${p.domain}]` : "";
-    const desc = truncate(p.strengths || p.description || "", 150);
+    const desc = truncate(p.strengths || p.description || "", 220);
     return {
       provider: "agents",
       type: "agent",
@@ -1039,7 +1039,7 @@ async function searchFoldSource(
     const path = filePath ? `${filePath}${lineRange}` : r.title ?? "";
     const snippet = truncate(
       r.snippet || r.content || r.title || "",
-      120,
+      220,
     );
 
     return {
@@ -1117,23 +1117,27 @@ function buildFts5Path(hit: Record<string, unknown>, docType: string): string {
 }
 
 function buildFts5Snippet(hit: Record<string, unknown>, docType: string): string {
-  // Prefer highlighted versions, fall back to raw fields
-  const hlBody = stripHighlight((hit.hl_body as string) ?? "");
-  const hlSessionTitle = stripHighlight((hit.hl_session_title as string) ?? "");
+  // The search-indexer returns the match-centred, highlighted snippet under `_formatted`
+  // (e.g. `_formatted.body` from SQLite snippet()), NOT a top-level `hl_body`. Prefer that
+  // snippet so the agent sees text AROUND the match (a couple of lines), not the first chars
+  // of the raw body. Fall back to a legacy top-level `hl_body`, then the raw fields.
+  const formatted = (hit._formatted as Record<string, unknown> | undefined) ?? {};
+  const hlBody = stripHighlight((hit.hl_body as string) ?? (formatted.body as string) ?? "");
+  const hlSessionTitle = stripHighlight((hit.hl_session_title as string) ?? (formatted.session_title as string) ?? "");
   const title = (hit.title as string) ?? "";
   const body = (hit.body as string) ?? "";
   const sessionTitle = (hit.session_title as string) ?? "";
 
   switch (docType) {
     case "job":
-      return truncate(title || hlBody || body, 120);
+      return truncate(title || hlBody || body, 180);
     case "task": {
       const agentId = (hit.agent_id as string) ?? "";
-      const desc = truncate(title || hlBody || body, 90);
+      const desc = truncate(title || hlBody || body, 160);
       return agentId ? `${desc} (agent: ${agentId})` : desc;
     }
     case "session":
-      return truncate(hlSessionTitle || sessionTitle || title || hlBody, 120);
+      return truncate(hlSessionTitle || sessionTitle || title || hlBody, 160);
     case "session_message": {
       // Skip tool result messages -- intermediate computation, not knowledge
       const role = (hit.message_role as string) ?? "";
@@ -1149,16 +1153,17 @@ function buildFts5Snippet(hit: Record<string, unknown>, docType: string): string
       // Skip framing/injection prefixes (chat context, subagent context, timestamps)
       if (/^\[(Chat messages|Subagent Context|Current message|Sat|Sun|Mon|Tue|Wed|Thu|Fri)\b/i.test(trimmed)) return "";
 
-      return truncate(trimmed, 120);
+      // A couple of lines of context around the match (not just one line).
+      return truncate(trimmed, 240);
     }
     case "workspace_file":
-      return truncate(title || hlBody || body, 120);
+      return truncate(title || hlBody || body, 160);
     case "agent":
-      return truncate(hlBody || body || title, 120);
+      return truncate(hlBody || body || title, 180);
     case "skill":
-      return truncate(hlBody || body || title, 120);
+      return truncate(hlBody || body || title, 180);
     default:
-      return truncate(title || hlBody || body, 120);
+      return truncate(title || hlBody || body, 180);
   }
 }
 
