@@ -142,6 +142,15 @@ export const FORCE_DISABLED_FILES: readonly string[] = ["SOUL.md", "IDENTITY.md"
  */
 export const DEPRECATED_FORCE_LOADED_SKILLS: readonly string[] = ["agent-core", "work-router"];
 
+/**
+ * Tool force-load entries that must never survive into the prompt, even from
+ * stale per-agent prompt-config.json files. `*` used to mean "attach every
+ * registered tool" for coordinators; it solved missing-schema stalls but made
+ * the coordinator surface noisy enough to pick adjacent wrong tools. The
+ * coordinator now has an explicit lifecycle kernel plus specialist toolsets.
+ */
+export const DEPRECATED_FORCE_LOADED_TOOLS: readonly string[] = ["*"];
+
 /** All standard bootstrap file names (for hook filtering). */
 export const STANDARD_BOOTSTRAP_FILES = [
   ...ALWAYS_LOADED_FILES,
@@ -429,42 +438,36 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
     ...TOOLS_DISCOVERY_KERNEL,
     "exec",
   ],
-  // A coordinator is a background orchestrator that must verify and resolve
-  // external dependencies itself (contact lists, accounts, flow capability /
-  // trigger checks) before committing a compile, and report back to its
-  // calling thread when it cannot. Punting verification to the plan agent --
-  // or hitting "tool not callable in this surface" mid-preflight -- was a
-  // recurring stall (see planning/coordinator-stability). So the coordinator
-  // force-loads EVERY registered tool. The kernel + orchestration verbs are
-  // listed first to keep prompt-prefix cache order stable; "*" appends the
-  // rest (contacts_manage, contact_lists_manage, flowdown_check_capabilities,
-  // flow_triggers_list, web_*, etc.).
+  // Coordinator kernel: enough to manage a run, delegate workers, inspect the
+  // persisted worker ledger, cancel/resume/close jobs, read/write job plans,
+  // and escalate to the operator. Specialist work (Flowdown acceptance,
+  // contacts, provider checks, web research) loads named toolsets on demand.
   coordinator: [
     ...TOOLS_DISCOVERY_KERNEL,
     "read",
     "write",
+    "workspace_list_files",
     "workspace_read_file",
     "workspace_write_file",
     "task_add",
-    "task_claim",
-    "task_complete",
     "task_fail",
     "task_drop",
-    "task_link_session",
     "task_retry",
     "task_spawn_worker",
     "job_status",
     "job_cancel",
     "job_resume",
+    "job_request_input",
+    "job_provide_input",
     "run_complete",
     "job_close",
     "worker_list",
     "worker_status",
     "worker_cancel",
+    "session_digest",
     "operator_ask",
     "operator_notify",
     "oc_sessions_spawn",
-    "*",
   ],
   worker: WORKER_TOOL_KERNEL,
   // `general` is the catch-all worker shape: the literal agent named
@@ -554,16 +557,21 @@ export function getEffectiveToolsConfig(
   isSandbox: boolean = false,
 ): ToolsConfig {
   const tools = config.tools ?? { forceLoaded: [], hinted: [] };
+  const configuredForce = stripDeprecatedForceLoadedToolNames(tools.forceLoaded);
   if (isSandbox) {
     return {
-      forceLoaded: tools.forceLoaded.length > 0 ? tools.forceLoaded : getDefaultForceLoadedTools("sandbox"),
+      forceLoaded: configuredForce.length > 0 ? configuredForce : getDefaultForceLoadedTools("sandbox"),
       hinted: [],
     };
   }
   return {
-    forceLoaded: tools.forceLoaded.length > 0 ? tools.forceLoaded : getDefaultForceLoadedTools(agentId),
+    forceLoaded: configuredForce.length > 0 ? configuredForce : getDefaultForceLoadedTools(agentId),
     hinted: tools.hinted.length > 0 ? tools.hinted : getDefaultHintedTools(agentId),
   };
+}
+
+function stripDeprecatedForceLoadedToolNames(forceLoaded: string[]): string[] {
+  return forceLoaded.filter((name) => !DEPRECATED_FORCE_LOADED_TOOLS.includes(name));
 }
 
 /**
@@ -1099,6 +1107,17 @@ export async function stripDeprecatedForceLoadedFromConfig(workspaceDir: string)
     skills: { ...config.skills, forceLoaded: after },
   };
   await writePromptConfig(workspaceDir, next);
+  return { changed: true, removed };
+}
+
+export async function stripDeprecatedForceLoadedToolsFromConfig(workspaceDir: string): Promise<{ changed: boolean; removed: string[] }> {
+  const config = await readPromptConfig(workspaceDir);
+  if (!config?.tools?.forceLoaded?.length) return { changed: false, removed: [] };
+  const before = config.tools.forceLoaded;
+  const removed = before.filter((n) => DEPRECATED_FORCE_LOADED_TOOLS.includes(n));
+  if (removed.length === 0) return { changed: false, removed: [] };
+  config.tools.forceLoaded = stripDeprecatedForceLoadedToolNames(before);
+  await writePromptConfig(workspaceDir, config);
   return { changed: true, removed };
 }
 

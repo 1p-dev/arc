@@ -187,13 +187,9 @@ export function resolveToolVisibility(
   const effective = getEffectiveToolsConfig(config, agentId, isSandbox);
   const loaded = getLoadedTools(agentId, sessionKey);
 
-  // `"*"` sentinel in forceLoaded = force-load EVERY registered tool. Used
-  // by the coordinator role: a coordinator is a background orchestrator that
-  // must verify and resolve external dependencies itself (contacts lists,
-  // accounts, flow capability/trigger checks) rather than punting to a plan
-  // agent or hitting "tool not callable" mid-preflight. The named entries
-  // before "*" still come first, preserving prompt-prefix cache order for
-  // the kernel; "*" appends the remaining registered tools in registry order.
+  // `"*"` sentinel is retained only as a defensive reader for stale configs.
+  // New defaults do not use it: broad specialist surfaces are loaded through
+  // named toolsets so the force-loaded role kernel stays small.
   let baseNames = effective.forceLoaded;
   if (baseNames.includes("*")) {
     const explicit = baseNames.filter((n) => n !== "*");

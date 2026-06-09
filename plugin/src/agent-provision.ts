@@ -22,6 +22,7 @@ import {
   getDefaultHintedSkills,
   readPromptConfig,
   stripDeprecatedForceLoadedFromConfig,
+  stripDeprecatedForceLoadedToolsFromConfig,
   writePromptConfig,
   writePromptConfigIfMissing,
   type PromptConfig,
@@ -653,6 +654,10 @@ export async function ensureCoreAgents(
       const { changed, removed } = await stripDeprecatedForceLoadedFromConfig(ws);
       if (changed) {
         log.info(`agent-provision: stripped deprecated force-loaded skill(s) [${removed.join(", ")}] from '${agent.id}'`);
+      }
+      const toolResult = await stripDeprecatedForceLoadedToolsFromConfig(ws);
+      if (toolResult.changed) {
+        log.info(`agent-provision: stripped deprecated force-loaded tool(s) [${toolResult.removed.join(", ")}] from '${agent.id}'`);
       }
     } catch (err) {
       log.warn(`agent-provision: failed to migrate prompt-config for '${agent.id}': ${err}`);

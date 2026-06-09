@@ -66,6 +66,13 @@ matches, `skills_load` it and follow it exclusively for the rest of the run.
 If the brief says `Coordinator instructions: Read X, Y, Z before planning`,
 treat that as imperative -- load each named skill before continuing.
 
+Specialist coordinator branches may load their own toolsets. The generic
+coordinator contract stays job/run/task/worker control; branch-specific
+surfaces belong in that branch skill.
+
+If the control tools are missing in a recovered or custom session, load the
+small control bundle: `tools_load({toolsets: ["coordinator-control"]})`.
+
 ## Step 0.5: on wake, decide whether the job needs a planning phase
 
 **A new job arrives with zero tasks.** Nothing is pre-created for you. On
@@ -553,6 +560,9 @@ state in your head.
 `worker_list({jobId, runId})` is the canonical spawned-worker ledger. Use it
 after gateway restarts, ambiguous internal-completion events, or any moment
 where you are unsure whether a worker is already running.
+
+If you are diagnosing rather than coordinating, load the debug set:
+`tools_load({toolsets: ["job-debug"]})`.
 
 Scan for:
 

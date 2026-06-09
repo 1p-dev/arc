@@ -22,6 +22,7 @@ This is a compile-specific extension of the general coordinator contract. Load f
 
 ```text
 skills_load({skills: ["job-coordinator"]})
+tools_load({toolsets: ["flowdown-coordinator"]})
 ```
 
 `job-coordinator` owns the universal verb rules (`task_complete` / `task_fail` / `task_drop`), patience floor, recovery ladder, loop detection, task-worker enforcement, workspace-root-plan.md prohibition, **and the "you are a background process" contract — never ask into your own session; escalate operator-only decisions to the calling thread via `job_request_input` (pending-review), don't fail-and-close.** This skill covers only the compile-specific layer (two-spawn pipeline, Section 0 decision gates, plan verification HARD GATE, acceptance review). Where they overlap, `job-coordinator` wins. The HARD GATE's `awaiting_operator` handling below is the compile-specific application of that escalation contract.

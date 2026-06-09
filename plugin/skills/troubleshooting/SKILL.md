@@ -25,7 +25,7 @@ Ask, or work out, one thing: **is this a user-visible glitch, or is the platform
 - "I can't log in / messages aren't sending / the page won't load / nothing responds" -- connection or service issue. Go to section 3.
 - "The AI isn't replying / a model errors on every message / a whole provider seems down" -- could be an upstream provider outage rather than our platform. Go to section 3a.
 - "I had a chat earlier and it's gone / the sidebar entry is there but clicking it opens nothing / I can't find a conversation I know I had" -- known fault class; safe repair tool exists. Go to section 4.
-- "A job says complete but workers are still running / stop didn't stop it / a coordinator spawned duplicates" -- orchestration fault. Load `job-debugger`; inspect `job_status` and `worker_list` before proposing a fix.
+- "A job says complete but workers are still running / stop didn't stop it / a coordinator spawned duplicates" -- orchestration fault. Load `job-debugger` and `tools_load({toolsets: ["job-debug", "coordinator-control"]})`; inspect `job_status` and `worker_list` before proposing a fix.
 - "The gateway won't start / the service is crashing / restart loops" -- real platform fault. Go to section 5.
 
 Do not propose a fix until you have placed the symptom in one of these buckets.
