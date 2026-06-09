@@ -568,12 +568,18 @@ const SystemNoticeStrip = ({
 };
 
 /** Render a structured system entry (gateway `__openclaw.kind:"system"`). Error
- *  families reuse ErrorBubbleCard; other notices render a muted strip. */
+ *  families reuse ErrorBubbleCard; aborts reuse AbortNoticeBadge; other notices
+ *  render a muted strip. */
 export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; text: string }) {
   if (SYSTEM_ERROR_TYPES.has(system.type)) {
     const raw = typeof system.data?.rawError === "string" ? (system.data.rawError as string) : text;
     const model = typeof system.data?.model === "string" ? (system.data.model as string) : undefined;
     return <ErrorBubbleCard message={raw} model={model} />;
+  }
+  // Abort notice: reuse the existing badge. The human reason is parsed from the
+  // notice text (same text the legacy text-matched path uses).
+  if (system.type === "abort") {
+    return <AbortNoticeBadge reason={parseAbortNoticeReason(text)} />;
   }
   return <SystemNoticeStrip severity={system.severity} text={text} />;
 }

@@ -157,12 +157,13 @@ function nonStreamingBody(modelId: string, reply: string, promptTokens: number) 
   };
 }
 
-function streamChat(
+async function streamChat(
   res: http.ServerResponse,
   modelId: string,
   reply: string,
   promptTokens: number,
-): void {
+  delayMs = 0,
+): Promise<void> {
   const id = randomId();
   const created = nowUnix();
   res.writeHead(200, {
@@ -183,11 +184,18 @@ function streamChat(
     res.write(`data: ${JSON.stringify(chunk)}\n\n`);
   };
 
-  // Opening role delta, then one delta per whitespace-separated token.
+  // Opening role delta, then one delta per whitespace-separated token. A
+  // delayMs > 0 (the `slow` command) paces the tokens so a client can abort
+  // mid-stream -- bail out if the socket closes (an abort) so we don't keep
+  // writing to a dead response.
   frame([{ index: 0, delta: { role: "assistant" }, finish_reason: null }]);
   const words = reply.length > 0 ? reply.split(/(\s+)/) : [];
   for (const word of words) {
     if (word.length === 0) continue;
+    if (delayMs > 0) {
+      if (res.writableEnded || res.destroyed) return;
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
     frame([{ index: 0, delta: { content: word }, finish_reason: null }]);
   }
   frame([{ index: 0, delta: {}, finish_reason: "stop" }]);
@@ -255,12 +263,33 @@ function handleChatCompletions(
     return;
   }
 
+  // `slow` / `slow <seconds>`: stream a long reply paced out over N seconds
+  // (default 10, capped 60) so a client can abort it mid-stream -- the only way
+  // to exercise the abort path against this otherwise-instant provider.
+  const slowSeconds = parseSlowCommand(cleanUserText(lastUserText(req.messages)));
+  if (slowSeconds !== null && req.stream) {
+    const reply = Array.from({ length: 30 }, () => LOREM_PARAGRAPH).join("\n\n");
+    const wordCount = Math.max(1, reply.split(/\s+/).length);
+    const delayMs = Math.max(10, Math.floor((slowSeconds * 1000) / wordCount));
+    logger?.info(`[dev-fake] slow stream: ~${slowSeconds}s over ${wordCount} tokens`);
+    void streamChat(res, modelId, reply, promptTokens, delayMs);
+    return;
+  }
+
   const reply = buildReply(req.messages, new Date().toISOString());
   if (req.stream) {
-    streamChat(res, modelId, reply, promptTokens);
+    void streamChat(res, modelId, reply, promptTokens);
   } else {
     writeJson(res, 200, nonStreamingBody(modelId, reply, promptTokens));
   }
+}
+
+/** Parse a `slow` / `slow <seconds>` command; returns the seconds (default 10, cap 60) or null. */
+export function parseSlowCommand(text: string): number | null {
+  const m = text.trim().toLowerCase().match(/^slow(?:\s+(\d+))?$/);
+  if (!m) return null;
+  const n = m[1] ? Number.parseInt(m[1], 10) : 10;
+  return Math.min(Math.max(n, 1), 60);
 }
 
 /** Write an injected failure response (JSON or verbatim HTML) at the given status. */
