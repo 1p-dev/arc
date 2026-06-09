@@ -557,6 +557,15 @@ anything new.
 `job_status(jobId)` is the canonical board -- use it; do not try to keep
 state in your head.
 
+Read its `attention` block before acting:
+
+- `state: "needs_input"` / `pending_review`: wait for operator input or use
+  `job_provide_input(jobId, answer)` once the operator has answered.
+- `state: "needs_attention"` / `needs_operator` or
+  `resume_budget_exhausted`: inspect the failed/stuck runs and tasks, then
+  use `job_resume(jobId, reason)` once you have a concrete reason it is safe
+  to continue, or `job_cancel` / `job_close` if the operator chose that.
+
 `worker_list({jobId, runId})` is the canonical spawned-worker ledger. Use it
 after gateway restarts, ambiguous internal-completion events, or any moment
 where you are unsure whether a worker is already running.

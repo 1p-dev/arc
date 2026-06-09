@@ -355,6 +355,8 @@ export type Job = {
     };
     /** Orchestrator gave up after MAX_RESUME_ATTEMPTS; needs operator. */
     bailedOutAt?: string;
+    needsOperatorAt?: string;
+    needsOperatorReason?: string;
     operatorAlertedAt?: string;
   };
   runs: string[];
@@ -400,6 +402,8 @@ export type JobSummary = Omit<Job, "description" | "plan" | "team" | "orchestrat
     needsResumeReason?: string;
     pendingReview?: { summary: string };
     bailedOutAt?: string;
+    needsOperatorAt?: string;
+    needsOperatorReason?: string;
   };
 };
 

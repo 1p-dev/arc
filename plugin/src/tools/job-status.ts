@@ -1,11 +1,94 @@
 import { JobIdInput } from "../tool-schemas.js";
 import { getJob, listMessages, listRuns, listTasks } from "../registry.js";
-import type { Run, Task } from "../types.js";
+import type { Job, Run, Task } from "../types.js";
 import { getAllAgentProfiles, getAgentProfile } from "../agent-registry.js";
 import {
   ENGAGEMENT_WINDOW_MS,
   lastOperatorMessageMs,
 } from "../operator-engagement.js";
+
+function buildAttentionState(job: Job) {
+  const flags: Array<Record<string, unknown>> = [];
+  const recommendedActions: Array<Record<string, unknown>> = [];
+  const orchestrator = job.orchestrator;
+
+  if (orchestrator?.pendingReview) {
+    flags.push({
+      kind: "pending_review",
+      label: "Needs input",
+      summary: orchestrator.pendingReview.summary,
+      questions: orchestrator.pendingReview.questions,
+      requestedAt: orchestrator.pendingReview.requestedAt,
+      callingSession: orchestrator.pendingReview.callingSession ?? null,
+    });
+    recommendedActions.push({
+      tool: "job_provide_input",
+      when: "the operator has answered the pending question",
+      clears: ["pendingReview"],
+      effect: "records the answer, clears pendingReview, and resumes the coordinator with the decision",
+      params: { jobId: job.id, answer: "<operator decision>" },
+    });
+  }
+
+  if (orchestrator?.needsOperatorAt) {
+    flags.push({
+      kind: "needs_operator",
+      label: "Needs attention",
+      raisedAt: orchestrator.needsOperatorAt,
+      reason: orchestrator.needsOperatorReason ?? null,
+    });
+    recommendedActions.push({
+      tool: "job_resume",
+      when: "the operator has reviewed the dirty/blocked state and wants the coordinator to continue",
+      clears: ["needsOperatorAt", "needsOperatorReason", "bailedOutAt", "operatorAlertedAt"],
+      effect: "re-arms the coordinator and returns the job to active if it was attention-parked",
+      params: { jobId: job.id, reason: "<what changed / what to do next>" },
+    });
+  }
+
+  if (orchestrator?.bailedOutAt) {
+    flags.push({
+      kind: "resume_budget_exhausted",
+      label: "Needs attention",
+      raisedAt: orchestrator.bailedOutAt,
+      reason: orchestrator.needsOperatorReason ?? orchestrator.needsResumeReason ?? null,
+      resumeAttempts: orchestrator.resumeAttempts ?? null,
+    });
+    recommendedActions.push({
+      tool: "job_resume",
+      when: "the operator has fixed the underlying cause or given new direction",
+      clears: ["bailedOutAt", "needsOperatorAt", "needsOperatorReason", "operatorAlertedAt"],
+      effect: "resets the resume budget and re-arms the coordinator",
+      params: { jobId: job.id, reason: "<new direction / why it is safe to retry>" },
+    });
+  }
+
+  if (job.status === "cancelled") {
+    return {
+      state: "cancelled",
+      flags,
+      recommendedActions: [],
+      message: "This job is cancelled. Create a new job/run rather than resuming it.",
+    };
+  }
+
+  if (flags.some((flag) => flag.kind === "pending_review")) {
+    return { state: "needs_input", flags, recommendedActions };
+  }
+  if (flags.length > 0) {
+    return { state: "needs_attention", flags, recommendedActions };
+  }
+  if (orchestrator?.needsResume) {
+    return {
+      state: "recovering",
+      flags,
+      recommendedActions: [],
+      reason: orchestrator.needsResumeReason ?? null,
+      since: orchestrator.needsResumeSince ?? null,
+    };
+  }
+  return { state: job.status, flags, recommendedActions };
+}
 
 function deriveRunStatus(run: Run, tasks: Task[]): Run["status"] {
   if (run.status === "planned") return "planned";
@@ -46,6 +129,8 @@ export function createJobStatusTool() {
         claimed: 0,
         done: 0,
         failed: 0,
+        dropped: 0,
+        cancelled: 0,
       };
 
       for (const task of tasks) {
@@ -57,6 +142,17 @@ export function createJobStatusTool() {
         .map((runId) => runsById.get(runId))
         .filter((run): run is Run => Boolean(run))
         .map((run) => ({ ...run, status: deriveRunStatus(run, tasks) }));
+      const runsByStatus: Record<string, number> = {
+        planned: 0,
+        pending: 0,
+        active: 0,
+        done: 0,
+        failed: 0,
+        cancelled: 0,
+      };
+      for (const run of orderedRuns) {
+        runsByStatus[run.status] = (runsByStatus[run.status] ?? 0) + 1;
+      }
 
       // Enrich team members with capability data from the registry
       const enrichedMembers = job.team.members.map((m) => {
@@ -94,7 +190,9 @@ export function createJobStatusTool() {
           type: "text",
           text: JSON.stringify({
             job: enrichedJob,
+            attention: buildAttentionState(enrichedJob),
             runs: orderedRuns,
+            runsByStatus,
             tasks: tasksByStatus,
             taskList: enrichedTasks,
             recentMessages: messages.slice(-10),

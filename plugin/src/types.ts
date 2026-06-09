@@ -339,6 +339,8 @@ export type JobSummary = Omit<Job, "description" | "plan" | "team" | "orchestrat
     needsResumeReason?: string;
     pendingReview?: { summary: string };
     bailedOutAt?: string;
+    needsOperatorAt?: string;
+    needsOperatorReason?: string;
   };
 };
 

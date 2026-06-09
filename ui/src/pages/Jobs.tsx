@@ -654,8 +654,8 @@ export default function Jobs() {
   })();
 
   // Attention banner: surfaces both "Needs input" (operator decision
-  // pending, amber) and "Needs attention" (orchestrator bailed out after
-  // repeated resume attempts, red). Built once here so the PageShell tabs
+  // pending, amber) and "Needs attention" (orchestrator bailed out or
+  // parked dirty terminal work for review, red). Built once here so the PageShell tabs
   // and the Team tab's full-height chat column can share it. Lower-
   // priority orchestrator states (recovering, paused) intentionally don't
   // get a banner -- the chip in the page header is enough; we only banner
@@ -669,6 +669,8 @@ export default function Jobs() {
     // hidden across reloads.
     const bannerVersion = orch?.bailedOutAt
       ? `bail:${orch.bailedOutAt}`
+      : orch?.needsOperatorAt
+      ? `operator:${orch.needsOperatorAt}`
       : orch?.pendingReview
       ? `review:${orch.pendingReview.requestedAt}`
       : null;
@@ -692,25 +694,30 @@ export default function Jobs() {
       </button>
     );
 
-    if (orch?.bailedOutAt) {
-      // Orchestrator gave up after repeated resume attempts. Red banner --
-      // this is the most urgent live state a job can be in short of failed.
+    if (orch?.bailedOutAt || orch?.needsOperatorAt) {
+      // Orchestrator gave up after repeated resume attempts or parked dirty
+      // terminal work for review. Red banner -- this is the most urgent live
+      // state a job can be in short of failed.
+      const raisedAt = orch.bailedOutAt ?? orch.needsOperatorAt;
+      const reason = orch.needsOperatorReason || orch.needsResumeReason;
       return (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-destructive" aria-hidden />
             <h3 className="text-sm font-semibold text-destructive">Needs attention</h3>
-            <span className="ml-auto text-[11px] text-muted-foreground">
-              Bailed {new Date(orch.bailedOutAt).toLocaleString()}
-            </span>
+            {raisedAt && (
+              <span className="ml-auto text-[11px] text-muted-foreground">
+                Raised {new Date(raisedAt).toLocaleString()}
+              </span>
+            )}
             {dismissBtn}
           </div>
           <p className="text-sm text-foreground/90 mt-2">
-            The orchestrator gave up after repeated resume attempts. Manual intervention is needed -- inspect the runs and tasks, fix the underlying issue, then resume the job.
+            Manual intervention is needed. Inspect the runs and tasks, fix or retry failed work, then resume or close the job.
           </p>
-          {orch.needsResumeReason && (
+          {reason && (
             <p className="text-[11px] text-muted-foreground mt-2">
-              Last resume reason: {orch.needsResumeReason}
+              Reason: {reason}
             </p>
           )}
         </div>

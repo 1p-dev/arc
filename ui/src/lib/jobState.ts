@@ -5,7 +5,8 @@
 // flattens several distinct live states the operator needs to tell apart:
 // a job actively working, one parked awaiting an operator answer
 // (pendingReview), one the orchestrator is recovering (needsResume), one it
-// gave up on (bailedOutAt), and one that's simply idle. This helper folds
+// gave up on or parked for review (bailedOutAt / needsOperatorAt), and one
+// that's simply idle. This helper folds
 // status + orchestrator flags + run freshness into one labelled state so the
 // UI renders it consistently everywhere.
 
@@ -49,6 +50,8 @@ export function isActuallyRunning(job: JobSummary): boolean {
   if ((job.counts?.runsActive ?? 0) === 0) return false;
   if (job.orchestrator?.needsResume === true) return false;
   if (job.orchestrator?.pendingReview) return false;
+  if (job.orchestrator?.needsOperatorAt) return false;
+  if (job.orchestrator?.bailedOutAt) return false;
   const lastTouchedAt = new Date(job.updatedAt).getTime();
   if (!Number.isFinite(lastTouchedAt)) return false;
   return Date.now() - lastTouchedAt < ACTIVE_STALE_MS;
@@ -67,19 +70,20 @@ export function deriveJobState(job: JobSummary): JobState {
     return { key: "archived", label: "Archived", tone: "muted", title: "Archived job" };
   }
 
-  // Operator-action signals (pendingReview / bailedOutAt) outrank the
+  // Operator-action signals (pendingReview / bailedOutAt / needsOperatorAt) outrank the
   // wire-level status. A coordinator that asked a question and then the
   // job closed leaves pendingReview set on a completed row -- showing it
   // as "Completed" hides the unanswered question. Keep them surfaced as
   // "Needs input" / "Needs attention" until the operator resolves or
   // archives the job. Matches the server-side jobInView authority.
   const orch = job.orchestrator;
-  if (orch?.bailedOutAt) {
+  if (orch?.bailedOutAt || orch?.needsOperatorAt) {
+    const reason = orch.needsOperatorReason?.trim() || orch.needsResumeReason?.trim();
     return {
       key: "attention",
       label: "Needs attention",
       tone: "failed",
-      title: "The orchestrator gave up after repeated resume attempts. Manual intervention needed.",
+      title: reason || "The orchestrator parked this job for manual attention.",
     };
   }
   if (orch?.pendingReview) {
