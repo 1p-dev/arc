@@ -156,6 +156,16 @@ export interface RightPanelContextValue {
   previewMode: PreviewMode;
   /** Incrementing token used to force the active preview pane to reload. */
   previewRefreshNonce: number;
+  /**
+   * Monotonic counter bumped on EVERY explicit open intent (openTool,
+   * openPreview, openUrlPreview, openFlowdown, openForge, ...). The panel
+   * expand/collapse is otherwise edge-triggered on `state.mode !== "closed"`,
+   * so a second "open" while the pane is already active (but the operator has
+   * dragged it collapsed, or it's showing something else) never re-expands it
+   * -- the classic "preview_url did nothing, eventually showed" bug. The
+   * expand effect depends on this so each open re-asserts `panel.expand()`.
+   */
+  openSeq: number;
   /** Open a workspace file in the preview pane. */
   openPreview: (target: PreviewTarget, mode?: PreviewMode) => void;
   /**
@@ -258,6 +268,16 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
   const [forgeSelectedTemplateId, setForgeSelectedTemplateIdState] = useState<string | null>(null);
   const [forgeSelectedTemplate, setForgeSelectedTemplateState] = useState<ForgeSelectedTemplate | null>(null);
   const [providerApprovalTarget, setProviderApprovalTarget] = useState<ProviderApprovalTarget | null>(null);
+  const [openSeq, setOpenSeq] = useState(0);
+
+  // Every explicit "open the pane as X" goes through here so the expand effect
+  // (which is edge-triggered on visibility) re-fires even when the pane was
+  // already active. Bumping openSeq alongside the state set means a re-open
+  // while collapsed/showing-something-else still re-expands the panel.
+  const activate = useCallback((next: RightPanelState) => {
+    setOpenSeq((s) => s + 1);
+    setState(next);
+  }, []);
 
   const openForgeGallery = useCallback(() => {
     setForgeDraftState(null);
@@ -265,8 +285,8 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     setForgeFilterState(null);
     setForgeSelectedTemplateIdState(null);
     setPreviewMode("wide");
-    setState({ mode: "active", tool: "forge" });
-  }, []);
+    activate({ mode: "active", tool: "forge" });
+  }, [activate]);
 
   const openForge = useCallback((draft?: Partial<AgentDraft>) => {
     setForgeDraftState({
@@ -278,8 +298,8 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     setForgeModeState("building");
     setForgeSelectedTemplateIdState(draft?.sourceTemplateId ?? null);
     setPreviewMode("wide");
-    setState({ mode: "active", tool: "forge" });
-  }, []);
+    activate({ mode: "active", tool: "forge" });
+  }, [activate]);
 
   const setForgeMode = useCallback((mode: ForgeMode) => {
     setForgeModeState(mode);
@@ -321,8 +341,8 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     // and the pane keeps showing whatever state it was last in -- "click the
     // reopen-preview link, get a blank pane" was the symptom.
     setPreviewRefreshNonce((current) => current + 1);
-    setState({ mode: "active", tool: "preview" });
-  }, []);
+    activate({ mode: "active", tool: "preview" });
+  }, [activate]);
 
   const openUrlPreview = useCallback(
     (
@@ -341,9 +361,9 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
       // clicking a reopen-preview button or having the agent retry
       // preview_url with the same URL was a silent no-op.
       setPreviewRefreshNonce((current) => current + 1);
-      setState({ mode: "active", tool: "url-preview" });
+      activate({ mode: "active", tool: "url-preview" });
     },
-    [],
+    [activate],
   );
 
   const openFlowdown = useCallback((target: PreviewTarget, flowName?: string) => {
@@ -358,8 +378,8 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
       ],
     });
     setPreviewMode("wide");
-    setState({ mode: "active", tool: "flowdown" });
-  }, []);
+    activate({ mode: "active", tool: "flowdown" });
+  }, [activate]);
 
   const pushFlowdownSubflow = useCallback((target: PreviewTarget, flowName?: string) => {
     setFlowdownTarget((current) => {
@@ -372,8 +392,8 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
       if (!current) return { stack: [frame] };
       return { stack: [...current.stack, frame] };
     });
-    setState({ mode: "active", tool: "flowdown" });
-  }, []);
+    activate({ mode: "active", tool: "flowdown" });
+  }, [activate]);
 
   const popFlowdownSubflow = useCallback(() => {
     setFlowdownTarget((current) => {
@@ -422,8 +442,8 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
   const openProviderApproval = useCallback((providerId: string) => {
     setProviderApprovalTarget({ providerId });
     setPreviewMode("wide");
-    setState({ mode: "active", tool: "provider-approval" });
-  }, []);
+    activate({ mode: "active", tool: "provider-approval" });
+  }, [activate]);
 
   const close = useCallback(() => {
     setState({ mode: "closed" });
@@ -437,8 +457,8 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
 
   const value = useMemo<RightPanelContextValue>(() => ({
     state,
-    openTool: (tool) => setState({ mode: "active", tool }),
-    openLauncher: () => setState({ mode: "launcher" }),
+    openTool: (tool) => activate({ mode: "active", tool }),
+    openLauncher: () => activate({ mode: "launcher" }),
     close,
     artifactCount,
     hasWorkspace,
@@ -448,6 +468,7 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     previewUrlWatchWorkspaceId,
     previewMode,
     previewRefreshNonce,
+    openSeq,
     openPreview,
     openUrlPreview,
     refreshPreview,
@@ -477,6 +498,7 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
   }), [
     artifactCount,
     hasWorkspace,
+    activate,
     state,
     previewTarget,
     previewUrl,
@@ -484,6 +506,7 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     previewUrlWatchWorkspaceId,
     previewMode,
     previewRefreshNonce,
+    openSeq,
     openPreview,
     openUrlPreview,
     refreshPreview,

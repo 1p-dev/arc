@@ -381,7 +381,7 @@ function ChatArtifactWorkspaceView({
   const gw = useContext(GatewayContext);
   const api = useJobsApi();
   const { forkSession, continueSession } = useSession();
-  const { state, openTool, openLauncher, close, hasWorkspace, previewTarget, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, refreshPreview, flowdownTarget, previewMode, forgeDraft, openForge, openForgeGallery, openProviderApproval, forgeMode, forgeFilter, forgeSelectedTemplateId, forgeSelectedTemplate } = useRightPanel();
+  const { state, openTool, openLauncher, close, hasWorkspace, previewTarget, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, refreshPreview, flowdownTarget, previewMode, openSeq, forgeDraft, openForge, openForgeGallery, openProviderApproval, forgeMode, forgeFilter, forgeSelectedTemplateId, forgeSelectedTemplate } = useRightPanel();
 
   // Open the Forge gallery when the parent marks this as a Forge session.
   // This comes from the bootstrap `?forge=gallery` route or from the
@@ -1407,7 +1407,14 @@ function ChatArtifactWorkspaceView({
     }
     const t = animatePanel("collapse");
     return () => clearTimeout(t);
-  }, [isMobile, rightPanelVisible]);
+    // `openSeq` is in the deps so a re-open re-asserts the expand even when
+    // `rightPanelVisible` did NOT transition -- e.g. a second preview_url
+    // while the pane is already `active` but the operator dragged it
+    // collapsed. Without it the effect is edge-triggered only on visibility,
+    // so the panel stayed shut and the operator "couldn't see the preview"
+    // until some unrelated close/open happened to re-fire the edge. expand()
+    // on an already-open panel is an idempotent no-op, so re-running is safe.
+  }, [isMobile, rightPanelVisible, openSeq]);
 
   // Preview mode: hide sidebar whenever preview is active, resize for wide.
   // `forge` belongs here -- opening the Forge card should behave like
@@ -1435,7 +1442,11 @@ function ChatArtifactWorkspaceView({
       // Restore default split when leaving preview
       if (rightPanelVisible) animateResize(rightPanelRef.current, 40);
     }
-  }, [isPreviewActive, isWidePreview, isMobile, requestHide, requestShow, setPreviewActive, rightPanelVisible]);
+    // `openSeq` re-asserts the wide width on every re-open: when the pane is
+    // re-expanded from a collapsed state, expand() restores the pre-collapse
+    // size, which may not be the wide split -- so reapply it here. resize() to
+    // the current size is a no-op, so this is safe to re-run.
+  }, [isPreviewActive, isWidePreview, isMobile, requestHide, requestShow, setPreviewActive, rightPanelVisible, openSeq]);
 
   // SidebarCollapseProvider lives in Layout (above the route), so the
   // hidden-sidebar state set for wide preview survives navigation. Reset
