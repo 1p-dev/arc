@@ -88,6 +88,15 @@ function runReconcile(
       } else {
         console.log(`[${label}] done: indexed=${result.indexed} deleted=${result.deleted}`);
       }
+      // Release the heap high-water a reindex leaves behind. V8 holds onto memory grown
+      // during the run (force-upsert / churn) and is slow to return it; a hint here, after
+      // the infrequent reconcile, reclaims it without a hard heap cap. No-op unless started
+      // with --expose-gc (see package.json start script).
+      const gc = (globalThis as { gc?: () => void }).gc;
+      if (typeof gc === "function") {
+        gc();
+        console.log(`[${label}] gc: rss=${Math.round(process.memoryUsage().rss / 1048576)}MB`);
+      }
     })
     .catch((err) => {
       console.error(`[${label}] failed: ${err instanceof Error ? err.message : String(err)}`);

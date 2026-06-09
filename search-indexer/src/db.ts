@@ -28,12 +28,12 @@ export function openDatabase(dbPath: string): Database {
   const db = new BetterSqlite3(dbPath);
   db.pragma("journal_mode = WAL");
   db.pragma("synchronous = NORMAL");
-  // Modest performance tuning, kept deliberately small because steady memory is a priority.
-  // A small page cache + a small mmap window cut the worst cold-read latency on network
-  // (PVC) storage without holding much resident; the OS page cache still serves repeated
-  // reads. temp_store=MEMORY keeps any sort spill off disk. (Earlier 256MB mmap + 64MB cache
-  // pushed RSS to ~246MB after a rebuild -- not worth it for a memory-sensitive service.)
-  db.pragma("mmap_size = 67108864"); // 64 MB memory-mapped I/O
+  // Tuning kept minimal because steady memory is the priority. mmap is DISABLED: mapped DB
+  // pages count toward the container's RSS, and the OS page cache already serves repeated
+  // reads via normal syscalls, so mmap mostly just inflated resident memory (~+64MB) for a
+  // marginal cold-read gain. A small page cache + in-memory temp store keep hot pages and
+  // sorts off disk without holding much resident.
+  db.pragma("mmap_size = 0");        // no memory-mapped I/O (OS page cache serves reads)
   db.pragma("cache_size = -16384");  // ~16 MB page cache (negative = KiB)
   db.pragma("temp_store = MEMORY");
   return db;
