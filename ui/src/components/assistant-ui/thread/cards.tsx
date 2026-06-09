@@ -5,7 +5,6 @@
 import { useContext, useMemo, useState } from "react";
 import {
   Activity,
-  AlertTriangle,
   Bell,
   CheckCircle,
   ChevronDown,
@@ -13,7 +12,6 @@ import {
   Clock,
   Square,
   Terminal,
-  X,
 } from "lucide-react";
 import { useAgentList, useConnectedModels, type ModelChoice } from "@/monitors/hooks";
 import { useChatModelOptional, useChatModelSendRef } from "@/contexts/ChatModelContext";
@@ -374,6 +372,40 @@ function pickSwitchTargets(
  *    chat", which sends `/reset` through the same send ref.
  *
  *  Both affordances only show inside a chat tree (where a send ref is wired). */
+/** Solid warning sign: filled amber triangle with a dark exclamation. An inline
+ *  SVG (Twemoji-style) rather than a stroke icon or the ⚠️ emoji, so it renders
+ *  large, saturated, and identically on every platform. */
+const WarningSign = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+    <path
+      d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 22h16a2 2 0 0 0 1.73-4Z"
+      fill="#fbbf24"
+      stroke="#f59e0b"
+      strokeWidth="1"
+      strokeLinejoin="round"
+    />
+    <path d="M12 9.2v4.4" stroke="#451a03" strokeWidth="2.2" strokeLinecap="round" />
+    <path d="M12 17.3h.01" stroke="#451a03" strokeWidth="2.7" strokeLinecap="round" />
+  </svg>
+);
+
+/** The gateway prefixes some error copy with a ⚠️ emoji; the card supplies its
+ *  own (better) icon, so strip the leading emoji from display text. */
+function stripLeadingWarningEmoji(text: string): string {
+  // Strips whitespace, U+26A0 (warning sign) and U+FE0F (variation selector)
+  // by code point -- a regex class would trip no-misleading-character-class.
+  let i = 0;
+  while (i < text.length) {
+    const code = text.charCodeAt(i);
+    if (code === 0x26a0 || code === 0xfe0f || /\s/.test(text.charAt(i))) {
+      i += 1;
+    } else {
+      break;
+    }
+  }
+  return text.slice(i);
+}
+
 const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }) => {
   const [dismissed, setDismissed] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -396,9 +428,10 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
 
   if (dismissed) return null;
 
+  const cleanMessage = stripLeadingWarningEmoji(message);
   const canSwitch = !isCorrupt && !!chatModel && switchTargets.length > 0;
   const canReset = isCorrupt && !!chatModel;
-  const headline = copy?.title ?? message;
+  const headline = copy?.title ?? cleanMessage;
 
   const startNewChat = () => {
     if (!sendRef.current) return;
@@ -407,16 +440,16 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
   };
 
   return (
-    <div className="my-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2.5">
-      <div className="flex items-start gap-2">
-        <AlertTriangle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
+    <div className="my-3 rounded-xl border border-border bg-card shadow-md border-l-4 border-l-amber-400 dark:border-l-amber-500 px-4 py-3">
+      <div className="flex items-start gap-3">
+        <WarningSign className="w-9 h-9 shrink-0 -mt-1" />
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-medium text-destructive break-words">{headline}</div>
+          <div className="text-sm font-semibold text-foreground break-words">{headline}</div>
           {copy?.hint && (
-            <div className="mt-1 text-[12px] text-foreground/75 break-words">{copy.hint}</div>
+            <div className="mt-1 text-[12px] text-muted-foreground break-words">{copy.hint}</div>
           )}
           {model && (
-            <div className="mt-1 text-[11px] font-mono text-muted-foreground break-all">{model}</div>
+            <div className="mt-1 text-[11px] font-mono text-muted-foreground/80 break-all">{model}</div>
           )}
           {copy && (
             <div className="mt-1.5">
@@ -429,7 +462,7 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
               </button>
               <AnimatedCollapse open={detailsOpen}>
                 <div className="mt-1 text-[11px] font-mono text-muted-foreground break-words whitespace-pre-wrap">
-                  {message}
+                  {cleanMessage}
                 </div>
               </AnimatedCollapse>
             </div>
@@ -465,14 +498,6 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
             </div>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => setDismissed(true)}
-          className="shrink-0 -mr-1 -mt-0.5 p-1 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-          title="Dismiss"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
       </div>
     </div>
   );
@@ -525,23 +550,19 @@ const SystemNoticeStrip = ({
   severity: "info" | "warn" | "error";
   text: string;
 }) => {
-  const tone =
-    severity === "error"
-      ? "border-destructive/30 bg-destructive/5"
-      : severity === "warn"
-        ? "border-amber-500/30 bg-amber-500/5"
-        : "border-border bg-muted/40";
-  const Icon = severity === "info" ? Bell : AlertTriangle;
-  const iconTone =
-    severity === "error"
-      ? "text-destructive"
-      : severity === "warn"
-        ? "text-amber-600 dark:text-amber-400"
-        : "text-muted-foreground";
+  // Same visual language as ErrorBubbleCard: flat card, amber accent edge for
+  // anything that needs attention, the solid WarningSign instead of a thin
+  // stroke icon. Info notices stay muted with a bell.
+  const accent =
+    severity === "info" ? "border-l-2 border-l-border" : "border-l-4 border-l-amber-400 dark:border-l-amber-500";
   return (
-    <div className={`my-2 rounded-lg border px-3 py-2 text-xs flex items-start gap-2 ${tone}`}>
-      <Icon className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${iconTone}`} />
-      <div className="min-w-0 break-words whitespace-pre-wrap text-foreground/80">{text}</div>
+    <div className={`my-2 rounded-lg border border-border bg-card px-3 py-2 text-xs flex items-start gap-2.5 ${accent}`}>
+      {severity === "info" ? (
+        <Bell className="w-4 h-4 shrink-0 mt-0.5 text-muted-foreground" />
+      ) : (
+        <WarningSign className="w-5 h-5 shrink-0" />
+      )}
+      <div className="min-w-0 break-words whitespace-pre-wrap text-foreground/80">{stripLeadingWarningEmoji(text)}</div>
     </div>
   );
 };

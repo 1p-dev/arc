@@ -334,13 +334,23 @@ export function AgentRuntimeProvider({
     return () => { chatModelSendRef.current = null; };
   }, [sendMessage, chatModelSendRef]);
 
-  // Restore session-level model override from the server on session load.
-  // Only applies when the user hasn't already picked a model this session.
-  const restoredForKeyRef = useRef<string | null>(null);
+  // Sync the session-level model override from the server into the picker.
+  // First observation for a session keeps the old no-clobber rule (don't
+  // overwrite a model the user already picked before history loaded). After
+  // that, any CHANGE in the server value is authoritative -- it means the
+  // session selection moved server-side (sticky fallback promotion, a switch
+  // from another device) and the picker must follow.
+  const lastServerOverrideRef = useRef<{ key: string | null; value: string | null } | null>(null);
   useEffect(() => {
-    if (restoredForKeyRef.current === effectiveKey) return;
-    if (modelOverride && !activeModel) {
-      restoredForKeyRef.current = effectiveKey;
+    const last = lastServerOverrideRef.current;
+    const firstForKey = !last || last.key !== effectiveKey;
+    lastServerOverrideRef.current = { key: effectiveKey, value: modelOverride };
+    if (!modelOverride) return;
+    if (firstForKey) {
+      if (!activeModel) restoreModel(modelOverride);
+      return;
+    }
+    if (modelOverride !== last.value && modelOverride !== activeModel) {
       restoreModel(modelOverride);
     }
   }, [modelOverride, activeModel, effectiveKey, restoreModel]);
