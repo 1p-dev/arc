@@ -22,6 +22,7 @@ import * as nodePath from "node:path";
 
 const CURATED_ANTHROPIC: readonly string[] = [
   "claude-opus-4-8",
+  "claude-fable-5",
   "claude-opus-4-7",
   "claude-sonnet-4-6",
   "claude-haiku-4-5-20251001",
@@ -98,6 +99,15 @@ const ANTHROPIC_FALLBACK: Record<string, ModelEntry> = {
   "claude-opus-4-8": {
     id: "claude-opus-4-8",
     name: "Claude Opus 4.8",
+    provider: "anthropic",
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+    reasoning: true,
+    input: ["text", "image", "document"],
+  },
+  "claude-fable-5": {
+    id: "claude-fable-5",
+    name: "Claude Fable 5",
     provider: "anthropic",
     contextWindow: 1_000_000,
     maxTokens: 128_000,
