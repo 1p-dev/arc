@@ -286,9 +286,16 @@ function ScrollToBottomPill({
  *  "user"), so sending while scrolled up follows the conversation -- without
  *  re-introducing the yank for incoming assistant messages. Streaming assistant
  *  chunks keep the selected value `null`, so the effect stays quiet for them.
- *  Uses an instant scroll so we land at the bottom and let assistant-ui pin the
- *  subsequent streamed reply (a smooth scroll targets a stale scrollHeight and
- *  ends just short of the growing bottom). */
+ *
+ *  A single scrollTo lands short and strands the operator a few inches above the
+ *  bottom: at the instant the user message commits, neither the just-sent bubble
+ *  nor the incoming assistant container has finished laying out (markdown parse,
+ *  the spacer's height transition, the reveal animation), so scrollHeight is
+ *  read stale. Landing short leaves assistant-ui's autoScroll judging us "not at
+ *  bottom", so it never pins the stream and the pill flips to "New messages".
+ *  Instead we hold the bottom across the settling frames -- same rAF
+ *  tick-until-stable loop as the settle-then-reveal pin -- then hand off to
+ *  assistant-ui's autoScroll for the streamed reply. */
 function ScrollOnUserSend({ viewportRef }: { viewportRef: RefObject<HTMLDivElement> }) {
   const lastOwnMessageId = useAuiState((s) => {
     const msgs = s.thread.messages;
@@ -298,11 +305,29 @@ function ScrollOnUserSend({ viewportRef }: { viewportRef: RefObject<HTMLDivEleme
   const prevRef = useRef(lastOwnMessageId);
 
   useEffect(() => {
-    if (lastOwnMessageId && lastOwnMessageId !== prevRef.current) {
-      const el = viewportRef.current;
-      el?.scrollTo({ top: el.scrollHeight, behavior: "auto" });
-    }
+    const isNewSend = lastOwnMessageId && lastOwnMessageId !== prevRef.current;
     prevRef.current = lastOwnMessageId;
+    if (!isNewSend) return;
+
+    let raf = 0;
+    let stableFrames = 0;
+    let lastH = -1;
+    const start = Date.now();
+    const tick = () => {
+      const el = viewportRef.current;
+      if (!el) return;
+      el.scrollTop = el.scrollHeight; // hold at the bottom while content settles
+      const h = el.scrollHeight;
+      if (h === lastH) stableFrames += 1;
+      else { stableFrames = 0; lastH = h; }
+      // Stop once height has held for a few frames (autoScroll then follows the
+      // stream), or after a safety cap so an actively-streaming reply doesn't
+      // keep us force-pinning indefinitely against a manual scroll-up.
+      if (stableFrames >= 3 || Date.now() - start > 600) return;
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
   }, [lastOwnMessageId, viewportRef]);
 
   return null;
