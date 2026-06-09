@@ -9,6 +9,14 @@ import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 export const ArtifactStreamingContext = createContext(false);
 export const HandoffContext = createContext<{ fromAgentId: string | null }>({ fromAgentId: null });
 
+/** True when the thread renders in a squeezed column (the side-chat next to a
+ *  wide preview pane). Message components consume this to drop layout that
+ *  assumes a wide centred column with side gutters -- notably the user-avatar
+ *  outdent (`sm:-mr-11`), which otherwise pushes the avatar past the panel edge
+ *  where the panel's `overflow-hidden` clips it. Default false leaves every
+ *  other form of the chat (full-screen desktop, mobile) untouched. */
+export const CompactLayoutContext = createContext(false);
+
 /** A periodically-updated "now" so relative message timestamps re-render as
  *  time passes. Provided once (see `NowProvider`) and consumed only by the
  *  timestamp leaf (`MessageTime`), so the tick re-renders the labels and not

@@ -14,7 +14,7 @@ import { SubagentInlineToggle } from "@/components/chat/HandoffCard";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useMessageWindow, useChatLoadingHistory } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { ArtifactStreamingContext, HandoffContext, MessageCallbacksContext, NowContext, type MessageCallbacks } from "./contexts";
+import { ArtifactStreamingContext, CompactLayoutContext, HandoffContext, MessageCallbacksContext, NowContext, type MessageCallbacks } from "./contexts";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
 import { UserMessage } from "./UserMessage";
@@ -89,6 +89,11 @@ interface ThreadProps {
   composerExtra?: ReactNode;
   placeholder?: string;
   compact?: boolean;
+  /** Squeezed side-chat next to a wide preview pane. Tightens horizontal
+   *  padding to ~4px, drops the centred-column max-width, removes the
+   *  right-side user avatar (keeps the name), and prevents horizontal scroll.
+   *  Distinct from `compact` (mobile) so the other chat forms stay untouched. */
+  squeezed?: boolean;
   topRight?: ReactNode;
   onArtifactOpen?: (artifactId: string) => void;
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
@@ -338,6 +343,7 @@ const Thread = ({
   composerExtra,
   placeholder,
   compact,
+  squeezed,
   topRight,
   onArtifactOpen,
   onWorkspaceOpen,
@@ -535,10 +541,11 @@ const Thread = ({
     <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
     <HandoffContext.Provider value={useMemo(() => ({ fromAgentId: handoffFromAgentId ?? null }), [handoffFromAgentId])}>
     <MessageCallbacksContext.Provider value={callbacks}>
+    <CompactLayoutContext.Provider value={!!squeezed}>
     <NowProvider>
     <ThreadPrimitive.Root className="flex flex-col h-full">
     <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center border-2 border-transparent data-[dragging]:border-dashed data-[dragging]:border-primary/40 transition-colors">
-      <div className={`w-full ${compact ? "px-3 pt-2" : "max-w-[720px] mx-auto pt-2"}`}>
+      <div className={`w-full ${squeezed ? "px-1 pt-2" : compact ? "px-3 pt-2" : "max-w-[720px] mx-auto pt-2"}`}>
         <div className="flex justify-end items-center gap-2">
           {/* Subagent toggle is meaningless until there's an actual conversation
               (no messages -> no subagents). Gating on messageCount covers every
@@ -557,7 +564,7 @@ const Thread = ({
       )}
       <ThreadPrimitive.Viewport
         ref={viewportRef}
-        className={cn("scrollbar-thin [scrollbar-gutter:stable_both-edges] flex flex-col min-h-0 transition-all duration-300 ease-out", centered ? "p-0" : "p-4")}
+        className={cn("scrollbar-thin [scrollbar-gutter:stable_both-edges] flex flex-col min-h-0 transition-all duration-300 ease-out", centered ? "p-0" : squeezed ? "py-4 px-1 overflow-x-hidden" : "p-4")}
         style={{ flexGrow: centered ? 0 : 1 }}
         autoScroll={!suppressAutoScroll}
         scrollToBottomOnInitialize={!suppressAutoScroll}
@@ -581,7 +588,7 @@ const Thread = ({
             welcomeMessage ?? emptySessionHint
           )}
         </ThreadPrimitive.Empty>
-        <div ref={contentRef} className={cn("space-y-4 w-full", compact ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "opacity-0"))}>
+        <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "opacity-0"))}>
 
         {hasOlder && <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} />}
         <ThreadPrimitive.Messages
@@ -634,6 +641,7 @@ const Thread = ({
     </ComposerPrimitive.AttachmentDropzone>
     </ThreadPrimitive.Root>
     </NowProvider>
+    </CompactLayoutContext.Provider>
     </MessageCallbacksContext.Provider>
     </HandoffContext.Provider>
     </ArtifactStreamingContext.Provider>

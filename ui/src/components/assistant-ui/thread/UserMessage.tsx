@@ -14,7 +14,7 @@ import { WebPageReplyCard, parseWebPageReplyMarker } from "@/components/chat/Web
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
-import { HandoffContext } from "./contexts";
+import { CompactLayoutContext, HandoffContext } from "./contexts";
 import {
   extractAudioParts,
   extractFileParts,
@@ -40,6 +40,7 @@ import { SmartText, isSystemOriginatedMessage, smartTextComponents } from "./sma
 export const UserMessage = memo(function UserMessage() {
   const message = useMessage();
   const handoff = useContext(HandoffContext);
+  const squeezed = useContext(CompactLayoutContext);
   const { settings: siteSettings, initials: operatorInitials } = useSiteSettings();
   const operatorName = siteSettings.userName || "You";
   const operatorAvatarUrl = siteSettings.userAvatarDataUrl
@@ -220,7 +221,7 @@ export const UserMessage = memo(function UserMessage() {
   if (fileParts.length > 0) {
     return (
       <div className="flex items-start gap-3 flex-row-reverse">
-        <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 mr-0 sm:-mr-11 ring-2 ring-card shadow-sm" draggable={false} />
+        {!squeezed && <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 mr-0 sm:-mr-11 ring-2 ring-card shadow-sm" draggable={false} />}
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
         <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
           {operatorName}
@@ -291,7 +292,7 @@ export const UserMessage = memo(function UserMessage() {
   if (imageParts.length > 0) {
     return (
       <div className="flex items-start gap-3 flex-row-reverse">
-        <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 mr-0 sm:-mr-11 ring-2 ring-card shadow-sm" draggable={false} />
+        {!squeezed && <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 mr-0 sm:-mr-11 ring-2 ring-card shadow-sm" draggable={false} />}
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
         <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
           {operatorName}
@@ -337,7 +338,7 @@ export const UserMessage = memo(function UserMessage() {
 
   return (
     <div className="flex items-start gap-3 flex-row-reverse">
-        <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 mr-0 sm:-mr-11 ring-2 ring-card shadow-sm" draggable={false} />
+        {!squeezed && <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 mr-0 sm:-mr-11 ring-2 ring-card shadow-sm" draggable={false} />}
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
         <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
           {operatorName}

@@ -14,7 +14,7 @@ import {
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
-import { ArtifactStreamingContext } from "./contexts";
+import { ArtifactStreamingContext, CompactLayoutContext } from "./contexts";
 import { ActivityGroup, UserPromptCardWrapper, type ActivityPart } from "./activity";
 import {
   extractAudioParts,
@@ -124,6 +124,7 @@ const MODEL_DIRECTIVE_ACK_RE = /^Model (set to|reset to default)\s.+\.\s*$/;
 export const AssistantMessage = memo(function AssistantMessage() {
   const message = useMessage();
   const artifactStreaming = useContext(ArtifactStreamingContext);
+  const squeezed = useContext(CompactLayoutContext);
   const { segments, isRunning } = useMessageSegments(message);
 
   // Model-directive ack messages ("Model set to ...") render nothing. Detect it
@@ -208,13 +209,17 @@ export const AssistantMessage = memo(function AssistantMessage() {
 
   return (
     <div className={`flex items-start gap-3 transition-[height] duration-300 ease-in-out ${thinking && !showArtifactIndicator ? "h-[40px]" : ""}`}>
-      <img
-        src={senderAvatarUrl}
-        alt={senderDisplayName}
-        onError={handleAvatarError(senderAgent ?? { name: senderDisplayName })}
-        className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm"
-        draggable={false}
-      />
+      {/* Squeezed side-chat (next to a wide preview): drop the avatar, keep
+          the name -- the narrow column has no room for it. */}
+      {!squeezed && (
+        <img
+          src={senderAvatarUrl}
+          alt={senderDisplayName}
+          onError={handleAvatarError(senderAgent ?? { name: senderDisplayName })}
+          className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm"
+          draggable={false}
+        />
+      )}
       <MessagePrimitive.Root className="group flex-1 min-w-0">
         <div className="text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight">
           {senderDisplayName}
