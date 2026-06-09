@@ -47,6 +47,29 @@ export default function UrlPreviewPane({
     setReloadCounter((c) => c + 1);
   }, []);
 
+  const handleIframeLoad = useCallback(() => {
+    setLoading(false);
+    // A host_site mount that has been unmounted/expired serves a text/plain
+    // 404 "file not found" page (plugin/src/tools/host-site.ts). This happens
+    // e.g. when the picker mount is torn down but the pane still points at it,
+    // or a live-reload refresh fires against a dead mount. Leaving the operator
+    // staring at that error is worse than nothing -- detect it and close the
+    // pane. Same-origin __files__ mounts are readable; the agent's next
+    // preview_url for the real mount reopens the pane. Cross-origin external
+    // previews throw on contentDocument access and are left untouched.
+    try {
+      const doc = iframeRef.current?.contentDocument;
+      if (doc && doc.contentType === "text/plain") {
+        const text = (doc.body?.textContent ?? "").trim();
+        if (/^file not found/i.test(text)) {
+          onClose();
+        }
+      }
+    } catch {
+      /* cross-origin frame -- cannot inspect, nothing to do */
+    }
+  }, [onClose]);
+
   useEffect(() => {
     setLoading(true);
   }, [url]);
@@ -160,7 +183,7 @@ export default function UrlPreviewPane({
             key={`${url}#${reloadCounter}`}
             ref={iframeRef}
             src={url}
-            onLoad={() => setLoading(false)}
+            onLoad={handleIframeLoad}
             className="flex-1 min-h-0 w-full border-0"
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
             title="URL Preview"

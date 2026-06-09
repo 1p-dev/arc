@@ -86,9 +86,22 @@ operator: clicks through, hits Build → Easy.reply("Brief ready", { ...brief...
 ↓
 you:  [[e:web-page-reply]] arrives in chat with the structured brief
       host_site({ action: "unmount", id: <options-page id> })
-      workspace_create("the-real-site")  // or reuse, your call
+      workspace_create("the-real-site")  // a FRESH workspace — see below
       ...scaffold the actual site from the brief...
+      host_site({ action: "mount", workspaceId: <real-site id> })
+      preview_url(<the new URL>, { mode: "wide", workspaceId: <real-site id> })  // ALWAYS re-open
 ```
+
+**Build the real site in its own workspace, not the picker's.** The picker's
+preview pane live-reloads on that workspace's file changes. If you reuse the
+picker's workspace, the moment you start writing the real site the pane
+refreshes against the now-unmounted picker mount and shows "file not found" —
+and the operator is left staring at an error until you re-preview.
+
+**After mounting the real site you MUST call `preview_url` for the new mount.**
+The previous preview was a different mount (the picker); unmounting it does not
+update the pane. Do not assume the pane "carried over" — every new mount needs
+its own `preview_url`. Same rule after any later remount.
 
 Skip STEP 0 only when the brief is clearly CLOSED above. "Build me a demo website" is OPEN — the operator didn't tell you what kind. Don't guess.
 
