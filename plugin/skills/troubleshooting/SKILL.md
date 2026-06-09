@@ -80,7 +80,7 @@ Before reaching for admin-level action, check whether the symptom matches a know
 
 **What to do:**
 
-1. Load the toolset: `tools_load({ toolsets: ["temp-session-recovery-66"] })` then reply `NO_REPLY`.
+1. Load the toolset: `tools_load({ toolsets: ["temp-session-recovery-74"] })` then reply `NO_REPLY`.
 2. Dry-run first, scoped to the agent the operator is asking about (usually `main`):
    ```
    oc_session_index_repair({ apply: false, agentId: "main" })

@@ -1,7 +1,7 @@
 /**
- * Session-recovery tools (agency-agent/agency-agent#66).
+ * Session-recovery tools (agency-agent/agency-agent#74).
  *
- * !!! TEMPORARY (TEMPORARY-#66-RECOVERY-TOOLS) !!!
+ * !!! TEMPORARY (TEMPORARY-#74-RECOVERY-TOOLS) !!!
  *
  * These three tools (oc_sessions_repoint, oc_sessions_reload,
  * oc_sessions_cache_status) exist for one reason: the v0.2.15 update flow
@@ -22,7 +22,7 @@
  *         mutators (cleanest long-term path), or
  *     (b) we add a `sessions.recovery.*` namespace on the plugin's own RPC
  *         surface and update the skill to call that instead.
- * - Either way, grep for `TEMPORARY-#66-RECOVERY-TOOLS` to find the three
+ * - Either way, grep for `TEMPORARY-#74-RECOVERY-TOOLS` to find the three
  *   removal sites: this file, the register lines in plugin/index.ts, and
  *   the `export` markers in plugin/src/subagentRuntimeFallback.ts.
  *
@@ -102,7 +102,7 @@ async function withGateway<T>(fn: (client: LoopbackGatewayClient) => Promise<T>)
 }
 
 // ---------------------------------------------------------------------------
-// oc_sessions_repoint -- TEMPORARY-#66-RECOVERY-TOOLS
+// oc_sessions_repoint -- TEMPORARY-#74-RECOVERY-TOOLS
 // ---------------------------------------------------------------------------
 
 export function createSessionsRepointTool() {
@@ -162,7 +162,7 @@ export function createSessionsRepointTool() {
 }
 
 // ---------------------------------------------------------------------------
-// oc_sessions_reload -- TEMPORARY-#66-RECOVERY-TOOLS
+// oc_sessions_reload -- TEMPORARY-#74-RECOVERY-TOOLS
 // ---------------------------------------------------------------------------
 
 export function createSessionsReloadTool() {
@@ -189,7 +189,7 @@ export function createSessionsReloadTool() {
 }
 
 // ---------------------------------------------------------------------------
-// oc_sessions_batch -- TEMPORARY-#66-RECOVERY-TOOLS
+// oc_sessions_batch -- TEMPORARY-#74-RECOVERY-TOOLS
 // ---------------------------------------------------------------------------
 
 interface BatchOp {
@@ -326,7 +326,7 @@ export function createSessionsBatchTool() {
 }
 
 // ---------------------------------------------------------------------------
-// oc_sessions_recover_all -- TEMPORARY-#66-RECOVERY-TOOLS
+// oc_sessions_recover_all -- TEMPORARY-#74-RECOVERY-TOOLS
 // ---------------------------------------------------------------------------
 // Single-call wrapper around oc_sessions_batch that owns the
 // chunk-and-loop work the v0.2.15 procedure used to leave to the agent.
@@ -511,7 +511,7 @@ export function createSessionsRecoverAllTool() {
 }
 
 // ---------------------------------------------------------------------------
-// oc_sessions_adopt -- TEMPORARY-#66-RECOVERY-TOOLS
+// oc_sessions_adopt -- TEMPORARY-#74-RECOVERY-TOOLS
 // ---------------------------------------------------------------------------
 
 export function createSessionsAdoptTool() {
@@ -570,7 +570,7 @@ export function createSessionsAdoptTool() {
 }
 
 // ---------------------------------------------------------------------------
-// oc_sessions_restore_from_archive -- TEMPORARY-#66-RECOVERY-TOOLS
+// oc_sessions_restore_from_archive -- TEMPORARY-#74-RECOVERY-TOOLS
 // ---------------------------------------------------------------------------
 
 export function createSessionsRestoreFromArchiveTool() {
@@ -687,7 +687,7 @@ export function createSessionsRestoreFromArchiveTool() {
 }
 
 // ---------------------------------------------------------------------------
-// oc_sessions_delete -- TEMPORARY-#66-RECOVERY-TOOLS
+// oc_sessions_delete -- TEMPORARY-#74-RECOVERY-TOOLS
 // ---------------------------------------------------------------------------
 
 export function createSessionsDeleteTool() {
@@ -731,7 +731,7 @@ export function createSessionsDeleteTool() {
 }
 
 // ---------------------------------------------------------------------------
-// oc_sessions_cache_status -- TEMPORARY-#66-RECOVERY-TOOLS
+// oc_sessions_cache_status -- TEMPORARY-#74-RECOVERY-TOOLS
 // ---------------------------------------------------------------------------
 
 export function createSessionsCacheStatusTool() {
@@ -753,6 +753,268 @@ export function createSessionsCacheStatusTool() {
       } catch (e) {
         return err("gateway_error", e instanceof Error ? e.message : String(e));
       }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// oc_sessions_find_reset_stubs -- TEMPORARY-#74-RECOVERY-TOOLS
+// ---------------------------------------------------------------------------
+// Detection for the "reset swap" fault that scan-session-divergence.mjs and
+// oc_session_index_repair are BLIND to.
+//
+// A directive-only turn (most commonly `/model`, also `/reset`, channel
+// auto-rotation) can trigger a session RESET: the live transcript is renamed
+// to `<oldId>.jsonl.reset.<ts>` and a fresh EMPTY stub is slotted in under the
+// same sessionKey -- root entry is a gateway-injected ack ("Model set to ..."
+// / "Model reset to default ..."), `parentId:null`, header `cwd:"/app"` (the
+// gateway process dir, not the agent workspace). The four-surface scan reports
+// GREEN because sessions.json + session_index + the binding cache all AGREE on
+// the stub -- they just agree on the wrong file. The chat opens blank and the
+// real conversation sits untouched in the archive next to it.
+//
+// This tool pairs each blank stub with the `.reset`/`.deleted` archive made at
+// the same instant and emits ready-to-apply `oc_sessions_restore_from_archive`
+// proposals. Read-only: it never moves files or touches the index. Pass each
+// proposal to oc_sessions_restore_from_archive to actually reconnect.
+
+interface ResetStubProposal {
+  do: "restore_from_archive";
+  key: string;
+  archive: string;
+  sessionId: string;
+  reason: string;
+  kind: "stub-swap" | "missing-jsonl";
+  stub?: { sessionId: string; bytes: number; cwd: string | null; createdAt: string | null };
+  archiveInfo: { bytes: number; archivedAt: string | null };
+}
+
+// Real conversations dwarf this; only files under it are parsed to decide
+// "is this a content-empty stub?". A blank model-flip stub is ~0.5-3 KB.
+const STUB_MAX_BYTES = 16_384;
+// A reset writes the archive, then creates the stub a beat later. The stub
+// header timestamp lands within this window AFTER the archive's reset ts.
+const RESET_MATCH_WINDOW_MS = 20_000;
+const FIND_HARD_CAP = 2_000;
+
+/** Turn `2026-06-08T12-20-53.328Z` (filename form) into a parseable ISO. */
+function parseArchiveTs(raw: string): number | null {
+  const iso = raw.replace(/T(\d{2})-(\d{2})-(\d{2})/, "T$1:$2:$3");
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+export function createSessionsFindResetStubsTool() {
+  return {
+    name: "oc_sessions_find_reset_stubs",
+    label: "Find Reset-Swapped Chats",
+    description:
+      "Find chats that open BLANK because a reset (usually a `/model` switch) archived the real transcript to `.reset.<ts>` and swapped in an empty stub. These are INVISIBLE to scan-session-divergence / oc_session_index_repair because all four surfaces agree on the stub (the live JSONL exists, sessions.json + index + cache all point at it) -- it's just empty (root = 'Model set to ...', header cwd '/app'). This tool pairs each blank stub with the archive made at the same instant and returns ready-to-apply `oc_sessions_restore_from_archive` proposals {key, archive, sessionId}. Read-only -- it moves no files. Also catches Class 2a (sessions.json points at a missing JSONL that has a matching archive). Run this whenever a chat 'opens but is empty / only shows model-switch lines' or after the index-repair pass still leaves a chat blank.",
+    parameters: {
+      type: "object",
+      properties: {
+        agentId: {
+          type: "string",
+          description: "Agent whose sessions to scan (default 'main').",
+        },
+        sessionKeyPrefix: {
+          type: "string",
+          description:
+            "Optional filter, e.g. 'agent:main:aa:' to scan only webchat sessions and skip cron/flowdown/subagent keys.",
+        },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      const agentId =
+        typeof params.agentId === "string" && params.agentId.trim()
+          ? params.agentId.trim()
+          : "main";
+      const keyPrefix =
+        typeof params.sessionKeyPrefix === "string" ? params.sessionKeyPrefix.trim() : "";
+
+      const fs = await import("node:fs");
+      const path = await import("node:path");
+      const os = await import("node:os");
+
+      const stateDir = process.env.OPENCLAW_STATE_DIR?.trim() || path.join(os.homedir(), ".openclaw");
+      const sessionsDir = path.join(stateDir, "agents", agentId, "sessions");
+      const indexPath = path.join(sessionsDir, "sessions.json");
+      if (!fs.existsSync(indexPath)) {
+        return err("no_sessions_json", `no sessions.json at ${indexPath}`);
+      }
+
+      let index: Record<string, { sessionId?: unknown }>;
+      try {
+        index = JSON.parse(fs.readFileSync(indexPath, "utf8"));
+      } catch (e) {
+        return err("sessions_json_unparseable", e instanceof Error ? e.message : String(e));
+      }
+
+      // Index the archives once: sid -> best (largest) archive, plus a flat
+      // list for timestamp matching.
+      const archiveRe = /^(.+)\.jsonl\.(reset|deleted)\.(.+)$/;
+      interface Arch { path: string; sid: string; tsMs: number | null; bytes: number }
+      const archives: Arch[] = [];
+      const archiveBySid = new Map<string, Arch>();
+      let dirEntries: string[] = [];
+      try {
+        dirEntries = fs.readdirSync(sessionsDir);
+      } catch (e) {
+        return err("sessions_dir_unreadable", e instanceof Error ? e.message : String(e));
+      }
+      for (const name of dirEntries) {
+        const m = archiveRe.exec(name);
+        if (!m) continue;
+        const full = path.join(sessionsDir, name);
+        let bytes = 0;
+        try {
+          bytes = fs.statSync(full).size;
+        } catch {
+          continue;
+        }
+        const a: Arch = { path: full, sid: m[1], tsMs: parseArchiveTs(m[3]), bytes };
+        archives.push(a);
+        const prev = archiveBySid.get(a.sid);
+        if (!prev || a.bytes > prev.bytes) archiveBySid.set(a.sid, a);
+      }
+
+      const proposals: ResetStubProposal[] = [];
+      let scanned = 0;
+      let stubsSeen = 0;
+      let capHit = false;
+
+      for (const [key, entry] of Object.entries(index)) {
+        if (keyPrefix && !key.startsWith(keyPrefix)) continue;
+        const sessionId = typeof entry?.sessionId === "string" ? entry.sessionId : "";
+        if (!sessionId) continue; // empty sessionId is Class 3 -- oc_session_index_repair's job
+        scanned++;
+        if (scanned > FIND_HARD_CAP) {
+          capHit = true;
+          break;
+        }
+        const livePath = path.join(sessionsDir, `${sessionId}.jsonl`);
+
+        // --- Class 2a: live JSONL missing but an archive for THIS sessionId exists ---
+        if (!fs.existsSync(livePath)) {
+          const arch = archiveBySid.get(sessionId);
+          if (arch) {
+            proposals.push({
+              do: "restore_from_archive",
+              key,
+              archive: arch.path,
+              sessionId,
+              kind: "missing-jsonl",
+              reason: "sessions.json points at a missing JSONL; a matching archive exists on disk",
+              archiveInfo: {
+                bytes: arch.bytes,
+                archivedAt: arch.tsMs ? new Date(arch.tsMs).toISOString() : null,
+              },
+            });
+          }
+          continue;
+        }
+
+        // --- Class 5: live JSONL exists but is a content-empty reset stub ---
+        let bytes = 0;
+        try {
+          bytes = fs.statSync(livePath).size;
+        } catch {
+          continue;
+        }
+        if (bytes > STUB_MAX_BYTES) continue; // real content -- not a stub
+
+        // Parse the small file: is it directives-only?
+        let realTurns = 0;
+        let headerCwd: string | null = null;
+        let headerTs: number | null = null;
+        let sawHeader = false;
+        try {
+          const lines = fs.readFileSync(livePath, "utf8").split("\n");
+          for (const line of lines) {
+            const t = line.trim();
+            if (!t) continue;
+            let o: any;
+            try {
+              o = JSON.parse(t);
+            } catch {
+              continue;
+            }
+            if (o?.type === "session") {
+              sawHeader = true;
+              headerCwd = typeof o.cwd === "string" ? o.cwd : null;
+              headerTs = typeof o.timestamp === "string" ? Date.parse(o.timestamp) : null;
+              continue;
+            }
+            const msg = o?.message;
+            if (!msg || typeof msg !== "object") continue;
+            if (msg.role === "user") {
+              const c = msg.content;
+              const txt =
+                typeof c === "string"
+                  ? c
+                  : Array.isArray(c) && c[0]?.text
+                    ? String(c[0].text)
+                    : "";
+              if (!txt.startsWith("/model") && !txt.includes("[[oc:")) realTurns++;
+            } else if (msg.role === "assistant") {
+              // A directive ack is gateway-injected; a real reply has a real model.
+              if (msg.model && msg.model !== "gateway-injected") realTurns++;
+            }
+          }
+        } catch {
+          continue;
+        }
+        if (!sawHeader || realTurns > 0) continue; // has real conversation -- not a blank stub
+        stubsSeen++;
+
+        // Pair with the archive written at the reset instant (just before the
+        // stub's creation). Prefer the largest such archive (the real chat).
+        if (headerTs == null) continue;
+        let best: Arch | null = null;
+        for (const a of archives) {
+          if (a.tsMs == null) continue;
+          const delta = headerTs - a.tsMs; // stub created just after the reset archive
+          if (delta < -2_000 || delta > RESET_MATCH_WINDOW_MS) continue;
+          if (a.bytes <= bytes) continue; // archive must hold more than the stub
+          if (!best || a.bytes > best.bytes) best = a;
+        }
+        if (!best) continue;
+
+        proposals.push({
+          do: "restore_from_archive",
+          key,
+          archive: best.path,
+          sessionId: best.sid,
+          kind: "stub-swap",
+          reason:
+            "live transcript is a blank reset stub (directives only); a larger archive was created at the same instant",
+          stub: {
+            sessionId,
+            bytes,
+            cwd: headerCwd,
+            createdAt: headerTs ? new Date(headerTs).toISOString() : null,
+          },
+          archiveInfo: {
+            bytes: best.bytes,
+            archivedAt: best.tsMs ? new Date(best.tsMs).toISOString() : null,
+          },
+        });
+      }
+
+      return ok({
+        agentId,
+        sessionsDir,
+        scanned,
+        archivesOnDisk: archives.length,
+        stubsSeen,
+        proposalsCount: proposals.length,
+        capHit,
+        proposals,
+        note:
+          proposals.length > 0
+            ? "Apply each proposal with oc_sessions_restore_from_archive({ key, archive, sessionId }). Read the archive header / a few turns first to confirm it's the right conversation."
+            : "No reset-swapped chats found. If a chat still opens blank, check oc_session_index_repair (Class 3) or scan-session-divergence for Class 1/2.",
+      });
     },
   };
 }

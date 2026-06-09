@@ -119,7 +119,7 @@ export async function createLoopbackGatewaySubagentBackend(params: {
 /**
  * Open a one-shot loopback gateway client authenticated as an admin operator.
  * Exposed for the temporary session-recovery tools in `tools/session-recovery.ts`
- * (agency-agent/agency-agent#66). Drop the `export` back to default visibility
+ * (agency-agent/agency-agent#74). Drop the `export` back to default visibility
  * when those tools are removed.
  */
 export async function connectGatewayClient(params: {

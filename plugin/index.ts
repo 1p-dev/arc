@@ -87,7 +87,7 @@ import { createFlowPatchTool } from "./src/runtime/flowPatchTool.js";
 import { createFlowInstantiateTool } from "./src/runtime/flowInstantiateTool.js";
 import { createFlowStepTool } from "./src/tools/flow-step.js";
 import { createFlowResponseTool } from "./src/runtime/flowResponseTool.js";
-// TEMPORARY-#66-RECOVERY-TOOLS -- see plugin/src/tools/session-recovery.ts.
+// TEMPORARY-#74-RECOVERY-TOOLS -- see plugin/src/tools/session-recovery.ts.
 import {
   createSessionsRepointTool,
   createSessionsReloadTool,
@@ -97,6 +97,7 @@ import {
   createSessionsBatchTool,
   createSessionsRecoverAllTool,
   createSessionsRestoreFromArchiveTool,
+  createSessionsFindResetStubsTool,
 } from "./src/tools/session-recovery.js";
 import {
   registerModelCacheFlushMethod,
@@ -246,9 +247,9 @@ const teamOrchestration = {
     // populate it in two tool calls.
     api.registerTool((_ctx: any) => createContactListsManageToolV4("default"));
 
-    // TEMPORARY-#66-RECOVERY-TOOLS -- session-recovery tools wrapping the
+    // TEMPORARY-#74-RECOVERY-TOOLS -- session-recovery tools wrapping the
     // new sessions.repoint / sessions.reload / sessions.cache_status
-    // gateway RPCs. Toolset id `temp-session-recovery-66` for visual
+    // gateway RPCs. Toolset id `temp-session-recovery-74` for visual
     // grouping. Remove once the gateway tool's enum is extended (g1 fork)
     // or a plugin RPC namespace replaces them. See
     // plugin/src/tools/session-recovery.ts for full context.
@@ -261,6 +262,7 @@ const teamOrchestration = {
     api.registerTool((_ctx: any) => createSessionsBatchTool());
     api.registerTool((_ctx: any) => createSessionsRecoverAllTool());
     api.registerTool((_ctx: any) => createSessionsRestoreFromArchiveTool());
+    api.registerTool((_ctx: any) => createSessionsFindResetStubsTool());
     // Permanent in-process repair -- runs alongside the temp WS tools.
     api.registerTool((_ctx: any) => createSessionIndexRepairTool());
     // Zero-param context-usage self-check, force-loaded for every

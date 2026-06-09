@@ -27,13 +27,13 @@ A "chat" in this system is a session whose state lives across **four surfaces**.
 
    Entries may also carry a `sessionFile` field (an absolute path to the JSONL — redundant with `sessionId` but stored independently). The `oc_sessions_repoint` tool drops this field whenever it touches an entry. New writes still set it for now; a follow-up patch will stop writing it entirely. If you see an entry where `sessionFile !== path.join(<sessions-dir>, sessionId + ".jsonl")`, that's the classic "messages appear then vanish on refresh" bug — `oc_sessions_repoint({ key, sessionId })` (same sessionId is intentional) cleans it up as a side effect.
 
-4. **In-process binding cache** — the gateway holds a bounded LRU map (max 1024 entries) of resolved transcript paths → sessionKeys, populated lazily. **SIGUSR1 reload does not invalidate it.** Three temporary recovery tools cover the operational gaps (toolset `temp-session-recovery-66`):
+4. **In-process binding cache** — the gateway holds a bounded LRU map (max 1024 entries) of resolved transcript paths → sessionKeys, populated lazily. **SIGUSR1 reload does not invalidate it.** Three temporary recovery tools cover the operational gaps (toolset `temp-session-recovery-74`):
 
    - `oc_sessions_reload` — clear the cache without restarting the gateway. Returns the post-clear status.
    - `oc_sessions_repoint` — clears the cache as part of an atomic sessionId swap (preferred when you also need to repoint).
    - `oc_sessions_cache_status` — inspect size / hits / misses / evictions / hit rate without grepping logs. Use to spot a cache that's running hot or rolling its cap.
 
-   Each tool wraps the matching gateway RPC (`sessions.reload` / `sessions.repoint` / `sessions.cache_status`). Load the toolset once at the start of a heal session: `tools_load({ toolsets: ["temp-session-recovery-66"] })` — loading auto-continues and the next turn fires with the schemas attached.
+   Each tool wraps the matching gateway RPC (`sessions.reload` / `sessions.repoint` / `sessions.cache_status`). Load the toolset once at the start of a heal session: `tools_load({ toolsets: ["temp-session-recovery-74"] })` — loading auto-continues and the next turn fires with the schemas attached.
 
    A full in-process restart still works as a fallback but is no longer the only option. If on-disk indexes are correct but the cache holds an old path, new writes go to the cached path while reads come from disk — symptom is "messages appear then vanish on refresh".
 
@@ -75,6 +75,56 @@ Hold true when a session is healthy. Each broken invariant maps to a class of fa
 - SessionId-only repairs preserve `updatedAt` and `lastTextAt`; old chats must not jump to the top of recents just because an index row was repaired.
 - The binding cache in the running gateway is consistent with `sessions.json` (only checkable by restart, since the cache is not externally inspectable).
 
+## The reset swap — surfaces agree, chat still blank (the model-switch trap)
+
+There is one fault the four invariants above do NOT catch, because nothing
+disagrees. A **reset** does not just re-point an index — it archives the live
+transcript to `<oldSessionId>.jsonl.reset.<ts>` and creates a **fresh empty
+stub** that the sessionKey now legitimately owns. sessions.json, session_index,
+and the binding cache all agree on the stub. `scan-session-divergence.mjs`
+(Class 1-4) and `oc_session_index_repair` report **green**. The chat opens, and
+it is blank — because the real conversation is sitting in the archive next to
+it, not lost but detached.
+
+**A `/model` switch is enough to trigger this.** The operator types `/model X`
+(or the UI sends it), a reset fires, and the chat they were in goes blank. Other
+triggers: `/reset`, `/new`, channel auto-rotation. The signature of a reset
+stub:
+
+- The live JSONL is tiny (a few hundred bytes to ~3 KB).
+- Its root entry is a gateway-injected directive ack — text `Model set to ...`
+  or `Model reset to default ...`, `parentId:null`, `model:"gateway-injected"`.
+- The session header `cwd` is **`/app`** (the gateway process dir) rather than
+  the agent workspace (`.../workspaces/<agent>`). A real run cds into the
+  workspace; the directive-only reset path does not. `cwd:"/app"` is the
+  fastest visual tell.
+- A sibling `<otherId>.jsonl.reset.<ts>` archive exists whose timestamp is the
+  same instant as the stub's `createdAt` (the reset archived, then created the
+  stub a beat later).
+
+**Detect them in one call** with `oc_sessions_find_reset_stubs` (in the
+`temp-session-recovery-74` toolset):
+
+```
+oc_sessions_find_reset_stubs({ agentId: "main", sessionKeyPrefix: "agent:main:aa:" })
+```
+
+It pairs each blank stub with the archive made at the same instant and returns
+ready-to-apply `restore_from_archive` proposals `{ key, archive, sessionId }`
+(sessionId is the archive's header id, not the stub's). It is read-only.
+
+**Restore** each proposal — after reading the archive header / a few turns to
+confirm it is the right conversation:
+
+```
+oc_sessions_restore_from_archive({ key, archive, sessionId })
+```
+
+This renames the archive back into place and repoints the sessionKey at it; the
+empty stub is left orphaned (harmless). Do NOT run `oc_session_index_repair`
+expecting it to find these — it only fixes empty/missing `sessionId`, and a
+reset stub has a perfectly valid one.
+
 ## Recovery is restoring agreement
 
 Pure index/cache faults never destroy data — JSONLs are append-only and reset/delete operations rename rather than truncate. Recovery is making the surfaces agree again. The general shape:
@@ -104,7 +154,7 @@ Use `oc_session_index_repair` when `session_index.sessionId` is empty but `sessi
 Load the recovery toolset once:
 
 ```
-tools_load({ toolsets: ["temp-session-recovery-66"] })
+tools_load({ toolsets: ["temp-session-recovery-74"] })
 ```
 
 Dry-run first, scoped as tightly as the symptom allows:
@@ -143,6 +193,7 @@ Each row is: the symptom the operator reports → which invariant is broken → 
 | "My new messages went into the wrong chat" | A reset created a new JSONL but the operator kept typing in the old URL; the cached binding routed writes correctly but the JSONL the operator is reading is the archived one. | Same as row 1 — promote the active JSONL into the URL's sessionId via `oc_sessions_repoint`, archive what isn't wanted. |
 | Two URLs show the same conversation | sessions.json has duplicate `sessionId` values for different sessionKeys. | Decide which sessionKey owns the JSONL. `oc_sessions_repoint({ key: <other-key>, sessionId: <different-sessionId> })` — point the other one at an empty stub, or mark `deletedAt`. Never leave two sessionKeys writing to the same JSONL — interleaved writes corrupt the parent chain. |
 | "My title is right but the chat is empty" | Indexes have correct metadata, but the JSONL is empty or truncated (e.g. compaction failed mid-write). | The transcript itself is gone or unreadable. Look in `.reset.<ts>` and `.deleted.<ts>` archives whose `createdAt` matches. If none, the conversation is genuinely lost — tell the operator. |
+| "Chat opens but only shows model-switch lines / went blank after I changed model" | **Reset swap.** A `/model` switch (or `/reset` / `/new` / auto-rotation) reset the session: the real transcript was archived to `<id>.jsonl.reset.<ts>` and an empty stub (`cwd:/app`, root `Model set to ...`) took its place under the same URL. All four surfaces agree on the stub, so the divergence scan is green. | Run `oc_sessions_find_reset_stubs` to pair the stub with its archive, then `oc_sessions_restore_from_archive({ key, archive, sessionId })`. See "The reset swap" section above. |
 | "Search shows my chats but the sidebar only shows a few" | Sidebar recents are a limited `session_index.list` window, and hidden/system rows are being filtered after the limit or not filtered at all. | Check `session_index` row mix by agent/sessionKey. Filter `passthrough`, `:flowdown:`, `:cron:`, and `:subagent:` before the limit. This is a sidebar/index projection fix, not a transcript recovery. |
 
 ## Guardrails (worth keeping in mind even if obvious)
@@ -151,7 +202,7 @@ Each row is: the symptom the operator reports → which invariant is broken → 
   - `oc_sessions_repoint({ key, sessionId })` — to swap a sessionKey at a different transcript file (and drop any stale `sessionFile` field as a side effect).
   - `oc_sessions_delete({ key })` — to mark a sessionKey deleted across both stores. Pass `deleteTranscript: true` only if you also want to archive the JSONL on disk (rare).
   - `oc_sessions_reload({})` — to clear the binding cache without restarting.
-  Load them once via `tools_load({ toolsets: ["temp-session-recovery-66"] })` — loading auto-continues and the schemas attach for the rest of the session.
+  Load them once via `tools_load({ toolsets: ["temp-session-recovery-74"] })` — loading auto-continues and the schemas attach for the rest of the session.
 - **Never edit a JSONL while a session is actively being written to.** Interleaved writes from the gateway will lose messages. If the operator is actively chatting, ask them to stop, OR fix the session that is *not* being used.
 - **Never delete a stub or an archive during recovery.** Rename it aside. You may need to revert.
 - **Don't try to merge two JSONLs by hand.** The `parentId` chain has to stay consistent; a manual splice usually produces a hidden break that the runtime silently tolerates until weeks later.
