@@ -25,6 +25,7 @@ import {
   ENGAGEMENT_WINDOW_MS,
   isOperatorEngaged,
   lastOperatorMessageMs,
+  wasSessionInterruptedByOperator,
 } from "./operator-engagement.js";
 import type { CompletionDelivery, Job, Task, TaskResumeNudge } from "./types.js";
 
@@ -115,6 +116,29 @@ async function alertOperator(job: Job, message: string): Promise<void> {
     readBy: [],
   });
   await saveMessages(job.id, msgs);
+}
+
+async function pauseForOperatorSteering(
+  job: Job,
+  sessionKey: string,
+  reason: string,
+  log: TaggedLogger,
+): Promise<void> {
+  const nowIso = new Date().toISOString();
+  job.orchestrator = {
+    ...job.orchestrator,
+    needsResume: false,
+    needsResumeReason: undefined,
+    needsResumeSince: undefined,
+    needsOperatorAt: job.orchestrator?.needsOperatorAt ?? nowIso,
+    needsOperatorReason: job.orchestrator?.needsOperatorReason ?? reason,
+  };
+  job.updatedAt = nowIso;
+  await saveJob(job);
+  log.infoDedup(
+    { evt: "operator-steering-pause", job: job.id, session: sessionKey, sig: `${job.id}:${sessionKey}` },
+    reason,
+  );
 }
 
 async function resetTask(job: Job, task: Task, tasks: Task[], reason: string, log: TaggedLogger): Promise<void> {
@@ -641,11 +665,23 @@ export async function checkJob(
     // max-attempt + operator-alert safety net still triggers if this
     // engagement gate keeps the task pinned past reasonable limits.
     if (task.sessionKey && isOperatorEngaged(task.sessionKey)) {
-      log.infoDedup(
-        { evt: "task-operator-engaged", job: job.id, task: task.id, sig: task.id },
-        "task under operator control; deferring stuck-claimed recovery",
+      await pauseForOperatorSteering(
+        job,
+        task.sessionKey,
+        `Operator is steering task "${task.title}" directly; auto-recovery paused.`,
+        log,
       );
-      continue;
+      return;
+    }
+
+    if (task.sessionKey && wasSessionInterruptedByOperator(task.sessionKey)) {
+      await pauseForOperatorSteering(
+        job,
+        task.sessionKey,
+        `Operator interrupted task "${task.title}"; awaiting further instruction before auto-resume.`,
+        log,
+      );
+      return;
     }
 
     const mins = Math.round(age / 60_000);
@@ -683,11 +719,23 @@ export async function checkJob(
     // Same engagement gate as for claimed tasks -- a planner the
     // operator is talking to should not be reset under them.
     if (task.sessionKey && isOperatorEngaged(task.sessionKey)) {
-      log.infoDedup(
-        { evt: "task-operator-engaged", job: job.id, task: task.id, sig: task.id },
-        "task under operator control; deferring stuck-planning recovery",
+      await pauseForOperatorSteering(
+        job,
+        task.sessionKey,
+        `Operator is steering planning task "${task.title}" directly; auto-recovery paused.`,
+        log,
       );
-      continue;
+      return;
+    }
+
+    if (task.sessionKey && wasSessionInterruptedByOperator(task.sessionKey)) {
+      await pauseForOperatorSteering(
+        job,
+        task.sessionKey,
+        `Operator interrupted planning task "${task.title}"; awaiting further instruction before auto-resume.`,
+        log,
+      );
+      return;
     }
 
     const reason = "Task stuck in planning (no activity for 10m)";
@@ -786,6 +834,24 @@ export async function checkJob(
         if (tsMs > latestActivityMs) latestActivityMs = tsMs;
       }
       if (latestActivityMs > 0 && now - latestActivityMs < STALE_RUN_GRACE_MS) continue;
+      if (run.coordinatorSessionKey && wasSessionInterruptedByOperator(run.coordinatorSessionKey)) {
+        await pauseForOperatorSteering(
+          job,
+          run.coordinatorSessionKey,
+          `Operator interrupted coordinator run ${run.id}; awaiting further instruction before auto-resume.`,
+          log,
+        );
+        return;
+      }
+      if (run.coordinatorSessionKey && isOperatorEngaged(run.coordinatorSessionKey)) {
+        await pauseForOperatorSteering(
+          job,
+          run.coordinatorSessionKey,
+          `Operator is steering coordinator run ${run.id}; auto-resume paused.`,
+          log,
+        );
+        return;
+      }
       needsResume = true;
       resumeReason =
         `Run ${run.id} has all tasks terminal but is still active. ` +

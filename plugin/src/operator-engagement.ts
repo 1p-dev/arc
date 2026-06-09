@@ -24,7 +24,7 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 /**
  * Whitelist of prefixes that mark a user-role transcript entry as a
@@ -100,7 +100,7 @@ function resolveTranscriptPathForSession(sessionKey: string): string | null {
     const sessionFile = entry.sessionFile
       ?? (entry.sessionId ? join(homedir(), ".openclaw", "agents", agentId, "sessions", `${entry.sessionId}.jsonl`) : undefined);
     if (!sessionFile) return null;
-    return sessionFile.startsWith("/") ? sessionFile : join(homedir(), ".openclaw", sessionFile);
+    return isAbsolute(sessionFile) ? sessionFile : join(homedir(), ".openclaw", sessionFile);
   } catch {
     return null;
   }
@@ -123,10 +123,50 @@ function extractUserText(msg: { role?: unknown; content?: unknown }): string | n
   return null;
 }
 
+function messageFromTranscriptLine(parsed: unknown): { role?: unknown; content?: unknown; timestamp?: unknown; createdAt?: unknown } | null {
+  if (!parsed || typeof parsed !== "object") return null;
+  const record = parsed as Record<string, unknown>;
+  const nested = record.message;
+  if (nested && typeof nested === "object") {
+    return nested as { role?: unknown; content?: unknown; timestamp?: unknown; createdAt?: unknown };
+  }
+  return record as { role?: unknown; content?: unknown; timestamp?: unknown; createdAt?: unknown };
+}
+
+function timestampMsFromTranscriptLine(
+  parsed: unknown,
+  msg?: { timestamp?: unknown; createdAt?: unknown } | null,
+): number | null {
+  const record = parsed && typeof parsed === "object" ? parsed as Record<string, unknown> : {};
+  const ts = msg?.timestamp ?? msg?.createdAt ?? record.timestamp ?? record.createdAt;
+  const tsMs = typeof ts === "number" ? ts : ts ? new Date(String(ts)).getTime() : NaN;
+  return Number.isNaN(tsMs) ? null : tsMs;
+}
+
+function isAbortTranscriptLine(parsed: unknown): boolean {
+  if (!parsed || typeof parsed !== "object") return false;
+  const record = parsed as Record<string, unknown>;
+  if (record.type === "custom" && record.customType === "openclaw:prompt-error") {
+    const data = record.data;
+    return Boolean(data && typeof data === "object" && (data as Record<string, unknown>).error === "aborted");
+  }
+  const msg = messageFromTranscriptLine(parsed);
+  if (!msg || msg.role !== "toolResult") return false;
+  const content = msg.content;
+  if (!Array.isArray(content)) return false;
+  return content.some((part) =>
+    part &&
+    typeof part === "object" &&
+    typeof (part as { text?: unknown }).text === "string" &&
+    /\bAborted\b/.test((part as { text: string }).text)
+  );
+}
+
 interface CachedScan {
   mtimeMs: number;
   size: number;
   lastOperatorMessageMs: number | null;
+  lastAbortMs: number | null;
 }
 
 const SCAN_CACHE: Map<string, CachedScan> =
@@ -144,56 +184,72 @@ const SCAN_CACHE: Map<string, CachedScan> =
  * recovery behaviour. We never block recovery on a scan failure.
  */
 export function lastOperatorMessageMs(sessionKey: string): number | null {
-  if (!sessionKey) return null;
+  return scanSessionActivity(sessionKey).lastOperatorMessageMs;
+}
+
+export function lastAbortMs(sessionKey: string): number | null {
+  return scanSessionActivity(sessionKey).lastAbortMs;
+}
+
+function scanSessionActivity(sessionKey: string): Pick<CachedScan, "lastOperatorMessageMs" | "lastAbortMs"> {
+  const empty = { lastOperatorMessageMs: null, lastAbortMs: null };
+  if (!sessionKey) return empty;
   const transcriptPath = resolveTranscriptPathForSession(sessionKey);
-  if (!transcriptPath) return null;
+  if (!transcriptPath) return empty;
 
   let stats;
   try {
     stats = statSync(transcriptPath);
   } catch {
-    return null;
+    return empty;
   }
 
   const cached = SCAN_CACHE.get(transcriptPath);
   if (cached && cached.mtimeMs === stats.mtimeMs && cached.size === stats.size) {
-    return cached.lastOperatorMessageMs;
+    return {
+      lastOperatorMessageMs: cached.lastOperatorMessageMs,
+      lastAbortMs: cached.lastAbortMs,
+    };
   }
 
   let raw: string;
   try {
     raw = readFileSync(transcriptPath, "utf-8");
   } catch {
-    return null;
+    return empty;
   }
 
   const lines = raw.split("\n");
-  let latest: number | null = null;
+  let latestOperator: number | null = null;
+  let latestAbort: number | null = null;
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i];
     if (!line) continue;
-    let msg: { role?: unknown; content?: unknown; timestamp?: unknown; createdAt?: unknown };
+    let parsed: unknown;
     try {
-      msg = JSON.parse(line);
+      parsed = JSON.parse(line);
     } catch {
       continue;
     }
+    if (latestAbort === null && isAbortTranscriptLine(parsed)) {
+      latestAbort = timestampMsFromTranscriptLine(parsed);
+    }
+    const msg = messageFromTranscriptLine(parsed);
+    if (!msg) continue;
     const text = extractUserText(msg);
-    if (text === null) continue;
-    if (isSyntheticUserMessage(text)) continue;
-    const ts = msg.timestamp ?? msg.createdAt;
-    const tsMs = typeof ts === "number" ? ts : ts ? new Date(String(ts)).getTime() : NaN;
-    if (Number.isNaN(tsMs)) continue;
-    latest = tsMs;
-    break;
+    if (latestOperator === null && text !== null && !isSyntheticUserMessage(text)) {
+      latestOperator = timestampMsFromTranscriptLine(parsed, msg);
+    }
+    if (latestOperator !== null && latestAbort !== null) break;
   }
 
   SCAN_CACHE.set(transcriptPath, {
     mtimeMs: stats.mtimeMs,
     size: stats.size,
-    lastOperatorMessageMs: latest,
+    lastOperatorMessageMs: latestOperator,
+    lastAbortMs: latestAbort,
   });
-  return latest;
+  return { lastOperatorMessageMs: latestOperator, lastAbortMs: latestAbort };
 }
 
 /**
@@ -206,4 +262,11 @@ export function isOperatorEngaged(sessionKey: string, windowMs: number = ENGAGEM
   const latest = lastOperatorMessageMs(sessionKey);
   if (latest === null) return false;
   return Date.now() - latest < windowMs;
+}
+
+export function wasSessionInterruptedByOperator(sessionKey: string): boolean {
+  const latestAbort = lastAbortMs(sessionKey);
+  if (latestAbort === null) return false;
+  const latestOperator = lastOperatorMessageMs(sessionKey);
+  return latestOperator === null || latestAbort >= latestOperator;
 }
