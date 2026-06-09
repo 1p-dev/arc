@@ -959,8 +959,13 @@ export default function Sidebar() {
 
       </nav>
 
-      {/* Recent chats -- virtual scrolled, fills remaining space */}
-      {(!collapsed || mobileOpen) && <SidebarRecentChats />}
+      {/* Recent chats -- virtual scrolled, fills remaining space. Kept mounted
+          and merely hidden when collapsed (display:none via `hidden`, layout-
+          transparent via `contents` when shown) so expanding doesn't re-mount
+          and re-fetch the list -- that re-draw was the jerk on open. */}
+      <div className={collapsed && !mobileOpen ? "hidden" : "contents"}>
+        <SidebarRecentChats />
+      </div>
 
       {/*
        * Bottom-pinned unified user card. One row: avatar + name/role
@@ -1124,7 +1129,7 @@ export default function Sidebar() {
 
 
       {!overrideHidden && <aside
-        className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-full overflow-hidden relative shrink-0 transition-[width,border] duration-75 ${
+        className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-full overflow-hidden relative shrink-0 ${
           collapsed ? "w-[54px]" : ""
         }`}
         style={!collapsed ? { width: sidebarWidth } : undefined}
