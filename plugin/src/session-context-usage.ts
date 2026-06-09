@@ -37,6 +37,15 @@ export interface SessionContextUsage {
   /** Provider reported by `sessions.json` (e.g. `anthropic`, `xai`, `openai-codex`). */
   modelProvider: string | null;
   /**
+   * Per-session model override (bare model id). Set the instant the operator
+   * switches model (`/model` directive or sessions.patch) -- BEFORE any turn
+   * runs on it, whereas `model` above only catches up after the next completed
+   * turn. "What is this session running on" should prefer this when present.
+   */
+  modelOverride: string | null;
+  /** Per-session provider override, set alongside `modelOverride`. */
+  providerOverride: string | null;
+  /**
    * Context window for the active model in tokens, as resolved by OpenClaw
    * when the session last ran. `null` when the session entry has no model
    * pinned yet (very new sessions) or the catalogue omitted the field.
@@ -75,17 +84,26 @@ export async function getSessionContextUsage(
 ): Promise<SessionContextUsage | null> {
   if (!sessionKey) return null;
   const row = sessionIndexGet(sessionKey);
-  if (!row) return null;
 
   let model: string | null = null;
   let modelProvider: string | null = null;
+  let modelOverride: string | null = null;
+  let providerOverride: string | null = null;
   let contextWindow: number | null = null;
+  let hasSessionEntry = false;
   try {
     const store = await loadSessionStore();
     const meta = store[sessionKey];
     if (meta) {
+      hasSessionEntry = true;
       model = typeof meta.model === "string" ? meta.model : null;
       modelProvider = typeof meta.modelProvider === "string" ? meta.modelProvider : null;
+      modelOverride =
+        typeof meta.modelOverride === "string" && meta.modelOverride ? meta.modelOverride : null;
+      providerOverride =
+        typeof meta.providerOverride === "string" && meta.providerOverride
+          ? meta.providerOverride
+          : null;
       if (typeof meta.contextTokens === "number" && meta.contextTokens > 0) {
         contextWindow = meta.contextTokens;
       }
@@ -94,8 +112,14 @@ export async function getSessionContextUsage(
     // Best-effort -- the index row is still useful without the model info.
   }
 
-  const lastTurn = row.lastTurnPromptTokens || 0;
-  const cumulative = row.inputTokens || 0;
+  // A session that exists in sessions.json but has no index row yet (brand-new
+  // chat, or the first turn after a model switch hasn't completed) still has
+  // useful model/override info -- return it with zeroed token figures rather
+  // than nothing.
+  if (!row && !hasSessionEntry) return null;
+
+  const lastTurn = row?.lastTurnPromptTokens || 0;
+  const cumulative = row?.inputTokens || 0;
 
   let effective = 0;
   let source: SessionContextUsage["source"] = "none";
@@ -123,6 +147,8 @@ export async function getSessionContextUsage(
     sessionKey,
     model,
     modelProvider,
+    modelOverride,
+    providerOverride,
     contextWindow,
     lastTurnPromptTokens: lastTurn,
     inputTokens: cumulative,

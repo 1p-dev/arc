@@ -4,9 +4,10 @@
  *
  * Deliberately thin wrappers over the same in-process functions the gateway
  * already uses -- no reimplementation of model resolution or auth parsing:
- *   - getSessionContextUsage(sessionKey): the model + provider the session last
- *     ran with (read from sessions.json), plus context-window fullness. This is
- *     the same source that backs oc_context_usage.
+ *   - getSessionContextUsage(sessionKey): the model + provider for this session
+ *     (read from sessions.json -- the session's modelOverride when the operator
+ *     has switched models, else the model the session last ran with), plus
+ *     context-window fullness. Same source that backs oc_context_usage.
  *   - checkOnboardStatus(stateDir) + backfillAccountProfiles(): the configured
  *     providers and the parsed signed-in account behind each OAuth subscription
  *     (email, branded plan, org, raw `details`) -- exactly what onboard.status
@@ -72,26 +73,44 @@ export function createWhoamiTool(registrationCtx?: { sessionKey?: string }) {
           (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
         const usage = sessionKey ? await getSessionContextUsage(sessionKey) : null;
         const status = await loadProviderStatus();
-        const provider = usage?.modelProvider ?? null;
+
+        // Prefer the session override: it is set the instant the operator
+        // switches model, whereas the last-run fields (usage.model/.modelProvider)
+        // only catch up after the next completed turn. Without this, whoami
+        // reports the PREVIOUS model right after a switch.
+        const lastRunModel = usage?.model ?? null;
+        const model = usage?.modelOverride ?? lastRunModel;
+        const provider =
+          (usage?.modelOverride ? (usage?.providerOverride ?? usage?.modelProvider) : usage?.modelProvider) ??
+          null;
+        const switchPending = !!usage?.modelOverride && usage.modelOverride !== lastRunModel;
+
         const match = findProvider(status, provider);
         const account = match?.account ?? null;
 
-        let note: string | undefined;
-        if (!usage?.model) {
-          note = "No model resolved for this session yet (no turns run, or session not indexed).";
+        const notes: string[] = [];
+        if (!model) {
+          notes.push("No model resolved for this session yet (no turns run, or session not indexed).");
         } else if (!match) {
-          note = `Provider "${provider}" is not in the configured provider list.`;
+          notes.push(`Provider "${provider}" is not in the configured provider list.`);
         } else if (!account) {
-          note =
+          notes.push(
             match.type === "oauth"
               ? "OAuth provider, but no account captured yet -- re-sign-in to populate it."
-              : "No per-user account behind this credential (API key / env var).";
+              : "No per-user account behind this credential (API key / env var).",
+          );
+        }
+        if (switchPending) {
+          notes.push(
+            `Model was just switched to ${model}; no turn has completed on it yet, so the ` +
+              `context-window figures still reflect the previous model (${lastRunModel ?? "unknown"}).`,
+          );
         }
 
         const display = provider ? resolveProviderDisplay(provider) : null;
         return ok({
           sessionKey: sessionKey || null,
-          model: usage?.model ?? null,
+          model,
           provider, // raw id, e.g. "openai-codex"
           providerName: display?.name ?? null, // brand, e.g. "ChatGPT" -- matches the UI pickers
           vendor: display?.vendor ?? null, // company, e.g. "OpenAI"
@@ -101,7 +120,7 @@ export function createWhoamiTool(registrationCtx?: { sessionKey?: string }) {
           contextBucket: usage?.bucket ?? null,
           providerType: match?.type ?? match?.source ?? null,
           account,
-          note,
+          note: notes.length > 0 ? notes.join(" ") : undefined,
         });
       } catch (e) {
         return err("whoami_failed", e instanceof Error ? e.message : String(e));
