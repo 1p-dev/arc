@@ -7,6 +7,7 @@ import { HandoffArrivalCard } from "@/components/chat/HandoffCard";
 import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
 import { WorkerTaskInitCard, parseWorkerTaskInitMarker } from "@/components/chat/WorkerTaskInitCard";
 import { TaskEventCard, parseTaskEventMarker } from "@/components/chat/TaskEventCard";
+import { JobCancelledCard, parseJobCancelledMarker } from "@/components/chat/JobCancelledCard";
 import { GatewayRestartCard, parseGatewayRestartMarker } from "@/components/chat/GatewayRestartCard";
 import { InboundEmailCard, InboundFlowMessageCard, parseInboundFlowMessageMarker } from "@/components/chat/InboundFlowMessageCard";
 import { JobNeedsInputCard, parseJobNeedsInputMarker } from "@/components/chat/JobNeedsInputCard";
@@ -111,6 +112,22 @@ export const UserMessage = memo(function UserMessage() {
           jobId={taskEvent.jobId}
           taskTitle={taskEvent.taskTitle}
           reason={taskEvent.reason}
+        />
+      </MessagePrimitive.Root>
+    );
+  }
+
+  // Job cancellation marker sent to known workers by job_cancel. The raw
+  // message includes LLM-facing stop instructions; render only the operator
+  // signal and a job link in the transcript.
+  const jobCancelled = parseJobCancelledMarker(rawText);
+  if (jobCancelled) {
+    return (
+      <MessagePrimitive.Root>
+        <JobCancelledCard
+          jobId={jobCancelled.jobId}
+          actor={jobCancelled.actor}
+          reason={jobCancelled.reason}
         />
       </MessagePrimitive.Root>
     );
