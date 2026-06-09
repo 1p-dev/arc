@@ -324,6 +324,10 @@ When building the frontend, also load the `frontend-design` skill. It provides a
 - **Typography matters** -- distinctive fonts, not system defaults
 - **No AI slop** -- avoid the purple-gradient-on-white, Inter font, cookie-cutter look
 
+### Write the copy in the operator's voice
+
+The site's headlines, body, CTAs and form labels are prose the operator will publish — and so is the picker copy in STEP 0. Before writing any of it, `skills_search` for a writing-style skill (e.g. `british-writing-style` / `american-writing-style`) and load it if present.
+
 ### Finding design references
 
 **Default starting point: the `refero-styles` skill.** Refero Styles (https://styles.refero.design) is a curated gallery of brand design styles — each one ships with a colour palette, font stack, DESIGN.md, prompt blurb, and hero screenshot. Browse mode shows the operator a stacked figure-caption shortlist they can pick from in one turn; apply mode wires the chosen style's `tokens.css` + `DESIGN.md` into `.refero/<brand>/` so the build is anchored to a specific aesthetic from line one. Use it for **any** brief that mentions a style, brand, vibe, or visual direction — or, when the brief is open, lead with "want me to show you some refero styles to pick from?" before writing code.

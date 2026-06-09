@@ -50,6 +50,8 @@ Easy.post({ kind, text, data })  // raw form
 
 ### Build a page
 
+The page's labels, headings and button text are operator-facing copy. Before writing them, `skills_search` for a writing-style skill (e.g. `british-writing-style` / `american-writing-style`) and load it if present.
+
 ```
 workspace_create("colour-picker")
 workspace_write_file(id, "index.html", `<!doctype html>
