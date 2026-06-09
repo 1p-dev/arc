@@ -23,8 +23,9 @@ function formatTokens(n: number): string {
   return `${(n / 1_000_000).toFixed(1)}M`;
 }
 
-/** A thin repeating sine wave that fills its container width. */
-function Squiggle() {
+/** A thin repeating sine wave that fills its container width. Shared by the
+ *  compaction and model-switch dividers. */
+export function Squiggle() {
   const id = useId().replace(/:/g, "");
   return (
     <svg

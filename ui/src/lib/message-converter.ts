@@ -69,6 +69,13 @@ export type RawChatMessage = {
    * See openclaw/src/sessions/system-entry.ts.
    */
   system?: UiSystemEntryMeta;
+  /**
+   * Set when this is a mid-conversation model switch (gateway emits a system
+   * message tagged `__openclaw.kind:"model_change"` for transcript model_change
+   * records after conversation has begun). Rendered as a "Switched to <model>"
+   * divider.
+   */
+  modelChange?: { provider?: string; modelId?: string };
 };
 
 /** UI-side mirror of the gateway's SystemEntryMeta (kept loose -- the UI only
@@ -113,6 +120,8 @@ export interface SeedMessageMeta {
   /** Compaction boundary marker, so a seeded `system` row renders the divider
    *  from the first paint instead of popping in on the later fetch. */
   compaction?: { id?: string };
+  /** Model-switch marker, same first-paint rationale as `compaction`. */
+  modelChange?: { provider?: string; modelId?: string };
 }
 
 /**
@@ -126,13 +135,21 @@ export interface SeedMessageMeta {
  */
 export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
   const meta: SeedMessageMeta = {};
-  const oc = msg.__openclaw as { seq?: number; id?: string; kind?: string } | undefined;
+  const oc = msg.__openclaw as
+    | { seq?: number; id?: string; kind?: string; provider?: string; modelId?: string }
+    | undefined;
   if (typeof oc?.seq === "number") {
     meta.transcriptSeqs = [oc.seq];
     meta.messageId = typeof oc.id === "string" ? oc.id : `seq:${oc.seq}`;
   }
   if (oc?.kind === "compaction") {
     meta.compaction = { id: typeof oc.id === "string" ? oc.id : undefined };
+  }
+  if (oc?.kind === "model_change") {
+    meta.modelChange = {
+      provider: typeof oc.provider === "string" ? oc.provider : undefined,
+      modelId: typeof oc.modelId === "string" ? oc.modelId : undefined,
+    };
   }
   if (msg.role === "assistant") {
     if (typeof msg.model === "string" && msg.model) meta.model = msg.model;
@@ -231,7 +248,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
 
     // Preserve transcript sequence number for stable delete/rewind/fork addressing
     const ocMeta = (msg as Record<string, unknown>).__openclaw as
-      | { seq?: number; id?: string; kind?: string; system?: unknown }
+      | { seq?: number; id?: string; kind?: string; system?: unknown; provider?: string; modelId?: string }
       | undefined;
     if (typeof ocMeta?.seq === "number") {
       entry.transcriptSeqs = [ocMeta.seq];
@@ -241,6 +258,14 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
     // divider renderer instead of showing the bare "Compaction" placeholder.
     if (ocMeta?.kind === "compaction") {
       entry.compaction = { id: typeof ocMeta.id === "string" ? ocMeta.id : undefined };
+    }
+
+    // Mid-conversation model switch -- rendered as a "Switched to <model>" divider.
+    if (ocMeta?.kind === "model_change") {
+      entry.modelChange = {
+        provider: typeof ocMeta.provider === "string" ? ocMeta.provider : undefined,
+        modelId: typeof ocMeta.modelId === "string" ? ocMeta.modelId : undefined,
+      };
     }
 
     // System entry (error / limit / restart / notice) -- carry the typed meta so
@@ -630,6 +655,13 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
   // through metadata so the divider can lazily fetch the summary.
   if (role === "system" && msg.compaction) {
     const custom: Record<string, unknown> = { compaction: { id: msg.compaction.id } };
+    if (seqs?.length) custom.transcriptSeqs = seqs;
+    return { role, content: "", id, createdAt, metadata: { custom } };
+  }
+
+  // Mid-conversation model switch: rendered as a "Switched to <model>" divider.
+  if (role === "system" && msg.modelChange) {
+    const custom: Record<string, unknown> = { modelChange: msg.modelChange };
     if (seqs?.length) custom.transcriptSeqs = seqs;
     return { role, content: "", id, createdAt, metadata: { custom } };
   }
