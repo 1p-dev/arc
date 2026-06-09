@@ -1607,12 +1607,17 @@ function ChatArtifactWorkspaceView({
                       else { openLauncher(); }
                     }}
                     className={cn(
-                      // Brand-accent fill so the toggle reads clearly against the
-                      // white chat background. Always straddles the resize handle
-                      // -- centred on the divider line so it sits over it equally
-                      // (not pinned to one side) -- with all four corners rounded.
+                      // Brand-accent fill so the toggle reads clearly
+                      // against the white chat background. Bookmark-tab
+                      // geometry: when collapsed we sit flush against
+                      // the right edge with only LEFT corners rounded
+                      // (poking into the chat area). When expanded we
+                      // straddle the resize handle so all four corners
+                      // round.
                       "absolute top-[20%] z-10 flex h-14 w-6 items-center justify-center bg-[hsl(var(--brand-icon))] text-white shadow-lg hover:bg-[hsl(var(--brand-icon))]/90 transition-all cursor-pointer",
-                      "left-1/2 -translate-x-1/2 rounded-lg",
+                      rightPanelVisible
+                        ? "left-1/2 -translate-x-1/2 rounded-lg"
+                        : "right-0 rounded-l-lg rounded-r-none",
                       // Pulse + idle nudge for first-time users only.
                       // Stops the moment the operator opens the panel
                       // (or has opened it in any previous session per
