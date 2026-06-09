@@ -4,6 +4,7 @@ import {
   ArrowUp, ArrowDown,
 } from "lucide-react";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
+import { displayModelName } from "@/components/modelProviders";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import type { ModelConfig } from "@/components/model-routing";
 
@@ -106,7 +107,8 @@ export function ModelRoutingEditor({
   // Label resolver
   const resolveLabel = (id: string): string => {
     const m = connectedModels.find((m) => `${m.provider}/${m.id}` === id || m.id === id);
-    return m?.name ?? id.split("/").pop() ?? id;
+    if (m) return displayModelName(m);
+    return id.split("/").pop() ?? id;
   };
 
   const resolveProvider = (id: string): string | undefined => {
