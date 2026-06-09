@@ -173,12 +173,12 @@ export function createContextSearchTool(
         after: {
           type: "string",
           description:
-            "ISO date. Only return results created/updated after this date. Disables skills search (no timestamps). E.g. \"2026-04-01\".",
+            "ISO date, e.g. \"2026-04-01\" (a full RFC 3339 datetime also works). Only return results created/updated on or after this date; a bare date is read as 00:00 UTC, so the named day is included. Disables skills search (no timestamps).",
         },
         before: {
           type: "string",
           description:
-            "ISO date. Only return results created/updated before this date. Disables skills search (no timestamps).",
+            "ISO date, e.g. \"2026-04-01\" (a full RFC 3339 datetime also works). Only return results created/updated before this date; a bare date is read as 00:00 UTC, so the named day onward is excluded. Disables skills search (no timestamps).",
         },
         providers: {
           type: "object",
@@ -1002,6 +1002,29 @@ async function searchForgeTemplatesProvider(
   });
 }
 
+/**
+ * Normalise a caller-supplied date filter to a full RFC 3339 datetime for Fold's search API,
+ * which 422s on a bare date or a timezone-less datetime. The tool advertises bare ISO dates,
+ * so we expand them here rather than push the friction onto callers.
+ *
+ * Boundary semantics: a bare date maps to start-of-day UTC (T00:00:00Z). So
+ * `after: "2026-06-09"` includes that day onward, and `before: "2026-06-09"` excludes that
+ * day and anything later (the literal "before midnight on the 9th" reading). A full RFC 3339
+ * value is passed through unchanged; null/undefined is omitted by the caller.
+ */
+function toRfc3339(value?: string): string | undefined {
+  if (!value) return undefined;
+  const v = value.trim();
+  if (!v) return undefined;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return `${v}T00:00:00Z`;                    // date-only -> start of day UTC
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v)) return `${v}Z`; // datetime without tz -> assume UTC
+  if (/^\d+$/.test(v)) {                                                          // unix epoch (seconds or ms)
+    const n = Number(v);
+    return new Date(v.length > 10 ? n : n * 1000).toISOString();
+  }
+  return v;                                                                       // already RFC 3339 (or unknown) -> pass through
+}
+
 function firstSentence(text: string): string {
   const clean = text.replace(/\s+/g, " ").trim();
   if (!clean) return "";
@@ -1024,8 +1047,12 @@ async function searchFoldSource(
   // Fetch generously, then band-trim
   const fetchLimit = Math.max(FOLD_RAW_FETCH, softCap);
   const searchParams: { query: string; limit: number; after?: string; before?: string } = { query, limit: fetchLimit };
-  if (after) searchParams.after = after;
-  if (before) searchParams.before = before;
+  // Fold's search API requires RFC 3339 datetimes; a bare date 422s. Normalise here (the
+  // FTS5 path handles bare dates itself, so it is left untouched).
+  const foldAfter = toRfc3339(after);
+  const foldBefore = toRfc3339(before);
+  if (foldAfter) searchParams.after = foldAfter;
+  if (foldBefore) searchParams.before = foldBefore;
 
   const { results } = await client.search(slug, searchParams);
   const mapped = results.map((r: FoldSearchResult) => {
