@@ -2022,16 +2022,36 @@ export function useChatSync(
             }
           } else if (phase === "update" && existing) {
             existing.result = partialResult ?? existing.result;
-          } else if ((phase === "end" || phase === "result") && existing) {
-            existing.done = true;
-            existing.result = result ?? existing.result;
-            existing.isError = Boolean(p.data.error);
+          } else if (phase === "end" || phase === "result") {
+            // Normally the matching "start" event created `existing`. But the
+            // start can be missed -- it can arrive before this run is adopted,
+            // or out of order relative to "result" (seen with preview_url in a
+            // resumed post-yield run). When that happens we must NOT drop the
+            // completion: side-effects keyed off onToolComplete (preview_url
+            // opening/refreshing the preview pane, panel_command, etc.) would
+            // silently never fire -- the symptom was a second preview_url that
+            // left the pane stuck on the previous mount. Synthesize the entry
+            // from the result event so the completion always lands. The gateway
+            // omits `args` on "result" (only "start" carries them), so a
+            // synthesized entry has no args -- downstream consumers fall back to
+            // fields in the result (see handleToolComplete's preview_url url
+            // fallback).
+            let tool = existing;
+            if (!tool) {
+              tool = { toolCallId, toolName: name, args, done: false };
+              streamToolsRef.current = [...streamToolsRef.current, tool];
+              chatDebug.log("state", "tool-end-without-start", { sessionKey, runId: p.runId },
+                `${name} [${toolCallId.slice(-6)}] synthesized (start missed)`);
+            }
+            tool.done = true;
+            tool.result = result ?? tool.result;
+            tool.isError = Boolean(p.data.error);
             chatDebug.log("state", "tool-done", { sessionKey, runId: p.runId },
-              `${name} [${toolCallId.slice(-6)}] isError=${existing.isError}`);
+              `${name} [${toolCallId.slice(-6)}] isError=${tool.isError}`);
             if (
               name === "tools_load" &&
-              !existing.isError &&
-              isToolsLoadAutoContinuationScheduled(existing.result)
+              !tool.isError &&
+              isToolsLoadAutoContinuationScheduled(tool.result)
             ) {
               markAutoContinuationPending({
                 source: "tool-result",
@@ -2042,11 +2062,11 @@ export function useChatSync(
               scheduleActivityReconcile(ACTIVITY_RECONCILE_DELAY_MS, "tools-load-result");
             }
             onToolCompleteRef.current?.({
-              toolName: existing.toolName,
-              toolCallId: existing.toolCallId,
-              args: existing.args,
-              result: existing.result,
-              isError: existing.isError,
+              toolName: tool.toolName,
+              toolCallId: tool.toolCallId,
+              args: tool.args,
+              result: tool.result,
+              isError: tool.isError,
             });
           }
           // Tool updates render immediately (no animation needed)

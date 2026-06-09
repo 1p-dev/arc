@@ -897,4 +897,67 @@ describe("useChatSync", () => {
       );
     });
   });
+
+  it("fires onToolComplete for a tool whose result arrives without a start event", async () => {
+    // Regression: a preview_url completing in a resumed/post-yield run can have
+    // its "start" event missed (arrives before adoption or out of order). The
+    // handler used to require the recorded start (`existing`) and silently drop
+    // the completion, so the preview pane never switched to the new mount. The
+    // completion must still fire; the gateway omits args on "result", so the
+    // consumer recovers the url from the result.
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:session-preview-no-start";
+    const completed: Array<{ toolName: string; result?: unknown; args?: Record<string, unknown> }> = [];
+
+    renderHook(
+      () =>
+        useChatSync(sessionKey, {
+          agentId: "test",
+          onToolComplete: (info) => {
+            completed.push({ toolName: info.toolName, result: info.result, args: info.args });
+          },
+        }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-resumed",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+      // NOTE: no tool "start" event for preview_url -- only the result.
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-resumed",
+        stream: "tool",
+        data: {
+          phase: "result",
+          name: "preview_url",
+          toolCallId: "preview-1",
+          result: {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  action: "preview_url",
+                  url: "https://example.test/__files__/abc/",
+                  embeddable: true,
+                }),
+              },
+            ],
+          },
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(completed.some((c) => c.toolName === "preview_url")).toBe(true);
+    });
+    const event = completed.find((c) => c.toolName === "preview_url");
+    // The url is recoverable from the result even though args is absent.
+    const text = (event?.result as { content?: Array<{ text?: string }> })?.content?.[0]?.text;
+    expect(text).toContain("https://example.test/__files__/abc/");
+  });
 });

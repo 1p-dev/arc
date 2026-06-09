@@ -142,6 +142,7 @@ function clipContent(input: string, max = 4000): string {
 }
 
 interface PreviewUrlResult {
+  url?: string;
   embeddable?: boolean;
   blockReason?: string;
   blockHeader?: string;
@@ -680,11 +681,16 @@ function ChatArtifactWorkspaceView({
 
     // preview_url: open a URL in the iframe preview pane
     if (info.toolName === "preview_url") {
-      const url = info.args?.url as string | undefined;
+      const parsed = parsePreviewUrlResult(info.result);
+      // args.url is the normal source, but a completion observed without its
+      // "start" event (resumed/post-yield run) carries no args -- the gateway
+      // only sends args on "start". The result always carries the resolved
+      // url, so fall back to it; without this, a re-preview into an already-open
+      // pane silently never switched surfaces (it stayed on the prior mount).
+      const url = (typeof info.args?.url === "string" ? info.args.url : undefined) ?? parsed?.url;
       if (!url) return;
       const mode = (info.args?.mode as "standard" | "wide") || undefined;
       const workspaceId = typeof info.args?.workspaceId === "string" ? info.args.workspaceId : null;
-      const parsed = parsePreviewUrlResult(info.result);
       const block = parsed && parsed.embeddable === false && parsed.blockReason
         ? { reason: parsed.blockReason, header: parsed.blockHeader }
         : null;
