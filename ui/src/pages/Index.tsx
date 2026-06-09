@@ -447,24 +447,21 @@ function AgentSelector({
             key={agent.id}
             onClick={() => { onSelect(index); setOpen(false); }}
             className={cn(
-              // Match the model picker's row rhythm (px-2.5, ~2.6rem tall,
-              // 13px label / 11px subtitle) so the two pickers read as one system.
-              // Selected = dark, hover = grey -- same as the model + provider rows.
+              // At least the model/provider row height; grows to fit a second
+              // line. Name is inline and the description flows after it, wrapping
+              // onto a second line (clamped at 2). Selected = dark, hover = grey.
               "w-full flex items-center gap-2 px-2.5 min-h-[3rem] py-1.5 text-left transition-colors",
               isSelected ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
             )}
           >
             <img src={getAgentAvatarUrl(agent)} alt={aName} className="w-7 h-7 rounded-full object-cover shrink-0" />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <span className={cn("text-[13px] font-medium truncate", isSelected ? "text-white" : "text-foreground")}>{aName}</span>
-                {isSelected && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-white shrink-0" />
-                )}
-              </div>
-              <div className={cn("text-[11px] line-clamp-1", isSelected ? "text-white/70" : "text-muted-foreground")}>
-                {profile ? profile.strengths : agentSubtitle(agent)}
-              </div>
+            <div className={cn("min-w-0 flex-1 text-[11px] leading-snug line-clamp-2", isSelected ? "text-white/70" : "text-muted-foreground")}>
+              <span className={cn("text-[13px] font-medium", isSelected ? "text-white" : "text-foreground")}>{aName}</span>
+              {isSelected && (
+                <span className="inline-block align-middle mx-1.5 w-1.5 h-1.5 rounded-full bg-white" />
+              )}
+              {" "}
+              {profile ? profile.strengths : agentSubtitle(agent)}
             </div>
           </button>
         );
