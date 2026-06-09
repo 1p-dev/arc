@@ -275,12 +275,13 @@ Before reacting (re-spawn, mark job done, tell operator "coordinator finished"):
 
 ```
 job_status({jobId})
+worker_list({jobId, includeTerminal: true})
 // → check tasks[].status
 //   - any 'claimed' or 'active' → false positive, keep waiting, DO NOT respawn
 //   - all 'done'/'failed' → real, surface to operator
 ```
 
-**Never re-spawn the same `childSessionKey` based on a single announce.** Same sessionKey just queues another run on top, which the LLM sees as an interrupting prompt. If verification shows the task is still claimed, wait. Same rule in `job-coordinator` and `flowdown-compile-coordinator` when they spawn workers.
+**Never re-spawn the same `childSessionKey` based on a single announce.** Same sessionKey just queues another run on top, which the LLM sees as an interrupting prompt. If verification shows the task is still claimed, or `worker_list` shows an active/uncertain worker, wait. Same rule in `job-coordinator` and `flowdown-compile-coordinator` when they spawn workers.
 
 ### Job brief
 

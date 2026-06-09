@@ -27,6 +27,10 @@ function statusLabel(status: Task["status"]): { text: string; cls: string } {
       return { text: "Done", cls: "bg-success/20 text-success" };
     case "failed":
       return { text: "Failed", cls: "bg-destructive/20 text-destructive" };
+    case "dropped":
+      return { text: "Dropped", cls: "bg-muted text-muted-foreground" };
+    case "cancelled":
+      return { text: "Cancelled", cls: "bg-destructive/20 text-destructive" };
     default:
       return { text: status, cls: "bg-muted text-muted-foreground" };
   }

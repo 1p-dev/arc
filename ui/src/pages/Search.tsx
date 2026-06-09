@@ -885,7 +885,7 @@ export default function SearchPage() {
                     className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-accent transition-colors"
                   >
                     <div className={`w-2 h-2 rounded-full shrink-0 ${
-                      job.status === "active" ? "bg-info" : job.status === "completed" ? "bg-success" : "bg-muted-foreground/30"
+                      job.status === "active" ? "bg-info" : job.status === "completed" ? "bg-success" : job.status === "cancelled" ? "bg-destructive" : "bg-muted-foreground/30"
                     }`} />
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-medium text-card-foreground truncate">{job.title}</div>
@@ -898,6 +898,8 @@ export default function SearchPage() {
                         ? "bg-info/10 text-info"
                         : job.status === "completed"
                         ? "bg-success/10 text-success"
+                        : job.status === "cancelled"
+                        ? "bg-destructive/10 text-destructive"
                         : "bg-muted text-muted-foreground"
                     }`}>
                       {job.status}

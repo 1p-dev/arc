@@ -2,8 +2,10 @@ import { randomUUID } from "crypto";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
 import { createJobCloseTool } from "./tools/job-close.js";
+import { createJobCancelTool } from "./tools/job-cancel.js";
 import { createJobCreateTool } from "./tools/job-create.js";
 import { createJobListTool } from "./tools/job-list.js";
+import { createJobResumeTool } from "./tools/job-resume.js";
 import { createJobStatusTool } from "./tools/job-status.js";
 import { createHandoffTool } from "./tools/handoff.js";
 import { createJobRunTool } from "./tools/job-run.js";
@@ -22,6 +24,7 @@ import { createTaskLogTool } from "./tools/task-log.js";
 import { createTaskRejectPlanTool } from "./tools/task-reject-plan.js";
 import { createTaskRetryTool } from "./tools/task-retry.js";
 import { createTaskSpawnWorkerTool } from "./tools/task-spawn-worker.js";
+import { createWorkerCancelTool, createWorkerListTool, createWorkerStatusTool } from "./tools/workers.js";
 import { createJobRequestInputTool, createJobProvideInputTool } from "./tools/job-operator-input.js";
 import { createTaskSubmitPlanTool } from "./tools/task-submit-plan.js";
 import { createTeammateBroadcastTool } from "./tools/teammate-broadcast.js";
@@ -142,10 +145,17 @@ import { sessionIndexSetHandoff } from "./session-index.js";
  * with is more readable than centralising every registerTool call.
  */
 export function registerAgentTools(api: OpenClawPluginApi): void {
+  // The subagent.run binding is shared by job_cancel, task_spawn_worker,
+  // task_complete / fail / drop wake-ups, and worker_cancel.
+  const subagentRunForWake = (params: { sessionKey: string; message: string; deliver: boolean; idempotencyKey?: string }) =>
+    api.runtime.subagent.run(params);
+
   // --- Agent tools ---
   api.registerTool((_ctx: any) => createJobCloseTool());
+  api.registerTool((ctx: any) => createJobCancelTool(ctx.sessionKey, subagentRunForWake));
   api.registerTool((ctx: any) => createJobCreateTool(ctx.agentId, ctx.sessionKey, ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
   api.registerTool((_ctx: any) => createJobListTool());
+  api.registerTool((_ctx: any) => createJobResumeTool());
   api.registerTool((_ctx: any) => createJobStatusTool());
   api.registerTool((_ctx: any) => createJobWorkspaceRepairTool());
   api.registerTool((ctx: any) => createJobRunTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
@@ -153,11 +163,6 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createRunStartTool(ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
   api.registerTool((_ctx: any) => createRunCompleteTool());
   api.registerTool((ctx: any) => createTaskAddTool(ctx.agentId, ctx.sessionKey));
-  // The subagent.run binding is the same one task_spawn_worker uses;
-  // task_complete / task_fail / task_drop use it to wake the coordinator
-  // immediately rather than waiting for the worker's run-end announce.
-  const subagentRunForWake = (params: { sessionKey: string; message: string; deliver: boolean; idempotencyKey?: string }) =>
-    api.runtime.subagent.run(params);
 
   api.registerTool((ctx: any) => createTaskClaimTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createTaskCompleteTool(ctx.sessionKey, subagentRunForWake));
@@ -174,6 +179,9 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
       (params) => api.runtime.subagent.run(params),
     ),
   );
+  api.registerTool((ctx: any) => createWorkerListTool(ctx.sessionKey));
+  api.registerTool((_ctx: any) => createWorkerStatusTool());
+  api.registerTool((ctx: any) => createWorkerCancelTool(ctx.sessionKey, subagentRunForWake));
 
   api.registerTool((ctx: any) => createTeammateMessageTool(ctx.agentId));
   api.registerTool((ctx: any) => createTeammateBroadcastTool(ctx.agentId));

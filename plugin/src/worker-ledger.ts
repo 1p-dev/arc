@@ -1,0 +1,242 @@
+import { randomUUID } from "node:crypto";
+
+import { getDb, sqlParams } from "./db.js";
+import { emitJobUpdated } from "./events/publishers.js";
+import type { WorkerRun, WorkerRunStatus } from "./types.js";
+
+const TERMINAL_WORKER_STATUSES = new Set<WorkerRunStatus>(["done", "failed", "cancelled"]);
+
+function rowToWorkerRun(row: Record<string, unknown>): WorkerRun {
+  return {
+    id: row.id as string,
+    jobId: row.jobId as string,
+    runId: row.runId as string,
+    taskId: row.taskId as string,
+    agentId: row.agentId as string,
+    workerSessionKey: row.workerSessionKey as string,
+    subagentRunId: (row.subagentRunId as string) || undefined,
+    parentSessionKey: (row.parentSessionKey as string) || undefined,
+    coordinatorSessionKey: (row.coordinatorSessionKey as string) || undefined,
+    spawnedAt: row.spawnedAt as string,
+    linkedAt: (row.linkedAt as string) || undefined,
+    lastSeenAt: (row.lastSeenAt as string) || undefined,
+    endedAt: (row.endedAt as string) || undefined,
+    status: row.status as WorkerRunStatus,
+    spawnIdempotencyKey: (row.spawnIdempotencyKey as string) || undefined,
+    error: (row.error as string) || undefined,
+  };
+}
+
+export type ListWorkerRunsParams = {
+  jobId?: string;
+  runId?: string;
+  taskId?: string;
+  parentSessionKey?: string;
+  workerSessionKey?: string;
+  status?: WorkerRunStatus | WorkerRunStatus[];
+  includeTerminal?: boolean;
+  limit?: number;
+};
+
+export function isWorkerTerminal(status: WorkerRunStatus): boolean {
+  return TERMINAL_WORKER_STATUSES.has(status);
+}
+
+export function listWorkerRuns(params: ListWorkerRunsParams = {}): WorkerRun[] {
+  const db = getDb();
+  const where: string[] = [];
+  const bindings: unknown[] = [];
+
+  if (params.jobId) { where.push("jobId = ?"); bindings.push(params.jobId); }
+  if (params.runId) { where.push("runId = ?"); bindings.push(params.runId); }
+  if (params.taskId) { where.push("taskId = ?"); bindings.push(params.taskId); }
+  if (params.parentSessionKey) { where.push("parentSessionKey = ?"); bindings.push(params.parentSessionKey); }
+  if (params.workerSessionKey) { where.push("workerSessionKey = ?"); bindings.push(params.workerSessionKey); }
+  if (params.status) {
+    const statuses = Array.isArray(params.status) ? params.status : [params.status];
+    where.push(`status IN (${statuses.map(() => "?").join(", ")})`);
+    bindings.push(...statuses);
+  } else if (params.includeTerminal !== true) {
+    where.push("status NOT IN ('done', 'failed', 'cancelled')");
+  }
+
+  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const limit = Math.max(1, Math.min(500, params.limit ?? 100));
+  const rows = db.prepare(
+    `SELECT * FROM job_worker_runs ${whereSql} ORDER BY COALESCE(lastSeenAt, linkedAt, spawnedAt) DESC LIMIT ?`,
+  ).all(...sqlParams(...bindings, limit)) as Record<string, unknown>[];
+  return rows.map(rowToWorkerRun);
+}
+
+export function getWorkerRunBySession(workerSessionKey: string): WorkerRun | null {
+  return listWorkerRuns({ workerSessionKey, includeTerminal: true, limit: 1 })[0] ?? null;
+}
+
+export function recordWorkerSpawn(input: {
+  jobId: string;
+  runId: string;
+  taskId: string;
+  agentId: string;
+  workerSessionKey: string;
+  parentSessionKey?: string;
+  coordinatorSessionKey?: string;
+  spawnIdempotencyKey?: string;
+}): WorkerRun {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const id = randomUUID();
+  db.prepare(
+    `INSERT INTO job_worker_runs (
+       id, jobId, runId, taskId, agentId, workerSessionKey, parentSessionKey,
+       coordinatorSessionKey, spawnedAt, lastSeenAt, status, spawnIdempotencyKey
+     )
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'spawning', ?)
+     ON CONFLICT(workerSessionKey) DO UPDATE SET
+       jobId = excluded.jobId,
+       runId = excluded.runId,
+       taskId = excluded.taskId,
+       agentId = excluded.agentId,
+       parentSessionKey = excluded.parentSessionKey,
+       coordinatorSessionKey = excluded.coordinatorSessionKey,
+       lastSeenAt = excluded.lastSeenAt,
+       status = 'spawning',
+       spawnIdempotencyKey = excluded.spawnIdempotencyKey,
+       error = NULL`,
+  ).run(...sqlParams(
+    id,
+    input.jobId,
+    input.runId,
+    input.taskId,
+    input.agentId,
+    input.workerSessionKey,
+    input.parentSessionKey,
+    input.coordinatorSessionKey,
+    now,
+    now,
+    input.spawnIdempotencyKey ?? null,
+  ));
+  emitJobUpdated(input.jobId, { field: "workers", action: "spawn_recorded" });
+  return getWorkerRunBySession(input.workerSessionKey)!;
+}
+
+export function recordWorkerSpawnResult(workerSessionKey: string, subagentRunId: string): WorkerRun | null {
+  return updateWorkerRun(workerSessionKey, { subagentRunId, status: "running", lastSeenAt: new Date().toISOString() });
+}
+
+export function markWorkerLinked(input: {
+  jobId: string;
+  taskId: string;
+  workerSessionKey: string;
+  agentId?: string;
+}): WorkerRun | null {
+  const db = getDb();
+  const now = new Date().toISOString();
+  db.prepare(
+    `UPDATE job_worker_runs
+        SET linkedAt = COALESCE(linkedAt, ?),
+            lastSeenAt = ?,
+            status = CASE WHEN status = 'spawning' THEN 'running' ELSE status END,
+            agentId = COALESCE(?, agentId)
+      WHERE jobId = ? AND taskId = ? AND workerSessionKey = ?`,
+  ).run(...sqlParams(now, now, input.agentId ?? null, input.jobId, input.taskId, input.workerSessionKey));
+  emitJobUpdated(input.jobId, { field: "workers", action: "linked" });
+  return getWorkerRunBySession(input.workerSessionKey);
+}
+
+export function touchWorkerSession(workerSessionKey: string | undefined, status?: WorkerRunStatus): WorkerRun | null {
+  if (!workerSessionKey) return null;
+  return updateWorkerRun(workerSessionKey, {
+    ...(status ? { status } : {}),
+    lastSeenAt: new Date().toISOString(),
+  });
+}
+
+export function markWorkerTerminal(input: {
+  workerSessionKey?: string;
+  status: Extract<WorkerRunStatus, "done" | "failed" | "cancelled" | "stale_unknown">;
+  error?: string;
+  endedAt?: string;
+}): WorkerRun | null {
+  if (!input.workerSessionKey) return null;
+  return updateWorkerRun(input.workerSessionKey, {
+    status: input.status,
+    endedAt: input.endedAt ?? new Date().toISOString(),
+    lastSeenAt: new Date().toISOString(),
+    error: input.error,
+  });
+}
+
+export function markWorkerEndedFromHook(event: {
+  targetSessionKey?: string;
+  runId?: string;
+  outcome?: string;
+  error?: string;
+  endedAt?: number;
+  reason?: string;
+}): WorkerRun | null {
+  const sessionKey = event.targetSessionKey;
+  if (!sessionKey) return null;
+  const existing = getWorkerRunBySession(sessionKey);
+  if (!existing) return null;
+  if (isWorkerTerminal(existing.status)) return existing;
+  const status: WorkerRunStatus =
+    event.outcome === "ok" ? "stale_unknown"
+      : event.outcome === "killed" || event.outcome === "reset" || event.outcome === "deleted" ? "cancelled"
+      : "failed";
+  return updateWorkerRun(sessionKey, {
+    status,
+    subagentRunId: event.runId ?? existing.subagentRunId,
+    endedAt: event.endedAt ? new Date(event.endedAt).toISOString() : new Date().toISOString(),
+    lastSeenAt: new Date().toISOString(),
+    error: event.error ?? event.reason,
+  });
+}
+
+export function workerCancellationRequested(workerSessionKey: string | undefined): boolean {
+  if (!workerSessionKey) return false;
+  return getWorkerRunBySession(workerSessionKey)?.status === "cancelled";
+}
+
+export function pruneOldTerminalWorkerRuns(retentionDays = 30): { deleted: number; cutoff: string } {
+  const safeDays = Math.max(1, Math.floor(retentionDays));
+  const cutoff = new Date(Date.now() - safeDays * 24 * 60 * 60 * 1000).toISOString();
+  const db = getDb();
+  const result = db.prepare(
+    `DELETE FROM job_worker_runs
+      WHERE status IN ('done', 'failed', 'cancelled')
+        AND COALESCE(endedAt, lastSeenAt, spawnedAt) < ?`,
+  ).run(...sqlParams(cutoff));
+  return { deleted: Number(result.changes ?? 0), cutoff };
+}
+
+function updateWorkerRun(workerSessionKey: string, fields: Partial<Omit<WorkerRun, "id" | "workerSessionKey">>): WorkerRun | null {
+  const db = getDb();
+  const sets: string[] = [];
+  const bindings: unknown[] = [];
+  const allowed: Array<keyof typeof fields> = [
+    "jobId",
+    "runId",
+    "taskId",
+    "agentId",
+    "subagentRunId",
+    "parentSessionKey",
+    "coordinatorSessionKey",
+    "linkedAt",
+    "lastSeenAt",
+    "endedAt",
+    "status",
+    "spawnIdempotencyKey",
+    "error",
+  ];
+  for (const key of allowed) {
+    if (fields[key] === undefined) continue;
+    sets.push(`${key} = ?`);
+    bindings.push(fields[key]);
+  }
+  if (sets.length === 0) return getWorkerRunBySession(workerSessionKey);
+  db.prepare(`UPDATE job_worker_runs SET ${sets.join(", ")} WHERE workerSessionKey = ?`)
+    .run(...sqlParams(...bindings, workerSessionKey));
+  const updated = getWorkerRunBySession(workerSessionKey);
+  if (updated) emitJobUpdated(updated.jobId, { field: "workers", action: "updated" });
+  return updated;
+}

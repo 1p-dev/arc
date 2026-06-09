@@ -1,7 +1,7 @@
 // Derived job state -- the single source of truth for "what is this job
 // actually doing right now", shared by the job list and the job detail page.
 //
-// job.status on the wire is only "active" | "completed" | "archived". That
+// job.status on the wire stays intentionally coarse. That
 // flattens several distinct live states the operator needs to tell apart:
 // a job actively working, one parked awaiting an operator answer
 // (pendingReview), one the orchestrator is recovering (needsResume), one it
@@ -19,6 +19,7 @@ export type JobStateKey =
   | "paused"
   | "completed"
   | "completed_with_failures"
+  | "cancelled"
   | "archived";
 
 export type JobStateTone =
@@ -103,6 +104,10 @@ export function deriveJobState(job: JobSummary): JobState {
       };
     }
     return { key: "completed", label: "Completed", tone: "muted", title: "Completed" };
+  }
+
+  if (job.status === "cancelled") {
+    return { key: "cancelled", label: "Cancelled", tone: "failed", title: "Cancelled by operator or orchestration control" };
   }
 
   // status === "active" from here -- only "recovering" / "working" /

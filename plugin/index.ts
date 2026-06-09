@@ -20,6 +20,7 @@ import { installPassthroughHook } from "./src/hooks/passthrough.js";
 import { installSessionIndexHooks } from "./src/hooks/session-index-hooks.js";
 import { installAssistantImagesHook } from "./src/hooks/assistant-images.js";
 import { installPromptBuilderHook } from "./src/hooks/prompt-builder.js";
+import { installWorkerLedgerHooks } from "./src/hooks/worker-ledger.js";
 
 // RPC groups (one module per `<namespace>.*`)
 import { registerWorkspaceRpcs } from "./src/rpc/workspace.js";
@@ -162,6 +163,7 @@ const teamOrchestration = {
     // closing a claimed task (silent-exit recovery). Reuses the
     // auto-bump marker to suppress the false completion announce.
     installSilentExitReminderHook(api);
+    installWorkerLedgerHooks(api);
 
     // after_tool_call + llm_input + llm_output (prompt capture) moved to src/hooks/llm-capture.ts.
     installLlmCaptureHooks(api);

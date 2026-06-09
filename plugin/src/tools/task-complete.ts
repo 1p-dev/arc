@@ -5,6 +5,7 @@ import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-
 import { classifyTerminal } from "../job-safety.js";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
 import { clearWorkerInFlight } from "./worker-inflight-tracker.js";
+import { markWorkerTerminal, workerCancellationRequested } from "../worker-ledger.js";
 
 const log = getTaggedLogger("task-complete");
 
@@ -45,12 +46,25 @@ export function createTaskCompleteTool(ctxSessionKey?: string, subagentRun?: Sub
         };
       }
 
+      if (workerCancellationRequested(ctxSessionKey)) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "worker_cancelled",
+              message: "This worker has a cancellation request recorded; late task_complete ignored.",
+            }),
+          }],
+        };
+      }
+
       task.status = "done";
       task.completedAt = new Date().toISOString();
       task.result = result;
       await saveTasks(jobId, tasks);
       await appendActivity(jobId, buildActivity(jobId, taskId, "completed", task.assignedTo ?? "unknown", result.slice(0, 120), ctxSessionKey));
       recordTaskSession({ jobId, taskId, sessionKey: ctxSessionKey, role: "complete", agentId: task.assignedTo });
+      markWorkerTerminal({ workerSessionKey: ctxSessionKey, status: "done" });
       // Worker is done -- stop suppressing its coordinator's run-end announce.
       clearWorkerInFlight(ctxSessionKey);
       log.info(

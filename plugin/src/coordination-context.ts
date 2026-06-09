@@ -23,11 +23,13 @@ export function deriveRunStatus(run: Run, tasks: Task[]): Run["status"] {
     if (run.status === "active") return "active";
     if (run.status === "done") return "done";
     if (run.status === "failed") return "failed";
+    if (run.status === "cancelled") return "cancelled";
     return "pending";
   }
   if (runTasks.every((task) => task.status === "done")) return "done";
   if (runTasks.some((task) => ["planning", "approved", "claimed"].includes(task.status))) return "active";
   if (runTasks.some((task) => task.status === "failed")) return "failed";
+  if (runTasks.every((task) => task.status === "cancelled")) return "cancelled";
   return "pending";
 }
 

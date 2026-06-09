@@ -62,6 +62,20 @@ logs_query(evt: "resume-dispatched", since: "1d", limit: 50)      -- every coord
 
 Bare-metal hosts (mai, host.example.com) only -- containerised deploys log to stdout, where logs_query has no source to read.
 
+### worker_list / worker_status
+
+Use the worker ledger when a job involved spawned workers, especially after a
+gateway restart or a false completion signal.
+
+```
+worker_list({jobId: "abc123", includeTerminal: true})
+worker_status({workerSessionKey: "agent:coder:subagent:..."})
+```
+
+The ledger records session keys, parent session, task/run/job ids, last-seen
+timestamps, terminal states, and `stale_unknown` rows where a worker ended
+without a clean task verb.
+
 ## Investigation Workflows
 
 ### "How was this job done?"
@@ -94,9 +108,10 @@ The system prompt includes everything: the agent's base instructions, workspace 
 ### "Did the coordinator delegate correctly?"
 
 1. `debug_job_trace(jobId)` -- check task assignments and agent selection
-2. Read the coordinator session -- look for the agent selection reasoning
-3. Cross-reference: did the coordinator use the right agent for each task?
-4. Check if tasks were retried or escalated -- signs of poor initial assignment
+2. `worker_list({jobId, includeTerminal: true})` -- check actual spawned workers
+3. Read the coordinator session -- look for the agent selection reasoning
+4. Cross-reference: did the coordinator use the right agent for each task?
+5. Check if tasks were retried or escalated -- signs of poor initial assignment
 
 ### "Why did a task fail?"
 

@@ -88,6 +88,8 @@ const TASK_STATUS_DOT: Record<Task["status"], string> = {
   claimed: "bg-warning",
   done: "bg-success",
   failed: "bg-destructive",
+  dropped: "bg-muted-foreground/50",
+  cancelled: "bg-destructive/70",
 };
 
 // ---------------------------------------------------------------------------

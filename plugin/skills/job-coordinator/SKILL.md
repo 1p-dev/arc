@@ -226,6 +226,12 @@ claimed (by the worker you just spawned, give it 5-30 seconds to call
 ad-hoc helpers, jobs you orchestrate without a task board). Don't use
 it for worker dispatch.
 
+After any task spawn, `worker_list({jobId, runId})` is the restart-safe
+ledger of spawned worker sessions. Use `worker_status({workerSessionKey})`
+for one worker, and `worker_cancel({workerSessionKey, reason})` to request a
+cooperative stop. This does not delete sessions; it marks intent and sends the
+worker a stop message.
+
 Never use placeholder dependency IDs. If task B depends on task A, create A
 first, capture its real ID, then use it in B's `dependsOn`.
 
@@ -498,7 +504,13 @@ plan.md is current, links work, then fixes anything broken.
    yourself.
 
 If the operator asks to cancel or the objective is met before all planned
-runs complete, use `job_close(jobId, summary)`.
+runs complete:
+
+- Cancel / stop work now: `job_cancel(jobId, reason)`.
+- Mark complete after active work is already done: `job_close(jobId, summary)`.
+
+`job_close` is not a stop button. It refuses active runs; use `job_cancel` for
+live cancellation.
 
 ---
 
@@ -537,6 +549,10 @@ anything new.
 
 `job_status(jobId)` is the canonical board -- use it; do not try to keep
 state in your head.
+
+`worker_list({jobId, runId})` is the canonical spawned-worker ledger. Use it
+after gateway restarts, ambiguous internal-completion events, or any moment
+where you are unsure whether a worker is already running.
 
 Scan for:
 

@@ -11,10 +11,11 @@ function deriveRunStatus(run: Run, tasks: Task[]): Run["status"] {
   if (run.status === "planned") return "planned";
 
   const runTasks = tasks.filter((task) => task.runId === run.id);
-  if (runTasks.length === 0) return run.status === "active" ? "active" : run.status === "done" ? "done" : run.status === "failed" ? "failed" : "pending";
+  if (runTasks.length === 0) return run.status === "active" ? "active" : run.status === "done" ? "done" : run.status === "failed" ? "failed" : run.status === "cancelled" ? "cancelled" : "pending";
   if (runTasks.every((task) => task.status === "done")) return "done";
   if (runTasks.some((task) => ["planning", "approved", "claimed"].includes(task.status))) return "active";
   if (runTasks.some((task) => task.status === "failed")) return "failed";
+  if (runTasks.every((task) => task.status === "cancelled")) return "cancelled";
   return "pending";
 }
 

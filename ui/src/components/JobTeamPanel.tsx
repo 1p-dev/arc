@@ -144,7 +144,7 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
   // same run without being yanked back.
   const orderedRuns = useMemo(() => {
     const priority: Record<Run["status"], number> = {
-      active: 5, pending: 4, planned: 3, done: 2, failed: 1,
+      active: 5, pending: 4, planned: 3, done: 2, failed: 1, cancelled: 0,
     };
     return [...runs].sort((a, b) => {
       const p = (priority[b.status] ?? 0) - (priority[a.status] ?? 0);

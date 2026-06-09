@@ -133,6 +133,7 @@ const runPriority: Record<Run["status"], number> = {
   planned: 3,
   done: 2,
   failed: 1,
+  cancelled: 0,
 };
 
 export default function OperatorInbox() {

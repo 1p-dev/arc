@@ -47,6 +47,7 @@ import { getJob, listTasks } from "../registry.js";
 import { getTaggedLogger } from "../log.js";
 import { authoriseRunMutation } from "./task-authorise.js";
 import { markWorkerInFlight } from "./worker-inflight-tracker.js";
+import { recordWorkerSpawn, recordWorkerSpawnResult, markWorkerTerminal } from "../worker-ledger.js";
 
 const log = getTaggedLogger("task-spawn-worker");
 
@@ -172,6 +173,17 @@ export function createTaskSpawnWorkerTool(
       // call task_link_session on boot to transfer the claim from the
       // coordinator's session to its own.
       const workerSessionKey = `agent:${agentId}:subagent:${randomUUID()}`;
+      const spawnIdempotencyKey = `task-spawn:${jobId}:${taskId}:${randomUUID()}`;
+      recordWorkerSpawn({
+        jobId,
+        runId: claim.task.runId,
+        taskId,
+        agentId,
+        workerSessionKey,
+        parentSessionKey: callerSessionKey,
+        coordinatorSessionKey: callerSessionKey,
+        spawnIdempotencyKey,
+      });
       const message = `${TASK_LINK_HEADER(taskId, jobId)}${brief.trim()}`;
       try {
         const result = await spawn({
@@ -179,8 +191,9 @@ export function createTaskSpawnWorkerTool(
           message,
           deliver: false,
           agentId,
-          idempotencyKey: `task-spawn:${jobId}:${taskId}:${randomUUID()}`,
+          idempotencyKey: spawnIdempotencyKey,
         });
+        recordWorkerSpawnResult(workerSessionKey, result.runId);
 
         // Record the worker as in flight for this coordinator so its
         // imminent `oc_sessions_yield` (wait-for-worker) run-end doesn't
@@ -217,6 +230,11 @@ export function createTaskSpawnWorkerTool(
         // would only get cleaned up after the orchestrator's 15min
         // stuck-task scan reset).
         const detail = (error as Error)?.message ?? String(error);
+        markWorkerTerminal({
+          workerSessionKey,
+          status: "failed",
+          error: `spawn_failed: ${detail}`,
+        });
         await rollbackClaim({
           jobId,
           taskId,

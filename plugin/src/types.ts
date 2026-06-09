@@ -285,7 +285,7 @@ export type Job = {
   shortDescription?: string;
   /** Full job description and objective. */
   description: string;
-  status: "active" | "completed" | "archived";
+  status: "active" | "completed" | "cancelled" | "archived";
   createdAt: string;
   updatedAt: string;
   workspaces: WorkspaceRef[];
@@ -347,13 +347,40 @@ export type Run = {
   jobId: string;
   instruction: string;
   createdAt: string;
-  status: "planned" | "pending" | "active" | "done" | "failed";
+  status: "planned" | "pending" | "active" | "done" | "failed" | "cancelled";
   tasks: string[];
   dependsOn: string[];
   plan?: string;
   summary?: string;
   order: number;
   coordinatorSessionKey?: string;
+};
+
+export type WorkerRunStatus =
+  | "spawning"
+  | "running"
+  | "done"
+  | "failed"
+  | "cancelled"
+  | "stale_unknown";
+
+export type WorkerRun = {
+  id: string;
+  jobId: string;
+  runId: string;
+  taskId: string;
+  agentId: string;
+  workerSessionKey: string;
+  subagentRunId?: string;
+  parentSessionKey?: string;
+  coordinatorSessionKey?: string;
+  spawnedAt: string;
+  linkedAt?: string;
+  lastSeenAt?: string;
+  endedAt?: string;
+  status: WorkerRunStatus;
+  spawnIdempotencyKey?: string;
+  error?: string;
 };
 
 export type Task = {
@@ -363,15 +390,17 @@ export type Task = {
   title: string;
   description: string;
   /**
-   * Terminal: done | failed | dropped.
+   * Terminal: done | failed | dropped | cancelled.
    * - `done`: worker completed successfully (task_complete).
    * - `failed`: worker tried and could not finish (task_fail). The
    *   orchestrator's unhandled-failure detector surfaces these.
    * - `dropped`: coordinator decided the task is no longer needed
    *   (replanned, superseded by another task, trivial-gate kicked in).
    *   Treated as terminal but NOT surfaced as a failure -- see task_drop.
+   * - `cancelled`: operator/system stop. Terminal and explicit; late worker
+   *   mutations must not convert it to done/failed.
    */
-  status: "pending" | "planning" | "approved" | "claimed" | "done" | "failed" | "dropped";
+  status: "pending" | "planning" | "approved" | "claimed" | "done" | "failed" | "dropped" | "cancelled";
   assignedTo?: string;
   dependsOn: string[];
   createdBy: string;
@@ -403,6 +432,7 @@ export type TaskActivityKind =
   | "completed"
   | "failed"
   | "dropped"
+  | "cancelled"
   | "session_linked"
   | "log"
   | "retried"

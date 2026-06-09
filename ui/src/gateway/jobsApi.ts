@@ -329,7 +329,7 @@ export type Job = {
   title: string;
   shortDescription?: string;
   description: string;
-  status: "active" | "completed" | "archived";
+  status: "active" | "completed" | "cancelled" | "archived";
   createdAt: string;
   updatedAt: string;
   /** Agent that created the job, if any. */
@@ -408,7 +408,7 @@ export type Run = {
   jobId: string;
   instruction: string;
   createdAt: string;
-  status: "planned" | "pending" | "active" | "done" | "failed";
+  status: "planned" | "pending" | "active" | "done" | "failed" | "cancelled";
   tasks: string[];
   dependsOn: string[];
   plan?: string;
@@ -449,7 +449,7 @@ export type Task = {
   runId: string;
   title: string;
   description: string;
-  status: "pending" | "planning" | "approved" | "claimed" | "done" | "failed";
+  status: "pending" | "planning" | "approved" | "claimed" | "done" | "failed" | "dropped" | "cancelled";
   assignedTo?: string;
   dependsOn: string[];
   createdBy: string;
@@ -565,7 +565,7 @@ export type OperatorInboxResult = {
 };
 
 /** Derived list views — mirrors the plugin `JobView` and `lib/jobState`. */
-export type JobView = "all" | "active" | "working" | "needs_input" | "paused" | "completed" | "failed" | "archived";
+export type JobView = "all" | "active" | "working" | "needs_input" | "paused" | "completed" | "failed" | "cancelled" | "archived";
 
 /** Per-tab job counts computed server-side, one entry per {@link JobView}. */
 /** Mirrors plugin's JobTabCounts. Add new keys here when adding tabs. */
@@ -578,6 +578,7 @@ export type JobTabCounts = {
   completed: number;
   /** Completed jobs that finished with task failures. Split out of completed. */
   failed: number;
+  cancelled: number;
   archived: number;
 };
 

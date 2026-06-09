@@ -2,6 +2,7 @@ import { TaskLogInput } from "../tool-schemas.js";
 import { listTasks, appendActivity, buildActivity } from "../registry.js";
 import { getTaggedLogger } from "../log.js";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
+import { touchWorkerSession, workerCancellationRequested } from "../worker-ledger.js";
 
 const log = getTaggedLogger("task-log");
 
@@ -35,6 +36,19 @@ export function createTaskLogTool(agentId?: string, ctxSessionKey?: string) {
         return refusedContent(auth);
       }
 
+      if (workerCancellationRequested(ctxSessionKey)) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "worker_cancelled",
+              message: "This worker has a cancellation request recorded and must not continue task work.",
+            }),
+          }],
+        };
+      }
+
+      touchWorkerSession(ctxSessionKey);
       await appendActivity(jobId, buildActivity(jobId, taskId, "log", agentId ?? "unknown", message));
 
       return {

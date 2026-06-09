@@ -4,6 +4,7 @@ import { getTaggedLogger } from "../log.js";
 import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
 import { clearWorkerInFlight } from "./worker-inflight-tracker.js";
+import { markWorkerTerminal, workerCancellationRequested } from "../worker-ledger.js";
 
 const log = getTaggedLogger("task-drop");
 
@@ -59,7 +60,19 @@ export function createTaskDropTool(agentId?: string, ctxSessionKey?: string, sub
         return refusedContent(auth);
       }
 
-      if (task.status === "done" || task.status === "failed" || task.status === "dropped") {
+      if (workerCancellationRequested(ctxSessionKey)) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "worker_cancelled",
+              message: "This worker has a cancellation request recorded; late task_drop ignored.",
+            }),
+          }],
+        };
+      }
+
+      if (task.status === "done" || task.status === "failed" || task.status === "dropped" || task.status === "cancelled") {
         return {
           content: [{ type: "text", text: JSON.stringify({ error: "invalid_status", message: `Task is already terminal ("${task.status}"); cannot drop.` }) }],
         };
@@ -72,6 +85,7 @@ export function createTaskDropTool(agentId?: string, ctxSessionKey?: string, sub
       const reporter = agentId ?? task.assignedTo ?? "unknown";
       await appendActivity(jobId, buildActivity(jobId, taskId, "dropped", reporter, reason.slice(0, 120), ctxSessionKey));
       recordTaskSession({ jobId, taskId, sessionKey: ctxSessionKey, role: "drop", agentId: reporter, message: reason.slice(0, 200) });
+      markWorkerTerminal({ workerSessionKey: ctxSessionKey, status: "cancelled", error: reason.slice(0, 500) });
       // Worker is done (dropped) -- stop suppressing its coordinator's run-end announce.
       clearWorkerInFlight(ctxSessionKey);
       log.info(

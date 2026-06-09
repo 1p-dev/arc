@@ -1,6 +1,7 @@
 import { TaskLinkSessionInput } from "../tool-schemas.js";
 import { listTasks, saveTasks, appendActivity, buildActivity, recordTaskSession } from "../registry.js";
 import { getTaggedLogger } from "../log.js";
+import { markWorkerLinked, workerCancellationRequested } from "../worker-ledger.js";
 
 const log = getTaggedLogger("task-link");
 
@@ -35,10 +36,23 @@ export function createTaskLinkSessionTool(agentId?: string, ctxSessionKey?: stri
         };
       }
 
+      if (workerCancellationRequested(resolvedKey)) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "worker_cancelled",
+              message: "This worker has a cancellation request recorded and must not link or continue task work.",
+            }),
+          }],
+        };
+      }
+
       task.sessionKey = resolvedKey;
       await saveTasks(jobId, tasks);
       await appendActivity(jobId, buildActivity(jobId, taskId, "session_linked", agentId ?? "unknown", `Session linked: ${resolvedKey}`, resolvedKey));
       recordTaskSession({ jobId, taskId, sessionKey: resolvedKey, role: "link" });
+      markWorkerLinked({ jobId, taskId, workerSessionKey: resolvedKey, agentId });
       log.info(
         { evt: "task-session-linked", job: jobId, task: taskId, session: resolvedKey, caller: agentId ?? "unknown" },
         task.title,

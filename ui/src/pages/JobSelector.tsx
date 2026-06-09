@@ -31,7 +31,7 @@ import { JobStateBadge } from "@/components/JobStateBadge";
 
 const PAGE_SIZE = 10;
 
-type FilterKey = "active" | "all" | "working" | "needs_input" | "paused" | "completed" | "failed" | "archived";
+type FilterKey = "active" | "all" | "working" | "needs_input" | "paused" | "completed" | "failed" | "cancelled" | "archived";
 
 const filterTabs: Array<{ key: FilterKey; label: string }> = [
   // "Active" is the default landing view: working jobs plus anything that
@@ -47,6 +47,7 @@ const filterTabs: Array<{ key: FilterKey; label: string }> = [
   // (deriveJobState's `completed_with_failures`). Each completed job
   // lands in exactly one of the two terminal tabs.
   { key: "failed",      label: "Failed" },
+  { key: "cancelled",   label: "Cancelled" },
   { key: "archived",    label: "Archived" },
 ];
 
@@ -253,7 +254,7 @@ export default function JobSelector() {
   // the same classification as the page filter). Drives the "(N)" suffix and
   // mutes empty tabs. Falls back to zeros until the first response lands.
   const tabCounts: Record<FilterKey, number> = counts ?? {
-    active: 0, all: 0, working: 0, needs_input: 0, paused: 0, completed: 0, failed: 0, archived: 0,
+    active: 0, all: 0, working: 0, needs_input: 0, paused: 0, completed: 0, failed: 0, cancelled: 0, archived: 0,
   };
 
   // Hide tabs whose count is 0 to keep the bar tight. Exceptions:

@@ -19,7 +19,7 @@ When work is too big for a single turn — spans multiple agents, takes minutes 
 - **Activity** — the audit trail. Every state change leaves a row.
 - **Message (mailbox)** — inter-agent messages within the job. `"operator"` is a sentinel for messages to the human.
 
-Status flows: `planned → active → done` (or `failed`). Tasks also have `planning` and `approved` states so plans can be reviewed before execution.
+Status flows: `planned → active → done` (or `failed` / `cancelled`). Tasks also have `planning` and `approved` states so plans can be reviewed before execution.
 
 ## Who does what
 
@@ -33,7 +33,7 @@ Status flows: `planned → active → done` (or `failed`). Tasks also have `plan
 1. **Create.** Main calls `job_create` with a title, description, and initial team.
 2. **Plan.** The coordinator breaks the job into runs and tasks using rolling-wave planning — next phase in detail, later phases sketched.
 3. **Approve (optional).** Irreversible or sensitive phases can be gated with `task_approve_plan` / `task_reject_plan` so the operator has the final say.
-4. **Delegate.** The coordinator picks an agent based on their **strengths** text (positive matching only; no anti-patterns), then calls `task_claim` and spawns a worker session.
+4. **Delegate.** The coordinator picks an agent based on their **strengths** text (positive matching only; no anti-patterns), then calls `task_spawn_worker` so claim + spawn are recorded atomically.
 5. **Execute.** Workers do the task and call `task_complete` (or `task_fail` with a reason).
 6. **Iterate.** The coordinator updates the living `plan.md` in the job workspace after every state change.
 7. **Finish.** The job moves to `done` once all runs complete.
@@ -82,12 +82,17 @@ Tools agents invoke to participate in orchestration:
 |------|-------------|--------------|
 | `job_create` | Main | Creates a new job and starts the coordinator |
 | `job_status` | Any | Summary of a job plus task states |
+| `job_cancel` | Main / coordinator | Cancels a live job and sends cooperative stop messages to known workers |
+| `job_resume` | Main / coordinator | Requests a coordinator resume for an active job |
 | `task_add` | Coordinator | Adds a task to a job |
-| `task_claim` | Coordinator | Claims a task for a worker and links the session |
+| `task_spawn_worker` | Coordinator | Atomically claims a task and spawns a worker session |
+| `task_link_session` | Worker | Links its spawned session to the claimed task |
 | `task_complete` / `task_fail` | Worker | Marks the task done or failed with a reason |
 | `task_log` | Any | Appends a note to the task's activity trail |
 | `task_attach` | Worker | Attaches an artifact (file, URL) to a task |
 | `sessions_spawn` | Coordinator | Spawns a worker session with task context |
+| `worker_list` / `worker_status` | Any orchestrator/debugger | Reads the restart-safe spawned-worker ledger |
+| `worker_cancel` | Coordinator | Requests one worker to stop without deleting its session |
 | `session_digest` | Any | Reads a session transcript as clean markdown |
 | `teammate_message` | Any | Sends a direct message to another agent |
 | `broadcast` | Coordinator | Sends a message to every agent on a job |

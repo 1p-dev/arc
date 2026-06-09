@@ -19,7 +19,7 @@ interface Column {
 const columns: Column[] = [
   { id: "pending", title: "Pending", color: "bg-foreground", bgClass: "bg-muted/50", statuses: ["pending"] },
   { id: "in-progress", title: "In Progress", color: "bg-warning", bgClass: "bg-muted/50", statuses: ["planning", "approved", "claimed"] },
-  { id: "done", title: "Done", color: "bg-success", bgClass: "bg-success/5", statuses: ["done", "failed"] },
+  { id: "done", title: "Done", color: "bg-success", bgClass: "bg-success/5", statuses: ["done", "failed", "dropped", "cancelled"] },
 ];
 
 function statusBadge(status: Task["status"]) {
@@ -30,6 +30,10 @@ function statusBadge(status: Task["status"]) {
       return <span className="text-[11px] px-1.5 py-0.5 rounded bg-success/20 text-success font-medium">Approved</span>;
     case "claimed":
       return <span className="text-[11px] px-1.5 py-0.5 rounded bg-warning/20 text-warning font-medium">Working</span>;
+    case "dropped":
+      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium">Dropped</span>;
+    case "cancelled":
+      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-destructive/20 text-destructive font-medium">Cancelled</span>;
     default:
       return null;
   }
@@ -47,6 +51,8 @@ function runStatusBadge(status: Run["status"]) {
       return <span className="text-[11px] px-1.5 py-0.5 rounded bg-success/20 text-success font-medium">Done</span>;
     case "failed":
       return <span className="text-[11px] px-1.5 py-0.5 rounded bg-destructive/20 text-destructive font-medium">Failed</span>;
+    case "cancelled":
+      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-destructive/20 text-destructive font-medium">Cancelled</span>;
     default:
       return null;
   }

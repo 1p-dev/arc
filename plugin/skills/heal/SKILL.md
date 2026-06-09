@@ -15,6 +15,7 @@ The heal-* family covers diagnosis and recovery for a broken or degraded tenant.
 2. **Load the relevant knowledge / recovery skill** for the area:
    - **Chat / session / transcript problems** (history missing, messages vanishing, stuck loading, sidebar recents empty while search still finds chats, two URLs showing the same chat) → `heal-chat-history`. Knowledge skill describing the session storage surfaces, display/index surfaces, and common-problems → solution-path table.
    - **Model / provider problems** (retired or removed model still in the picker, `Unknown model: <provider>/<id>`, a just-refreshed or just-connected credential not taking effect, a catalogue/config edit not visible, a provider that won't disconnect, or a whole provider's models failing / "is the LLM down?") → `heal-models-providers`. Knowledge skill describing the model/provider sources of truth, the caches in front of them, the non-destructive `oc_flush_model_caches` flush, and the per-provider status pages for telling an upstream outage apart from a local fault.
+   - **Job / worker orchestration problems** (job says complete while workers still run, stop/cancel did not stop work, duplicate workers, worker lost after gateway restart) → load `job-debugger`, then use `job_status` plus `worker_list(includeTerminal: true)`. Cancel live work with `job_cancel` or `worker_cancel`; never delete sessions as a recovery step.
 3. **If no pattern matches**, stop and tell the operator. Don't improvise on an unrecognised fault — surface the evidence and escalate.
 
 ## Skill index
@@ -25,6 +26,7 @@ The heal-* family covers diagnosis and recovery for a broken or degraded tenant.
 | Chat / transcript / session-history issues | `heal-chat-history` |
 | Model / provider stale-view issues (wrong/retired model, `Unknown model`, refreshed creds not applied, catalogue edit not showing) | `heal-models-providers` |
 | "Is the LLM/provider down?" — a whole provider's models failing (5xx/timeouts); check upstream status before flushing | `heal-models-providers` |
+| Job / worker orchestration state, duplicate workers, stuck cancellation | `job-debugger` |
 
 (More heal-* skills are added as patterns get formalised — see the open issues in agency-agent-admin for fault classes that don't yet have a knowledge skill.)
 

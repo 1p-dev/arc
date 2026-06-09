@@ -222,6 +222,8 @@ The coordinator does not retry the whole compile autonomously — one job, one a
 Before spawning a fresh one:
 
 - Read `job_status`. Treat abrupt ends with no `task_fail` reason (gateway restart, generic timeout) as recoverable.
+- Read `worker_list({jobId, runId, includeTerminal: true})`. If a worker row is
+  `running` or `stale_unknown`, inspect it before spawning another worker.
 - Read `session_digest` of prior worker.
 - Check workspace for partial artifacts.
 

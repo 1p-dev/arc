@@ -8,9 +8,8 @@ export function createJobCloseTool() {
     name: "job_close",
     label: "Close Job",
     description:
-      "Mark a job as completed. Use this when the job objective has been met " +
-      "or the operator requests closure, even if some planned/pending runs remain. " +
-      "Active runs are NOT stopped -- they will finish on their own.",
+      "Mark a job as completed after its objective has been met. This refuses active runs. " +
+      "If the operator asks to stop/cancel work, use job_cancel instead.",
     parameters: {
       type: "object",
       required: ["jobId", "summary"],
@@ -38,13 +37,27 @@ export function createJobCloseTool() {
         };
       }
 
+      const runs = await listRuns(jobId);
+      const activeRuns = runs.filter((run) => run.status === "active");
+      if (activeRuns.length > 0) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "active_runs",
+              message: "job_close refuses active runs. Use job_cancel to stop/cancel active work.",
+              activeRunIds: activeRuns.map((run) => run.id),
+            }),
+          }],
+        };
+      }
+
       job.status = "completed";
       job.updatedAt = new Date().toISOString();
       await saveJob(job);
       emitJobUpdated(jobId, { field: "status", status: "completed" });
 
       // Mark any planned/pending runs as done so they don't clutter the board
-      const runs = await listRuns(jobId);
       for (const run of runs) {
         if (run.status === "planned" || run.status === "pending") {
           await updateRun(run.id, { status: "done", summary: "Skipped -- job closed before this run started." });

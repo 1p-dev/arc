@@ -204,6 +204,16 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
         respond(false, { error: "invalid_status", message: `Job is already ${job.status}` });
         return;
       }
+      const runs = await listRuns(jobId);
+      const activeRuns = runs.filter((run) => run.status === "active");
+      if (activeRuns.length > 0) {
+        respond(false, {
+          error: "active_runs",
+          message: "job.close refuses active runs. Use job_cancel/job.cancel semantics to stop active work.",
+          activeRunIds: activeRuns.map((run) => run.id),
+        });
+        return;
+      }
       job.status = "completed";
       job.updatedAt = new Date().toISOString();
       await saveJob(job);
@@ -328,7 +338,7 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
       return;
     }
 
-    if (run.status === "done" || run.status === "failed") {
+    if (run.status === "done" || run.status === "failed" || run.status === "cancelled") {
       respond(false, { error: "invalid_status", message: `Run ${runId} is ${run.status}.` });
       return;
     }
@@ -610,8 +620,8 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
       return;
     }
 
-    if (task.status === "done") {
-      respond(false, { error: "invalid", message: "Cannot retry a completed task." });
+    if (task.status === "done" || task.status === "cancelled") {
+      respond(false, { error: "invalid", message: `Cannot retry a ${task.status} task.` });
       return;
     }
 

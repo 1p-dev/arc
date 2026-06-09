@@ -15,6 +15,8 @@ function statusDot(status: JobSummary["status"]) {
     return <span className="shrink-0 w-2.5 h-2.5 rounded-full bg-success shadow-[0_0_4px_hsl(var(--success))]" />;
   if (status === "completed")
     return <span className="shrink-0 w-2.5 h-2.5 rounded-full bg-muted-foreground/40" />;
+  if (status === "cancelled")
+    return <span className="shrink-0 w-2.5 h-2.5 rounded-full bg-destructive/70" />;
   if (status === "archived")
     return <span className="shrink-0 w-2.5 h-2.5 rounded-full bg-muted-foreground/20" />;
   return null;

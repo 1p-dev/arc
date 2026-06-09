@@ -51,7 +51,7 @@ export function createRunStartTool(maxSpawnDepth?: number) {
           } as const;
         }
 
-        if (run.status === "done" || run.status === "failed") {
+      if (run.status === "done" || run.status === "failed" || run.status === "cancelled") {
           return {
             error: {
               error: "invalid_status",

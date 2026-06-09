@@ -6,6 +6,7 @@ import { getTaggedLogger } from "../log.js";
 import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
 import { clearWorkerInFlight } from "./worker-inflight-tracker.js";
+import { markWorkerTerminal, workerCancellationRequested } from "../worker-ledger.js";
 
 const log = getTaggedLogger("task-fail");
 
@@ -52,6 +53,18 @@ export function createTaskFailTool(agentId?: string, ctxSessionKey?: string, sub
         return refusedContent(auth);
       }
 
+      if (workerCancellationRequested(ctxSessionKey)) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "worker_cancelled",
+              message: "This worker has a cancellation request recorded; late task_fail ignored.",
+            }),
+          }],
+        };
+      }
+
       task.status = "failed";
       task.completedAt = new Date().toISOString();
       task.result = reason;
@@ -59,6 +72,7 @@ export function createTaskFailTool(agentId?: string, ctxSessionKey?: string, sub
       const reporter = agentId ?? task.assignedTo ?? "unknown";
       await appendActivity(jobId, buildActivity(jobId, taskId, "failed", reporter, reason.slice(0, 120), ctxSessionKey));
       recordTaskSession({ jobId, taskId, sessionKey: ctxSessionKey, role: "fail", agentId: reporter, message: reason.slice(0, 200) });
+      markWorkerTerminal({ workerSessionKey: ctxSessionKey, status: "failed", error: reason.slice(0, 500) });
       // Worker is done (failed) -- stop suppressing its coordinator's run-end announce.
       clearWorkerInFlight(ctxSessionKey);
       log.warn(

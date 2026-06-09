@@ -34,8 +34,8 @@ export type TerminalClassification = {
   hasFailures: boolean;
 };
 
-const RUN_TERMINAL = new Set(["done", "failed"]);
-const TASK_TERMINAL = new Set(["done", "failed", "dropped"]);
+const RUN_TERMINAL = new Set(["done", "failed", "cancelled"]);
+const TASK_TERMINAL = new Set(["done", "failed", "dropped", "cancelled"]);
 
 /**
  * Classify a set of runs (and optionally tasks). A job is only "cleanly
@@ -47,7 +47,7 @@ export function classifyTerminal(runs: Run[], tasks?: Task[]): TerminalClassific
   const hasRuns = runs.length > 0;
   const runsTerminal = hasRuns && runs.every((r) => RUN_TERMINAL.has(r.status));
   const runsClean = hasRuns && runs.every((r) => r.status === "done");
-  const runsFailed = runs.some((r) => r.status === "failed");
+  const runsFailed = runs.some((r) => r.status === "failed" || r.status === "cancelled");
 
   if (!tasks) {
     return { allTerminal: runsTerminal, allClean: runsClean, hasFailures: runsFailed };
@@ -55,7 +55,7 @@ export function classifyTerminal(runs: Run[], tasks?: Task[]): TerminalClassific
 
   const tasksTerminal = tasks.length === 0 || tasks.every((t) => TASK_TERMINAL.has(t.status));
   const tasksClean = tasks.every((t) => t.status === "done" || t.status === "dropped");
-  const tasksFailed = tasks.some((t) => t.status === "failed");
+  const tasksFailed = tasks.some((t) => t.status === "failed" || t.status === "cancelled");
 
   return {
     allTerminal: runsTerminal && tasksTerminal,

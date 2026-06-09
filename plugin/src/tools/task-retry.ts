@@ -29,9 +29,9 @@ export function createTaskRetryTool(agentId?: string, ctxSessionKey?: string) {
         };
       }
 
-      if (task.status === "done") {
+      if (task.status === "done" || task.status === "cancelled") {
         return {
-          content: [{ type: "text", text: JSON.stringify({ error: "invalid_status", message: "Cannot retry a completed task." }) }],
+          content: [{ type: "text", text: JSON.stringify({ error: "invalid_status", message: `Cannot retry a ${task.status} task.` }) }],
         };
       }
 
