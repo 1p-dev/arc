@@ -58,18 +58,26 @@ function storePathForAgent(agentId: string): string {
  * reads + caches the JSON file synchronously. Returns an empty array when
  * the session has no entry yet or has not loaded any extras.
  *
- * Uses `skipCache: true` because OpenClaw's session-store cache is
- * mtime-based with second-level resolution on some filesystems. A
- * `tools_load` write followed by a prompt-builder read within the same
- * mtime tick would otherwise return a stale store missing the newly
- * loaded tool names. The fresh read is cheap (small JSON file, parse).
+ * This used `skipCache: true` over a stale-read worry (a `tools_load` write
+ * followed by a read within the same mtime tick), which cost a full parse of
+ * a multi-MB sessions.json on every turn. The worry no longer applies:
+ * OpenClaw's store cache validates size as well as mtime, and its write path
+ * updates the cache in-process, so a same-process write-then-read is always
+ * fresh. `readonlyView` (G1 patch 79973ef) also skips the defensive clone;
+ * the store must not be mutated here, so the array is copied before return.
  */
 export function getLoadedTools(agentId: string, sessionKey: string): string[] {
   if (!agentId || !sessionKey) return [];
   try {
-    const store = loadSessionStore(storePathForAgent(agentId), { skipCache: true });
+    // Cast: the G1 dist supports readonlyView but the installed openclaw type
+    // package lags. Older gateways ignore the option and fall back to the
+    // cached clone read, which is still correct, just slower.
+    const store = loadSessionStore(
+      storePathForAgent(agentId),
+      { readonlyView: true } as { skipCache?: boolean },
+    );
     const resolved = resolveSessionStoreEntry({ store, sessionKey });
-    return resolved.existing?.loadedTools ?? [];
+    return [...(resolved.existing?.loadedTools ?? [])];
   } catch {
     // Missing file, invalid JSON, transient race -- treat as "no extras".
     return [];

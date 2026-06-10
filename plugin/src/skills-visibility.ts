@@ -20,6 +20,7 @@ import type { PromptConfig } from "./prompt-config.js";
 import { getEffectiveSkillsConfig } from "./prompt-config.js";
 import { getSearchIndex, type SearchableSkill } from "./skills-sync.js";
 import { resolveAgentSkillRole } from "./agent-role.js";
+import { readFileCached } from "./file-cache.js";
 import { getStateDir } from "./tools/debug-utils.js";
 
 // ---------------------------------------------------------------------------
@@ -48,15 +49,22 @@ function storePathForAgent(agentId: string): string {
  * loadSessionStore is sync. Returns an empty array when the session has
  * no entry yet or has not loaded any skills via skills_load(persistent: true).
  *
- * `skipCache: true` for the same reason as getLoadedTools: avoid a stale
- * read in the mtime-tick window after a fresh skills_load write.
+ * Cached read-only view for the same reason as getLoadedTools: the old
+ * skipCache full parse of a multi-MB sessions.json per turn defended against
+ * a stale mtime-tick window that the store cache's size check + in-process
+ * write-through already close. Array copied before return (shared entries).
  */
 export function getLoadedSkills(agentId: string, sessionKey: string): string[] {
   if (!agentId || !sessionKey) return [];
   try {
-    const store = loadSessionStore(storePathForAgent(agentId), { skipCache: true });
+    // Cast: see getLoadedTools -- G1 dist supports readonlyView, installed
+    // openclaw type package lags; older gateways ignore the option safely.
+    const store = loadSessionStore(
+      storePathForAgent(agentId),
+      { readonlyView: true } as { skipCache?: boolean },
+    );
     const resolved = resolveSessionStoreEntry({ store, sessionKey });
-    return resolved.existing?.loadedSkills ?? [];
+    return [...(resolved.existing?.loadedSkills ?? [])];
   } catch {
     return [];
   }
@@ -121,8 +129,9 @@ export async function resolveSkillVisibility(
   const roleSkillsDir = agentRole ? path.join(os.homedir(), ".openclaw", `skills-${agentRole}`) : null;
 
   // Collect per-session loaded skills from SessionEntry.loadedSkills.
-  // Names only -- content is re-read from disk each turn so SKILL.md
-  // edits take effect immediately.
+  // Names only -- content is resolved fresh each turn through the
+  // stat-validated file cache (file-cache.ts), so SKILL.md edits still
+  // take effect immediately without paying a full read per turn.
   const loadedSessionSkills = getLoadedSkills(agentId, sessionKey);
 
   // Build force-loaded set (config + per-session loaded). `nano-*` skills
@@ -155,20 +164,14 @@ export async function resolveSkillVisibility(
     if (roleSkillsDir) candidatePaths.push(path.join(roleSkillsDir, name, "SKILL.md"));
     candidatePaths.push(path.join(skillsDir, name, "SKILL.md"));
 
-    let loaded = false;
     for (const skillPath of candidatePaths) {
-      try {
-        const content = await fs.readFile(skillPath, "utf-8");
+      const content = await readFileCached(skillPath);
+      if (content !== null) {
         forceLoaded.push({ name, content, path: skillPath });
-        loaded = true;
         break;
-      } catch {
-        // try next candidate
       }
-    }
-    // If neither hit, skip silently (skill isn't on disk for this agent)
-    if (!loaded) {
-      // no-op -- intentional silent skip
+      // null -> missing/unreadable; try next candidate. If neither hits,
+      // skip silently (skill isn't on disk for this agent).
     }
   }
 
@@ -209,10 +212,9 @@ export async function readSkillContent(skillName: string): Promise<string | null
     path.join(os.homedir(), ".openclaw", "skills-worker", skillName, "SKILL.md"),
   ];
   for (const p of candidates) {
-    try {
-      return await fs.readFile(p, "utf-8");
-    } catch {
-      // try next
+    const content = await readFileCached(p);
+    if (content !== null) {
+      return content;
     }
   }
   return null;

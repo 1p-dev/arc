@@ -60,6 +60,7 @@ import {
 } from "../coordination-context.js";
 import { buildSandboxStatusLine } from "../sandbox.js";
 import { recordPromptBuildPhase, turnTimingEnabled } from "../turn-timing.js";
+import { readFileCached } from "../file-cache.js";
 
 /**
  * Register the `before_prompt_build` hook on the OpenClaw plugin API.
@@ -274,7 +275,18 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // Gated by the skillPreload toggle in prompt config.
     // Our hook injects skills sections directly; OpenClaw's native <available_skills>
     // is suppressed via skills.limits.maxSkillsInPrompt=0 (set by skills-sync).
+    // Sub-stage timing for the context phase (EASY_TURN_TIMING=1): collected
+    // unconditionally (Date.now is free at this rate), logged only when the
+    // flag is on, via logPromptSubStages at each exit below.
+    const subStages: string[] = [];
+    const logPromptSubStages = () => {
+      if (turnTimingEnabled() && subStages.length > 0) {
+        console.log(`[turn-timing] agent=${agentId} prompt-build: ${subStages.join(" ")}`);
+      }
+    };
+
     let skillsPrompt = "";
+    const tSkills = Date.now();
     if (promptConfig.plugin.skillPreload) {
       const skillsVisibility = await resolveSkillVisibility(promptConfig, agentId, sessionKey);
 
@@ -377,6 +389,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         buildHintedSection(skillsVisibility.hinted),
       ].filter(Boolean).join("\n\n");
     }
+    subStages.push(`skills=${Date.now() - tSkills}ms`);
 
     // --- Tiered tools injection: render the `## Available Tools` table for
     // hinted tools. Force-loaded tools rely on the API tools field; the
@@ -434,33 +447,34 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       const noTitleH1 = noComments.replace(new RegExp(`^#\\s+${baseName}\\b.*$`, "mi"), "");
       return noTitleH1.trim().length > 0;
     };
+    const tBootstrap = Date.now();
     const bootstrapBlock = await (async () => {
       const parts: string[] = [];
       // STANDARD = ALWAYS_LOADED (BOOTSTRAP.md, for onboarding) + TOGGLEABLE
       // (AGENTS.md, ROLE.md, USER.md, etc.). isBootstrapFileEnabled returns
       // true unconditionally for ALWAYS_LOADED so the user can't disable them.
+      // Reads go through the stat-validated file cache: edits still apply on
+      // the very next turn (mtime check per read), missing files skip as
+      // before (readFileCached returns null).
       for (const filename of STANDARD_BOOTSTRAP_FILES) {
         if ((FORCE_DISABLED_FILES as readonly string[]).includes(filename)) continue;
         if (!isBootstrapFileEnabled(promptConfig, filename)) continue;
-        try {
-          const content = await fs.readFile(nodePath.join(workspaceDir, filename), "utf-8");
-          const trimmed = content.trim();
-          if (trimmed && hasMeaningfulContent(filename, trimmed)) {
-            parts.push(`## ${filename}\n\n${trimmed}`);
-          }
-        } catch { /* missing -- skip */ }
+        const content = await readFileCached(nodePath.join(workspaceDir, filename));
+        const trimmed = content?.trim();
+        if (trimmed && hasMeaningfulContent(filename, trimmed)) {
+          parts.push(`## ${filename}\n\n${trimmed}`);
+        }
       }
       for (const custom of getEnabledCustomFiles(promptConfig)) {
-        try {
-          const content = await fs.readFile(nodePath.join(workspaceDir, custom), "utf-8");
-          const trimmed = content.trim();
-          if (trimmed && hasMeaningfulContent(nodePath.basename(custom), trimmed)) {
-            parts.push(`## ${custom}\n\n${trimmed}`);
-          }
-        } catch { /* missing -- skip */ }
+        const content = await readFileCached(nodePath.join(workspaceDir, custom));
+        const trimmed = content?.trim();
+        if (trimmed && hasMeaningfulContent(nodePath.basename(custom), trimmed)) {
+          parts.push(`## ${custom}\n\n${trimmed}`);
+        }
       }
       return parts.join("\n\n");
     })();
+    subStages.push(`bootstrap=${Date.now() - tBootstrap}ms`);
 
     // --- Compact runtime footer (replaces OpenClaw's verbose ## Runtime).
     // One line. Full status is available via oc_session_status / /status.
@@ -548,6 +562,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
 
     // Non-orchestration agents only get skills + custom text (no job context).
     if (!isOrchestrationAgent(agentId)) {
+      logPromptSubStages();
       if (useCustomBuilder) {
         return { systemPrompt: buildSystemPrompt() };
       }
@@ -711,7 +726,9 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     };
 
     // Job context is gated by promptConfig.plugin.jobContext
+    const tJobs = Date.now();
     const jobContext = promptConfig.plugin.jobContext ? await buildJobContext() : undefined;
+    subStages.push(`jobs=${Date.now() - tJobs}ms`);
 
     // Sandboxed agents: inject KNOWLEDGE/*.md as authoritative facts.
     // Only read the folder when this agent is sandboxed -- avoids a
@@ -726,6 +743,8 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         // Non-fatal: absence just means no knowledge injected this turn.
       }
     }
+
+    logPromptSubStages();
 
     if (useCustomBuilder) {
       const combined = [sandboxKnowledge, jobContext?.appendSystemContext].filter(Boolean).join("\n\n");
