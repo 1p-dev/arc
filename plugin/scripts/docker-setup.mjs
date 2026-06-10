@@ -1083,5 +1083,15 @@ function main() {
 // Run only when invoked directly (node docker-setup.mjs). Importing the module
 // for tests must not trigger setup against the host filesystem.
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  main();
+  try {
+    main();
+  } catch (err) {
+    // Any failure here leaves the instance part-configured. Concretely: an
+    // EACCES in seedTemplates() before BOOTSTRAP.md lands makes the onboarding
+    // gate read the tenant as already onboarded, so first-run setup is
+    // silently skipped (tenant b4c5d6e8). Exit non-zero -- start.sh refuses
+    // to start the gateway and the container restart retries a clean boot.
+    console.error(`[docker-setup] FATAL: pre-flight setup failed: ${err?.stack ?? err}`);
+    process.exit(1);
+  }
 }
