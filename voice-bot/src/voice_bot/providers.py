@@ -306,7 +306,12 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
             # reduced by the same factor (0.8 -> 0.68).
             vad_silence_threshold_secs=1.02,
             vad_threshold=0.7,
-            min_speech_duration_ms=500,
+            # 500ms swallowed short commands: a quick "hang up" or "stop" sits
+            # right at the gate, never commits, and only surfaces when later
+            # speech pushes the segment over the threshold (operator-reported:
+            # the call "just waits there" until you say more). 300ms keeps the
+            # noise filter meaningful while letting two-word commands land.
+            min_speech_duration_ms=300,
             min_silence_duration_ms=425,
         )
         logger.info(

@@ -249,6 +249,33 @@ export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
   });
 }
 
+/**
+ * Update an active call's per-call LLM in place (the models switch tool calls
+ * this so a mid-call switch takes effect on the very next voice turn). The
+ * registry lives on globalThis, so the before_model_resolve hook sees the
+ * change immediately -- unlike the session-store entry, which the gateway
+ * holds in memory and flushes to disk lazily (the plugin's store reader only
+ * sees the disk state, which is why the session override alone lagged by
+ * up to a minute on live calls). Pass nulls to clear the per-call override
+ * (switch to agent default). No-op when the session has no active call.
+ */
+export function updateVoiceSessionLlm(
+  sessionKey: string,
+  llmProvider: string | null,
+  llmModel: string | null,
+): boolean {
+  const existing = sessionsBySessionKey.get(sessionKey);
+  if (!existing) return false;
+  const updated: VoiceSessionRecord = {
+    ...existing,
+    llmProvider: cleanString(llmProvider ?? undefined),
+    llmModel: cleanString(llmModel ?? undefined),
+    updatedAt: new Date().toISOString(),
+  };
+  sessionsBySessionKey.set(sessionKey, updated);
+  return true;
+}
+
 export function getVoiceModelOverride(
   sessionKey: string,
 ): { providerOverride?: string; modelOverride?: string } | undefined {

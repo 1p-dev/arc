@@ -27,6 +27,7 @@ import { getSessionContextUsage } from "../session-context-usage.js";
 import { resolveProviderDisplay } from "../provider-display.js";
 import { getStateDir } from "../openclaw-paths.js";
 import { withLoopbackGateway } from "../gateway-loopback.js";
+import { updateVoiceSessionLlm } from "../voice-sessions.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -235,9 +236,21 @@ async function executeSwitch(sessionKey: string, params: Record<string, unknown>
       )
     : undefined;
 
+  // Active voice call on this session: keep the per-call LLM in lockstep so
+  // the switch takes effect on the very next spoken turn. The session-store
+  // entry written by sessions.patch lives in the gateway's memory and reaches
+  // the plugin's reader only after a lazy disk flush; the voice registry is
+  // shared in-process and the model hook reads it immediately.
+  const voiceUpdated = resetToDefault
+    ? updateVoiceSessionLlm(sessionKey, null, null)
+    : updateVoiceSessionLlm(sessionKey, resolvedProvider, resolvedModel);
+
   const notes: string[] = [
     "The switch applies from the next run; the turn currently executing finishes on the previous model.",
   ];
+  if (voiceUpdated) {
+    notes.push("Live voice call: the next spoken reply uses the new model.");
+  }
   if (resetToDefault) {
     notes.push("Override cleared -- the session is back on the agent default.");
   }
