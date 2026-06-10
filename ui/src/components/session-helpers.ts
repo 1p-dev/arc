@@ -18,7 +18,7 @@ export function formatAge(ms: number): string {
 export function cleanTitle(raw: string): string {
   return raw
     .replace(/^\]+\s*/, "")
-    .replace(/\[+[^\[\]]*\]+\s*/g, "")
+    .replace(/\[+[^[\]]*\]+\s*/g, "")
     .trim();
 }
 
