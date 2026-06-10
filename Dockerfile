@@ -125,7 +125,12 @@ RUN pnpm build:docker
 # runtime assets into the final image.
 FROM easyclaw-build AS runtime-assets
 RUN CI=true pnpm prune --prod && \
-    find dist -type f \( -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.map' \) -delete
+    find dist -type f \( -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.map' \) -delete && \
+    # Apple-ecosystem channels are not shipped on Linux deployments. Their
+    # source stays in the repo (core plugin-sdk seams re-export from it at
+    # build time); stripping the compiled output here makes them unloadable
+    # at runtime. Full source removal is the deferred channel surgery.
+    rm -rf dist/extensions/bluebubbles dist/extensions/imessage
 
 # ============================================
 # Stage 4: Final Runtime
@@ -291,13 +296,17 @@ COPY --chown=node:node plugin-email-channel /app/email
 # Build the email channel bundle. imapflow / mailparser / nodemailer are kept
 # external (dynamic-require + iconv-lite tables don't bundle cleanly) so we
 # retain production node_modules for them after build.
+# The package.json `openclaw.extensions` entry MUST be repointed at the built
+# bundle: discovery takes the package-extensions branch when that field
+# exists, and a declared-but-missing entry (index.ts is deleted below) drops
+# the plugin SILENTLY -- this is what broke the email channel on Docker
+# deployments (bare metal ships the TS source, so it never hit this).
 RUN cd /app/email \
     && NODE_ENV=development npm ci \
     && node scripts/build.mjs \
     && rm -rf src/ index.ts test/ scripts/ docs/ tsconfig.json vitest.config.ts zod-repro*.mjs \
-    && printf 'export * from "./dist/index.js";\nexport { default } from "./dist/index.js";\n' > index.js \
-    && sed -i 's/"entry": "index.ts"/"entry": "index.js"/' openclaw.plugin.json \
-    && sed -i 's|"main": "./index.ts"|"main": "./index.js"|' package.json \
+    && sed -i 's|"entry": "index.ts"|"entry": "dist/index.js"|' openclaw.plugin.json \
+    && sed -i 's|"./index.ts"|"./dist/index.js"|g' package.json \
     && npm prune --omit=dev
 
 # Stamp build info (version + commit from build args; no .git in context)
