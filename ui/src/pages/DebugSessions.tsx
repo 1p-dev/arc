@@ -64,6 +64,31 @@ interface TranscriptMessage {
   tokensBefore?: number;
   /** Compaction: true if auto-triggered (hook), false/undefined if manual. */
   fromHook?: boolean;
+  /** System entry (role "system-entry"): the typed openclawSystem metadata. */
+  system?: {
+    type?: string;
+    severity?: string;
+    forwardToModel?: boolean;
+    rollupKey?: string;
+    data?: Record<string, unknown>;
+  };
+  /** System entry: the provider-legal role it is stored under (usually "user"). */
+  storedRole?: string;
+  /** Real per-message token usage from the provider (assistant messages). */
+  usage?: {
+    input?: number;
+    output?: number;
+    cacheRead?: number;
+    cacheWrite?: number;
+    totalTokens?: number;
+    cost?: { total?: number };
+  };
+  model?: string;
+  provider?: string;
+  api?: string;
+  stopReason?: string;
+  provenance?: string;
+  idempotencyKey?: string;
 }
 
 interface SessionDetail {
@@ -175,9 +200,21 @@ function roleBadgeColour(role?: string): string {
       return "bg-orange-100 text-[hsl(var(--status-warn))] dark:bg-orange-900/40 dark:text-[hsl(var(--status-warn))]";
     case "compaction":
       return "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300";
+    case "system-entry":
+      return "bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300";
     default:
       return "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-300";
   }
+}
+
+/** Compact "in/out (+cache)" summary of real provider usage on a message. */
+function formatUsage(usage: NonNullable<TranscriptMessage["usage"]>): string {
+  const parts: string[] = [];
+  if (usage.input != null) parts.push(`${formatNumber(usage.input)} in`);
+  if (usage.output != null) parts.push(`${formatNumber(usage.output)} out`);
+  const cache = (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
+  if (cache > 0) parts.push(`${formatNumber(cache)} cache`);
+  return parts.join(" / ");
 }
 
 // ---------------------------------------------------------------------------
@@ -538,13 +575,24 @@ function MessageRow({ msg, prevTimestamp }: { msg: TranscriptMessage; prevTimest
             {msg.toolCalls.map((tc) => tc.name).join(", ")}
           </span>
         )}
+        {msg.system?.type && (
+          <span className="text-[11px] font-mono text-rose-600 dark:text-rose-400 shrink-0">
+            {msg.system.type}
+            {msg.system.severity && msg.system.severity !== "info" && ` · ${msg.system.severity}`}
+            {msg.system.forwardToModel === false && " · ui-only"}
+          </span>
+        )}
         <span className="text-xs text-muted-foreground truncate flex-1 font-mono">
           {!expanded && preview}
         </span>
         <span className="text-[10px] text-muted-foreground shrink-0 font-mono">
-          {formatNumber(charCount)} chars
-          {msg.estimatedTokens != null && (
-            <> / ~{formatNumber(msg.estimatedTokens)} tok</>
+          {msg.usage ? (
+            <>{formatUsage(msg.usage)}</>
+          ) : (
+            <>
+              {formatNumber(charCount)} chars
+              {msg.estimatedTokens != null && <> / ~{formatNumber(msg.estimatedTokens)} tok</>}
+            </>
           )}
         </span>
         {msg.timestamp && (
@@ -586,6 +634,63 @@ function MessageRow({ msg, prevTimestamp }: { msg: TranscriptMessage; prevTimest
               {msg.fromHook ? "Auto-compaction." : "Manual /compact."}
             </div>
           )}
+          {/* Raw per-message metadata -- whatever the transcript record carries. */}
+          {(msg.usage || msg.model || msg.stopReason || msg.provenance || msg.system ||
+            msg.idempotencyKey) && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1.5 mb-2 text-xs rounded-lg border border-border/50 bg-muted/30 px-3 py-2">
+              {msg.model && <MetaCell label="Model" value={msg.model} mono />}
+              {msg.provider && <MetaCell label="Provider" value={msg.provider} mono />}
+              {msg.api && <MetaCell label="API" value={msg.api} mono />}
+              {msg.stopReason && <MetaCell label="Stop reason" value={msg.stopReason} mono />}
+              {msg.usage?.input != null && (
+                <MetaCell label="Input tok" value={formatNumber(msg.usage.input)} mono />
+              )}
+              {msg.usage?.output != null && (
+                <MetaCell label="Output tok" value={formatNumber(msg.usage.output)} mono />
+              )}
+              {msg.usage?.cacheRead != null && msg.usage.cacheRead > 0 && (
+                <MetaCell label="Cache read" value={formatNumber(msg.usage.cacheRead)} mono />
+              )}
+              {msg.usage?.cacheWrite != null && msg.usage.cacheWrite > 0 && (
+                <MetaCell label="Cache write" value={formatNumber(msg.usage.cacheWrite)} mono />
+              )}
+              {msg.usage?.totalTokens != null && (
+                <MetaCell label="Total tok" value={formatNumber(msg.usage.totalTokens)} mono />
+              )}
+              {msg.usage?.cost?.total != null && (
+                <MetaCell label="Cost" value={`$${msg.usage.cost.total.toFixed(4)}`} mono />
+              )}
+              {msg.provenance && <MetaCell label="Provenance" value={msg.provenance} mono />}
+              {msg.storedRole && <MetaCell label="Stored role" value={msg.storedRole} mono />}
+              {msg.system?.type && <MetaCell label="System type" value={msg.system.type} mono />}
+              {msg.system?.severity && (
+                <MetaCell label="Severity" value={msg.system.severity} mono />
+              )}
+              {msg.system?.forwardToModel != null && (
+                <MetaCell
+                  label="Forward to model"
+                  value={msg.system.forwardToModel ? "yes" : "no (ui-only)"}
+                  mono
+                />
+              )}
+              {msg.system?.rollupKey && (
+                <MetaCell label="Rollup key" value={msg.system.rollupKey} mono />
+              )}
+              {msg.idempotencyKey && (
+                <MetaCell label="Idempotency" value={msg.idempotencyKey} mono className="col-span-2" />
+              )}
+            </div>
+          )}
+          {msg.system?.data && Object.keys(msg.system.data).length > 0 && (
+            <div className="mb-2">
+              <div className="text-[11px] font-medium text-muted-foreground mb-1">
+                System entry data:
+              </div>
+              <pre className="text-xs font-mono whitespace-pre-wrap break-words bg-rose-500/5 border border-rose-500/20 rounded-lg p-2 max-h-[300px] overflow-auto">
+                {JSON.stringify(msg.system.data, null, 2)}
+              </pre>
+            </div>
+          )}
           <pre className="text-xs font-mono whitespace-pre-wrap break-words bg-muted/50 rounded-xl p-3 max-h-[600px] overflow-auto border border-border/50">
             {text || "(empty summary)"}
           </pre>
@@ -623,6 +728,9 @@ function MessageRow({ msg, prevTimestamp }: { msg: TranscriptMessage; prevTimest
 // Session Detail View
 // ---------------------------------------------------------------------------
 
+/** Messages fetched per page of the transcript detail view. */
+const DETAIL_PAGE_SIZE = 500;
+
 function SessionDetailView({
   session,
   onBack,
@@ -636,6 +744,7 @@ function SessionDetailView({
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<string | null>(null);
   const [showRawJson, setShowRawJson] = useState(false);
+  const [pageOffset, setPageOffset] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -643,9 +752,12 @@ function SessionDetailView({
     try {
       const res = await gw.request("debug.session.read", {
         sessionKey: session.sessionKey,
-        limit: 5000,
-        fullSystemPrompt: true,
-        tokenAnalysis: true,
+        offset: pageOffset,
+        limit: DETAIL_PAGE_SIZE,
+        // System prompt + whole-transcript token breakdown scan the full file;
+        // fetch them once on the first page, not on every page turn.
+        fullSystemPrompt: pageOffset === 0,
+        tokenAnalysis: pageOffset === 0,
       });
       if (res.ok) {
         const payload =
@@ -653,16 +765,22 @@ function SessionDetailView({
             ? JSON.parse(res.payload)
             : res.payload;
         setDetail(payload as SessionDetail);
+        scrollRef.current?.scrollTo({ top: 0 });
       }
     } catch {
       /* ignore */
     }
     setLoading(false);
-  }, [gw, session.sessionKey]);
+  }, [gw, session.sessionKey, pageOffset]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  // New session selected -> back to the first page.
+  useEffect(() => {
+    setPageOffset(0);
+  }, [session.sessionKey]);
 
   const filteredMessages = useMemo(() => {
     if (!detail?.messages) return [];
@@ -867,8 +985,50 @@ function SessionDetailView({
             ))}
             <span className="shrink-0 whitespace-nowrap text-[10px] text-muted-foreground ml-auto pl-2">
               {filteredMessages.length} message{filteredMessages.length !== 1 ? "s" : ""}
+              {detail.totalMessages > DETAIL_PAGE_SIZE ? " on this page" : ""}
             </span>
           </div>
+          {/* Pager -- the transcript is fetched in DETAIL_PAGE_SIZE windows.
+              Search + role filters apply within the loaded page. */}
+          {detail.totalMessages > DETAIL_PAGE_SIZE && (
+            <div className="flex items-center gap-1 text-[11px]">
+              <Button
+                variant="outline" size="sm" className="h-6 px-2 text-[11px]"
+                disabled={pageOffset === 0}
+                onClick={() => setPageOffset(0)}
+              >
+                First
+              </Button>
+              <Button
+                variant="outline" size="sm" className="h-6 px-2 text-[11px]"
+                disabled={pageOffset === 0}
+                onClick={() => setPageOffset(Math.max(0, pageOffset - DETAIL_PAGE_SIZE))}
+              >
+                Prev
+              </Button>
+              <span className="px-2 text-muted-foreground font-mono tabular-nums">
+                #{detail.offset}–#{detail.offset + detail.showing - 1} of {formatNumber(detail.totalMessages)}
+              </span>
+              <Button
+                variant="outline" size="sm" className="h-6 px-2 text-[11px]"
+                disabled={detail.offset + detail.showing >= detail.totalMessages}
+                onClick={() => setPageOffset(pageOffset + DETAIL_PAGE_SIZE)}
+              >
+                Next
+              </Button>
+              <Button
+                variant="outline" size="sm" className="h-6 px-2 text-[11px]"
+                disabled={detail.offset + detail.showing >= detail.totalMessages}
+                onClick={() =>
+                  setPageOffset(
+                    Math.floor((detail.totalMessages - 1) / DETAIL_PAGE_SIZE) * DETAIL_PAGE_SIZE,
+                  )
+                }
+              >
+                Last
+              </Button>
+            </div>
+          )}
         </div>
       </div>
 

@@ -7,6 +7,7 @@ import {
   findDeletedTranscriptById,
   listSessionKeys,
   loadSessionStore,
+  mapTranscriptEntryForDebug,
   parseAgentIdFromKey,
   readSystemPrompt,
   readTranscript,
@@ -296,48 +297,11 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
         result.provider = (meta as any).modelProvider;
       }
 
-      result.messages = entries.map((entry: any, idx: number) => {
-        const msg = entry.message;
-        if (!msg) {
-          // Surface compaction entries so the debug view can show the summary
-          // (the prompt the model actually starts from after a compaction).
-          if (entry.type === "compaction") {
-            const summary = typeof entry.summary === "string" ? entry.summary : "";
-            return {
-              index: (offset ?? 0) + idx,
-              role: "compaction",
-              type: "compaction",
-              content: summary,
-              contentLength: summary.length,
-              estimatedTokens: summary ? estimateTokens(summary) : 0,
-              firstKeptEntryId: entry.firstKeptEntryId,
-              tokensBefore: entry.tokensBefore,
-              fromHook: entry.fromHook,
-              timestamp: entry.timestamp,
-            };
-          }
-          return { index: (offset ?? 0) + idx, raw: entry };
-        }
-        const out: Record<string, unknown> = { index: (offset ?? 0) + idx, role: msg.role };
-        if (typeof msg.content === "string") {
-          out.content = msg.content;
-          out.contentLength = msg.content.length;
-          out.estimatedTokens = estimateTokens(msg.content);
-        } else if (msg.content != null) {
-          out.content = msg.content;
-          out.estimatedTokens = estimateTokens(msg.content);
-        }
-        if (msg.toolCalls?.length > 0) {
-          out.toolCalls = msg.toolCalls.map((tc: any) => ({
-            id: tc.id, name: tc.function?.name ?? tc.name,
-            arguments: tc.function?.arguments ?? tc.arguments,
-          }));
-          out.toolCallCount = msg.toolCalls.length;
-        }
-        if (msg.role === "tool") { out.toolCallId = msg.toolCallId; out.toolName = msg.name; }
-        if (msg.timestamp) out.timestamp = msg.timestamp;
-        return out;
-      });
+      // One shared mapper with the debug_session_read agent tool -- surfaces
+      // system entries (openclawSystem), real per-message usage, and metadata.
+      result.messages = entries.map((entry: any, idx: number) =>
+        mapTranscriptEntryForDebug(entry, (offset ?? 0) + idx),
+      );
 
       if (fullSystemPrompt) {
         const sysPrompt = await readSystemPrompt(filePath);

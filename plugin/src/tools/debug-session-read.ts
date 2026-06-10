@@ -6,6 +6,7 @@ import {
   readSystemPrompt,
   analyseTranscriptTokens,
   estimateTokens,
+  mapTranscriptEntryForDebug,
   parseAgentIdFromKey,
   findDeletedTranscriptById,
 } from "./debug-utils.js";
@@ -132,43 +133,12 @@ export function createDebugSessionReadTool() {
         result.provider = (meta as any).modelProvider;
       }
 
-      // Extract messages in a readable format
-      result.messages = entries.map((entry, idx) => {
-        const msg = entry.message;
-        if (!msg) return { index: (offset ?? 0) + idx, raw: entry };
-
-        const out: Record<string, unknown> = {
-          index: (offset ?? 0) + idx,
-          role: msg.role,
-        };
-
-        if (typeof msg.content === "string") {
-          out.content = msg.content;
-          out.contentLength = msg.content.length;
-          out.estimatedTokens = estimateTokens(msg.content);
-        } else if (msg.content != null) {
-          out.content = msg.content;
-          out.estimatedTokens = estimateTokens(msg.content);
-        }
-
-        if (msg.toolCalls && Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0) {
-          out.toolCalls = msg.toolCalls.map((tc: any) => ({
-            id: tc.id,
-            name: tc.function?.name ?? tc.name,
-            arguments: tc.function?.arguments ?? tc.arguments,
-          }));
-          out.toolCallCount = msg.toolCalls.length;
-        }
-
-        if (msg.role === "tool") {
-          out.toolCallId = msg.toolCallId;
-          out.toolName = msg.name;
-        }
-
-        if (msg.timestamp) out.timestamp = msg.timestamp;
-
-        return out;
-      });
+      // One shared mapper with the debug.session.read gateway RPC -- surfaces
+      // compaction summaries, system entries (openclawSystem), real per-message
+      // usage, and metadata. See mapTranscriptEntryForDebug in debug-utils.
+      result.messages = entries.map((entry, idx) =>
+        mapTranscriptEntryForDebug(entry, (offset ?? 0) + idx),
+      );
 
       if (fullSystemPrompt) {
         const sysPrompt = await readSystemPrompt(filePath);
