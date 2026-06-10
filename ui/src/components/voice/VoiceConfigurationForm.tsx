@@ -103,7 +103,7 @@ export function VoiceConfigurationForm({
   }, [currentModelId, models, value.voiceModel]);
 
   const modelLabel = selectedModel?.name
-    ?? (value.voiceModel ? value.voiceModel.split("/").pop() : "Select model");
+    ?? (value.voiceModel ? value.voiceModel.split("/").pop() : "Agent default (no override)");
 
   const sttModelLabel = useMemo(() => {
     const list = STT_MODELS[value.sttProvider] ?? [];
@@ -124,7 +124,7 @@ export function VoiceConfigurationForm({
         <SectionHeader
           icon={BrainCircuit}
           title="Voice LLM"
-          description="Model used during voice calls. Smaller, faster models reduce latency."
+          description="Model used during voice calls. Smaller, faster models reduce latency; agent default uses the agent's own model."
         />
         <button
           type="button"
@@ -136,6 +136,15 @@ export function VoiceConfigurationForm({
           </span>
           <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
         </button>
+        {value.voiceModel ? (
+          <button
+            type="button"
+            onClick={() => onChange({ voiceModelProvider: "", voiceModel: "" })}
+            className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2"
+          >
+            Use agent default (no override)
+          </button>
+        ) : null}
         {showModelPicker && (
           <ModelPickerModal
             models={models}

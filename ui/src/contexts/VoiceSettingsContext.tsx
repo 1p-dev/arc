@@ -102,12 +102,15 @@ function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
     patched.agentId = "main";
   }
 
-  // Migrate: ensure a voice LLM model is always set.
-  if (!patched.voiceModel.trim()) {
-    patched.voiceModel = defaultVoiceSettings.voiceModel;
-  }
-  if (!patched.voiceModelProvider.trim()) {
+  // An empty voiceModel is a valid choice: no per-call override, the agent's
+  // own model (and its regular fallback chain) answers the call. Only
+  // normalise the provider when a model is actually set.
+  if (patched.voiceModel.trim() && !patched.voiceModelProvider.trim()) {
     patched.voiceModelProvider = defaultVoiceSettings.voiceModelProvider;
+  }
+  if (!patched.voiceModel.trim()) {
+    patched.voiceModelProvider = "";
+    patched.voiceModel = "";
   }
   if (patched.voiceModelProvider === "anthropic") {
     const migrated = ANTHROPIC_MODEL_ID_MIGRATIONS[patched.voiceModel.trim()];

@@ -927,6 +927,10 @@ class FirstTokenTrackerProcessor(FrameProcessor):
         # Hold sound: raw PCM at HOLD_SOUND_SAMPLE_RATE, mono 16-bit.
         self._hold_pcm = hold_pcm
         self._hold_task: asyncio.Task | None = None
+        # Set by run_voice_session to HangupCommandProcessor.arm: when the
+        # give-up phrase is spoken ("the system is no longer responding"),
+        # the call ends after the phrase plays instead of staying open dead.
+        self.request_hangup: Callable[[], None] | None = None
 
     def _stop_hold_sound(self) -> None:
         if self._hold_task and not self._hold_task.done():
@@ -1071,6 +1075,10 @@ class FirstTokenTrackerProcessor(FrameProcessor):
                 OutputTransportMessageUrgentFrame(message=rtvi_payload),
                 FrameDirection.DOWNSTREAM,
             )
+            # The system is not answering -- end the call once the phrase has
+            # been spoken rather than leaving a dead connection open.
+            if self.request_hangup:
+                self.request_hangup()
 
         elif isinstance(frame, InterruptionFrame):
             if self._gate.active:
@@ -1108,6 +1116,11 @@ class ErrorSpeakProcessor(FrameProcessor):
         self._cooldown_secs: float = 5.0
         self._error_timestamps: list[float] = []
         self._pipeline_task: PipelineTask | None = None
+        # Set by run_voice_session to HangupCommandProcessor.arm: terminal
+        # errors end the call cleanly (phrase plays, client notified) instead
+        # of a bare pipeline cancel the browser mistakes for a connection
+        # loss and tries to reconnect through.
+        self.request_hangup: Callable[[], None] | None = None
 
     def set_pipeline_task(self, task: PipelineTask) -> None:
         self._pipeline_task = task
@@ -1208,11 +1221,18 @@ class ErrorSpeakProcessor(FrameProcessor):
                 )
                 await self._send_error_to_client(phrase, frame.error or "")
 
-            if terminal and self._pipeline_task:
-                logger.error(
-                    "terminal error — cancelling pipeline: %s", frame.error,
-                )
-                await self._pipeline_task.cancel()
+            if terminal:
+                if self.request_hangup:
+                    # Clean shutdown: the error phrase plays out, the client
+                    # is told the close is intentional, then the pipeline is
+                    # cancelled (12s fallback if nothing is speaking).
+                    logger.error("terminal error — hanging up: %s", frame.error)
+                    self.request_hangup()
+                elif self._pipeline_task:
+                    logger.error(
+                        "terminal error — cancelling pipeline: %s", frame.error,
+                    )
+                    await self._pipeline_task.cancel()
                 return  # don't push the frame further
 
         await self.push_frame(frame, direction)
@@ -1290,6 +1310,19 @@ class HangupCommandProcessor(FrameProcessor):
         self._armed = False
         self._fallback: asyncio.Task | None = None
 
+    def arm(self) -> None:
+        """Arm a hang-up that fires once the bot finishes speaking.
+
+        Used by the [hangup] tag branch below and by terminal failure paths
+        (e.g. "the system is no longer responding") so the call ends cleanly
+        after the phrase plays instead of leaving a dead connection open.
+        """
+        if self._armed:
+            return
+        self._armed = True
+        logger.info("hangup armed; will end call after current speech")
+        self._fallback = asyncio.create_task(self._fallback_fire())
+
     async def _fire(self) -> None:
         if not self._armed:
             return
@@ -1315,10 +1348,7 @@ class HangupCommandProcessor(FrameProcessor):
             m = _HANGUP_TAG_RE.search(frame.text)
             if m:
                 cleaned = _HANGUP_TAG_RE.sub("", frame.text).strip()
-                if not self._armed:
-                    self._armed = True
-                    logger.info("hangup tag received; will end call after this reply is spoken")
-                    self._fallback = asyncio.create_task(self._fallback_fire())
+                self.arm()
                 if cleaned:
                     await self.push_frame(TextFrame(text=cleaned), direction)
                 return
@@ -1496,6 +1526,11 @@ async def run_voice_session(
         await task.cancel()
 
     hangup_processor.on_hangup = _do_hangup
+    # Terminal failures end the call through the same clean hang-up: the
+    # give-up phrase ("the system is no longer responding") and terminal
+    # pipeline errors both arm it instead of leaving the call open dead.
+    first_token_tracker.request_hangup = hangup_processor.arm
+    error_speaker.request_hangup = hangup_processor.arm
 
     # Patch the auto-created RTVIObserver so it never queues word events.
     # The default queues AggregatedTextFrame when _bot_is_speaking is False,

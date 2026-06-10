@@ -3,6 +3,7 @@
 
 import { memo, useContext } from "react";
 import type { MessageState } from "@assistant-ui/react";
+import { PhoneOff } from "lucide-react";
 import { MessageCallbacksContext } from "./contexts";
 import { maskSecrets } from "./utils";
 import {
@@ -29,7 +30,21 @@ const SmartTextInner = ({ text }: { text: string }) => {
   if (internal) {
     return <InternalEventCard data={internal} />;
   }
-  return <MarkdownText text={masked} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} onPreviewUrlOpen={onPreviewUrlOpen} />;
+  // [hangup]: the voice hang-up control tag. The voice-bot strips it before
+  // speaking; in the thread, render a red phone chip instead of the raw tag.
+  const hasHangup = /\[hangup\]/i.test(masked);
+  const display = hasHangup ? masked.replace(/\[hangup\]/gi, "").trim() : masked;
+  return (
+    <>
+      <MarkdownText text={display} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} onPreviewUrlOpen={onPreviewUrlOpen} />
+      {hasHangup && (
+        <span className="mt-1.5 inline-flex w-fit items-center gap-1.5 rounded-full border border-destructive/30 bg-destructive/10 px-2.5 py-0.5 text-xs font-medium text-destructive">
+          <PhoneOff className="h-3 w-3" strokeWidth={2.5} />
+          Hung up
+        </span>
+      )}
+    </>
+  );
 };
 
 // Frank's ce47a703 perf fix: memo on text-only equality skips ReactMarkdown's
