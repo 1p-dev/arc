@@ -1,6 +1,12 @@
+import * as path from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import {
+  loadSessionStore,
+  resolveSessionStoreEntry,
+} from "openclaw/plugin-sdk/config-runtime";
 
 import { getVoiceModelOverride } from "../voice-sessions.js";
+import { getStateDir } from "../tools/debug-utils.js";
 
 /**
  * Install the `before_model_resolve` hook. Two distinct concerns share a
@@ -27,6 +33,21 @@ export function installPassthroughHook(api: OpenClawPluginApi): void {
   const PASSTHROUGH_AGENT_ID = "passthrough";
   const PASSTHROUGH_TEST_PREFIX = `agent:${PASSTHROUGH_AGENT_ID}:test:`;
 
+  // Does the session have an explicit session-level model override (the
+  // model-switch tool / composer picker writes sessionEntry.modelOverride)?
+  // Cached read-only view, same pattern as getLoadedTools.
+  const sessionHasModelOverride = (agentId: string, sessionKey: string): boolean => {
+    if (!agentId || !sessionKey) return false;
+    try {
+      const storePath = path.join(getStateDir(), "agents", agentId, "sessions", "sessions.json");
+      const store = loadSessionStore(storePath, { readonlyView: true } as { skipCache?: boolean });
+      const resolved = resolveSessionStoreEntry({ store, sessionKey });
+      return Boolean((resolved.existing?.modelOverride as string | undefined)?.trim());
+    } catch {
+      return false;
+    }
+  };
+
   api.on("before_model_resolve", (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
 
@@ -46,6 +67,21 @@ export function installPassthroughHook(api: OpenClawPluginApi): void {
       }
     }
 
-    return getVoiceModelOverride(sessionKey);
+    const voiceOverride = getVoiceModelOverride(sessionKey);
+    if (!voiceOverride) {
+      return undefined;
+    }
+    // An explicit session-level model switch (the models tool, the composer
+    // picker) wins over the voice settings default: a caller who says
+    // "switch to Opus" mid-call must actually get Opus. The voice override
+    // is the no-choice default for the call, not a clamp.
+    const agentId = typeof ctx.agentId === "string" ? ctx.agentId : "";
+    if (sessionHasModelOverride(agentId, sessionKey)) {
+      api.logger.info(
+        `voice: session model override set -- voice settings model yields (${sessionKey})`,
+      );
+      return undefined;
+    }
+    return voiceOverride;
   });
 }
