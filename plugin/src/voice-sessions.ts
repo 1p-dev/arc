@@ -219,8 +219,12 @@ export function recordVoiceCallStarted(session: VoiceSessionRecord): void {
     sessionKey: session.sessionKey,
     type: "system-notice",
     severity: "info",
+    // The [e:INSTRUCTIONS] block is model-facing only: the UI strips it from
+    // the rendered system card (SystemMessage.tsx), the wire adapter forwards
+    // the full text.
     text:
-      'Voice call started: replies on this session are now spoken aloud. REQUIRED: call skills_load(skill: "channel-voice") before your next reply, then follow its speech rules while the call lasts.',
+      "Voice call started: replies on this session are now spoken aloud. " +
+      '[e:INSTRUCTIONS] REQUIRED: call skills_load(skill: "channel-voice") before your next reply, then follow its speech rules while the call lasts. [/e:INSTRUCTIONS]',
     rollupKey: "voice:call-started",
     data: { source: "voice", event: "call-started", callId: session.callId },
     idempotencyKey: `voice-start:${session.callId}`,

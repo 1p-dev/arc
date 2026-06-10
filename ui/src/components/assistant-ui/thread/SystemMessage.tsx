@@ -30,7 +30,7 @@ export const SystemMessage = memo(function SystemMessage() {
     | { type: string; severity: "info" | "warn" | "error"; data?: Record<string, unknown> }
     | undefined;
   if (system) {
-    const text = Array.isArray(message.content)
+    const raw = Array.isArray(message.content)
       ? message.content
           .filter((p): p is { type: "text"; text: string } => p.type === "text")
           .map((p) => p.text)
@@ -38,6 +38,14 @@ export const SystemMessage = memo(function SystemMessage() {
       : typeof message.content === "string"
         ? message.content
         : "";
+    // [e:INSTRUCTIONS] ... [/e:INSTRUCTIONS] blocks are model-facing only
+    // (e.g. the call-started entry's skills_load directive) -- strip them
+    // from the rendered card. The model still receives the full text via the
+    // wire adapter.
+    const text = raw
+      .replace(/\[e:INSTRUCTIONS\][\s\S]*?(\[\/e:INSTRUCTIONS\]|$)/g, "")
+      .replace(/\s{2,}/g, " ")
+      .trim();
     return <SystemNoticeCard system={system} text={text} />;
   }
   return null;

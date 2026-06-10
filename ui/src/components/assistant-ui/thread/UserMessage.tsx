@@ -54,6 +54,13 @@ export const UserMessage = memo(function UserMessage() {
     return null;
   }
 
+  // Voice warm-up directive injected when a call is being prepared (loads
+  // the voice skill before the caller speaks). Runtime instruction, not
+  // operator content -- the call-started system card tells the story.
+  if (rawText.startsWith("[[oc:voice-warmup]]")) {
+    return null;
+  }
+
   if (handoff.fromAgentId && rawText.startsWith("[handoff]")) {
     const briefText = rawText.replace(/^\[handoff\]\s*/, "");
     return (

@@ -42,6 +42,8 @@ export interface VoiceCallbacks {
   onUserStoppedSpeaking?: () => void;
   onBotOutput?: (data: { text: string; aggregated_by?: string }) => void;
   onUserTranscript?: (data: { text: string }) => void;
+  /** The assistant ended the call ([hangup] tag): shut down cleanly, do not reconnect. */
+  onHangup?: () => void;
 }
 
 // ── AudioWorklet processor source (inline) ──────────────────────────
@@ -141,7 +143,12 @@ class PlayProcessor extends AudioWorkletProcessor {
     while (written < output.length) {
       if (!this.currentBuffer || this.currentOffset >= this.currentBuffer.length) {
         if (this.buffers.length === 0) {
-          // Buffer underrun -- output silence for the rest of this frame.
+          // Buffer underrun: flip back to pre-buffering so playback only
+          // resumes once a full jitter buffer has re-accumulated. Without
+          // the hysteresis, playback restarted on the very next chunk and
+          // immediately ran dry again -- a rapid gap/play cycle audible as
+          // crackly static whenever delivery lagged real time.
+          this.playing = false;
           for (let i = written; i < output.length; i++) output[i] = 0;
           return true;
         }
@@ -575,6 +582,13 @@ export class WebSocketVoiceClient {
       case "bot-stopped-speaking":
         this._botIsSpeaking = false;
         this.callbacks.onBotStoppedSpeaking?.();
+        break;
+      case "hangup":
+        // Assistant-initiated call end. Mark the close as intentional so the
+        // imminent socket close is not treated as a connection loss (which
+        // would trigger the reconnect loop).
+        this._disconnecting = true;
+        this.callbacks.onHangup?.();
         break;
       case "error":
       case "bot-error": {

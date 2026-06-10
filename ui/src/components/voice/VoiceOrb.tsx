@@ -470,6 +470,10 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const lastVoiceErrorSentRef = useRef(0);
   const lastInterruptionSentRef = useRef(0);
 
+  // Assistant-initiated hang-up ([hangup] tag). Ref-wrapped because the WS
+  // client callbacks are baked at client creation, before stopCall exists.
+  const hangupHandlerRef = useRef<() => void>();
+
   // Track setup prompts so we only block once per missing item.
   const promptedCredentialsRef = useRef(false);
 
@@ -750,6 +754,9 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       onBotStoppedSpeaking: () => {
         botSpeakingRef.current = false;
       },
+      onHangup: () => {
+        hangupHandlerRef.current?.();
+      },
     });
 
     clientRef.current = client;
@@ -906,6 +913,13 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       intentionalDisconnectRef.current = false;
     }, 500);
   }, [clearOrbUiState, disconnectClientOnly, endCallResources, stopReconnectSound]);
+
+  // Assistant hang-up: end the call exactly like the user pressing End,
+  // with the close already marked intentional so no reconnect fires.
+  hangupHandlerRef.current = () => {
+    void stopCall();
+    onDisconnected?.();
+  };
 
   const startCall = useCallback(async () => {
     if (!ready) {

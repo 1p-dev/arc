@@ -177,7 +177,7 @@ class NonSpeechFilter(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-GREETING_TEXT = "Connected."
+GREETING_TEXT = "The connection is ready, I'm listening."
 
 # Phrases spoken to the user when pipeline errors occur.
 ERROR_PHRASES_TRANSIENT = [
@@ -605,7 +605,7 @@ def _build_context_aggregator(session: SessionDescriptor):
             user_turn_stop_timeout=5.0,
             user_turn_strategies=UserTurnStrategies(
                 start=[TranscriptionUserTurnStartStrategy()],
-                stop=[TranscriptionTimeoutTurnStopStrategy(timeout=0.8)],
+                stop=[TranscriptionTimeoutTurnStopStrategy(timeout=0.68)],
             ),
         ),
     )
@@ -934,13 +934,28 @@ class FirstTokenTrackerProcessor(FrameProcessor):
             self._hold_task = None
 
     async def _play_hold_loop(self) -> None:
-        """Wait HOLD_SOUND_DELAY_SECS, then loop the hold sound until cancelled."""
+        """Wait HOLD_SOUND_DELAY_SECS, then loop the hold sound until cancelled.
+
+        Pacing is drift-corrected against a wall-clock schedule with a small
+        lead. The old per-chunk `sleep(chunk_secs)` always slept >= the chunk
+        duration (plus event-loop jitter), so audio was produced slightly
+        SLOWER than real time -- the browser's jitter buffer drained over a
+        few seconds and every render quantum after that underran, which is
+        the crackly static the operator heard whenever the hold tone played.
+        (TTS audio never crackled because it arrives in large bursts that
+        keep the buffer full.) Keeping ~200ms of lead absorbs sleep jitter on
+        both sides; the cost is up to 200ms of hold-tone tail after the first
+        token cancels the loop, which the next TTS audio simply queues behind.
+        """
         try:
             await asyncio.sleep(HOLD_SOUND_DELAY_SECS)
             logger.info("starting hold sound loop")
             chunk_bytes = HOLD_SOUND_SAMPLE_RATE * 2 * HOLD_SOUND_CHUNK_MS // 1000
             chunk_secs = HOLD_SOUND_CHUNK_MS / 1000
+            lead_secs = 0.2
             pcm = self._hold_pcm
+            start = time.monotonic()
+            sent_secs = 0.0
             while True:
                 offset = 0
                 while offset < len(pcm):
@@ -954,7 +969,10 @@ class FirstTokenTrackerProcessor(FrameProcessor):
                         FrameDirection.DOWNSTREAM,
                     )
                     offset = end
-                    await asyncio.sleep(chunk_secs)
+                    sent_secs += chunk_secs
+                    ahead = sent_secs - (time.monotonic() - start)
+                    if ahead > lead_secs:
+                        await asyncio.sleep(ahead - lead_secs)
         except asyncio.CancelledError:
             logger.info("hold sound stopped")
 
@@ -1252,6 +1270,69 @@ class SpeedCommandProcessor(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
+_HANGUP_TAG_RE = _re.compile(r"\[hangup\]", _re.IGNORECASE)
+
+
+class HangupCommandProcessor(FrameProcessor):
+    """Intercepts [hangup] tags from LLM text output (the /hangup command).
+
+    Strips the tag from the spoken text and arms a hang-up: once the bot has
+    finished speaking the reply (BotStoppedSpeakingFrame), the on_hangup
+    callback notifies the browser (so the client ends the call instead of
+    treating it as a connection loss and reconnecting) and cancels the
+    pipeline. A fallback timer fires the hang-up even if the stop frame never
+    arrives (e.g. the reply was only the tag, so nothing was spoken).
+    """
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.on_hangup: Callable[[], Any] | None = None
+        self._armed = False
+        self._fallback: asyncio.Task | None = None
+
+    async def _fire(self) -> None:
+        if not self._armed:
+            return
+        self._armed = False
+        if self._fallback and not self._fallback.done():
+            self._fallback.cancel()
+        self._fallback = None
+        logger.info("hangup: ending call")
+        if self.on_hangup:
+            await self.on_hangup()
+
+    async def _fallback_fire(self) -> None:
+        try:
+            await asyncio.sleep(12)
+            await self._fire()
+        except asyncio.CancelledError:
+            pass
+
+    async def process_frame(self, frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+
+        if isinstance(frame, TextFrame) and direction == FrameDirection.DOWNSTREAM:
+            m = _HANGUP_TAG_RE.search(frame.text)
+            if m:
+                cleaned = _HANGUP_TAG_RE.sub("", frame.text).strip()
+                if not self._armed:
+                    self._armed = True
+                    logger.info("hangup tag received; will end call after this reply is spoken")
+                    self._fallback = asyncio.create_task(self._fallback_fire())
+                if cleaned:
+                    await self.push_frame(TextFrame(text=cleaned), direction)
+                return
+
+        if isinstance(frame, BotStoppedSpeakingFrame) and self._armed:
+            await self.push_frame(frame, direction)
+            # Small grace so the tail of the audio reaches the browser buffer.
+            await asyncio.sleep(0.5)
+            await self._fire()
+            return
+
+        await self.push_frame(frame, direction)
+
+
 async def run_voice_session(
     *,
     websocket,
@@ -1366,6 +1447,11 @@ async def run_voice_session(
         on_speed_changed=_persist_speed,
     )
 
+    # Hang-up control: the LLM ends the call by emitting a [hangup] tag (the
+    # /hangup command). Sits next to the speed processor so the tag is
+    # stripped before TTS; the on_hangup wiring happens after task creation.
+    hangup_processor = HangupCommandProcessor()
+
     pipeline = Pipeline(
         [
             transport.input(),
@@ -1377,6 +1463,7 @@ async def run_voice_session(
             message_buffer_processor,
             llm,
             speed_processor,
+            hangup_processor,
             first_token_tracker,
             error_speaker,
             tts,
@@ -1395,6 +1482,20 @@ async def run_voice_session(
     # Give the error handler a reference to the task so it can cancel on
     # fatal/repeated errors instead of letting the pipeline loop forever.
     error_speaker.set_pipeline_task(task)
+
+    # Wire the hang-up: notify the browser first (a JSON text frame the client
+    # handles as an intentional end, not a connection loss), then cancel the
+    # pipeline the same way a client disconnect does.
+    async def _do_hangup() -> None:
+        report("hangup", message="Assistant ended the call", status="disconnected")
+        try:
+            await websocket.send_text('{"label": "rtvi-ai", "type": "hangup"}')
+            await asyncio.sleep(0.2)
+        except Exception:
+            pass
+        await task.cancel()
+
+    hangup_processor.on_hangup = _do_hangup
 
     # Patch the auto-created RTVIObserver so it never queues word events.
     # The default queues AggregatedTextFrame when _bot_is_speaking is False,

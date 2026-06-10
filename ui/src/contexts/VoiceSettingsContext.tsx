@@ -122,6 +122,14 @@ function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
     patched.voiceModel = VOICE_LLM_FALLBACK_MODEL;
   }
 
+  // Test-fixture model ids (e.g. claude-haiku-broken-test, used to force
+  // model-fallback failures during gateway testing) must never reach a live
+  // call -- a stored one fails every voice turn with "Unknown model".
+  if (/broken-test/i.test(patched.voiceModel)) {
+    patched.voiceModelProvider = VOICE_LLM_FALLBACK_PROVIDER;
+    patched.voiceModel = VOICE_LLM_FALLBACK_MODEL;
+  }
+
   // Force-migrate stored OpenAI STT model when empty or set to a deprecated
   // id that the realtime endpoint will reject.
   if (patched.sttProvider === "openai") {

@@ -301,10 +301,13 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
         stt_settings = ElevenLabsRealtimeSTTSettings(
             model=session.stt_model,
             language=language,
-            vad_silence_threshold_secs=1.2,
+            # 1.2s minus 15% -- operator asked for a snappier end-of-speech
+            # cut-off (2026-06-10). The turn-stop timeout in bot.py was
+            # reduced by the same factor (0.8 -> 0.68).
+            vad_silence_threshold_secs=1.02,
             vad_threshold=0.7,
             min_speech_duration_ms=500,
-            min_silence_duration_ms=500,
+            min_silence_duration_ms=425,
         )
         logger.info(
             "ElevenLabs STT config: model=%s commit=VAD "
