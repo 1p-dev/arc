@@ -34,6 +34,8 @@ import {
 import { ChatAttachmentAdapter } from "@/lib/chat-attachment-adapter";
 import { useChatModelSendRef, useChatModel, useChatModelChatStartedRef } from "@/contexts/ChatModelContext";
 import { AudioRecordingProvider } from "@/contexts/AudioRecordingContext";
+import { useWakeLock } from "@/hooks/useWakeLock";
+import { useIsMobile } from "@/hooks/use-mobile";
 
 const attachmentAdapter = new ChatAttachmentAdapter();
 
@@ -303,6 +305,13 @@ export function AgentRuntimeProvider({
     onToolComplete,
     onRunComplete,
   });
+
+  // Hold a screen wake lock while the agent is replying: phones otherwise dim
+  // and sleep mid-run, which suspends the tab and cut off long responses.
+  // Desktop is left alone -- runs continue server-side there. Voice calls hold
+  // their own lock for the whole call (VoiceOrb), independent of this one.
+  const isMobile = useIsMobile();
+  useWakeLock(isMobile && isRunning);
 
   // Auto-send a message once after mount (used by skill import drag-drop)
   const autoSendConsumedRef = useRef(false);
