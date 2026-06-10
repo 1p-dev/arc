@@ -14,6 +14,12 @@
 # default to :latest. Published by .github/workflows/claw-code-build.yml.
 ARG CLAW_SHA=latest
 
+# Git commit for build-info stamping. CI passes the real SHA; local builds can
+# pass --build-arg BUILD_COMMIT=$(git rev-parse --short HEAD). No .git in the
+# build context.
+ARG BUILD_COMMIT=unknown
+ARG BUILD_VERSION=0.0.0
+
 # Opt-in easyclaw extension dependencies at build time (space-separated
 # directory names). Example: --build-arg OPENCLAW_EXTENSIONS="matrix"
 ARG OPENCLAW_EXTENSIONS=""
@@ -27,25 +33,6 @@ ARG EASYCLAW_NODE_IMAGE="node:24-bookworm@sha256:3a09aa6354567619221ef6c45a5051b
 # The supported form is a FROM using the global ARG + a stage name, then
 # `COPY --from=claw-bin` below. See the final stage.
 FROM ghcr.io/agency-agent/claw-bin:${CLAW_SHA} AS claw-bin
-
-# ============================================
-# Stage 0: Resolve git commit hash + version
-# ============================================
-FROM alpine:3.21 AS git-info
-ARG BUILD_VERSION=0.0.0
-COPY .git/ /tmp/git/
-RUN REF=$(sed 's|ref: ||' /tmp/git/HEAD); \
-    if [ -f "/tmp/git/refs/${REF}" ]; then \
-      COMMIT=$(cat "/tmp/git/refs/${REF}"); \
-    elif [ -f /tmp/git/packed-refs ]; then \
-      COMMIT=$(grep " ${REF}$" /tmp/git/packed-refs | cut -c1-40); \
-    else \
-      COMMIT="$REF"; \
-    fi; \
-    printf '{"version":"%s","commit":"%s","builtAt":"%s"}' \
-      "${BUILD_VERSION}" \
-      "$(echo "$COMMIT" | cut -c1-7)" \
-      "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /tmp/build-info.json
 
 # ============================================
 # Stage 1: Build Sidecar
@@ -156,15 +143,19 @@ RUN apt-get update && \
     && rm -rf /var/lib/apt/lists/*
 
 # EasyClaw runtime assets (compiled gateway + production node_modules).
+# Extensions ship COMPILED inside dist/extensions (built JS + staged runtime
+# node_modules) -- the TypeScript source tree is not copied into the image,
+# so the plugin loader never compiles TS at runtime and no jiti warm-up is
+# needed. A compat symlink keeps any tenant config referencing
+# /app/extensions/<id> resolving into the compiled tree.
 COPY --from=runtime-assets --chown=node:node /app/dist ./dist
 COPY --from=runtime-assets --chown=node:node /app/node_modules ./node_modules
 COPY --from=runtime-assets --chown=node:node /app/package.json .
 COPY --from=runtime-assets --chown=node:node /app/openclaw.mjs .
-COPY --from=runtime-assets --chown=node:node /app/extensions ./extensions
 COPY --from=runtime-assets --chown=node:node /app/docs ./docs
+RUN ln -s /app/dist/extensions /app/extensions
 
-# Prefer the copied source extension tree for bundled plugin discovery.
-ENV OPENCLAW_BUNDLED_PLUGINS_DIR=/app/extensions
+ENV OPENCLAW_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 
 # Keep pnpm available in the runtime image for container-local workflows.
 # Shared Corepack home so the non-root `node` user does not need a first-run
@@ -309,8 +300,13 @@ RUN cd /app/email \
     && sed -i 's|"main": "./index.ts"|"main": "./index.js"|' package.json \
     && npm prune --omit=dev
 
-# Stamp build info (resolved from .git in the git-info stage)
-COPY --from=git-info /tmp/build-info.json /app/team-orchestration/build-info.json
+# Stamp build info (version + commit from build args; no .git in context)
+ARG BUILD_COMMIT
+ARG BUILD_VERSION
+RUN printf '{"version":"%s","commit":"%s","builtAt":"%s"}' \
+      "${BUILD_VERSION}" "${BUILD_COMMIT}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      > /app/team-orchestration/build-info.json \
+    && chown node:node /app/team-orchestration/build-info.json
 
 # Copy deploy files (start script + seed config)
 COPY --chown=node:node deploy /app/deploy
@@ -363,47 +359,11 @@ ENV FLOWDOWN_CLI_PATH=/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs
 # Set AFTER the build-time globals above so those still bake into the image.
 ENV NPM_CONFIG_PREFIX=/data/tools/npm
 
-# ── Jiti build-time warm-up ──────────────────────────────────────────
-# Start the actual gateway briefly to warm up Jiti through the real code
-# path (same Jiti options, alias maps, and tryNative settings as runtime).
-# The G1 fork patch (sdk-alias.ts buildPluginLoaderJitiOptions) points
-# Jiti's fsCache straight at /app/node_modules/.cache/jiti -- so the
-# warm-up writes the compiled cache there DIRECTLY, no copy step needed,
-# and it is reused at runtime (verified: baked files keep their build
-# mtime on a live pod). This bakes the plugin/provider compile into the
-# image layer; the runtime then compiles only the per-tenant delta
-# (channels/agents the minimal warm-up config below doesn't load). NOTE:
-# this only removes the plugin/provider Jiti compile -- the larger ~90s
-# pre-plugin core startup is a separate, non-Jiti cost (see #89).
+# Jiti runtime cache dir (writable by the gateway user). With extensions
+# shipping compiled, runtime TS compilation is near-zero (easy-models' tiny
+# entry and any tenant-added TS extensions); no build-time warm-up needed.
 RUN mkdir -p /app/node_modules/.cache/jiti \
-    && mkdir -p /home/node/.openclaw \
-    && echo '{"gateway":{"mode":"local"},"agents":{"list":[]},"plugins":{"allow":["team-orchestration","email","easy-models"],"entries":{"easy-models":{"enabled":true}},"load":{"paths":["/app/team-orchestration","/app/email","/app/easy-models"]}}}' > /home/node/.openclaw/openclaw.json \
-    && chown -R node:node /home/node/.openclaw /app/node_modules/.cache
-# Start gateway, wait for warm-up to complete (/tmp/gateway-ready), then kill it.
-# The gateway runs the plugin register() which triggers loadModelCatalog() via
-# setImmediate -- identical code path to production runtime.
-RUN su -s /bin/sh node -c ' \
-    cd /app && OPENCLAW_NO_RESPAWN=1 node /app/openclaw.mjs gateway --bind loopback --port 18789 & \
-    GW_PID=$!; \
-    echo "Waiting for gateway warm-up (PID $GW_PID)..."; \
-    for i in $(seq 1 120); do \
-      if [ -f /tmp/gateway-ready ]; then \
-        echo "Gateway warm-up complete ($(cat /tmp/gateway-ready))"; \
-        break; \
-      fi; \
-      sleep 1; \
-    done; \
-    kill $GW_PID 2>/dev/null; wait $GW_PID 2>/dev/null; \
-    BAKED=$(ls /app/node_modules/.cache/jiti/ 2>/dev/null | wc -l); \
-    echo "Jiti cache: $BAKED files baked into image"; \
-    [ "$BAKED" -lt 100 ] && echo "WARNING: jiti warm-up baked only $BAKED files -- cache likely incomplete, cold boots will be slow (warm-up may have failed or timed out)"; \
-    rm -rf /tmp/jiti /tmp/gateway-ready /tmp/gateway-ready.json /tmp/openclaw \
-           /home/node/.openclaw/sessions /home/node/.openclaw/agents \
-           /home/node/.openclaw/skills /home/node/.openclaw/workspaces \
-           /home/node/.openclaw/openclaw.json /home/node/.openclaw/models.json \
-           /data/state/* 2>/dev/null; \
-    echo "Cleaned up warm-up state" \
-'
+    && chown -R node:node /app/node_modules/.cache
 
 WORKDIR /app
 

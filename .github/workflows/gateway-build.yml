@@ -26,6 +26,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # The merged gateway build (easyclaw compiled from source) needs more
+      # disk than the standard runner's ~14 GB free. Drop preinstalled
+      # toolchains we never use (~30 GB reclaimed).
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/.ghcup /usr/share/swift
+          sudo docker image prune --all --force
+          df -h /
+
       - name: Init claw-code submodule
         run: git submodule update --init --depth=1 claw-code
 
@@ -79,6 +89,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             BUILD_VERSION=${{ steps.version.outputs.version }}
+            BUILD_COMMIT=${{ github.sha }}
             CLAW_SHA=${{ steps.claw.outputs.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

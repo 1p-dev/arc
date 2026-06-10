@@ -249,16 +249,6 @@ importers:
 
   extensions/anthropic: {}
 
-  extensions/bluebubbles:
-    dependencies:
-      zod:
-        specifier: ^4.3.6
-        version: 4.3.6
-    devDependencies:
-      openclaw:
-        specifier: workspace:*
-        version: link:../..
-
   extensions/brave: {}
 
   extensions/byteplus: {}
@@ -389,8 +379,6 @@ importers:
   extensions/groq: {}
 
   extensions/huggingface: {}
-
-  extensions/imessage: {}
 
   extensions/irc:
     dependencies:

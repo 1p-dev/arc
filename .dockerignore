@@ -1,9 +1,9 @@
 # Root .dockerignore — applies to builds with context "." (gateway Dockerfile,
 # Dockerfile.ui). voice-bot/ and search-indexer/ build with their own
 # subdirectory contexts and keep their own ignore files.
-#
-# NOTE: .git is intentionally NOT ignored — the git-info stage COPYs .git/ to
-# resolve the commit hash.
+
+# VCS internals. Build info comes from the BUILD_COMMIT/BUILD_VERSION args.
+.git
 
 # Local-only operator config (tokens, kubeconfigs). Never in a build context.
 .local/
@@ -37,8 +37,14 @@ planning/
 wrapper/
 voice-bot/
 search-indexer/
+debug/
+scripts/
+openclaw-change-tracking/
 .claude/
 .worktrees/
+# claw-code SOURCE is never built here — the image takes the prebuilt binary
+# from ghcr.io/agency-agent/claw-bin (see the claw-bin stage).
+claw-code/
 
 # ── easyclaw scoped rules (translated from the former submodule's
 #    .dockerignore so behaviour matches the old g1 image build) ──────
