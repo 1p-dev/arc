@@ -11,9 +11,15 @@ export function formatAge(ms: number): string {
   return `${days}d ago`;
 }
 
-/** Strip bracketed prefixes like `[Mon 2026-02-23 01:39 GMT+1]` from titles. */
+/** Strip bracketed prefixes like `[Mon 2026-02-23 01:39 GMT+1]` or
+ *  `[[oc:voice-warmup]]` from titles. `\[+...\]+` consumes double-bracket
+ *  markers whole; the leading-`]` strip cleans titles stored back when the
+ *  old single-bracket pattern left a stray "] " behind. */
 export function cleanTitle(raw: string): string {
-  return raw.replace(/\[.*?\]\s*/g, "").trim();
+  return raw
+    .replace(/^\]+\s*/, "")
+    .replace(/\[+[^\[\]]*\]+\s*/g, "")
+    .trim();
 }
 
 /** Derive a display title from the session, cleaned of bracket noise.

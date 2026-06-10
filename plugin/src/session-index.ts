@@ -60,11 +60,29 @@ function now(): string {
   return new Date().toISOString();
 }
 
+/** Placeholder title for voice-call sessions until the caller actually says something. */
+const VOICE_PLACEHOLDER_TITLE = "Voice call";
+
+/**
+ * Runtime-injected synthetic messages lead with a namespaced bracket marker:
+ * `[[oc:<kind>]]` (platform-injected -- voice warm-up, task events, tools-loaded
+ * continuations) or `[[e:<kind>]]` (external event envelopes). They are stored
+ * as user-role messages but are not operator content, so they must never become
+ * a session's title or its first/last text preview.
+ */
+const SYNTHETIC_MARKER_RE = /^\s*\[\[(?:oc|e):/;
+
+function isSyntheticRuntimeText(text: string): boolean {
+  return SYNTHETIC_MARKER_RE.test(text);
+}
+
 /** Returns true if a title is missing, a raw key, or placeholder junk. */
 function isBadTitle(title: string | null | undefined): boolean {
   if (!title) return true;
   const t = title.trim();
   if (!t || t === "..." || t === "\u2026") return true;
+  // Voice placeholder: replaceable once the caller actually says something
+  if (t === VOICE_PLACEHOLDER_TITLE) return true;
   // Raw session keys like "telegram:123", "agent:foo:bar", "direct:abc"
   if (/^[a-z_-]+:[a-zA-Z0-9_:-]+$/.test(t)) return true;
   // Bare numeric IDs (e.g. Telegram chat IDs used as keys)
@@ -95,6 +113,10 @@ const CHANNEL_LABELS: Record<string, string> = {
  *      "agent:mai:some-key" → left unchanged (agent keys handled elsewhere)
  */
 function humaniseSessionKey(sessionKey: string): string {
+  // Voice-call sessions ("agent:<id>:voice:<callId>"): neutral placeholder
+  // until the caller speaks (isBadTitle treats it as replaceable).
+  if (sessionKey.includes(":voice:")) return VOICE_PLACEHOLDER_TITLE;
+
   // Bare numeric ID
   if (/^\d+$/.test(sessionKey)) return `Chat: ${sessionKey}`;
 
@@ -148,15 +170,19 @@ const LEADING_TIMESTAMP_RE = /^\[[A-Za-z]{3} \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]]*
 
 /** Derive a short display title from raw text (first meaningful line, capped). */
 function deriveTitleFromText(text: string): string | null {
+  // Runtime directives are never title material, however they are phrased.
+  if (isSyntheticRuntimeText(text)) return null;
   const line = text
     .split("\n")
     .map((l) => l.trim())
     .find((l) => l.length > 0);
   if (!line) return null;
-  // Strip leading bracketed tags (e.g. "[handoff]", "[Tue 2026-...]"), markdown noise
+  // Strip leading bracketed tags (e.g. "[handoff]", "[[e:page-event]]",
+  // "[Tue 2026-...]"), markdown noise. `\[+...\]+` consumes double-bracket
+  // markers whole -- the old single-bracket pattern left a stray "] " behind.
   const cleaned = line
     .replace(LEADING_TIMESTAMP_RE, "")
-    .replace(/^(?:\[[^\]]*\]\s*)+/, "")
+    .replace(/^(?:\[+[^\[\]]*\]+\s*)+/, "")
     .replace(/^(?:[#>*\-]+\s*)+/, "")
     .trim();
   if (!cleaned || isBadTitle(cleaned)) return null;
@@ -251,13 +277,15 @@ export function sessionIndexOnMessage(params: {
   text: string;
   role?: string;
   agentId?: string;
+  /** True for internal bookkeeping messages (`internal_system` provenance,
+   *  e.g. gateway system entries) that are not conversation content. */
+  internal?: boolean;
 }): void {
   const { sessionKey, text } = params;
   if (!sessionKey || !text.trim()) return;
 
   const db = getDb();
   const ts = now();
-  const snippet = takeLines(text, 4);
 
   const agentId = params.agentId || deriveAgentId(sessionKey);
 
@@ -270,21 +298,37 @@ export function sessionIndexOnMessage(params: {
        deletedAt = NULL`,
   ).run(...sqlParams(sessionKey, agentId, ts, ts));
 
-  // If this is the first user message, use it as the title
+  // Runtime directives ([[oc:voice-warmup]], [[oc:task-event]], ...) and
+  // internal system entries are bookkeeping, not conversation: bump the
+  // counters but leave firstText/lastText/title to real content, however many
+  // messages later it arrives.
+  if (params.internal || isSyntheticRuntimeText(text)) {
+    db.prepare(
+      `UPDATE session_index SET messageCount = messageCount + 1, updatedAt = ? WHERE sessionKey = ?`,
+    ).run(...sqlParams(ts, sessionKey));
+    return;
+  }
+
+  const snippet = takeLines(text, 4);
+
   const existing = db.prepare(
     "SELECT firstText, title FROM session_index WHERE sessionKey = ?",
   ).get(...sqlParams(sessionKey)) as { firstText: string | null; title: string | null } | undefined;
 
   const isFirst = !existing?.firstText;
 
-  // Only derive a title from the message if the current title is bad (null, empty, or a raw key).
+  // Derive a title from user text while the current title is still bad (null,
+  // a raw key, or a placeholder like "Voice call"). Not just on the first
+  // message: a voice session's first real utterance arrives several skipped
+  // synthetic messages in. Good titles (auto-title, manual rename, channel
+  // metadata) are never bad, so they are never overwritten here.
   // Prefer metadata (group_subject / conversation_label) over first-line text.
   const titleCandidate = params.role === "user" && isBadTitle(existing?.title)
     ? (extractTitleFromMetadata(text) || deriveTitleFromText(text))
     : null;
 
   if (isFirst) {
-    // First message for this index row: set firstText, firstTextAt, and title if needed
+    // First real message for this index row: set firstText, firstTextAt, and title if needed
     db.prepare(
       `UPDATE session_index SET
          firstText   = ?,
@@ -298,9 +342,8 @@ export function sessionIndexOnMessage(params: {
        WHERE sessionKey = ?`,
     ).run(...sqlParams(snippet, ts, snippet, ts, titleCandidate, agentId, ts, sessionKey));
   } else {
-    // Subsequent messages: update lastText only; never overwrite title from message text
-    // (auto-title or manual rename handle title updates separately)
-    const titleUpdate = null;
+    // Subsequent messages: update lastText, and fill the title in if the
+    // session still doesn't have a real one (titleCandidate is null otherwise).
     db.prepare(
       `UPDATE session_index SET
          lastText     = ?,
@@ -309,7 +352,7 @@ export function sessionIndexOnMessage(params: {
          messageCount = messageCount + 1,
          updatedAt    = ?
        WHERE sessionKey = ?`,
-    ).run(...sqlParams(snippet, ts, titleUpdate, ts, sessionKey));
+    ).run(...sqlParams(snippet, ts, titleCandidate, ts, sessionKey));
   }
 }
 
@@ -817,7 +860,7 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
   const badRows = db.prepare(
     `SELECT sessionKey, title, firstText FROM session_index
      WHERE firstText IS NOT NULL AND firstText != ''
-       AND (title IS NULL OR title LIKE '%:%' OR title = '...' OR title = '\u2026')`,
+       AND (title IS NULL OR title LIKE '%:%' OR title = '...' OR title = '\u2026' OR title = '${VOICE_PLACEHOLDER_TITLE}')`,
   ).all() as Array<{ sessionKey: string; title: string | null; firstText: string }>;
 
   for (const row of badRows) {

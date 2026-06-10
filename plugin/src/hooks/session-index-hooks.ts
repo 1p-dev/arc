@@ -80,8 +80,12 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
         .join("\n");
     }
     if (!text.trim()) return;
+    // Gateway system entries (call started/ended, errors, notices) are stored
+    // as user-role messages with internal_system provenance -- bookkeeping,
+    // not conversation, so they must not drive titles or previews.
+    const internal = (msg as { provenance?: { kind?: string } }).provenance?.kind === "internal_system";
     try {
-      sessionIndexOnMessage({ sessionKey, text, role, agentId: ctx.agentId });
+      sessionIndexOnMessage({ sessionKey, text, role, agentId: ctx.agentId, internal });
       emitSessionIndexUpdated(sessionKey, { action: "message", agentId: ctx.agentId });
     } catch (err) {
       api.logger.warn(`session-index: before_message_write failed: ${err}`);
