@@ -25,6 +25,8 @@ import { loadTools } from "../tools-visibility.js";
 import { getTool } from "../tool-registry.js";
 import { getToolset, listToolsets } from "../toolsets.js";
 import { extractGatewayChannelFromSessionKey } from "../session-key-channel.js";
+import { getConfigPath } from "../openclaw-paths.js";
+import { promises as fs } from "node:fs";
 import { randomUUID } from "node:crypto";
 import {
   clearAutoBumpPending,
@@ -238,6 +240,42 @@ function asStringArray(value: unknown): string[] {
     .filter(Boolean);
 }
 
+/**
+ * Read the agent's tool allowlist from openclaw config. Plugin tools only
+ * reach an agent's dispatch registry through its `tools.allow` /
+ * `tools.alsoAllow` (written by group provisioning), so a plugin tool missing
+ * there is "registered globally but not available to this agent" -- loading
+ * it would advertise a tool that fails with "Tool X not found" at call time.
+ * Returns null when the agent has no tool config (unmanaged agents are
+ * unclamped; fail open and skip the check).
+ */
+async function readAgentToolAllowlist(agentId: string): Promise<Set<string> | null> {
+  try {
+    const raw = await fs.readFile(getConfigPath(), "utf-8");
+    const config = JSON.parse(raw) as {
+      agents?: {
+        list?: Array<{
+          id?: string;
+          tools?: { allow?: string[]; alsoAllow?: string[]; deny?: string[] };
+        }>;
+      };
+    };
+    const list = config?.agents?.list;
+    if (!Array.isArray(list)) return null;
+    const tools = list.find((a) => a?.id === agentId)?.tools;
+    if (!tools) return null;
+    const allow = [...(tools.allow ?? []), ...(tools.alsoAllow ?? [])].filter(
+      (t): t is string => typeof t === "string",
+    );
+    if (allow.length === 0) return null;
+    const deny = new Set(tools.deny ?? []);
+    return new Set(allow.filter((t) => !deny.has(t)));
+  } catch {
+    // An unreadable config must never block tool loading.
+    return null;
+  }
+}
+
 export function createToolsLoadTool(
   registrationSessionKey?: string,
   deliverToSession?: SessionDeliverFn,
@@ -329,8 +367,29 @@ export function createToolsLoadTool(
           }
         }
 
+        // ── Per-agent availability ───────────────────────────────────────
+        // getTool()/getToolset() above check the GLOBAL registry; the agent's
+        // dispatch registry is further clamped by its tool policy. Loading
+        // (and advertising) a policy-denied tool produces "Tool X not found"
+        // at call time with no way for the model to tell why -- filter here
+        // and say so instead.
+        const allowlist = await readAgentToolAllowlist(agentId);
+        let toLoad = Array.from(new Set([...acceptedTools, ...expandedFromToolsets]));
+        let unavailableTools: string[] = [];
+        if (allowlist) {
+          unavailableTools = toLoad.filter((name) => !allowlist.has(name));
+          toLoad = toLoad.filter((name) => allowlist.has(name));
+          if (toLoad.length === 0 && unavailableTools.length > 0) {
+            return err(
+              "unavailable_for_agent",
+              `Not available to this agent (tool policy): ${unavailableTools.join(", ")}. ` +
+                "These tools exist on the platform but this agent's role does not include them. " +
+                "Work with the tools you already have, or ask the operator to widen this agent's tool access.",
+            );
+          }
+        }
+
         // ── Apply ────────────────────────────────────────────────────────
-        const toLoad = Array.from(new Set([...acceptedTools, ...expandedFromToolsets]));
         const diff = await loadTools(agentId, sessionKey, toLoad);
 
         // No-op: nothing new. Skip the auto-bump so we don't burn a bump
@@ -342,6 +401,7 @@ export function createToolsLoadTool(
             alreadyPresent: diff.alreadyPresent,
             ...(unknownTools.length ? { unknownTools } : {}),
             ...(unknownToolsets.length ? { unknownToolsets } : {}),
+            ...(unavailableTools.length ? { unavailableTools } : {}),
             autoBump: { scheduled: false, remaining: bumpsRemaining(sessionKey), batched: false, skipped: "noop" },
             message: "Already loaded earlier in this session -- the schemas are already attached. No action needed; just continue with the user's request.",
           });
@@ -360,6 +420,7 @@ export function createToolsLoadTool(
           ...(diff.alreadyPresent.length ? { alreadyPresent: diff.alreadyPresent } : {}),
           ...(unknownTools.length ? { unknownTools } : {}),
           ...(unknownToolsets.length ? { unknownToolsets } : {}),
+          ...(unavailableTools.length ? { unavailableTools } : {}),
           autoBump: bump,
           message: bumpMessage(bump),
         });
