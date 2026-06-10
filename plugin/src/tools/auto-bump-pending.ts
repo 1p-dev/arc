@@ -32,8 +32,29 @@ export interface AutoContinuationPending {
   expiresAt: number;
 }
 
-const PENDING: Map<string, PendingEntry> = new Map();
-const AUTO_CONTINUATION_PENDING: Map<string, AutoContinuationPending> = new Map();
+// OpenClaw evaluates the plugin bundle once per context (gateway methods vs
+// hooks vs tools), and the globalThis function installs below are
+// first-evaluation-wins closures over THESE maps. With module-local maps, a
+// tools_load executing in a later evaluation marked its own instance's map
+// while the installed global read the first instance's -- the fork-side
+// readers (announce suppression, the voice stream continuation span) saw no
+// marker at all. Anchor the maps on globalThis so every evaluation shares
+// one state, same pattern as the worker-inflight tracker and the
+// voice-session registry.
+type AutoBumpSharedState = {
+  pending: Map<string, PendingEntry>;
+  autoContinuationPending: Map<string, AutoContinuationPending>;
+};
+
+const _g = globalThis as Record<string, unknown>;
+const _autoBumpState: AutoBumpSharedState = (_g.__g1_autoBumpState as AutoBumpSharedState) ?? {
+  pending: new Map<string, PendingEntry>(),
+  autoContinuationPending: new Map<string, AutoContinuationPending>(),
+};
+_g.__g1_autoBumpState = _autoBumpState;
+
+const PENDING: Map<string, PendingEntry> = _autoBumpState.pending;
+const AUTO_CONTINUATION_PENDING: Map<string, AutoContinuationPending> = _autoBumpState.autoContinuationPending;
 /**
  * Safety TTL so a leaked entry doesn't suppress real announces forever.
  * Sized to comfortably outlast a single LLM turn (LLM emits NO_REPLY, run
