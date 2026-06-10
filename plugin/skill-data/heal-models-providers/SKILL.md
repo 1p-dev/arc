@@ -52,8 +52,9 @@ Before theorising about a "wrong model", confirm what the agent is really on. Tw
 
 - **`whoami`** — the live model + provider for THIS session (read from the session, not just config), context-window fullness, and the signed-in subscription account behind that provider (`email`, `planLabel` e.g. "Claude Max 20x", `orgName`). This is the runtime *model* identity. (The chat *sender* is a different thing — that's the `/whoami` slash command, not this tool.)
 - **`providers_info`** — every configured provider on the instance and the account behind each OAuth subscription (the same `onboard.status` data the settings UI uses, with friendly brand names).
+- **`models`** — the allowed model catalogue as the dispatch resolver sees it right now (`models.list`, grouped by provider, searchable). When the operator says "model X is in the picker but fails", compare the picker's claim against this list: an id missing here IS the stale-row/suppression finding.
 
-A mismatch between what `whoami` reports and the model the operator thinks they picked is itself the finding — chase that, don't flush blindly. Full detail lives in the `who-am-i` skill.
+A mismatch between what `whoami` reports and the model the operator thinks they picked is itself the finding — chase that, don't flush blindly. Full detail lives in the `who-am-i` skill; the wider tool surface (list/search/switch) lives in the `models-providers` router skill.
 
 ## First, is the provider down — or is it us?
 

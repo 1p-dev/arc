@@ -31,7 +31,7 @@
  * the auth path identical and avoids reinventing the device-key dance.
  */
 
-import { connectGatewayClient, type LoopbackGatewayClient } from "../subagentRuntimeFallback.js";
+import { withLoopbackGateway, type LoopbackGatewayClient } from "../gateway-loopback.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -68,38 +68,9 @@ interface SessionsReloadPayload {
   cache?: SessionsCacheStatusPayload["cache"];
 }
 
-/**
- * Open a loopback client, run the supplied call, close. Single-shot per
- * tool invocation; if the agent fires several repoint calls in a row
- * each opens its own connection. Acceptable for the cleanup workload
- * (low single-digit calls per session); revisit if this turns into a
- * hot path.
- */
-async function withGateway<T>(fn: (client: LoopbackGatewayClient) => Promise<T>): Promise<T> {
-  // ALWAYS use loopback. The plugin runs in the same process/pod as the gateway,
-  // so the right address for this client is 127.0.0.1, period. On k8s tenants
-  // OPENCLAW_GATEWAY_URL is set to the public URL (e.g. https://ai.host.example.com)
-  // for the UI/sidecar to read -- if we honour it here, the client tries to
-  // open a WebSocket through Cloudflare which returns HTTP 200 instead of a
-  // 101 upgrade and every recovery RPC fails with
-  // "gateway_error: Unexpected server response: 200". Caught when v0.2.15
-  // recovery ran on tenant-1a2b3c4e (ai.host.example.com) and the 0853 update report
-  // showed every oc_sessions_* call blocked at the WS handshake.
-  const port = process.env.OPENCLAW_GATEWAY_PORT?.trim() || "18789";
-  const url = `ws://127.0.0.1:${port}`;
-  const token =
-    process.env.OPENCLAW_GATEWAY_TOKEN?.trim() ||
-    process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN?.trim();
-  if (!token) {
-    throw new Error("OPENCLAW_GATEWAY_TOKEN is not set in the plugin environment");
-  }
-  const client = await connectGatewayClient({ url, token, requestTimeoutMs: 30_000 });
-  try {
-    return await fn(client);
-  } finally {
-    client.close();
-  }
-}
+/** Loopback rationale + lifecycle live in gateway-loopback.ts (shared helper). */
+const withGateway = <T>(fn: (client: LoopbackGatewayClient) => Promise<T>): Promise<T> =>
+  withLoopbackGateway(fn);
 
 // ---------------------------------------------------------------------------
 // oc_sessions_repoint -- TEMPORARY-#74-RECOVERY-TOOLS

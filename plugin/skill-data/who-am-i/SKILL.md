@@ -1,5 +1,6 @@
 ---
 name: who-am-i
+parent: models-providers
 description: Check which model you are actually running on and which subscription account / plan is behind it (Claude Code, ChatGPT, etc.). Load when you need to confirm your live model or report the signed-in provider account / plan.
 metadata:
   openclaw:
@@ -41,6 +42,9 @@ friendly `name` (brand, e.g. "Claude" / "ChatGPT" — same as the UI pickers),
 account (`email`, `planLabel`, `orgName`, `rateTier`, and the full `details`).
 Render `name` by default; reach for `vendor` or `provider` when it matters. Use
 it to see what else is available, or to read a field `whoami` summarised away.
+
+For the runnable model catalogue (list, search) or to switch this session's
+model, use the `models` tool — contract in the `models-providers` router skill.
 
 ## Reading the account
 

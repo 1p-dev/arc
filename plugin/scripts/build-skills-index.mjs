@@ -44,6 +44,7 @@ const RETIRED_UNIVERSAL = [
   "west-first-principles",    // -> skill-first-principles (child)
   "skill-create",             // -> merged into skill-learning/CREATING.md
   "agent-core",               // -> split into the nano-* skills (commit d405648b)
+  "who-am-i",                 // -> moved to child of models-providers router
 ];
 
 function md5(s) {

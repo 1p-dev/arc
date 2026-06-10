@@ -36,6 +36,7 @@ import { createOperatorChannelConfigTool } from "./tools/operator-channel-config
 import { createAgentCreateTool } from "./tools/agent-create.js";
 import { createAgentInspectTool } from "./tools/agent-inspect.js";
 import { createWhoamiTool, createProvidersInfoTool } from "./tools/whoami.js";
+import { createModelsTool } from "./tools/models.js";
 import {
   createSandboxWorkspaceShareTool,
   createSandboxWorkspaceUnshareTool,
@@ -216,10 +217,11 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createOnboardingCompleteTool(ctx.agentId));
 
   // --- Runtime self-identity (model + signed-in provider account) ---
-  // Tiered/loadable (not in any always-on group): the who-am-i skill points
-  // agents here and tells them to tools_load these when they need them.
+  // Tiered/loadable (not in any always-on group): the models-providers router
+  // skill points agents here and tells them to tools_load these when needed.
   api.registerTool((ctx: any) => createWhoamiTool({ sessionKey: ctx?.sessionKey }));
   api.registerTool(() => createProvidersInfoTool());
+  api.registerTool((ctx: any) => createModelsTool({ sessionKey: ctx?.sessionKey }));
 
   // --- Handoff (linked session transfer between agents, web UI only) ---
   api.registerTool((ctx: any) => {
