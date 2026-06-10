@@ -1,6 +1,12 @@
 import { createHash } from "crypto";
 import WebSocket from "ws";
-import { startVoiceSession, endVoiceSession } from "./voice-sessions.js";
+import {
+  startVoiceSession,
+  endVoiceSession,
+  getVoiceSession,
+  recordVoiceCallEnded,
+  recordVoiceCallStarted,
+} from "./voice-sessions.js";
 import { resolveVoiceCredentials } from "./voice-credentials.js";
 import { setAgentVoiceConfig } from "./voice-config.js";
 
@@ -285,6 +291,11 @@ export class VoiceTunnelClient {
     const action = method.replace("control.", "");
 
     if (action === "start") {
+      // Same call-start bookkeeping as the voice.session.start RPC: a start
+      // against a registered sessionKey is a reconnect, not a new call.
+      const preexistingCall = body?.sessionKey
+        ? getVoiceSession({ sessionKey: body.sessionKey })
+        : undefined;
       const session = startVoiceSession(body ?? {});
       const runtime = resolveVoiceCredentials({
         stateDir: this.stateDir,
@@ -293,6 +304,9 @@ export class VoiceTunnelClient {
         sttCredentialId: session.sttCredentialId,
         ttsCredentialId: session.ttsCredentialId,
       });
+      if (!preexistingCall) {
+        recordVoiceCallStarted(session);
+      }
       this.sendResponse(correlationId, 200, {
         ok: true,
         session,
@@ -313,6 +327,7 @@ export class VoiceTunnelClient {
         this.sendResponse(correlationId, 404, { error: "voice_session_not_found" });
         return;
       }
+      recordVoiceCallEnded(session);
       this.sendResponse(correlationId, 200, { ok: true, session });
       return;
     }

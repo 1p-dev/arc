@@ -96,6 +96,23 @@ export async function prepareVoiceSession(
   };
 }
 
+export type VoiceEventKind = "error" | "no-response" | "reconnected" | "interrupted";
+
+/**
+ * Record a voice call event as an in-line system transcript entry on the
+ * session (rendered as a SystemNoticeCard, forwarded to the model per the
+ * gateway's per-event policy). Fire-and-forget: a failed report must never
+ * disturb the call itself.
+ */
+export function reportVoiceEvent(
+  gateway: GatewayClient,
+  params: { sessionKey: string; event: VoiceEventKind; text?: string; data?: Record<string, unknown> },
+): void {
+  void gateway
+    .request("voice.event", params as unknown as Record<string, unknown>)
+    .catch(() => { /* best-effort */ });
+}
+
 export async function getPreparedVoiceSession(
   gateway: GatewayClient,
   locator: { sessionKey?: string; callId?: string },

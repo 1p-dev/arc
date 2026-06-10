@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { appendSystemEntry } from "openclaw/plugin-sdk/system-entry";
 
 export type VoiceSessionRecord = {
   agentId: string;
@@ -202,6 +203,48 @@ export function endVoiceSession(input: VoiceSessionLookup): VoiceSessionRecord |
   };
 }
 
+/**
+ * Record a call start as an in-stream system entry instructing the LLM to
+ * load the voice skill. The skill body is never written into the base prompt
+ * (that would mutate the prompt prefix mid-session and bust the provider
+ * prompt cache); the model loads it with skills_load and the content arrives
+ * as an appended tool result. Shared by every start path (gateway RPC, tunnel
+ * control, HTTP). No-ops harmlessly on a fresh voice session whose transcript
+ * does not exist yet -- there the first-turn voice context line carries the
+ * same instruction (buildVoiceSessionContext). Callers must skip this for
+ * reconnects (a start against a sessionKey the registry already holds).
+ */
+export function recordVoiceCallStarted(session: VoiceSessionRecord): void {
+  appendSystemEntry({
+    sessionKey: session.sessionKey,
+    type: "system-notice",
+    severity: "info",
+    text:
+      'Voice call started: replies on this session are now spoken aloud. REQUIRED: call skills_load(skill: "channel-voice") before your next reply, then follow its speech rules while the call lasts.',
+    rollupKey: "voice:call-started",
+    data: { source: "voice", event: "call-started", callId: session.callId },
+    idempotencyKey: `voice-start:${session.callId}`,
+  });
+}
+
+/**
+ * Close the call in-stream so the model drops the speech rules for any text
+ * continuation in the same session. Idempotent per call: the orb and the
+ * voice-bot both signal end, and the first writer wins.
+ */
+export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
+  appendSystemEntry({
+    sessionKey: session.sessionKey,
+    type: "system-notice",
+    severity: "info",
+    text:
+      "Voice call ended: replies are written text again. The channel-voice speech rules no longer apply.",
+    rollupKey: "voice:call-ended",
+    data: { source: "voice", event: "call-ended", callId: session.callId },
+    idempotencyKey: `voice-end:${session.callId}`,
+  });
+}
+
 export function getVoiceModelOverride(
   sessionKey: string,
 ): { providerOverride?: string; modelOverride?: string } | undefined {
@@ -225,6 +268,14 @@ export function buildVoiceSessionContext(sessionKey: string, isFirstTurn: boolea
   if (!isFirstTurn) {
     return lines[0];
   }
+
+  // First turn of a fresh voice session: the call-start system entry cannot
+  // exist yet (no transcript before this turn), so the load instruction rides
+  // here. The skill body itself is deliberately NOT injected into the base
+  // prompt -- it arrives in-stream as the skills_load tool result.
+  lines.push(
+    `[Your replies are spoken aloud. REQUIRED FIRST ACTION: call skills_load(skill: "channel-voice") and follow its speech rules for every spoken reply.]`,
+  );
 
   const sttLabel = formatProviderModel(session.sttProvider, session.sttModel);
   const ttsLabel = formatTtsLabel(session);

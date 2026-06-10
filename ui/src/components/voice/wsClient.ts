@@ -54,19 +54,38 @@ class MicProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     this.recording = true;
+    // Batch mic audio into ~64ms chunks (1024 samples at 16kHz). The render
+    // quantum is 128 samples (8ms), and posting one message per quantum put
+    // 125 messages/sec on the wire all the way through to ElevenLabs
+    // realtime STT, which terminates the session for it ("audio data is
+    // being sent too frequently"). 64ms is still far below the STT VAD
+    // silence thresholds (500ms+), so turn detection is unaffected.
+    this.batch = new Float32Array(1024);
+    this.batchLen = 0;
+  }
+  flushBatch() {
+    const pcm16 = new ArrayBuffer(this.batchLen * 2);
+    const view = new DataView(pcm16);
+    for (let i = 0; i < this.batchLen; i++) {
+      const s = Math.max(-1, Math.min(1, this.batch[i]));
+      view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    }
+    this.port.postMessage({ pcm16 }, [pcm16]);
+    this.batchLen = 0;
   }
   process(inputs) {
     if (!this.recording) return true;
     const input = inputs[0];
     if (!input || !input[0] || input[0].length === 0) return true;
     const float32 = input[0];
-    const pcm16 = new ArrayBuffer(float32.length * 2);
-    const view = new DataView(pcm16);
-    for (let i = 0; i < float32.length; i++) {
-      const s = Math.max(-1, Math.min(1, float32[i]));
-      view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    let offset = 0;
+    while (offset < float32.length) {
+      const take = Math.min(float32.length - offset, this.batch.length - this.batchLen);
+      this.batch.set(float32.subarray(offset, offset + take), this.batchLen);
+      this.batchLen += take;
+      offset += take;
+      if (this.batchLen === this.batch.length) this.flushBatch();
     }
-    this.port.postMessage({ pcm16 }, [pcm16]);
     return true;
   }
 }

@@ -334,20 +334,19 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       try {
         const promptSource = detectPromptSource(sessionKey);
         const gatewayChannel = extractGatewayChannelFromSessionKey(sessionKey);
-        // A live voice call overrides the transport skill: voice can ride an
-        // existing webchat session (the UI passes the chat's sessionKey to
-        // voice.session.start), so the key shape alone says `webchat` while
-        // the replies are actually being spoken. `voiceContext` is set iff
-        // the voice-session registry has an active call for this key; the
-        // `:voice:` key-shape branch below stays as the fallback for voice
-        // sessions the registry lost (e.g. across a gateway restart).
-        const channelSkillName = voiceContext
-          ? "channel-voice"
-          : gatewayChannel
-            ? `channel-${gatewayChannel}`
-            : promptSource === "webchat" || promptSource === "voice"
-              ? `channel-${promptSource}`
-              : undefined;
+        // Voice is deliberately NOT auto-force-loaded here. Injecting
+        // channel-voice into the base prompt mutates the prompt prefix when a
+        // call starts or ends mid-session (busting the provider prompt cache
+        // both ways). Instead the LLM is *instructed* to load the skill
+        // in-stream: the call-start system entry (voice.session.start) and
+        // the first-turn voice context line both say to `skills_load`
+        // channel-voice, so the skill body arrives as an appended tool
+        // result and the prefix stays byte-stable.
+        const channelSkillName = gatewayChannel
+          ? `channel-${gatewayChannel}`
+          : promptSource === "webchat"
+            ? `channel-${promptSource}`
+            : undefined;
         if (channelSkillName) {
           const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
           if (!alreadyLoaded.has(channelSkillName)) {

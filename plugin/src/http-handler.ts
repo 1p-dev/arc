@@ -9,7 +9,13 @@ import { workspaceGet } from "./tools/workspace-manager.js";
 import { getStateDir } from "./tools/debug-utils.js";
 import { getConfigPath, statePath } from "./openclaw-paths.js";
 import { listVoiceCredentials, removeVoiceCredential, resolveVoiceCredentials, upsertVoiceCredential } from "./voice-credentials.js";
-import { endVoiceSession, getVoiceSession, startVoiceSession } from "./voice-sessions.js";
+import {
+  endVoiceSession,
+  getVoiceSession,
+  recordVoiceCallEnded,
+  recordVoiceCallStarted,
+  startVoiceSession,
+} from "./voice-sessions.js";
 import { setAgentVoiceConfig, getVoiceBotPublicUrl } from "./voice-config.js";
 import { writeWorkspaceFileFromLocalPath } from "./workspace.js";
 import { vaultStore, vaultResolve, ttlForAgent } from "./vault.js";
@@ -462,6 +468,9 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
 
   try {
     if (action === "start") {
+      // Reconnects of a live call (start against a registered sessionKey)
+      // skip the call-started entry, same as the gateway RPC path.
+      const preexistingCall = sessionKey ? getVoiceSession({ sessionKey }) : undefined;
       const session = startVoiceSession({
         agentId: payload?.agentId ?? payload?.agent_id,
         callId,
@@ -499,6 +508,9 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
         sttCredentialId: session.sttCredentialId,
         ttsCredentialId: session.ttsCredentialId,
       });
+      if (!preexistingCall) {
+        recordVoiceCallStarted(session);
+      }
       json(res, 200, {
         ok: true,
         session,
@@ -540,6 +552,7 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
         json(res, 404, { error: "voice_session_not_found", message: "Voice session not found." });
         return;
       }
+      recordVoiceCallEnded(session);
       json(res, 200, {
         ok: true,
         session,

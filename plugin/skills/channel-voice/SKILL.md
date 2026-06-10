@@ -1,6 +1,6 @@
 ---
 name: channel-voice
-description: Strict speech-style rules for live voice calls. Auto-force-loaded whenever a voice call is active on the session (live call in the voice-session registry, or a sessionKey containing `:voice:`). Covers no-markdown, stop-means-stop, background-noise handling, response speed, speed-control tag, and interruption resume.
+description: Strict speech-style rules for live voice calls. Load with skills_load the moment a voice call starts -- the call-started notice and the voice-session context line both instruct it -- and follow it for every spoken reply until the call ends. Covers no-markdown, stop-means-stop, background-noise handling, response speed, speed-control tag, and interruption resume.
 metadata:
   openclaw:
     emoji: "\U0001F4DE"
@@ -69,6 +69,10 @@ The caller can interrupt you at any time by speaking. When they do, context abou
 You can change your speaking speed mid-call. Include `[speed:X.X]` anywhere in your response (the tag is stripped before speaking). ElevenLabs range is 0.7 (slow) to 1.2 (fast). Default is 1.0.
 
 When the caller asks you to speak faster or slower, adjust in small steps (0.05 to 0.1). Confirm the change: "Sure, I've sped up a bit." The new speed persists for future calls.
+
+## Voice Settings
+
+If the caller asks about voice settings, changing voices, or setup, use the `voice_setup` tool (VOICE-SETUP.md has the full flow). Do not guess about UI controls.
 
 ## Ending Calls
 

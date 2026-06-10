@@ -379,36 +379,22 @@ def _build_voice_system_message(session: SessionDescriptor) -> str:
 
     speed = session.tts_speed or 1.0
 
+    # Minimal by design: the speech rules live in the channel-voice skill,
+    # which the model loads in-stream (skills_load) so the rules arrive once
+    # as an appended tool result instead of being repeated in every request.
+    # Only live-call status and per-session runtime state belong here.
     return (
         f"[Voice call active | Agent: {session.agent_id}]\n"
         f"[STT: {stt} | TTS: {tts} | Speed: {speed:.1f}x]\n"
         f"[Transport: pipecat → websocket → browser]\n"
         "\n"
-        "You are on a live voice call. Your responses are converted to speech "
-        "via text-to-speech and played to the user in real time.\n"
+        "You are on a live voice call: your replies are spoken aloud to the "
+        "caller. If the channel-voice skill is not already loaded in this "
+        'conversation, call skills_load(skill: "channel-voice") before '
+        "replying, and follow its speech rules for every spoken reply.\n"
         "\n"
-        "Voice mode guidelines:\n"
-        "- Keep responses concise and conversational. Long blocks of text "
-        "sound unnatural when spoken aloud.\n"
-        "- Do not use markdown, bullet points, code blocks, or other visual "
-        "formatting -- the user hears your words, they do not read them.\n"
-        "- Avoid lists. If you need to cover multiple points, weave them "
-        "into natural speech.\n"
-        "- The user can interrupt you at any time by speaking. If they do, "
-        "you will receive context about what you were saying when cut off.\n"
-        "- Speak naturally. Use short sentences. Pause between ideas.\n"
-        "- If the user asks you to continue or go on, resume from where you "
-        "were interrupted -- do not restart from the beginning.\n"
-        "- If the user asks about voice settings, changing voices, or setup, "
-        "read VOICE-SETUP.md for instructions. Use the voice_setup tool, "
-        "do not guess about UI controls.\n"
-        "\n"
-        "Speed control:\n"
-        f"- Current speech speed: {speed:.1f}x (range 0.7 to 1.2).\n"
-        "- To change speed, include [speed:X.X] anywhere in your response "
-        "(e.g. [speed:1.1]). The tag is stripped before speaking.\n"
-        "- Use this when the user asks you to speak faster, slower, etc. "
-        "Adjust in small increments (0.05--0.1). Report the new speed."
+        f"Current speech speed: {speed:.1f}x. The [speed:X.X] tag adjusts it, "
+        "per the skill."
     )
 
 

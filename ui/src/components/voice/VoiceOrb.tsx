@@ -8,7 +8,7 @@ import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
 import { useGateway } from "@/gateway/hooks";
 import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
 import { useWakeLock } from "@/hooks/useWakeLock";
-import { prepareVoiceSession, endPreparedVoiceSession } from "@/gateway/voiceGatewayApi";
+import { prepareVoiceSession, endPreparedVoiceSession, reportVoiceEvent, type VoiceEventKind } from "@/gateway/voiceGatewayApi";
 import { startPreparedVoiceBotSession, endVoiceBotSession, buildVoiceBotWsUrl } from "@/gateway/voiceBotApi";
 import type { VoiceStartRequest, VoiceStartResponse } from "@/gateway/voiceApi";
 
@@ -456,8 +456,19 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const voiceSendRef = useVoiceSendRef();
   const { refresh: refreshCredentials, ready } = useVoiceCredentials();
 
-  // Debounce voice error messages sent to chat (one per 30s max).
+  // Record a voice call event as an in-line system transcript entry on the
+  // call's session (errors, drops, interruptions). Ref-wrapped so the
+  // long-lived WS client callbacks always see the current session.
+  const reportEventRef = useRef<(event: VoiceEventKind, text?: string, data?: Record<string, unknown>) => void>();
+  reportEventRef.current = (event, text, data) => {
+    const key = callRef.current?.sessionKey || sessionKey;
+    if (key) reportVoiceEvent(gateway, { sessionKey: key, event, text, data });
+  };
+
+  // Debounce voice error entries (one per 30s max) and interruption entries
+  // (one per 5s -- VAD can flap on a single interjection).
   const lastVoiceErrorSentRef = useRef(0);
+  const lastInterruptionSentRef = useRef(0);
 
   // Track setup prompts so we only block once per missing item.
   const promptedCredentialsRef = useRef(false);
@@ -638,8 +649,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
         // Model/LLM problems on the voice-bot side: the chat agent can't help
         // (the LLM is the broken thing). Show a persistent toast that points
-        // the user at the voice settings page instead of routing the error
-        // into chat.
+        // the user at the voice settings page, and record the failure as an
+        // in-line system entry on the session.
         if (code === "voice_llm_no_response") {
           toast.error("Voice can't reach the language model.", {
             description: "Check the model on the voice settings page, or reset to defaults.",
@@ -649,6 +660,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
               onClick: () => navigate("/voice"),
             },
           });
+          reportEventRef.current?.("no-response", undefined, { code });
           return;
         }
 
@@ -656,21 +668,15 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         // Auto-dismiss transient errors after 5s so the orb recovers.
         setTimeout(() => setError((prev) => (prev === msg ? null : prev)), 5000);
 
-        // Send error into the chat so the agent can help diagnose it.
-        // Debounce: only send once per 30 seconds to avoid spamming the
-        // LLM with repeated errors when the user keeps retrying.
+        // Record the error as an in-line system transcript entry (rendered as
+        // a system notice card, forwarded to the model per gateway policy).
+        // This replaces the old fake-user "Voice call error" injection, which
+        // kicked off a full diagnosis agent run in the middle of the call.
+        // Debounce: one entry per 30 seconds while the user retries.
         const now = Date.now();
         if (now - lastVoiceErrorSentRef.current > 30_000) {
           lastVoiceErrorSentRef.current = now;
-          voiceSendRef.current?.(
-            "Voice call error",
-            "The voice call hit an error: " + JSON.stringify(msg) + ". " +
-              "Use the voice_setup tool to diagnose. Start with voice_setup(action: \"get_config\") to check " +
-              "credentials and voice configuration. Do NOT run shell commands or guess at infrastructure — " +
-              "use the tool. Read VOICE-SETUP.md if you need the full setup flow. " +
-              "Give the user a short, clear explanation of what went wrong and what to do next.",
-            "Voice error: " + msg,
-          );
+          reportEventRef.current?.("error", "Voice call error: " + msg, code ? { code } : undefined);
         }
       },
       onRemoteAudioLevel: (level) => setAudioLevel(level),
@@ -697,6 +703,24 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         }
       },
       onUserStartedSpeaking: () => {
+        // Caller interrupted the assistant mid-reply: record it as an in-line
+        // system entry (timeline only -- the voice-bot separately injects
+        // interruption context into the next voice turn). Debounced because
+        // VAD can flap repeatedly on a single interjection.
+        if (botSpeakingRef.current) {
+          const now = Date.now();
+          if (now - lastInterruptionSentRef.current > 5_000) {
+            lastInterruptionSentRef.current = now;
+            const interrupted = recentBotWordsRef.current.slice(-12).join(" ").trim();
+            reportEventRef.current?.(
+              "interrupted",
+              interrupted
+                ? `Caller interrupted the assistant while it was saying: "${interrupted}"`
+                : undefined,
+              interrupted ? { interruptedText: interrupted } : undefined,
+            );
+          }
+        }
         userSpeakingRef.current = true;
         botSpeakingRef.current = false;
         clearTimeout(userStopTimerRef.current);
@@ -730,7 +754,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
     clientRef.current = client;
     return client;
-  }, [voiceSendRef, navigate]);
+  }, [navigate]);
 
   const establishVoiceConnection = useCallback(async () => {
     const requestData = buildRequestData();
@@ -808,6 +832,19 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         setError(null);
         setWaiting(false);
         stopReconnectSound();
+        // Record the drop + recovery as an in-line system entry, then run the
+        // mode-specific resume behaviour (spoken notice / continue nudge).
+        reportEventRef.current?.(
+          "reconnected",
+          `Voice call connection dropped and reconnected (${
+            mode === "user-speaking"
+              ? "while the caller was speaking"
+              : mode === "bot-speaking"
+                ? "while the assistant was speaking"
+                : "between turns"
+          }).`,
+          { reason, mode, attempt },
+        );
         sendModeSpecificReconnectActions(mode);
         return;
       } catch (err) {

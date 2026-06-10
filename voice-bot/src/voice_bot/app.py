@@ -354,6 +354,24 @@ async def websocket_endpoint(ws: WebSocket, session_id: str):
         _running_tasks.add(handler_task)
         _session_tasks[session.session_key] = (session_id, handler_task)
 
+    # Application-level keepalive. The browser client closes the socket after
+    # 15s without RECEIVING any frame (its dead-link heartbeat), and during
+    # natural silence -- nobody speaking, no transcription events -- the
+    # pipeline sends nothing, so every quiet stretch killed and reconnected
+    # the call (~18s flap cycle). WebSocket protocol pings cannot fix this:
+    # browsers handle them transparently and they never reach JS. A small
+    # JSON text frame does reach onmessage and feeds the heartbeat; the
+    # client ignores unknown message types.
+    async def _keepalive() -> None:
+        try:
+            while True:
+                await asyncio.sleep(5)
+                await ws.send_text('{"label": "keepalive"}')
+        except Exception:
+            return  # socket closed -- the handler's own teardown deals with it
+
+    keepalive_task = asyncio.create_task(_keepalive())
+
     try:
         from voice_bot.bot import run_voice_session
 
@@ -372,6 +390,7 @@ async def websocket_endpoint(ws: WebSocket, session_id: str):
     except Exception:
         logger.exception("unexpected error in voice pipeline for session %s", session_id)
     finally:
+        keepalive_task.cancel()
         if handler_task:
             _running_tasks.discard(handler_task)
         prev = _session_tasks.get(session.session_key)
