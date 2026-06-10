@@ -34,7 +34,7 @@ const OPENAI_TTS_VOICES = new Set([
 ]);
 
 export const defaultVoiceSettings: VoiceSettings = {
-  agentId: "passthrough",
+  agentId: "main",
   voiceModelProvider: "anthropic",
   voiceModel: "claude-haiku-4-5-20251001",
   sttProvider: "elevenlabs",
@@ -91,6 +91,16 @@ const REASONING_LLM_MODELS = new Set([
 
 function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
   const patched = { ...settings };
+
+  // Migrate: voice used to be pinned to the internal `passthrough` fast-lane
+  // agent (stored as the default in this browser store). Voice now routes
+  // through the agent the chat is bound to; the stored agentId is only the
+  // fallback for surfaces with no chat context, so a lingering passthrough
+  // pin must not survive (its base prompt is suppressed — no skills, no
+  // identity).
+  if (!patched.agentId.trim() || patched.agentId.trim() === "passthrough") {
+    patched.agentId = "main";
+  }
 
   // Migrate: ensure a voice LLM model is always set.
   if (!patched.voiceModel.trim()) {

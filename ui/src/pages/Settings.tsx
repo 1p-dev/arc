@@ -383,7 +383,7 @@ export default function Settings() {
         {activeTab === "Voice" ? (
           <div className="space-y-6">
             <VoiceHealthSection />
-            <VoiceSettingsSection agents={agents} />
+            <VoiceSettingsSection />
           </div>
         ) : null}
 

@@ -50,8 +50,27 @@ export type VoiceSessionLookup = {
 const VOICE_MARKER = ":voice:";
 const DEFAULT_TRANSPORT = "pipecat";
 
-const sessionsBySessionKey = new Map<string, VoiceSessionRecord>();
-const sessionKeyByCallId = new Map<string, string>();
+// OpenClaw evaluates plugin modules more than once (hook context vs gateway
+// context), so module-local state is invisible across contexts: the
+// voice.session.start RPC would register a session in one map instance while
+// the before_prompt_build / before_model_resolve hooks read another, empty
+// one — no voice context, no channel-voice skill, no voice model override.
+// Anchor the registry on globalThis (same pattern as auto-bump-pending and
+// worker-inflight-tracker) so every evaluation shares one instance.
+type VoiceSessionState = {
+  sessionsBySessionKey: Map<string, VoiceSessionRecord>;
+  sessionKeyByCallId: Map<string, string>;
+};
+
+const _gv = globalThis as Record<string, unknown>;
+const voiceState: VoiceSessionState = (_gv.__g1_voiceSessionState as VoiceSessionState) ?? {
+  sessionsBySessionKey: new Map<string, VoiceSessionRecord>(),
+  sessionKeyByCallId: new Map<string, string>(),
+};
+_gv.__g1_voiceSessionState = voiceState;
+
+const sessionsBySessionKey = voiceState.sessionsBySessionKey;
+const sessionKeyByCallId = voiceState.sessionKeyByCallId;
 
 function cleanString(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;

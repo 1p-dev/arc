@@ -1,6 +1,6 @@
 ---
 name: channel-voice
-description: Strict speech-style rules for live voice calls. Auto-force-loaded for any session whose sessionKey contains `:voice:`. Covers no-markdown, stop-means-stop, background-noise handling, response speed, speed-control tag, and interruption resume.
+description: Strict speech-style rules for live voice calls. Auto-force-loaded whenever a voice call is active on the session (live call in the voice-session registry, or a sessionKey containing `:voice:`). Covers no-markdown, stop-means-stop, background-noise handling, response speed, speed-control tag, and interruption resume.
 metadata:
   openclaw:
     emoji: "\U0001F4DE"

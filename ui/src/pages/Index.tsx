@@ -583,18 +583,7 @@ export default function Dashboard() {
   const api = useJobsApi();
   const { status: gwStatus } = useGatewayStatus();
 
-  // Deferred voice session loading -- we store the key here and load it
-  // when voice ends so the runtime key doesn't change mid-call.
-  const pendingVoiceSessionRef = useRef<string | null>(null);
-
-  // While a voice call is in flight, `onVoiceSessionCreated` navigates so the
-  // layout flips to chat mode -- but if `runtimeKey` followed the URL the
-  // ChatArtifactWorkspace would remount and the VoiceOrb would die. We capture
-  // the runtimeKey at the moment voice reports a session, then hold it stable
-  // until the call ends.
-  const [voiceFrozenRuntimeKey, setVoiceFrozenRuntimeKey] = useState<string | null>(null);
-
-  // Same trick for text chats started from this page mount: when the first
+  // Freeze trick for chats started from this page mount: when the first
   // user message fires, the URL flips from `/` -> `/chat/<key>` and the
   // renderSessionKey transitions from undefined to the real session key. If
   // `runtimeKey` followed that, CAW would remount mid-send, wipe the optimistic
@@ -602,6 +591,14 @@ export default function Dashboard() {
   // the persisted user message above the assistant reply. We freeze the React
   // key at its pre-navigate value until the user resets the chat, switches
   // agent, or navigates to a different session.
+  //
+  // Voice calls reuse the same path: when the orb reports its session,
+  // `handleChatStarted` freezes the key and navigates, so the call lands in
+  // the chat view exactly like a first text message — and the CAW (which
+  // hosts the orb) never remounts mid-call. The runtime inside CAW rebinds
+  // to the voice session (CAW's voiceSessionKey state), so the transcript
+  // streams into the thread live and the composer keeps targeting the same
+  // session after the call ends.
   const [startedSessionKey, setStartedSessionKey] = useState<string | null>(null);
   const [frozenRuntimeKey, setFrozenRuntimeKey] = useState<string | null>(null);
   const runtimeKeyRef = useRef<string>("");
@@ -729,23 +726,29 @@ export default function Dashboard() {
   // a brand-new Forge session that has no persisted history yet.
   const renderSessionKey = sessionKeyFromPath ?? activeSession?.key ?? undefined;
   const baseRuntimeKey = `${selected?.id ?? "none"}:${chatNonce}`;
-  // While voice is mid-call, hold the captured pre-voice runtimeKey so the
-  // navigate to /chat/<voice-key> doesn't remount CAW and kill the orb.
-  // While a text chat is mid-send from this page mount, `frozenRuntimeKey`
-  // holds the pre-navigate value so the `/` -> `/chat/<key>` URL flip doesn't
-  // remount the chat subtree.
-  const runtimeKey = voiceFrozenRuntimeKey ?? frozenRuntimeKey ?? renderSessionKey ?? baseRuntimeKey;
+  // While a chat (text or voice) is mid-start from this page mount,
+  // `frozenRuntimeKey` holds the pre-navigate value so the `/` ->
+  // `/chat/<key>` URL flip doesn't remount the chat subtree (which would
+  // wipe the optimistic message, or kill the VoiceOrb mid-call).
+  const runtimeKey = frozenRuntimeKey ?? renderSessionKey ?? baseRuntimeKey;
   runtimeKeyRef.current = runtimeKey;
 
   // Drive the chat's loading skeleton: we're loading either while the session
   // store fetch is in flight, or while a deep-linked session key hasn't yet
   // resolved to its loaded history (the pre-continueSession frame). Forge /
   // flow-edit sessions never fetch history (they start blank), so they aren't
-  // "loading". Once this goes false on an empty thread, the skeleton drops to
-  // the quiet empty state instead of reading as a perpetual loader.
+  // "loading". A session started from this page mount (text send or voice
+  // call — `startedSessionKey`) never fetches history either: the runtime is
+  // already live on it, so there's nothing to wait for. Once this goes false
+  // on an empty thread, the skeleton drops to the quiet empty state instead
+  // of reading as a perpetual loader.
   const historyLoading =
     sessionLoading ||
-    (!!sessionKeyFromPath && !isForgeBootstrap && !flowEditPath && activeSession?.key !== sessionKeyFromPath);
+    (!!sessionKeyFromPath &&
+      !isForgeBootstrap &&
+      !flowEditPath &&
+      sessionKeyFromPath !== startedSessionKey &&
+      activeSession?.key !== sessionKeyFromPath);
 
   // Release the text-chat freeze if the URL navigates to a different session
   // than the one we just started (e.g. clicking a different chat in the
@@ -881,29 +884,13 @@ export default function Dashboard() {
           flowEditTarget={flowEditTarget}
           onNewChat={handleResetChat}
           onChatStarted={handleChatStarted}
-          onVoiceSessionCreated={(key) => {
-            pendingVoiceSessionRef.current = key;
-            // Capture the current runtimeKey before navigating, so the URL
-            // change below doesn't trigger a CAW remount mid-call. Same-session
-            // voice (already on /chat/<key>) freezes on its own key, which is a
-            // no-op; new-session voice (from homepage) freezes on the base key.
-            setVoiceFrozenRuntimeKey(runtimeKey);
-            // Immediately update URL so centerOnEmpty goes false and the
-            // system knows we're in a chat. No continueSession here -- that
-            // would remount and kill the VoiceOrb mid-connection.
-            sessionConsumedRef.current = key;
-            navigate(`/chat/${key.replaceAll(":", "/")}`, { replace: true });
-          }}
-          onVoiceEnd={() => {
-            const key = pendingVoiceSessionRef.current;
-            pendingVoiceSessionRef.current = null;
-            // Release the freeze; CAW now remounts cleanly with the voice
-            // session key, and continueSession populates the new runtime.
-            setVoiceFrozenRuntimeKey(null);
-            if (key && !activeSession) {
-              void continueSession(key);
-            }
-          }}
+          // Voice session created → same flow as a first text message: freeze
+          // the runtime key (so the URL flip doesn't remount CAW and kill the
+          // orb) and navigate into the chat. The runtime inside CAW is already
+          // bound to the voice session, so the transcript streams in live and
+          // nothing needs to happen at call end — the freeze releases through
+          // the normal navigate-away / new-chat / agent-switch paths.
+          onVoiceSessionCreated={handleChatStarted}
           autoSendMessage={flowAutoSend}
           centerOnEmpty={!sessionKeyFromPath && !isMobile}
           historyLoading={historyLoading}

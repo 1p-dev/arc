@@ -9,15 +9,9 @@ import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { useConnectedModels } from "@/monitors/hooks";
 import type { VoiceSettings } from "@/contexts/VoiceSettingsContext";
 
-type AgentOption = {
-  id: string;
-  name?: string;
-};
-
 type VoiceConfigurationFormProps = {
   value: VoiceSettings;
   onChange: (patch: Partial<VoiceSettings>) => void;
-  agents: AgentOption[];
 };
 
 const STT_PROVIDERS = [
@@ -93,14 +87,9 @@ function SectionHeader({
 export function VoiceConfigurationForm({
   value,
   onChange,
-  agents,
 }: VoiceConfigurationFormProps) {
   const { models, providers } = useConnectedModels();
   const [showModelPicker, setShowModelPicker] = useState(false);
-
-  const agentOptions = value.agentId && !agents.some((agent) => agent.id === value.agentId)
-    ? [{ id: value.agentId, name: value.agentId }, ...agents]
-    : agents;
 
   const currentModelId = value.voiceModelProvider && value.voiceModel
     ? `${value.voiceModelProvider}/${value.voiceModel}`
@@ -128,37 +117,8 @@ export function VoiceConfigurationForm({
 
   return (
     <div className="space-y-2 sm:space-y-3">
-      {/* Agent */}
-      <div className="rounded-lg border border-border bg-muted/30 p-3 sm:p-4 space-y-2 sm:space-y-3">
-        <SectionHeader
-          icon={Bot}
-          title="Agent"
-          description="Which agent answers the call."
-        />
-        {agentOptions.length > 0 ? (
-          <Select value={value.agentId} onValueChange={(agentId) => onChange({ agentId })}>
-            <SelectTrigger id="voice-agent" className="rounded-xl">
-              <SelectValue placeholder="Select an agent" />
-            </SelectTrigger>
-            <SelectContent>
-              {agentOptions.map((agent) => (
-                <SelectItem key={agent.id} value={agent.id}>
-                  {agent.name || agent.id}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        ) : (
-          <Input
-            id="voice-agent"
-            value={value.agentId}
-            onChange={(event) => onChange({ agentId: event.target.value })}
-            placeholder="main"
-            className="rounded-xl"
-          />
-        )}
-      </div>
-
+      {/* No agent picker: voice calls route through the agent the chat is
+          bound to (whatever you have selected when you start the call). */}
       {/* Voice LLM */}
       <div className="rounded-lg border border-border bg-muted/30 p-3 sm:p-4 space-y-2 sm:space-y-3">
         <SectionHeader

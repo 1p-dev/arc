@@ -1697,9 +1697,10 @@ export default function ChatArtifactWorkspace({
   const onVoiceCall = externalOnVoiceCall ?? globalVoice.onVoiceCall;
   const onVoiceEnd = useCallback(() => {
     globalVoice.onVoiceEnd();
-    // Don't clear voiceSessionKey here -- keep effectiveSessionKey stable
-    // so the runtime doesn't lose its session mid-transition.  The remount
-    // from continueSession (runtimeKey change) resets it via fresh useState.
+    // Don't clear voiceSessionKey here -- the runtime stays bound to the
+    // voice session, so the thread keeps the call transcript and the
+    // composer continues the same conversation in text. Navigating away or
+    // starting a new chat remounts CAW, which resets it via fresh useState.
     externalOnVoiceEnd?.();
   }, [globalVoice, externalOnVoiceEnd]);
 

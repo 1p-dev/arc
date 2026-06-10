@@ -15,7 +15,6 @@ import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
 import { endVoiceBotSession, getVoiceBotCall, startPreparedVoiceBotSession, buildVoiceBotWsUrl } from "@/gateway/voiceBotApi";
 import { type VoiceCallStatusResponse, type VoiceStartRequest, type VoiceStartResponse } from "@/gateway/voiceApi";
 import { Input } from "@/components/ui/input";
-import { useAgentList } from "@/monitors/hooks";
 
 type TranscriptEntry = {
   source: "user" | "bot";
@@ -279,7 +278,6 @@ function VoiceCredentialSetup({
 // ---------------------------------------------------------------------------
 
 export default function VoicePage() {
-  const agents = useAgentList();
   const gateway = useGateway();
   const { status: gatewayStatus } = useGatewayStatus();
   const { settings: form, update } = useVoiceSettings();
@@ -318,12 +316,6 @@ export default function VoicePage() {
   const clientRef = useRef<WebSocketVoiceClient | null>(null);
   const callRef = useRef<VoiceStartResponse | null>(null);
   const voiceBotUrlRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!form.agentId.trim() && agents.length > 0) {
-      update({ agentId: agents[0].id });
-    }
-  }, [agents, form.agentId, update]);
 
   const ensureClient = useCallback(() => {
     if (clientRef.current) return clientRef.current;
@@ -615,7 +607,6 @@ export default function VoicePage() {
               <VoiceConfigurationForm
                 value={form}
                 onChange={update}
-                agents={agents}
               />
 
               <Separator />

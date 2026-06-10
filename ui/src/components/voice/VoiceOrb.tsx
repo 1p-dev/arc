@@ -597,12 +597,17 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const buildRequestData = useCallback(() => ({
     ...normaliseForm(form),
     sessionKey,
-    // Voice always routes through `passthrough` (fast lane, no tools). When
-    // the user has an OpenAI key configured, also switch on Realtime mode —
-    // the voice-bot uses OpenAI's unified audio model (gpt-realtime) for
-    // ~250ms TTFT instead of the ~2-7s STT→LLM→TTS chain.
-    agentId: "passthrough",
-    voiceAgentId: agentIdOverride,
+    // Route the call through the agent this chat is bound to (Thread passes
+    // the current agent), clearing the form's TTS overrides so the
+    // server-side per-agent voice config takes effect. The per-session voice
+    // LLM override (voiceModel in settings) keeps calls on a fast
+    // non-reasoning model regardless of the agent's default. When the user
+    // has an OpenAI key configured, also switch on Realtime mode — the
+    // voice-bot uses OpenAI's unified audio model (gpt-realtime) for ~250ms
+    // TTFT instead of the ~2-7s STT→LLM→TTS chain.
+    ...(agentIdOverride
+      ? { agentId: agentIdOverride, ttsVoiceId: "", ttsModel: "", ttsInstructions: "" }
+      : {}),
     realtimeMode: form.sttProvider === "openai" || form.ttsProvider === "openai",
     realtimeVoice: form.ttsVoiceId || undefined,
   }), [agentIdOverride, form, sessionKey]);

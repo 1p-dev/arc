@@ -322,11 +322,20 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       try {
         const promptSource = detectPromptSource(sessionKey);
         const gatewayChannel = extractGatewayChannelFromSessionKey(sessionKey);
-        const channelSkillName = gatewayChannel
-          ? `channel-${gatewayChannel}`
-          : promptSource === "webchat" || promptSource === "voice"
-            ? `channel-${promptSource}`
-            : undefined;
+        // A live voice call overrides the transport skill: voice can ride an
+        // existing webchat session (the UI passes the chat's sessionKey to
+        // voice.session.start), so the key shape alone says `webchat` while
+        // the replies are actually being spoken. `voiceContext` is set iff
+        // the voice-session registry has an active call for this key; the
+        // `:voice:` key-shape branch below stays as the fallback for voice
+        // sessions the registry lost (e.g. across a gateway restart).
+        const channelSkillName = voiceContext
+          ? "channel-voice"
+          : gatewayChannel
+            ? `channel-${gatewayChannel}`
+            : promptSource === "webchat" || promptSource === "voice"
+              ? `channel-${promptSource}`
+              : undefined;
         if (channelSkillName) {
           const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
           if (!alreadyLoaded.has(channelSkillName)) {

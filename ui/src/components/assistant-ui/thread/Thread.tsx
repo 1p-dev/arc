@@ -402,9 +402,12 @@ const Thread = ({
   // Track whether the thread is empty (no messages) for centered layout.
   // Default to false when centerOnEmpty is off (active chat via URL) so the
   // composer doesn't flash to centred on remount/resize.
+  // Voice mode drops out of the centred welcome immediately: starting a call
+  // should land in the chat view (composer at the bottom, thread ready for
+  // the live transcript) exactly like sending a first message.
   const [threadEmpty, setThreadEmpty] = useState(!!centerOnEmpty);
   const handleEmptyChange = useCallback((empty: boolean) => setThreadEmpty(empty), []);
-  const centered = !!(centerOnEmpty && threadEmpty);
+  const centered = !!(centerOnEmpty && threadEmpty && !voiceMode);
 
   // Message window (progressive loading for large threads)
   const { hasOlder, loadOlder, adjustedScrollIndex } = useMessageWindow();
@@ -572,13 +575,16 @@ const Thread = ({
       >
         <ThreadPrimitive.Empty>
           <EmptyStateTracker onChange={handleEmptyChange} />
-          {/* An opened session (has a key, not the centred /chat landing):
-              show the skeleton only while we're still fetching its history or a
-              run is in flight. Once the fetch confirms the session is empty,
-              drop to a quiet "no messages" hint -- not the homepage welcome --
-              so it doesn't read as "still loading" forever. The centred landing
-              and other no-key surfaces keep their welcome message. */}
-          {!centered && voiceSessionKey && !voiceMode ? (
+          {/* During a voice call the orb is the surface -- no welcome cards,
+              no skeleton behind it; the live transcript fills the thread as
+              turns sync in. Otherwise: an opened session (has a key, not the
+              centred /chat landing) shows the skeleton only while we're still
+              fetching its history or a run is in flight. Once the fetch
+              confirms the session is empty, drop to a quiet "no messages"
+              hint -- not the homepage welcome -- so it doesn't read as "still
+              loading" forever. The centred landing and other no-key surfaces
+              keep their welcome message. */}
+          {voiceMode ? null : !centered && voiceSessionKey ? (
             historyLoading || isLoadingHistory || threadIsRunning ? (
               <ChatSkeleton />
             ) : (
@@ -610,7 +616,7 @@ const Thread = ({
         <ScrollToBottomPill viewportRef={viewportRef} contentRef={contentRef} />
         <Composer extra={composerExtra} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} onComposeActivity={scrollToLatestOnCompose} />
       </div>
-      {centered && !voiceMode && centerFooter}
+      {centered && centerFooter}
 
       {/* Voice orb -- absolute overlay, animates up from below. On phones
           the orb scales down to ~50vw (capped at 140px) so it doesn't
