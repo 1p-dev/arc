@@ -1,0 +1,131 @@
+// Refuse mid-session model switches that would overflow the candidate's
+// context window. Called from the chat directive handler (`/model <id>`) and
+// any other entry point that lets a running session change models.
+//
+// Rationale: when a long thread (multi-100k input tokens) is repointed at a
+// model with a smaller window, the next agent run dies inside the runtime
+// with a context-overflow error. The session is left in a broken state and
+// recovery cascades into the four-surface session-state divergence tracked
+// in agency-agent/agency-agent#66. Guarding the entry door prevents most of
+// the recovery work from ever being needed (see #67).
+
+import type { SessionEntry } from "../config/sessions.js";
+
+/**
+ * Safety multiplier on the candidate model's window. Refuse the switch when
+ * `required * MODEL_FIT_MARGIN >= contextWindow`. The 15% headroom leaves
+ * room for one reply + system-prompt additions per run.
+ *
+ * Keep in sync with the UI mirror in
+ * `agency-agent/ui/src/components/ModelPickerModal.tsx` (`MODEL_FIT_MARGIN`).
+ */
+export const MODEL_FIT_MARGIN = 1.15;
+
+export interface ModelFitRefusal {
+  kind: "MODEL_TOO_SMALL";
+  /** Provider-qualified model id, e.g. `openai-codex/gpt-5.2`. */
+  candidate: string;
+  /** Candidate's published context window in tokens, or 0 if unknown. */
+  candidateContextWindow: number;
+  /** Current thread's input-token usage at refusal time. */
+  required: number;
+}
+
+export type ModelFitResult = { ok: true } | { ok: false; refusal: ModelFitRefusal };
+
+/**
+ * Core numeric fit test, shared by the manual `/model` switch guard
+ * (`assertSessionFitsCandidateModel`) and the failover fallback chain
+ * (`runWithModelFallback`). Single source of truth for the margin and the
+ * lenient-on-unknown semantics so both entry points agree.
+ *
+ * Returns `true` (the candidate fits) when:
+ *  - `requiredTokens <= 0` (fresh thread / no recorded usage), OR
+ *  - the candidate window is unknown (`undefined` / `<= 0`) -- the window cache
+ *    populates lazily and refusing on a cache miss would block routing to
+ *    never-profiled models; the actual LLM call surfaces a clearer error if the
+ *    window really is too small, OR
+ *  - the known window holds the thread with `MODEL_FIT_MARGIN` headroom.
+ *
+ * Returns `false` only when a KNOWN window can't hold the current thread.
+ */
+export function candidateModelFitsThread(params: {
+  requiredTokens: number;
+  candidateContextWindow: number | undefined;
+}): boolean {
+  const required = params.requiredTokens;
+  if (required <= 0) return true;
+  const ctx = params.candidateContextWindow ?? 0;
+  if (ctx <= 0) return true;
+  return required * MODEL_FIT_MARGIN < ctx;
+}
+
+/**
+ * Compact "window can't hold thread" fragment for failover skip logs/summaries,
+ * e.g. `context window 128k can't hold this thread (~180k tokens)`. Keeps token
+ * formatting centralized with the refusal message.
+ */
+export function formatContextFit(requiredTokens: number, candidateContextWindow: number): string {
+  const window = candidateContextWindow > 0 ? formatTokenCount(candidateContextWindow) : "unknown";
+  return `context window ${window} can't hold this thread (~${formatTokenCount(requiredTokens)} tokens)`;
+}
+
+/**
+ * Decide whether a session can safely switch to a candidate model.
+ *
+ * Returns `ok: true` when:
+ *  - The session has no recorded input-token usage (fresh / no prior run), OR
+ *  - The candidate's context window is known and large enough to hold the
+ *    current thread with `MODEL_FIT_MARGIN` headroom.
+ *
+ * Returns `ok: false` with a structured refusal when the known window can't
+ * hold the current thread. Unknown windows (`undefined` / `<= 0`) are
+ * **allowed**: the cache populates lazily and refusing on first-touch would
+ * block legitimate switches to never-used-before models. The actual LLM call
+ * surfaces a clearer error if the window really is too small.
+ */
+export function assertSessionFitsCandidateModel(params: {
+  entry: SessionEntry;
+  candidateProvider: string;
+  candidateModel: string;
+  candidateContextWindow: number | undefined;
+}): ModelFitResult {
+  const required = params.entry.inputTokens ?? 0;
+  const ctx = params.candidateContextWindow ?? 0;
+  if (candidateModelFitsThread({ requiredTokens: required, candidateContextWindow: ctx })) {
+    return { ok: true };
+  }
+  return {
+    ok: false,
+    refusal: {
+      kind: "MODEL_TOO_SMALL",
+      candidate: `${params.candidateProvider}/${params.candidateModel}`,
+      candidateContextWindow: ctx,
+      required,
+    },
+  };
+}
+
+/** Compact token count for refusal messages: "180k", "1.2M", or "~0". */
+function formatTokenCount(n: number): string {
+  if (n <= 0) return "~0";
+  if (n >= 1_000_000) {
+    const m = n / 1_000_000;
+    return Number.isInteger(m) ? `${m}M` : `${m.toFixed(1).replace(/\.0$/, "")}M`;
+  }
+  return `${Math.round(n / 1000)}k`;
+}
+
+/**
+ * Human-readable system-event line for a refusal. Surfaced into the chat
+ * transcript so the user sees why the switch was declined without an opaque
+ * "model switch failed" toast.
+ */
+export function formatModelFitRefusal(refusal: ModelFitRefusal): string {
+  const window =
+    refusal.candidateContextWindow > 0
+      ? formatTokenCount(refusal.candidateContextWindow)
+      : "unknown";
+  const required = formatTokenCount(refusal.required);
+  return `Can't switch to \`${refusal.candidate}\`: this thread is ~${required} tokens; that model's window is ${window}. Pick a model with a larger context window or compact the conversation first.`;
+}

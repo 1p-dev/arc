@@ -1,0 +1,150 @@
+import { abortLogFields, type AbortReason, makeAbortReason } from "../agents/abort-reason.js";
+import { isAbortRequestText } from "../auto-reply/reply/abort-primitives.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+
+const log = createSubsystemLogger("chat-abort");
+
+export type ChatAbortControllerEntry = {
+  controller: AbortController;
+  sessionId: string;
+  sessionKey: string;
+  startedAtMs: number;
+  expiresAtMs: number;
+  ownerConnId?: string;
+  ownerDeviceId?: string;
+};
+
+export function isChatStopCommandText(text: string): boolean {
+  return isAbortRequestText(text);
+}
+
+export function resolveChatRunExpiresAtMs(params: {
+  now: number;
+  timeoutMs: number;
+  graceMs?: number;
+  minMs?: number;
+  maxMs?: number;
+}): number {
+  const { now, timeoutMs, graceMs = 60_000, minMs = 2 * 60_000, maxMs = 24 * 60 * 60_000 } = params;
+  const boundedTimeoutMs = Math.max(0, timeoutMs);
+  const target = now + boundedTimeoutMs + graceMs;
+  const min = now + minMs;
+  const max = now + maxMs;
+  return Math.min(max, Math.max(min, target));
+}
+
+export type ChatAbortOps = {
+  chatAbortControllers: Map<string, ChatAbortControllerEntry>;
+  chatRunBuffers: Map<string, string>;
+  chatDeltaSentAt: Map<string, number>;
+  chatDeltaLastBroadcastLen: Map<string, number>;
+  chatAbortedRuns: Map<string, number>;
+  removeChatRun: (
+    sessionId: string,
+    clientRunId: string,
+    sessionKey?: string,
+  ) => { sessionKey: string; clientRunId: string } | undefined;
+  agentRunSeq: Map<string, number>;
+  broadcast: (event: string, payload: unknown, opts?: { dropIfSlow?: boolean }) => void;
+  nodeSendToSession: (sessionKey: string, event: string, payload: unknown) => void;
+};
+
+function broadcastChatAborted(
+  ops: ChatAbortOps,
+  params: {
+    runId: string;
+    sessionKey: string;
+    stopReason?: string;
+    partialText?: string;
+    abortReason: AbortReason;
+  },
+) {
+  const { runId, sessionKey, stopReason, partialText, abortReason } = params;
+  const payload = {
+    runId,
+    sessionKey,
+    seq: (ops.agentRunSeq.get(runId) ?? 0) + 1,
+    state: "aborted" as const,
+    stopReason,
+    // Carried so the UI can tear down instantly AND show why it stopped.
+    abortReason,
+    message: partialText
+      ? {
+          role: "assistant",
+          content: [{ type: "text", text: partialText }],
+          timestamp: Date.now(),
+        }
+      : undefined,
+  };
+  ops.broadcast("chat", payload);
+  ops.nodeSendToSession(sessionKey, "chat", payload);
+}
+
+export function abortChatRunById(
+  ops: ChatAbortOps,
+  params: {
+    runId: string;
+    sessionKey: string;
+    stopReason?: string;
+    /** Structured cause; defaults to a user-initiated stop. */
+    abortReason?: AbortReason;
+  },
+): { aborted: boolean } {
+  const { runId, sessionKey, stopReason } = params;
+  const abortReason: AbortReason = params.abortReason ?? "user_stop";
+  const active = ops.chatAbortControllers.get(runId);
+  if (!active) {
+    return { aborted: false };
+  }
+  if (active.sessionKey !== sessionKey) {
+    return { aborted: false };
+  }
+
+  const bufferedText = ops.chatRunBuffers.get(runId);
+  const partialText = bufferedText && bufferedText.trim() ? bufferedText : undefined;
+  ops.chatAbortedRuns.set(runId, Date.now());
+  // Pass the structured reason so the embedded runner (which reads
+  // signal.reason) and downstream surfaces can recover why we stopped.
+  active.controller.abort(makeAbortReason(abortReason));
+  log.info(
+    `chat run aborted: ${abortLogFields(abortReason, {
+      runId,
+      sessionId: active.sessionId,
+      sessionKey,
+      origin: stopReason,
+    })}`,
+  );
+  ops.chatAbortControllers.delete(runId);
+  ops.chatRunBuffers.delete(runId);
+  ops.chatDeltaSentAt.delete(runId);
+  ops.chatDeltaLastBroadcastLen.delete(runId);
+  const removed = ops.removeChatRun(runId, runId, sessionKey);
+  broadcastChatAborted(ops, { runId, sessionKey, stopReason, partialText, abortReason });
+  ops.agentRunSeq.delete(runId);
+  if (removed?.clientRunId) {
+    ops.agentRunSeq.delete(removed.clientRunId);
+  }
+  return { aborted: true };
+}
+
+export function abortChatRunsForSessionKey(
+  ops: ChatAbortOps,
+  params: {
+    sessionKey: string;
+    stopReason?: string;
+    abortReason?: AbortReason;
+  },
+): { aborted: boolean; runIds: string[] } {
+  const { sessionKey, stopReason, abortReason } = params;
+  const runIds: string[] = [];
+  for (const [runId, active] of ops.chatAbortControllers) {
+    if (active.sessionKey !== sessionKey) {
+      continue;
+    }
+    const res = abortChatRunById(ops, { runId, sessionKey, stopReason, abortReason });
+    if (res.aborted) {
+      runIds.push(runId);
+    }
+  }
+  return { aborted: runIds.length > 0, runIds };
+}

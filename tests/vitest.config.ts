@@ -19,17 +19,18 @@ export default defineConfig({
     // Alias for the openclaw plugin-sdk sub-packages so unit tests can
     // import plugin code that uses `openclaw/plugin-sdk` and
     // `openclaw/plugin-sdk/conversation-runtime` without a published
-    // npm dep. The actual JS lives in ../openclaw/dist/plugin-sdk/.
+    // npm dep. The actual JS lives in ../easyclaw/dist/plugin-sdk/
+    // (the package is still named `openclaw`; the directory is easyclaw).
     // Tests that want to stub these out further (e.g. the v4
     // targetResolver tests) overlay this with vi.mock("openclaw/...").
     alias: [
       {
         find: /^openclaw\/plugin-sdk\/conversation-runtime$/,
-        replacement: resolve(__dirname, "../openclaw/dist/plugin-sdk/conversation-runtime.js"),
+        replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/conversation-runtime.js"),
       },
       {
         find: /^openclaw\/plugin-sdk$/,
-        replacement: resolve(__dirname, "../openclaw/dist/plugin-sdk/index.js"),
+        replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/index.js"),
       },
       // Vendored flowdown-runtime bare specifiers, so a backbone artifact (e.g. the
       // conductor) can be unit-tested with a mock rt without a vendored node_modules.

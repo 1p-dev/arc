@@ -1,0 +1,60 @@
+// Unified flush for every in-process cache that can make the gateway serve a
+// stale view of models or providers: auth-profile snapshots, the model
+// catalog, provider runtime hooks, the plugin manifest registry, model
+// pricing, and the per-provider model caches.
+//
+// Why this exists: after a token refresh, a catalogue edit, or a provider
+// add/remove, the on-disk truth changes but these in-memory caches keep
+// serving the old view until the gateway restarts. A full restart re-execs
+// the process (warm-up, dropped in-flight work). This flush clears the same
+// state a restart would, in-process, with no re-exec. It is wired to a
+// SIGUSR2 handler (see cli/gateway-cli/run-loop.ts) so the plugin can trigger
+// it via `process.kill(pid, "SIGUSR2")` instead of the heavy SIGUSR1 restart,
+// and is also surfaced as a gateway RPC + agent tool by the plugin.
+//
+// These are the GATEWAY-PROCESS caches only. The plugin's own on-disk curated
+// catalogue cache and the UI's snapshot caches are flushed by their own layers
+// alongside this (see plugin easy-models cache + UI invalidateProvider*).
+
+import { clearRuntimeAuthProfileStoreSnapshots } from "./auth-profiles/store.js";
+import { resetModelCatalogCache } from "./model-catalog.js";
+import { clearChutesModelCache } from "./chutes-models.js";
+import { clearOpencodeZenModelCache } from "./opencode-zen-models.js";
+import { clearProviderRuntimeHookCache } from "../plugins/provider-runtime.js";
+import { clearPluginManifestRegistryCache } from "../plugins/manifest-registry.js";
+import { clearGatewayModelPricingCache } from "../gateway/model-pricing-cache.js";
+
+export type ModelProviderCacheFlushResult = {
+  cleared: string[];
+  failed: { cache: string; error: string }[];
+};
+
+/**
+ * Clear every in-process model/provider cache. Each clear is independent: one
+ * failing never blocks the rest, and the result reports exactly what was
+ * cleared and what threw. Returns the outcome so callers (RPC/tool) can report
+ * it back to the operator.
+ */
+export function flushModelProviderCaches(): ModelProviderCacheFlushResult {
+  const cleared: string[] = [];
+  const failed: { cache: string; error: string }[] = [];
+
+  const run = (cache: string, fn: () => void) => {
+    try {
+      fn();
+      cleared.push(cache);
+    } catch (err) {
+      failed.push({ cache, error: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  run("auth-profile-snapshots", clearRuntimeAuthProfileStoreSnapshots);
+  run("model-catalog", resetModelCatalogCache);
+  run("provider-runtime-hooks", clearProviderRuntimeHookCache);
+  run("plugin-manifest-registry", clearPluginManifestRegistryCache);
+  run("model-pricing", clearGatewayModelPricingCache);
+  run("chutes-models", clearChutesModelCache);
+  run("opencode-zen-models", clearOpencodeZenModelCache);
+
+  return { cleared, failed };
+}

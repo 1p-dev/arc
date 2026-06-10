@@ -1,23 +1,26 @@
-# Agency Agent - Gateway Image
-# OpenClaw + Sidecar + Plugin in one container
+# Easy - Gateway Image
+# EasyClaw (gateway runtime, built from source) + Sidecar + Plugin in one container
 # UI is served separately (see Dockerfile.ui)
 #
 # Build:
 #   docker build -t agency-agent-gateway:latest .
-
-# Global ARG -- must be before the first FROM to be usable in FROM instructions.
-# Pin to a specific commit tag (g1-<short-sha>) for reproducible builds.
-# Update OPENCLAW_COMMIT when upgrading the fork -- see SETUP.md.
 #
-# MUST be the 7-character short SHA. The openclaw G1 CI publishes tags as
-# `g1-${SHORT_SHA}` using `git rev-parse --short=7`, so an 8-char value here
-# produces `ghcr.io/agency-agent/openclaw:g1-<longer>: not found` at CI build
-# time. Get the right SHA with: git -C openclaw rev-parse --short=7 origin/g1
-ARG OPENCLAW_COMMIT=83083c1
+# The gateway runtime is compiled from easyclaw/ (our hard fork of OpenClaw,
+# vendored into this repo -- see easyclaw/README.md). There is no external
+# base-image dependency or commit pin any more: this Dockerfile builds
+# everything from the working tree.
 
 # Claw binary image. CI passes the claw-code submodule short-sha; local builds
 # default to :latest. Published by .github/workflows/claw-code-build.yml.
 ARG CLAW_SHA=latest
+
+# Opt-in easyclaw extension dependencies at build time (space-separated
+# directory names). Example: --build-arg OPENCLAW_EXTENSIONS="matrix"
+ARG OPENCLAW_EXTENSIONS=""
+
+# Node base image pinned to a SHA256 digest for reproducible builds.
+# To update: docker buildx imagetools inspect node:24-bookworm and replace.
+ARG EASYCLAW_NODE_IMAGE="node:24-bookworm@sha256:3a09aa6354567619221ef6c45a5051b671f953f0a1924d1f819ffb236e520e6b"
 
 # Claw binary as a NAMED STAGE. BuildKit no longer allows a variable directly in
 # `COPY --from=<image:${VAR}>` ("variable expansion is not supported for --from").
@@ -58,13 +61,131 @@ COPY sidecar/Sidecar.Api/ ./
 RUN dotnet publish -c Release -o /build/publish
 
 # ============================================
-# Stage 2: Final Runtime
+# Stage 2: EasyClaw extension deps (opt-in)
 # ============================================
-# G1 fork of openclaw -- patches baked into source, no runtime patching needed.
-# Built from: https://github.com/agency-agent/openclaw (g1 branch)
-FROM ghcr.io/agency-agent/openclaw:g1-${OPENCLAW_COMMIT}
+# Extracts only the package.json files of opted-in extensions so the main
+# build layer is not invalidated by unrelated extension source changes.
+FROM ${EASYCLAW_NODE_IMAGE} AS ext-deps
+ARG OPENCLAW_EXTENSIONS
+COPY easyclaw/extensions /tmp/extensions
+RUN mkdir -p /out && \
+    for ext in $OPENCLAW_EXTENSIONS; do \
+      if [ -f "/tmp/extensions/$ext/package.json" ]; then \
+        mkdir -p "/out/$ext" && \
+        cp "/tmp/extensions/$ext/package.json" "/out/$ext/package.json"; \
+      fi; \
+    done
 
-USER root
+# ============================================
+# Stage 3: Build EasyClaw from source
+# ============================================
+FROM ${EASYCLAW_NODE_IMAGE} AS easyclaw-build
+
+# Install Bun (required by easyclaw build scripts). Retry the bootstrap to
+# tolerate transient 5xx failures from bun.sh/GitHub during CI image builds.
+RUN set -eux; \
+    for attempt in 1 2 3 4 5; do \
+      if curl --retry 5 --retry-all-errors --retry-delay 2 -fsSL https://bun.sh/install | bash; then \
+        break; \
+      fi; \
+      if [ "$attempt" -eq 5 ]; then \
+        exit 1; \
+      fi; \
+      sleep $((attempt * 2)); \
+    done
+ENV PATH="/root/.bun/bin:${PATH}"
+
+RUN corepack enable
+
+WORKDIR /app
+
+COPY easyclaw/package.json easyclaw/pnpm-lock.yaml easyclaw/pnpm-workspace.yaml easyclaw/.npmrc ./
+COPY easyclaw/patches ./patches
+
+COPY --from=ext-deps /out/ ./extensions/
+
+# Reduce OOM risk on low-memory hosts during dependency installation.
+RUN --mount=type=cache,id=easyclaw-pnpm-store,target=/root/.local/share/pnpm/store,sharing=locked \
+    NODE_OPTIONS=--max-old-space-size=2048 pnpm install --frozen-lockfile
+
+COPY easyclaw/ ./
+
+# Normalize extension paths now so runtime COPY preserves safe modes
+# without adding a second full extensions layer.
+RUN for dir in /app/extensions /app/.agent /app/.agents; do \
+      if [ -d "$dir" ]; then \
+        find "$dir" -type d -exec chmod 755 {} +; \
+        find "$dir" -type f -exec chmod 644 {} +; \
+      fi; \
+    done
+
+# A2UI bundle may fail under QEMU cross-compilation (e.g. building amd64
+# on Apple Silicon). CI builds natively per-arch so this is a no-op there.
+# Stub it so local cross-arch builds still succeed.
+RUN pnpm canvas:a2ui:bundle || \
+    (echo "A2UI bundle: creating stub (non-fatal)" && \
+     mkdir -p src/canvas-host/a2ui && \
+     echo "/* A2UI bundle unavailable in this build */" > src/canvas-host/a2ui/a2ui.bundle.js && \
+     echo "stub" > src/canvas-host/a2ui/.bundle.hash && \
+     rm -rf vendor/a2ui apps/shared/OpenClawKit/Tools/CanvasA2UI)
+# Opt-in flag so scripts/write-build-info.ts stamps +<minutes> into package.json
+# during the Docker build. The guard refuses to stamp on dev machines to keep
+# the checked-in file clean; Docker builds always opt in.
+ENV OPENCLAW_STAMP_VERSION=1
+RUN pnpm build:docker
+
+# Prune dev dependencies and strip build-only metadata before copying
+# runtime assets into the final image.
+FROM easyclaw-build AS runtime-assets
+RUN CI=true pnpm prune --prod && \
+    find dist -type f \( -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.map' \) -delete
+
+# ============================================
+# Stage 4: Final Runtime
+# ============================================
+FROM ${EASYCLAW_NODE_IMAGE}
+
+WORKDIR /app
+RUN chown node:node /app
+
+# Base runtime utilities (previously provided by the openclaw base image).
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      procps hostname curl git lsof openssl \
+    && rm -rf /var/lib/apt/lists/*
+
+# EasyClaw runtime assets (compiled gateway + production node_modules).
+COPY --from=runtime-assets --chown=node:node /app/dist ./dist
+COPY --from=runtime-assets --chown=node:node /app/node_modules ./node_modules
+COPY --from=runtime-assets --chown=node:node /app/package.json .
+COPY --from=runtime-assets --chown=node:node /app/openclaw.mjs .
+COPY --from=runtime-assets --chown=node:node /app/extensions ./extensions
+COPY --from=runtime-assets --chown=node:node /app/docs ./docs
+
+# Prefer the copied source extension tree for bundled plugin discovery.
+ENV OPENCLAW_BUNDLED_PLUGINS_DIR=/app/extensions
+
+# Keep pnpm available in the runtime image for container-local workflows.
+# Shared Corepack home so the non-root `node` user does not need a first-run
+# network fetch when invoking pnpm.
+ENV COREPACK_HOME=/usr/local/share/corepack
+RUN install -d -m 0755 "$COREPACK_HOME" && \
+    corepack enable && \
+    for attempt in 1 2 3 4 5; do \
+      if corepack prepare "$(node -p "require('./package.json').packageManager")" --activate; then \
+        break; \
+      fi; \
+      if [ "$attempt" -eq 5 ]; then \
+        exit 1; \
+      fi; \
+      sleep $((attempt * 2)); \
+    done && \
+    chmod -R a+rX "$COREPACK_HOME"
+
+# Expose the CLI binary without requiring npm global writes as non-root.
+RUN ln -sf /app/openclaw.mjs /usr/local/bin/openclaw \
+ && chmod 755 /app/openclaw.mjs
 
 # Install .NET ASP.NET Core runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -195,10 +316,6 @@ COPY --from=git-info /tmp/build-info.json /app/team-orchestration/build-info.jso
 COPY --chown=node:node deploy /app/deploy
 RUN chmod +x /app/deploy/start.sh
 
-# Note: gateway patches are baked into the G1 fork's source.
-# The gateway-anthropic-oauth-urls.mjs patch runs as a postinstall hook in the fork.
-# Only the plugin dist patches (if any) need runtime application.
-
 # ── Sandbox agent runtime ───────────────────────────────────────────
 # Supports per-agent Linux users with their own SSH keys and workspaces,
 # plus shared workspaces via Linux groups. See
@@ -228,6 +345,7 @@ RUN mkdir -p /data/state /data/tools/bin /data/tools/pip /data/tools/npm \
 
 ENV OPENCLAW_STATE_DIR=/data/state
 ENV HOME=/home/node
+ENV NODE_ENV=production
 # OPENCLAW_PUBLIC_URL is intentionally NOT set image-side. It must be
 # supplied at runtime (compose env, systemd drop-in, or `docker run -e`)
 # pointing at this gateway's public base URL (no trailing slash). Required
@@ -252,11 +370,11 @@ ENV NPM_CONFIG_PREFIX=/data/tools/npm
 # Jiti's fsCache straight at /app/node_modules/.cache/jiti -- so the
 # warm-up writes the compiled cache there DIRECTLY, no copy step needed,
 # and it is reused at runtime (verified: baked files keep their build
-# mtime on a live pod). This bakes ~670 files into the image layer; the
-# runtime then compiles only the per-tenant delta (channels/agents the
-# minimal warm-up config below doesn't load). NOTE: this only removes the
-# plugin/provider Jiti compile -- the larger ~90s pre-plugin core startup
-# is a separate, non-Jiti cost (see #89).
+# mtime on a live pod). This bakes the plugin/provider compile into the
+# image layer; the runtime then compiles only the per-tenant delta
+# (channels/agents the minimal warm-up config below doesn't load). NOTE:
+# this only removes the plugin/provider Jiti compile -- the larger ~90s
+# pre-plugin core startup is a separate, non-Jiti cost (see #89).
 RUN mkdir -p /app/node_modules/.cache/jiti \
     && mkdir -p /home/node/.openclaw \
     && echo '{"gateway":{"mode":"local"},"agents":{"list":[]},"plugins":{"allow":["team-orchestration","email","easy-models"],"entries":{"easy-models":{"enabled":true}},"load":{"paths":["/app/team-orchestration","/app/email","/app/easy-models"]}}}' > /home/node/.openclaw/openclaw.json \

@@ -1,0 +1,84 @@
+# Root .dockerignore — applies to builds with context "." (gateway Dockerfile,
+# Dockerfile.ui). voice-bot/ and search-indexer/ build with their own
+# subdirectory contexts and keep their own ignore files.
+#
+# NOTE: .git is intentionally NOT ignored — the git-info stage COPYs .git/ to
+# resolve the commit hash.
+
+# Local-only operator config (tokens, kubeconfigs). Never in a build context.
+.local/
+
+# Secrets
+**/.env
+**/.env.*
+
+# Dependencies — every image runs its own install
+**/node_modules
+**/.pnpm-store
+**/.turbo
+**/.cache
+**/coverage
+**/*.log
+**/.DS_Store
+**/.tmp
+**/tmp
+
+# Build outputs rebuilt inside the images
+plugin/dist
+ui/dist
+easyclaw/dist
+easyclaw/dist-runtime
+
+# Repo content no image needs
+tests/
+openclaw-test/
+engram/
+planning/
+wrapper/
+voice-bot/
+search-indexer/
+.claude/
+.worktrees/
+
+# ── easyclaw scoped rules (translated from the former submodule's
+#    .dockerignore so behaviour matches the old g1 image build) ──────
+easyclaw/.bun-cache
+easyclaw/.bun
+easyclaw/**/*.png
+easyclaw/**/*.jpg
+easyclaw/**/*.jpeg
+easyclaw/**/*.webp
+easyclaw/**/*.gif
+easyclaw/**/*.mp4
+easyclaw/**/*.mov
+easyclaw/**/*.wav
+easyclaw/**/*.mp3
+easyclaw/**/*.trace
+
+# Test sources — never loaded at runtime; keeps them out of the image and
+# the build context.
+easyclaw/**/*.test.ts
+easyclaw/**/*.test.tsx
+easyclaw/**/*.test-helpers.ts
+easyclaw/**/*.bench.ts
+
+# Large trees not needed for the gateway build
+easyclaw/apps/
+easyclaw/assets/
+easyclaw/vendor/
+
+# Needed for building the Canvas A2UI bundle during image builds.
+# Keep the rest of apps/ and vendor/ excluded to avoid a large build context.
+!easyclaw/apps/shared/
+!easyclaw/apps/shared/OpenClawKit/
+!easyclaw/apps/shared/OpenClawKit/Sources/
+!easyclaw/apps/shared/OpenClawKit/Sources/OpenClawKit/
+!easyclaw/apps/shared/OpenClawKit/Sources/OpenClawKit/Resources/
+!easyclaw/apps/shared/OpenClawKit/Sources/OpenClawKit/Resources/tool-display.json
+!easyclaw/apps/shared/OpenClawKit/Tools/
+!easyclaw/apps/shared/OpenClawKit/Tools/CanvasA2UI/
+!easyclaw/apps/shared/OpenClawKit/Tools/CanvasA2UI/**
+!easyclaw/vendor/a2ui/
+!easyclaw/vendor/a2ui/renderers/
+!easyclaw/vendor/a2ui/renderers/lit/
+!easyclaw/vendor/a2ui/renderers/lit/**

@@ -1,0 +1,932 @@
+import { randomUUID } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { ImageContent } from "../agents/command/types.js";
+import type { ClientToolDefinition } from "../agents/pi-embedded-runner/run/params.js";
+import { createDefaultDeps } from "../cli/deps.js";
+import { agentCommandFromIngress } from "../commands/agent.js";
+import type { GatewayHttpChatCompletionsConfig } from "../config/types.gateway.js";
+import { emitAgentEvent, getAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
+import { logWarn } from "../logger.js";
+import { estimateBase64DecodedBytes } from "../media/base64.js";
+import {
+  DEFAULT_INPUT_IMAGE_MAX_BYTES,
+  DEFAULT_INPUT_IMAGE_MIMES,
+  DEFAULT_INPUT_MAX_REDIRECTS,
+  DEFAULT_INPUT_TIMEOUT_MS,
+  extractImageContentFromSource,
+  normalizeMimeList,
+  type InputImageLimits,
+  type InputImageSource,
+} from "../media/input-files.js";
+import { defaultRuntime } from "../runtime.js";
+import { resolveAssistantStreamDeltaText } from "./agent-event-assistant-text.js";
+import {
+  buildAgentMessageFromConversationEntries,
+  type ConversationEntry,
+} from "./agent-prompt.js";
+import type { AuthRateLimiter } from "./auth-rate-limit.js";
+import type { ResolvedGatewayAuth } from "./auth.js";
+import { peekAutoContinuationPending } from "./auto-continuation.js";
+import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
+import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
+import { getHeader, resolveGatewayRequestContext } from "./http-utils.js";
+import { normalizeInputHostnameAllowlist } from "./input-allowlist.js";
+
+type OpenAiHttpOptions = {
+  auth: ResolvedGatewayAuth;
+  config?: GatewayHttpChatCompletionsConfig;
+  maxBodyBytes?: number;
+  trustedProxies?: string[];
+  allowRealIpFallback?: boolean;
+  rateLimiter?: AuthRateLimiter;
+};
+
+type OpenAiChatMessage = {
+  role?: unknown;
+  content?: unknown;
+  name?: unknown;
+};
+
+type OpenAiChatCompletionRequest = {
+  model?: unknown;
+  stream?: unknown;
+  messages?: unknown;
+  user?: unknown;
+  // Proxy mode (model === "proxy"): client-supplied tool definitions are
+  // forwarded to the model and returned unexecuted as tool_calls, instead of
+  // running OpenClaw's server-side agent tool loop. See handleOpenAiHttpRequest.
+  tools?: unknown;
+  tool_choice?: unknown;
+};
+
+type OpenAiToolCall = {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+};
+
+type ProxyResult = {
+  toolCalls: OpenAiToolCall[];
+  content: string;
+  usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+};
+
+const DEFAULT_OPENAI_CHAT_COMPLETIONS_BODY_BYTES = 20 * 1024 * 1024;
+const IMAGE_ONLY_USER_MESSAGE = "User sent image(s) with no text.";
+const DEFAULT_OPENAI_MAX_IMAGE_PARTS = 8;
+const DEFAULT_OPENAI_MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024;
+const DEFAULT_OPENAI_IMAGE_LIMITS: InputImageLimits = {
+  allowUrl: false,
+  allowedMimes: new Set(DEFAULT_INPUT_IMAGE_MIMES),
+  maxBytes: DEFAULT_INPUT_IMAGE_MAX_BYTES,
+  maxRedirects: DEFAULT_INPUT_MAX_REDIRECTS,
+  timeoutMs: DEFAULT_INPUT_TIMEOUT_MS,
+};
+
+type ResolvedOpenAiChatCompletionsLimits = {
+  maxBodyBytes: number;
+  maxImageParts: number;
+  maxTotalImageBytes: number;
+  images: InputImageLimits;
+};
+
+function resolveOpenAiChatCompletionsLimits(
+  config: GatewayHttpChatCompletionsConfig | undefined,
+): ResolvedOpenAiChatCompletionsLimits {
+  const imageConfig = config?.images;
+  return {
+    maxBodyBytes: config?.maxBodyBytes ?? DEFAULT_OPENAI_CHAT_COMPLETIONS_BODY_BYTES,
+    maxImageParts:
+      typeof config?.maxImageParts === "number"
+        ? Math.max(0, Math.floor(config.maxImageParts))
+        : DEFAULT_OPENAI_MAX_IMAGE_PARTS,
+    maxTotalImageBytes:
+      typeof config?.maxTotalImageBytes === "number"
+        ? Math.max(1, Math.floor(config.maxTotalImageBytes))
+        : DEFAULT_OPENAI_MAX_TOTAL_IMAGE_BYTES,
+    images: {
+      allowUrl: imageConfig?.allowUrl ?? DEFAULT_OPENAI_IMAGE_LIMITS.allowUrl,
+      urlAllowlist: normalizeInputHostnameAllowlist(imageConfig?.urlAllowlist),
+      allowedMimes: normalizeMimeList(imageConfig?.allowedMimes, DEFAULT_INPUT_IMAGE_MIMES),
+      maxBytes: imageConfig?.maxBytes ?? DEFAULT_INPUT_IMAGE_MAX_BYTES,
+      maxRedirects: imageConfig?.maxRedirects ?? DEFAULT_INPUT_MAX_REDIRECTS,
+      timeoutMs: imageConfig?.timeoutMs ?? DEFAULT_INPUT_TIMEOUT_MS,
+    },
+  };
+}
+
+function writeSse(res: ServerResponse, data: unknown) {
+  res.write(`data: ${JSON.stringify(data)}\n\n`);
+}
+
+function buildAgentCommandInput(params: {
+  prompt: { message: string; extraSystemPrompt?: string; images?: ImageContent[] };
+  sessionKey: string;
+  runId: string;
+  messageChannel: string;
+  clientTools?: ClientToolDefinition[];
+}) {
+  return {
+    message: params.prompt.message,
+    extraSystemPrompt: params.prompt.extraSystemPrompt,
+    images: params.prompt.images,
+    // Proxy mode forwards client tool definitions; the runner returns them as
+    // pendingToolCalls (stopReason "tool_calls") instead of executing them.
+    clientTools:
+      params.clientTools && params.clientTools.length > 0 ? params.clientTools : undefined,
+    sessionKey: params.sessionKey,
+    runId: params.runId,
+    deliver: false as const,
+    messageChannel: params.messageChannel,
+    bestEffortDeliver: false as const,
+    // HTTP API callers are authenticated operator clients for this gateway context.
+    senderIsOwner: true as const,
+    allowModelOverride: true as const,
+  };
+}
+
+// Proxy mode: model id that triggers raw tool-forwarding. `proxy` routes through
+// the passthrough agent (same provider/auth resolution) but forwards the
+// request's `tools` to the model and returns the raw `tool_calls` for the
+// caller (e.g. the claw CLI) to execute locally.
+const PROXY_MODEL = "proxy";
+
+function isProxyModel(model: string): boolean {
+  // OpenAI-compatible clients (e.g. the claw CLI) prefix the model with the
+  // provider, sending `openai/proxy` on the wire. Strip a leading `openai/`
+  // before matching so both `proxy` and `openai/proxy` (and `proxy/<x>`) work.
+  const normalized = model.startsWith("openai/") ? model.slice("openai/".length) : model;
+  return normalized === PROXY_MODEL || normalized.startsWith(`${PROXY_MODEL}/`);
+}
+
+// The OpenAI `tools` array is already shaped as ClientToolDefinition
+// ({ type: "function", function: { name, description, parameters } }).
+function extractProxyClientTools(payload: OpenAiChatCompletionRequest): ClientToolDefinition[] {
+  return Array.isArray(payload.tools) ? (payload.tools as ClientToolDefinition[]) : [];
+}
+
+// tool_choice === "required" nudges the model to emit a tool call; a specific
+// {function:{name}} narrows the forwarded set. Mirrors the OpenResponses path.
+function applyProxyToolChoice(
+  tools: ClientToolDefinition[],
+  toolChoice: unknown,
+): { tools: ClientToolDefinition[]; extraSystemPrompt?: string } {
+  if (toolChoice === "none") {
+    return { tools: [] };
+  }
+  if (toolChoice === "required" && tools.length > 0) {
+    return { tools, extraSystemPrompt: "You must call one of the available tools before responding." };
+  }
+  if (toolChoice && typeof toolChoice === "object") {
+    const name = (toolChoice as { function?: { name?: unknown } }).function?.name;
+    if (typeof name === "string") {
+      const matched = tools.filter((tool) => tool.function?.name === name);
+      if (matched.length > 0) {
+        return {
+          tools: matched,
+          extraSystemPrompt: `You must call the \`${name}\` tool before responding.`,
+        };
+      }
+    }
+  }
+  return { tools };
+}
+
+function resolveProxyResult(result: unknown): ProxyResult {
+  const meta = (result as { meta?: unknown } | null)?.meta;
+  const record =
+    meta && typeof meta === "object"
+      ? (meta as {
+          stopReason?: string;
+          pendingToolCalls?: Array<{ id?: string; name?: string; arguments?: string }>;
+          agentMeta?: { usage?: { input?: number; output?: number; total?: number } };
+        })
+      : {};
+  const usage = record.agentMeta?.usage ?? {};
+  const input = Math.max(0, usage.input ?? 0);
+  const output = Math.max(0, usage.output ?? 0);
+  const toolCalls: OpenAiToolCall[] =
+    record.stopReason === "tool_calls" && Array.isArray(record.pendingToolCalls)
+      ? record.pendingToolCalls.map((call) => ({
+          id: call.id || `call_${randomUUID().replace(/-/g, "").slice(0, 24)}`,
+          type: "function" as const,
+          function: { name: call.name ?? "", arguments: call.arguments ?? "{}" },
+        }))
+      : [];
+  return {
+    toolCalls,
+    content: resolveAgentResponseText(result),
+    usage: {
+      prompt_tokens: input,
+      completion_tokens: output,
+      total_tokens: Math.max(0, usage.total ?? input + output),
+    },
+  };
+}
+
+function writeAssistantRoleChunk(res: ServerResponse, params: { runId: string; model: string }) {
+  writeSse(res, {
+    id: params.runId,
+    object: "chat.completion.chunk",
+    created: Math.floor(Date.now() / 1000),
+    model: params.model,
+    choices: [{ index: 0, delta: { role: "assistant" } }],
+  });
+}
+
+function writeAssistantContentChunk(
+  res: ServerResponse,
+  params: { runId: string; model: string; content: string; finishReason: "stop" | null },
+) {
+  writeSse(res, {
+    id: params.runId,
+    object: "chat.completion.chunk",
+    created: Math.floor(Date.now() / 1000),
+    model: params.model,
+    choices: [
+      {
+        index: 0,
+        delta: { content: params.content },
+        finish_reason: params.finishReason,
+      },
+    ],
+  });
+}
+
+function writeAssistantToolCallsChunk(
+  res: ServerResponse,
+  params: { runId: string; model: string; toolCalls: OpenAiToolCall[] },
+) {
+  writeSse(res, {
+    id: params.runId,
+    object: "chat.completion.chunk",
+    created: Math.floor(Date.now() / 1000),
+    model: params.model,
+    choices: [
+      {
+        index: 0,
+        delta: {
+          role: "assistant",
+          tool_calls: params.toolCalls.map((call, index) => ({ index, ...call })),
+        },
+        finish_reason: "tool_calls",
+      },
+    ],
+  });
+}
+
+function asMessages(val: unknown): OpenAiChatMessage[] {
+  return Array.isArray(val) ? (val as OpenAiChatMessage[]) : [];
+}
+
+function extractTextContent(content: unknown): string {
+  if (typeof content === "string") {
+    return content;
+  }
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (!part || typeof part !== "object") {
+          return "";
+        }
+        const type = (part as { type?: unknown }).type;
+        const text = (part as { text?: unknown }).text;
+        const inputText = (part as { input_text?: unknown }).input_text;
+        if (type === "text" && typeof text === "string") {
+          return text;
+        }
+        if (type === "input_text" && typeof text === "string") {
+          return text;
+        }
+        if (typeof inputText === "string") {
+          return inputText;
+        }
+        return "";
+      })
+      .filter(Boolean)
+      .join("\n");
+  }
+  return "";
+}
+
+function resolveImageUrlPart(part: unknown): string | undefined {
+  if (!part || typeof part !== "object") {
+    return undefined;
+  }
+  const imageUrl = (part as { image_url?: unknown }).image_url;
+  if (typeof imageUrl === "string") {
+    const trimmed = imageUrl.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+  if (!imageUrl || typeof imageUrl !== "object") {
+    return undefined;
+  }
+  const rawUrl = (imageUrl as { url?: unknown }).url;
+  if (typeof rawUrl !== "string") {
+    return undefined;
+  }
+  const trimmed = rawUrl.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function extractImageUrls(content: unknown): string[] {
+  if (!Array.isArray(content)) {
+    return [];
+  }
+  const urls: string[] = [];
+  for (const part of content) {
+    if (!part || typeof part !== "object") {
+      continue;
+    }
+    if ((part as { type?: unknown }).type !== "image_url") {
+      continue;
+    }
+    const url = resolveImageUrlPart(part);
+    if (url) {
+      urls.push(url);
+    }
+  }
+  return urls;
+}
+
+type ActiveTurnContext = {
+  activeTurnIndex: number;
+  activeUserMessageIndex: number;
+  urls: string[];
+};
+
+function parseImageUrlToSource(url: string): InputImageSource {
+  const dataUriMatch = /^data:([^,]*?),(.*)$/is.exec(url);
+  if (dataUriMatch) {
+    const metadata = dataUriMatch[1]?.trim() ?? "";
+    const data = dataUriMatch[2] ?? "";
+    const metadataParts = metadata
+      .split(";")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const isBase64 = metadataParts.some((part) => part.toLowerCase() === "base64");
+    if (!isBase64) {
+      throw new Error("image_url data URI must be base64 encoded");
+    }
+    if (!data.trim()) {
+      throw new Error("image_url data URI is missing payload data");
+    }
+    const mediaTypeRaw = metadataParts.find((part) => part.includes("/"));
+    return {
+      type: "base64",
+      mediaType: mediaTypeRaw,
+      data,
+    };
+  }
+  return { type: "url", url };
+}
+
+function resolveActiveTurnContext(messagesUnknown: unknown): ActiveTurnContext {
+  const messages = asMessages(messagesUnknown);
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i];
+    if (!msg || typeof msg !== "object") {
+      continue;
+    }
+    const role = typeof msg.role === "string" ? msg.role.trim() : "";
+    const normalizedRole = role === "function" ? "tool" : role;
+    if (normalizedRole !== "user" && normalizedRole !== "tool") {
+      continue;
+    }
+    return {
+      activeTurnIndex: i,
+      activeUserMessageIndex: normalizedRole === "user" ? i : -1,
+      urls: normalizedRole === "user" ? extractImageUrls(msg.content) : [],
+    };
+  }
+  return { activeTurnIndex: -1, activeUserMessageIndex: -1, urls: [] };
+}
+
+async function resolveImagesForRequest(
+  activeTurnContext: Pick<ActiveTurnContext, "urls">,
+  limits: ResolvedOpenAiChatCompletionsLimits,
+): Promise<ImageContent[]> {
+  const urls = activeTurnContext.urls;
+  if (urls.length === 0) {
+    return [];
+  }
+  if (urls.length > limits.maxImageParts) {
+    throw new Error(`Too many image_url parts (${urls.length}; limit ${limits.maxImageParts})`);
+  }
+
+  const images: ImageContent[] = [];
+  let totalBytes = 0;
+  for (const url of urls) {
+    const source = parseImageUrlToSource(url);
+    if (source.type === "base64") {
+      const sourceBytes = estimateBase64DecodedBytes(source.data);
+      if (totalBytes + sourceBytes > limits.maxTotalImageBytes) {
+        throw new Error(
+          `Total image payload too large (${totalBytes + sourceBytes}; limit ${limits.maxTotalImageBytes})`,
+        );
+      }
+    }
+
+    const image = await extractImageContentFromSource(source, limits.images);
+    totalBytes += estimateBase64DecodedBytes(image.data);
+    if (totalBytes > limits.maxTotalImageBytes) {
+      throw new Error(
+        `Total image payload too large (${totalBytes}; limit ${limits.maxTotalImageBytes})`,
+      );
+    }
+    images.push(image);
+  }
+  return images;
+}
+
+export const __testOnlyOpenAiHttp = {
+  resolveImagesForRequest,
+  resolveOpenAiChatCompletionsLimits,
+};
+
+function buildAgentPrompt(
+  messagesUnknown: unknown,
+  activeUserMessageIndex: number,
+): {
+  message: string;
+  extraSystemPrompt?: string;
+} {
+  const messages = asMessages(messagesUnknown);
+
+  const systemParts: string[] = [];
+  const conversationEntries: ConversationEntry[] = [];
+
+  for (const [i, msg] of messages.entries()) {
+    if (!msg || typeof msg !== "object") {
+      continue;
+    }
+    const role = typeof msg.role === "string" ? msg.role.trim() : "";
+    const content = extractTextContent(msg.content).trim();
+    const hasImage = extractImageUrls(msg.content).length > 0;
+    if (!role) {
+      continue;
+    }
+    if (role === "system" || role === "developer") {
+      if (content) {
+        systemParts.push(content);
+      }
+      continue;
+    }
+
+    const normalizedRole = role === "function" ? "tool" : role;
+    if (normalizedRole !== "user" && normalizedRole !== "assistant" && normalizedRole !== "tool") {
+      continue;
+    }
+
+    // Keep the image-only placeholder scoped to the active user turn so we don't
+    // mention historical image-only turns whose bytes are intentionally not replayed.
+    const messageContent =
+      normalizedRole === "user" && !content && hasImage && i === activeUserMessageIndex
+        ? IMAGE_ONLY_USER_MESSAGE
+        : content;
+    if (!messageContent) {
+      continue;
+    }
+
+    const name = typeof msg.name === "string" ? msg.name.trim() : "";
+    const sender =
+      normalizedRole === "assistant"
+        ? "Assistant"
+        : normalizedRole === "user"
+          ? "User"
+          : name
+            ? `Tool:${name}`
+            : "Tool";
+
+    conversationEntries.push({
+      role: normalizedRole,
+      entry: { sender, body: messageContent },
+    });
+  }
+
+  const message = buildAgentMessageFromConversationEntries(conversationEntries);
+
+  return {
+    message,
+    extraSystemPrompt: systemParts.length > 0 ? systemParts.join("\n\n") : undefined,
+  };
+}
+
+function coerceRequest(val: unknown): OpenAiChatCompletionRequest {
+  if (!val || typeof val !== "object") {
+    return {};
+  }
+  return val as OpenAiChatCompletionRequest;
+}
+
+function resolveAgentResponseText(result: unknown): string {
+  const payloads = (result as { payloads?: Array<{ text?: string }> } | null)?.payloads;
+  if (!Array.isArray(payloads) || payloads.length === 0) {
+    return "No response from OpenClaw.";
+  }
+  const content = payloads
+    .map((p) => (typeof p.text === "string" ? p.text : ""))
+    .filter(Boolean)
+    .join("\n\n");
+  return content || "No response from OpenClaw.";
+}
+
+export async function handleOpenAiHttpRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  opts: OpenAiHttpOptions,
+): Promise<boolean> {
+  const limits = resolveOpenAiChatCompletionsLimits(opts.config);
+  const handled = await handleGatewayPostJsonEndpoint(req, res, {
+    pathname: "/v1/chat/completions",
+    auth: opts.auth,
+    trustedProxies: opts.trustedProxies,
+    allowRealIpFallback: opts.allowRealIpFallback,
+    rateLimiter: opts.rateLimiter,
+    maxBodyBytes: opts.maxBodyBytes ?? limits.maxBodyBytes,
+  });
+  if (handled === false) {
+    return false;
+  }
+  if (!handled) {
+    return true;
+  }
+
+  const payload = coerceRequest(handled.body);
+  const stream = Boolean(payload.stream);
+  const model = typeof payload.model === "string" ? payload.model : "openclaw";
+  const user = typeof payload.user === "string" ? payload.user : undefined;
+
+  // Proxy mode: forward client tools, return raw tool_calls. Route through the
+  // passthrough agent so provider/auth resolution is identical to a normal
+  // single-turn completion; only the tool handling differs. The `model` value
+  // is still echoed back verbatim in the response.
+  const proxyMode = isProxyModel(model);
+  const routingModel = proxyMode ? "agent:passthrough" : model;
+  let proxyClientTools: ClientToolDefinition[] = [];
+  let proxyExtraSystemPrompt: string | undefined;
+  if (proxyMode) {
+    const choice = applyProxyToolChoice(extractProxyClientTools(payload), payload.tool_choice);
+    proxyClientTools = choice.tools;
+    proxyExtraSystemPrompt = choice.extraSystemPrompt;
+  }
+
+  const { sessionKey: resolvedSessionKey, messageChannel } = resolveGatewayRequestContext({
+    req,
+    model: routingModel,
+    user,
+    sessionPrefix: "openai",
+    defaultMessageChannel: "webchat",
+    useMessageChannelHeader: true,
+  });
+  // Each proxy request is independent (the caller resends full history every
+  // turn), so use a fresh session key to avoid accumulating/duplicating state.
+  const sessionKey = proxyMode
+    ? `${resolvedSessionKey}:proxy:${randomUUID()}`
+    : resolvedSessionKey;
+  const activeTurnContext = resolveActiveTurnContext(payload.messages);
+  const prompt = buildAgentPrompt(payload.messages, activeTurnContext.activeUserMessageIndex);
+  let images: ImageContent[] = [];
+  try {
+    images = await resolveImagesForRequest(activeTurnContext, limits);
+  } catch (err) {
+    logWarn(`openai-compat: invalid image_url content: ${String(err)}`);
+    sendJson(res, 400, {
+      error: {
+        message: "Invalid image_url content in `messages`.",
+        type: "invalid_request_error",
+      },
+    });
+    return true;
+  }
+
+  if (!prompt.message && images.length === 0) {
+    sendJson(res, 400, {
+      error: {
+        message: "Missing user message in `messages`.",
+        type: "invalid_request_error",
+      },
+    });
+    return true;
+  }
+
+  const runId = `chatcmpl_${randomUUID()}`;
+  const deps = createDefaultDeps();
+  const mergedExtraSystemPrompt =
+    [prompt.extraSystemPrompt, proxyExtraSystemPrompt].filter(Boolean).join("\n\n") || undefined;
+  const commandInput = buildAgentCommandInput({
+    prompt: {
+      message: prompt.message,
+      extraSystemPrompt: mergedExtraSystemPrompt,
+      images: images.length > 0 ? images : undefined,
+    },
+    sessionKey,
+    runId,
+    messageChannel,
+    clientTools: proxyMode ? proxyClientTools : undefined,
+  });
+
+  if (!stream) {
+    try {
+      const result = await agentCommandFromIngress(commandInput, defaultRuntime, deps);
+
+      if (proxyMode) {
+        const proxy = resolveProxyResult(result);
+        const hasToolCalls = proxy.toolCalls.length > 0;
+        sendJson(res, 200, {
+          id: runId,
+          object: "chat.completion",
+          created: Math.floor(Date.now() / 1000),
+          model,
+          choices: [
+            {
+              index: 0,
+              message: hasToolCalls
+                ? { role: "assistant", content: null, tool_calls: proxy.toolCalls }
+                : { role: "assistant", content: proxy.content },
+              finish_reason: hasToolCalls ? "tool_calls" : "stop",
+            },
+          ],
+          usage: proxy.usage,
+        });
+        return true;
+      }
+
+      const content = resolveAgentResponseText(result);
+
+      sendJson(res, 200, {
+        id: runId,
+        object: "chat.completion",
+        created: Math.floor(Date.now() / 1000),
+        model,
+        choices: [
+          {
+            index: 0,
+            message: { role: "assistant", content },
+            finish_reason: "stop",
+          },
+        ],
+        usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+      });
+    } catch (err) {
+      logWarn(`openai-compat: chat completion failed: ${String(err)}`);
+      sendJson(res, 500, {
+        error: { message: "internal error", type: "api_error" },
+      });
+    }
+    return true;
+  }
+
+  setSseHeaders(res);
+
+  let wroteRole = false;
+  let sawAssistantDelta = false;
+  let closed = false;
+
+  // Voice transport: a run that ends after `tools_load` schedules an
+  // auto-bump continuation -- a NEW run on the same session that carries the
+  // actual reply. The voice-bot only hears what flows through THIS response
+  // stream, so closing at the primary run's end swallowed everything the
+  // continuation said (the caller heard "let me pull that in" and then
+  // silence). When the transport is voice, span the stream across pending
+  // continuation runs: at run end, if the plugin's auto-continuation marker
+  // is set for the session, keep the stream open, adopt the next run on the
+  // same sessionKey, and stream its deltas too. The marker is set
+  // synchronously by tools_load before the run ends and cleared on the
+  // continuation run's lifecycle start, so it is reliably readable at end
+  // time and gone by the continuation's own end (unless re-armed by a
+  // chained load).
+  const transportHeader = getHeader(req, "x-openclaw-transport")?.trim().toLowerCase() ?? "";
+  const spanContinuations = transportHeader === "voice" && !proxyMode;
+  if (spanContinuations) {
+    logWarn(`openai-compat: voice stream open for ${sessionKey} (continuation spanning armed)`);
+  }
+  const MAX_CONTINUATION_SPANS = 5;
+  // A continuation pays a full prompt build before its first event; generous
+  // idle guard so a slow build does not get cut off, refreshed on activity.
+  const CONTINUATION_IDLE_TIMEOUT_MS = 60_000;
+  let activeRunId = runId;
+  let spansUsed = 0;
+  let awaitingContinuation = false;
+  let continuationTimer: NodeJS.Timeout | null = null;
+  // A continuation run can START before our end-handling runs: the bump is
+  // delivered at tool-execution time (setImmediate), so the queued follow-up
+  // can begin -- clearing the pending marker -- in the same dispatch window
+  // as the primary run's end event. Remember the latest other-run seen on
+  // this session so the end decision can adopt it even after the marker is
+  // gone.
+  let racedOtherRunId: string | null = null;
+
+  const closeStream = () => {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    if (continuationTimer) {
+      clearTimeout(continuationTimer);
+      continuationTimer = null;
+    }
+    unsubscribe();
+    writeDone(res);
+    res.end();
+  };
+
+  const armContinuationTimer = () => {
+    if (continuationTimer) {
+      clearTimeout(continuationTimer);
+    }
+    continuationTimer = setTimeout(closeStream, CONTINUATION_IDLE_TIMEOUT_MS);
+  };
+
+  const adoptRun = (nextRunId: string) => {
+    awaitingContinuation = false;
+    activeRunId = nextRunId;
+    racedOtherRunId = null;
+    armContinuationTimer();
+    logWarn(`openai-compat: voice stream spanning continuation run ${nextRunId} (span ${spansUsed}/${MAX_CONTINUATION_SPANS})`);
+  };
+
+  // A run on this stream finished cleanly: close, or span into a pending
+  // auto-bump continuation. Idempotent while a continuation is awaited (the
+  // lifecycle handler and the command-completion path can both land here).
+  const handleRunEnd = () => {
+    if (closed || awaitingContinuation) {
+      return;
+    }
+    if (spanContinuations && spansUsed < MAX_CONTINUATION_SPANS && sessionKey) {
+      // The continuation already started (raced ahead of this end handling).
+      if (racedOtherRunId) {
+        spansUsed += 1;
+        adoptRun(racedOtherRunId);
+        return;
+      }
+      // The continuation is scheduled but has not started yet.
+      if (peekAutoContinuationPending(sessionKey)) {
+        awaitingContinuation = true;
+        spansUsed += 1;
+        armContinuationTimer();
+        logWarn(`openai-compat: voice stream awaiting continuation on ${sessionKey} (span ${spansUsed}/${MAX_CONTINUATION_SPANS})`);
+        return;
+      }
+    }
+    closeStream();
+  };
+
+  /** Session key for an event, falling back to the run-context registry --
+   *  some emitters do not stamp sessionKey onto the event itself. */
+  const eventSessionKey = (evt: { runId: string; sessionKey?: string }): string | undefined =>
+    evt.sessionKey ?? getAgentRunContext(evt.runId)?.sessionKey;
+
+  const unsubscribe = onAgentEvent((evt) => {
+    if (closed) {
+      return;
+    }
+    if (evt.runId !== activeRunId) {
+      if (spanContinuations && eventSessionKey(evt) === sessionKey) {
+        if (awaitingContinuation) {
+          // The follow-up we were waiting for has started.
+          adoptRun(evt.runId);
+        } else {
+          // Another run is active on our session before our end decision --
+          // the racing continuation. Remember it for handleRunEnd.
+          racedOtherRunId = evt.runId;
+        }
+      }
+      if (evt.runId !== activeRunId) {
+        return;
+      }
+    }
+
+    if (evt.stream === "assistant") {
+      // Proxy mode controls its own output entirely (tool_calls or final text
+      // emitted after the run completes); skip incremental assistant deltas so
+      // partial pre-tool-call text doesn't leak to the caller.
+      if (proxyMode) {
+        return;
+      }
+      const content = resolveAssistantStreamDeltaText(evt) ?? "";
+      if (!content) {
+        return;
+      }
+
+      if (!wroteRole) {
+        wroteRole = true;
+        writeAssistantRoleChunk(res, { runId, model });
+      }
+
+      sawAssistantDelta = true;
+      if (continuationTimer) {
+        armContinuationTimer();
+      }
+      writeAssistantContentChunk(res, {
+        runId,
+        model,
+        content,
+        finishReason: null,
+      });
+      return;
+    }
+
+    if (evt.stream === "lifecycle") {
+      const phase = evt.data?.phase;
+      if (phase === "error") {
+        closeStream();
+        return;
+      }
+      if (phase === "end") {
+        handleRunEnd();
+      }
+    }
+  });
+
+  req.on("close", () => {
+    closed = true;
+    if (continuationTimer) {
+      clearTimeout(continuationTimer);
+      continuationTimer = null;
+    }
+    unsubscribe();
+  });
+
+  void (async () => {
+    try {
+      const result = await agentCommandFromIngress(commandInput, defaultRuntime, deps);
+
+      if (closed) {
+        return;
+      }
+
+      if (proxyMode) {
+        const proxy = resolveProxyResult(result);
+        if (proxy.toolCalls.length > 0) {
+          writeAssistantToolCallsChunk(res, { runId, model, toolCalls: proxy.toolCalls });
+        } else {
+          if (!wroteRole) {
+            wroteRole = true;
+            writeAssistantRoleChunk(res, { runId, model });
+          }
+          writeAssistantContentChunk(res, {
+            runId,
+            model,
+            content: proxy.content,
+            finishReason: "stop",
+          });
+        }
+        sawAssistantDelta = true;
+      } else if (!sawAssistantDelta) {
+        // No deltas from the primary run. If a continuation is pending (the
+        // run ended at a tools_load with no spoken preamble), stay quiet --
+        // the continuation carries the reply; writing the placeholder
+        // fallback here would be spoken aloud on voice.
+        const continuationAhead =
+          awaitingContinuation ||
+          (spanContinuations &&
+            spansUsed < MAX_CONTINUATION_SPANS &&
+            !!sessionKey &&
+            !!peekAutoContinuationPending(sessionKey));
+        if (!continuationAhead) {
+          if (!wroteRole) {
+            wroteRole = true;
+            writeAssistantRoleChunk(res, { runId, model });
+          }
+
+          const content = resolveAgentResponseText(result);
+
+          sawAssistantDelta = true;
+          writeAssistantContentChunk(res, {
+            runId,
+            model,
+            content,
+            finishReason: null,
+          });
+        }
+      }
+    } catch (err) {
+      logWarn(`openai-compat: streaming chat completion failed: ${String(err)}`);
+      if (closed) {
+        return;
+      }
+      writeAssistantContentChunk(res, {
+        runId,
+        model,
+        content: "Error: internal error",
+        finishReason: "stop",
+      });
+      emitAgentEvent({
+        runId,
+        stream: "lifecycle",
+        data: { phase: "error" },
+      });
+      // A failed command never spans into a continuation -- close outright
+      // (the emitted error event may not match an adopted runId).
+      closeStream();
+    } finally {
+      // The primary command resolving is run end; let handleRunEnd decide
+      // whether to close or span into a pending continuation. It no-ops if
+      // the lifecycle handler already decided.
+      handleRunEnd();
+    }
+  })();
+
+  return true;
+}

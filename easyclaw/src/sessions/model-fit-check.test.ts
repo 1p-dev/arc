@@ -1,0 +1,164 @@
+import { describe, expect, it } from "vitest";
+import type { SessionEntry } from "../config/sessions.js";
+import {
+  assertSessionFitsCandidateModel,
+  candidateModelFitsThread,
+  formatContextFit,
+  formatModelFitRefusal,
+  MODEL_FIT_MARGIN,
+} from "./model-fit-check.js";
+
+function entry(inputTokens?: number): SessionEntry {
+  return { sessionId: "sess-1", updatedAt: Date.now(), inputTokens };
+}
+
+describe("assertSessionFitsCandidateModel", () => {
+  it("allows the switch on a fresh session (no input tokens recorded)", () => {
+    const result = assertSessionFitsCandidateModel({
+      entry: entry(),
+      candidateProvider: "openai-codex",
+      candidateModel: "gpt-5.4",
+      candidateContextWindow: 128_000,
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  it("allows the switch when the candidate window comfortably holds the thread", () => {
+    const result = assertSessionFitsCandidateModel({
+      entry: entry(40_000),
+      candidateProvider: "openai-codex",
+      candidateModel: "gpt-5.4",
+      candidateContextWindow: 128_000,
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  it("refuses when required * margin >= candidate window", () => {
+    const required = 180_000;
+    const result = assertSessionFitsCandidateModel({
+      entry: entry(required),
+      candidateProvider: "openai-codex",
+      candidateModel: "gpt-5.4",
+      candidateContextWindow: 128_000,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.refusal.kind).toBe("MODEL_TOO_SMALL");
+      expect(result.refusal.candidate).toBe("openai-codex/gpt-5.4");
+      expect(result.refusal.candidateContextWindow).toBe(128_000);
+      expect(result.refusal.required).toBe(required);
+    }
+  });
+
+  it("refuses at the margin boundary (required * 1.15 == window)", () => {
+    const window = 128_000;
+    const required = Math.ceil(window / MODEL_FIT_MARGIN); // smallest required that fails
+    const result = assertSessionFitsCandidateModel({
+      entry: entry(required),
+      candidateProvider: "openai-codex",
+      candidateModel: "gpt-5.4",
+      candidateContextWindow: window,
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  it("allows the switch when window is unknown (cache miss on never-used model)", () => {
+    // Lenient on unknown: refusing first-touch would block legit switches
+    // to models whose window hasn't been cached yet. The LLM call surfaces
+    // a clearer error if it really is too small.
+    const result = assertSessionFitsCandidateModel({
+      entry: entry(180_000),
+      candidateProvider: "custom-provider",
+      candidateModel: "unknown-model",
+      candidateContextWindow: undefined,
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  it("allows the switch when window is 0 (treated as unknown)", () => {
+    const result = assertSessionFitsCandidateModel({
+      entry: entry(180_000),
+      candidateProvider: "custom-provider",
+      candidateModel: "broken-model",
+      candidateContextWindow: 0,
+    });
+    expect(result.ok).toBe(true);
+  });
+});
+
+describe("candidateModelFitsThread", () => {
+  it("fits a fresh thread (no recorded usage)", () => {
+    expect(candidateModelFitsThread({ requiredTokens: 0, candidateContextWindow: 8_000 })).toBe(
+      true,
+    );
+  });
+
+  it("fits when the known window comfortably holds the thread", () => {
+    expect(
+      candidateModelFitsThread({ requiredTokens: 40_000, candidateContextWindow: 128_000 }),
+    ).toBe(true);
+  });
+
+  it("does not fit when required * margin >= known window", () => {
+    expect(
+      candidateModelFitsThread({ requiredTokens: 180_000, candidateContextWindow: 128_000 }),
+    ).toBe(false);
+  });
+
+  it("does not fit at the margin boundary", () => {
+    const window = 128_000;
+    const required = Math.ceil(window / MODEL_FIT_MARGIN);
+    expect(candidateModelFitsThread({ requiredTokens: required, candidateContextWindow: window })).toBe(
+      false,
+    );
+  });
+
+  it("fits when the window is unknown (cache miss, lenient)", () => {
+    expect(
+      candidateModelFitsThread({ requiredTokens: 180_000, candidateContextWindow: undefined }),
+    ).toBe(true);
+  });
+
+  it("fits when the window is 0 (treated as unknown)", () => {
+    expect(candidateModelFitsThread({ requiredTokens: 180_000, candidateContextWindow: 0 })).toBe(
+      true,
+    );
+  });
+});
+
+describe("formatContextFit", () => {
+  it("names both numbers for a known window", () => {
+    const msg = formatContextFit(180_000, 128_000);
+    expect(msg).toContain("128k");
+    expect(msg).toContain("180k");
+  });
+
+  it("renders an unknown window as 'unknown'", () => {
+    expect(formatContextFit(180_000, 0)).toContain("unknown");
+  });
+});
+
+describe("formatModelFitRefusal", () => {
+  it("renders a clear message naming both numbers", () => {
+    const msg = formatModelFitRefusal({
+      kind: "MODEL_TOO_SMALL",
+      candidate: "openai-codex/gpt-5.4",
+      candidateContextWindow: 128_000,
+      required: 180_000,
+    });
+    expect(msg).toContain("openai-codex/gpt-5.4");
+    expect(msg).toContain("128k");
+    expect(msg).toContain("180k");
+  });
+
+  it("renders 1M windows as 'M' rather than '1000k'", () => {
+    const msg = formatModelFitRefusal({
+      kind: "MODEL_TOO_SMALL",
+      candidate: "anthropic/claude-sonnet-4-6",
+      candidateContextWindow: 1_000_000,
+      required: 950_000,
+    });
+    expect(msg).toContain("1M");
+    expect(msg).not.toContain("1000k");
+  });
+});
