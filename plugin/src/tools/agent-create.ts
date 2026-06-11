@@ -554,8 +554,8 @@ export function createAgentCreateTool() {
             sandboxUid: sandboxInfo?.uid,
             admin: !!(sandbox && admin),
             message: sandboxInfo
-              ? `Agent '${normalised}' created as sandboxed user ${sandboxInfo.user} (uid ${sandboxInfo.uid}) with ${result.filesWritten.length} workspace files + Engram + DB registration. Gateway will auto-reload.`
-              : `Agent '${normalised}' created with ${result.filesWritten.length} workspace files and Engram. Gateway restart required for the agent to become active.`,
+              ? `Agent '${normalised}' created as sandboxed user ${sandboxInfo.user} (uid ${sandboxInfo.uid}) with ${result.filesWritten.length} workspace files + Engram + DB registration. The agent is live now -- no restart needed.`
+              : `Agent '${normalised}' created with ${result.filesWritten.length} workspace files and Engram. The agent is live now -- no restart needed.`,
           }, null, 2),
         }],
       };
