@@ -78,6 +78,8 @@ If `connected: true`, WhatsApp is linked. Move to Step 4.
 
 If `connected: false` and the QR expired, generate a fresh one with `action: "start"` and repeat (mind the 3-per-hour cap noted in Step 2).
 
+If the phone shows an explicit error like **"Couldn't link device"** right after scanning (rather than quietly timing out), do **not** regenerate — retries cannot fix it and only burn pairing slots. See the error reference: the gateway's WhatsApp library is likely out of date.
+
 ### Step 4: Restart and self-test
 
 Once `wait` returned `connected: true`, restart the gateway so the WhatsApp channel listeners wire up cleanly against the new credentials:
@@ -204,6 +206,7 @@ If the WhatsApp session drops (phone restart, Baileys timeout):
 | QR code expires before scan | Baileys QR TTL ~60s | Generate a new one with `action: "start"` (mind the 3-per-hour pairing cap) |
 | QR not visible in chat | `qrMarkdown` not in response | Copy the `qrMarkdown` field verbatim into your message |
 | Phone shows "Can't link new devices" | Pairing-request cap hit (3 pending per channel, each expires 1h after generation) | Tell the user to either wait ~1h for old requests to expire, or open WhatsApp → Settings → Linked Devices on the phone and remove any pending/unused entries; then retry `action: "start"` |
+| Phone errors "Couldn't link device" / "Unable to link device" right after every scan, while the gateway keeps waiting for the scan | WhatsApp changed its device-pairing protocol; the gateway's bundled WhatsApp library predates the change (happened May 2026 — new QR format) | Not fixable by retrying — stop generating QRs. The gateway needs a platform update with a newer WhatsApp library. Tell the user plainly that WhatsApp linking is broken until the platform is updated, and surface it to the operator |
 | `whatsapp_not_installed` | Extension not loaded | Install with `openclaw plugins install whatsapp`, restart gateway |
 | `config reload skipped (invalid config): channels.whatsapp.groupPolicy` | Patched `groupPolicy: "off"` -- not a valid value | Re-patch with `groupPolicy: "disabled"` (schema accepts `"open" \| "allowlist" \| "disabled"`) |
 | Session drops after hours | Baileys reconnection | Re-scan QR with `force: true`; config is preserved |
