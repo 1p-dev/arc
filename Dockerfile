@@ -330,7 +330,7 @@ COPY --chown=node:node updates /app/team-orchestration/version-updates
 RUN cd /app/team-orchestration \
     && node scripts/build.mjs \
     && rm -rf src/ index.ts prompts/ tsconfig.json \
-    && echo 'const plugin = require("./dist/index.js"); module.exports = plugin;' > index.js \
+    && echo 'const plugin = require("./dist/index.cjs"); module.exports = plugin;' > index.js \
     && sed -i 's/"entry": "index.ts"/"entry": "index.js"/' openclaw.plugin.json \
     && npm prune --omit=dev
 
