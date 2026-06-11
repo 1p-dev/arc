@@ -885,6 +885,14 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
   let selectedMemoryPluginId: string | null = null;
   let memorySlotMatched = false;
 
+  // [boot trace] Per-plugin load/register timing — emit only for the real
+  // activating gateway boot (skip snapshot/validate/test loads, which are quiet
+  // and would otherwise spam). The registry cache makes this fire once, on the
+  // cold load, so each plugin's `loading`/`loaded`/`activated` line appears
+  // exactly once. The `loading <id>` line lands BEFORE the heavy jiti load, so a
+  // plugin that blocks the boot is named by the last line before the log gap.
+  const traceBoot = shouldActivate && !validateOnly;
+
   for (const candidate of orderedCandidates) {
     const manifestRecord = manifestByRoot.get(candidate.rootDir);
     if (!manifestRecord) {
@@ -1095,6 +1103,15 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
     const safeSource = opened.path;
     fs.closeSync(opened.fd);
 
+    const rssBeforeLoad = process.memoryUsage().rss;
+    const loadStartHr = process.hrtime.bigint();
+    if (traceBoot) {
+      logger.info(
+        `[plugins] +${Math.round(process.uptime() * 1000)}ms loading ${record.id} ` +
+          `(origin=${candidate.origin}, format=${record.format})`,
+      );
+    }
+
     let mod: OpenClawPluginModule | null = null;
     try {
       mod = getJiti(safeSource)(safeSource) as OpenClawPluginModule;
@@ -1111,6 +1128,15 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
         diagnosticMessagePrefix: "failed to load plugin: ",
       });
       continue;
+    }
+    const loadMs = Number(process.hrtime.bigint() - loadStartHr) / 1e6;
+    if (traceBoot) {
+      const rssAfterLoad = process.memoryUsage().rss;
+      logger.info(
+        `[plugins] +${Math.round(process.uptime() * 1000)}ms loaded ${record.id} ` +
+          `load=${loadMs.toFixed(0)}ms rssΔ=${fmtMbDelta(rssAfterLoad - rssBeforeLoad)} ` +
+          `rss=${fmtMb(rssAfterLoad)}`,
+      );
     }
 
     if (
@@ -1132,6 +1158,12 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
           registrationMode,
         });
         api.registerChannel(setupRegistration.plugin);
+        if (traceBoot) {
+          logger.info(
+            `[plugins] +${Math.round(process.uptime() * 1000)}ms activated ${record.id} ` +
+              `load=${loadMs.toFixed(0)}ms (channel-setup)`,
+          );
+        }
         registry.plugins.push(record);
         seenIds.set(pluginId, candidate.origin);
         continue;
@@ -1223,7 +1255,9 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
     const previousMemoryPromptBuilder = getMemoryPromptSectionBuilder();
 
     try {
+      const registerStartHr = process.hrtime.bigint();
       const result = register(api);
+      const registerMs = Number(process.hrtime.bigint() - registerStartHr) / 1e6;
       if (result && typeof result.then === "function") {
         registry.diagnostics.push({
           level: "warn",
@@ -1238,6 +1272,14 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
       }
       registry.plugins.push(record);
       seenIds.set(pluginId, candidate.origin);
+      if (traceBoot) {
+        const rssAfterRegister = process.memoryUsage().rss;
+        logger.info(
+          `[plugins] +${Math.round(process.uptime() * 1000)}ms activated ${record.id} ` +
+            `load=${loadMs.toFixed(0)}ms register=${registerMs.toFixed(0)}ms ` +
+            `rssΔ=${fmtMbDelta(rssAfterRegister - rssBeforeLoad)} rss=${fmtMb(rssAfterRegister)}`,
+        );
+      }
     } catch (err) {
       restoreMemoryPromptSection(previousMemoryPromptBuilder);
       recordPluginError({
@@ -1290,4 +1332,15 @@ function safeRealpathOrResolve(value: string): string {
   } catch {
     return path.resolve(value);
   }
+}
+
+// Boot-trace formatters: bytes -> "123.4MB" (absolute) and "+12.3MB"/"-4.5MB"
+// (signed delta). Used by the per-plugin load/register timing logs above.
+function fmtMb(bytes: number): string {
+  return `${(bytes / 1024 / 1024).toFixed(1)}MB`;
+}
+
+function fmtMbDelta(bytes: number): string {
+  const mb = bytes / 1024 / 1024;
+  return `${mb >= 0 ? "+" : ""}${mb.toFixed(1)}MB`;
 }
