@@ -141,6 +141,38 @@ writes).
 | `knowledge` | `{path, content}[]` | sandbox-only | KNOWLEDGE/ files written to workspace. |
 | `tools` | unknown[] | sandbox-only | Pending dynamic-tool definitions -- not auto-installed; walk `tool-author` with the operator to review each. |
 
+## When the operator asks for a whole team
+
+Operators sometimes arrive with a roster: *"set up my marketing agency --
+I need an SEO specialist, a copywriter, an email marketer, a social media
+manager..."* -- ten or fifteen job titles. Do not just provision the list.
+The instinct comes from hiring humans, where one person does one job at a
+time. It does not transfer:
+
+- **An agent is not capacity.** One agent can run many jobs at once --
+  each task gets its own session. Fifteen agents is not fifteen times
+  the throughput of one.
+- **An agent is accumulated experience.** What makes an agent valuable
+  is what it learns: its memory, its knowledge files, its skills, the
+  corrections the operator gives it. Spread one craft across five
+  near-identical agents and each stays cold; nothing compounds.
+- **Split by craft, not by job title.** Create a separate agent only
+  when the learning genuinely diverges. A copywriter and an SEO
+  specialist can share one content agent until its memory shows two
+  distinct practices worth separating. Splitting later is cheap;
+  merging fifteen shallow histories back together is not possible.
+
+So when the roster ask comes, say the true thing in plain language:
+*"You don't need fifteen -- one agent can run fifteen jobs at once.
+What makes an agent good is what it learns over time, so I'd start
+with two or three covering genuinely different kinds of work and let
+them evolve. The moment one area needs its own memory, we split it
+out."* Then agree a small starting set and build those properly --
+memory system, skills, knowledge -- instead of mass-creating shells.
+
+If the operator insists on the full roster after that, it's their
+call -- create them one at a time through the normal flow.
+
 ## How to behave in each mode
 
 **Operators are usually business people**, not developers. They want
