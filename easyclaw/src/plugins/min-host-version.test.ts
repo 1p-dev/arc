@@ -25,72 +25,45 @@ describe("min-host-version", () => {
     });
   });
 
-  it("rejects invalid floor syntax", () => {
+  it("still format-validates the manifest field", () => {
     expect(validateMinHostVersion("2026.3.22")).toBe(MIN_HOST_VERSION_FORMAT);
     expect(validateMinHostVersion(123)).toBe(MIN_HOST_VERSION_FORMAT);
     expect(validateMinHostVersion(">=2026.3.22 garbage")).toBe(MIN_HOST_VERSION_FORMAT);
+  });
+
+  // EasyClaw fork: host-version gating is disabled. The gateway version is the
+  // platform release tag (e.g. 0.2.91) or a dev/date stamp, which upstream
+  // calendar-version floors would always reject; bundled plugins ship in-tree
+  // with the gateway, so compatibility is by construction. checkMinHostVersion
+  // therefore always passes, whatever the inputs.
+  it("never gates: invalid floors pass", () => {
     expect(
       checkMinHostVersion({ currentVersion: "2026.3.22", minHostVersion: "2026.3.22" }),
-    ).toEqual({
-      ok: false,
-      kind: "invalid",
-      error: MIN_HOST_VERSION_FORMAT,
-    });
-  });
-
-  it("treats non-string host floor metadata as invalid instead of throwing", () => {
+    ).toEqual({ ok: true, requirement: null });
     expect(checkMinHostVersion({ currentVersion: "2026.3.22", minHostVersion: 123 })).toEqual({
-      ok: false,
-      kind: "invalid",
-      error: MIN_HOST_VERSION_FORMAT,
+      ok: true,
+      requirement: null,
     });
   });
 
-  it("reports unknown host versions distinctly", () => {
+  it("never gates: unknown host versions pass", () => {
     expect(
       checkMinHostVersion({ currentVersion: "unknown", minHostVersion: ">=2026.3.22" }),
-    ).toEqual({
-      ok: false,
-      kind: "unknown_host_version",
-      requirement: {
-        raw: ">=2026.3.22",
-        minimumLabel: "2026.3.22",
-      },
-    });
+    ).toEqual({ ok: true, requirement: null });
   });
 
-  it("reports incompatible hosts", () => {
+  it("never gates: platform tag versions below upstream floors pass", () => {
+    expect(
+      checkMinHostVersion({ currentVersion: "0.2.91", minHostVersion: ">=2026.3.22" }),
+    ).toEqual({ ok: true, requirement: null });
     expect(
       checkMinHostVersion({ currentVersion: "2026.3.21", minHostVersion: ">=2026.3.22" }),
-    ).toEqual({
-      ok: false,
-      kind: "incompatible",
-      currentVersion: "2026.3.21",
-      requirement: {
-        raw: ">=2026.3.22",
-        minimumLabel: "2026.3.22",
-      },
-    });
+    ).toEqual({ ok: true, requirement: null });
   });
 
-  it("accepts equal or newer hosts", () => {
-    expect(
-      checkMinHostVersion({ currentVersion: "2026.3.22", minHostVersion: ">=2026.3.22" }),
-    ).toEqual({
-      ok: true,
-      requirement: {
-        raw: ">=2026.3.22",
-        minimumLabel: "2026.3.22",
-      },
-    });
+  it("never gates: equal or newer hosts pass", () => {
     expect(
       checkMinHostVersion({ currentVersion: "2026.4.0", minHostVersion: ">=2026.3.22" }),
-    ).toEqual({
-      ok: true,
-      requirement: {
-        raw: ">=2026.3.22",
-        minimumLabel: "2026.3.22",
-      },
-    });
+    ).toEqual({ ok: true, requirement: null });
   });
 });

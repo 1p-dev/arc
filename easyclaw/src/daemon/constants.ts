@@ -73,9 +73,9 @@ export function formatGatewayServiceDescription(params?: {
     parts.push(`v${version}`);
   }
   if (parts.length === 0) {
-    return "OpenClaw Gateway";
+    return "EasyClaw Gateway";
   }
-  return `OpenClaw Gateway (${parts.join(", ")})`;
+  return `EasyClaw Gateway (${parts.join(", ")})`;
 }
 
 export function resolveGatewayServiceDescription(params: {
@@ -107,7 +107,7 @@ export function resolveNodeWindowsTaskName(): string {
 export function formatNodeServiceDescription(params?: { version?: string }): string {
   const version = params?.version?.trim();
   if (!version) {
-    return "OpenClaw Node Host";
+    return "EasyClaw Node Host";
   }
-  return `OpenClaw Node Host (v${version})`;
+  return `EasyClaw Node Host (v${version})`;
 }

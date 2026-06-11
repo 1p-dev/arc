@@ -19,7 +19,9 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 ARG BUILD_VERSION=0.0.0
-RUN printf '{"version":"%s"}' "${BUILD_VERSION}" > /app/build-info.json
+# CI passes the release tag; bare-metal/server builds fall back to a
+# build-time dev stamp so the version is never a bare 0.0.0.
+RUN if [ "${BUILD_VERSION}" = "0.0.0" ]; then BV="0.0.0-dev.$(date -u +%Y%m%d%H%M)"; else BV="${BUILD_VERSION}"; fi     && printf '{"version":"%s","builtAt":"%s"}' "$BV" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /app/build-info.json
 
 COPY src ./src
 COPY assets ./assets

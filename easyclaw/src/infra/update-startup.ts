@@ -297,6 +297,10 @@ function clearAutoState(nextState: UpdateCheckState): void {
   delete nextState.autoFirstSeenAt;
 }
 
+// Typed as boolean (not literal true) so the body below stays reachable for
+// the type-checker; see the comment inside runGatewayUpdateCheck.
+const FORK_NPM_UPDATE_CHECK_DISABLED: boolean = true;
+
 export async function runGatewayUpdateCheck(params: {
   cfg: ReturnType<typeof loadConfig>;
   log: { info: (msg: string, meta?: Record<string, unknown>) => void };
@@ -309,6 +313,15 @@ export async function runGatewayUpdateCheck(params: {
     root?: string;
   }) => Promise<AutoUpdateRunResult>;
 }): Promise<void> {
+  // EasyClaw fork: the npm update check is disabled in production. It compares
+  // the platform version against the UPSTREAM "openclaw" npm package -- a
+  // meaningless comparison for the fork, and with update.auto enabled it
+  // would npm-install upstream openclaw OVER the fork. Updates ship via the
+  // platform release pipeline (gateway image tags), never via npm. Tests keep
+  // exercising the legacy machinery via allowInTests.
+  if (FORK_NPM_UPDATE_CHECK_DISABLED && !params.allowInTests) {
+    return;
+  }
   if (shouldSkipCheck(Boolean(params.allowInTests))) {
     return;
   }

@@ -9,14 +9,20 @@
 # vendored into this repo -- see easyclaw/README.md). There is no external
 # base-image dependency or commit pin any more: this Dockerfile builds
 # everything from the working tree.
+#
+# LAYER-ORDER RULE (keeps warm builds fast): the final stage is ordered
+#   static system installs -> lockfile-keyed npm ci -> volatile content.
+# Anything that changes every release (easyclaw dist, plugin source,
+# build args) must stay BELOW the static/lockfile layers, or the chain
+# rule re-runs the expensive installs on every build.
 
 # Claw binary image. CI passes the claw-code submodule short-sha; local builds
 # default to :latest. Published by .github/workflows/claw-code-build.yml.
 ARG CLAW_SHA=latest
 
-# Git commit for build-info stamping. CI passes the real SHA; local builds can
-# pass --build-arg BUILD_COMMIT=$(git rev-parse --short HEAD). No .git in the
-# build context.
+# Git commit + release version for build-info stamping. CI passes the real
+# values; local builds can pass --build-arg BUILD_COMMIT=$(git rev-parse
+# --short HEAD). No .git in the build context.
 ARG BUILD_COMMIT=unknown
 ARG BUILD_VERSION=0.0.0
 
@@ -115,22 +121,21 @@ RUN pnpm canvas:a2ui:bundle || \
      echo "/* A2UI bundle unavailable in this build */" > src/canvas-host/a2ui/a2ui.bundle.js && \
      echo "stub" > src/canvas-host/a2ui/.bundle.hash && \
      rm -rf vendor/a2ui apps/shared/OpenClawKit/Tools/CanvasA2UI)
-# Opt-in flag so scripts/write-build-info.ts stamps +<minutes> into package.json
-# during the Docker build. The guard refuses to stamp on dev machines to keep
-# the checked-in file clean; Docker builds always opt in.
-ENV OPENCLAW_STAMP_VERSION=1
 RUN pnpm build:docker
 
-# Stamp the PLATFORM version (the release tag, e.g. 0.2.89) over the upstream
-# version string, matching how the plugin/UI are versioned. CI passes
-# BUILD_VERSION + BUILD_COMMIT; local image builds keep the upstream+minutes
-# stamp (BUILD_VERSION defaults to 0.0.0 -> no override).
+# Stamp the PLATFORM version over the upstream version string, matching how
+# the plugin/UI are versioned. CI passes BUILD_VERSION (the release tag) +
+# BUILD_COMMIT; non-CI image builds (BUILD_VERSION=0.0.0) get a build-time
+# dev stamp. Host-version gating is disabled in the fork (min-host-version.ts)
+# so non-calendar versions are safe.
 ARG BUILD_VERSION
 ARG BUILD_COMMIT
 RUN if [ -n "${BUILD_VERSION}" ] && [ "${BUILD_VERSION}" != "0.0.0" ]; then \
-      BV="${BUILD_VERSION}" BC="${BUILD_COMMIT}" \
-      node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version=process.env.BV+'+'+(process.env.BC||'unknown').slice(0,7);fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');console.log('version stamped:',p.version)" ; \
-    fi
+      BV="${BUILD_VERSION}+$(echo "${BUILD_COMMIT}" | cut -c1-7)"; \
+    else \
+      BV="0.0.0-dev.$(date -u +%Y%m%d%H%M)+$(echo "${BUILD_COMMIT}" | cut -c1-7)"; \
+    fi \
+    && BV="$BV" node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version=process.env.BV;fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');console.log('version stamped:',p.version)"
 
 # Prune dev dependencies and strip build-only metadata before copying
 # runtime assets into the final image.
@@ -151,48 +156,14 @@ FROM ${EASYCLAW_NODE_IMAGE}
 WORKDIR /app
 RUN chown node:node /app
 
+# ── Static system layers (cacheable across releases) ────────────────
+
 # Base runtime utilities (previously provided by the openclaw base image).
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       procps hostname curl git lsof openssl \
     && rm -rf /var/lib/apt/lists/*
-
-# EasyClaw runtime assets (compiled gateway + production node_modules).
-# Extensions ship COMPILED inside dist/extensions (built JS + staged runtime
-# node_modules) -- the TypeScript source tree is not copied into the image,
-# so the plugin loader never compiles TS at runtime and no jiti warm-up is
-# needed. A compat symlink keeps any tenant config referencing
-# /app/extensions/<id> resolving into the compiled tree.
-COPY --from=runtime-assets --chown=node:node /app/dist ./dist
-COPY --from=runtime-assets --chown=node:node /app/node_modules ./node_modules
-COPY --from=runtime-assets --chown=node:node /app/package.json .
-COPY --from=runtime-assets --chown=node:node /app/openclaw.mjs .
-COPY --from=runtime-assets --chown=node:node /app/docs ./docs
-RUN ln -s /app/dist/extensions /app/extensions
-
-ENV OPENCLAW_BUNDLED_PLUGINS_DIR=/app/dist/extensions
-
-# Keep pnpm available in the runtime image for container-local workflows.
-# Shared Corepack home so the non-root `node` user does not need a first-run
-# network fetch when invoking pnpm.
-ENV COREPACK_HOME=/usr/local/share/corepack
-RUN install -d -m 0755 "$COREPACK_HOME" && \
-    corepack enable && \
-    for attempt in 1 2 3 4 5; do \
-      if corepack prepare "$(node -p "require('./package.json').packageManager")" --activate; then \
-        break; \
-      fi; \
-      if [ "$attempt" -eq 5 ]; then \
-        exit 1; \
-      fi; \
-      sleep $((attempt * 2)); \
-    done && \
-    chmod -R a+rX "$COREPACK_HOME"
-
-# Expose the CLI binary without requiring npm global writes as non-root.
-RUN ln -sf /app/openclaw.mjs /usr/local/bin/openclaw \
- && chmod 755 /app/openclaw.mjs
 
 # Install .NET ASP.NET Core runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -249,6 +220,49 @@ RUN npm install -g playwright-core \
 # Install Claude Code CLI (for setup-token auth flow)
 RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force
 
+# ── Sandbox agent runtime ───────────────────────────────────────────
+# Supports per-agent Linux users with their own SSH keys and workspaces,
+# plus shared workspaces via Linux groups. See
+# planning/sandbox-agent-runtime/README.md for the design, and
+# plugin/skills/sandbox-admin/SKILL.md for the main-agent surface.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    openssh-server acl sudo \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /run/sshd /var/sandbox/shares /etc/ssh/authorized_keys \
+    && chmod 755 /var/sandbox /etc/ssh/authorized_keys \
+    && ssh-keygen -A
+
+# sshd listens on loopback only -- agents are gateway-internal, not exposed.
+RUN printf 'ListenAddress 127.0.0.1\nPasswordAuthentication no\nPermitRootLogin no\nUsePAM no\nInclude /etc/ssh/sshd_config.d/*.conf\n' \
+    > /etc/ssh/sshd_config.d/50-sandbox.conf
+
+# Create data directories (including persistent toolbox)
+RUN mkdir -p /data/state /data/tools/bin /data/tools/pip /data/tools/npm \
+    /home/node/.openclaw/jobs \
+    && chown -R node:node /data /home/node/.openclaw \
+    && chmod 700 /home/node
+
+# Keep pnpm available in the runtime image for container-local workflows.
+# Shared Corepack home so the non-root `node` user does not need a first-run
+# network fetch when invoking pnpm. The packageManager pin is read from the
+# CHECKED-IN easyclaw/package.json (build context), NOT the stamped runtime
+# copy -- so this layer stays cached across releases.
+ENV COREPACK_HOME=/usr/local/share/corepack
+COPY easyclaw/package.json /tmp/easyclaw-package.json
+RUN install -d -m 0755 "$COREPACK_HOME" && \
+    corepack enable && \
+    for attempt in 1 2 3 4 5; do \
+      if corepack prepare "$(node -p "require('/tmp/easyclaw-package.json').packageManager")" --activate; then \
+        break; \
+      fi; \
+      if [ "$attempt" -eq 5 ]; then \
+        exit 1; \
+      fi; \
+      sleep $((attempt * 2)); \
+    done && \
+    chmod -R a+rX "$COREPACK_HOME" && \
+    rm /tmp/easyclaw-package.json
+
 # Install claw CLI from the claw-code submodule. Built and published by
 # .github/workflows/claw-code-build.yml as ghcr.io/agency-agent/claw-bin:<sha>.
 # Pinned via the CLAW_SHA build arg at the top of this file; pulled in as the
@@ -256,14 +270,46 @@ RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force
 COPY --from=claw-bin /claw /usr/local/bin/claw
 RUN chmod +x /usr/local/bin/claw
 
+# Management CLI (root-owned, world-executable, ~11KB)
+COPY plugin/scripts/sandbox-agent.sh /usr/local/bin/sandbox-agent
+RUN chmod 755 /usr/local/bin/sandbox-agent \
+    && chown root:root /usr/local/bin/sandbox-agent
+
+# ── Lockfile-keyed dependency installs ───────────────────────────────
+# npm ci layers keyed ONLY on package.json + lockfile, so source changes
+# (every release) don't reinstall the dep trees.
+COPY --chown=node:node plugin/package.json plugin/package-lock.json /app/team-orchestration/
+RUN cd /app/team-orchestration && NODE_ENV=development npm ci
+COPY --chown=node:node plugin-email-channel/package.json plugin-email-channel/package-lock.json /app/email/
+RUN cd /app/email && NODE_ENV=development npm ci
+
+# ── Volatile content (changes every release; keep LAST) ─────────────
+
+# EasyClaw runtime assets (compiled gateway + production node_modules).
+# Extensions ship COMPILED inside dist/extensions (built JS + staged runtime
+# node_modules) -- the TypeScript source tree is not copied into the image,
+# so the plugin loader never compiles TS at runtime and no jiti warm-up is
+# needed. A compat symlink keeps any tenant config referencing
+# /app/extensions/<id> resolving into the compiled tree.
+# (node_modules/docs layers are content-addressed: they re-use cache unless
+# the lockfile/docs actually changed.)
+COPY --from=runtime-assets --chown=node:node /app/node_modules ./node_modules
+COPY --from=runtime-assets --chown=node:node /app/docs ./docs
+COPY --from=runtime-assets --chown=node:node /app/dist ./dist
+COPY --from=runtime-assets --chown=node:node /app/package.json .
+COPY --from=runtime-assets --chown=node:node /app/openclaw.mjs .
+RUN ln -s /app/dist/extensions /app/extensions \
+    && ln -sf /app/openclaw.mjs /usr/local/bin/openclaw \
+    && chmod 755 /app/openclaw.mjs
+
+ENV OPENCLAW_BUNDLED_PLUGINS_DIR=/app/dist/extensions
+
 # Copy built Sidecar
 COPY --from=sidecar-builder --chown=node:node /build/publish /app/sidecar
 
-# Copy plugin (directory name must match manifest id).
-# Lockfiles first: npm ci lands in its own layer keyed ONLY on the lockfile,
-# so plugin source changes (every release) don't reinstall the dep tree.
-COPY --chown=node:node plugin/package.json plugin/package-lock.json /app/team-orchestration/
-RUN cd /app/team-orchestration && NODE_ENV=development npm ci
+# Copy plugin (directory name must match manifest id). node_modules was
+# installed in the lockfile-keyed layer above; this COPY merges source over
+# it (plugin/node_modules is excluded from the context by .dockerignore).
 COPY --chown=node:node plugin /app/team-orchestration
 # Flowdown linter lib. Shipped to TWO places because two builds need it at
 # different relative paths (the repo keeps flowdown/lib and flowdown/runtime as
@@ -304,13 +350,8 @@ COPY --chown=node:node plugin/extensions/easy-models /app/easy-models
 RUN mkdir -p /app/easy-models/node_modules \
     && ln -s /app/team-orchestration/node_modules/openclaw /app/easy-models/node_modules/openclaw
 
-# Copy email channel plugin (directory name must match manifest id "email").
-# Same lockfile-first pattern as the plugin above.
-COPY --chown=node:node plugin-email-channel/package.json plugin-email-channel/package-lock.json /app/email/
-RUN cd /app/email && NODE_ENV=development npm ci
-COPY --chown=node:node plugin-email-channel /app/email
-
-# Build the email channel bundle. imapflow / mailparser / nodemailer are kept
+# Build the email channel bundle (source copied over the npm-ci layer, same
+# pattern as the plugin above). imapflow / mailparser / nodemailer are kept
 # external (dynamic-require + iconv-lite tables don't bundle cleanly) so we
 # retain production node_modules for them after build.
 # The package.json `openclaw.extensions` entry MUST be repointed at the built
@@ -318,6 +359,7 @@ COPY --chown=node:node plugin-email-channel /app/email
 # exists, and a declared-but-missing entry (index.ts is deleted below) drops
 # the plugin SILENTLY -- this is what broke the email channel on Docker
 # deployments (bare metal ships the TS source, so it never hit this).
+COPY --chown=node:node plugin-email-channel /app/email
 RUN cd /app/email \
     && node scripts/build.mjs \
     && rm -rf src/ index.ts test/ scripts/ docs/ tsconfig.json vitest.config.ts zod-repro*.mjs \
@@ -336,33 +378,6 @@ RUN printf '{"version":"%s","commit":"%s","builtAt":"%s"}' \
 # Copy deploy files (start script + seed config)
 COPY --chown=node:node deploy /app/deploy
 RUN chmod +x /app/deploy/start.sh
-
-# ── Sandbox agent runtime ───────────────────────────────────────────
-# Supports per-agent Linux users with their own SSH keys and workspaces,
-# plus shared workspaces via Linux groups. See
-# planning/sandbox-agent-runtime/README.md for the design, and
-# plugin/skills/sandbox-admin/SKILL.md for the main-agent surface.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    openssh-server acl sudo \
-    && rm -rf /var/lib/apt/lists/* \
-    && mkdir -p /run/sshd /var/sandbox/shares /etc/ssh/authorized_keys \
-    && chmod 755 /var/sandbox /etc/ssh/authorized_keys \
-    && ssh-keygen -A
-
-# sshd listens on loopback only -- agents are gateway-internal, not exposed.
-RUN printf 'ListenAddress 127.0.0.1\nPasswordAuthentication no\nPermitRootLogin no\nUsePAM no\nInclude /etc/ssh/sshd_config.d/*.conf\n' \
-    > /etc/ssh/sshd_config.d/50-sandbox.conf
-
-# Management CLI (root-owned, world-executable, ~11KB)
-COPY plugin/scripts/sandbox-agent.sh /usr/local/bin/sandbox-agent
-RUN chmod 755 /usr/local/bin/sandbox-agent \
-    && chown root:root /usr/local/bin/sandbox-agent
-
-# Create data directories (including persistent toolbox)
-RUN mkdir -p /data/state /data/tools/bin /data/tools/pip /data/tools/npm \
-    /home/node/.openclaw/jobs \
-    && chown -R node:node /data /home/node/.openclaw \
-    && chmod 700 /home/node
 
 ENV OPENCLAW_STATE_DIR=/data/state
 ENV HOME=/home/node

@@ -53,30 +53,13 @@ export function checkMinHostVersion(params: {
   currentVersion: string | undefined;
   minHostVersion: unknown;
 }): MinHostVersionCheckResult {
-  if (params.minHostVersion === undefined) {
-    return { ok: true, requirement: null };
-  }
-  const requirement = parseMinHostVersionRequirement(params.minHostVersion);
-  if (!requirement) {
-    return { ok: false, kind: "invalid", error: MIN_HOST_VERSION_FORMAT };
-  }
-  const currentVersion = params.currentVersion?.trim() || "unknown";
-  const currentSemver = parseSemver(currentVersion);
-  if (!currentSemver) {
-    return {
-      ok: false,
-      kind: "unknown_host_version",
-      requirement,
-    };
-  }
-  const minimumSemver = parseSemver(requirement.minimumLabel)!;
-  if (!isAtLeast(currentSemver, minimumSemver)) {
-    return {
-      ok: false,
-      kind: "incompatible",
-      requirement,
-      currentVersion,
-    };
-  }
-  return { ok: true, requirement };
+  // EasyClaw fork: host-version gating is disabled. The gateway version is the
+  // platform release tag (e.g. 0.2.91) or a dev/date stamp -- it no longer
+  // follows the upstream calendar scheme that minHostVersion floors (">=2026.x")
+  // were written against, so enforcing them would reject every plugin. Bundled
+  // plugins ship in-tree with the gateway, so compatibility is by construction.
+  // The manifest field is still format-validated (validateMinHostVersion) but
+  // never enforced.
+  void params;
+  return { ok: true, requirement: null };
 }
