@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
+import type { ChannelPlugin } from "./types.js";
 import {
   buildAccountScopedDmSecurityPolicy,
   formatPairingApproveHint,
   parseOptionalDelimitedEntries,
+  resolveChannelDefaultAccountId,
 } from "./helpers.js";
 
 function cfgWithChannel(channelKey: string, accounts?: Record<string, unknown>): OpenClawConfig {
@@ -95,6 +97,58 @@ describe("buildAccountScopedDmSecurityPolicy", () => {
       approveHint: "openclaw pairing approve synology-chat <code>",
       normalizeEntry: undefined,
     });
+  });
+});
+
+describe("resolveChannelDefaultAccountId", () => {
+  function makePlugin(config: {
+    listAccountIds: (cfg: OpenClawConfig) => string[];
+    defaultAccountId?: (cfg: OpenClawConfig) => string;
+  }): ChannelPlugin<unknown> {
+    // The helper only reaches into plugin.config -- the rest of the
+    // ChannelPlugin surface is irrelevant for these cases.
+    return { config } as unknown as ChannelPlugin<unknown>;
+  }
+
+  it("uses the plugin-provided defaultAccountId when it returns a value", () => {
+    const plugin = makePlugin({
+      listAccountIds: () => ["alpha", "beta"],
+      defaultAccountId: () => "beta",
+    });
+    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as OpenClawConfig })).toBe("beta");
+  });
+
+  it("falls back to first listed account when defaultAccountId is absent", () => {
+    const plugin = makePlugin({ listAccountIds: () => ["only"] });
+    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as OpenClawConfig })).toBe("only");
+  });
+
+  it("treats a throw from defaultAccountId as 'no default' instead of propagating", () => {
+    // Regression for the gateway restart loop on ai.host.example.com (gateway 0.2.89):
+    // the email plugin throws "no email accounts configured" instead of
+    // returning undefined when there are no accounts. Periodic
+    // channel-health-monitor snapshots fired this on a timer and the unhandled
+    // rejection killed the gateway process.
+    const plugin = makePlugin({
+      listAccountIds: () => ["fallback"],
+      defaultAccountId: () => {
+        throw new Error("no email accounts configured");
+      },
+    });
+    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as OpenClawConfig })).toBe(
+      "fallback",
+    );
+  });
+
+  it("falls through to DEFAULT_ACCOUNT_ID when throw AND no listed accounts", () => {
+    const plugin = makePlugin({
+      listAccountIds: () => [],
+      defaultAccountId: () => {
+        throw new Error("no email accounts configured");
+      },
+    });
+    // DEFAULT_ACCOUNT_ID is the routing/session-key sentinel ("default").
+    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as OpenClawConfig })).toBe("default");
   });
 });
 

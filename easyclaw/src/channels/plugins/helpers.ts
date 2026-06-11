@@ -5,13 +5,27 @@ import type { ChannelSecurityDmPolicy } from "./types.core.js";
 import type { ChannelPlugin } from "./types.js";
 
 // Channel docking helper: use this when selecting the default account for a plugin.
+//
+// Per the plugin SDK contract, `defaultAccountId` returns `string`, but some
+// plugin implementations (email) throw when no accounts are configured rather
+// than returning undefined. That throw used to propagate out of every periodic
+// `channel-health-monitor` snapshot run and crash the gateway on tenants with
+// no email account configured (see ai.host.example.com gateway-0.2.89 restart loop).
+// Treat a throw the same as "no default", so the fallback chain
+// (accountIds[0] -> DEFAULT_ACCOUNT_ID) takes over.
 export function resolveChannelDefaultAccountId<ResolvedAccount>(params: {
   plugin: ChannelPlugin<ResolvedAccount>;
   cfg: OpenClawConfig;
   accountIds?: string[];
 }): string {
   const accountIds = params.accountIds ?? params.plugin.config.listAccountIds(params.cfg);
-  return params.plugin.config.defaultAccountId?.(params.cfg) ?? accountIds[0] ?? DEFAULT_ACCOUNT_ID;
+  let fromPlugin: string | undefined;
+  try {
+    fromPlugin = params.plugin.config.defaultAccountId?.(params.cfg);
+  } catch {
+    // Plugin reports "no account configurable" via throw -- treat as no default.
+  }
+  return fromPlugin ?? accountIds[0] ?? DEFAULT_ACCOUNT_ID;
 }
 
 export function formatPairingApproveHint(channelId: string): string {
