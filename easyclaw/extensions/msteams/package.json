@@ -4,9 +4,9 @@
   "description": "OpenClaw Microsoft Teams channel plugin",
   "type": "module",
   "dependencies": {
-    "@microsoft/agents-hosting": "^1.4.1",
+    "@microsoft/agents-hosting": "^1.5.3",
     "express": "^5.2.1",
-    "uuid": "^13.0.0"
+    "uuid": "^13.0.2"
   },
   "devDependencies": {
     "openclaw": "workspace:*"

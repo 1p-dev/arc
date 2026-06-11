@@ -5,8 +5,8 @@
   "description": "OpenClaw Slack channel plugin",
   "type": "module",
   "dependencies": {
-    "@slack/bolt": "^4.6.0",
-    "@slack/web-api": "^7.15.0"
+    "@slack/bolt": "^4.7.3",
+    "@slack/web-api": "^7.16.0"
   },
   "openclaw": {
     "extensions": [

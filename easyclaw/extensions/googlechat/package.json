@@ -5,7 +5,7 @@
   "description": "OpenClaw Google Chat channel plugin",
   "type": "module",
   "dependencies": {
-    "google-auth-library": "^10.6.2"
+    "google-auth-library": "^10.7.0"
   },
   "devDependencies": {
     "openclaw": "workspace:*"
