@@ -1,0 +1,23 @@
+diff --git a/lib/Utils/validate-connection.js b/lib/Utils/validate-connection.js
+index f26782b7c248e94c0924d35b2843dd648a4d3bbf..0014704c009f1458bcaaa46d8e25206f830316c6 100644
+--- a/lib/Utils/validate-connection.js
++++ b/lib/Utils/validate-connection.js
+@@ -53,12 +53,14 @@ export const generateLoginNode = (userJid, config) => {
+     const { user, device } = jidDecode(userJid);
+     const payload = {
+         ...getClientPayload(config),
+-        passive: true,
++        // [easy] WhatsApp's May 2026 protocol revokes companion logins that
++        // reconnect passively (device_removed / 401 right after pairing). The
++        // login node must go active like the registration node. Dropping the
++        // bogus lidDbMigrated field too (not in the protocol, server rejects).
++        passive: false,
+         pull: true,
+         username: +user,
+-        device: device,
+-        // TODO: investigate (hard set as false atm)
+-        lidDbMigrated: false
++        device: device
+     };
+     return proto.ClientPayload.fromObject(payload);
+ };
