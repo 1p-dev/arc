@@ -221,7 +221,10 @@ export async function foldGetStats(workspaceId: string): Promise<FoldProjectStat
 // Reindex
 // ---------------------------------------------------------------------------
 
-export async function foldReindex(workspaceId: string): Promise<FoldReindexResponse> {
+export async function foldReindex(
+  workspaceId: string,
+  opts?: { force?: boolean },
+): Promise<FoldReindexResponse> {
   const client = getFoldClient();
   if (!client) throw new Error("fold_not_configured");
 
@@ -230,7 +233,8 @@ export async function foldReindex(workspaceId: string): Promise<FoldReindexRespo
   if (!row) throw new Error("workspace_not_found");
   if (!row.foldProjectId) throw new Error("fold_not_attached");
 
-  return client.reindexProject(row.foldProjectId);
+  // force re-summarises every file (full token spend); default stays incremental.
+  return client.reindexProject(row.foldProjectId, { force: opts?.force });
 }
 
 // ---------------------------------------------------------------------------

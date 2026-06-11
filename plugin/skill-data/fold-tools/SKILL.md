@@ -98,7 +98,7 @@ These are the WebSocket RPC methods the Control UI calls. Each is a thin wrapper
 | `fold.attach` | workspaceId, slug?, name?, description?, include?, exclude? | Create project + start indexing. Idempotent per workspace. Registers a webhook for remote repos. |
 | `fold.detach` | workspaceId | Delete project + all data. **Destructive.** |
 | `fold.update` | workspaceId, name?, description?, include?, exclude?, project_group? | Update settings (include/exclude **replace**, and queue a reindex). |
-| `fold.reindex` | workspaceId | Full reindex (clone for remote, rescan for local). Async, returns a job id. |
+| `fold.reindex` | workspaceId, force? | Queue a reindex. Default is **incremental** (skips unchanged files, cheap). `force: true` is a **full rebuild** -- re-summarises every file, so the token cost scales with the index size. The UI's Reindex button sends `force: true` and gates it behind a confirmation that shows how many memories will be re-summarised. Async, returns a job id. |
 | `fold.sync` | workspaceId | Pull new commits for a remote workspace and index the diff. |
 | `fold.status` | -- | Whether Fold is configured and reachable. |
 | `fold.health` | workspaceId | Full health: db counts, vector sync status, job counts, filesystem, indexing state, issues. |
@@ -119,4 +119,4 @@ Notes that bite:
 
 ## Token cost
 
-Every method that triggers indexing spends LLM tokens (summaries + embeddings). For pausing/throttling that spend, and for explaining the gateway-clients plug icon to a user, see `fold-api-troubleshooting` and `easy-gateway-usage`.
+Every method that triggers indexing spends LLM tokens (summaries + embeddings). `fold.reindex` with `force: true` is the big one -- it re-summarises the **whole** index in a single pass, so the spend scales with its size. Read `fold.stats` first and tell the operator how many memories will be re-summarised before forcing. For pausing/throttling that spend, and for explaining the gateway-clients plug icon to a user, see `fold-api-troubleshooting` and `easy-gateway-usage`.

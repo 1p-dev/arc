@@ -223,8 +223,23 @@ export class FoldClient {
     return this.request("GET", `/projects/${encodeURIComponent(idOrSlug)}/stats`);
   }
 
-  async reindexProject(idOrSlug: string): Promise<FoldReindexResponse> {
-    return this.request("POST", `/projects/${encodeURIComponent(idOrSlug)}/reindex`);
+  /**
+   * Queue a reindex. By default this is incremental -- the server skips
+   * unchanged files (content hash + index-format version), so it's cheap.
+   * Pass `force: true` to bypass change detection and re-summarise EVERY
+   * file: a full rebuild whose LLM token cost scales with the index size
+   * (servers >= 0.5.12). Reserve force for "the index is wrong / re-summarise
+   * everything"; never fire it in a loop.
+   */
+  async reindexProject(
+    idOrSlug: string,
+    opts?: { force?: boolean },
+  ): Promise<FoldReindexResponse> {
+    return this.request(
+      "POST",
+      `/projects/${encodeURIComponent(idOrSlug)}/reindex`,
+      opts?.force ? { force: true } : undefined,
+    );
   }
 
   // -- Memories -------------------------------------------------------------

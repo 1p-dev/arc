@@ -1351,8 +1351,11 @@ export function useJobsApi() {
       return res.payload as FoldProjectStats;
     },
 
-    foldReindex: async (workspaceId: string) => {
-      const res = await gw.request("fold.reindex", { workspaceId });
+    // force = full rebuild (re-summarise every file). Costs LLM tokens scaled
+    // to the index size, so the UI confirms before passing it. Default false
+    // keeps the cheap incremental pass.
+    foldReindex: async (workspaceId: string, force = false) => {
+      const res = await gw.request("fold.reindex", { workspaceId, force });
       if (!res.ok) {
         const payload = res.payload as { message?: string } | undefined;
         throw new Error(payload?.message || res.error?.message || "Failed to trigger reindex.");

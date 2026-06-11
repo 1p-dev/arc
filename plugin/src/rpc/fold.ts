@@ -93,9 +93,12 @@ export function registerFoldRpcs(api: OpenClawPluginApi): void {
   });
 
   api.registerGatewayMethod("fold.reindex", async ({ params, respond }: any) => {
-    const { workspaceId } = params as { workspaceId: string };
+    // force = full rebuild (re-summarise every file, full token spend). Omitted
+    // or false keeps the cheap incremental pass. The UI gates force behind a
+    // confirmation that shows the index size; see ui FoldPanel.
+    const { workspaceId, force } = params as { workspaceId: string; force?: boolean };
     try {
-      const result = await foldReindex(workspaceId);
+      const result = await foldReindex(workspaceId, { force: !!force });
       respond(true, result);
     } catch (error) {
       respond(false, { error: "fold_reindex_failed", message: (error as Error).message });

@@ -121,10 +121,26 @@ export default function FoldPanel({
   };
 
   const handleReindex = async () => {
+    // Reindex from the UI is a deliberate full rebuild (force): it re-summarises
+    // every file, spending LLM tokens in proportion to the index size. Routine
+    // file changes are picked up automatically by the watcher, so warn and show
+    // the scale before committing the operator to that cost.
+    const scale =
+      stats?.total_memories != null
+        ? `all ${stats.total_memories.toLocaleString()} indexed memories`
+        : "every file in the index";
+    const ok = window.confirm(
+      `Rebuild the Fold index for this workspace?\n\n` +
+        `This forces a full reindex: ${scale} will be re-summarised from scratch. ` +
+        `It spends LLM tokens in proportion to the index size and can take a while on a large workspace.\n\n` +
+        `You usually don't need this -- recent file changes are indexed automatically. ` +
+        `Use it only if the index looks wrong or stale.`,
+    );
+    if (!ok) return;
     setReindexing(true);
     try {
-      const result = await api.foldReindex(workspaceId);
-      toast.success(result.message || "Reindex queued.");
+      const result = await api.foldReindex(workspaceId, true);
+      toast.success(result.message || "Full reindex queued.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to trigger reindex.");
     } finally {
@@ -254,7 +270,7 @@ export default function FoldPanel({
                     onClick={() => void handleReindex()}
                     disabled={reindexing}
                     className="inline-flex items-center gap-1 px-2 py-1 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer disabled:opacity-50"
-                    title="Trigger reindex"
+                    title="Full reindex — re-summarises every file (spends LLM tokens; asks first)"
                   >
                     <RefreshCw className={`h-3 w-3 ${reindexing ? "animate-spin" : ""}`} />
                     Reindex

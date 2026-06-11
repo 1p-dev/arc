@@ -49,7 +49,9 @@ curl -s -X POST -H "Authorization: Bearer $FOLD_TOKEN" -H "Content-Type: applica
   -d '{"force": true}' "$FOLD_URL/projects/$PROJECT/reindex"
 ```
 
-`force` IS the heavy hammer -- the full per-file LLM cost, hours on a big repo. Don't fire reindex in a loop, and don't reindex to fix an empty search until you've checked `stats` and `fold-api-troubleshooting` first.
+`force` IS the heavy hammer -- a **full reindex** that re-summarises every file, so its LLM **token cost scales with the size of the index** (hours, and real money, on a big repo). Don't fire reindex in a loop, and don't reindex to fix an empty search until you've checked `stats` and `fold-api-troubleshooting` first.
+
+**Quantify it before you force, and tell the operator.** `GET /projects/$PROJECT/stats` returns `total_memories` (and `memories_by_source.file`) -- that's how many items a force pass re-summarises, i.e. the order of magnitude of the spend. Show the operator the number ("this re-summarises all 1,079 memories and will cost tokens accordingly") and get an explicit yes before firing `force: true`. A plain incremental reindex needs no such ceremony; only `force` does.
 
 Reindexing also self-maintains: completed passes remove memories for files that no longer exist (orphan cleanup), and files indexed under an older chunking/summary format re-process automatically even when unchanged. So a reindex occasionally does more work than the diff would suggest -- that's the index upgrading itself, not a malfunction.
 
