@@ -997,25 +997,22 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     } catch { /* non-critical */ }
 
     // 9) Prune the agent from openclaw.json and refresh the gateway's in-memory
-    //    config snapshot IN-PROCESS via writeConfigFile -- no restart. The old
-    //    path stamped OPENCLAW_RESTART_AT and relied on the config-file watcher
-    //    to restart the gateway, but that watcher does not fire on k8s volumes
-    //    (atomic writes to /data/state deliver no fs events), so deletes silently
-    //    needed a pod restart to take effect. writeConfigFile drops the agent
-    //    from the live snapshot directly. We read the FRESH disk config and only
-    //    filter out this agent, so the merge never clobbers other agents that a
-    //    stale snapshot may be missing. Write BEFORE responding so the success
-    //    means the agent is actually gone from the running gateway.
+    //    config snapshot IN-PROCESS -- no restart. The old path stamped
+    //    OPENCLAW_RESTART_AT and relied on the config-file watcher to restart
+    //    the gateway, but that watcher does not fire on k8s volumes (atomic
+    //    writes to /data/state deliver no fs events), so deletes silently
+    //    needed a pod restart to take effect. mutateConfigFile holds the
+    //    shared config write lock and re-reads the FRESH disk config inside
+    //    it, so the prune can't interleave with a concurrent agent_create /
+    //    site_admin write and clobber it. Write BEFORE responding so the
+    //    success means the agent is actually gone from the running gateway.
     try {
-      const freshRaw = await fs.readFile(configPath, "utf-8");
-      const freshConfig = JSON.parse(freshRaw);
-      if (Array.isArray(freshConfig?.agents?.list)) {
-        freshConfig.agents.list = freshConfig.agents.list.filter((a: any) => a.id !== agentId);
-      }
-      const { writeConfigFile } = await import(
-        /* webpackIgnore: true */ "openclaw/plugin-sdk/config-runtime"
-      );
-      await writeConfigFile(freshConfig);
+      const { mutateConfigFile } = await import("../config-write.js");
+      await mutateConfigFile((fresh) => {
+        if (Array.isArray(fresh?.agents?.list)) {
+          fresh.agents.list = fresh.agents.list.filter((a: any) => a.id !== agentId);
+        }
+      });
     } catch (err) {
       api.logger.warn(`agent.delete: config prune failed: ${err}`);
     }

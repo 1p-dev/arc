@@ -4,6 +4,7 @@ import { execFile as execFileCb } from "child_process";
 import { promisify } from "util";
 import { AgentCreateInput } from "../tool-schemas.js";
 import { getConfigPath, statePath, workspaceDir } from "../openclaw-paths.js";
+import { mutateConfigFile, SKIP_WRITE } from "../config-write.js";
 
 const execFile = promisify(execFileCb);
 
@@ -239,10 +240,6 @@ export function createAgentCreateTool() {
           }],
         };
       }
-
-      // --- a) Write agent config ---
-      if (!config.agents) config.agents = {};
-      if (!Array.isArray(config.agents.list)) config.agents.list = [];
 
       // Skill allow-list written to agents.list[].skills in openclaw.json.
       // For sandboxed agents this is intentionally empty (unless the caller
@@ -487,27 +484,31 @@ export function createAgentCreateTool() {
         };
       }
 
-      config.agents.list.push(agentEntry);
-
-      // Persist via openclaw's writeConfigFile rather than a raw atomic write.
-      // A raw file write lands on disk but the running gateway never sees it:
-      // loadConfig() serves a runtime snapshot pinned at startup, and the
-      // config-file watcher that would refresh it does NOT fire on k8s (atomic
-      // writes onto the /data/state volume don't deliver fs events). So a
-      // file-only write leaves the agent on disk but invisible to agents.list,
-      // routing, and health until a gateway restart -- and the agent resolves
-      // "hollow" (default workspace/model, no sandbox) if chatted to meanwhile.
-      // writeConfigFile writes atomically to the resolved config path AND
-      // re-pins the in-process snapshot (same path the gateway's own config.patch
-      // uses), so the new agent is live immediately -- no restart. We pass the
-      // disk-read config (not loadConfig()'s snapshot): its merge ADDS any agents
-      // that exist on disk but not in a stale snapshot, so we never clobber
-      // agents created before this fix shipped. SecretRefs are preserved on disk.
-      const { writeConfigFile } = await import(
-        /* webpackIgnore: true */ "openclaw/plugin-sdk/config-runtime"
-      );
+      // Register the entry under the shared config write lock, re-reading the
+      // file inside the critical section (mutateConfigFile). This used to push
+      // onto the config object read at the top of execute() and write THAT
+      // back -- so N parallel agent_create calls (a model happily issues 14
+      // in one message) each wrote a list containing only their own agent,
+      // and the last writer silently dropped the rest while every call
+      // reported created:true. mutateConfigFile persists via openclaw's
+      // writeConfigFile, so the running gateway's in-process snapshot
+      // refreshes immediately -- no restart, no reliance on the config-file
+      // watcher (which never fires on k8s volumes). SecretRefs are preserved
+      // on disk. Generous lock timeout: parallel creates queue behind each
+      // other, and a queued create must wait its turn rather than time out.
+      let registered = true;
       try {
-        await writeConfigFile(config);
+        const outcome = await mutateConfigFile(
+          (fresh) => {
+            if (findAgent(fresh, normalised)) return SKIP_WRITE;
+            if (!fresh.agents) fresh.agents = {};
+            if (!Array.isArray(fresh.agents.list)) fresh.agents.list = [];
+            fresh.agents.list.push(agentEntry);
+            return true;
+          },
+          { lockTimeoutMs: 60_000 },
+        );
+        registered = outcome !== SKIP_WRITE;
       } catch (writeErr: any) {
         // A genuine file-write failure must propagate (triggers sandbox rollback).
         // A snapshot-refresh failure means the agent IS persisted to disk -- it
@@ -521,6 +522,21 @@ export function createAgentCreateTool() {
         } else {
           throw writeErr;
         }
+      }
+      if (!registered) {
+        // A concurrent agent_create with the same id won the lock first.
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              agentId: normalised,
+              workspace,
+              agentDir: agDir,
+              created: false,
+              message: `Agent '${normalised}' already exists.`,
+            }, null, 2),
+          }],
+        };
       }
 
       return {

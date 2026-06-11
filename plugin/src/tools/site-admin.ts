@@ -20,9 +20,9 @@ import { diffConfig, summariseConfigDiff, type ConfigDiff } from "./config-diff.
 // at every read/write site, never cache the value -- setStateDir() may not have
 // run yet when this module is first imported.
 import { getConfigPath, getStateDir } from "../openclaw-paths.js";
+import { acquireConfigLock } from "../config-write.js";
 function configPath(): string { return getConfigPath(); }
 function backupDir(): string { return path.join(getStateDir(), "config-backups"); }
-function lockPath(): string { return getConfigPath() + ".lock"; }
 
 /**
  * Validate a config object against the gateway's Zod schema by writing it
@@ -159,40 +159,6 @@ async function readConfig(): Promise<Record<string, any> | null> {
   } catch (e: any) {
     console.error(`[site_admin] readConfig failed (path=${configPath()}): ${e.message}`);
     return null;
-  }
-}
-
-/**
- * Cross-process write lock so two config writers can't interleave a
- * read-modify-write and clobber each other (#73). Exclusive-create a lockfile;
- * if it already exists, wait, and steal it only if it's stale (>30s).
- */
-async function acquireConfigLock(timeoutMs = 5000): Promise<() => Promise<void>> {
-  const start = Date.now();
-  for (;;) {
-    try {
-      const fh = await fs.open(lockPath(), "wx");
-      await fh.writeFile(`${process.pid} ${new Date().toISOString()}`);
-      await fh.close();
-      return async () => {
-        await fs.unlink(lockPath()).catch(() => {});
-      };
-    } catch (e: any) {
-      if (e?.code !== "EEXIST") throw e;
-      try {
-        const st = await fs.stat(lockPath());
-        if (Date.now() - st.mtimeMs > 30_000) {
-          await fs.unlink(lockPath()).catch(() => {}); // steal a stale lock
-          continue;
-        }
-      } catch {
-        continue; // lock vanished between open and stat -- retry
-      }
-      if (Date.now() - start > timeoutMs) {
-        throw new Error("config write lock is busy (another writer holds it); try again");
-      }
-      await new Promise((r) => setTimeout(r, 50));
-    }
   }
 }
 
