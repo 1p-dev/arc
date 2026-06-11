@@ -139,7 +139,6 @@ export default function Settings() {
   // still called below for their non-version payloads.
   const [componentVersions, setComponentVersions] = useState<{
     gateway?: string;
-    orchestrator?: string;
     fold?: string;
     voice?: string;
     search?: string;
@@ -294,7 +293,6 @@ export default function Settings() {
         {activeTab === "Site" ? (
           <SiteSection
             uiVersion={UI_VERSION}
-            pluginVersion={componentVersions.orchestrator}
             gatewayVersion={componentVersions.gateway ?? serverInfo?.version}
             buildCommit={pluginBuild && pluginBuild.commit !== "unknown" ? pluginBuild.commit : undefined}
             buildTime={pluginBuild?.builtAt}
@@ -752,7 +750,6 @@ export default function Settings() {
 
 type SiteSectionProps = {
   uiVersion: string;
-  pluginVersion?: string;
   gatewayVersion?: string;
   buildCommit?: string;
   buildTime?: string;
@@ -763,7 +760,6 @@ type SiteSectionProps = {
 
 function SiteSection({
   uiVersion,
-  pluginVersion,
   gatewayVersion,
   buildCommit,
   buildTime,
@@ -782,7 +778,6 @@ function SiteSection({
 
   const versionRows: Array<{ label: string; version?: string | null }> = [
     { label: "Gateway", version: gatewayVersion },
-    { label: "Orchestrator", version: pluginVersion },
     { label: "UI", version: uiVersion },
     { label: "Fold", version: foldVersion },
     { label: "Voice", version: voiceVersion },

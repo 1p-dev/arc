@@ -1,15 +1,25 @@
 /**
  * Live cache of component versions injected into the system prompt.
  *
- * Mirrors the five values the Settings → Site panel surfaces in the UI
+ * Mirrors the four values the Settings → Site panel surfaces in the UI
  * (see `ui/src/pages/Settings.tsx` → `versionRows`) -- ONLY those sources,
  * no new probes:
  *
- *   - Gateway      ← openclaw/package.json `.version`
- *   - Orchestrator ← build-info.json `.version` (via getBuildInfo)
- *   - Fold         ← foldHealth() `.version`
- *   - Voice        ← VoiceTunnelClient.status().voiceBotVersion
- *   - Search       ← getSearchIndexerStatus() `.version`
+ *   - Gateway ← resolvePlatformVersion() (see below)
+ *   - Fold    ← foldHealth() `.version`
+ *   - Voice   ← VoiceTunnelClient.status().voiceBotVersion
+ *   - Search  ← getSearchIndexerStatus() `.version`
+ *
+ * Gateway and the orchestration plugin ship from one repo and are stamped
+ * from the same release tag, so there is a SINGLE "Gateway" version, not a
+ * separate "Orchestrator" line. `resolvePlatformVersion()` accounts for both
+ * deploy paths:
+ *   - Docker/CI: BUILD_VERSION (release tag) is stamped into BOTH
+ *     openclaw/package.json and plugin/build-info.json (identical).
+ *   - Bare metal: plugin/build-info.json gets "<latest-tag>-dev.<utc>"; the
+ *     gateway package.json may stay at the 0.0.0 sentinel.
+ * build-info.json is the only source stamped on both paths, so it wins; the
+ * gateway package.json and a dev timestamp are fallbacks.
  *
  * Storage is a module-level `let` — there is no disk persistence, so the
  * cache clears the moment the gateway restarts (typically how a deploy
@@ -17,7 +27,7 @@
  * sources.
  *
  * Refresh shape:
- *   - Sync sources (Gateway / Orchestrator / Voice) are read on every
+ *   - Sync sources (Gateway / Voice) are read on every
  *     `getComponentVersions()` call -- they are already in-process and
  *     have no I/O cost.
  *   - Async sources (Fold / Search) are refreshed in the background by
@@ -33,13 +43,12 @@ import * as fs from "fs";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
-import { getBuildInfo } from "./build-info.js";
+import { getBuildInfo, readRawBuildInfoVersion } from "./build-info.js";
 import { foldHealth, foldStatus } from "./tools/fold-manager.js";
 import { getSearchIndexerStatus } from "./events/search-indexer.js";
 
 export interface ComponentVersions {
   gateway?: string;
-  orchestrator?: string;
   fold?: string;
   voice?: string;
   search?: string;
@@ -51,7 +60,14 @@ let foldVersion: string | undefined;
 let searchVersion: string | undefined;
 let refreshTimer: NodeJS.Timeout | null = null;
 
-function readGatewayVersion(): string | undefined {
+/** A version string that carries real build identity, i.e. not the empty
+ *  string and not the bare `0.0.0` sentinel an unstamped build ships. */
+function isStampedVersion(v: unknown): v is string {
+  return typeof v === "string" && v.length > 0 && v !== "0.0.0";
+}
+
+/** Read the running gateway's `openclaw/package.json` `.version`. */
+function readOpenclawPackageVersion(): string | undefined {
   try {
     // Prefer the direct require.resolve, but modern openclaw builds don't
     // list `./package.json` in their exports map, so we have to fall back
@@ -87,13 +103,23 @@ function readGatewayVersion(): string | undefined {
   }
 }
 
-function readOrchestratorVersion(): string | undefined {
-  try {
-    const v = getBuildInfo().version;
-    return typeof v === "string" && v.length > 0 ? v : undefined;
-  } catch {
-    return undefined;
-  }
+/**
+ * The single platform ("Gateway") version. Gateway and the orchestration
+ * plugin build from one repo and stamp from the same release tag, so we
+ * surface one value -- resolved so it's correct on BOTH deploy paths:
+ *
+ *   1. plugin/build-info.json -- stamped on Docker/CI (release tag) AND on
+ *      bare metal ("<latest-tag>-dev.<utc>"); the only source covering both.
+ *   2. openclaw/package.json -- stamped in Docker; defensive fallback if
+ *      build-info is somehow missing or a bare sentinel.
+ *   3. dev timestamp from getBuildInfo() -- pure local run, nothing stamped.
+ */
+function resolvePlatformVersion(): string | undefined {
+  const fromBuildInfo = readRawBuildInfoVersion();
+  if (isStampedVersion(fromBuildInfo)) return fromBuildInfo;
+  const fromPackage = readOpenclawPackageVersion();
+  if (isStampedVersion(fromPackage)) return fromPackage;
+  return getBuildInfo().version || undefined;
 }
 
 function readVoiceVersion(): string | undefined {
@@ -155,8 +181,7 @@ export function startComponentVersionRefresh(): void {
 /** Read the current cached versions. Cheap, no I/O. */
 export function getComponentVersions(): ComponentVersions {
   return {
-    gateway: readGatewayVersion(),
-    orchestrator: readOrchestratorVersion(),
+    gateway: resolvePlatformVersion(),
     fold: foldVersion,
     voice: readVoiceVersion(),
     search: searchVersion,
@@ -177,8 +202,8 @@ export function getComponentVersions(): ComponentVersions {
  * for the full 5-min cache window. Refreshing on RPC call closes that
  * gap, and the prompt-builder's cached reads benefit as a side-effect.
  *
- * Sync sources (Gateway / Orchestrator / Voice) are already in-process
- * and read on each call regardless.
+ * Sync sources (Gateway / Voice) are already in-process and read on each
+ * call regardless.
  */
 export function registerComponentVersionsRpc(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("platform.versions", async ({ respond }: any) => {
@@ -197,7 +222,6 @@ export function buildComponentVersionsSection(): string {
   const v = getComponentVersions();
   const lines: string[] = [];
   if (v.gateway) lines.push(`- Gateway: v${v.gateway}`);
-  if (v.orchestrator) lines.push(`- Orchestrator: v${v.orchestrator}`);
   if (v.fold) lines.push(`- Fold: v${v.fold}`);
   if (v.voice) lines.push(`- Voice: v${v.voice}`);
   if (v.search) lines.push(`- Search: v${v.search}`);

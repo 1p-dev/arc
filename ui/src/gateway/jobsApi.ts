@@ -825,15 +825,16 @@ export function useJobsApi() {
     },
 
     /**
-     * Live versions of the five platform components surfaced in the
+     * Live versions of the four platform components surfaced in the
      * Settings → Site panel and the system prompt's `## Component
      * versions` block. Backed by the server-side cache in
      * `plugin/src/component-versions.ts` -- one source of truth for both
-     * surfaces. Any slot is `undefined` if that source isn't reachable.
+     * surfaces. `gateway` is the single platform version (gateway and the
+     * orchestration plugin ship one repo at one tag). Any slot is
+     * `undefined` if that source isn't reachable.
      */
     getComponentVersions: async (): Promise<{
       gateway?: string;
-      orchestrator?: string;
       fold?: string;
       voice?: string;
       search?: string;
@@ -842,7 +843,6 @@ export function useJobsApi() {
       if (!res.ok) return {};
       return res.payload as {
         gateway?: string;
-        orchestrator?: string;
         fold?: string;
         voice?: string;
         search?: string;
