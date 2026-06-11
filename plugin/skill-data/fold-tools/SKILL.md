@@ -20,9 +20,9 @@ The `fold-api-*` skills cover the raw Fold HTTP API. This skill covers the **Eas
 |---|---|---|
 | **UI / device client** | `fold.*` gateway RPC methods (WebSocket) | What the Control UI calls. The gateway does auth, path translation, and DB write-back for you. |
 | **Agent, semantic query** | `context_search` tool | The normal first stop for "where is X / how does Y". Fans out to Fold + memory + FTS + skills. See `easy-context-search`, `context-sources`. |
-| **Agent, direct control** | Fold HTTP API (`curl`) | When you need raw search/write/reindex/attach control. See the `fold-api-*` skills. |
+| **Agent, direct control** | Fold HTTP API (`curl`) | When you need raw search / reindex / write control. See the `fold-api-*` skills. |
 
-Agents have **no tool that invokes the `fold.*` gateway methods** -- "call `fold.attach`" is UI-only advice. From an agent, either use `context_search` (queries) or `curl` the HTTP API (everything else). The gateway-method tables below are the reference for what those HTTP endpoints wrap.
+Agents have **no tool that invokes the `fold.*` gateway methods**, and attaching or detaching a workspace is genuinely an operator action -- the Control UI's Fold panel, or an operator driving `fold.attach` / `fold.detach`, which keep the `workspaces` table in sync. From an agent: `context_search` for queries, `curl` for raw search/reindex, and for attach/detach defer to the operator (or rely on auto-attach, below). The gateway-method tables below are the reference for what those HTTP endpoints wrap.
 
 ## Workspace attachment state (the part the raw API can't see)
 
@@ -31,48 +31,23 @@ Agents have **no tool that invokes the `fold.*` gateway methods** -- "call `fold
 Interpretation:
 
 - `foldProjectId` null / empty -> **no Fold attached**
-- `foldProjectId` set, `foldSubdir` null / empty -> **legacy root attachment** (indexes the whole workspace; deprecated after 0.1.14)
-- `foldProjectId` set, `foldSubdir = 'fold'` -> **correct subdir attachment** (indexes only `<workspace>/fold/`, per 0.1.14)
+- `foldProjectId` set, `foldSubdir` null / empty -> **legacy root attachment** (indexes the whole workspace)
+- `foldProjectId` set, `foldSubdir = 'fold'` -> **correct subdir attachment** (indexes only `<workspace>/fold/`)
 
-If you change Fold state via the HTTP API, you **must** update this table too, or the gateway and UI will reference a dead project. The full sequence is below.
+`fold.attach` / `fold.detach` keep this table in sync for you -- prefer them to touching it by hand (see below).
 
-## Attach a workspace (subdir-rooted, post-0.1.14)
+## Attaching and detaching (use `fold.attach` / `fold.detach`, not raw SQL)
 
-Create the project pointing at the workspace's `fold/` subdir, then record the IDs:
+These two gateway methods do the whole operation atomically, which is exactly why you reach for them instead of scripting it:
 
-```bash
-curl -s -X POST -H "Authorization: Bearer $FOLD_TOKEN" -H "Content-Type: application/json" \
-  -d '{ "slug": "<unique-slug>", "name": "<display name>",
-        "root_path": "<absolute path to workspace>/fold" }' \
-  "$FOLD_URL/projects"
-# -> {"id":"<newProjectId>","slug":"...","root_path":"...","memory_count":0,...}
+- **`fold.attach`** creates the Fold project rooted at the workspace's `fold/` subdir, translates the container path, writes `foldProjectId` + `foldSubdir = 'fold'` back to the `workspaces` row, and starts indexing. Idempotent per workspace.
+- **`fold.detach`** cancels jobs, deletes the project and its index, and clears those columns. Destructive -- confirm with the operator first.
 
-sqlite3 ~/.openclaw/jobs/orchestration.db \
-  "UPDATE workspaces SET foldProjectId = '<newProjectId>', foldSubdir = 'fold' WHERE id = '<workspaceId>';"
-```
+**Don't** create a project with a raw `POST /projects` and then hand-patch the `workspaces` table with `sqlite3`: that re-implements `fold.attach` by hand, and a half-applied pair (project created but columns unwritten, or deleted but columns still set) leaves the gateway and UI pointing at a dead project. Re-attaching cleanly is just detach-then-attach -- there is no separate SQL dance.
 
-Then update any stored references to the project: the `memory_systems` registry row (`fold_project` / `fold_project_id` -- re-bind with `memory_system_register`) and the "Related Fold projects" list in `AGENTS.md` if the workspace tracks code repos.
+After an attach, fix the project's other stored references: the `memory_systems` registry row (`fold_project` / `fold_project_id` -- re-bind with `memory_system_register`) and the "Related Fold projects" list in `AGENTS.md` if the workspace tracks code repos.
 
-## Detach a workspace (destructive -- confirm first)
-
-```bash
-curl -s -X DELETE -H "Authorization: Bearer $FOLD_TOKEN" "$FOLD_URL/projects/<oldProjectId>"
-# -> {"deleted":true,"id":"...","jobs_cancelled":N,"jobs_deleted":N}
-
-sqlite3 ~/.openclaw/jobs/orchestration.db \
-  "UPDATE workspaces SET foldProjectId = NULL, foldSubdir = NULL WHERE id = '<workspaceId>';"
-```
-
-## Full detach + re-attach order (clean reindex, as in the 0.1.14 walkthrough)
-
-1. Read current `foldProjectId` + `foldSubdir` from `orchestration.db`.
-2. Search the workspace + registry for stored references to the current `foldProjectId` (the `memory_systems` row, `AGENTS.md`, `prompt-config.json`, custom skills).
-3. `DELETE /projects/<oldProjectId>`.
-4. `UPDATE workspaces SET foldProjectId = NULL, foldSubdir = NULL` for that workspace row.
-5. `POST /projects` with the new `root_path: "<workspace>/fold"`. Capture the new ID.
-6. `UPDATE workspaces SET foldProjectId = '<newId>', foldSubdir = 'fold'` for that workspace row.
-7. Rewrite any references you found in step 2 with the new ID.
-8. `POST /projects/<slug>/reindex` if the initial watcher pass hasn't already kicked off.
+Reading the columns with `sqlite3 ... SELECT` is fine, and often necessary -- `workspace_get` omits them, so it's the only way to see attachment state. It's hand-**writing** them that the gateway methods exist to prevent.
 
 ## Auto-attach
 

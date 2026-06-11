@@ -50,10 +50,11 @@ The content indexed lags the source. The index refreshes via webhook, file watch
 
 ## "Indexing has stopped" (it usually hasn't)
 
-Before reporting a stall, rule out the two illusions:
+Before reporting a stall, rule out the illusions:
 
-1. **The job's `processed` count sits at 0** -- on servers < 0.5.23 reindex jobs only write progress at completion. Check `GET /status/jobs/$JOB_ID/logs` for movement instead; >= 0.5.23 shows live `processed/total`.
+1. **The job's `processed` count sits at 0** -- a job still cloning, pulling, or scanning hasn't reached its first batch; the counter only ticks once files start completing. Check `GET /status/jobs/$JOB_ID/logs` for movement.
 2. **The project's file count isn't growing** -- during a format rebuild the indexer re-processes *existing* files (same paths), so distinct-file counters barely move at full throughput. Job progress and logs are the truth; the file counter only grows on genuinely new files.
+3. **Progress is crawling, not frozen** -- Fold deliberately protects itself when the LLM provider struggles, and that reads like a stall. Per-call retries absorb transient 5xx/429s; a **slowdown mode** kicks in after a burst of failures (a short pause, then roughly half speed for a few minutes); and a **wait-for-recovery** hold parks files in a queue, rather than failing them, while the provider is fully unavailable. The job is healthy -- the provider is the bottleneck. The spend pauses with it, so there's nothing to cancel; check the provider's health (`easy-gateway-usage`) rather than the job.
 
 A real stall is: live progress frozen AND job logs silent for many minutes. Then report it (the support copy-box below is what to hand over).
 
