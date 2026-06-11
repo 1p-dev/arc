@@ -90,4 +90,4 @@ Hot-applied. Subsequent provider calls use the new auth chain.
 
 - **Profile id in `order[]` doesn't exist in `profiles`.** That entry is skipped in failover -- no load error.
 - **All profiles for a provider in cooldown.** Provider calls fail until cooldown expires. Tune `billingBackoffHours` per provider if the limit fires too often.
-- **Confusing this with `gateway.auth`.** Different section, different purpose. `auth.*` controls how OpenClaw authenticates to model providers; `gateway.auth.*` controls how clients authenticate to the gateway.
+- **Confusing this with `gateway.auth`.** Different section, different purpose. `auth.*` controls how the platform authenticates to model providers; `gateway.auth.*` controls how clients authenticate to the gateway.

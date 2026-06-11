@@ -195,7 +195,7 @@ function buildProviderRow(spec: ChannelAccountSpec, adapterEnabled: boolean): Fl
     id,
     workspaceId: CHANNEL_PROVIDER_WORKSPACE_ID,
     name,
-    description: `OpenClaw ${spec.channelId} channel adapter (account: ${spec.accountId}). Emits channel.message events for inbound messages.`,
+    description: `Easy ${spec.channelId} channel adapter (account: ${spec.accountId}). Emits channel.message events for inbound messages.`,
     path: `(channel-adapter: ${spec.channelId}/${spec.accountId})`,
     kind: "channel-message",
     state: live ? "active" : "disabled",

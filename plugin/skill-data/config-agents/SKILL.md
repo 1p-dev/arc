@@ -185,7 +185,7 @@ agents.list[].heartbeat                         -- override defaults
 agents.list[].sandbox.docker / .browser         -- override defaults
 ```
 
-`runtime.type: "acp"` makes this agent run through the ACP harness instead of the embedded OpenClaw runtime. Pair with `acp.backend` (or global `acp.backend`) -- and the backend id must match a registered ACP runtime plugin backend.
+`runtime.type: "acp"` makes this agent run through the ACP harness instead of the embedded gateway runtime. Pair with `acp.backend` (or global `acp.backend`) -- and the backend id must match a registered ACP runtime plugin backend.
 
 ## Tools per agent
 

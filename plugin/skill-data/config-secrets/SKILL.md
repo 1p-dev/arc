@@ -193,7 +193,7 @@ site_admin({
 
 ## Eager resolution at startup
 
-OpenClaw resolves SecretRefs eagerly at startup into an in-memory snapshot. If a ref doesn't resolve, the section that uses it may be degraded but the gateway should still start (secret resolution is decoupled from config validation). Bad refs surface as runtime auth failures, not load failures.
+The gateway resolves SecretRefs eagerly at startup into an in-memory snapshot. If a ref doesn't resolve, the section that uses it may be degraded but the gateway should still start (secret resolution is decoupled from config validation). Bad refs surface as runtime auth failures, not load failures.
 
 ## Failure modes
 

@@ -88,7 +88,7 @@ If you want defaults / model selection per agent, write to `agents.defaults.mode
 
 ## `mode: "merge"` vs `"replace"`
 
-- `"merge"` (default): your providers overlay OpenClaw's built-in catalog. Matching provider ids preserve agent `models.json` `baseUrl` values; `apiKey` values are preserved only when the provider isn't SecretRef-managed in the current config/auth-profile context; matching model `contextWindow`/`maxTokens` take the higher value between explicit and implicit entries.
+- `"merge"` (default): your providers overlay the gateway's built-in catalog. Matching provider ids preserve agent `models.json` `baseUrl` values; `apiKey` values are preserved only when the provider isn't SecretRef-managed in the current config/auth-profile context; matching model `contextWindow`/`maxTokens` take the higher value between explicit and implicit entries.
 - `"replace"`: only your configured providers exist. The built-in catalog is gone. Use this only when you intentionally run a tightly curated subset.
 
 Default to `"merge"` unless the operator has asked for a pure custom catalog.

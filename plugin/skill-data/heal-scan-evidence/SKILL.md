@@ -24,7 +24,7 @@ You're an agent running inside the gateway container. You do not have the source
 | Path | What's there |
 | --- | --- |
 | `$OPENCLAW_STATE_DIR` | Agent state: sessions, transcripts, sessions.json, auth-profiles, workspaces. On k8s this is commonly a different mount from `$HOME/.openclaw`; treat it as the transcript root. |
-| `$HOME/.openclaw` | OpenClaw home: jobs DB, plugin state, skill-data snapshots, `cron/jobs.json`, `cron/runs/<jobId>.jsonl`. Do not assume this is also the transcript root. |
+| `$HOME/.openclaw` | Gateway home: jobs DB, plugin state, skill-data snapshots, `cron/jobs.json`, `cron/runs/<jobId>.jsonl`. Do not assume this is also the transcript root. |
 | Workspace dirs under `$HOME/.openclaw/workspaces/` | Per-workspace files, attachments, `.prompt-capture.json` |
 | `localhost:18789` (gateway) | The gateway WS endpoint (your own process) |
 | `localhost:3030` (fold) | Fold admin API (when fold is co-deployed) |

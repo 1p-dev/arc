@@ -23,7 +23,7 @@ Mention alternatives briefly only when relevant:
 - **WinRM / PowerShell Remoting**: native Windows admin API, but auth and HTTPS / trusted-host setup are fussier outside a domain.
 - **WMI / CIM remote**: powerful, usually rides over WinRM for remote use.
 - **RDP / GUI automation**: useful for visual control, but not the first choice for scripted diagnostics.
-- **Easy / OpenClaw node pairing**: useful when a node host is already installed, but if the operator asks for raw Windows APIs, SSH + PowerShell is usually faster.
+- **Easy node pairing**: useful when a node host is already installed, but if the operator asks for raw Windows APIs, SSH + PowerShell is usually faster.
 
 ## Security rules
 

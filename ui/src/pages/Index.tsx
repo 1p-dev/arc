@@ -24,7 +24,7 @@ import HomeAnnouncementModal from "@/components/HomeAnnouncementModal";
 const PHRASES = [
   "All the LLMs you can swing a cat at",
   "The easiest way to take over the world",
-  "OpenClaw, tamed and accessible",
+  "Raw agent power, tamed and accessible",
   "More power than a Ducati but with less noise",
   "Your agents, actually doing what you asked",
   "Like herding cats, except the cats are helpful",

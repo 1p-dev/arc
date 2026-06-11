@@ -132,7 +132,7 @@ Before any write, find the section you are touching and `skills_load skill="<chi
 | `auth` | `config-auth` | Auth profiles, failover order, billing cooldowns |
 | `env`, `ui`, `web`, `canvasHost`, `discovery`, `cron`, `update`, `wizard`, `meta` | `config-misc` | All other sections: small surfaces or system-managed |
 
-**`meta` and `wizard` are system-managed.** OpenClaw rewrites them on every config write. Don't touch them; the value will be overwritten and you'll only have introduced churn.
+**`meta` and `wizard` are system-managed.** The gateway rewrites them on every config write. Don't touch them; the value will be overwritten and you'll only have introduced churn.
 
 ## Per-section gotchas you must read before writing
 
