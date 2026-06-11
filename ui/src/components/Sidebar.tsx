@@ -471,7 +471,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
                     className="w-full text-left px-2.5 py-1.5 text-sm font-normal text-sidebar-foreground flex items-center gap-2.5 min-w-0"
                     title={title}
                   >
-                    <Pin className="w-4 h-4 shrink-0 text-brand-icon fill-current" strokeWidth={2} />
+                    <Pin className="w-4 h-4 shrink-0 text-brand-icon" strokeWidth={2} />
                     <span className="truncate flex-1">{title}</span>
                   </button>
                   {busyKeys.has(s.key) ? (
