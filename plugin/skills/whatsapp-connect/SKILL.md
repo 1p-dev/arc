@@ -72,7 +72,7 @@ After the user says they have scanned:
 whatsapp_connect({ action: "wait", timeoutMs: 120000 })
 ```
 
-**Tell the user pairing might take a moment — to be patient.** After they scan, WhatsApp's server still has to complete the pairing handshake; it usually settles in a few seconds but can take up to ~30s. If the user says "nothing's happening yet", reassure them and wait, do **not** immediately fire another QR (that burns one of the 3 pending pairing slots).
+**Tell the user pairing can take a while — be patient and keep WhatsApp open in the foreground.** After the scan, the phone completes the handshake and syncs initial state with the new device; small accounts settle in seconds, but accounts with years of history can sit on "Linking…" for a few minutes. That sync is required — the server only confirms the link once it completes, so aborting or regenerating mid-link guarantees a broken pairing. If the user says "nothing's happening yet", reassure them and wait; do **not** fire another QR (that burns one of the 3 pending pairing slots), and never call `disconnect` while the phone still shows "Linking…".
 
 If `connected: true`, WhatsApp is linked. Move to Step 4.
 
@@ -92,7 +92,9 @@ The `note` is delivered to the user automatically once the gateway comes back (a
 
 1. Ask the user if you can send a WhatsApp message **to their own number**, this is the cleanest end-to-end test.
 
-**Broken-connect is a known WhatsApp failure mode, not an edge case.** The phone's "Linking…" spinner can run for a long time then quietly time out without surfacing an error, while the gateway's pairing handshake has already returned `connected: true`. Status will keep reporting "connected" but no messages flow in either direction. **The only fix is a full disconnect and retry — the partially-connected state cannot be repaired in place.** Always validate the link with the self-message before treating the pairing as done.
+**Broken-connect is a known WhatsApp failure mode, not an edge case.** The phone's "Linking…" spinner can run for a long time then quietly time out without surfacing an error, while the gateway's pairing handshake has already returned `connected: true`. Status will keep reporting "connected" but no messages flow in either direction. **The only fix is a full disconnect and retry — the partially-connected state cannot be repaired in place.** Always validate with the self-message after **every** link or relink, no exceptions — the pairing is not done until that message round-trips.
+
+**A link can also be revoked minutes after it looked successful.** Signature: `wait` returned `connected: true` and status shows the number, but the device never appears in the phone's **Linked Devices** list, and the channel soon falls into a repeating "session logged out" / 401 `channel exited` loop in the gateway log. The phone never completed its side and WhatsApp's server revoked the pairing. Treat it exactly like broken-connect: disconnect, have the user clear any pending entries on the phone, and retry once cleanly. If **every** attempt ends this way, it is a platform fault (the gateway's WhatsApp library or its socket options), not user error — stop and surface to the operator.
 
 If the self-message doesn't appear within ~30s:
 
@@ -207,6 +209,7 @@ If the WhatsApp session drops (phone restart, Baileys timeout):
 | QR not visible in chat | `qrMarkdown` not in response | Copy the `qrMarkdown` field verbatim into your message |
 | Phone shows "Can't link new devices" | Pairing-request cap hit (3 pending per channel, each expires 1h after generation) | Tell the user to either wait ~1h for old requests to expire, or open WhatsApp → Settings → Linked Devices on the phone and remove any pending/unused entries; then retry `action: "start"` |
 | Phone errors "Couldn't link device" / "Unable to link device" right after every scan, while the gateway keeps waiting for the scan | WhatsApp changed its device-pairing protocol; the gateway's bundled WhatsApp library predates the change (happened May 2026 — new QR format) | Not fixable by retrying — stop generating QRs. The gateway needs a platform update with a newer WhatsApp library. Tell the user plainly that WhatsApp linking is broken until the platform is updated, and surface it to the operator |
+| Linked OK, then minutes later a repeating "session logged out" / 401 loop; device absent from the phone's Linked Devices | Phone never completed its side of the pairing; WhatsApp revoked the link server-side | Disconnect, have the user clear pending entries on the phone, retry once cleanly and confirm with the self-message test. If it recurs on every attempt → platform fault, surface to the operator |
 | `whatsapp_not_installed` | Extension not loaded | Install with `openclaw plugins install whatsapp`, restart gateway |
 | `config reload skipped (invalid config): channels.whatsapp.groupPolicy` | Patched `groupPolicy: "off"` -- not a valid value | Re-patch with `groupPolicy: "disabled"` (schema accepts `"open" \| "allowlist" \| "disabled"`) |
 | Session drops after hours | Baileys reconnection | Re-scan QR with `force: true`; config is preserved |
