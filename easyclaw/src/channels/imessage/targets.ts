@@ -1,4 +1,4 @@
-import { normalizeE164 } from "openclaw/plugin-sdk/text-runtime";
+import { normalizeE164 } from "../../plugin-sdk/text-runtime.js";
 import {
   createAllowedChatSenderMatcher,
   type ChatSenderAllowParams,

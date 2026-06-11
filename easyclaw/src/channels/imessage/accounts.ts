@@ -1,10 +1,10 @@
+import type { IMessageAccountConfig } from "../../config/types.imessage.js";
 import {
   createAccountListHelpers,
   normalizeAccountId,
   resolveMergedAccountConfig,
   type OpenClawConfig,
-} from "openclaw/plugin-sdk/account-resolution";
-import type { IMessageAccountConfig } from "../runtime-api.js";
+} from "../../plugin-sdk/account-resolution.js";
 
 export type ResolvedIMessageAccount = {
   accountId: string;

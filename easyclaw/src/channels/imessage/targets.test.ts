@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   formatIMessageChatTarget,
   inferIMessageTargetChatType,
@@ -7,16 +7,6 @@ import {
   normalizeIMessageHandle,
   parseIMessageTarget,
 } from "./targets.js";
-
-const spawnMock = vi.hoisted(() => vi.fn());
-
-vi.mock("node:child_process", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:child_process")>();
-  return {
-    ...actual,
-    spawn: (...args: unknown[]) => spawnMock(...args),
-  };
-});
 
 describe("imessage targets", () => {
   it("parses chat_id targets", () => {
@@ -100,20 +90,5 @@ describe("imessage targets", () => {
   it("infers direct and group chat types from normalized targets", () => {
     expect(inferIMessageTargetChatType("+15552223333")).toBe("direct");
     expect(inferIMessageTargetChatType("chat_id:42")).toBe("group");
-  });
-});
-
-describe("createIMessageRpcClient", () => {
-  beforeEach(() => {
-    spawnMock.mockClear();
-    vi.stubEnv("VITEST", "true");
-  });
-
-  it("refuses to spawn imsg rpc in test environments", async () => {
-    const { createIMessageRpcClient } = await import("./client.js");
-    await expect(createIMessageRpcClient()).rejects.toThrow(
-      /Refusing to start imsg rpc in test environment/i,
-    );
-    expect(spawnMock).not.toHaveBeenCalled();
   });
 });

@@ -24,11 +24,9 @@ const ALLOWED_EXTENSION_PUBLIC_SURFACES = new Set([
   "timeouts.js",
 ]);
 const GUARDED_CHANNEL_EXTENSIONS = new Set([
-  "bluebubbles",
   "discord",
   "feishu",
   "googlechat",
-  "imessage",
   "irc",
   "line",
   "matrix",
@@ -64,10 +62,6 @@ const SAME_CHANNEL_SDK_GUARDS: GuardedSource[] = [
   {
     path: "extensions/telegram/src/shared.ts",
     forbiddenPatterns: [/["']openclaw\/plugin-sdk\/telegram["']/, /plugin-sdk-internal\/telegram/],
-  },
-  {
-    path: "extensions/imessage/src/shared.ts",
-    forbiddenPatterns: [/["']openclaw\/plugin-sdk\/imessage["']/, /plugin-sdk-internal\/imessage/],
   },
   {
     path: "extensions/whatsapp/src/shared.ts",
@@ -110,14 +104,6 @@ const SETUP_BARREL_GUARDS: GuardedSource[] = [
     forbiddenPatterns: [/\bformatDocsLink\b/],
   },
   {
-    path: "extensions/imessage/src/setup-core.ts",
-    forbiddenPatterns: [/\bformatDocsLink\b/],
-  },
-  {
-    path: "extensions/imessage/src/setup-surface.ts",
-    forbiddenPatterns: [/\bdetectBinary\b/, /\bformatDocsLink\b/],
-  },
-  {
     path: "extensions/telegram/src/setup-core.ts",
     forbiddenPatterns: [/\bformatCliCommand\b/, /\bformatDocsLink\b/],
   },
@@ -129,7 +115,6 @@ const SETUP_BARREL_GUARDS: GuardedSource[] = [
 
 const LOCAL_EXTENSION_API_BARREL_GUARDS = [
   "acpx",
-  "bluebubbles",
   "device-pair",
   "diagnostics-otel",
   "discord",

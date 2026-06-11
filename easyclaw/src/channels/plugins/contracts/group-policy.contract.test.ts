@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { __testing as discordTesting } from "../../../../extensions/discord/src/monitor/provider.js";
-import { __testing as imessageTesting } from "../../../../extensions/imessage/src/monitor/monitor-provider.js";
 import { __testing as slackTesting } from "../../../../extensions/slack/src/monitor/provider.js";
 import { resolveTelegramRuntimeGroupPolicy } from "../../../../extensions/telegram/src/group-access.js";
 import { __testing as whatsappTesting } from "../../../../extensions/whatsapp/src/inbound/access-control.js";
@@ -34,16 +33,6 @@ describe("channel runtime group policy contract", () => {
       configuredLabel: "keeps open fallback when channels.whatsapp is configured",
       defaultGroupPolicyUnderTest: "disabled",
       missingConfigLabel: "fails closed when channels.whatsapp is missing and no defaults are set",
-      missingDefaultLabel: "ignores explicit global defaults when provider config is missing",
-    });
-  });
-
-  describe("imessage", () => {
-    installChannelRuntimeGroupPolicyFallbackSuite({
-      resolve: imessageTesting.resolveIMessageRuntimeGroupPolicy,
-      configuredLabel: "keeps open fallback when channels.imessage is configured",
-      defaultGroupPolicyUnderTest: "disabled",
-      missingConfigLabel: "fails closed when channels.imessage is missing and no defaults are set",
       missingDefaultLabel: "ignores explicit global defaults when provider config is missing",
     });
   });

@@ -3126,7 +3126,7 @@
           "exportName": "formatPairingApproveHint",
           "kind": "function",
           "source": {
-            "line": 17,
+            "line": 31,
             "path": "src/channels/plugins/helpers.ts"
           }
         },
@@ -3207,7 +3207,7 @@
           "exportName": "parseOptionalDelimitedEntries",
           "kind": "function",
           "source": {
-            "line": 23,
+            "line": 37,
             "path": "src/channels/plugins/helpers.ts"
           }
         },

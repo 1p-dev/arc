@@ -1,5 +1,4 @@
 import { parseDiscordTarget } from "../../../extensions/discord/api.js";
-import { normalizeIMessageHandle, parseIMessageTarget } from "../../../extensions/imessage/api.js";
 import {
   looksLikeUuid,
   resolveSignalPeerId,
@@ -20,6 +19,7 @@ import {
 } from "../../../extensions/telegram/api.js";
 import type { MsgContext } from "../../auto-reply/templating.js";
 import type { ChatType } from "../../channels/chat-type.js";
+import { normalizeIMessageHandle, parseIMessageTarget } from "../../channels/imessage/api.js";
 import { getChannelPlugin } from "../../channels/plugins/index.js";
 import type { ChannelId } from "../../channels/plugins/types.js";
 import type { OpenClawConfig } from "../../config/config.js";

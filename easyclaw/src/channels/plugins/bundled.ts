@@ -1,9 +1,6 @@
-import { bluebubblesPlugin } from "../../../extensions/bluebubbles/index.js";
 import { discordPlugin, setDiscordRuntime } from "../../../extensions/discord/index.js";
 import { discordSetupPlugin } from "../../../extensions/discord/setup-entry.js";
 import { feishuPlugin } from "../../../extensions/feishu/index.js";
-import { imessagePlugin } from "../../../extensions/imessage/index.js";
-import { imessageSetupPlugin } from "../../../extensions/imessage/setup-entry.js";
 import { ircPlugin } from "../../../extensions/irc/index.js";
 import { linePlugin, setLineRuntime } from "../../../extensions/line/index.js";
 import { lineSetupPlugin } from "../../../extensions/line/setup-entry.js";
@@ -20,10 +17,8 @@ import { zaloPlugin } from "../../../extensions/zalo/index.js";
 import type { ChannelId, ChannelPlugin } from "./types.js";
 
 export const bundledChannelPlugins = [
-  bluebubblesPlugin,
   discordPlugin,
   feishuPlugin,
-  imessagePlugin,
   ircPlugin,
   linePlugin,
   mattermostPlugin,
@@ -41,7 +36,6 @@ export const bundledChannelSetupPlugins = [
   ircPlugin,
   slackSetupPlugin,
   signalSetupPlugin,
-  imessageSetupPlugin,
   lineSetupPlugin,
 ] as ChannelPlugin[];
 

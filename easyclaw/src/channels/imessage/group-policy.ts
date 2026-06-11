@@ -2,8 +2,8 @@ import {
   resolveChannelGroupRequireMention,
   resolveChannelGroupToolsPolicy,
   type GroupToolPolicyConfig,
-} from "openclaw/plugin-sdk/channel-policy";
-import type { OpenClawConfig } from "openclaw/plugin-sdk/core";
+} from "../../plugin-sdk/channel-policy.js";
+import type { OpenClawConfig } from "../../plugin-sdk/core.js";
 
 type IMessageGroupContext = {
   cfg: OpenClawConfig;
