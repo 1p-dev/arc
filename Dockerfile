@@ -145,6 +145,62 @@ RUN CI=true pnpm prune --prod && \
     find dist -type f \( -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.map' \) -delete
 
 # ============================================
+# Stage 3b: Plugin + email channel builds
+# ============================================
+# Built in their own stages so they run in parallel with the easyclaw compile
+# and cache independently: a gateway-only change costs zero plugin work, a
+# plugin-only change leaves the easyclaw layers warm. Production node_modules
+# come from a SEPARATE `npm ci --omit=dev` keyed only on the lockfile -- this
+# replaces the old in-place `npm prune --omit=dev`, which burned ~2.5 min of
+# serial final-stage time per build.
+
+FROM ${EASYCLAW_NODE_IMAGE} AS plugin-prod-deps
+WORKDIR /deps
+COPY plugin/package.json plugin/package-lock.json ./
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm npm ci --omit=dev
+
+FROM ${EASYCLAW_NODE_IMAGE} AS plugin-build
+WORKDIR /app/team-orchestration
+COPY plugin/package.json plugin/package-lock.json ./
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm NODE_ENV=development npm ci
+COPY plugin ./
+# Flowdown lib + runtime as siblings under the plugin root: build.mjs prefers
+# <pluginRoot>/flowdown/runtime (its Docker-layout branch), and
+# flowdown/runtime/lib/lint-entry.ts resolves ../../lib/{parser,pass1,format}.js
+# against flowdown/lib. Both ship into the final image via the stage COPY.
+COPY flowdown/lib ./flowdown/lib
+COPY flowdown/runtime ./flowdown/runtime
+# Build, strip source, write the .cjs shim entry (see the final stage for why
+# the entry must be .cjs), and drop the dev node_modules -- the final stage
+# takes production node_modules from plugin-prod-deps instead.
+RUN node scripts/build.mjs \
+    && rm -rf src/ index.ts index.js prompts/ tsconfig.json node_modules \
+    && echo 'const plugin = require("./dist/index.cjs"); module.exports = plugin;' > index.cjs \
+    && sed -i 's/"entry": "index.ts"/"entry": "index.cjs"/' openclaw.plugin.json
+
+FROM ${EASYCLAW_NODE_IMAGE} AS email-prod-deps
+WORKDIR /deps
+COPY plugin-email-channel/package.json plugin-email-channel/package-lock.json ./
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm npm ci --omit=dev
+
+FROM ${EASYCLAW_NODE_IMAGE} AS email-build
+WORKDIR /app/email
+COPY plugin-email-channel/package.json plugin-email-channel/package-lock.json ./
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm NODE_ENV=development npm ci
+COPY plugin-email-channel ./
+# The package.json `openclaw.extensions` entry MUST be repointed at the built
+# bundle: discovery takes the package-extensions branch when that field
+# exists, and a declared-but-missing entry (index.ts is deleted here) drops
+# the plugin SILENTLY -- this is what broke the email channel on Docker
+# deployments (bare metal ships the TS source, so it never hit this).
+# imapflow / mailparser / nodemailer stay external (dynamic-require +
+# iconv-lite tables don't bundle cleanly), hence the prod node_modules.
+RUN node scripts/build.mjs \
+    && rm -rf src/ index.ts test/ scripts/ docs/ tsconfig.json vitest.config.ts zod-repro*.mjs node_modules \
+    && sed -i 's|"entry": "index.ts"|"entry": "dist/index.js"|' openclaw.plugin.json \
+    && sed -i 's|"./index.ts"|"./dist/index.js"|g' package.json
+
+# ============================================
 # Stage 4: Final Runtime
 # ============================================
 FROM ${EASYCLAW_NODE_IMAGE}
@@ -271,14 +327,6 @@ COPY plugin/scripts/sandbox-agent.sh /usr/local/bin/sandbox-agent
 RUN chmod 755 /usr/local/bin/sandbox-agent \
     && chown root:root /usr/local/bin/sandbox-agent
 
-# ── Lockfile-keyed dependency installs ───────────────────────────────
-# npm ci layers keyed ONLY on package.json + lockfile, so source changes
-# (every release) don't reinstall the dep trees.
-COPY --chown=node:node plugin/package.json plugin/package-lock.json /app/team-orchestration/
-RUN --mount=type=cache,id=npm-cache,target=/root/.npm cd /app/team-orchestration && NODE_ENV=development npm ci
-COPY --chown=node:node plugin-email-channel/package.json plugin-email-channel/package-lock.json /app/email/
-RUN --mount=type=cache,id=npm-cache,target=/root/.npm cd /app/email && NODE_ENV=development npm ci
-
 # ── Volatile content (changes every release; keep LAST) ─────────────
 
 # EasyClaw runtime assets (compiled gateway + production node_modules).
@@ -303,46 +351,28 @@ ENV OPENCLAW_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 # Copy built Sidecar
 COPY --from=sidecar-builder --chown=node:node /build/publish /app/sidecar
 
-# Copy plugin (directory name must match manifest id). node_modules was
-# installed in the lockfile-keyed layer above; this COPY merges source over
-# it (plugin/node_modules is excluded from the context by .dockerignore).
-COPY --chown=node:node plugin /app/team-orchestration
-# Flowdown linter lib. Shipped to TWO places because two builds need it at
-# different relative paths (the repo keeps flowdown/lib and flowdown/runtime as
-# siblings; the Docker layout splits them):
-#   - /app/flowdown/lib  — the main plugin bundle's flowdown-lint.ts resolves
-#     `../../flowdown/lib` from /app/team-orchestration/src/tools.
-#   - /app/team-orchestration/flowdown/lib  — a SIBLING of .../flowdown/runtime,
-#     so flowdown/runtime/lib/lint-entry.ts's `../../lib/{parser,pass1,format}.js`
-#     resolves when build.mjs bundles the lint lib.
+# Plugin (directory name must match manifest id): production node_modules
+# from the lockfile-keyed stage, then the built bundle merged over it.
+# Externalised deps (bcryptjs, ...) are NOT in the bundle and must be
+# resolvable at runtime, hence the prod node_modules. The bundle ships with
+# flowdown/{lib,runtime} already in place (copied into the build stage);
+# /app/flowdown/lib is ALSO needed because the main bundle's flowdown-lint
+# resolves `../../flowdown/lib` relative to /app/team-orchestration/dist.
+COPY --from=plugin-prod-deps --chown=node:node /deps/node_modules /app/team-orchestration/node_modules
+COPY --from=plugin-build --chown=node:node /app/team-orchestration /app/team-orchestration
 COPY --chown=node:node flowdown/lib /app/flowdown/lib
-COPY --chown=node:node flowdown/lib /app/team-orchestration/flowdown/lib
-# Flowdown runtime CLI/SDK used by compiled flow artifacts and providers.
-COPY --chown=node:node flowdown/runtime /app/team-orchestration/flowdown/runtime
 # Version-tagged release notes read by the main-update skill at runtime.
 # Distinct from plugin/updates/ (the silent before_prompt_build channel).
 COPY --chown=node:node updates /app/team-orchestration/version-updates
-
-# Build minified plugin bundle and remove source files. Keep prod-only
-# node_modules: externalised deps (node-red, bcryptjs, ...) are NOT in the
-# bundle and must be resolvable at runtime — the lifecycle manager uses
-# `require.resolve("node-red/red.js")`. Mirrors the email-plugin pattern
-# below.
-RUN cd /app/team-orchestration \
-    && node scripts/build.mjs \
-    && rm -rf src/ index.ts index.js prompts/ tsconfig.json \
-    && echo 'const plugin = require("./dist/index.cjs"); module.exports = plugin;' > index.cjs \
-    && sed -i 's/"entry": "index.ts"/"entry": "index.cjs"/' openclaw.plugin.json \
-    && npm prune --omit=dev \
-    && mkdir -p node_modules \
-    && ln -sfn /app node_modules/openclaw
-# The shim is .cjs (not .js): plugin/package.json says "type":"module", so an
-# index.js shim parses as ESM and jiti's native path fails, dropping every
-# transitive require of openclaw's ESM dist chunks into the babel transform
-# (~30s + ~700MB on a cold k8s boot). A .cjs entry takes the loader's native
-# require fast-path end to end. The node_modules/openclaw symlink makes bare
-# "openclaw/plugin-sdk/*" specifiers resolve natively (parity with the
-# bare-metal deploy scripts); easy-models' symlink below chains through it.
+RUN ln -sfn /app /app/team-orchestration/node_modules/openclaw
+# The plugin entry is a .cjs shim (written in plugin-build): plugin/package.json
+# says "type":"module", so an index.js shim parses as ESM and jiti's native
+# path fails, dropping every transitive require of openclaw's ESM dist chunks
+# into the babel transform (~30s + ~700MB on a cold k8s boot). A .cjs entry
+# takes the loader's native require fast-path end to end. The
+# node_modules/openclaw symlink makes bare "openclaw/plugin-sdk/*" specifiers
+# resolve natively (parity with the bare-metal deploy scripts); easy-models'
+# symlink below chains through it.
 
 # Copy easy-models sibling plugin (owns curated catalogues for
 # anthropic/openai/openai-codex via api.registerProvider with unique ids
@@ -355,22 +385,11 @@ COPY --chown=node:node plugin/extensions/easy-models /app/easy-models
 RUN mkdir -p /app/easy-models/node_modules \
     && ln -s /app/team-orchestration/node_modules/openclaw /app/easy-models/node_modules/openclaw
 
-# Build the email channel bundle (source copied over the npm-ci layer, same
-# pattern as the plugin above). imapflow / mailparser / nodemailer are kept
-# external (dynamic-require + iconv-lite tables don't bundle cleanly) so we
-# retain production node_modules for them after build.
-# The package.json `openclaw.extensions` entry MUST be repointed at the built
-# bundle: discovery takes the package-extensions branch when that field
-# exists, and a declared-but-missing entry (index.ts is deleted below) drops
-# the plugin SILENTLY -- this is what broke the email channel on Docker
-# deployments (bare metal ships the TS source, so it never hit this).
-COPY --chown=node:node plugin-email-channel /app/email
-RUN cd /app/email \
-    && node scripts/build.mjs \
-    && rm -rf src/ index.ts test/ scripts/ docs/ tsconfig.json vitest.config.ts zod-repro*.mjs \
-    && sed -i 's|"entry": "index.ts"|"entry": "dist/index.js"|' openclaw.plugin.json \
-    && sed -i 's|"./index.ts"|"./dist/index.js"|g' package.json \
-    && npm prune --omit=dev
+# Email channel: production node_modules + built bundle, same split as the
+# plugin above. The entry-repointing and silent-drop trap are documented on
+# the email-build stage.
+COPY --from=email-prod-deps --chown=node:node /deps/node_modules /app/email/node_modules
+COPY --from=email-build --chown=node:node /app/email /app/email
 
 # Stamp build info (version + commit from build args; no .git in context)
 ARG BUILD_COMMIT
