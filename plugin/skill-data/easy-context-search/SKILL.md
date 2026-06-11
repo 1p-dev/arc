@@ -58,6 +58,16 @@ Each hit tells you:
 
 Results are grouped for readability: Fold uses dynamic score banding (clusters of similar-score hits stay together rather than being truncated mid-band); keyword sources return ranked lists.
 
+**Same-file Fold hits are grouped.** When several sections of one file match, the best one shows as the normal hit and the other spans hang off it inline:
+
+```
+[fold:agency-agent] 0.68 | crates/.../memory.rs:1249-1648
+  Implements cleanup operations for memories...
+  ↳ also in this file: :869-1268 0.65, :340-540 0.63
+```
+
+This is an annotation on a single result, not a new group — a file that matches in five places still counts as **one** result against the cap and frees the other slots for different files. The extra spans are ordered by score and trimmed to the top few (with a `+N more` overflow). Read a span directly with the file tool rather than re-searching the file.
+
 Errors and timeouts from any source are shown inline — the agent still gets results from the sources that answered in time.
 
 ## When to reach for narrower tools

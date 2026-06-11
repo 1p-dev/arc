@@ -62,6 +62,15 @@ export type FoldSearchResult = {
   created_at: string;
   line_start?: number;
   line_end?: number;
+  /**
+   * Same-file sibling sections the server grouped under this (best) hit
+   * (Fold >= 0.5.24). Same item shape, one level deep, up to five. Each entry
+   * carries its own line_start/line_end for targeted reads. Omitted when empty
+   * and absent entirely on older servers -- treat a missing key as "no extra
+   * sections", not an error. Do NOT dedupe results by file_path yourself: that
+   * discards the sections the server already grouped for you.
+   */
+  related_sections?: FoldSearchResult[];
 };
 
 export type FoldReindexResponse = {

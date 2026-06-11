@@ -70,6 +70,8 @@ const FOLD_RAW_FETCH = 10;
 const FOLD_BAND_WIDTH = 0.05;
 /** Hard ceiling per source even if banding wants more */
 const FOLD_HARD_CEILING = 10;
+/** How many grouped same-file sections to list under a hit (server caps at 5) */
+const FOLD_SECTIONS_SHOWN = 3;
 
 const ALL_FTS5_TYPES = [
   "job",
@@ -116,6 +118,13 @@ type UnifiedResult = {
   score?: number;
   path: string;
   snippet: string;
+  /**
+   * Extra sections of the SAME file that also matched, grouped by Fold under
+   * this (best) hit (server >= 0.5.24). Carried through so the agent sees a
+   * file matched in several places and can read each span directly, rather
+   * than us collapsing them to one line. Each entry is a line range + score.
+   */
+  sections?: Array<{ range: string; score?: number }>;
 };
 
 // ---------------------------------------------------------------------------
@@ -1033,6 +1042,13 @@ function firstSentence(text: string): string {
   return clean.slice(0, dot + 1);
 }
 
+/** Format a Fold hit's line span as a `:start-end` (or `:start`) suffix. */
+function foldLineRange(r: { line_start?: number; line_end?: number }): string {
+  if (r.line_start != null && r.line_end != null) return `:${r.line_start}-${r.line_end}`;
+  if (r.line_start != null) return `:${r.line_start}`;
+  return "";
+}
+
 async function searchFoldSource(
   source: ContextSource,
   query: string,
@@ -1055,25 +1071,31 @@ async function searchFoldSource(
   if (foldBefore) searchParams.before = foldBefore;
 
   const { results } = await client.search(slug, searchParams);
-  const mapped = results.map((r: FoldSearchResult) => {
+  const mapped = results.map((r: FoldSearchResult): UnifiedResult => {
     const filePath = (r.metadata?.file_path as string) ?? "";
-    const lineRange =
-      r.line_start != null && r.line_end != null
-        ? `:${r.line_start}-${r.line_end}`
-        : r.line_start != null
-          ? `:${r.line_start}`
-          : "";
-    const path = filePath ? `${filePath}${lineRange}` : r.title ?? "";
+    const path = filePath ? `${filePath}${foldLineRange(r)}` : r.title ?? "";
     const snippet = truncate(
       r.snippet || r.content || r.title || "",
       220,
     );
+
+    // Same-file sibling sections the server grouped under this best hit
+    // (Fold >= 0.5.24). Don't dedupe them away -- surface each span so the
+    // agent knows the file matched in several places and can read them
+    // directly. Field is absent on older servers, so this is a safe no-op.
+    const sections = (r.related_sections ?? [])
+      .map((s) => ({
+        range: foldLineRange(s) || (s.title ? `(${truncate(s.title, 40)})` : ""),
+        score: s.combined_score ?? s.score,
+      }))
+      .filter((s) => s.range);
 
     return {
       provider: `fold:${slug}`,
       score: r.combined_score ?? r.score,
       path,
       snippet,
+      ...(sections.length > 0 ? { sections } : {}),
     };
   });
 
@@ -1387,6 +1409,20 @@ function formatResults(opts: {
       const scoreStr = r.score != null ? ` ${r.score.toFixed(2)}` : "";
       lines.push(`[${providerTag}]${scoreStr} | ${r.path}`);
       lines.push(`  ${r.snippet}`);
+      // Same-file sections Fold grouped under this hit: list the extra spans so
+      // the agent can read each directly instead of re-searching the file.
+      // Most relevant first, trimmed to a few; note the overflow so the agent
+      // knows more exist without us flooding the result line.
+      if (r.sections && r.sections.length > 0) {
+        const ordered = [...r.sections].sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+        const shown = ordered.slice(0, FOLD_SECTIONS_SHOWN);
+        const spans = shown
+          .map((s) => `${s.range}${s.score != null ? ` ${s.score.toFixed(2)}` : ""}`)
+          .join(", ");
+        const overflow =
+          ordered.length > shown.length ? ` (+${ordered.length - shown.length} more)` : "";
+        lines.push(`  ↳ also in this file: ${spans}${overflow}`);
+      }
       lines.push("");
     }
 
