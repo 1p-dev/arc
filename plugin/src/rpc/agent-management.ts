@@ -1,3 +1,4 @@
+import { composeAgentsIntoConfig } from "../config-write.js";
 import * as fs from "fs/promises";
 import { writeConfigAtomic } from "../config-atomic-write.js";
 import * as nodePath from "path";
@@ -66,7 +67,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     try {
       const configPath = getConfigPath();
       const raw = await fs.readFile(configPath, "utf-8");
-      const config = JSON.parse(raw);
+      const config = composeAgentsIntoConfig(JSON.parse(raw));
 
       // Global tools config
       if (config?.tools) {
@@ -175,7 +176,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     const configPath = getConfigPath();
     let config: any;
     try {
-      config = JSON.parse(await fs.readFile(configPath, "utf-8"));
+      config = composeAgentsIntoConfig(JSON.parse(await fs.readFile(configPath, "utf-8")));
     } catch {
       respond(false, { error: "config_not_found" }); return;
     }
@@ -868,7 +869,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     const configPath = getConfigPath();
     let config: any;
     try {
-      config = JSON.parse(await fs.readFile(configPath, "utf-8"));
+      config = composeAgentsIntoConfig(JSON.parse(await fs.readFile(configPath, "utf-8")));
     } catch {
       respond(false, { error: "config_not_found" }); return;
     }
@@ -1007,6 +1008,12 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     //    site_admin write and clobber it. Write BEFORE responding so the
     //    success means the agent is actually gone from the running gateway.
     try {
+      // Remove the per-agent registration file first (OPENCLAW_AGENT_FILES):
+      // the write-through mirror only upserts, and a surviving agent.json
+      // would resurrect the agent on the next compose. Harmless no-op when
+      // the file does not exist. Usually already gone with the agentDir
+      // trash move above, but that move is best-effort.
+      await fs.unlink(statePath("agents", agentId, "agent.json")).catch(() => {});
       const { mutateConfigFile } = await import("../config-write.js");
       await mutateConfigFile((fresh) => {
         if (Array.isArray(fresh?.agents?.list)) {

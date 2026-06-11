@@ -8,6 +8,7 @@
  * Owner-gated: the calling agent must be the owner of the target
  * sandboxed agent (`ownerAgentId`, default "main").
  */
+import { composeAgentsIntoConfig } from "../config-write.js";
 import * as fs from "fs/promises";
 import { getConfigPath } from "../openclaw-paths.js";
 
@@ -33,7 +34,7 @@ type AgentEntry = {
 async function readAgentEntry(agentId: string): Promise<AgentEntry | null> {
   try {
     const raw = await fs.readFile(getConfigPath(), "utf-8");
-    const config = JSON.parse(raw);
+    const config = composeAgentsIntoConfig(JSON.parse(raw));
     const list = config?.agents?.list;
     if (!Array.isArray(list)) return null;
     return list.find((a: AgentEntry) => a.id === agentId) ?? null;

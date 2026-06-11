@@ -7,6 +7,7 @@
  * they've read it.
  */
 
+import { composeAgentsIntoConfig } from "../config-write.js";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { getConfigPath, getWorkspacesDir } from "../openclaw-paths.js";
@@ -38,8 +39,8 @@ export function createOnboardingCompleteTool(agentId: string) {
 
       let config: Record<string, any>;
       try {
-        config = JSON.parse(
-          await fs.readFile(getConfigPath(), "utf-8"),
+        config = composeAgentsIntoConfig(
+          JSON.parse(await fs.readFile(getConfigPath(), "utf-8")),
         );
       } catch {
         return { content: [{ type: "text", text: JSON.stringify({ error: "config_not_found" }) }] };

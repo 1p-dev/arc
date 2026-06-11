@@ -5,6 +5,7 @@
  * in a `voice-config.json` file inside the agent's workspace directory.
  */
 
+import { composeAgentsIntoConfig } from "./config-write.js";
 import * as fs from "fs";
 import * as path from "path";
 import { getConfigPath, getStateDir, getWorkspacesDir } from "./openclaw-paths.js";
@@ -86,7 +87,7 @@ function resolveWorkspace(agentId: string, stateDir?: string): string {
   // Try to read the config to find the workspace path.
   try {
     const configPath = path.join(base, "openclaw.json");
-    const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    const config = composeAgentsIntoConfig(JSON.parse(fs.readFileSync(configPath, "utf-8")));
     const agents = config?.agents?.list;
     if (Array.isArray(agents)) {
       const agent = agents.find((a: any) => a.id === agentId);

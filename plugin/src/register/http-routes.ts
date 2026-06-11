@@ -1,3 +1,4 @@
+import { composeAgentsIntoConfig } from "../config-write.js";
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as nodePath from "path";
@@ -125,7 +126,7 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
       let workspaceDir: string | undefined;
       for (const configPath of configCandidates) {
         try {
-          const config = JSON.parse(await fs.readFile(configPath, "utf-8"));
+          const config = composeAgentsIntoConfig(JSON.parse(await fs.readFile(configPath, "utf-8")));
           const agent = (config?.agents?.list ?? []).find(
             (a: any) => a?.id === agentId || (a?.default && agentId === "main"),
           );

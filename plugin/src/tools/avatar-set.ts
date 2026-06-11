@@ -6,6 +6,7 @@
  * Downloads the image if needed and writes it as avatar.webp to the agent's workspace.
  */
 
+import { composeAgentsIntoConfig } from "../config-write.js";
 import * as fs from "fs/promises";
 import { writeConfigAtomic } from "../config-atomic-write.js";
 import * as path from "path";
@@ -31,7 +32,7 @@ const AvatarSetInput = {
 
 async function readConfig(): Promise<Record<string, any> | null> {
   try {
-    return JSON.parse(await fs.readFile(getConfigPath(), "utf-8"));
+    return composeAgentsIntoConfig(JSON.parse(await fs.readFile(getConfigPath(), "utf-8")));
   } catch {
     return null;
   }

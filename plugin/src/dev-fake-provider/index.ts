@@ -14,6 +14,7 @@
 // Config writes use a verify-and-retry loop (see reconcileDevFakeConfig) so they
 // survive the other concurrent boot-time openclaw.json writers.
 
+import { composeAgentsIntoConfig } from "../config-write.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { writeConfigAtomic } from "../config-atomic-write.js";
@@ -69,7 +70,7 @@ async function readConfig(configPath: string, logger: Logger): Promise<OpenClawC
     return null; // no config yet
   }
   try {
-    return JSON.parse(raw) as OpenClawConfig;
+    return composeAgentsIntoConfig(JSON.parse(raw) as Record<string, any>) as OpenClawConfig;
   } catch (err) {
     logger.warn(
       `[dev-fake] could not parse ${configPath}: ${err instanceof Error ? err.message : String(err)}`,

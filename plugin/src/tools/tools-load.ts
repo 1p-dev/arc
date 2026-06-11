@@ -21,6 +21,7 @@
  * tool is a no-op -- detected and skipped without consuming a bump.
  */
 
+import { composeAgentsIntoConfig } from "../config-write.js";
 import { loadTools } from "../tools-visibility.js";
 import { getTool } from "../tool-registry.js";
 import { getToolset, listToolsets } from "../toolsets.js";
@@ -252,7 +253,7 @@ function asStringArray(value: unknown): string[] {
 async function readAgentToolAllowlist(agentId: string): Promise<Set<string> | null> {
   try {
     const raw = await fs.readFile(getConfigPath(), "utf-8");
-    const config = JSON.parse(raw) as {
+    const config = composeAgentsIntoConfig(JSON.parse(raw)) as {
       agents?: {
         list?: Array<{
           id?: string;

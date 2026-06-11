@@ -6,6 +6,7 @@ import {
   loadAuthProfileStoreForSecretsRuntime,
   replaceRuntimeAuthProfileStoreSnapshots,
 } from "../agents/auth-profiles.js";
+import { composeAgentsListFromFiles } from "../config/agent-files.js";
 import {
   clearRuntimeConfigSnapshot,
   setRuntimeConfigSnapshotRefreshHandler,
@@ -139,7 +140,13 @@ export async function prepareSecretsRuntimeSnapshot(params: {
 }): Promise<PreparedSecretsRuntimeSnapshot> {
   const runtimeEnv = mergeSecretsRuntimeEnv(params.env);
   const sourceConfig = structuredClone(params.config);
-  const resolvedConfig = structuredClone(params.config);
+  // Compose per-agent files into the RESOLVED side before anything derives
+  // from it (agent-dir enumeration for auth stores, the runtime snapshot).
+  // The SOURCE side stays at the on-disk shape -- write merge-patches project
+  // against it. No-op when OPENCLAW_AGENT_FILES is off or no files exist.
+  const resolvedConfig = composeAgentsListFromFiles(structuredClone(params.config), {
+    logger: console,
+  });
   const context = createResolverContext({
     sourceConfig,
     env: runtimeEnv,

@@ -29,6 +29,7 @@
 //
 // Idempotent: subsequent runs on a fresh config are no-ops.
 
+import { composeAgentsIntoConfig } from "./config-write.js";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
@@ -185,7 +186,7 @@ export async function checkAndFixModelRouting(params: {
 
   let config: unknown;
   try {
-    config = JSON.parse(raw);
+    config = composeAgentsIntoConfig(JSON.parse(raw) as Record<string, any>);
   } catch (err) {
     params.logger.warn(`[model-routing] could not parse ${configPath}: ${String(err)}`);
     return { scanned: false, edits: [], written: false };

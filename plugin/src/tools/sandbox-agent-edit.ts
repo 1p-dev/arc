@@ -12,6 +12,7 @@
  * This gives us one place to audit, one place to refuse, and one place
  * to extend when new editable aspects get added.
  */
+import { composeAgentsIntoConfig } from "../config-write.js";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { getConfigPath, workspaceDir } from "../openclaw-paths.js";
@@ -68,7 +69,7 @@ function sanitiseKnowledgePath(relPath: string): string | null {
 async function readSandboxUser(agentId: string): Promise<string | null> {
   try {
     const raw = await fs.readFile(getConfigPath(), "utf-8");
-    const config = JSON.parse(raw);
+    const config = composeAgentsIntoConfig(JSON.parse(raw));
     const list = config?.agents?.list;
     if (!Array.isArray(list)) return null;
     const entry = list.find((a: { id: string; sandbox?: { ssh?: { target?: string } } }) => a.id === agentId);

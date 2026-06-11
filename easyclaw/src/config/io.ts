@@ -16,6 +16,11 @@ import {
 import { sanitizeTerminalText } from "../terminal/safe-text.js";
 import { VERSION } from "../version.js";
 import { DuplicateAgentDirError, findDuplicateAgentDirs } from "./agent-dirs.js";
+import {
+  composeAgentsListFromFiles,
+  stripAgentsListForDisk,
+  syncAgentEntryFilesBestEffort,
+} from "./agent-files.js";
 import { maintainConfigBackups } from "./backup-rotation.js";
 import {
   clearConfigRecoveryAttempted,
@@ -802,12 +807,20 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
         deps.logger.warn(`Config warnings:\\n${details}`);
       }
       warnIfConfigFromFuture(validated.config, deps.logger);
+      // Merge per-agent files (<state>/agents/<id>/agent.json) into
+      // agents.list BEFORE the defaults pipeline so file-sourced entries get
+      // the same defaults/normalization as array entries. No-op (same
+      // reference) when OPENCLAW_AGENT_FILES is off or no files exist.
+      const composedConfig = composeAgentsListFromFiles(validated.config, {
+        env: deps.env,
+        logger: deps.logger,
+      });
       const cfg = applyTalkConfigNormalization(
         applyModelDefaults(
           applyCompactionDefaults(
             applyContextPruningDefaults(
               applyAgentDefaults(
-                applySessionDefaults(applyLoggingDefaults(applyMessageDefaults(validated.config))),
+                applySessionDefaults(applyLoggingDefaults(applyMessageDefaults(composedConfig))),
               ),
             ),
           ),
@@ -1453,7 +1466,13 @@ export function setRuntimeConfigSnapshot(
   config: OpenClawConfig,
   sourceConfig?: OpenClawConfig,
 ): void {
-  runtimeConfigSnapshot = config;
+  // The secrets-runtime refresh path pins snapshots from the config that was
+  // just written to disk, without re-running io.loadConfig() -- compose the
+  // per-agent files here too so the runtime view always includes them. The
+  // SOURCE snapshot stays uncomposed on purpose: it mirrors the on-disk file,
+  // and the write-time merge-patch projects against it. No-op (same
+  // reference) when OPENCLAW_AGENT_FILES is off or no files exist.
+  runtimeConfigSnapshot = composeAgentsListFromFiles(config, { logger: console });
   runtimeConfigSourceSnapshot = sourceConfig ?? null;
   clearConfigCache();
 }
@@ -1584,7 +1603,17 @@ export async function writeConfigFile(
   }
   const sameConfigPath =
     options.expectedConfigPath === undefined || options.expectedConfigPath === io.configPath;
-  await io.writeConfigFile(nextCfg, {
+  // Write-through mirror: every config write syncs its agents.list entries
+  // into the per-agent files BEFORE the disk write (upsert only -- never
+  // deletes, so a writer that raced with a stale array read cannot drop
+  // agents from the file layer). Best-effort: a mirror failure must not fail
+  // the config write. In "only" mode the disk copy then carries no
+  // agents.list at all -- the files are the sole store.
+  if (sameConfigPath) {
+    syncAgentEntryFilesBestEffort(nextCfg, { logger: console });
+  }
+  const diskCfg = sameConfigPath ? stripAgentsListForDisk(nextCfg) : nextCfg;
+  await io.writeConfigFile(diskCfg, {
     envSnapshotForRestore: sameConfigPath ? options.envSnapshotForRestore : undefined,
     unsetPaths: options.unsetPaths,
   });
@@ -1593,7 +1622,11 @@ export async function writeConfigFile(
   const refreshHandler = runtimeConfigSnapshotRefreshHandler;
   if (refreshHandler) {
     try {
-      const refreshed = await refreshHandler.refresh({ sourceConfig: nextCfg });
+      // diskCfg, not nextCfg: the source side of the snapshot pair always
+      // mirrors the on-disk shape (no agents.list in "only" mode); the
+      // runtime side gets the per-agent files composed back in by
+      // setRuntimeConfigSnapshot / prepareSecretsRuntimeSnapshot.
+      const refreshed = await refreshHandler.refresh({ sourceConfig: diskCfg });
       if (refreshed) {
         return;
       }
@@ -1614,7 +1647,7 @@ export async function writeConfigFile(
     // Refresh both snapshots from disk atomically so follow-up reads get normalized config and
     // subsequent writes still get secret-preservation merge-patch (hadBothSnapshots stays true).
     const fresh = io.loadConfig();
-    setRuntimeConfigSnapshot(fresh, nextCfg);
+    setRuntimeConfigSnapshot(fresh, diskCfg);
     return;
   }
   if (hadRuntimeSnapshot) {

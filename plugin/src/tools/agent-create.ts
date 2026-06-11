@@ -4,7 +4,7 @@ import { execFile as execFileCb } from "child_process";
 import { promisify } from "util";
 import { AgentCreateInput } from "../tool-schemas.js";
 import { getConfigPath, statePath, workspaceDir } from "../openclaw-paths.js";
-import { mutateConfigFile, SKIP_WRITE } from "../config-write.js";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config-write.js";
 
 const execFile = promisify(execFileCb);
 
@@ -143,7 +143,7 @@ function agentDir(agentId: string): string {
 async function readConfigOrNull(): Promise<Record<string, any> | null> {
   try {
     const raw = await fs.readFile(getConfigPath(), "utf-8");
-    return JSON.parse(raw);
+    return composeAgentsIntoConfig(JSON.parse(raw));
   } catch {
     return null;
   }

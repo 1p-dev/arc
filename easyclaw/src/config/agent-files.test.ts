@@ -1,0 +1,360 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  AGENT_FILE_SCHEMA_VERSION,
+  agentFilePath,
+  agentFilesEnabled,
+  agentFilesMode,
+  composeAgentsListFromFiles,
+  deleteAgentEntryFile,
+  listAgentEntryFiles,
+  stripAgentsListForDisk,
+  syncAgentEntryFilesBestEffort,
+  writeAgentEntryFileIfChanged,
+} from "./agent-files.js";
+import { AGENTS_BACKUP_BASENAME, migrateAgentsListToFiles } from "./agent-files-migrate.js";
+import type { OpenClawConfig } from "./types.js";
+
+let tmpDir: string;
+let env: NodeJS.ProcessEnv;
+
+function writeRawAgentFile(agentDirName: string, content: string): string {
+  const dir = path.join(tmpDir, "agents", agentDirName);
+  fs.mkdirSync(dir, { recursive: true });
+  const filePath = path.join(dir, "agent.json");
+  fs.writeFileSync(filePath, content, "utf-8");
+  return filePath;
+}
+
+function writeAgentFile(agentDirName: string, agent: Record<string, unknown>): string {
+  return writeRawAgentFile(
+    agentDirName,
+    `${JSON.stringify({ schemaVersion: AGENT_FILE_SCHEMA_VERSION, agent }, null, 2)}\n`,
+  );
+}
+
+function baseConfig(): OpenClawConfig {
+  return {
+    agents: {
+      list: [
+        { id: "main", default: true, name: "Main" },
+        { id: "helper", name: "Helper" },
+      ],
+    },
+  } as OpenClawConfig;
+}
+
+beforeEach(() => {
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-files-test-"));
+  env = { OPENCLAW_AGENT_FILES: "1", OPENCLAW_STATE_DIR: tmpDir };
+});
+
+afterEach(() => {
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+describe("agentFilesEnabled / agentFilesMode", () => {
+  it("is off by default and on for truthy values", () => {
+    expect(agentFilesEnabled({})).toBe(false);
+    expect(agentFilesEnabled({ OPENCLAW_AGENT_FILES: "0" })).toBe(false);
+    expect(agentFilesEnabled({ OPENCLAW_AGENT_FILES: "false" })).toBe(false);
+    expect(agentFilesEnabled({ OPENCLAW_AGENT_FILES: "1" })).toBe(true);
+    expect(agentFilesEnabled({ OPENCLAW_AGENT_FILES: "true" })).toBe(true);
+    expect(agentFilesEnabled({ OPENCLAW_AGENT_FILES: "on" })).toBe(true);
+  });
+
+  it("parses the three modes", () => {
+    expect(agentFilesMode({})).toBe("off");
+    expect(agentFilesMode({ OPENCLAW_AGENT_FILES: "1" })).toBe("dual");
+    expect(agentFilesMode({ OPENCLAW_AGENT_FILES: "only" })).toBe("only");
+    expect(agentFilesMode({ OPENCLAW_AGENT_FILES: "files-only" })).toBe("only");
+  });
+});
+
+describe("stripAgentsListForDisk", () => {
+  it("removes only the list in only mode, keeping other agents keys", () => {
+    const cfg = {
+      agents: { defaults: { model: { primary: "x/y" } }, list: [{ id: "main" }] },
+    } as OpenClawConfig;
+    const stripped = stripAgentsListForDisk(cfg, { OPENCLAW_AGENT_FILES: "only" });
+    expect(stripped.agents?.list).toBeUndefined();
+    expect((stripped.agents?.defaults?.model as { primary?: string })?.primary).toBe("x/y");
+    // input untouched
+    expect(cfg.agents?.list).toHaveLength(1);
+  });
+
+  it("is a no-op (same reference) outside only mode", () => {
+    const cfg = baseConfig();
+    expect(stripAgentsListForDisk(cfg, { OPENCLAW_AGENT_FILES: "1" })).toBe(cfg);
+    expect(stripAgentsListForDisk(cfg, {})).toBe(cfg);
+  });
+});
+
+describe("composeAgentsListFromFiles", () => {
+  it("returns the same reference when the gate is off", () => {
+    writeAgentFile("helper", { id: "helper", name: "FromFile" });
+    const cfg = baseConfig();
+    const composed = composeAgentsListFromFiles(cfg, {
+      env: { ...env, OPENCLAW_AGENT_FILES: "0" },
+    });
+    expect(composed).toBe(cfg);
+  });
+
+  it("returns the same reference when no files exist", () => {
+    const cfg = baseConfig();
+    const composed = composeAgentsListFromFiles(cfg, { env });
+    expect(composed).toBe(cfg);
+  });
+
+  it("file wins by id, replaced in place with array order preserved", () => {
+    writeAgentFile("helper", { id: "helper", name: "FromFile" });
+    const composed = composeAgentsListFromFiles(baseConfig(), { env });
+    expect(composed.agents?.list?.map((entry) => entry.id)).toEqual(["main", "helper"]);
+    expect(composed.agents?.list?.[1]?.name).toBe("FromFile");
+    expect(composed.agents?.list?.[0]?.name).toBe("Main");
+  });
+
+  it("appends file-only agents sorted by id", () => {
+    writeAgentFile("zeta", { id: "zeta", name: "Zeta" });
+    writeAgentFile("alpha", { id: "alpha", name: "Alpha" });
+    const composed = composeAgentsListFromFiles(baseConfig(), { env });
+    expect(composed.agents?.list?.map((entry) => entry.id)).toEqual([
+      "main",
+      "helper",
+      "alpha",
+      "zeta",
+    ]);
+  });
+
+  it("skips invalid files but composes the valid ones", () => {
+    writeRawAgentFile("broken", "{ not json");
+    writeRawAgentFile("nowrap", `${JSON.stringify({ id: "nowrap" })}\n`);
+    writeAgentFile("bad-schema", { id: "bad-schema", bogusUnknownKey: true });
+    writeAgentFile("mismatch", { id: "other-id", name: "Mismatch" });
+    writeAgentFile("good", { id: "good", name: "Good" });
+    const warnings: string[] = [];
+    const composed = composeAgentsListFromFiles(baseConfig(), {
+      env,
+      logger: { warn: (msg: string) => warnings.push(msg) },
+    });
+    expect(composed.agents?.list?.map((entry) => entry.id)).toEqual(["main", "helper", "good"]);
+    expect(warnings.length).toBe(4);
+  });
+
+  it("allows file-only agents that share another agent's workspace", () => {
+    // e.g. a voice agent deliberately rides the main agent's workspace --
+    // the gateway only rejects duplicate agentDirs, never shared workspaces.
+    writeAgentFile("voice", { id: "voice", workspace: "/ws/main" });
+    const cfg = {
+      agents: { list: [{ id: "main", default: true, workspace: "/ws/main" }] },
+    } as OpenClawConfig;
+    const composed = composeAgentsListFromFiles(cfg, { env });
+    expect(composed.agents?.list?.map((entry) => entry.id)).toEqual(["main", "voice"]);
+  });
+
+  it("skips a file-only agent whose explicit agentDir collides", () => {
+    writeAgentFile("clone", { id: "clone", agentDir: "/state/agents/main" });
+    const cfg = {
+      agents: { list: [{ id: "main", default: true, agentDir: "/state/agents/main" }] },
+    } as OpenClawConfig;
+    const warnings: string[] = [];
+    const composed = composeAgentsListFromFiles(cfg, {
+      env,
+      logger: { warn: (msg: string) => warnings.push(msg) },
+    });
+    expect(composed.agents?.list?.map((entry) => entry.id)).toEqual(["main"]);
+    expect(warnings.length).toBe(1);
+  });
+
+  it("does not mutate the input config", () => {
+    writeAgentFile("zeta", { id: "zeta" });
+    const cfg = baseConfig();
+    composeAgentsListFromFiles(cfg, { env });
+    expect(cfg.agents?.list?.length).toBe(2);
+  });
+});
+
+describe("writeAgentEntryFileIfChanged / deleteAgentEntryFile", () => {
+  it("writes once, skips unchanged, rewrites on change", () => {
+    expect(writeAgentEntryFileIfChanged({ id: "fresh", name: "A" }, env)).toBe(true);
+    expect(writeAgentEntryFileIfChanged({ id: "fresh", name: "A" }, env)).toBe(false);
+    expect(writeAgentEntryFileIfChanged({ id: "fresh", name: "B" }, env)).toBe(true);
+    const { entries } = listAgentEntryFiles(env);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.name).toBe("B");
+  });
+
+  it("delete removes the file and tolerates a missing one", () => {
+    writeAgentEntryFileIfChanged({ id: "doomed" }, env);
+    expect(fs.existsSync(agentFilePath("doomed", env))).toBe(true);
+    deleteAgentEntryFile("doomed", env);
+    expect(fs.existsSync(agentFilePath("doomed", env))).toBe(false);
+    deleteAgentEntryFile("doomed", env); // no throw
+  });
+});
+
+describe("syncAgentEntryFilesBestEffort", () => {
+  it("upserts every entry and never deletes existing files", () => {
+    writeAgentFile("orphan", { id: "orphan", name: "Orphan" });
+    const written = syncAgentEntryFilesBestEffort(baseConfig(), { env });
+    expect(written).toBe(2);
+    const { entries } = listAgentEntryFiles(env);
+    expect(entries.map((entry) => entry.id).sort()).toEqual(["helper", "main", "orphan"]);
+  });
+
+  it("is a no-op when the gate is off", () => {
+    const written = syncAgentEntryFilesBestEffort(baseConfig(), {
+      env: { ...env, OPENCLAW_AGENT_FILES: "" },
+    });
+    expect(written).toBe(0);
+    expect(listAgentEntryFiles(env).entries).toHaveLength(0);
+  });
+});
+
+describe("migrateAgentsListToFiles", () => {
+  const quiet = { info: () => {}, warn: () => {} };
+
+  function configPathInTmp(): string {
+    const configPath = path.join(tmpDir, "openclaw.json");
+    fs.writeFileSync(configPath, "{}\n", "utf-8");
+    return configPath;
+  }
+
+  it("returns null when the gate is off", async () => {
+    const result = await migrateAgentsListToFiles({
+      config: baseConfig(),
+      configPath: configPathInTmp(),
+      env: { ...env, OPENCLAW_AGENT_FILES: "0" },
+      logger: quiet,
+    });
+    expect(result).toBeNull();
+  });
+
+  it("splits entries verbatim, verifies, and is idempotent", async () => {
+    const configPath = configPathInTmp();
+    const first = await migrateAgentsListToFiles({
+      config: baseConfig(),
+      configPath,
+      env,
+      logger: quiet,
+    });
+    expect(first).toEqual({
+      total: 2,
+      written: 2,
+      prunedFromConfig: 0,
+      rematerialized: 0,
+      divergence: [],
+    });
+
+    // Composed view now equals the array (file content is a verbatim copy).
+    const composed = composeAgentsListFromFiles(baseConfig(), { env });
+    expect(composed.agents?.list).toEqual(baseConfig().agents?.list);
+
+    // A config backup snapshot landed in the .bak ring.
+    expect(fs.existsSync(`${configPath}.bak`)).toBe(true);
+
+    const second = await migrateAgentsListToFiles({
+      config: baseConfig(),
+      configPath,
+      env,
+      logger: quiet,
+    });
+    expect(second).toEqual({
+      total: 2,
+      written: 0,
+      prunedFromConfig: 0,
+      rematerialized: 0,
+      divergence: [],
+    });
+  });
+
+  it("dual mode rematerializes file-only agents into the on-disk array", async () => {
+    writeAgentFile("extra", { id: "extra", name: "Extra" });
+    const configPath = path.join(tmpDir, "openclaw.json");
+    fs.writeFileSync(configPath, `${JSON.stringify({ agents: { list: baseConfig().agents?.list } }, null, 2)}\n`, "utf-8");
+    const result = await migrateAgentsListToFiles({
+      config: baseConfig(),
+      configPath,
+      env,
+      logger: quiet,
+    });
+    expect(result?.divergence).toEqual(["file-only: extra"]);
+    expect(result?.rematerialized).toBe(1);
+    const rawDoc = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    expect(rawDoc.agents.list.map((entry: { id: string }) => entry.id)).toEqual([
+      "main",
+      "helper",
+      "extra",
+    ]);
+    expect(fs.existsSync(agentFilePath("extra", env))).toBe(true);
+  });
+
+  it("only mode prunes the array, keeps a standing backup, and is idempotent", async () => {
+    const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+    const configPath = path.join(tmpDir, "openclaw.json");
+    const original = {
+      agents: { defaults: { model: { primary: "x/y" } }, list: baseConfig().agents?.list },
+      gateway: { port: 18789 },
+    };
+    fs.writeFileSync(configPath, `${JSON.stringify(original, null, 2)}\n`, "utf-8");
+
+    const first = await migrateAgentsListToFiles({
+      config: baseConfig(),
+      configPath,
+      env: onlyEnv,
+      logger: quiet,
+    });
+    expect(first?.written).toBe(2);
+    expect(first?.prunedFromConfig).toBe(2);
+    expect(first?.divergence).toEqual([]);
+
+    // Array gone from disk; everything else intact.
+    const rawDoc = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    expect(rawDoc.agents.list).toBeUndefined();
+    expect(rawDoc.agents.defaults.model.primary).toBe("x/y");
+    expect(rawDoc.gateway.port).toBe(18789);
+
+    // Standing backup holds the pruned list verbatim.
+    const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
+    const backup = JSON.parse(fs.readFileSync(backupPath, "utf-8"));
+    expect(backup.agents.map((entry: { id: string }) => entry.id)).toEqual(["main", "helper"]);
+
+    // The composed view still serves both agents from files alone.
+    const composed = composeAgentsListFromFiles(
+      { agents: { defaults: original.agents.defaults } } as OpenClawConfig,
+      { env: onlyEnv },
+    );
+    expect(composed.agents?.list?.map((entry) => entry.id)).toEqual(["helper", "main"]);
+
+    // Second boot: nothing to write, nothing to prune, no divergence noise.
+    const second = await migrateAgentsListToFiles({
+      config: { agents: { defaults: original.agents.defaults } } as OpenClawConfig,
+      configPath,
+      env: onlyEnv,
+      logger: quiet,
+    });
+    expect(second).toEqual({
+      total: 0,
+      written: 0,
+      prunedFromConfig: 0,
+      rematerialized: 0,
+      divergence: [],
+    });
+
+    // Downgrade path: boot in dual mode rematerializes the array from files.
+    const downgrade = await migrateAgentsListToFiles({
+      config: { agents: { defaults: original.agents.defaults } } as OpenClawConfig,
+      configPath,
+      env,
+      logger: quiet,
+    });
+    expect(downgrade?.rematerialized).toBe(2);
+    const restored = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    expect(restored.agents.list.map((entry: { id: string }) => entry.id).sort()).toEqual([
+      "helper",
+      "main",
+    ]);
+  });
+});

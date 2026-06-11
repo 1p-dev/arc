@@ -9,6 +9,7 @@
 // overwritten contains secret fields, the existing secret values are
 // preserved — the import never wipes live credentials.
 
+import { composeAgentsIntoConfig } from "../config-write.js";
 import { readdirSync, readFileSync, statSync, mkdirSync, copyFileSync, existsSync } from "node:fs";
 import { writeConfigAtomicSync } from "../config-atomic-write.js";
 import { dirname, join, relative } from "node:path";
@@ -224,7 +225,7 @@ interface OpenClawAgentEntry {
 
 function readOpenClawConfig(): Record<string, unknown> {
   const raw = readFileSync(getConfigPath(), "utf-8");
-  return JSON.parse(raw) as Record<string, unknown>;
+  return composeAgentsIntoConfig(JSON.parse(raw) as Record<string, any>) as Record<string, unknown>;
 }
 
 function writeOpenClawConfig(config: Record<string, unknown>): void {

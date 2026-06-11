@@ -11,6 +11,7 @@
  * in the hot path -- no SIGUSR1 needed). Run health monitor + cron are not
  * affected by tool changes.
  */
+import { composeAgentsIntoConfig } from "../config-write.js";
 import * as fs from "fs/promises";
 import { writeConfigAtomic } from "../config-atomic-write.js";
 import { getConfigPath } from "../openclaw-paths.js";
@@ -166,7 +167,7 @@ function sanitiseList(value: unknown): string[] {
 async function readCurrentAgentTools(agentId: string): Promise<ResolvedToolConfig> {
   try {
     const raw = await fs.readFile(getConfigPath(), "utf-8");
-    const config = JSON.parse(raw);
+    const config = composeAgentsIntoConfig(JSON.parse(raw));
     const entry = (config?.agents?.list ?? []).find((a: any) => a.id === agentId);
     return (entry?.tools as ResolvedToolConfig | undefined) ?? {};
   } catch {
@@ -206,7 +207,7 @@ async function reconcileAgentTools(
   }
   let config: any;
   try {
-    config = JSON.parse(raw);
+    config = composeAgentsIntoConfig(JSON.parse(raw));
   } catch (err) {
     logger.warn(`agent.tools.set: failed to parse openclaw.json: ${String(err)}`);
     return {};

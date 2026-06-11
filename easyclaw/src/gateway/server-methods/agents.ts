@@ -25,6 +25,7 @@ import {
   listAgentEntries,
   pruneAgentConfig,
 } from "../../commands/agents.config.js";
+import { deleteAgentEntryFile } from "../../config/agent-files.js";
 import { loadConfig, writeConfigFile } from "../../config/config.js";
 import { resolveSessionTranscriptsDirForAgent } from "../../config/sessions/paths.js";
 import { sameFileIdentity } from "../../infra/file-identity.js";
@@ -644,6 +645,11 @@ export const agentsHandlers: GatewayRequestHandlers = {
     const sessionsDir = resolveSessionTranscriptsDirForAgent(agentId);
 
     const result = pruneAgentConfig(cfg, agentId);
+    // Remove the per-agent registration file BEFORE the config write: the
+    // write-through mirror only upserts, and a surviving agent.json would
+    // resurrect the agent on the next compose (e.g. when deleteFiles=false
+    // keeps the agent dir around).
+    deleteAgentEntryFile(agentId);
     await writeConfigFile(result.config);
 
     if (deleteFiles) {

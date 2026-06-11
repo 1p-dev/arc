@@ -1,4 +1,5 @@
 import { resolveAgentDir, resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
+import { deleteAgentEntryFile } from "../config/agent-files.js";
 import { writeConfigFile } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
 import { resolveSessionTranscriptsDirForAgent } from "../config/sessions.js";
@@ -70,6 +71,9 @@ export async function agentsDeleteCommand(
   const sessionsDir = resolveSessionTranscriptsDirForAgent(agentId);
 
   const result = pruneAgentConfig(cfg, agentId);
+  // The write-through mirror only upserts; remove the per-agent file
+  // explicitly or a surviving agent.json resurrects the agent on compose.
+  deleteAgentEntryFile(agentId);
   await writeConfigFile(result.config);
   if (!opts.json) {
     logConfigUpdated(runtime);

@@ -1,0 +1,302 @@
+// Per-agent registration files: <state>/agents/<id>/agent.json.
+//
+// Each file holds ONE agents.list[] entry (same schema), wrapped in
+// { schemaVersion, agent }. The composed runtime view merges these files into
+// the legacy `agents.list` array at read time (file wins by id), and config
+// writes mirror array entries back into the files (upsert only -- the mirror
+// NEVER deletes a file, so a writer holding a stale array read cannot
+// propagate a lost-update into the file layer; files are the anti-clobber
+// backstop). Explicit deletes go through deleteAgentEntryFile.
+//
+// Why: the agents.list array in openclaw.json is one document mutated by many
+// writers -- concurrent read-modify-write cycles silently drop each other's
+// entries (arrays merge wholesale), and one malformed entry fails the whole
+// strict-schema config, crash-looping the gateway. Per-agent files make
+// concurrent creates safe by construction and shrink the blast radius of a
+// bad entry to that one agent. See planning/agent-storage-redesign.md.
+//
+// Gated by OPENCLAW_AGENT_FILES (opt-in: "1"/"true"/"yes"/"on"). When the
+// gate is off, or no files exist, every function here is a no-op and
+// composeAgentsListFromFiles returns its input untouched (same reference) --
+// the legacy behavior is bit-identical.
+
+import fs from "node:fs";
+import path from "node:path";
+import { normalizeAgentId } from "../routing/session-key.js";
+import type { OpenClawConfig } from "./config.js";
+import { resolveStateDir } from "./paths.js";
+import { AgentEntrySchema } from "./zod-schema.agent-runtime.js";
+
+export type AgentEntry = NonNullable<NonNullable<OpenClawConfig["agents"]>["list"]>[number];
+
+export const AGENT_FILE_BASENAME = "agent.json";
+export const AGENT_FILE_SCHEMA_VERSION = 1;
+
+type AgentFileLogger = Pick<typeof console, "warn">;
+
+export type AgentFilesMode = "off" | "dual" | "only";
+
+/**
+ * OPENCLAW_AGENT_FILES modes:
+ * - unset/"0"/"false"  -> "off":  legacy behavior, array in openclaw.json only.
+ * - "1"/"true"/...     -> "dual": files are authoritative at read; every write
+ *                         mirrors into files AND keeps the array in lockstep
+ *                         (rollback to any pre-agent-files build is lossless).
+ * - "only"             -> "only": agents live in files only; agents.list is
+ *                         stripped from every disk write and pruned from the
+ *                         config at boot (a standing copy is kept in
+ *                         openclaw-agents-backup.json). Downgrade path: set
+ *                         "1" and reboot -- the migrator rematerializes the
+ *                         array from the files. Never jump "only" -> "off".
+ */
+export function agentFilesMode(env: NodeJS.ProcessEnv = process.env): AgentFilesMode {
+  const raw = (env.OPENCLAW_AGENT_FILES ?? "").trim().toLowerCase();
+  if (raw === "only" || raw === "files-only") return "only";
+  if (raw === "1" || raw === "true" || raw === "yes" || raw === "on") return "dual";
+  return "off";
+}
+
+export function agentFilesEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return agentFilesMode(env) !== "off";
+}
+
+/**
+ * In "only" mode the on-disk openclaw.json carries no agents.list -- entries
+ * live in the per-agent files. Returns the input untouched in other modes or
+ * when there is no list to strip.
+ */
+export function stripAgentsListForDisk(
+  cfg: OpenClawConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): OpenClawConfig {
+  if (agentFilesMode(env) !== "only") {
+    return cfg;
+  }
+  if (!cfg.agents || !Array.isArray(cfg.agents.list)) {
+    return cfg;
+  }
+  const agents = { ...cfg.agents };
+  delete agents.list;
+  return { ...cfg, agents };
+}
+
+export function resolveAgentsDir(env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(resolveStateDir(env), "agents");
+}
+
+export function agentFilePath(agentId: string, env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(resolveAgentsDir(env), agentId, AGENT_FILE_BASENAME);
+}
+
+export type AgentEntryFileReadResult = {
+  entries: AgentEntry[];
+  issues: string[];
+};
+
+/**
+ * Scan <state>/agents/<dir>/agent.json. Invalid files (bad JSON, schema
+ * failure, id/dir mismatch) are skipped with an issue string -- one bad file
+ * must never prevent the rest of the platform from loading.
+ */
+export function listAgentEntryFiles(env: NodeJS.ProcessEnv = process.env): AgentEntryFileReadResult {
+  const result: AgentEntryFileReadResult = { entries: [], issues: [] };
+  const agentsDir = resolveAgentsDir(env);
+  let dirs: fs.Dirent[];
+  try {
+    dirs = fs.readdirSync(agentsDir, { withFileTypes: true });
+  } catch {
+    return result;
+  }
+  for (const dirent of dirs) {
+    if (!dirent.isDirectory()) {
+      continue;
+    }
+    const filePath = path.join(agentsDir, dirent.name, AGENT_FILE_BASENAME);
+    let raw: string;
+    try {
+      raw = fs.readFileSync(filePath, "utf-8");
+    } catch {
+      continue; // no agent.json in this dir -- normal for unmigrated agents
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (err) {
+      result.issues.push(`${filePath}: invalid JSON (${String(err)})`);
+      continue;
+    }
+    const wrapper = parsed as { schemaVersion?: unknown; agent?: unknown };
+    if (typeof wrapper !== "object" || wrapper === null || wrapper.agent === undefined) {
+      result.issues.push(`${filePath}: missing "agent" field`);
+      continue;
+    }
+    const validated = AgentEntrySchema.safeParse(wrapper.agent);
+    if (!validated.success) {
+      const detail = validated.error.issues
+        .map((iss) => `${iss.path.join(".") || "<root>"}: ${iss.message}`)
+        .join("; ");
+      result.issues.push(`${filePath}: schema validation failed (${detail})`);
+      continue;
+    }
+    const entry = validated.data as AgentEntry;
+    if (normalizeAgentId(entry.id) !== normalizeAgentId(dirent.name)) {
+      result.issues.push(
+        `${filePath}: agent id "${entry.id}" does not match directory "${dirent.name}"`,
+      );
+      continue;
+    }
+    result.entries.push(entry);
+  }
+  return result;
+}
+
+/**
+ * Merge per-agent files into cfg.agents.list. File wins by id (replaced in
+ * place, array order preserved); file-only agents are appended sorted by id.
+ * Returns the input untouched (same reference) when the gate is off or no
+ * files exist, so legacy behavior stays bit-identical.
+ */
+export function composeAgentsListFromFiles(
+  cfg: OpenClawConfig,
+  opts: { env?: NodeJS.ProcessEnv; logger?: AgentFileLogger } = {},
+): OpenClawConfig {
+  const env = opts.env ?? process.env;
+  if (!agentFilesEnabled(env)) {
+    return cfg;
+  }
+  const { entries, issues } = listAgentEntryFiles(env);
+  for (const issue of issues) {
+    opts.logger?.warn(`agent-files: skipping invalid agent file -- ${issue}`);
+  }
+  if (entries.length === 0) {
+    return cfg;
+  }
+
+  const list = Array.isArray(cfg.agents?.list) ? cfg.agents.list : [];
+  const byId = new Map<string, AgentEntry>();
+  for (const entry of entries) {
+    byId.set(normalizeAgentId(entry.id), entry);
+  }
+
+  const merged: AgentEntry[] = list.map((arrayEntry) => {
+    const id = arrayEntry?.id ? normalizeAgentId(arrayEntry.id) : "";
+    const fileEntry = id ? byId.get(id) : undefined;
+    if (fileEntry) {
+      byId.delete(id);
+      return structuredClone(fileEntry);
+    }
+    return arrayEntry;
+  });
+
+  // File-only agents (not in the array). Guard the one duplicate vector that
+  // would crash config load (DuplicateAgentDirError): an explicit agentDir
+  // colliding with an existing entry's. Shared WORKSPACES are legitimate
+  // (e.g. a voice agent riding the main agent's workspace) and the gateway
+  // allows them -- do not block on workspace. Id collisions are handled by
+  // the replace above; default agentDirs derive from the id so they cannot
+  // collide across distinct ids.
+  const explicitAgentDirs = new Set<string>();
+  for (const entry of merged) {
+    if (typeof entry?.agentDir === "string") explicitAgentDirs.add(entry.agentDir);
+  }
+  const fileOnly = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+  for (const entry of fileOnly) {
+    if (typeof entry.agentDir === "string" && explicitAgentDirs.has(entry.agentDir)) {
+      opts.logger?.warn(
+        `agent-files: skipping file-only agent "${entry.id}" -- its agentDir collides with another agent`,
+      );
+      continue;
+    }
+    if (typeof entry.agentDir === "string") explicitAgentDirs.add(entry.agentDir);
+    merged.push(structuredClone(entry));
+  }
+
+  return {
+    ...cfg,
+    agents: {
+      ...cfg.agents,
+      list: merged,
+    },
+  };
+}
+
+function serializeAgentFile(entry: AgentEntry): string {
+  return `${JSON.stringify(
+    { schemaVersion: AGENT_FILE_SCHEMA_VERSION, agent: entry },
+    null,
+    2,
+  )}\n`;
+}
+
+/**
+ * Atomically write one agent's file if its content changed. Returns true when
+ * a write happened. Creates the agent dir if needed.
+ */
+export function writeAgentEntryFileIfChanged(
+  entry: AgentEntry,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const id = normalizeAgentId(entry.id);
+  if (!id) {
+    return false;
+  }
+  const filePath = agentFilePath(id, env);
+  const next = serializeAgentFile(entry);
+  try {
+    const current = fs.readFileSync(filePath, "utf-8");
+    if (current === next) {
+      return false;
+    }
+  } catch {
+    // missing or unreadable -- write it
+  }
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, next, "utf-8");
+  fs.renameSync(tmp, filePath);
+  return true;
+}
+
+/** Remove one agent's file. The only deletion path -- the mirror never deletes. */
+export function deleteAgentEntryFile(agentId: string, env: NodeJS.ProcessEnv = process.env): void {
+  const id = normalizeAgentId(agentId);
+  if (!id) {
+    return;
+  }
+  try {
+    fs.unlinkSync(agentFilePath(id, env));
+  } catch {
+    // already gone -- fine
+  }
+}
+
+/**
+ * Upsert-only mirror: sync every agents.list entry of the given config into
+ * its per-agent file. Never deletes files (a stale array must not be able to
+ * remove agents from the file layer). Best-effort by design -- a mirror
+ * failure must never fail the config write that triggered it.
+ */
+export function syncAgentEntryFilesBestEffort(
+  cfg: OpenClawConfig,
+  opts: { env?: NodeJS.ProcessEnv; logger?: AgentFileLogger } = {},
+): number {
+  const env = opts.env ?? process.env;
+  if (!agentFilesEnabled(env)) {
+    return 0;
+  }
+  const list = Array.isArray(cfg.agents?.list) ? cfg.agents.list : [];
+  let written = 0;
+  for (const entry of list) {
+    if (!entry?.id) {
+      continue;
+    }
+    try {
+      if (writeAgentEntryFileIfChanged(entry, env)) {
+        written += 1;
+      }
+    } catch (err) {
+      opts.logger?.warn(`agent-files: failed to mirror agent "${entry.id}": ${String(err)}`);
+    }
+  }
+  return written;
+}

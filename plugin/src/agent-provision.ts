@@ -10,6 +10,7 @@
  * files are never overwritten.
  */
 
+import { composeAgentsIntoConfig } from "./config-write.js";
 import * as fs from "fs/promises";
 import { writeConfigAtomic } from "./config-atomic-write.js";
 import { existsSync } from "fs";
@@ -329,7 +330,7 @@ export async function ensureDebuggerAgent(
 
   let config: Record<string, any>;
   try {
-    config = JSON.parse(raw);
+    config = composeAgentsIntoConfig(JSON.parse(raw));
   } catch {
     throw new Error("Could not parse openclaw.json");
   }
@@ -400,7 +401,7 @@ export async function ensureCoreAgents(
 
   let config: Record<string, any>;
   try {
-    config = JSON.parse(raw);
+    config = composeAgentsIntoConfig(JSON.parse(raw));
   } catch {
     log.warn("agent-provision: could not parse openclaw.json, skipping");
     return;
@@ -669,7 +670,7 @@ export async function ensureCoreAgents(
     // in multiple contexts). Apply our tool changes to the fresh config.
     try {
       const freshRaw = await fs.readFile(getConfigPath(), "utf-8");
-      const freshConfig = JSON.parse(freshRaw);
+      const freshConfig = composeAgentsIntoConfig(JSON.parse(freshRaw));
       if (Array.isArray(freshConfig.agents?.list)) {
         for (const agent of freshConfig.agents.list) {
           const ours = config.agents.list.find((a: any) => a.id === agent.id);

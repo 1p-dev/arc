@@ -20,7 +20,7 @@ import { diffConfig, summariseConfigDiff, type ConfigDiff } from "./config-diff.
 // at every read/write site, never cache the value -- setStateDir() may not have
 // run yet when this module is first imported.
 import { getConfigPath, getStateDir } from "../openclaw-paths.js";
-import { acquireConfigLock } from "../config-write.js";
+import { acquireConfigLock, composeAgentsIntoConfig } from "../config-write.js";
 function configPath(): string { return getConfigPath(); }
 function backupDir(): string { return path.join(getStateDir(), "config-backups"); }
 
@@ -155,7 +155,7 @@ const SiteAdminInput = {
 
 async function readConfig(): Promise<Record<string, any> | null> {
   try {
-    return JSON.parse(await fs.readFile(configPath(), "utf-8"));
+    return composeAgentsIntoConfig(JSON.parse(await fs.readFile(configPath(), "utf-8")));
   } catch (e: any) {
     console.error(`[site_admin] readConfig failed (path=${configPath()}): ${e.message}`);
     return null;

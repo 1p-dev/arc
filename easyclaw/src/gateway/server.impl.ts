@@ -19,7 +19,9 @@ import {
   readConfigFileSnapshot,
   writeConfigFile,
 } from "../config/config.js";
+import { migrateAgentsListToFiles } from "../config/agent-files-migrate.js";
 import { formatConfigIssueLines } from "../config/issue-format.js";
+import { resolveConfigPath } from "../config/paths.js";
 import { applyPluginAutoEnable } from "../config/plugin-auto-enable.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
 import { clearAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
@@ -421,6 +423,19 @@ export async function startGatewayServer(
     } catch (err) {
       log.warn(`gateway: failed to persist plugin auto-enable changes: ${String(err)}`);
     }
+  }
+
+  // Split agents.list[] into per-agent files (idempotent, never modifies the
+  // config -- the array stays as the rollback artifact). No-op unless
+  // OPENCLAW_AGENT_FILES is enabled. See planning/agent-storage-redesign.md.
+  try {
+    await migrateAgentsListToFiles({
+      config: configSnapshot.config,
+      configPath: resolveConfigPath(),
+      logger: log,
+    });
+  } catch (err) {
+    log.warn(`gateway: agent-files migration failed: ${String(err)}`);
   }
 
   let secretsDegraded = false;

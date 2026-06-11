@@ -1,5 +1,78 @@
 import * as fs from "node:fs/promises";
 import * as fsSync from "node:fs";
+import * as path from "node:path";
+import { statePath } from "./openclaw-paths.js";
+
+/**
+ * Per-agent file mirror (OPENCLAW_AGENT_FILES). When the gateway runs with
+ * per-agent registration files (`<state>/agents/<id>/agent.json`, see
+ * planning/agent-storage-redesign.md), the composed runtime view treats the
+ * FILE as authoritative for an agent's entry. Every config writer must
+ * therefore sync the entries it writes into the files, or its agent edits
+ * get shadowed by stale file content on the next compose. This mirrors the
+ * gateway's own writeConfigFile behaviour for the plugin's raw atomic
+ * writers.
+ *
+ * Upsert-only by design: the mirror NEVER deletes a file, so a writer
+ * holding a stale agents.list cannot drop another agent's file (files are
+ * the anti-clobber backstop). Explicit deletes unlink the file directly.
+ * Best-effort: a mirror failure must never fail the config write.
+ */
+function agentFilesMirrorEnabled(): boolean {
+  const raw = (process.env.OPENCLAW_AGENT_FILES ?? "").trim().toLowerCase();
+  return (
+    raw === "1" || raw === "true" || raw === "yes" || raw === "on" ||
+    raw === "only" || raw === "files-only"
+  );
+}
+
+function agentFilesOnlyMode(): boolean {
+  const raw = (process.env.OPENCLAW_AGENT_FILES ?? "").trim().toLowerCase();
+  return raw === "only" || raw === "files-only";
+}
+
+/**
+ * In "only" mode openclaw.json carries no agents.list -- entries live in the
+ * per-agent files (which mirrorAgentEntryFilesSync has just upserted). Strip
+ * the list from what goes to disk; other modes write the config unchanged.
+ */
+function stripAgentsListForDisk(config: unknown): unknown {
+  if (!agentFilesOnlyMode()) return config;
+  const cfg = config as { agents?: { list?: unknown } };
+  if (!cfg || typeof cfg !== "object" || !cfg.agents || !Array.isArray(cfg.agents.list)) {
+    return config;
+  }
+  const agents = { ...cfg.agents };
+  delete agents.list;
+  return { ...cfg, agents };
+}
+
+function mirrorAgentEntryFilesSync(config: unknown): void {
+  if (!agentFilesMirrorEnabled()) return;
+  const list = (config as { agents?: { list?: unknown } })?.agents?.list;
+  if (!Array.isArray(list)) return;
+  for (const entry of list) {
+    const id = (entry as { id?: unknown })?.id;
+    if (typeof id !== "string" || !id) continue;
+    try {
+      const file = statePath("agents", id, "agent.json");
+      const next = `${JSON.stringify({ schemaVersion: 1, agent: entry }, null, 2)}\n`;
+      let current: string | null = null;
+      try {
+        current = fsSync.readFileSync(file, "utf-8");
+      } catch {
+        /* missing -- write it */
+      }
+      if (current === next) continue;
+      fsSync.mkdirSync(path.dirname(file), { recursive: true });
+      const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+      fsSync.writeFileSync(tmp, next, "utf-8");
+      fsSync.renameSync(tmp, file);
+    } catch {
+      /* best effort */
+    }
+  }
+}
 
 /**
  * Atomically persist the gateway config (openclaw.json).
@@ -31,10 +104,14 @@ export async function writeConfigAtomic(configPath: string, config: unknown): Pr
   } catch {
     /* file doesn't exist yet -- write the given path directly */
   }
+  // Mirror agent entries into the per-agent files BEFORE the disk write, then
+  // strip the list when files are the sole store ("only" mode).
+  mirrorAgentEntryFilesSync(config);
+  const diskConfig = stripAgentsListForDisk(config);
   // pid + timestamp keeps the temp unique across the concurrent writers so they
   // never collide on the same temp file.
   const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(tmp, `${JSON.stringify(config, null, 2)}\n`, "utf-8");
+  await fs.writeFile(tmp, `${JSON.stringify(diskConfig, null, 2)}\n`, "utf-8");
   try {
     await fs.rename(tmp, target);
   } catch {
@@ -58,8 +135,10 @@ export function writeConfigAtomicSync(configPath: string, config: unknown): void
   } catch {
     /* file doesn't exist yet -- write the given path directly */
   }
+  mirrorAgentEntryFilesSync(config);
+  const diskConfig = stripAgentsListForDisk(config);
   const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
-  fsSync.writeFileSync(tmp, `${JSON.stringify(config, null, 2)}\n`, "utf-8");
+  fsSync.writeFileSync(tmp, `${JSON.stringify(diskConfig, null, 2)}\n`, "utf-8");
   try {
     fsSync.renameSync(tmp, target);
   } catch {
