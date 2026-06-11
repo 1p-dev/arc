@@ -37,23 +37,30 @@ type AgentFileLogger = Pick<typeof console, "warn">;
 export type AgentFilesMode = "off" | "dual" | "only";
 
 /**
- * OPENCLAW_AGENT_FILES modes:
- * - unset/"0"/"false"  -> "off":  legacy behavior, array in openclaw.json only.
- * - "1"/"true"/...     -> "dual": files are authoritative at read; every write
- *                         mirrors into files AND keeps the array in lockstep
- *                         (rollback to any pre-agent-files build is lossless).
- * - "only"             -> "only": agents live in files only; agents.list is
- *                         stripped from every disk write and pruned from the
- *                         config at boot (a standing copy is kept in
- *                         openclaw-agents-backup.json). Downgrade path: set
- *                         "1" and reboot -- the migrator rematerializes the
- *                         array from the files. Never jump "only" -> "off".
+ * Per-agent files are THE storage model: the default (env var unset) is
+ * "only" -- agents live in `<state>/agents/<id>/agent.json`, openclaw.json
+ * carries no agents.list, and the boot migrator moves any legacy array into
+ * files automatically (keeping openclaw-agents-backup.json + the .bak ring).
+ *
+ * OPENCLAW_AGENT_FILES exists only as an explicit emergency override:
+ * - "1"/"true"      -> "dual": files authoritative at read, array kept in
+ *                      lockstep on disk (use to stage a downgrade -- booting
+ *                      dual rematerializes the array from the files).
+ * - "0"/"false"/... -> "off": legacy array-only behavior. Only safe after a
+ *                      dual boot has rematerialized the array (or after
+ *                      restoring agents.list from openclaw-agents-backup.json);
+ *                      jumping straight here from "only" hides every agent.
+ *
+ * Unit-test processes (VITEST set) default to "off" so config fixtures stay
+ * hermetic -- composition reads the real state dir, which tests must opt
+ * into by setting OPENCLAW_AGENT_FILES explicitly.
  */
 export function agentFilesMode(env: NodeJS.ProcessEnv = process.env): AgentFilesMode {
   const raw = (env.OPENCLAW_AGENT_FILES ?? "").trim().toLowerCase();
   if (raw === "only" || raw === "files-only") return "only";
   if (raw === "1" || raw === "true" || raw === "yes" || raw === "on") return "dual";
-  return "off";
+  if (raw === "0" || raw === "false" || raw === "no" || raw === "off") return "off";
+  return env.VITEST ? "off" : "only";
 }
 
 export function agentFilesEnabled(env: NodeJS.ProcessEnv = process.env): boolean {

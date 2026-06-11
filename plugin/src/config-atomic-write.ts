@@ -1,6 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as fsSync from "node:fs";
 import * as path from "node:path";
+import { agentFilesMode } from "./config-write.js";
 import { statePath } from "./openclaw-paths.js";
 
 /**
@@ -19,16 +20,11 @@ import { statePath } from "./openclaw-paths.js";
  * Best-effort: a mirror failure must never fail the config write.
  */
 function agentFilesMirrorEnabled(): boolean {
-  const raw = (process.env.OPENCLAW_AGENT_FILES ?? "").trim().toLowerCase();
-  return (
-    raw === "1" || raw === "true" || raw === "yes" || raw === "on" ||
-    raw === "only" || raw === "files-only"
-  );
+  return agentFilesMode() !== "off";
 }
 
 function agentFilesOnlyMode(): boolean {
-  const raw = (process.env.OPENCLAW_AGENT_FILES ?? "").trim().toLowerCase();
-  return raw === "only" || raw === "files-only";
+  return agentFilesMode() === "only";
 }
 
 /**

@@ -56,20 +56,22 @@ afterEach(() => {
 });
 
 describe("agentFilesEnabled / agentFilesMode", () => {
-  it("is off by default and on for truthy values", () => {
-    expect(agentFilesEnabled({})).toBe(false);
-    expect(agentFilesEnabled({ OPENCLAW_AGENT_FILES: "0" })).toBe(false);
-    expect(agentFilesEnabled({ OPENCLAW_AGENT_FILES: "false" })).toBe(false);
-    expect(agentFilesEnabled({ OPENCLAW_AGENT_FILES: "1" })).toBe(true);
-    expect(agentFilesEnabled({ OPENCLAW_AGENT_FILES: "true" })).toBe(true);
-    expect(agentFilesEnabled({ OPENCLAW_AGENT_FILES: "on" })).toBe(true);
-  });
-
-  it("parses the three modes", () => {
-    expect(agentFilesMode({})).toBe("off");
-    expect(agentFilesMode({ OPENCLAW_AGENT_FILES: "1" })).toBe("dual");
+  it("defaults to files-only; the env var is an explicit override", () => {
+    expect(agentFilesMode({})).toBe("only");
+    expect(agentFilesEnabled({})).toBe(true);
     expect(agentFilesMode({ OPENCLAW_AGENT_FILES: "only" })).toBe("only");
     expect(agentFilesMode({ OPENCLAW_AGENT_FILES: "files-only" })).toBe("only");
+    expect(agentFilesMode({ OPENCLAW_AGENT_FILES: "1" })).toBe("dual");
+    expect(agentFilesMode({ OPENCLAW_AGENT_FILES: "true" })).toBe("dual");
+    expect(agentFilesMode({ OPENCLAW_AGENT_FILES: "0" })).toBe("off");
+    expect(agentFilesMode({ OPENCLAW_AGENT_FILES: "false" })).toBe("off");
+    expect(agentFilesEnabled({ OPENCLAW_AGENT_FILES: "0" })).toBe(false);
+  });
+
+  it("unit-test processes (VITEST) default to off for hermetic fixtures", () => {
+    expect(agentFilesMode({ VITEST: "true" })).toBe("off");
+    expect(agentFilesMode({ VITEST: "true", OPENCLAW_AGENT_FILES: "only" })).toBe("only");
+    expect(agentFilesMode({ VITEST: "true", OPENCLAW_AGENT_FILES: "1" })).toBe("dual");
   });
 });
 
@@ -85,10 +87,12 @@ describe("stripAgentsListForDisk", () => {
     expect(cfg.agents?.list).toHaveLength(1);
   });
 
-  it("is a no-op (same reference) outside only mode", () => {
+  it("is a no-op (same reference) outside only mode, and strips by default", () => {
     const cfg = baseConfig();
     expect(stripAgentsListForDisk(cfg, { OPENCLAW_AGENT_FILES: "1" })).toBe(cfg);
-    expect(stripAgentsListForDisk(cfg, {})).toBe(cfg);
+    expect(stripAgentsListForDisk(cfg, { OPENCLAW_AGENT_FILES: "0" })).toBe(cfg);
+    // Default (unset) is files-only: the list is stripped.
+    expect(stripAgentsListForDisk(cfg, {}).agents?.list).toBeUndefined();
   });
 });
 
@@ -206,7 +210,7 @@ describe("syncAgentEntryFilesBestEffort", () => {
 
   it("is a no-op when the gate is off", () => {
     const written = syncAgentEntryFilesBestEffort(baseConfig(), {
-      env: { ...env, OPENCLAW_AGENT_FILES: "" },
+      env: { ...env, OPENCLAW_AGENT_FILES: "0" },
     });
     expect(written).toBe(0);
     expect(listAgentEntryFiles(env).entries).toHaveLength(0);
