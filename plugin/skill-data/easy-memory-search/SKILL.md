@@ -146,5 +146,5 @@ A metadata index of chat sessions — token counts, message counts, pins, last-u
 - `memory-system` — router for creating/managing memory systems
 - `memory-building` — guided multi-turn sessions to fill a memory system
 - `easy-context-search` — deeper detail on the unified search tool
-- `fold-search` — Fold directly
+- `fold-api` — Fold directly (router)
 - `easy-workspaces` — Fold attachment and workspace file tools

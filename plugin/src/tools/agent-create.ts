@@ -382,7 +382,7 @@ export function createAgentCreateTool() {
       // past session transcripts). Silently no-ops when Fold is not
       // configured on this deploy (no FOLD_URL env var). Best-effort:
       // failure here must not block agent creation -- main can re-run
-      // `fold.attach` later via the `fold-manage` skill.
+      // `fold.attach` later via the `fold-tools` skill (fold-api router).
       if (agentWorkspaceId) {
         try {
           const [{ foldAttach }, { isFoldConfigured }] = await Promise.all([

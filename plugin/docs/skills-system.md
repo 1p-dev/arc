@@ -34,7 +34,7 @@ Core skills appear in the system prompt's XML skill list. Every session pays the
 - Router skills that point to families of sub-skills (e.g. `google-workspace`)
 - The skill catalogue itself
 
-Current core skills: `work-router`, `job-worker`, `google-workspace`, `fold-search`, `workspace-guide`, `toolbox`, `skill-catalogue`.
+Current core skills: `work-router`, `job-worker`, `google-workspace`, `fold-api`, `workspace-guide`, `toolbox`, `skill-catalogue`.
 
 ### Deferred (discoverable via search)
 

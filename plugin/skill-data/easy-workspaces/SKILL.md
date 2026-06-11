@@ -163,4 +163,4 @@ Workspaces can be pinned for quick access. The default workspace and every agent
 - `easy-agents` — how agent workspaces are bootstrapped
 - `easy-memory-search` — memory, Fold, and context_search
 - `easy-flows` — flows can read / write workspace files just like agents
-- `fold-search` — force-loaded skill for using Fold directly
+- `fold-api` — router for using Fold directly over its HTTP API (attach/detach via `fold-tools`)

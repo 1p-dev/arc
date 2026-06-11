@@ -88,4 +88,4 @@ Sandboxed agents see a clamped `context_search` — workspace files only, no Fol
 - `easy-memory-search` — the full memory framework this tool plugs into
 - `easy-workspaces` — workspaces and Fold attachment
 - `easy-flows` — flows `context_search` surfaces
-- `fold-search` — Fold-specific direct calls when you already know the target
+- `fold-api` — Fold-specific direct calls when you already know the target (router)

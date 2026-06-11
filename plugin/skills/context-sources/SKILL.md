@@ -104,12 +104,12 @@ Don't blindly attach every available source -- each one adds latency and noise t
 
 ## When sources don't show up
 
-- **No `(yours)` next to anything** -- your agent-workspace has no Fold project attached. Tell the operator in chat: "I don't have a Fold memory attached to my workspace -- want me to set one up?" If they say yes, follow the `fold-manage` skill. Don't reach for `operator_ask`; this is a normal conversation.
+- **No `(yours)` next to anything** -- your agent-workspace has no Fold project attached. Tell the operator in chat: "I don't have a Fold memory attached to my workspace -- want me to set one up?" If they say yes, follow the `fold-tools` skill (via the `fold-api` router). Don't reach for `operator_ask`; this is a normal conversation.
 - **A project exists but isn't listed** -- run `action: "sync"`. New projects are discovered lazily on first search and explicitly via sync. If the project is still missing after sync, the workspace's `foldProjectId` may be stale -- mention it to the operator and offer to re-attach.
 - **A remote endpoint's projects are missing** -- check that the env var named in the source's `tokenVar` (e.g. `FOLD_REMOTE_TOKEN`) is set on the gateway. Sources without a working token are silently skipped.
 
 ## See also
 
 - `context-search` -- the brief, force-loaded skill that tells you to search first.
-- `fold-search` and `fold-manage` -- direct Fold HTTP API skills for attaching/detaching Fold projects to workspaces.
+- `fold-api` -- router for the direct Fold HTTP API skills; `fold-tools` (under it) covers attaching/detaching Fold projects to workspaces.
 - `easy-context-search` -- deeper reference on the search side of the tool (queries, providers, banding, time filters).

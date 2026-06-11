@@ -45,6 +45,8 @@ const RETIRED_UNIVERSAL = [
   "skill-create",             // -> merged into skill-learning/CREATING.md
   "agent-core",               // -> split into the nano-* skills (commit d405648b)
   "who-am-i",                 // -> moved to child of models-providers router
+  "fold-search",              // -> fold-api router + fold-api-* / fold-tools children
+  "fold-manage",              // -> fold-api router + fold-tools child
 ];
 
 function md5(s) {

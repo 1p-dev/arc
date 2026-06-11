@@ -20,7 +20,7 @@ These apply only to the main user-facing agent. Workers and sandboxed agents hav
 
 **Fold (semantic code search across project repos, via a Fold MCP server).** Some workspaces track a list of related code-repo Fold projects (e.g. `agency-agent`, `openclaw`) — kept in `AGENTS.md` under a "Related Fold projects" heading if present. When a task touches one of those repos, search it with the Fold MCP tools -- `memory_search` for semantic queries, `memory_list` to browse, `file_read` to pull a specific file by path. Pass the slug as the `project` parameter. Fire searches across multiple projects in parallel -- speed beats caution.
 
-Note: this is **not** the same as the platform `fold.search` gateway method (that one indexes end-user workspaces and is covered by the `fold-search` skill -- do not confuse them). It's also distinct from your own memory systems, which `context_search` already covers.
+Note: this is **not** the same as the platform `fold.search` gateway method (that one indexes end-user workspaces and is covered by the `fold-api` skills -- do not confuse them). It's also distinct from your own memory systems, which `context_search` already covers.
 
 ## Work extensions
 

@@ -178,7 +178,7 @@ const COMMON_HINTS = [
   "easy-system",
   "user-prompt",
   "skill-learning",
-  "fold-search",
+  "fold-api",
   "search-index",
   "toolbox",
   "keiro",
