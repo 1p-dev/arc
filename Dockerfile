@@ -121,6 +121,17 @@ RUN pnpm canvas:a2ui:bundle || \
 ENV OPENCLAW_STAMP_VERSION=1
 RUN pnpm build:docker
 
+# Stamp the PLATFORM version (the release tag, e.g. 0.2.89) over the upstream
+# version string, matching how the plugin/UI are versioned. CI passes
+# BUILD_VERSION + BUILD_COMMIT; local image builds keep the upstream+minutes
+# stamp (BUILD_VERSION defaults to 0.0.0 -> no override).
+ARG BUILD_VERSION
+ARG BUILD_COMMIT
+RUN if [ -n "${BUILD_VERSION}" ] && [ "${BUILD_VERSION}" != "0.0.0" ]; then \
+      BV="${BUILD_VERSION}" BC="${BUILD_COMMIT}" \
+      node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version=process.env.BV+'+'+(process.env.BC||'unknown').slice(0,7);fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');console.log('version stamped:',p.version)" ; \
+    fi
+
 # Prune dev dependencies and strip build-only metadata before copying
 # runtime assets into the final image.
 FROM easyclaw-build AS runtime-assets
