@@ -141,12 +141,7 @@ RUN if [ -n "${BUILD_VERSION}" ] && [ "${BUILD_VERSION}" != "0.0.0" ]; then \
 # runtime assets into the final image.
 FROM easyclaw-build AS runtime-assets
 RUN CI=true pnpm prune --prod && \
-    find dist -type f \( -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.map' \) -delete && \
-    # Apple-ecosystem channels are not shipped on Linux deployments. Their
-    # source stays in the repo (core plugin-sdk seams re-export from it at
-    # build time); stripping the compiled output here makes them unloadable
-    # at runtime. Full source removal is the deferred channel surgery.
-    rm -rf dist/extensions/bluebubbles dist/extensions/imessage
+    find dist -type f \( -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.map' \) -delete
 
 # ============================================
 # Stage 4: Final Runtime
