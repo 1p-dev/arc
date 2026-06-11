@@ -70,8 +70,12 @@ const FOLD_RAW_FETCH = 10;
 const FOLD_BAND_WIDTH = 0.05;
 /** Hard ceiling per source even if banding wants more */
 const FOLD_HARD_CEILING = 10;
-/** How many grouped same-file sections to list under a hit (server caps at 5) */
-const FOLD_SECTIONS_SHOWN = 3;
+/**
+ * How many grouped same-file sections to list under a hit. Each is just a
+ * pointer (line range + score), not a full snippet, so it's cheap -- show all
+ * the server gives us (it caps related_sections at 5).
+ */
+const FOLD_SECTIONS_SHOWN = 5;
 
 const ALL_FTS5_TYPES = [
   "job",
