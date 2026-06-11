@@ -1,6 +1,6 @@
-import { createContext, useEffect, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { createContext, useEffect, useState, type ReactNode } from "react";
 import { createElement } from "react";
-import { RefreshCw, TriangleAlert } from "lucide-react";
+import { RefreshCw, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { GatewayClient } from "./client";
 import { loadConfig, saveConfig, isConfigured, getSidecarUrl, resolveGatewayUrl, isDirectMode } from "./settings";
@@ -80,14 +80,18 @@ let gatewayConnectionDown = false;
 const nowLocalTime = (): string =>
   new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
-// Custom toast so the WHOLE thing is click-to-dismiss (sonner 1.7.4 has no
-// onClick on standard toasts). Warning icon so a drop-and-recovery draws
-// the eye, and it never auto-dismisses -- the operator clears it by
-// clicking. Single stable id => only ever one on screen.
+// Rendered `unstyled` so sonner doesn't wrap our card in its own toast chrome
+// (that double border/padding is what made the old toast look and size oddly).
+// We own the whole card: a fixed width so the layout never reflows when the
+// copy changes, a dedicated × to dismiss (NOT whole-card click, which made a
+// near-miss on the action dismiss the toast), and an amber icon so a
+// drop-and-recovery draws the eye. It never auto-dismisses.
 //
-// When the restart shipped a new UI build (uiStale), the toast carries a red
-// Reload button: the running bundle is now out of date and lazy chunks can
-// 404 until the page pulls the fresh index.html.
+// When the restart shipped a new UI build (uiStale), the card gains one red
+// Reload row: the running bundle is now out of date and lazy chunks can 404
+// until the page pulls the fresh index.html. Keeping both variants' copy to a
+// single short line means the stale upgrade only adds that one row, so the card
+// barely grows and the action stays put under the cursor.
 function showGatewayReconnectedToast(reconnectedAt: string, uiStale: boolean): void {
   toast.custom(
     (id) =>
@@ -95,9 +99,9 @@ function showGatewayReconnectedToast(reconnectedAt: string, uiStale: boolean): v
         "div",
         {
           role: "status",
-          onClick: () => toast.dismiss(id),
           className:
-            "flex items-start gap-3 w-full cursor-pointer rounded-lg border border-border bg-background p-4 shadow-lg",
+            "relative flex w-[min(360px,86vw)] items-start gap-3 rounded-lg border border-border " +
+            "bg-background p-4 pr-9 shadow-lg",
         },
         createElement(TriangleAlert, {
           className: "w-5 h-5 shrink-0 mt-0.5 text-amber-500",
@@ -114,7 +118,7 @@ function showGatewayReconnectedToast(reconnectedAt: string, uiStale: boolean): v
             "div",
             { className: "text-sm text-muted-foreground" },
             uiStale
-              ? `The live connection is back, but the gateway now serves a newer UI than this page. · ${reconnectedAt}`
+              ? `A newer version is ready. · ${reconnectedAt}`
               : `The live connection is back. · ${reconnectedAt}`,
           ),
           uiStale &&
@@ -122,19 +126,31 @@ function showGatewayReconnectedToast(reconnectedAt: string, uiStale: boolean): v
               "button",
               {
                 type: "button",
-                onClick: (e: ReactMouseEvent) => {
-                  e.stopPropagation();
-                  window.location.reload();
-                },
+                onClick: () => window.location.reload(),
                 className:
-                  "mt-2 inline-flex items-center gap-1.5 rounded-md bg-destructive px-3 py-1.5 text-xs font-medium text-destructive-foreground hover:bg-destructive/90 transition-colors",
+                  "mt-2.5 inline-flex items-center gap-1.5 rounded-md bg-destructive px-3 py-1.5 " +
+                  "text-xs font-medium text-destructive-foreground hover:bg-destructive/90 transition-colors",
               },
               createElement(RefreshCw, { className: "w-3.5 h-3.5" }),
               "Reload",
             ),
         ),
+        // Stable dismiss target, pinned top-right so it never moves when the
+        // Reload row appears below.
+        createElement(
+          "button",
+          {
+            type: "button",
+            "aria-label": "Dismiss",
+            onClick: () => toast.dismiss(id),
+            className:
+              "absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-md " +
+              "text-muted-foreground hover:bg-muted hover:text-foreground transition-colors",
+          },
+          createElement(X, { className: "w-3.5 h-3.5" }),
+        ),
       ),
-    { id: GATEWAY_CONN_TOAST, duration: Number.POSITIVE_INFINITY },
+    { id: GATEWAY_CONN_TOAST, duration: Number.POSITIVE_INFINITY, unstyled: true },
   );
 }
 
