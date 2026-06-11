@@ -59,3 +59,4 @@ voice-bot/.venv*
 plugin/registry.db
 .playwright-mcp*
 ui/tsconfig.app.tsbuildinfo
+ui/tsconfig.node.tsbuildinfo
