@@ -1,6 +1,9 @@
 import { randomUUID } from "crypto";
-import { SessionManager } from "@mariozechner/pi-coding-agent";
 import * as fs from "fs/promises";
+import {
+  appendTranscriptMessage,
+  type TranscriptAppendableMessage,
+} from "openclaw/plugin-sdk/session-transcript";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
@@ -106,13 +109,17 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
 
       const { agentId, sessionId, filePath, created } = await ensureAppendableSession(sessionKey);
       const timestamp = Date.now();
-      const messageId = SessionManager.open(filePath).appendMessage(
+      // Append through the gateway's own pi (plugin-sdk seam) rather than a
+      // plugin-bundled copy of pi-coding-agent — one canonical SessionManager,
+      // so the write format can never drift from what the runtime reads.
+      const messageId = appendTranscriptMessage(
+        filePath,
         buildAppendedTranscriptMessage({
           role,
           message: finalMessage,
           timestamp,
           idempotencyKey,
-        }) as Parameters<ReturnType<typeof SessionManager.open>["appendMessage"]>[0],
+        }) as TranscriptAppendableMessage,
       );
 
       sessionIndexOnStart({ sessionKey, sessionId, agentId });
