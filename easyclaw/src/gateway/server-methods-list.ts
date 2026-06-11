@@ -9,6 +9,7 @@ const BASE_METHODS = [
   "channels.logout",
   "status",
   "usage.status",
+  "usage.clients",
   "usage.cost",
   "tts.status",
   "tts.providers",

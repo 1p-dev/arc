@@ -28,6 +28,7 @@ import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useVoiceEnabled } from "@/gateway/voiceGatewayApi";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
+import { takePendingChatPrompt } from "@/lib/pendingChatPrompt";
 import { useChatComposer, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useAgentSessions, useConnectedModels } from "@/monitors/hooks";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
@@ -475,6 +476,19 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
       aui.composer().setText(saved);
     }
   }, [draftKey, aui]);
+
+  // One-shot prompt handoff (e.g. the topbar "Explain this to me" button starts
+  // a new chat seeded with a prompt). Runs independently of the draft key so it
+  // fires on a brand-new, unsent chat too; consumed once per mount.
+  const pendingPromptRef = useRef(false);
+  useEffect(() => {
+    if (pendingPromptRef.current) return;
+    const pending = takePendingChatPrompt();
+    if (pending) {
+      pendingPromptRef.current = true;
+      aui.composer().setText(pending);
+    }
+  }, [aui]);
 
   const handleStartRecording = useCallback(async () => {
     // start() transitions phase: idle -> warming -> recording

@@ -28,6 +28,7 @@ import {
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import { peekAutoContinuationPending } from "./auto-continuation.js";
+import { recordClientUsage } from "./client-usage-store.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 import { getHeader, resolveGatewayRequestContext } from "./http-utils.js";
@@ -248,6 +249,51 @@ function applyProxyToolChoice(
   return { tools };
 }
 
+// Pull token usage off a completed agent run result. The runner stamps it on
+// `meta.agentMeta.usage`; missing fields default to 0. Used both for the OpenAI
+// `usage` response block and for per-client usage recording.
+function extractAgentUsage(result: unknown): { input: number; output: number; total: number } {
+  const meta = (result as { meta?: unknown } | null)?.meta;
+  const agentMeta =
+    meta && typeof meta === "object"
+      ? (meta as { agentMeta?: { usage?: { input?: number; output?: number; total?: number } } })
+          .agentMeta
+      : undefined;
+  const usage = agentMeta?.usage ?? {};
+  const input = Math.max(0, usage.input ?? 0);
+  const output = Math.max(0, usage.output ?? 0);
+  return { input, output, total: Math.max(0, usage.total ?? input + output) };
+}
+
+// Identify the calling client for usage attribution. Fold is collapsed to a
+// stable `fold` tag (it sets `X-Fold-Client: fold-indexer` today and a
+// `User-Agent: fold/<version>` in newer releases) so the UI can give it a
+// bespoke label + description. Every other caller (claw CLI, voice bot, ad-hoc
+// API clients) is keyed by its raw User-Agent so the dropdown can just show it;
+// length is capped to bound the per-client store. Callers with no identifying
+// header record under `unknown` rather than going untracked.
+const MAX_CLIENT_TAG_LEN = 80;
+
+function resolveClientUsageTag(req: IncomingMessage): string {
+  const foldHeader = getHeader(req, "x-fold-client")?.trim();
+  const ua = getHeader(req, "user-agent")?.trim();
+  if (foldHeader || (ua && /^fold[\s/-]/i.test(ua))) {
+    return "fold";
+  }
+  if (ua) {
+    return ua.slice(0, MAX_CLIENT_TAG_LEN);
+  }
+  return "unknown";
+}
+
+function recordCompletionUsage(clientTag: string | undefined, result: unknown): void {
+  if (!clientTag) {
+    return;
+  }
+  const usage = extractAgentUsage(result);
+  recordClientUsage({ clientTag, input: usage.input, output: usage.output });
+}
+
 function resolveProxyResult(result: unknown): ProxyResult {
   const meta = (result as { meta?: unknown } | null)?.meta;
   const record =
@@ -255,12 +301,9 @@ function resolveProxyResult(result: unknown): ProxyResult {
       ? (meta as {
           stopReason?: string;
           pendingToolCalls?: Array<{ id?: string; name?: string; arguments?: string }>;
-          agentMeta?: { usage?: { input?: number; output?: number; total?: number } };
         })
       : {};
-  const usage = record.agentMeta?.usage ?? {};
-  const input = Math.max(0, usage.input ?? 0);
-  const output = Math.max(0, usage.output ?? 0);
+  const { input, output, total } = extractAgentUsage(result);
   const toolCalls: OpenAiToolCall[] =
     record.stopReason === "tool_calls" && Array.isArray(record.pendingToolCalls)
       ? record.pendingToolCalls.map((call) => ({
@@ -275,7 +318,7 @@ function resolveProxyResult(result: unknown): ProxyResult {
     usage: {
       prompt_tokens: input,
       completion_tokens: output,
-      total_tokens: Math.max(0, usage.total ?? input + output),
+      total_tokens: total,
     },
   };
 }
@@ -612,6 +655,8 @@ export async function handleOpenAiHttpRequest(
   const stream = Boolean(payload.stream);
   const model = typeof payload.model === "string" ? payload.model : "openclaw";
   const user = typeof payload.user === "string" ? payload.user : undefined;
+  // Tag for per-client usage attribution (Fold's memory indexer, claw CLI, etc).
+  const clientTag = resolveClientUsageTag(req);
 
   // Proxy mode: forward client tools, return raw tool_calls. Route through the
   // passthrough agent so provider/auth resolution is identical to a normal
@@ -685,6 +730,7 @@ export async function handleOpenAiHttpRequest(
   if (!stream) {
     try {
       const result = await agentCommandFromIngress(commandInput, defaultRuntime, deps);
+      recordCompletionUsage(clientTag, result);
 
       if (proxyMode) {
         const proxy = resolveProxyResult(result);
@@ -709,6 +755,7 @@ export async function handleOpenAiHttpRequest(
       }
 
       const content = resolveAgentResponseText(result);
+      const usage = extractAgentUsage(result);
 
       sendJson(res, 200, {
         id: runId,
@@ -722,7 +769,11 @@ export async function handleOpenAiHttpRequest(
             finish_reason: "stop",
           },
         ],
-        usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+        usage: {
+          prompt_tokens: usage.input,
+          completion_tokens: usage.output,
+          total_tokens: usage.total,
+        },
       });
     } catch (err) {
       const classified = classifyOpenAiHttpError(err);
@@ -909,6 +960,7 @@ export async function handleOpenAiHttpRequest(
   void (async () => {
     try {
       const result = await agentCommandFromIngress(commandInput, defaultRuntime, deps);
+      recordCompletionUsage(clientTag, result);
 
       if (closed) {
         return;

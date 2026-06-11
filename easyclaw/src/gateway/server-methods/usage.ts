@@ -5,6 +5,7 @@ import {
   resolveSessionFilePathOptions,
 } from "../../config/sessions/paths.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { getClientUsageStats } from "../client-usage-store.js";
 import { loadProviderUsageSummary } from "../../infra/provider-usage.js";
 import type {
   CostUsageSummary,
@@ -363,6 +364,11 @@ export const usageHandlers: GatewayRequestHandlers = {
     }
     const summary = await loadProviderUsageSummary();
     respond(true, summary, undefined);
+  },
+  "usage.clients": async ({ respond }) => {
+    // Per-client call/token counters for external callers of the OpenAI-compat
+    // HTTP endpoint (Fold's memory indexer, etc). Pure in-memory read.
+    respond(true, getClientUsageStats(), undefined);
   },
   "usage.cost": async ({ respond, params }) => {
     const config = loadConfig();

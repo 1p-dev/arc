@@ -1,4 +1,4 @@
-import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2, Briefcase, Cog, ChevronRight, Activity, ExternalLink } from "lucide-react";
+import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2, Briefcase, Cog, ChevronRight, Activity, ExternalLink, Plug, MessageCircleQuestion, MessageSquare } from "lucide-react";
 import { useMemo, useState, useEffect, useRef, useCallback, useContext, Suspense } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { EasyLoader } from "./EasyLoader";
@@ -13,6 +13,7 @@ import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { colorToHslTriplet } from "@/lib/brand-color";
+import { setPendingChatPrompt } from "@/lib/pendingChatPrompt";
 import { GatewayContext } from "@/gateway/store";
 import OperatorInbox from "./OperatorInbox";
 import { NotesButton } from "./notes/NotesButton";
@@ -352,6 +353,180 @@ function useSessionTokenUsage(providerContains: string): SessionTokenUsage | nul
   return data;
 }
 
+interface ClientUsageWindow {
+  totalTokens: number;
+  calls: number;
+}
+
+interface GatewayClientUsage {
+  tag: string;
+  activeNow: boolean;
+  callsPerMin: number;
+  hour: ClientUsageWindow;
+  day: ClientUsageWindow;
+}
+
+// Poll fast while any client is actively calling the gateway (so the brain
+// pulses and the counts climb live), slowly when idle. useVisiblePolling
+// restarts its interval when the cadence changes and suspends on a hidden tab.
+const CLIENT_USAGE_POLL_ACTIVE_MS = 4_000;
+const CLIENT_USAGE_POLL_IDLE_MS = 30_000;
+
+// Seeds a new chat from the gateway-clients dropdown's "Explain this to me"
+// button. Points the agent at the skill so the explanation stays accurate as
+// the feature evolves, rather than freezing an explanation in the UI.
+const EXPLAIN_GATEWAY_CLIENTS_PROMPT =
+  "Load the `easy-gateway-usage` skill and explain to me, in plain language, what the " +
+  "gateway-clients indicator in the top bar is showing. Cover: what the OpenAI-compatible " +
+  "completions gateway is and how external clients (like Fold's memory indexer) use it, how " +
+  "per-client call/token usage is tracked, what Fold (memory) is spending tokens on, and how " +
+  "this relates to the provider usage indicators next to it. Link to the relevant settings/provider pages where useful.";
+
+/** Friendly header + optional description for a gateway client tag. Fold (the
+ *  memory indexer) gets a bespoke label + blurb; other callers (claw CLI, voice
+ *  bot, ad-hoc API clients) fall back to their capitalised tag. */
+function describeGatewayClient(tag: string): { label: string; description?: string } {
+  if (tag === "fold") {
+    return {
+      label: "Fold (memory)",
+      description:
+        "Fold (memory) uses your LLM to understand the relationships between your memory items. That work consumes tokens.",
+    };
+  }
+  // Other callers are keyed by their raw User-Agent; show it as-is.
+  return { label: tag === "unknown" ? "Unidentified client" : tag };
+}
+
+/**
+ * Per-client activity on the gateway's OpenAI-compatible HTTP endpoint, from its
+ * in-memory counters (`usage.clients`). Each external caller (Fold's memory
+ * indexer, the claw CLI, the voice bot, ...) tags its LLM calls, so this returns
+ * one entry per client with rolling 1h / 24h call+token windows and a live
+ * "active now" flag. Sorted Fold-first, then by 24h tokens.
+ */
+function useGatewayClients(): GatewayClientUsage[] | null {
+  const gw = useGateway();
+  const { status } = useGatewayStatus();
+  const [data, setData] = useState<GatewayClientUsage[] | null>(null);
+  const fetchRef = useRef(0);
+
+  const doFetch = useCallback(() => {
+    if (status !== "connected") return;
+    const id = ++fetchRef.current;
+    void (async () => {
+      const res = await gw.request("usage.clients", {});
+      if (id !== fetchRef.current || !res.ok) return;
+      const raw =
+        (res.payload as {
+          clients?: Array<{
+            tag?: string;
+            activeNow?: boolean;
+            callsPerMin?: number;
+            hour?: { totalTokens?: number; calls?: number };
+            day?: { totalTokens?: number; calls?: number };
+          }>;
+        })?.clients ?? [];
+      const clients: GatewayClientUsage[] = raw
+        .filter((c): c is typeof c & { tag: string } => typeof c.tag === "string" && !!c.tag)
+        .map((c) => ({
+          tag: c.tag,
+          activeNow: !!c.activeNow,
+          callsPerMin: c.callsPerMin ?? 0,
+          hour: { totalTokens: c.hour?.totalTokens ?? 0, calls: c.hour?.calls ?? 0 },
+          day: { totalTokens: c.day?.totalTokens ?? 0, calls: c.day?.calls ?? 0 },
+        }))
+        .sort((a, b) => {
+          if ((a.tag === "fold") !== (b.tag === "fold")) return a.tag === "fold" ? -1 : 1;
+          return b.day.totalTokens - a.day.totalTokens;
+        });
+      setData(clients);
+    })();
+  }, [gw, status]);
+
+  useEffect(() => {
+    doFetch();
+  }, [doFetch]);
+
+  const anyActive = !!data?.some((c) => c.activeNow);
+  const interval = anyActive ? CLIENT_USAGE_POLL_ACTIVE_MS : CLIENT_USAGE_POLL_IDLE_MS;
+  useVisiblePolling(doFetch, status === "connected", interval);
+
+  return data;
+}
+
+/** Dropdown body listing each gateway client's recent activity. Mirrors the
+ *  token-window layout of the provider chips so the panel reads consistently;
+ *  Fold gets a bespoke header + description, other clients show their tag. */
+function GatewayClientsPanel({ clients }: { clients: GatewayClientUsage[] }) {
+  if (clients.length === 0) {
+    return (
+      <div className="px-3 py-3">
+        <p className="text-xs text-muted-foreground">
+          No clients have called the gateway's LLM endpoint yet. Activity from Fold (memory) and
+          other API clients will appear here.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="divide-y divide-border">
+      {clients.map((client) => {
+        const { label, description } = describeGatewayClient(client.tag);
+        return (
+          <div key={client.tag} className="px-3 py-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-foreground">{label}</span>
+              <span
+                className={`text-[10px] tabular-nums font-medium ${client.activeNow ? "text-[hsl(var(--brand-icon))]" : "text-muted-foreground"}`}
+              >
+                {client.activeNow ? `active · ${client.callsPerMin}/min` : "idle"}
+              </span>
+            </div>
+            {(
+              [
+                { label: "Last hour", bucket: client.hour },
+                { label: "Last 24 hours", bucket: client.day },
+              ] as const
+            ).map(({ label: winLabel, bucket }) => (
+              <div key={winLabel} className="flex flex-col gap-0.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-foreground">{winLabel}</span>
+                  <span className="text-xs tabular-nums font-semibold text-foreground">
+                    {bucket.totalTokens > 0 ? formatTokenCount(bucket.totalTokens) : "—"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                  <span>tokens</span>
+                  <span className="tabular-nums">
+                    {bucket.calls} call{bucket.calls === 1 ? "" : "s"}
+                  </span>
+                </div>
+              </div>
+            ))}
+            {description && <p className="text-[10px] text-muted-foreground/70">{description}</p>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Top-bar chip showing aggregate gateway-client (LLM endpoint) activity. Always
+ *  rendered so the topbar shape is stable; the plug pulses while any client is
+ *  active and the dropdown lists each client's usage. */
+function GatewayClientsChip() {
+  const clients = useGatewayClients();
+  return (
+    <ProviderUsageDropdown
+      name="Clients"
+      percents={[]}
+      max={0}
+      provider={null}
+      clients={clients ?? []}
+    />
+  );
+}
+
 /** Map a header dropdown name to the gateway provider id its account lives
  *  under. Uses the same name matchers as the baseline merge above, so it works
  *  whether the live label is "Claude"/"Anthropic" or "ChatGPT"/"Codex". */
@@ -463,6 +638,7 @@ function ProviderUsageDropdown({
   provider,
   tokenUsage,
   account,
+  clients,
 }: {
   name: string;
   percents: number[];
@@ -477,12 +653,20 @@ function ProviderUsageDropdown({
   /** Signed-in account for OAuth subscription providers (Claude / ChatGPT).
    *  Rendered as a "signed in as ..." header above the usage content. */
   account?: ProviderAccount | null;
+  /** Gateway-clients chip mode. When set, the chip renders a plug icon (pulsing
+   *  while any client is active) instead of a provider logo, and the panel lists
+   *  every client of the gateway's LLM endpoint (Fold + others) with their
+   *  1h / 24h call+token windows. Provider-only affordances (settings cog,
+   *  account header, service-status link) are hidden. */
+  clients?: GatewayClientUsage[];
 }) {
   const [open, setOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
+  const location = useLocation();
+  const { resetChat } = useSession();
 
   // Close on outside click
   useEffect(() => {
@@ -523,7 +707,21 @@ function ProviderUsageDropdown({
         onClick={() => setOpen((v) => !v)}
         title={name}
       >
-        {isClaude ? (
+        {clients ? (
+          // Plug glyph in a neutral-dark square (like the Grok mark) so it stays
+          // visible on ANY topbar colour -- a brand-coloured square vanishes when
+          // the operator's brand and topbar are the same hue. A brand-coloured
+          // ring + pulse signals an active client.
+          <span
+            className={`w-5 h-5 inline-flex items-center justify-center rounded transition-all bg-neutral-900 ${
+              clients.some((c) => c.activeNow)
+                ? "animate-pulse ring-1 ring-[hsl(var(--brand-icon))]"
+                : ""
+            }`}
+          >
+            <Plug className="w-3.5 h-3.5 text-white" strokeWidth={2.5} />
+          </span>
+        ) : isClaude ? (
           <AnthropicBurst className="w-5 h-5 text-[#D97757]" />
         ) : isChatGPT ? (
           // Force white explicitly — the topbar's text color cascade
@@ -542,16 +740,32 @@ function ProviderUsageDropdown({
           // bg-neutral-950); wrap in a near-black square so the white glyph
           // stays legible on the navy topbar.
           <span className="w-5 h-5 inline-flex items-center justify-center rounded bg-neutral-950">
-            <img src="/grok-logo.png" alt="" aria-hidden className="w-4 h-4 object-contain" />
+            <img src="/grok-logo.png" alt="" aria-hidden className="w-5 h-5 object-contain" />
           </span>
         ) : (
           <span className="text-[11px] uppercase tracking-wider opacity-70">{name}</span>
         )}
-        <div className={`text-sm font-bold tabular-nums ${tokenUsage && tokenUsage.day.totalTokens > 0 ? (open ? "text-foreground" : "text-[hsl(var(--topbar-icon-color))]") : usageColor(max)}`}>
-          {tokenUsage && tokenUsage.day.totalTokens > 0
-            ? formatTokenCount(tokenUsage.day.totalTokens)
-            : percents.join("-")}
-        </div>
+        {clients ? (
+          (() => {
+            const dayTokens = clients.reduce((sum, c) => sum + c.day.totalTokens, 0);
+            // Number uses the same topbar-icon colour as the provider chips so it
+            // stays legible on any topbar; activity is shown by the pulsing plug,
+            // not by recolouring the number (brand colour can clash with the bar).
+            return (
+              <div
+                className={`text-sm font-bold tabular-nums ${open ? "text-foreground" : "text-[hsl(var(--topbar-icon-color))]"}`}
+              >
+                {dayTokens > 0 ? formatTokenCount(dayTokens) : "·"}
+              </div>
+            );
+          })()
+        ) : (
+          <div className={`text-sm font-bold tabular-nums ${tokenUsage && tokenUsage.day.totalTokens > 0 ? (open ? "text-foreground" : "text-[hsl(var(--topbar-icon-color))]") : usageColor(max)}`}>
+            {tokenUsage && tokenUsage.day.totalTokens > 0
+              ? formatTokenCount(tokenUsage.day.totalTokens)
+              : percents.join("-")}
+          </div>
+        )}
       </button>
 
       {open && (
@@ -560,24 +774,27 @@ function ProviderUsageDropdown({
           className="absolute top-full right-0 w-72 bg-card border-x border-b border-border rounded-b-xl shadow-lg z-50 overflow-hidden"
         >
           {/* Settings cog -- jumps to the Providers settings tab. Shown on every
-              provider dropdown, pinned to the panel's top-right corner. */}
-          <button
-            type="button"
-            onClick={() => {
-              setOpen(false);
-              navigate("/settings/providers");
-            }}
-            className="absolute top-2 right-2 z-10 p-1 rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-accent transition-colors"
-            title="Manage providers"
-            aria-label="Manage providers"
-          >
-            <Cog className="w-4 h-4" />
-          </button>
+              provider dropdown, pinned to the panel's top-right corner. Hidden
+              for the gateway-clients chip, which has no provider settings. */}
+          {!clients && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                navigate("/settings/providers");
+              }}
+              className="absolute top-2 right-2 z-10 p-1 rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-accent transition-colors"
+              title="Manage providers"
+              aria-label="Manage providers"
+            >
+              <Cog className="w-4 h-4" />
+            </button>
+          )}
 
-          {/* Provider title -- sits above the signed-in account so the panel
-              reads e.g. "Claude Subscription" then who is signed in. */}
+          {/* Panel title -- provider name, or "Gateway clients" for the clients
+              chip. Sits above the signed-in account / client list. */}
           <div className="px-3 pt-3 pb-1.5 pr-8 text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
-            {providerPanelLabel(provider?.displayName ?? name)}
+            {clients ? "Gateway clients" : providerPanelLabel(provider?.displayName ?? name)}
           </div>
 
           {/* Signed-in account (Claude / ChatGPT subscriptions). Shows even when
@@ -591,7 +808,9 @@ function ProviderUsageDropdown({
               }}
             />
           )}
-          {provider ? (
+          {clients ? (
+            <GatewayClientsPanel clients={clients} />
+          ) : provider ? (
             <ProviderUsagePanel provider={provider} />
           ) : tokenUsage && tokenUsage.week.totalTokens > 0 ? (
             <div className="px-3 py-3 space-y-2.5">
@@ -629,11 +848,54 @@ function ProviderUsageDropdown({
             </div>
           )}
 
+          {/* Gateway-clients chip: link to the passthrough agent's sessions --
+              the actual conversations behind these completion calls. */}
+          {clients && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                navigate("/search?scope=sessions&agent=passthrough");
+              }}
+              className="flex w-full items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              title="View the passthrough conversations"
+            >
+              <span className="flex items-center gap-1.5">
+                <MessageSquare className="h-3.5 w-3.5" />
+                View conversations
+              </span>
+              <ChevronRight className="h-3 w-3" />
+            </button>
+          )}
+
+          {/* Gateway-clients chip: a footer button that opens a fresh chat
+              seeded with a prompt asking the agent to explain client usage, the
+              completions gateway, and the provider tools. */}
+          {clients && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                setPendingChatPrompt(EXPLAIN_GATEWAY_CLIENTS_PROMPT);
+                resetChat();
+                if (location.pathname !== "/") navigate("/");
+              }}
+              className="flex w-full items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              title="Open a chat that explains this"
+            >
+              <span className="flex items-center gap-1.5">
+                <MessageCircleQuestion className="h-3.5 w-3.5" />
+                Explain this to me
+              </span>
+              <ChevronRight className="h-3 w-3" />
+            </button>
+          )}
+
           {/* Provider service-status link, pinned to the very bottom of the
               dropdown. Resolve the gateway provider id from the usage snapshot /
               account, falling back to the dropdown name for providers that have
               no rate-limit windows (so no snapshot). */}
-          {(() => {
+          {!clients && (() => {
             const statusId =
               provider?.provider ??
               account?.provider ??
@@ -1360,6 +1622,7 @@ export default function Layout() {
            */}
           <div className="hidden md:flex items-stretch self-stretch gap-5 text-sm">
             <HeaderUsageIndicator />
+            <GatewayClientsChip />
           </div>
         </header>
         {/* Bottom row: sidebar (left) + main content (right). The sidebar

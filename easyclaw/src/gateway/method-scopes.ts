@@ -56,6 +56,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "channels.status",
     "status",
     "usage.status",
+    "usage.clients",
     "usage.cost",
     "tts.status",
     "tts.providers",
