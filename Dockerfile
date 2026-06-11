@@ -259,7 +259,11 @@ RUN chmod +x /usr/local/bin/claw
 # Copy built Sidecar
 COPY --from=sidecar-builder --chown=node:node /build/publish /app/sidecar
 
-# Copy plugin (directory name must match manifest id)
+# Copy plugin (directory name must match manifest id).
+# Lockfiles first: npm ci lands in its own layer keyed ONLY on the lockfile,
+# so plugin source changes (every release) don't reinstall the dep tree.
+COPY --chown=node:node plugin/package.json plugin/package-lock.json /app/team-orchestration/
+RUN cd /app/team-orchestration && NODE_ENV=development npm ci
 COPY --chown=node:node plugin /app/team-orchestration
 # Flowdown linter lib. Shipped to TWO places because two builds need it at
 # different relative paths (the repo keeps flowdown/lib and flowdown/runtime as
@@ -283,7 +287,6 @@ COPY --chown=node:node updates /app/team-orchestration/version-updates
 # `require.resolve("node-red/red.js")`. Mirrors the email-plugin pattern
 # below.
 RUN cd /app/team-orchestration \
-    && NODE_ENV=development npm ci \
     && node scripts/build.mjs \
     && rm -rf src/ index.ts prompts/ tsconfig.json \
     && echo 'const plugin = require("./dist/index.js"); module.exports = plugin;' > index.js \
@@ -301,7 +304,10 @@ COPY --chown=node:node plugin/extensions/easy-models /app/easy-models
 RUN mkdir -p /app/easy-models/node_modules \
     && ln -s /app/team-orchestration/node_modules/openclaw /app/easy-models/node_modules/openclaw
 
-# Copy email channel plugin (directory name must match manifest id "email")
+# Copy email channel plugin (directory name must match manifest id "email").
+# Same lockfile-first pattern as the plugin above.
+COPY --chown=node:node plugin-email-channel/package.json plugin-email-channel/package-lock.json /app/email/
+RUN cd /app/email && NODE_ENV=development npm ci
 COPY --chown=node:node plugin-email-channel /app/email
 
 # Build the email channel bundle. imapflow / mailparser / nodemailer are kept
@@ -313,7 +319,6 @@ COPY --chown=node:node plugin-email-channel /app/email
 # the plugin SILENTLY -- this is what broke the email channel on Docker
 # deployments (bare metal ships the TS source, so it never hit this).
 RUN cd /app/email \
-    && NODE_ENV=development npm ci \
     && node scripts/build.mjs \
     && rm -rf src/ index.ts test/ scripts/ docs/ tsconfig.json vitest.config.ts zod-repro*.mjs \
     && sed -i 's|"entry": "index.ts"|"entry": "dist/index.js"|' openclaw.plugin.json \
