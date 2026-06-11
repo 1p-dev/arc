@@ -121,17 +121,18 @@ RUN pnpm canvas:a2ui:bundle || \
      echo "/* A2UI bundle unavailable in this build */" > src/canvas-host/a2ui/a2ui.bundle.js && \
      echo "stub" > src/canvas-host/a2ui/.bundle.hash && \
      rm -rf vendor/a2ui apps/shared/OpenClawKit/Tools/CanvasA2UI)
-RUN pnpm build:docker
+ARG BUILD_COMMIT
+RUN GIT_COMMIT="${BUILD_COMMIT}" pnpm build:docker
 
-# Stamp the PLATFORM version over the upstream version string, matching how
-# the plugin/UI are versioned. CI passes BUILD_VERSION (the release tag) +
-# BUILD_COMMIT; non-CI image builds (BUILD_VERSION=0.0.0) get a build-time
-# dev stamp. Host-version gating is disabled in the fork (min-host-version.ts)
-# so non-calendar versions are safe.
+# Stamp the PLATFORM version over the sentinel version, matching how the
+# plugin/UI are versioned. CI passes BUILD_VERSION (the release tag), which
+# is stamped as-is; non-CI image builds (BUILD_VERSION=0.0.0) get a build-time
+# dev stamp where the commit hash is the only build identity. The commit is
+# always recorded separately in dist/build-info.json and the image labels.
 ARG BUILD_VERSION
 ARG BUILD_COMMIT
 RUN if [ -n "${BUILD_VERSION}" ] && [ "${BUILD_VERSION}" != "0.0.0" ]; then \
-      BV="${BUILD_VERSION}+$(echo "${BUILD_COMMIT}" | cut -c1-7)"; \
+      BV="${BUILD_VERSION}"; \
     else \
       BV="0.0.0-dev.$(date -u +%Y%m%d%H%M)+$(echo "${BUILD_COMMIT}" | cut -c1-7)"; \
     fi \
