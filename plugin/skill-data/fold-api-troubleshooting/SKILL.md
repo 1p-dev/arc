@@ -48,6 +48,15 @@ Work down this list, cheapest first:
 
 The content indexed lags the source. The index refreshes via webhook, file watcher, or an explicit job. Trigger a `sync` (recent changes) or `reindex` (everything) and watch the job, per `fold-api-projects`. If a freshly-triggered job never reaches a terminal state and its logs are silent, that's a server-side stall: report it to the operator with the job id, you can't fix the worker from the client.
 
+## "Indexing has stopped" (it usually hasn't)
+
+Before reporting a stall, rule out the two illusions:
+
+1. **The job's `processed` count sits at 0** -- on servers < 0.5.23 reindex jobs only write progress at completion. Check `GET /status/jobs/$JOB_ID/logs` for movement instead; >= 0.5.23 shows live `processed/total`.
+2. **The project's file count isn't growing** -- during a format rebuild the indexer re-processes *existing* files (same paths), so distinct-file counters barely move at full throughput. Job progress and logs are the truth; the file counter only grows on genuinely new files.
+
+A real stall is: live progress frozen AND job logs silent for many minutes. Then report it (the support copy-box below is what to hand over).
+
 ## Pausing or throttling Fold (token usage / cost)
 
 Fold spends LLM tokens: every chunk it indexes gets an LLM-written summary plus an embedding, and the AI-ready `context` bundle summarises hits on the fly. On Easy this shows up on the top-bar **gateway clients** plug icon as the `fold` client, and lands on your provider chips as real cost. If a user asks "why is Fold using tokens" or "can we pause it", that's expected behaviour, not a fault -- explain it from `easy-gateway-usage`, then offer the levers below in increasing order of severity:

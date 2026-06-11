@@ -42,7 +42,16 @@ Indexing runs as a **background job**. These endpoints enqueue work and return a
 curl -s -X POST -H "Authorization: Bearer $FOLD_TOKEN" "$FOLD_URL/projects/$PROJECT/reindex"
 ```
 
-A full reindex is heavy (it re-embeds everything, which costs provider calls and time). Prefer `sync` for "just pick up recent changes". Don't fire reindex in a loop, and don't reindex to fix an empty search until you've checked `stats` and `fold-api-troubleshooting` first.
+A reindex walks everything but **skips unchanged files** (content hash + index-format version), so it's usually much cheaper than it sounds: only new, changed, or format-outdated files cost LLM calls. To bypass the skip and re-summarise every file (servers >= 0.5.12):
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $FOLD_TOKEN" -H "Content-Type: application/json" \
+  -d '{"force": true}' "$FOLD_URL/projects/$PROJECT/reindex"
+```
+
+`force` IS the heavy hammer -- the full per-file LLM cost, hours on a big repo. Don't fire reindex in a loop, and don't reindex to fix an empty search until you've checked `stats` and `fold-api-troubleshooting` first.
+
+Reindexing also self-maintains: completed passes remove memories for files that no longer exist (orphan cleanup), and files indexed under an older chunking/summary format re-process automatically even when unchanged. So a reindex occasionally does more work than the diff would suggest -- that's the index upgrading itself, not a malfunction.
 
 ## Watch the job finish
 
@@ -53,7 +62,15 @@ curl -s -H "Authorization: Bearer $FOLD_TOKEN" "$FOLD_URL/status/jobs/$JOB_ID/lo
 curl -s -X POST -H "Authorization: Bearer $FOLD_TOKEN" "$FOLD_URL/status/jobs/$JOB_ID/cancel"
 ```
 
-Poll the job's status rather than guessing a wait time. A job sitting in a non-terminal state with no log movement is stuck, see `fold-api-troubleshooting`.
+Poll the job's status rather than guessing a wait time. On servers >= 0.5.23, reindex jobs report live progress (`processed_items` / `total_items`, updated every ~10 files) -- that's your real signal. On older servers reindex jobs sit at `processed: 0` until completion, which *looks* stuck but isn't; check the job logs for movement instead.
+
+Three job behaviours worth knowing:
+
+- **Server restarts are safe.** A deploy or crash mid-job loses only in-flight files; the re-queued job resumes by skipping everything already done. Never assume a restart lost the index.
+- **A restart-resumed job may run penalised** -- the retry path halves indexing concurrency as an OOM backoff (`retry_count` > 0 on the job is the tell). For a long pass that matters: cancel the penalised job and `POST .../reindex` a fresh one.
+- **Cancelling a *running* job on servers < 0.5.24 can resurrect it** as a retry (the cancel races the worker). If a job you cancelled reappears, cancel it again once it's in `retry` state. Fixed in 0.5.24.
+
+The reindex endpoint deduplicates: queueing while a job is active returns the existing job (possibly a penalised one) instead of creating a new one -- another reason to cancel first when you want a clean run.
 
 ## Create a project (only if you have the rights)
 

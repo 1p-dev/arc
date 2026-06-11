@@ -34,11 +34,18 @@ Body fields:
 - `source` -- `file` | `agent` | `git`. `file` = indexed code, `agent` = notes agents saved, `git` = commit-derived.
 - `after` / `before` -- ISO 8601, filter by created date.
 
-Response: `{ query, results[], total, took_ms }`. Each result: `id`, `title`, `content` (the **summary**, not the file), `snippet`, `score`, `combined_score`, `line_start`/`line_end`, and `metadata { source, file_path, author, tags, language }`. Results are sorted by score.
+Response: `{ query, results[], total, took_ms }`. Each result: `id`, `title`, `content` (the **summary**, not the file), `snippet`, `score`, `combined_score`, `line_start`/`line_end`, `metadata { source, file_path, author, tags, language }`, and -- on servers >= 0.5.24 -- `related_sections[]`. Results are sorted by score.
+
+### Same-file hits are grouped (`related_sections`)
+
+When several sections of one file match, only the **best** hit appears top-level; up to five more from the same file nest under it in `related_sections` (same item shape, recursive one level). `limit` therefore counts *files-ish*, not raw sections, and the freed slots surface other files. Two consequences:
+
+- **Do not dedupe results by `file_path` yourself** -- you'd discard the sections the server already grouped for you. Recurse into `related_sections` instead; each entry carries its own `line_start`/`line_end` for targeted reads.
+- The field is omitted when empty, and absent entirely on servers older than 0.5.24 -- treat a missing key as "no extra sections", not an error.
 
 **The trap:** `tags`, `author`, and `file_pattern` are accepted by this endpoint and then ignored. A search filtered "by tag" will quietly return unfiltered results. If you need tag or author filtering, use the list endpoint below, not search.
 
-(There is a second, near-identical endpoint `POST /projects/$PROJECT/memories/search` that returns each memory with a per-item `score`. Same semantic engine, same `tags`/`author`-are-ignored caveat. Use the plain `/search` above unless you specifically want the full memory record shape.)
+(There is a second, near-identical endpoint `POST /projects/$PROJECT/memories/search` that returns each memory with a per-item `score`. Same semantic engine, same grouping into `related_sections`, same `tags`/`author`-are-ignored caveat. Use the plain `/search` above unless you specifically want the full memory record shape.)
 
 ### Writing queries that land
 
