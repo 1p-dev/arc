@@ -127,15 +127,14 @@ export async function createWaSocket(
     browser: ["openclaw", "cli", VERSION],
     syncFullHistory: false,
     markOnlineOnConnect: false,
-    // [g1] Skip Baileys' post-pair init queries (contacts/chats/app-state).
-    // The phone waits for these to drain before completing pairing on its
-    // side; on heavy accounts they take long enough that the phone gives
-    // up while the gateway already thinks it's linked, leaving a broken-
-    // connect state. Nothing in openclaw or our plugin consumes the data
-    // (no contacts.*/chats.*/messaging-history.set subscribers; group
-    // metadata is fetched lazily on first inbound), so skipping is a
-    // free win. See plugin/patches/README.md.
-    fireInitQueries: false,
+    // Do NOT set fireInitQueries: false (a former [g1] patch that skipped
+    // the post-pair init queries to avoid heavy-account pairing hangs).
+    // The init queries include the passive->active IQ; since WhatsApp's
+    // May 2026 pairing-protocol change, a socket that never goes active is
+    // revoked right after pairing (device never appears on the phone, then
+    // a 401 logged-out loop). If the heavy-account hang resurfaces it needs
+    // a different fix.
+    fireInitQueries: true,
   });
 
   sock.ev.on("creds.update", () => enqueueSaveCreds(authDir, saveCreds, sessionLogger));

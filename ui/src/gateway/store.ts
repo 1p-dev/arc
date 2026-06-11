@@ -1,11 +1,12 @@
-import { createContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useEffect, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createElement } from "react";
-import { TriangleAlert } from "lucide-react";
+import { RefreshCw, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { GatewayClient } from "./client";
 import { loadConfig, saveConfig, isConfigured, getSidecarUrl, resolveGatewayUrl, isDirectMode } from "./settings";
 import { createSidecarApi } from "./sidecarApi";
 import { agentsMonitor, skillsMonitor, memorySystemsMonitor } from "../monitors/instances";
+import { checkUiBuildStale, uiBuildKnownStale } from "../lib/ui-build-check";
 
 declare global {
   interface Window {
@@ -78,46 +79,82 @@ let gatewayConnectionDown = false;
 /** Local wall-clock time the event fired, e.g. "3:20 PM". */
 const nowLocalTime = (): string =>
   new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+// Custom toast so the WHOLE thing is click-to-dismiss (sonner 1.7.4 has no
+// onClick on standard toasts). Warning icon so a drop-and-recovery draws
+// the eye, and it never auto-dismisses -- the operator clears it by
+// clicking. Single stable id => only ever one on screen.
+//
+// When the restart shipped a new UI build (uiStale), the toast carries a red
+// Reload button: the running bundle is now out of date and lazy chunks can
+// 404 until the page pulls the fresh index.html.
+function showGatewayReconnectedToast(reconnectedAt: string, uiStale: boolean): void {
+  toast.custom(
+    (id) =>
+      createElement(
+        "div",
+        {
+          role: "status",
+          onClick: () => toast.dismiss(id),
+          className:
+            "flex items-start gap-3 w-full cursor-pointer rounded-lg border border-border bg-background p-4 shadow-lg",
+        },
+        createElement(TriangleAlert, {
+          className: "w-5 h-5 shrink-0 mt-0.5 text-amber-500",
+        }),
+        createElement(
+          "div",
+          { className: "flex-1 min-w-0" },
+          createElement(
+            "div",
+            { className: "text-sm font-medium text-foreground" },
+            "Gateway reconnected",
+          ),
+          createElement(
+            "div",
+            { className: "text-sm text-muted-foreground" },
+            uiStale
+              ? `The live connection is back, but the gateway now serves a newer UI than this page. · ${reconnectedAt}`
+              : `The live connection is back. · ${reconnectedAt}`,
+          ),
+          uiStale &&
+            createElement(
+              "button",
+              {
+                type: "button",
+                onClick: (e: ReactMouseEvent) => {
+                  e.stopPropagation();
+                  window.location.reload();
+                },
+                className:
+                  "mt-2 inline-flex items-center gap-1.5 rounded-md bg-destructive px-3 py-1.5 text-xs font-medium text-destructive-foreground hover:bg-destructive/90 transition-colors",
+              },
+              createElement(RefreshCw, { className: "w-3.5 h-3.5" }),
+              "Reload",
+            ),
+        ),
+      ),
+    { id: GATEWAY_CONN_TOAST, duration: Number.POSITIVE_INFINITY },
+  );
+}
+
+// Bumped per reconnect episode so a slow staleness probe from an earlier
+// episode can never overwrite a newer toast.
+let reconnectEpoch = 0;
 gatewayClient.onStatus((status) => {
   if (status === "connected") {
     gatewayClient.request("sessions.subscribe").catch(() => {});
     if (gatewayConnectionDown) {
       gatewayConnectionDown = false;
-      // Custom toast so the WHOLE thing is click-to-dismiss (sonner 1.7.4 has no
-      // onClick on standard toasts). Warning icon so a drop-and-recovery draws
-      // the eye, and it never auto-dismisses -- the operator clears it by
-      // clicking. Single stable id => only ever one on screen.
       const reconnectedAt = nowLocalTime();
-      toast.custom(
-        (id) =>
-          createElement(
-            "div",
-            {
-              role: "status",
-              onClick: () => toast.dismiss(id),
-              className:
-                "flex items-start gap-3 w-full cursor-pointer rounded-lg border border-border bg-background p-4 shadow-lg",
-            },
-            createElement(TriangleAlert, {
-              className: "w-5 h-5 shrink-0 mt-0.5 text-amber-500",
-            }),
-            createElement(
-              "div",
-              { className: "flex-1 min-w-0" },
-              createElement(
-                "div",
-                { className: "text-sm font-medium text-foreground" },
-                "Gateway reconnected",
-              ),
-              createElement(
-                "div",
-                { className: "text-sm text-muted-foreground" },
-                `The live connection is back. · ${reconnectedAt}`,
-              ),
-            ),
-          ),
-        { id: GATEWAY_CONN_TOAST, duration: Number.POSITIVE_INFINITY },
-      );
+      const epoch = ++reconnectEpoch;
+      showGatewayReconnectedToast(reconnectedAt, uiBuildKnownStale());
+      // The gateway just came back, possibly from an update. Ask it which UI
+      // build it serves now; if it differs from the loaded bundle, redraw the
+      // toast with the red Reload affordance (same id, replaces in place).
+      void checkUiBuildStale().then((stale) => {
+        if (stale && epoch === reconnectEpoch) showGatewayReconnectedToast(reconnectedAt, true);
+      });
     }
     gatewayEverConnected = true;
   } else if (GATEWAY_DOWN_STATUSES.has(status) && gatewayEverConnected && !gatewayConnectionDown) {
