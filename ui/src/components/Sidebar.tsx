@@ -433,7 +433,9 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
               onClick={() => navigate("/search?scope=sessions&pinned=1")}
               className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
             >
-              Pinned
+              {filterAgentName ? (
+                <>Pinned <span className="ml-0.5 rounded border border-primary/40 px-1 py-px leading-none text-primary">{filterAgentName}</span></>
+              ) : "Pinned"}
             </button>
             <div className="h-px flex-1 bg-sidebar-border" />
             {hasMorePins && !pinsExpanded && (
@@ -469,7 +471,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
                     className="w-full text-left px-2.5 py-1.5 text-sm font-normal text-sidebar-foreground flex items-center gap-2.5 min-w-0"
                     title={title}
                   >
-                    <MessageSquare className="w-4 h-4 shrink-0 text-brand-icon" strokeWidth={2} />
+                    <Pin className="w-4 h-4 shrink-0 text-brand-icon fill-current" strokeWidth={2} />
                     <span className="truncate flex-1">{title}</span>
                   </button>
                   {busyKeys.has(s.key) ? (
@@ -506,7 +508,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
                 onClick={() => navigate("/search?scope=sessions")}
                 className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
               >
-                {gi === 0 && filterAgentName ? (
+                {gi === 0 && filterAgentName && pinnedSessions.length === 0 ? (
                   <>{group.label} <span className="ml-0.5 rounded border border-primary/40 px-1 py-px leading-none text-primary">{filterAgentName}</span></>
                 ) : group.label}
               </button>

@@ -695,12 +695,12 @@ export default function Dashboard() {
   const name = selected ? agentDisplayName(selected) : "Agent";
 
   // Publish the selected agent into the session context so the global Sidebar
-  // scopes its pinned + recent lists to whoever we're composing for. Cleared
-  // on unmount so the filter is a property of the chat surface, not global.
+  // scopes its pinned + recent lists (and shows the agent-name chip) to whoever
+  // we're composing for. Persisted across navigation -- not cleared on unmount --
+  // so the scope + name follow you onto other pages, not just the chat surface.
   useEffect(() => {
     setSelectedAgentId(selected?.id ?? null);
   }, [selected?.id, setSelectedAgentId]);
-  useEffect(() => () => setSelectedAgentId(null), [setSelectedAgentId]);
 
   // Quick-switch row: the best agents by usage (main pinned first), minus the
   // current agent -- so the one you're on is the one that "jumped" into the
