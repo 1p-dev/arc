@@ -739,12 +739,57 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
         const stopChoice = errorChunks
           .flatMap((c) => (c.choices as Array<Record<string, unknown>> | undefined) ?? [])
           .find((choice) => choice.finish_reason === "stop");
+        // Unknown errors keep the generic prefix but now surface the real
+        // message so the cause is diagnosable, not opaque "internal error".
         expect((stopChoice?.delta as Record<string, unknown> | undefined)?.content).toBe(
-          "Error: internal error",
+          "Error: internal error: boom",
         );
       }
     } finally {
       // shared server
+    }
+  });
+
+  it("maps a classified provider failure to the matching HTTP status + error type (non-stream)", async () => {
+    const port = await getFreePort();
+    const server = await startServer(port);
+    try {
+      const { FailoverError } = await import("../agents/failover-error.js");
+
+      // Rate-limit: client should see 429 / rate_limit_error so it can back off,
+      // not a generic 500 that looks like a gateway bug.
+      agentCommand.mockClear();
+      agentCommand.mockRejectedValueOnce(
+        new FailoverError("upstream is rate limited", {
+          reason: "rate_limit",
+          status: 429,
+          provider: "anthropic",
+          model: "claude-opus-4-8",
+        }),
+      );
+      const rlRes = await postChatCompletions(port, {
+        model: "openclaw",
+        messages: [{ role: "user", content: "hi" }],
+      });
+      expect(rlRes.status).toBe(429);
+      const rlBody = (await rlRes.json()) as { error?: { type?: string; code?: string; message?: string } };
+      expect(rlBody.error?.type).toBe("rate_limit_error");
+      expect(rlBody.error?.code).toBe("rate_limit");
+      expect(rlBody.error?.message).toContain("rate limited");
+
+      // Unknown error still falls back to 500 / api_error, but carries the cause.
+      agentCommand.mockClear();
+      agentCommand.mockRejectedValueOnce(new Error("boom"));
+      const genRes = await postChatCompletions(port, {
+        model: "openclaw",
+        messages: [{ role: "user", content: "hi" }],
+      });
+      expect(genRes.status).toBe(500);
+      const genBody = (await genRes.json()) as { error?: { type?: string; message?: string } };
+      expect(genBody.error?.type).toBe("api_error");
+      expect(genBody.error?.message).toContain("boom");
+    } finally {
+      await server.close({ reason: "test done" });
     }
   });
 });

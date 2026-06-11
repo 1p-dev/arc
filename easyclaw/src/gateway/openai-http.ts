@@ -5,6 +5,7 @@ import type { ClientToolDefinition } from "../agents/pi-embedded-runner/run/para
 import { createDefaultDeps } from "../cli/deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import type { GatewayHttpChatCompletionsConfig } from "../config/types.gateway.js";
+import { describeFailoverError } from "../agents/failover-error.js";
 import { emitAgentEvent, getAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
 import { logWarn } from "../logger.js";
 import { estimateBase64DecodedBytes } from "../media/base64.js";
@@ -40,6 +41,61 @@ type OpenAiHttpOptions = {
   allowRealIpFallback?: boolean;
   rateLimiter?: AuthRateLimiter;
 };
+
+// Map an HTTP status to the OpenAI-compatible error `type` string that
+// openai_compat clients (e.g. Fold's indexer) key their retry/backoff on.
+function openAiErrorTypeForStatus(status: number): string {
+  switch (status) {
+    case 400:
+      return "invalid_request_error";
+    case 401:
+      return "authentication_error";
+    case 403:
+      return "permission_error";
+    case 404:
+      return "not_found_error";
+    case 429:
+      return "rate_limit_error";
+    case 503:
+      return "overloaded_error";
+    default:
+      return "api_error";
+  }
+}
+
+// Turn a thrown chat-completion error into an OpenAI-compatible HTTP error.
+//
+// The old behaviour collapsed EVERY failure to `500 {message:"internal error",
+// type:"api_error"}`, hiding the real cause. That made a transient upstream 5xx
+// or rate-limit indistinguishable from a genuine gateway bug, so a client like
+// Fold (which round-trips chunk summaries through /v1) could only log
+// "Provider returned 500" with no way to tell a retryable blip from a hard
+// failure -- and the real cause lived only in a near-silent logWarn.
+//
+// describeFailoverError classifies any error (FailoverError or raw) into a
+// reason + status + code. We surface that: a real status (429/503/401/404/...)
+// when one is known so the client can retry appropriately, the real message so
+// the cause is visible, and the failover reason as `code`. Unknown errors still
+// fall back to 500/api_error.
+function classifyOpenAiHttpError(err: unknown): {
+  status: number;
+  body: { error: { message: string; type: string; code?: string } };
+} {
+  const described = describeFailoverError(err);
+  const status = described.status && described.status >= 400 ? described.status : 500;
+  const message =
+    status === 500 ? `internal error: ${described.message}` : described.message;
+  return {
+    status,
+    body: {
+      error: {
+        message,
+        type: openAiErrorTypeForStatus(status),
+        code: described.reason ?? described.code,
+      },
+    },
+  };
+}
 
 type OpenAiChatMessage = {
   role?: unknown;
@@ -669,10 +725,12 @@ export async function handleOpenAiHttpRequest(
         usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
       });
     } catch (err) {
-      logWarn(`openai-compat: chat completion failed: ${String(err)}`);
-      sendJson(res, 500, {
-        error: { message: "internal error", type: "api_error" },
-      });
+      const classified = classifyOpenAiHttpError(err);
+      logWarn(
+        `openai-compat: chat completion failed (status=${classified.status} ` +
+          `code=${classified.body.error.code ?? "none"}): ${String(err)}`,
+      );
+      sendJson(res, classified.status, classified.body);
     }
     return true;
   }
@@ -902,14 +960,21 @@ export async function handleOpenAiHttpRequest(
         }
       }
     } catch (err) {
-      logWarn(`openai-compat: streaming chat completion failed: ${String(err)}`);
+      // SSE headers are already flushed, so the HTTP status can't change here.
+      // Surface the classified cause in the streamed content + the warn log so
+      // the failure is diagnosable instead of an opaque "internal error".
+      const classified = classifyOpenAiHttpError(err);
+      logWarn(
+        `openai-compat: streaming chat completion failed (status=${classified.status} ` +
+          `code=${classified.body.error.code ?? "none"}): ${String(err)}`,
+      );
       if (closed) {
         return;
       }
       writeAssistantContentChunk(res, {
         runId,
         model,
-        content: "Error: internal error",
+        content: `Error: ${classified.body.error.message}`,
         finishReason: "stop",
       });
       emitAgentEvent({
