@@ -275,9 +275,9 @@ RUN chmod 755 /usr/local/bin/sandbox-agent \
 # npm ci layers keyed ONLY on package.json + lockfile, so source changes
 # (every release) don't reinstall the dep trees.
 COPY --chown=node:node plugin/package.json plugin/package-lock.json /app/team-orchestration/
-RUN cd /app/team-orchestration && NODE_ENV=development npm ci
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm cd /app/team-orchestration && NODE_ENV=development npm ci
 COPY --chown=node:node plugin-email-channel/package.json plugin-email-channel/package-lock.json /app/email/
-RUN cd /app/email && NODE_ENV=development npm ci
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm cd /app/email && NODE_ENV=development npm ci
 
 # ── Volatile content (changes every release; keep LAST) ─────────────
 
