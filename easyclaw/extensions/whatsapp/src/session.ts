@@ -127,14 +127,17 @@ export async function createWaSocket(
     browser: ["openclaw", "cli", VERSION],
     syncFullHistory: false,
     markOnlineOnConnect: false,
-    // Do NOT set fireInitQueries: false (a former [g1] patch that skipped
-    // the post-pair init queries to avoid heavy-account pairing hangs).
-    // The init queries include the passive->active IQ; since WhatsApp's
-    // May 2026 pairing-protocol change, a socket that never goes active is
-    // revoked right after pairing (device never appears on the phone, then
-    // a 401 logged-out loop). If the heavy-account hang resurfaces it needs
-    // a different fix.
-    fireInitQueries: true,
+    // Skip Baileys' post-pair init queries (contacts / chats / app-state
+    // sync). On an account with history these make the phone sit on
+    // "Linking..." until it times out, leaving a broken pairing -- and we
+    // consume none of that data (no contacts.*/chats.*/messaging-history.set
+    // subscribers; group metadata is fetched lazily per-JID). The companion
+    // stays connected on keep-alives without them. This is INDEPENDENT of the
+    // device-revocation bug: that was the passive login-node flag, fixed in
+    // patches/@whiskeysockets__baileys@7.0.0-rc13.patch (generateLoginNode
+    // passive: false). Both are needed -- the patch stops the 401 revocation,
+    // this stops the sync hang. Do not re-enable to "keep the socket active".
+    fireInitQueries: false,
   });
 
   sock.ev.on("creds.update", () => enqueueSaveCreds(authDir, saveCreds, sessionLogger));
