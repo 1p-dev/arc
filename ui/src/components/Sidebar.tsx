@@ -507,7 +507,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
                 className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
               >
                 {gi === 0 && filterAgentName ? (
-                  <>{group.label} · <span className="text-primary">{filterAgentName}</span></>
+                  <>{group.label} <span className="ml-0.5 rounded border border-primary/40 px-1 py-px leading-none text-primary">{filterAgentName}</span></>
                 ) : group.label}
               </button>
               <div className="h-px flex-1 bg-sidebar-border" />
