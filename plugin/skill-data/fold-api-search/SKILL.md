@@ -49,12 +49,7 @@ When several sections of one file match, only the **best** hit appears top-level
 
 ### Writing queries that land
 
-The query is embedded and matched against summaries, which are written as full sentences. Match that register:
-
-- Good: "function that validates JWT tokens and checks expiration". Bad: "validateToken".
-- Good: "React component that renders the settings page with form validation". Bad: "settings component".
-
-Describe **what the code does**, not its identifier. For a feature investigation, fire several narrow queries in parallel rather than one broad one: one for the UI layer, one for the handler/service layer, one for the data layer. They're cheap (one embedding + one vector lookup each).
+The query is embedded and matched against the **summaries**, which are written as full sentences -- so describe what the code *does* ("function that validates JWT tokens and checks expiration"), not its identifier ("validateToken"). Queries are cheap (one embedding + one vector lookup), so for a feature investigation fan out several narrow ones in parallel -- UI layer, service layer, data layer -- rather than one broad query.
 
 ## Read the actual file
 

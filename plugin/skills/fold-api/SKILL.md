@@ -58,13 +58,6 @@ The gateway is provisioned with both. Read them, in order:
 
 If Fold is configured at all, a token is present -- you should not need to create one. If neither is set, Fold is simply not configured on this deploy; say so rather than trying to mint a token. Token minting (and 401/403 decoding) is in `fold-api-auth`, mostly for the operator-on-the-server case.
 
-So the shape of nearly every call is:
-
-```bash
-curl -s -H "Authorization: Bearer $FOLD_TOKEN" \
-  "$FOLD_URL/projects/$PROJECT/..."
-```
-
 ## Quirks that bite, stated once
 
 - **Search ignores `tags`, `author`, and `file_pattern`.** Both search endpoints accept those fields and silently drop them. Only `source`, `min_score`, and date ranges actually filter a semantic search. To filter by tag or author, list memories instead (`fold-api-search` covers both). This one is not guessable, hence the warning.
