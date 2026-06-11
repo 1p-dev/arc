@@ -248,7 +248,7 @@ export function createAgentCreateTool() {
       // For sandboxed agents this is intentionally empty (unless the caller
       // passes extras) -- the kernel (`sandbox-agent-core`) + notebook
       // (`sandbox-remember`) are loaded via our tiered force-load hook
-      // against `skills-sandbox/` on disk, not via OpenClaw's native
+      // against `skills-sandbox/` on disk, not via EasyClaw's native
       // `skills: []` injection. Keeps the native path free for operator-
       // added per-agent skills that aren't force-loaded.
       const skillList = sandbox
@@ -461,7 +461,7 @@ export function createAgentCreateTool() {
         },
       };
       // `title` (structural role label like "Coder" / "Writer") lives in
-      // plugin-state.json, NOT openclaw.json -- OpenClaw's strict schema
+      // plugin-state.json, NOT openclaw.json -- EasyClaw's strict schema
       // rejects unknown keys on agent entries. See agent-title.ts.
       if (title) {
         try {

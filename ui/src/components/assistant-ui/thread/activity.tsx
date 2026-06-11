@@ -30,16 +30,16 @@ function activityGroupStableKey(parts: ActivityPart[]): string | null {
 
 /** Map raw gateway tool names to human-friendly labels. */
 const TOOL_DISPLAY_NAMES: Record<string, string> = {
-  // OpenClaw core -- filesystem
+  // EasyClaw core -- filesystem
   read: "Read file",
   write: "Write file",
   edit: "Edit file",
   apply_patch: "Apply patch",
-  // OpenClaw core -- runtime
+  // EasyClaw core -- runtime
   exec: "Run command",
   bash: "Run command",
   process: "Manage process",
-  // OpenClaw core -- sessions (G1 fork prefixes most core tools with oc_)
+  // EasyClaw core -- sessions (G1 fork prefixes most core tools with oc_)
   oc_sessions_list: "List sessions",
   oc_sessions_history: "Session history",
   oc_sessions_send: "Send to session",
@@ -48,15 +48,15 @@ const TOOL_DISPLAY_NAMES: Record<string, string> = {
   oc_session_status: "Session status",
   oc_agents_list: "List agents",
   oc_subagents: "Subagents",
-  // OpenClaw core -- web (not prefixed in G1 fork)
+  // EasyClaw core -- web (not prefixed in G1 fork)
   web_search: "Search the web",
   web_fetch: "Fetch webpage",
-  // OpenClaw core -- browser
+  // EasyClaw core -- browser
   browser: "Browser",
-  // OpenClaw core -- canvas & nodes
+  // EasyClaw core -- canvas & nodes
   oc_canvas: "Canvas",
   oc_nodes: "Nodes",
-  // OpenClaw core -- other
+  // EasyClaw core -- other
   oc_image: "Analyse image",
   oc_pdf: "Read PDF",
   oc_message: "Send message",

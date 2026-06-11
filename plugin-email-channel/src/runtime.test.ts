@@ -5,7 +5,7 @@ import type { PluginRuntime } from "openclaw/plugin-sdk/core";
 const fakeRuntime = { fake: true } as unknown as PluginRuntime;
 
 // The runtime container lives on `globalThis` so it survives the multiple
-// plugin-default-export evaluations OpenClaw does per gateway start. These
+// plugin-default-export evaluations EasyClaw does per gateway start. These
 // tests pin that behaviour: a second "module evaluation" (simulated by
 // re-importing) MUST see the same captured runtime, not start from null.
 describe("runtime container on globalThis", () => {

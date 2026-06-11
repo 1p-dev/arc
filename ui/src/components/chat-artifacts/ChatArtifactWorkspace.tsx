@@ -149,7 +149,7 @@ interface PreviewUrlResult {
 }
 
 // Plugin tool results arrive as `{ content: [{ type: "text", text: "<json>" }] }`
-// (OpenClaw shape). Pull the structured preview_url payload out of that envelope
+// (EasyClaw shape). Pull the structured preview_url payload out of that envelope
 // so the UI can see the gateway's embeddability verdict.
 function parsePreviewUrlResult(result: unknown): PreviewUrlResult | null {
   if (!result || typeof result !== "object") return null;

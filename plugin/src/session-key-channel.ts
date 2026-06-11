@@ -12,7 +12,7 @@
  *   - `agent:<id>:<custom-3-part>` -- script-created sessions.
  *   - `flow-healing:<runId>` etc. -- synthetic, no agent prefix at all.
  *
- * For real channels we want `deliver:true` + `channel:<name>` so OpenClaw
+ * For real channels we want `deliver:true` + `channel:<name>` so EasyClaw
  * routes the response to the operator's surface. For everything else
  * (webchat WS, runtime-internal, scripts, synthetic) there is no channel
  * destination -- callers use `deliver:false`.
@@ -20,12 +20,12 @@
  * We allowlist real channel names rather than blacklisting known
  * non-channels because non-channels are open-ended (any new session
  * prefix would break) while gateway channels are a closed set defined by
- * OpenClaw's plugin registry. If OpenClaw adds a new channel, add it
+ * EasyClaw's plugin registry. If EasyClaw adds a new channel, add it
  * here -- the failure mode is loud ("Channel is required when multiple
  * channels are configured" / "unknown channel: X") so drift is caught
  * fast in any multi-channel install.
  *
- * Source of truth in OpenClaw: `listGatewayMessageChannels()` in
+ * Source of truth in EasyClaw: `listGatewayMessageChannels()` in
  * `openclaw/src/utils/message-channel.ts`. Keep this set aligned with
  * the built-in channels + commonly-installed plugin channels.
  */

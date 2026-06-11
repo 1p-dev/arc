@@ -7,7 +7,7 @@
 //
 // We use an in-process Node.js EventEmitter for v4 internal events.
 // Earlier versions tried `api.emit("runtime_v4.event", ...)` but the
-// OpenClaw plugin SDK does NOT expose an `emit` primitive — only
+// EasyClaw plugin SDK does NOT expose an `emit` primitive — only
 // `api.on(...)` for hook subscriptions. So publishes silently failed,
 // and the dispatcher never woke on ask.completed / timer.fired /
 // ask.timeout events. The shared EventEmitter (`getInternalBus()`)
@@ -15,7 +15,7 @@
 // same plugin process.
 //
 // External providers (channel plugins, webhook receivers, pollers)
-// still emit via OpenClaw hooks (api.on("message_received", ...)
+// still emit via EasyClaw hooks (api.on("message_received", ...)
 // etc.); the dispatcher listens to both surfaces uniformly.
 
 import { randomUUID } from "node:crypto";
@@ -27,7 +27,7 @@ let _api: OpenClawPluginApi | null = null;
 
 /**
  * Shared in-process bus for v4 internal events. Stashed on globalThis
- * so plugin double-evaluation (OpenClaw evaluates the plugin entry
+ * so plugin double-evaluation (EasyClaw evaluates the plugin entry
  * multiple times during boot — see engram/concepts/problems/openclaw-
  * plugin-double-evaluation.md) doesn't end up with two competing
  * EventEmitter instances where the dispatcher subscribes to one and

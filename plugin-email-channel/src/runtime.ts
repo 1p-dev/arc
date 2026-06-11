@@ -1,6 +1,6 @@
 import type { PluginRuntime } from "openclaw/plugin-sdk/core";
 
-// OpenClaw evaluates each plugin's default export multiple times per gateway
+// EasyClaw evaluates each plugin's default export multiple times per gateway
 // start (hooks context, gateway context, per-agent contexts, ...). Each
 // evaluation gets its OWN closure scope, so module-level `let` variables are
 // NOT shared across evaluations. Without `globalThis`, every evaluation

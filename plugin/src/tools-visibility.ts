@@ -61,7 +61,7 @@ function storePathForAgent(agentId: string): string {
  * This used `skipCache: true` over a stale-read worry (a `tools_load` write
  * followed by a read within the same mtime tick), which cost a full parse of
  * a multi-MB sessions.json on every turn. The worry no longer applies:
- * OpenClaw's store cache validates size as well as mtime, and its write path
+ * EasyClaw's store cache validates size as well as mtime, and its write path
  * updates the cache in-process, so a same-process write-then-read is always
  * fresh. `readonlyView` (G1 patch 79973ef) also skips the defensive clone;
  * the store must not be mutated here, so the array is copied before return.
@@ -182,7 +182,7 @@ export async function clearLoadedTools(agentId: string, sessionKey: string): Pro
  *
  * Tool order matters for prompt-prefix caching across sessions. We emit
  * base tools (role default) first in their stable per-role order, then
- * session-loaded tools sorted alphabetically. The OpenClaw allow-list-
+ * session-loaded tools sorted alphabetically. The EasyClaw allow-list-
  * order patch (commit aa2199f3a1) preserves this order on the wire, so
  * positions 0..N-1 stay identical across every session of the agent.
  */

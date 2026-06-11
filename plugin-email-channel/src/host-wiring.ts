@@ -1,6 +1,6 @@
 // Host-wiring runtime.
 //
-// The OpenClaw channel plugin SDK (openclaw/plugin-sdk/core,
+// The EasyClaw channel plugin SDK (openclaw/plugin-sdk/core,
 // channel-contract, channel-config-helpers, etc.) expects a `ChannelPlugin`
 // object with ~30 adapter slots (setup, pairing, threading, security,
 // outbound, directory, gateway methods, doctor, agent prompt, ...). The host

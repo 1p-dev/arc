@@ -1,5 +1,5 @@
 /**
- * Wires the operator-channel module into OpenClaw:
+ * Wires the operator-channel module into EasyClaw:
  *   - sync config reader from openclaw.json "operator" section
  *   - outbound sender via openclaw/infra/outbound/message
  *   - gateway methods (operator.*)
@@ -44,7 +44,7 @@ function coerceTarget(obj: Record<string, unknown>): Record<string, string> {
 }
 
 export function setupOperatorChannel(api: OpenClawPluginApi): void {
-  // OpenClaw's own openclaw.json has a strict Zod schema that rejects unknown
+  // EasyClaw's own openclaw.json has a strict Zod schema that rejects unknown
   // top-level keys; writing `operator` there crashes the gateway on boot. We
   // keep operator config in its own sibling file.
   const CONFIG_PATH = path.join(os.homedir(), ".openclaw", "operator.json");
@@ -79,7 +79,7 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
   });
 
   // -- outbound sender --------------------------------------------------
-  // OpenClaw doesn't export a unified send from its plugin-sdk -- only
+  // EasyClaw doesn't export a unified send from its plugin-sdk -- only
   // per-channel SDKs. We route to whichever `sendMessage<Channel>(to, text,
   // opts?)` function is exposed on `api.runtime.channel.<id>`.
 
@@ -100,7 +100,7 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
     const accountId = target.account ?? target.accountId ?? undefined;
     const idempotencyKey = `op_${request.id}_${channel}`;
 
-    // Per-channel send via the plugin runtime surface. OpenClaw exposes
+    // Per-channel send via the plugin runtime surface. EasyClaw exposes
     // per-channel SDK methods on `api.runtime.channel.<id>` with the shape
     // `sendMessage<Channel>(to, text, opts?)`. Channel ids and function
     // names were verified from a live mai build:
@@ -324,7 +324,7 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
   );
 
   // -- inbound_claim hook (delegating router) -----------------------------
-  // OpenClaw fires inbound_claim only for conversations already bound to
+  // EasyClaw fires inbound_claim only for conversations already bound to
   // our plugin. The Telegram adapter binds the chat at outbound time (via
   // createConversationBindingRecord) so subsequent inbound on that chat
   // arrives here. We try in order:
@@ -378,9 +378,9 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
           //
           // 2. Claim decision: check our own conversation lock. If the
           //    chat is locked by an active flow, return handled:true so
-          //    OpenClaw stops routing this inbound to the agent. The
+          //    EasyClaw stops routing this inbound to the agent. The
           //    flows have already fired through the message_received
-          //    path at priority 80; we just need to tell OpenClaw
+          //    path at priority 80; we just need to tell EasyClaw
           //    "we're handling this" so the agent stays silent.
           await tryBridgeInboundToFlowDispatcher(api, event, channel);
           const lockChannel = channel;
@@ -445,10 +445,10 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
   );
 
   // -- message_received hook (fire-and-forget safety net) -----------------
-  // OpenClaw's inbound_claim only fires for conversations that its plugin-
+  // EasyClaw's inbound_claim only fires for conversations that its plugin-
   // dispatch layer has successfully resolved against the loaded-plugin
   // registry. That resolution is failing for us in production even though
-  // the plugin is loaded and the hook is registered -- symptom: OpenClaw
+  // the plugin is loaded and the hook is registered -- symptom: EasyClaw
   // sends "The bound plugin Job Orchestration is not currently loaded" and
   // falls through to the main agent. Investigation ongoing.
   //
@@ -487,7 +487,7 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
           // No operator-ask matched. Best-effort safety-net bridge:
           // emit channel.message for flows. Cannot claim here (this hook
           // is fire-and-forget); the inbound_claim hook does the
-          // claiming when OpenClaw routes through it.
+          // claiming when EasyClaw routes through it.
           await tryBridgeInboundToFlowDispatcher(api, event, channel);
           return;
         }

@@ -16,7 +16,7 @@ import { autoTouchForSession as autoTouchForSessionV4 } from "../runtime/dispatc
 
 /**
  * Install the four hooks that keep the per-session SQLite index in sync
- * with the live OpenClaw transcript events:
+ * with the live EasyClaw transcript events:
  *
  *   - `session_start` — insert the row (sessionKey + sessionId + agentId)
  *   - `session_end` — record messageCount + durationMs

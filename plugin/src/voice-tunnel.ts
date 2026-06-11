@@ -223,7 +223,7 @@ export class VoiceTunnelClient {
   }
 
   /**
-   * Proxy an LLM request to the local OpenClaw gateway and stream SSE chunks back.
+   * Proxy an LLM request to the local EasyClaw gateway and stream SSE chunks back.
    */
   private async proxyLLMRequest(
     correlationId: string,

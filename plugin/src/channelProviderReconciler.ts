@@ -1,7 +1,7 @@
 /**
  * Channel-adapter provider reconciler.
  *
- * Reads the OpenClaw channel configuration (openclaw.json
+ * Reads the EasyClaw channel configuration (openclaw.json
  * `channels.<channelId>.accounts.<accountId>`) and the in-memory
  * adapter registry (`listOperatorChannelAdapters`) and upserts a
  * `flow_providers` row for every enabled (channel, account) pair.

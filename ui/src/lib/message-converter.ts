@@ -35,7 +35,7 @@ export type RawChatMessage = {
    *  Server messages derive this from `__openclaw.id` or `__openclaw.seq`.
    *  Optimistic (client-side) messages use a client-generated UUID. */
   messageId?: string;
-  /** OpenClaw toolResult messages carry these at the message level. */
+  /** EasyClaw toolResult messages carry these at the message level. */
   toolCallId?: string;
   toolName?: string;
   isError?: boolean;
@@ -239,7 +239,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       }
     }
 
-    // Preserve OpenClaw toolResult metadata for pairing
+    // Preserve EasyClaw toolResult metadata for pairing
     if (role === "toolResult") {
       if (msg.toolCallId) entry.toolCallId = msg.toolCallId as string;
       if (msg.toolName) entry.toolName = msg.toolName as string;
@@ -467,7 +467,7 @@ function extractFileUrl(block: ChatContentBlock): string | undefined {
  * Try to extract an image URL from an image content block.
  * Handles four formats:
  *   1. Anthropic nested base64: { source: { type: "base64", media_type, data } }
- *   2. OpenClaw flat:           { data: "base64...", mimeType: "image/jpeg" }
+ *   2. EasyClaw flat:           { data: "base64...", mimeType: "image/jpeg" }
  *   3. URL source (workspace):  { source: { type: "url", url: "https://..." } }
  *   4. Sanitised:               { omitted: true } -- returns undefined
  */
@@ -481,7 +481,7 @@ function extractImageDataUrl(block: ChatContentBlock): string | undefined {
   if (source?.type === "url" && typeof source.url === "string" && source.url.length > 0) {
     return source.url;
   }
-  // Format 2: OpenClaw flat (data + mimeType at top level)
+  // Format 2: EasyClaw flat (data + mimeType at top level)
   const data = (block as Record<string, unknown>).data as string | undefined;
   const mimeType = (block as Record<string, unknown>).mimeType as string | undefined;
   if (typeof data === "string" && data.length > 0) {
@@ -953,7 +953,7 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
  *      assistant: [text, tool_use]
  *      user: [tool_result]            (role=user, content is tool_result blocks)
  *
- * 2. OpenClaw internal format:
+ * 2. EasyClaw internal format:
  *      assistant: [text, toolCall]
  *      toolResult: { toolCallId, toolName, content, isError }  (role=toolResult)
  */
@@ -963,7 +963,7 @@ function pairToolResults(messages: RawChatMessage[]): RawChatMessage[] {
   for (let i = 0; i < messages.length; i++) {
     const msg = messages[i];
 
-    // Format 2: OpenClaw toolResult role -- synthesise a tool_result block
+    // Format 2: EasyClaw toolResult role -- synthesise a tool_result block
     // and merge it into the preceding assistant message.
     if (msg.role === "toolResult" && msg.toolCallId) {
       if (result.length > 0) {

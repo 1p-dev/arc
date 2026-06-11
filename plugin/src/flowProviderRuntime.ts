@@ -300,7 +300,7 @@ async function buildProviderApprovalSummary(providerId: string): Promise<Provide
   // Channel-adapter providers are operator-approved by virtue of being
   // present in `openclaw.json`. Short-circuit the approval
   // dance — there is no compiled artifact to sample, no build report to
-  // verify, no allowed-hosts list to police; the OpenClaw channel
+  // verify, no allowed-hosts list to police; the EasyClaw channel
   // adapter handles the wire and emits `channel.message`.
   if (provider.managedBy === "channel-adapter") {
     const eventTypes = stringList(provider.manifest.eventTypes);
@@ -475,7 +475,7 @@ async function providerMatchingFlows(
 function rejectChannelAdapterLifecycle(provider: FlowProvider, op: string): void {
   if (provider.managedBy !== "channel-adapter") return;
   throw new Error(
-    `flow.providers.${op} is not supported for channel-adapter providers. ${provider.name} is supervised by the OpenClaw channel adapter; manage it via openclaw.json (or the operator-channel-config tool).`,
+    `flow.providers.${op} is not supported for channel-adapter providers. ${provider.name} is supervised by the Easy channel adapter; manage it via openclaw.json (or the operator-channel-config tool).`,
   );
 }
 

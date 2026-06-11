@@ -10,7 +10,7 @@ import { getStateDir } from "../tools/debug-utils.js";
 
 /**
  * Install the `before_model_resolve` hook. Two distinct concerns share a
- * single OpenClaw hook:
+ * single EasyClaw hook:
  *
  *   - **Passthrough agent provider tests** (the UI sets a session key like
  *     `agent:passthrough:test:<provider>/<model>` to spin up a one-shot

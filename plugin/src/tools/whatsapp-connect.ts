@@ -88,7 +88,7 @@ async function getWhatsAppApi(): Promise<WhatsAppLoginApi | null> {
         // require() failed (e.g. target is ESM). Try dynamic import().
       }
 
-      // Dynamic import() for ESM modules (e.g. OpenClaw dist on bare metal).
+      // Dynamic import() for ESM modules (e.g. EasyClaw dist on bare metal).
       // Use Function() to prevent esbuild from transforming the import.
       try {
         const dynamicImport = new Function("p", "return import(p)") as (p: string) => Promise<any>;

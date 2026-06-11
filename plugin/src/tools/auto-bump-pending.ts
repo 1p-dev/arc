@@ -3,7 +3,7 @@
 // Background: `tools_load` schedules an auto-bump continuation by calling
 // `api.runtime.subagent.run` after the worker's current turn ends. The new
 // run keeps the worker session alive with the freshly-loaded tools attached.
-// But OpenClaw's subagent registry treats EVERY run-end as "subagent task
+// But EasyClaw's subagent registry treats EVERY run-end as "subagent task
 // completion" and posts an announce to the parent. The result: the parent
 // sees a false "task completed" event whose Result block is the tools_load
 // JSON. Coordinators correctly identify it as a continuation and ignore it,
@@ -11,13 +11,13 @@
 // defensive consumers.
 //
 // This module is the signal channel between our `tools_load` (plugin side)
-// and OpenClaw's `runSubagentAnnounceFlow` (G1 fork side). When tools_load
+// and EasyClaw's `runSubagentAnnounceFlow` (G1 fork side). When tools_load
 // schedules a follow-up, it marks the sessionKey here. When the follow-up
 // actually starts, it clears the mark. The G1 patch reads the mark via
 // `globalThis.__g1_hasAutoBumpPending` and skips the announce when a
 // follow-up is in flight.
 //
-// Why globalThis: OpenClaw can't import from plugins (architectural
+// Why globalThis: EasyClaw can't import from plugins (architectural
 // boundary). The patch needs a runtime hook visible from both sides, and
 // the gateway runs in a single process so a module-level marker works.
 
@@ -32,7 +32,7 @@ export interface AutoContinuationPending {
   expiresAt: number;
 }
 
-// OpenClaw evaluates the plugin bundle once per context (gateway methods vs
+// EasyClaw evaluates the plugin bundle once per context (gateway methods vs
 // hooks vs tools), and the globalThis function installs below are
 // first-evaluation-wins closures over THESE maps. With module-local maps, a
 // tools_load executing in a later evaluation marked its own instance's map
@@ -147,7 +147,7 @@ export function peekAutoBumpPending(sessionKey: string): boolean {
   return Date.now() - entry.scheduledAt <= PENDING_TTL_MS;
 }
 
-// Install on globalThis so the OpenClaw G1 patch can read without
+// Install on globalThis so the EasyClaw G1 patch can read without
 // importing from plugins. Idempotent.
 const g = globalThis as Record<string, unknown>;
 if (typeof g.__g1_hasAutoBumpPending !== "function") {

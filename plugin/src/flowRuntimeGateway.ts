@@ -75,7 +75,7 @@ const DEFAULT_RAW_LLM_AGENT_ID = "passthrough";
 const RUNTIME_TOOL_DESCRIPTORS = {
   channel_send: {
     name: "channel_send",
-    description: "Send a text message through an already configured OpenClaw channel, such as Telegram, Slack, WhatsApp, Discord, Signal, iMessage, or Line.",
+    description: "Send a text message through an already configured Easy channel, such as Telegram, Slack, WhatsApp, Discord, Signal, iMessage, or Line.",
     parameters: {
       type: "object",
       required: ["channel", "to", "text"],
@@ -279,7 +279,7 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
 
   // Force-release conversation locks. Operator escape hatch: when a flow
   // has muzzled a chat and won't release until TTL (4h), this lets the
-  // operator clear it deliberately. Also unbinds the paired OpenClaw
+  // operator clear it deliberately. Also unbinds the paired EasyClaw
   // session-binding so the agent can take over the chat immediately.
   handlers.set("flow.conversation-locks.clear", async (params) => {
     const reason = stringParam(params.reason, "cleared_by_operator");

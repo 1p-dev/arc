@@ -214,7 +214,7 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
 
       // Detect custom models.providers entries not in onboard.status.
       // WORKAROUND: gateway doesn't report env-var-only provider plugins
-      // in onboard.status. Remove when OpenClaw fixes this upstream.
+      // in onboard.status. Remove when EasyClaw fixes this upstream.
       if (configRes.ok) {
         const cfg = (configRes.payload as { config?: { models?: { providers?: Record<string, unknown> } } }).config;
         const customProviders = cfg?.models?.providers ?? {};

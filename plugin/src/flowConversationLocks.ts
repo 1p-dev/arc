@@ -8,15 +8,15 @@
  *   - acquireConversationLock — called when a flow's artifact sends an
  *     outbound, or when a flow processes an inbound. Sets/extends the
  *     lock for the chat.
- *   - setConversationLockBindingId — paired with the OpenClaw
+ *   - setConversationLockBindingId — paired with the EasyClaw
  *     session-binding the gateway creates alongside the lock, so we
- *     can later unbind precisely instead of waiting for OpenClaw's
+ *     can later unbind precisely instead of waiting for EasyClaw's
  *     own binding TTL.
  *   - isConversationLocked — called from inbound_claim to decide
  *     whether to swallow the inbound on behalf of the flow.
  *   - releaseConversationLock / releaseConversationLocksByRunId /
  *     clearAllConversationLocks — async variants that unbind the
- *     paired OpenClaw binding before deleting the row. Use these in
+ *     paired EasyClaw binding before deleting the row. Use these in
  *     preference to the sync variants when the caller can await.
  *   - listConversationLocks — operator visibility.
  *
@@ -84,7 +84,7 @@ function gcExpired(now: number): void {
 
 function fireUnbind(bindingId: string, reason: string): void {
   // Fire-and-forget. We log on failure but never throw — a failed
-  // unbind isn't worth derailing the caller. OpenClaw's binding TTL
+  // unbind isn't worth derailing the caller. EasyClaw's binding TTL
   // is the eventual safety net.
   void (async () => {
     try {
@@ -147,7 +147,7 @@ export function acquireConversationLock(params: ConversationLockKey & {
 
 /**
  * Claim a chat for a flow run: acquire the conversation lock AND create the
- * paired OpenClaw session-binding so `inbound_claim` swallows the partner's
+ * paired EasyClaw session-binding so `inbound_claim` swallows the partner's
  * reply on behalf of the flow (the muzzle — keeps the main agent silent on
  * that chat while the flow awaits). The binding id is persisted on the lock so
  * release/clear can unbind precisely.
@@ -156,7 +156,7 @@ export function acquireConversationLock(params: ConversationLockKey & {
  * (outbound on a held chat) and `askHuman` (the agent shape's non-email asks,
  * `lock:true`) both call it. Best-effort throughout: a failed lock or bind is
  * logged, never thrown — the worst case is the main agent also sees the reply,
- * not a crashed flow. The OpenClaw binding TTL is the eventual safety net.
+ * not a crashed flow. The EasyClaw binding TTL is the eventual safety net.
  */
 export async function claimConversationForRun(params: {
   channel: string;
@@ -186,9 +186,9 @@ export async function claimConversationForRun(params: {
     params.logger?.warn?.(`[flow-conversation-lock] acquire failed: ${err instanceof Error ? err.message : String(err)}`);
   }
   try {
-    // OpenClaw's session-binding adapter is keyed per (channel, accountId);
+    // EasyClaw's session-binding adapter is keyed per (channel, accountId);
     // fall back to "main" when none was supplied. The conversation id must be
-    // the bare form (no `<channel>:` prefix) — OpenClaw's inbound dispatcher
+    // the bare form (no `<channel>:` prefix) — EasyClaw's inbound dispatcher
     // looks bindings up that way. The metadata MUST mark the binding
     // plugin-owned (isPluginOwnedBindingMetadata) or inbound_claim won't fire.
     const bindAccountId = (typeof params.accountId === "string" && params.accountId.trim()) || "main";
@@ -269,7 +269,7 @@ export function isConversationLocked(key: ConversationLockKey): ConversationLock
   return row ? rowToLock(row) : null;
 }
 
-// Async: unbinds any paired OpenClaw binding, then deletes the row.
+// Async: unbinds any paired EasyClaw binding, then deletes the row.
 // Returns true if a row was deleted.
 export async function releaseConversationLock(
   key: ConversationLockKey,

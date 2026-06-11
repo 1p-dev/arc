@@ -121,7 +121,7 @@ function resolveSession(target: AskHumanTarget & { kind: "session" }): TargetRes
   }
   // We can't infer channel/address from a sessionKey alone (it's an
   // opaque routing handle). Carry minimal resolved info; the mediator
-  // can still channel_send because OpenClaw's outbound binding is keyed
+  // can still channel_send because EasyClaw's outbound binding is keyed
   // on the session, not the address grammar.
   return {
     ok: true,
@@ -151,7 +151,7 @@ function resolveChannel(target: AskHumanTarget & { kind: "channel" }): TargetRes
     address: to,
   };
 
-  // Build a ConversationRef the OpenClaw resolver understands. accountId
+  // Build a ConversationRef the EasyClaw resolver understands. accountId
   // is required on the type but the resolver accepts empty string when
   // the channel doesn't multiplex multiple accounts.
   const ref: ConversationRef = {
@@ -193,7 +193,7 @@ function resolveChannel(target: AskHumanTarget & { kind: "channel" }): TargetRes
 // Both flow through the contacts directory. We pick the highest-priority
 // channel row that accepts the ask's urgency (empty urgencies array =
 // accepts any), then try to resolve to an existing session via the
-// OpenClaw conversation binding. Hit → Pattern A. Miss → flag as
+// EasyClaw conversation binding. Hit → Pattern A. Miss → flag as
 // `no_session_for_channel`; auto-mint lands once notifyVia delivery is
 // wired up.
 // ---------------------------------------------------------------------------

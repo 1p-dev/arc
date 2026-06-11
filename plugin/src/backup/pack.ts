@@ -527,7 +527,7 @@ const packers: Record<EntityType, EntityPacker | null> = {
   workspace: workspacePacker,
   session: null, // TODO: session_index row + transcript .jsonl file
   job: jobPacker,
-  cron: null, // TODO: location in OpenClaw config to be confirmed
+  cron: null, // TODO: location in EasyClaw config to be confirmed
 };
 
 export function getPacker(type: EntityType): EntityPacker {

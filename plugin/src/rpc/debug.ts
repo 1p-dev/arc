@@ -29,7 +29,7 @@ import {
  *     system prompt + token breakdown
  *
  * The profiler stores its inspector Session on `globalThis.__cpuProfileSession`
- * so a start/stop pair survives the OpenClaw double-eval of the plugin
+ * so a start/stop pair survives the EasyClaw double-eval of the plugin
  * module (same pattern as the other guards documented in the
  * modularisation engram note).
  */

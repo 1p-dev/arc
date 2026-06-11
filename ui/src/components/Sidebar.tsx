@@ -368,7 +368,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
     if (!deleteTarget) return;
     const { key } = deleteTarget;
     setDeleteTarget(null);
-    // Remove from OpenClaw session store + transcript files, then from plugin index
+    // Remove from EasyClaw session store + transcript files, then from plugin index
     void gw.request("sessions.delete", { key })
       .catch(() => {}) // session may already be gone from the store
       .then(() => gw.request("session_index.delete", { sessionKey: key }))

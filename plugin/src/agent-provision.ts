@@ -129,7 +129,7 @@ function resolveAgentTools(
  * to what `ensureCoreAgents` needs and filters to profiles that carry
  * an `avatarAsset` (the marker that means "please provision this").
  *
- * The `main` agent is provisioned by OpenClaw itself via its
+ * The `main` agent is provisioned by EasyClaw itself via its
  * `default: true` slot and so does not carry an avatarAsset in the
  * registry — that's why it falls out of this list naturally.
  *
@@ -665,7 +665,7 @@ export async function ensureCoreAgents(
   }
 
   if (configChanged) {
-    // Re-read the config to avoid race conditions (OpenClaw may load the plugin
+    // Re-read the config to avoid race conditions (EasyClaw may load the plugin
     // in multiple contexts). Apply our tool changes to the fresh config.
     try {
       const freshRaw = await fs.readFile(getConfigPath(), "utf-8");
@@ -696,7 +696,7 @@ export async function ensureCoreAgents(
 
   // Seed the main/default agent workspace with our templates.
   // Uses writeIfMissing so it only writes files that don't exist yet --
-  // on a fresh install this seeds our templates before OpenClaw's first
+  // on a fresh install this seeds our templates before EasyClaw's first
   // session triggers its own bootstrap; on an existing install it's a no-op.
   //
   // Read the workspace path from the config (the default agent marked with

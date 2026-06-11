@@ -2,7 +2,7 @@
 //
 // Background: task_complete / task_fail / task_drop are tool calls that
 // update the DB synchronously, but the coordinator only learns about the
-// transition via OpenClaw's announce flow, which fires when the WORKER's
+// transition via EasyClaw's announce flow, which fires when the WORKER's
 // run ends -- not when the tool call is made. Workers routinely keep
 // running for tens of seconds (or minutes) after task_complete to update
 // plan.md, emit summary text, etc. The announce also retries on transient

@@ -111,7 +111,7 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
       //
       // Try the plugin's stateDir first so `--profile dev`
       // (stateDir=~/.openclaw-dev) finds dev agents. Then fall back to the
-      // OpenClaw home dir, because on K8s deployments OPENCLAW_STATE_DIR is
+      // EasyClaw home dir, because on K8s deployments OPENCLAW_STATE_DIR is
       // set to a per-pod data volume (e.g. /data/state) but the gateway core
       // still writes openclaw.json under $HOME/.openclaw — without this
       // fallback the avatar handler 404s every agent on every tenant.

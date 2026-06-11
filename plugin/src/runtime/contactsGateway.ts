@@ -38,7 +38,7 @@ import {
 import { listFlowProvidersByManagedBy } from "../flowProviderRegistry.js";
 import type { ContactKind } from "./types.js";
 
-// OpenClaw's gateway-method `respond` is (success: boolean, data: object).
+// EasyClaw's gateway-method `respond` is (success: boolean, data: object).
 // All other registered methods (operator.getConfig, backup.*, etc.) follow
 // that pattern; the UI's gw.request unwraps the data object directly.
 type Respond = (ok: boolean, data: Record<string, unknown>) => void;

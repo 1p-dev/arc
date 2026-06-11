@@ -63,9 +63,9 @@ import { recordPromptBuildPhase, turnTimingEnabled } from "../turn-timing.js";
 import { readFileCached } from "../file-cache.js";
 
 /**
- * Register the `before_prompt_build` hook on the OpenClaw plugin API.
+ * Register the `before_prompt_build` hook on the EasyClaw plugin API.
  *
- * Two phases are handled in a single callback (OpenClaw fires both):
+ * Two phases are handled in a single callback (EasyClaw fires both):
  *   1. `phase === "tools"`: returns `{ tools: { allow } }` so the per-turn
  *      API tools list is filtered to only force-loaded tools (plus mediator
  *      tools when this session has open pending asks).
@@ -108,7 +108,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     const isFirstTurn = !event.messages || event.messages.length === 0;
 
     // G1 patch (tiered-tools-visibility): "tools" phase fires early, before
-    // OpenClaw builds effectiveTools. We return only the per-turn API tools
+    // EasyClaw builds effectiveTools. We return only the per-turn API tools
     // filter here; the prompt context is built on the "context" phase below.
     // See planning/tiered-tools-visibility/README.md.
     if (event.phase === "tools") {
@@ -174,20 +174,10 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // are injected here -- the skill points at this block as the source of
     // truth for them.
     const systemPaths = (() => {
-      const { existsSync } = require("fs") as typeof import("fs");
-      let openclawDocs = "https://docs.openclaw.ai";
-      try {
-        const pkgPath = require.resolve("openclaw/package.json");
-        const local = nodePath.join(nodePath.dirname(pkgPath), "docs");
-        if (existsSync(local)) openclawDocs = local;
-      } catch { /* ignore */ }
-      if (openclawDocs.startsWith("https://")) {
-        const fallback = nodePath.join(os.homedir(), ".npm-global", "lib", "node_modules", "openclaw", "docs");
-        if (existsSync(fallback)) openclawDocs = fallback;
-        const cwdDocs = nodePath.join(process.cwd(), "docs");
-        if (existsSync(cwdDocs)) openclawDocs = cwdDocs;
-      }
-      // State dir is the OpenClaw runtime root. On k8s tenants it's
+      // No harness-docs line: the fork is internal (easyclaw/ in the platform
+      // repo) and upstream EasyClaw docs no longer describe this runtime.
+      // Config behaviour is documented by the config-* skills instead.
+      // State dir is the EasyClaw runtime root. On k8s tenants it's
       // OPENCLAW_STATE_DIR=/data/state; on bare-metal it falls back to
       // ~/.openclaw. The previous version hardcoded os.homedir() here,
       // which silently misled agents on k8s -- they hunted for
@@ -209,7 +199,6 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         `  ROLE.md (your identity), USER.md (operator profile), AGENTS.md (extra system prompt for you), engram/ or memory/ (your notes), flows/ (flowdown definitions), .openclaw/workspace-state.json (workspace meta)`,
         "",
         `Config file (single source of truth, ${configFile === nodePath.join(stateDir, "openclaw.json") ? "lives inside the state dir above" : "explicit override via OPENCLAW_CONFIG_PATH"}): \`${configFile}\``,
-        `OpenClaw docs: \`${openclawDocs}\``,
       ];
       // Persistence note -- only on k8s/Docker tenants, where all state lives on
       // the single `/data` PVC and everything else is the read-only image layer
@@ -273,7 +262,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
 
     // --- Tiered skills injection: force-loaded (full content) + hinted (name+desc).
     // Gated by the skillPreload toggle in prompt config.
-    // Our hook injects skills sections directly; OpenClaw's native <available_skills>
+    // Our hook injects skills sections directly; EasyClaw's native <available_skills>
     // is suppressed via skills.limits.maxSkillsInPrompt=0 (set by skills-sync).
     // Sub-stage timing for the context phase (EASY_TURN_TIMING=1): collected
     // unconditionally (Date.now is free at this rate), logged only when the
@@ -475,7 +464,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     })();
     subStages.push(`bootstrap=${Date.now() - tBootstrap}ms`);
 
-    // --- Compact runtime footer (replaces OpenClaw's verbose ## Runtime).
+    // --- Compact runtime footer (replaces EasyClaw's verbose ## Runtime).
     // One line. Full status is available via oc_session_status / /status.
     // Includes the agent's friendly name so the LLM knows what to call
     // itself even when ROLE.md is empty or doesn't carry an identity anchor.

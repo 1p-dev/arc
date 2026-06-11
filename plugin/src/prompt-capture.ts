@@ -91,7 +91,7 @@ export function summariseTools(raw: unknown): CapturedTool[] {
 }
 
 /**
- * The cache is on globalThis because OpenClaw evaluates the plugin function
+ * The cache is on globalThis because EasyClaw evaluates the plugin function
  * separately for hooks (agent runner) and gateway methods (server context),
  * creating separate closures. Without a shared reference the llm_input hook
  * would write to one Map while the RPC handler reads from another.

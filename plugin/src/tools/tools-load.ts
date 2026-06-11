@@ -151,7 +151,7 @@ function scheduleAutoBump(
 
   pending.flushScheduled = true;
   // Mark the session BEFORE the current turn's run-end is processed by the
-  // registry. The G1 patch in OpenClaw checks this marker (consume-on-read)
+  // registry. The G1 patch in EasyClaw checks this marker (consume-on-read)
   // and suppresses the false "task completion" announce that would otherwise
   // fire to the parent for this auto-bump turn. The marker is NOT cleared
   // when deliver resolves: subagent.run just queues the new run and returns
@@ -159,7 +159,7 @@ function scheduleAutoBump(
   // and the announce check runs. Clearing on deliver().then() raced ahead of
   // the announce check and wiped the marker before it could be read (live
   // hit: job a09f4b50). The announce check itself consumes the marker; TTL
-  // catches the case where the follow-up never reaches OpenClaw.
+  // catches the case where the follow-up never reaches EasyClaw.
   markAutoBumpPending(sessionKey);
   markAutoContinuationPending(sessionKey, "tools_load");
   setImmediate(() => {
@@ -177,7 +177,7 @@ function scheduleAutoBump(
     const channel = extractGatewayChannelFromSessionKey(sessionKey);
     // Decision: if we can extract a real channel from the sessionKey (4-part
     // `agent:<id>:<channel>:<rest>` shape used by webchat / telegram / email
-    // operators), use deliver:true + channel hint so OpenClaw routes the
+    // operators), use deliver:true + channel hint so EasyClaw routes the
     // response back to the operator's surface. Otherwise -- 3-part shapes
     // (`agent:<id>:<custom>` script-created sessions) and synthetic shapes
     // (`flow-healing:...` etc.) -- there is no channel destination, so use

@@ -12,7 +12,7 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const LOCAL_RUNTIME_TOOL_DESCRIPTORS = {
   channel_send: {
     name: "channel_send",
-    description: "Send a text message through an already configured OpenClaw channel.",
+    description: "Send a text message through an already configured Easy channel.",
     parameters: {
       type: "object",
       required: ["channel", "to", "text"],

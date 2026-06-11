@@ -60,7 +60,7 @@ export type SkillCategory = "system" | "custom";
  *   Custom  -- operator-authored skills, identified by *where they live*: the
  *              `~/.openclaw/custom-skills` dir, the personal/project agent-skills
  *              dirs, and per-agent workspace skills.
- *   System  -- everything else. OpenClaw reserves the managed dir
+ *   System  -- everything else. EasyClaw reserves the managed dir
  *              (`~/.openclaw/skills`) for "system and plugin-bundled skills" and
  *              operators are forbidden from installing there, so anything in the
  *              managed / plugin-extra / openclaw-bundled dirs is platform. This
@@ -84,7 +84,7 @@ export function skillCategory(skill: SkillEntry): SkillCategory {
 }
 
 // ---------------------------------------------------------------------------
-// Response shapes from OpenClaw gateway
+// Response shapes from EasyClaw gateway
 // ---------------------------------------------------------------------------
 
 interface SkillsStatusPayload {

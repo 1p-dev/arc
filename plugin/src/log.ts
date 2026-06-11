@@ -119,7 +119,7 @@ export function getTaggedLogger(component: string): TaggedLogger {
 
 /**
  * Build a TaggedLogger bound to a component name. The underlying PluginLogger
- * is the same one OpenClaw passes to plugins; journald sees the same
+ * is the same one EasyClaw passes to plugins; journald sees the same
  * provenance, just with structured content.
  */
 export function createTaggedLogger(base: PluginLogger, component: string): TaggedLogger {

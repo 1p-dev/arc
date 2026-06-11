@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 export interface GatewayConfig {
-  url: string;            // wss://openclaw.gateway (OpenClaw gateway) - from sidecar login
+  url: string;            // wss://openclaw.gateway (EasyClaw gateway) - from sidecar login
   token: string;          // gateway auth token (shared) - migration fallback only
   bootstrapToken?: string;// per-device bootstrap token from sidecar login/refresh;
                           // redeemed once on connect to pair + obtain a deviceToken
@@ -41,7 +41,7 @@ export type ConnectionStatus =
   | "error";              // unrecoverable (bad token, etc.)
 
 // ---------------------------------------------------------------------------
-// OpenClaw frame types
+// EasyClaw frame types
 // ---------------------------------------------------------------------------
 
 export interface RequestFrame {

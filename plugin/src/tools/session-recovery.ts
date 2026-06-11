@@ -6,7 +6,7 @@
  * These three tools (oc_sessions_repoint, oc_sessions_reload,
  * oc_sessions_cache_status) exist for one reason: the v0.2.15 update flow
  * needs the LLM to call the new gateway RPCs sessions.repoint, sessions.reload,
- * and sessions.cache_status, and the bundled OpenClaw `gateway` tool's
+ * and sessions.cache_status, and the bundled EasyClaw `gateway` tool's
  * GATEWAY_ACTIONS enum (in openclaw/src/agents/tools/gateway-tool.ts) is a
  * fixed allowlist that doesn't include them. Driving the same RPCs from
  * a node script via the loopback WebSocket proved unreliable (connection

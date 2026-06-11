@@ -536,7 +536,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       const createParams: Record<string, unknown> = {
         agentId: id,
         // `name` passed to agent_create is the friendly label. Fall back
-        // to the title so OpenClaw's required-name constraint is met when
+        // to the title so EasyClaw's required-name constraint is met when
         // the operator hasn't picked a friendly name yet.
         name: name || title,
         title,

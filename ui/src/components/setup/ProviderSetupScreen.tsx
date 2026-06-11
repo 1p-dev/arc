@@ -526,7 +526,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       const isOllama = cpApiType === "ollama";
       const base = stripApiSuffix(cpBaseUrl.trim(), isOllama);
       const enteredKey = cpApiKey.trim();
-      // OpenClaw's openai-completions adapter rejects an empty apiKey even when
+      // EasyClaw's openai-completions adapter rejects an empty apiKey even when
       // the upstream (vLLM, LM Studio, mlx-vlm, etc.) doesn't validate it. Default
       // to a non-empty placeholder so local servers work without an explicit key.
       const storedApiKey = isOllama ? enteredKey : (enteredKey || `${providerId}-local`);

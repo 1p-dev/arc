@@ -9,7 +9,7 @@
  * - Custom prepend/append text
  *
  * Config is stored as prompt-config.json in each agent's workspace root.
- * All logic is plugin-side -- no OpenClaw core modifications.
+ * All logic is plugin-side -- no EasyClaw core modifications.
  */
 
 import * as fs from "fs/promises";
@@ -36,7 +36,7 @@ export interface ToolsConfig {
 export interface PromptConfig {
   version: 1 | 2;
   basePrompt: {
-    /** "full" = standard OpenClaw system prompt, "minimal" = bare minimum,
+    /** "full" = standard EasyClaw system prompt, "minimal" = bare minimum,
      *  "none" = no system prompt (passthrough), "custom" = user-provided text */
     mode: "full" | "minimal" | "none" | "custom";
     customText?: string;
@@ -84,14 +84,14 @@ export type SkillsRoleHint =
 // ---------------------------------------------------------------------------
 
 /**
- * Bootstrap files that OpenClaw auto-injects from the workspace root.
+ * Bootstrap files that EasyClaw auto-injects from the workspace root.
  *
  * Split into two categories:
- * - ALWAYS_LOADED: OpenClaw loads these unconditionally (if they exist). Not user-toggleable.
+ * - ALWAYS_LOADED: EasyClaw loads these unconditionally (if they exist). Not user-toggleable.
  * - USER_TOGGLEABLE: Files the user can enable/disable via the prompt config UI.
  *
- * MEMORY.md / memory.md are OpenClaw's native memory slots (loaded only if present on disk).
- * ENGRAM.md is NOT a standard OpenClaw file -- if needed, add it as a custom file.
+ * MEMORY.md / memory.md are EasyClaw's native memory slots (loaded only if present on disk).
+ * ENGRAM.md is NOT a standard EasyClaw file -- if needed, add it as a custom file.
  */
 const ALWAYS_LOADED_FILES = [
   "BOOTSTRAP.md",
@@ -110,7 +110,7 @@ const USER_TOGGLEABLE_FILES = [
   "memory.md",
 ] as const;
 
-/** Files that are OFF by default (OpenClaw core injects these but we strip them). */
+/** Files that are OFF by default (EasyClaw core injects these but we strip them). */
 const DEFAULT_OFF_FILES: readonly string[] = ["HEARTBEAT.md", "SOUL.md", "IDENTITY.md", "TOOLS.md"];
 
 /**
@@ -632,7 +632,7 @@ function migrateConfig(config: any): PromptConfig {
  *
  * Custom mode is the only supported mode for active agents -- it gives the
  * plugin's before_prompt_build hook full control over the system prompt and
- * keeps OpenClaw from emitting its built-in base prompt sections.
+ * keeps EasyClaw from emitting its built-in base prompt sections.
  *
  * Passthrough agents keep "none" (suppresses prompt entirely). Everything else
  * is coerced to "custom" with empty customText (the hook builds the prompt).
@@ -901,7 +901,7 @@ export function buildForgedSkillsConfig(params: {
 export function getDefaultConfig(role: AgentRoleHint): PromptConfig {
   if (role === "passthrough") return defaultPassthroughConfig();
   // Sandboxed agents get a minimal base. The sandbox-agent-core skill is the
-  // entire kernel prompt -- no OpenClaw base, no job/skill preload chatter.
+  // entire kernel prompt -- no EasyClaw base, no job/skill preload chatter.
   if (role === "sandbox") return defaultSandboxConfig();
   // Workers get minimal base prompt (saves ~22k tokens); main and coordinator get full.
   if (role === "worker") return defaultActiveConfig("minimal");
@@ -931,7 +931,7 @@ export const DEFAULT_CONFIGS: Record<AgentRoleHint, PromptConfig> = {
  * customise `skills.forceLoaded` so different sandboxed agents can have
  * different core instructions.
  *
- * - Base: "minimal" -- no OpenClaw built-in base; the force-loaded block
+ * - Base: "minimal" -- no EasyClaw built-in base; the force-loaded block
  *   is the entire system prompt (plus bootstrap files).
  * - Bootstrap: AGENTS.md + ROLE.md enabled. HEARTBEAT / SOUL / IDENTITY /
  *   TOOLS / USER / MEMORY all off. SUGGESTIONS.md is *not* in the allow-

@@ -75,7 +75,7 @@ export type BootSpan = {
 type RssSample = { tOffsetMs: number; rssMb: number };
 
 type ProfilerState = {
-  /** process.uptime()*1000 at first profiler load = time spent in OpenClaw
+  /** process.uptime()*1000 at first profiler load = time spent in EasyClaw
    *  core before our plugin first registered. */
   anchorOffsetMs: number;
   spans: BootSpan[];
@@ -189,7 +189,7 @@ export function setBootLogger(logger: BootLogger): void {
   if (logger && (logger.info || logger.warn)) st.logger = logger;
 }
 
-/** ms spent in OpenClaw core before our plugin first loaded. */
+/** ms spent in EasyClaw core before our plugin first loaded. */
 export function bootStartOffsetMs(): number {
   return getState().anchorOffsetMs;
 }

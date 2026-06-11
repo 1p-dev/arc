@@ -51,7 +51,7 @@ export type VoiceSessionLookup = {
 const VOICE_MARKER = ":voice:";
 const DEFAULT_TRANSPORT = "pipecat";
 
-// OpenClaw evaluates plugin modules more than once (hook context vs gateway
+// EasyClaw evaluates plugin modules more than once (hook context vs gateway
 // context), so module-local state is invisible across contexts: the
 // voice.session.start RPC would register a session in one map instance while
 // the before_prompt_build / before_model_resolve hooks read another, empty

@@ -14,17 +14,17 @@ import { resolveRoleHint } from "../role-resolvers.js";
 /**
  * Filter and inject bootstrap files based on each agent's prompt config.
  *
- *   - drops files OpenClaw flagged as missing on disk
+ *   - drops files EasyClaw flagged as missing on disk
  *   - drops the force-disabled list (SOUL.md / IDENTITY.md / TOOLS.md —
- *     plugin owns these via the custom-mode prompt builder, OpenClaw's
+ *     plugin owns these via the custom-mode prompt builder, EasyClaw's
  *     built-in renderer should not see them)
  *   - drops standard files (AGENTS.md, ROLE.md, USER.md, etc.) when the
  *     per-agent prompt-config toggle is off
  *   - injects enabled custom files from the workspace, plus ROLE.md when
- *     the config has it enabled (ROLE.md is NOT a standard OpenClaw
+ *     the config has it enabled (ROLE.md is NOT a standard EasyClaw
  *     bootstrap file so it needs explicit injection here)
  *
- * Deduplicates by absolute path because OpenClaw evaluates the plugin
+ * Deduplicates by absolute path because EasyClaw evaluates the plugin
  * twice (hooks context + gateway context) and this hook fires once per
  * eval — without dedup the same custom file is appended on each call.
  */
@@ -51,7 +51,7 @@ export function installAgentBootstrapHook(api: OpenClawPluginApi): void {
       });
 
       // Inject enabled custom files from workspace.
-      // Deduplicate by absolute path -- OpenClaw evaluates the plugin twice
+      // Deduplicate by absolute path -- EasyClaw evaluates the plugin twice
       // (hooks context + gateway context), so this hook can fire twice per
       // bootstrap call.  Without dedup the same custom file gets appended
       // on each invocation.
@@ -59,7 +59,7 @@ export function installAgentBootstrapHook(api: OpenClawPluginApi): void {
         (ctx.bootstrapFiles as any[]).map((f: any) => typeof f.path === "string" ? f.path : ""),
       );
 
-      // ROLE.md is not a standard OpenClaw bootstrap file, so we inject it
+      // ROLE.md is not a standard EasyClaw bootstrap file, so we inject it
       // as a custom file when the config has it enabled.
       const customPaths = getEnabledCustomFiles(config);
       if (isBootstrapFileEnabled(config, "ROLE.md")) {

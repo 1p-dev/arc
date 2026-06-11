@@ -9,7 +9,7 @@
  * dedicated provider/extension owns.
  *
  * Mirrors the per-extension credential pattern used by Matrix, Zalo, and
- * the OpenClaw web provider: one file per credential under
+ * the EasyClaw web provider: one file per credential under
  * `~/.openclaw/credentials/user-prompt/<name>`, atomic write + fsync,
  * 0600 file mode, 0700 directory mode. The file contents are the raw
  * plaintext value (no JSON wrapper) so the file path doubles as a

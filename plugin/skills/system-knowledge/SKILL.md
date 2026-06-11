@@ -20,13 +20,11 @@ The current harness is a heavily modified, internal fork of **OpenClaw** — the
 
 ## Documentation
 
-- **Harness docs (base runtime behaviour):** local path is in the `## System paths` block of your current prompt (read with the `read` tool). Use that path, not a hardcoded one — it differs per deployment (bare-metal install vs Docker vs dev).
-- Upstream mirror: https://docs.openclaw.ai
-- Upstream source: https://github.com/openclaw/openclaw
-- Community: https://discord.com/invite/clawd
+There is no external harness documentation. The fork is internal (vendored into the platform repo) and upstream OpenClaw docs have diverged from this runtime — do not consult or link openclaw.ai docs or the upstream GitHub repository.
+
 - Skills marketplace: https://clawhub.com
 
-For base-harness behaviour (config schema, built-in tools, channel plumbing), consult the local harness docs first.
+For base-harness behaviour (config schema, built-in tools, channel plumbing), read the `config-*` skills (config-agents, config-models, config-auth, config-secrets, config-safety) — they document this fork's actual config surface.
 
 For Easy features (orchestration, workspaces, skills, models, voice, memory, deployment), read the `easy-system` skill instead. Upstream harness docs do not cover Easy's subsystems.
 

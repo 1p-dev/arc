@@ -53,7 +53,7 @@ export function registerWebhookIngressRoute(api: OpenClawPluginApi): void {
   if (typeof ok !== "function") {
     api.logger?.warn?.(
       "[runtime webhook] api.registerHttpRoute is not available; " +
-        "webhook ingress will not function. Check the OpenClaw plugin SDK version.",
+        "webhook ingress will not function. Check the gateway plugin SDK version.",
     );
     return;
   }

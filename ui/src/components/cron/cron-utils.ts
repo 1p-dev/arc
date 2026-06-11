@@ -1,7 +1,7 @@
 // Cron job utilities: types, formatting, validation, and template presets.
 
 // ---------------------------------------------------------------------------
-// Types (mirroring OpenClaw gateway cron schema)
+// Types (mirroring EasyClaw gateway cron schema)
 // ---------------------------------------------------------------------------
 
 export type CronSchedule =

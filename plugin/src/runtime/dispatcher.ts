@@ -37,7 +37,7 @@ const SWEEP_INTERVAL_MS = 10_000;
 export function startDispatcher(api: OpenClawPluginApi): void {
   _api = api;
 
-  // Subscribe-once guard. OpenClaw re-evaluates the plugin module per
+  // Subscribe-once guard. EasyClaw re-evaluates the plugin module per
   // context (hook / gateway / per-agent — see plugin/src/boot/init.ts),
   // and the bus from getInternalBus() is globalThis-shared. Without this
   // guard each re-eval added another `runtime_v4.event` listener, so
@@ -50,7 +50,7 @@ export function startDispatcher(api: OpenClawPluginApi): void {
 
     // Listen for INTERNAL events (mediator/agent/sub-flow/webhook/timer).
     // Internal providers publish via the in-process EventEmitter
-    // exported by eventBus.ts (getInternalBus()). The OpenClaw plugin
+    // exported by eventBus.ts (getInternalBus()). The EasyClaw plugin
     // SDK does NOT expose an `api.emit` primitive, so an earlier
     // attempt to publish via api.emit("runtime_v4.event", ...) silently
     // failed and the dispatcher never woke. The shared EventEmitter is
@@ -555,7 +555,7 @@ function autoTouchForInbound(event: FlowEvent): void {
 }
 
 // ---------------------------------------------------------------------------
-// Normalisation — convert OpenClaw's message_received signal into a
+// Normalisation — convert EasyClaw's message_received signal into a
 // canonical channel.message FlowEvent so the matcher's channel_message
 // case can apply uniformly.
 // ---------------------------------------------------------------------------

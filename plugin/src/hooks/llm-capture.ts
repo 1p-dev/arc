@@ -142,7 +142,7 @@ export function installLlmCaptureHooks(api: OpenClawPluginApi): void {
   );
 
   // Patch actual token usage onto the most recent capture for this agent.
-  // Fires after the provider response lands. OpenClaw forwards usage as
+  // Fires after the provider response lands. EasyClaw forwards usage as
   // `{ input, output, cacheRead, cacheWrite, totalTokens }`. For display
   // purposes we want the FULL input context the LLM processed, which with
   // prompt caching splits into three buckets:

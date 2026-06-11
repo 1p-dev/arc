@@ -19,7 +19,7 @@
 // only a BLOCKED model triggers fallback.
 
 export const DEV_FAKE_PROVIDER_ID = "easy-dev-fake";
-// NOT 18790: that is OpenClaw's own internal bridge port (gateway uses
+// NOT 18790: that is EasyClaw's own internal bridge port (gateway uses
 // 18789 main + 18790 bridge, see SETUP.md), so defaulting there collides with
 // the gateway. Override with EASY_DEV_FAKE_PROVIDER_PORT if 19790 is taken.
 export const DEV_FAKE_DEFAULT_PORT = 19790;

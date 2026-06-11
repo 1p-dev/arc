@@ -4,7 +4,7 @@
 // hello-flow"). The gateway exposes flow.runs.start as an RPC, but
 // there's no plugin tool that wraps it — so an LLM that wants to
 // fire a flow falls back to ad-hoc shell commands or misuses
-// OpenClaw's `gateway` built-in (which is for process management,
+// EasyClaw's `gateway` built-in (which is for process management,
 // not RPC calls).
 //
 // This tool is the missing piece. It accepts the same params as

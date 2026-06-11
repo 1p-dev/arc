@@ -26,7 +26,7 @@ import { parseSkillNames } from "./skills-injection.js";
 // rt.ask_agent invokes the same `callAgent` helper that backs the
 // `flow.runtime.callAgent` gateway method. We import the function
 // directly rather than going through gateway-internal dispatch — the
-// OpenClaw plugin api does not expose a `callGatewayMethod` helper, so
+// EasyClaw plugin api does not expose a `callGatewayMethod` helper, so
 // the prior bridge attempt always failed at runtime with
 // "gateway internal dispatch not available". In-process import is also
 // strictly faster (no JSON round-trip) and gives us the same JSON-

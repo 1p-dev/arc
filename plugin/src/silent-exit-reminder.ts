@@ -16,7 +16,7 @@
 // (the reminder turn's own end) announces normally with the real
 // task_complete/task_fail result.
 //
-// State lives on globalThis because OpenClaw evaluates the plugin export
+// State lives on globalThis because EasyClaw evaluates the plugin export
 // twice per gateway start (hooks context + gateway context); module-local
 // state would split across two closure scopes and the dedup would be
 // broken. See engram/concepts/problems/openclaw-plugin-double-evaluation.md.

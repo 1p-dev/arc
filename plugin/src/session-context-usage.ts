@@ -5,7 +5,7 @@
  *   - `session_index` row for the per-turn + cumulative token figures
  *     (lastTurnPromptTokens, inputTokens).
  *   - `sessions.json` for the active model id, provider, and the model's
- *     `contextTokens` (the window OpenClaw resolved when the session ran
+ *     `contextTokens` (the window EasyClaw resolved when the session ran
  *     last). Using the session's own copy of the window keeps us in sync
  *     with whatever the gateway actually decided to use, including any
  *     per-tenant overrides, without re-walking the model catalogues.
@@ -46,7 +46,7 @@ export interface SessionContextUsage {
   /** Per-session provider override, set alongside `modelOverride`. */
   providerOverride: string | null;
   /**
-   * Context window for the active model in tokens, as resolved by OpenClaw
+   * Context window for the active model in tokens, as resolved by EasyClaw
    * when the session last ran. `null` when the session entry has no model
    * pinned yet (very new sessions) or the catalogue omitted the field.
    */

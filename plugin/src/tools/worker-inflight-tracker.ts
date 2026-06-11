@@ -3,7 +3,7 @@
 // Background: a job coordinator dispatches a task with `task_spawn_worker`
 // and then calls `oc_sessions_yield` to wait for the worker's
 // task_complete / task_fail / task_drop. `oc_sessions_yield` ENDS the
-// coordinator's current run. OpenClaw's subagent registry treats every
+// coordinator's current run. EasyClaw's subagent registry treats every
 // run-end as "subagent task completed" and posts an announce to the
 // coordinator's parent (the operator chat). The result: a false "Task
 // completed" bubble in the operator's chat the moment the worker goes
@@ -12,7 +12,7 @@
 // really finishes) fires the genuine completion announce.
 //
 // This module is the signal channel between the plugin's task-lifecycle
-// tools and OpenClaw's `runSubagentAnnounceFlow` (G1 fork side). While a
+// tools and EasyClaw's `runSubagentAnnounceFlow` (G1 fork side). While a
 // coordinator session has at least one worker in flight, the G1 patch
 // reads `globalThis.__g1_hasInFlightWorker` and skips the announce for
 // that session.
@@ -37,7 +37,7 @@
 //     operator_notify / job-status path. So suppressing the coordinator's
 //     premature subagent announce loses nothing for the operator.
 //
-// Why globalThis: OpenClaw core cannot import from plugins (architectural
+// Why globalThis: EasyClaw core cannot import from plugins (architectural
 // boundary). Mirrors plugin/src/tools/auto-bump-pending.ts.
 
 interface InFlightEntry {
@@ -45,7 +45,7 @@ interface InFlightEntry {
   markedAt: number;
 }
 
-// State MUST live on globalThis, not in module-local Maps. OpenClaw
+// State MUST live on globalThis, not in module-local Maps. EasyClaw
 // double-evaluates plugin exports, so this module is instantiated more than
 // once: `markWorkerInFlight` (called from task_spawn_worker) and the
 // `hasInFlightWorker` published to globalThis (called by the announce patch)
@@ -162,7 +162,7 @@ export function hasInFlightWorker(coordinatorSessionKey: string | undefined): bo
   return alive;
 }
 
-// Install on globalThis so the OpenClaw G1 patch can read without importing
+// Install on globalThis so the EasyClaw G1 patch can read without importing
 // from plugins. Idempotent.
 const g = globalThis as Record<string, unknown>;
 if (typeof g.__g1_hasInFlightWorker !== "function") {

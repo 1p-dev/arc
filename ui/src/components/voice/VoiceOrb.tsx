@@ -399,7 +399,7 @@ export interface VoiceOrbProps {
   onDisconnected?: () => void;
   /** Place the status text to the right of the orb instead of below. */
   statusRight?: boolean;
-  /** Chat session key -- when provided, voice uses the same OpenClaw session as the chat. */
+  /** Chat session key -- when provided, voice uses the same EasyClaw session as the chat. */
   sessionKey?: string;
   /** Override the agent ID from voice settings. Used by inline chat to route voice through the current agent. */
   agentId?: string;

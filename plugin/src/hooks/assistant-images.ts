@@ -63,14 +63,14 @@ function extractToolResultText(content: unknown, error: unknown): string {
  *       3. Image-only assistant responses get a synthetic text block so
  *          the UI has something to render under the attachments.
  *
- * Both caches live on `globalThis.__*` to survive OpenClaw's double-eval
+ * Both caches live on `globalThis.__*` to survive EasyClaw's double-eval
  * of the plugin module (hook context vs gateway context, separate
  * closures).
  */
 export function installAssistantImagesHook(api: OpenClawPluginApi): void {
   // Cache of recently saved images keyed by sessionKey, so the sync
   // before_message_write hook can look up what the async llm_output saved.
-  // Use globalThis to share across dual-eval contexts (OpenClaw evaluates
+  // Use globalThis to share across dual-eval contexts (EasyClaw evaluates
   // the plugin twice -- hooks vs gateway methods -- with separate closures).
   const G = globalThis as any;
   if (!G.__assistantImageCache) G.__assistantImageCache = new Map<string, SavedAssistantImage[]>();

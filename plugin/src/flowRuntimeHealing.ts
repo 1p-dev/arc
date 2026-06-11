@@ -64,7 +64,7 @@ export async function requestFlowRunHealing(
       // to route to. The sessionKey here is a synthetic `flow-healing:<run>`
       // (not the `agent:<id>:<channel>:<rest>` shape), so the channel-from-
       // sessionKey extraction used by tools_load / handoff doesn't apply.
-      // With deliver:true, OpenClaw's outbound resolver throws "Channel is
+      // With deliver:true, EasyClaw's outbound resolver throws "Channel is
       // required when multiple channels are configured" on installs with >1
       // channel plugin (e.g. mai with telegram + email).
       deliver: false,

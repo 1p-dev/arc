@@ -1,7 +1,7 @@
 // Inbound dispatch.
 //
 // When an inbound email is accepted by the pipeline, we hand it off to
-// OpenClaw's standard `dispatchReplyFromConfig` -- the same entry point
+// EasyClaw's standard `dispatchReplyFromConfig` -- the same entry point
 // every other channel plugin (Telegram, Mattermost, Feishu, Matrix, Signal)
 // uses. That call:
 //   1. Builds the per-agent session key + routes to the right agent
@@ -36,7 +36,7 @@ const NOOP_DISPATCHER = {
 /**
  * Compose the agent-readable body for an inbound email.
  *
- * The OpenClaw plugin-event shape passed to `message_received` listeners
+ * The EasyClaw plugin-event shape passed to `message_received` listeners
  * (and through to flow triggers) doesn't carry Subject, From, or auth-
  * results as separate envelope fields — it was built for short-form chat
  * channels (Telegram, Slack, WhatsApp) where the whole message is one

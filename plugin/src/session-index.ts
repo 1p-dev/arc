@@ -164,7 +164,7 @@ function extractTitleFromMetadata(text: string): string | null {
   return null;
 }
 
-/** Strip the `[Tue 2026-03-31 17:22 UTC]` timestamp prefix that OpenClaw
+/** Strip the `[Tue 2026-03-31 17:22 UTC]` timestamp prefix that EasyClaw
  *  prepends to inbound messages (channels, UI with clock injection, etc.). */
 const LEADING_TIMESTAMP_RE = /^\[[A-Za-z]{3} \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]]*\]\s*/;
 

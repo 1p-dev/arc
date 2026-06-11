@@ -55,7 +55,7 @@ export type EmailChannelBinding = {
 };
 
 // Plugin-state singletons live on globalThis so they survive across the
-// multiple plugin-default-export evaluations OpenClaw performs per gateway
+// multiple plugin-default-export evaluations EasyClaw performs per gateway
 // start (hooks ctx + gateway ctx + per-agent ctxs). Without this, each
 // evaluation re-runs bootstrap and spins up a duplicate IMAP monitor.
 // See engram/concepts/problems/openclaw-plugin-double-evaluation.md.
@@ -186,7 +186,7 @@ export const emailChannelPlugin = {
     docsPath: "/channels/email",
     docsLabel: "email",
     blurb:
-      "Receive and send email as a first-class OpenClaw channel. IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounces surfaced to operator inbox.",
+      "Receive and send email as a first-class Easy channel. IMAP IDLE inbound, SMTP outbound, non-LLM filter pipeline, bounces surfaced to operator inbox.",
     order: 95,
     markdownCapable: true,
     forceAccountBinding: true,

@@ -115,7 +115,7 @@ export function AgentToolsTab({ agentId, agentLabel }: Props) {
   }, [groupInfo, effectiveAllow, effectiveDeny]);
 
   // Live count from the last LLM capture. This is the ground truth for
-  // "what tools did the LLM actually see" -- it includes the OpenClaw
+  // "what tools did the LLM actually see" -- it includes the EasyClaw
   // profile's contribution (coding/messaging/full) which the group resolver
   // above doesn't know about. Null means no capture yet; the UI shows a
   // "send a message" hint in that case.

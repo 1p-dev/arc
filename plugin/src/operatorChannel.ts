@@ -9,7 +9,7 @@
  *   - the reply router (source.kind -> callback)
  *   - the outbound fan-out (delegates to an injected sender)
  *
- * OpenClaw wiring (gateway.send for outbound, inbound_claim for replies) is
+ * EasyClaw wiring (gateway.send for outbound, inbound_claim for replies) is
  * done in plugin/index.ts; this module stays pure and testable.
  */
 
@@ -107,7 +107,7 @@ function stringify(obj: Record<string, unknown>): OperatorChannelTarget {
 }
 
 /**
- * The outbound sender is injected so this module doesn't depend on OpenClaw's
+ * The outbound sender is injected so this module doesn't depend on EasyClaw's
  * gateway.send directly. plugin/index.ts wires it at init.
  */
 export type OperatorOutboundSender = (params: {
@@ -534,7 +534,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
       // must NOT bind the conversation. A binding makes every future
       // plain message on that chat route into the plugin's
       // inbound_claim, which returns no-match for something that was
-      // never an operator_request -- surfacing OpenClaw's fallback text
+      // never an operator_request -- surfacing EasyClaw's fallback text
       // ("The bound plugin X did not handle this message") on every
       // unrelated reply the operator sends. Binding is only meaningful
       // when we are actively waiting for an operator to answer.

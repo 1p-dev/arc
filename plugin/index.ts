@@ -150,7 +150,7 @@ const teamOrchestration = {
 
     // --- /trace hidden command ---
     // Creates the debugger agent on demand and tells the user how to use it.
-    // Note: "debug" is a reserved OpenClaw built-in command, so we use "trace".
+    // Note: "debug" is a reserved EasyClaw built-in command, so we use "trace".
     // /trace command moved to src/register/trace-command.ts.
     registerTraceCommand(api);
 
@@ -278,7 +278,7 @@ const teamOrchestration = {
     // Flow run management — exposes flow.runs.start / get as agent
     // tools so an operator can fire a v4 flow from chat and watch it.
     // Without these, an LLM trying to "run my flow" falls back to ad-hoc
-    // shell or misuses OpenClaw's `gateway` built-in (which is for
+    // shell or misuses EasyClaw's `gateway` built-in (which is for
     // process management, not RPC calls).
     api.registerTool((ctx: any) => createFlowRunsStartToolV4(ctx?.sessionKey));
     api.registerTool((_ctx: any) => createFlowRunsGetToolV4());
@@ -327,7 +327,7 @@ const teamOrchestration = {
     // existing inbound_claim handler in setup-operator-channel.ts.
     // When a flow's artifact calls channel_send, flowRuntimeGateway
     // both acquires the lock AND binds the conversation to our plugin
-    // session via createConversationBindingRecord. OpenClaw then fires
+    // session via createConversationBindingRecord. EasyClaw then fires
     // inbound_claim for every subsequent inbound on that chat (it
     // only fires for plugin-bound conversations) — the handler checks
     // the lock and returns { handled: true } to swallow. The agent

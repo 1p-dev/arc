@@ -15,11 +15,11 @@ export type FlowProviderState = "draft" | "active" | "disabled";
  * - `compiled-artifact` — written by the Flowdown compiler, supervised by
  *   `flowProviderSupervisor`. Standard provider lifecycle (draft →
  *   approval → active). Default for legacy rows.
- * - `channel-adapter` — reflects an OpenClaw channel adapter from
+ * - `channel-adapter` — reflects an EasyClaw channel adapter from
  *   `openclaw.json`. Reconciled from config by
  *   `channelProviderReconciler`. State follows the adapter's enabled
  *   flag. Cannot be started/stopped/sampled by the platform — the
- *   channel adapter is supervised by OpenClaw core.
+ *   channel adapter is supervised by EasyClaw core.
  */
 export type FlowProviderManagedBy = "compiled-artifact" | "channel-adapter";
 
@@ -549,7 +549,7 @@ function upsertDiscoveredProvider(discovered: FlowProvider): FlowProvider {
 /**
  * Upsert a channel-adapter-managed provider. Distinct from
  * `upsertDiscoveredProvider` (which is for compiled-artifact providers
- * read from disk): this one writes the row reflecting an OpenClaw
+ * read from disk): this one writes the row reflecting an EasyClaw
  * channel adapter's enabled state, and keeps managedBy as
  * `channel-adapter` regardless of any prior row.
  *
