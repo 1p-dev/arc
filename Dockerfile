@@ -330,10 +330,19 @@ COPY --chown=node:node updates /app/team-orchestration/version-updates
 # below.
 RUN cd /app/team-orchestration \
     && node scripts/build.mjs \
-    && rm -rf src/ index.ts prompts/ tsconfig.json \
-    && echo 'const plugin = require("./dist/index.cjs"); module.exports = plugin;' > index.js \
-    && sed -i 's/"entry": "index.ts"/"entry": "index.js"/' openclaw.plugin.json \
-    && npm prune --omit=dev
+    && rm -rf src/ index.ts index.js prompts/ tsconfig.json \
+    && echo 'const plugin = require("./dist/index.cjs"); module.exports = plugin;' > index.cjs \
+    && sed -i 's/"entry": "index.ts"/"entry": "index.cjs"/' openclaw.plugin.json \
+    && npm prune --omit=dev \
+    && mkdir -p node_modules \
+    && ln -sfn /app node_modules/openclaw
+# The shim is .cjs (not .js): plugin/package.json says "type":"module", so an
+# index.js shim parses as ESM and jiti's native path fails, dropping every
+# transitive require of openclaw's ESM dist chunks into the babel transform
+# (~30s + ~700MB on a cold k8s boot). A .cjs entry takes the loader's native
+# require fast-path end to end. The node_modules/openclaw symlink makes bare
+# "openclaw/plugin-sdk/*" specifiers resolve natively (parity with the
+# bare-metal deploy scripts); easy-models' symlink below chains through it.
 
 # Copy easy-models sibling plugin (owns curated catalogues for
 # anthropic/openai/openai-codex via api.registerProvider with unique ids

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { createJiti } from "jiti";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
@@ -128,6 +129,13 @@ export function clearPluginLoaderCache(): void {
 }
 
 const defaultLogger = () => createSubsystemLogger("plugins");
+
+// Native require for .cjs plugin entries. A .cjs entry is CommonJS by
+// definition and Node (>=22.12) requires its transitive ESM deps directly, so
+// there is nothing for jiti to do — and routing it through jiti regresses
+// badly where the fsCache is cold (k8s images): every transitive ESM chunk of
+// the gateway dist falls into the babel transform, ~30s and ~700MB per boot.
+const nativeRequire = createRequire(import.meta.url);
 
 export const __testing = {
   buildPluginLoaderJitiOptions,
@@ -1114,7 +1122,17 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
 
     let mod: OpenClawPluginModule | null = null;
     try {
-      mod = getJiti(safeSource)(safeSource) as OpenClawPluginModule;
+      if (safeSource.endsWith(".cjs")) {
+        try {
+          mod = nativeRequire(safeSource) as OpenClawPluginModule;
+        } catch {
+          // Fall back to jiti for .cjs entries native require cannot handle
+          // (e.g. bare specifiers that only resolve through the alias map).
+          mod = getJiti(safeSource)(safeSource) as OpenClawPluginModule;
+        }
+      } else {
+        mod = getJiti(safeSource)(safeSource) as OpenClawPluginModule;
+      }
     } catch (err) {
       recordPluginError({
         logger,
