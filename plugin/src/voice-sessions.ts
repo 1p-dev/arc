@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
-import { appendSystemEntry } from "openclaw/plugin-sdk/system-entry";
+
+import { attachSurface, detachSurface, recordSurfaceChange } from "./surface-presence.js";
 
 export type VoiceSessionRecord = {
   agentId: string;
@@ -144,10 +145,58 @@ function buildRecord(
 function storeVoiceSession(record: VoiceSessionRecord, previousCallId?: string): VoiceSessionRecord {
   if (previousCallId && previousCallId !== record.callId) {
     sessionKeyByCallId.delete(previousCallId);
+    detachSurface(record.sessionKey, "voice", previousCallId);
   }
   sessionsBySessionKey.set(record.sessionKey, record);
   sessionKeyByCallId.set(record.callId, record.sessionKey);
+  syncVoiceSurface(record);
   return record;
+}
+
+/**
+ * Mirror the live call into the surface-presence registry so the standing
+ * `[Active surfaces: ...]` line lists the call with its speech stack and any
+ * per-call model override (see buildSurfaceContext in surface-presence.ts).
+ * Re-synced on every start/update so a mid-call model switch shows on the
+ * very next turn. `persistent` exempts the call from the presence TTL sweep:
+ * its lifetime is owned by this registry, not by viewer refreshes.
+ */
+function syncVoiceSurface(session: VoiceSessionRecord): void {
+  const extraLines = [
+    `[Live voice call | Agent: ${session.agentId} | Call ID: ${session.callId} | Transport: ${session.transport}]`,
+  ];
+
+  const sttLabel = formatProviderModel(session.sttProvider, session.sttModel);
+  const ttsLabel = formatTtsLabel(session);
+  if (sttLabel || ttsLabel) {
+    const speechBits: string[] = [];
+    if (sttLabel) {
+      speechBits.push(`STT ${sttLabel}${session.sttLanguage ? ` (${session.sttLanguage})` : ""}`);
+    }
+    if (ttsLabel) {
+      speechBits.push(`TTS ${ttsLabel}`);
+    }
+    extraLines.push(`[Speech stack: ${speechBits.join(" | ")}]`);
+  }
+
+  const llmLabel = formatProviderModel(session.llmProvider, session.llmModel);
+  if (llmLabel) {
+    extraLines.push(`[Voice model override for this call: ${llmLabel}]`);
+  }
+
+  attachSurface(session.sessionKey, {
+    surface: "voice",
+    instanceId: session.callId,
+    extraLines,
+    // First turn of a fresh voice session: the call-start system entry cannot
+    // exist yet (no transcript before this turn), so the load instruction
+    // rides the standing context. The skill body itself is deliberately NOT
+    // injected into the base prompt -- it arrives in-stream as the
+    // skills_load tool result.
+    firstTurnInstruction:
+      `[Your replies are spoken aloud. REQUIRED FIRST ACTION: call skills_load(skill: "channel-voice") and follow its speech rules for every spoken reply.]`,
+    persistent: true,
+  });
 }
 
 export function isVoiceSessionKey(sessionKey: string): boolean {
@@ -197,6 +246,7 @@ export function endVoiceSession(input: VoiceSessionLookup): VoiceSessionRecord |
   if (!session) return undefined;
   sessionsBySessionKey.delete(session.sessionKey);
   sessionKeyByCallId.delete(session.callId);
+  detachSurface(session.sessionKey, "voice", session.callId);
   return {
     ...session,
     updatedAt: new Date().toISOString(),
@@ -210,15 +260,22 @@ export function endVoiceSession(input: VoiceSessionLookup): VoiceSessionRecord |
  * prompt cache); the model loads it with skills_load and the content arrives
  * as an appended tool result. Shared by every start path (gateway RPC, tunnel
  * control, HTTP). No-ops harmlessly on a fresh voice session whose transcript
- * does not exist yet -- there the first-turn voice context line carries the
- * same instruction (buildVoiceSessionContext). Callers must skip this for
- * reconnects (a start against a sessionKey the registry already holds).
+ * does not exist yet -- there the first-turn surface context line carries the
+ * same instruction (syncVoiceSurface). Callers must skip this for reconnects
+ * (a start against a sessionKey the registry already holds).
+ *
+ * Thin wrapper over the shared surface-presence writer: text, rollup key, and
+ * per-call idempotency key are the legacy voice shapes, passed explicitly so
+ * the entries stay byte-identical. Also re-syncs the presence registry, so
+ * the warm-up retry path keeps it consistent.
  */
 export function recordVoiceCallStarted(session: VoiceSessionRecord): void {
-  appendSystemEntry({
+  syncVoiceSurface(session);
+  recordSurfaceChange({
     sessionKey: session.sessionKey,
-    type: "system-notice",
-    severity: "info",
+    surface: "voice",
+    event: "attached",
+    instanceId: session.callId,
     // The [e:INSTRUCTIONS] block is model-facing only: the UI strips it from
     // the rendered system card (SystemMessage.tsx), the wire adapter forwards
     // the full text.
@@ -234,13 +291,16 @@ export function recordVoiceCallStarted(session: VoiceSessionRecord): void {
 /**
  * Close the call in-stream so the model drops the speech rules for any text
  * continuation in the same session. Idempotent per call: the orb and the
- * voice-bot both signal end, and the first writer wins.
+ * voice-bot both signal end, and the first writer wins. Detaches the presence
+ * record too (idempotent with endVoiceSession, whichever runs first).
  */
 export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
-  appendSystemEntry({
+  detachSurface(session.sessionKey, "voice", session.callId);
+  recordSurfaceChange({
     sessionKey: session.sessionKey,
-    type: "system-notice",
-    severity: "info",
+    surface: "voice",
+    event: "detached",
+    instanceId: session.callId,
     text:
       "Voice call ended: replies are written text again. The channel-voice speech rules no longer apply.",
     rollupKey: "voice:call-ended",
@@ -273,6 +333,7 @@ export function updateVoiceSessionLlm(
     updatedAt: new Date().toISOString(),
   };
   sessionsBySessionKey.set(sessionKey, updated);
+  syncVoiceSurface(updated);
   return true;
 }
 
@@ -288,43 +349,6 @@ export function getVoiceModelOverride(
   };
 }
 
-export function buildVoiceSessionContext(sessionKey: string, isFirstTurn: boolean): string | undefined {
-  const session = touchVoiceSession(sessionKey);
-  if (!session) return undefined;
-
-  const lines = [
-    `[Live voice call active | Agent: ${session.agentId} | Call ID: ${session.callId} | Transport: ${session.transport}]`,
-  ];
-
-  if (!isFirstTurn) {
-    return lines[0];
-  }
-
-  // First turn of a fresh voice session: the call-start system entry cannot
-  // exist yet (no transcript before this turn), so the load instruction rides
-  // here. The skill body itself is deliberately NOT injected into the base
-  // prompt -- it arrives in-stream as the skills_load tool result.
-  lines.push(
-    `[Your replies are spoken aloud. REQUIRED FIRST ACTION: call skills_load(skill: "channel-voice") and follow its speech rules for every spoken reply.]`,
-  );
-
-  const sttLabel = formatProviderModel(session.sttProvider, session.sttModel);
-  const ttsLabel = formatTtsLabel(session);
-  if (sttLabel || ttsLabel) {
-    const speechBits: string[] = [];
-    if (sttLabel) {
-      speechBits.push(`STT ${sttLabel}${session.sttLanguage ? ` (${session.sttLanguage})` : ""}`);
-    }
-    if (ttsLabel) {
-      speechBits.push(`TTS ${ttsLabel}`);
-    }
-    lines.push(`[Speech stack: ${speechBits.join(" | ")}]`);
-  }
-
-  const llmLabel = formatProviderModel(session.llmProvider, session.llmModel);
-  if (llmLabel) {
-    lines.push(`[Voice model override for this call: ${llmLabel}]`);
-  }
-
-  return lines.join("\n");
-}
+// The per-turn voice context line (formerly buildVoiceSessionContext) is
+// now rendered by buildSurfaceContext in surface-presence.ts, fed by the
+// attachment syncVoiceSurface maintains.

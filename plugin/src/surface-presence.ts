@@ -1,0 +1,312 @@
+import { appendSystemEntry } from "openclaw/plugin-sdk/system-entry";
+
+import { detectPromptSource } from "./prompt-source.js";
+import { extractGatewayChannelFromSessionKey } from "./session-key-channel.js";
+
+/**
+ * Surface presence -- the agent always knows where it is.
+ *
+ * One session can be live on several surfaces at once: born on a channel
+ * (webchat, telegram, whatsapp, ...), viewed in the web UI, spoken over a
+ * voice call, open beside the app in the site-assist panel. This module keeps
+ * the LLM aware of the full set with two complementary parts
+ * (planning/surface-presence.md):
+ *
+ * 1. A standing `[Active surfaces: ...]` line rendered into every prompt
+ *    build (buildSurfaceContext). Regenerated each turn from the registry, so
+ *    it can never scroll out of context or be compacted away. The baseline
+ *    surface is COMPUTED from the session key, not stored -- a telegram
+ *    session reads "telegram" from turn 1 with zero event plumbing, and no
+ *    failure in the dynamic layer can leave the model blind.
+ * 2. Transition entries on the system-entry rail (recordSurfaceChange) for
+ *    changes that alter the formatting contract mid-conversation. Voice's
+ *    call-started/ended entries ride this writer (voice-sessions.ts).
+ *
+ * Cache discipline (established by voice): the skill body for a surface is
+ * never injected into the base prompt mid-session -- that would mutate the
+ * prompt prefix and bust the provider cache. Dynamic surfaces instruct the
+ * model to `skills_load` their skill in-stream; the standing line changes
+ * only on attach/detach transitions.
+ *
+ * The registry is anchored on globalThis because EasyClaw evaluates plugin
+ * modules more than once (hook context vs gateway context) -- module-local
+ * state would leave the before_prompt_build hook reading an empty map (same
+ * pattern and reason as the voice session registry).
+ */
+
+export type SurfaceEvent = "attached" | "detached";
+
+export type SurfaceAttachment = {
+  /** Surface kind: "webchat" | "voice" | "site-assist" | a gateway channel | ... */
+  surface: string;
+  /** Distinguishes two viewers of the same kind (two tabs, two calls). */
+  instanceId: string;
+  attachedAt: string;
+  refreshedAt: string;
+  /** Standing-line fragment override; falls back to the descriptor label. */
+  label?: string;
+  /** Extra standing-context lines owned by the surface (voice speech stack). */
+  extraLines?: string[];
+  /**
+   * Skill-load instruction for the first turn of a session born with this
+   * surface already attached (no transcript exists yet for an entry to land
+   * in). Mid-session attaches carry the instruction in their entry instead.
+   */
+  firstTurnInstruction?: string;
+  /** Exempt from the TTL sweep; cleared only by an explicit detach (voice). */
+  persistent?: boolean;
+};
+
+type AttachInput = Omit<SurfaceAttachment, "attachedAt" | "refreshedAt">;
+
+/**
+ * Per-surface policy: how the surface renders in the standing line and
+ * whether attach/detach transitions are entry-worthy (write a transcript
+ * entry) or registry-only (standing line only). Registry-only is for viewers
+ * that add no new formatting contract -- extra web tabs, transient opens --
+ * where transcript entries would just be spam.
+ *
+ * Voice is deliberately NOT entry-worthy here: its entries are owned by
+ * recordVoiceCallStarted/Ended (voice-sessions.ts), which preserve the exact
+ * legacy texts, rollup keys, and per-call idempotency keys.
+ */
+const SURFACE_DESCRIPTORS: Record<string, { label: string; entryWorthy: boolean; skill?: string }> = {
+  webchat: { label: "webchat (Easy web app, replies render as markdown)", entryWorthy: false },
+  voice: { label: "live voice call (replies are spoken aloud)", entryWorthy: false },
+  "site-assist": {
+    label: "site-assist panel (operator is browsing the Easy app with this chat alongside)",
+    entryWorthy: true,
+  },
+  "easy-rider": {
+    label: "easy-rider browser extension (operator's live browser session)",
+    entryWorthy: true,
+  },
+};
+
+/** Dynamic surfaces the presence RPC accepts. Voice attaches through its own
+ *  session lifecycle (voice.session.start/end), never through the RPC. */
+export const RPC_ATTACHABLE_SURFACES = new Set(["webchat", "site-assist", "easy-rider"]);
+
+/** Dynamic records older than this without a refresh are swept (the UI
+ *  refreshes every 60s while a viewer stays open; a crashed tab never sends
+ *  detach). Sweeps are silent -- the standing line is authoritative. */
+const STALE_AFTER_MS = 5 * 60 * 1000;
+
+type SurfacePresenceState = {
+  attachmentsBySession: Map<string, Map<string, SurfaceAttachment>>;
+};
+
+const _gs = globalThis as Record<string, unknown>;
+const presenceState: SurfacePresenceState = (_gs.__g1_surfacePresenceState as SurfacePresenceState) ?? {
+  attachmentsBySession: new Map(),
+};
+_gs.__g1_surfacePresenceState = presenceState;
+
+const attachmentsBySession = presenceState.attachmentsBySession;
+
+function descriptorFor(surface: string): { label: string; entryWorthy: boolean; skill?: string } {
+  return SURFACE_DESCRIPTORS[surface] ?? { label: surface, entryWorthy: false };
+}
+
+function sessionMap(sessionKey: string): Map<string, SurfaceAttachment> {
+  let map = attachmentsBySession.get(sessionKey);
+  if (!map) {
+    map = new Map();
+    attachmentsBySession.set(sessionKey, map);
+  }
+  return map;
+}
+
+function sweepStale(map: Map<string, SurfaceAttachment>): void {
+  const cutoff = Date.now() - STALE_AFTER_MS;
+  for (const [id, record] of map) {
+    if (record.persistent) continue;
+    if (Date.parse(record.refreshedAt) < cutoff) map.delete(id);
+  }
+}
+
+/**
+ * Baseline surface from the session key alone -- the surface the session was
+ * born on, valid for its whole lifetime, requiring no events.
+ *
+ * `:voice:` keys get NO baseline: born-in-voice does not mean call-active
+ * (the same session continues as text after hangup). Voice presence comes
+ * only from the live attachment the voice session lifecycle maintains.
+ * Subagent / cron / script sessions get none either -- no standing line in
+ * worker prompts.
+ */
+function baselineSurface(sessionKey: string): string | undefined {
+  const channel = extractGatewayChannelFromSessionKey(sessionKey);
+  if (channel) return channel;
+  return detectPromptSource(sessionKey) === "webchat" ? "webchat" : undefined;
+}
+
+/**
+ * Register a surface on a session (idempotent upsert keyed by instanceId).
+ * Writes the attach transition entry when the surface is entry-worthy and
+ * this instance is genuinely new. Returns the stored record.
+ */
+export function attachSurface(sessionKey: string, input: AttachInput): SurfaceAttachment {
+  const map = sessionMap(sessionKey);
+  const existing = map.get(input.instanceId);
+  const now = new Date().toISOString();
+  const record: SurfaceAttachment = {
+    ...existing,
+    ...input,
+    attachedAt: existing?.attachedAt ?? now,
+    refreshedAt: now,
+  };
+  map.set(record.instanceId, record);
+
+  const descriptor = descriptorFor(record.surface);
+  if (!existing && descriptor.entryWorthy) {
+    recordSurfaceChange({
+      sessionKey,
+      surface: record.surface,
+      event: "attached",
+      instanceId: record.instanceId,
+      skill: descriptor.skill,
+    });
+  }
+  return record;
+}
+
+/** Bump a record's freshness; silently re-registers a missing one (gateway
+ *  restart, sweep) WITHOUT a transition entry -- refresh means "still here",
+ *  and re-announcing on every reconnect would spam the transcript. */
+export function refreshSurface(sessionKey: string, input: AttachInput): SurfaceAttachment {
+  const map = sessionMap(sessionKey);
+  const existing = map.get(input.instanceId);
+  const now = new Date().toISOString();
+  const record: SurfaceAttachment = {
+    ...existing,
+    ...input,
+    attachedAt: existing?.attachedAt ?? now,
+    refreshedAt: now,
+  };
+  map.set(record.instanceId, record);
+  return record;
+}
+
+/** Remove a surface instance. Writes the detach entry for entry-worthy
+ *  surfaces that were actually attached. */
+export function detachSurface(sessionKey: string, surface: string, instanceId: string): boolean {
+  const map = attachmentsBySession.get(sessionKey);
+  const existing = map?.get(instanceId);
+  if (!map || !existing) return false;
+  map.delete(instanceId);
+  if (map.size === 0) attachmentsBySession.delete(sessionKey);
+
+  const descriptor = descriptorFor(surface);
+  if (descriptor.entryWorthy) {
+    recordSurfaceChange({ sessionKey, surface, event: "detached", instanceId });
+  }
+  return true;
+}
+
+/**
+ * The active surface set: computed baseline unioned with live dynamic
+ * records, deduped by surface kind (a dynamic record wins over the baseline
+ * of the same kind -- it may carry extras; the first dynamic instance of a
+ * kind represents them all in the standing line).
+ */
+export function getActiveSurfaces(sessionKey: string): SurfaceAttachment[] {
+  const map = attachmentsBySession.get(sessionKey);
+  if (map) sweepStale(map);
+
+  const bySurface = new Map<string, SurfaceAttachment>();
+  const baseline = baselineSurface(sessionKey);
+  if (baseline) {
+    bySurface.set(baseline, {
+      surface: baseline,
+      instanceId: `baseline:${baseline}`,
+      attachedAt: "",
+      refreshedAt: "",
+    });
+  }
+  if (map) {
+    for (const record of map.values()) {
+      const current = bySurface.get(record.surface);
+      // Dynamic beats baseline; among dynamic instances the earliest wins.
+      if (!current || current.instanceId.startsWith("baseline:")) {
+        bySurface.set(record.surface, record);
+      }
+    }
+  }
+  return Array.from(bySurface.values());
+}
+
+/**
+ * Write a surface transition onto the system-entry rail. Defaults compose a
+ * human-readable text (the UI renders it as a system card) with a model-only
+ * `[e:INSTRUCTIONS]` skills_load block when the surface declares a skill --
+ * the skill body then arrives in-stream as a tool result, keeping the prompt
+ * prefix byte-stable. Voice passes explicit text/rollup/idempotency overrides
+ * to preserve its legacy entry shape exactly.
+ *
+ * No-ops harmlessly on sessions whose transcript does not exist yet; there
+ * the first-turn line from buildSurfaceContext carries the same information.
+ */
+export function recordSurfaceChange(opts: {
+  sessionKey: string;
+  surface: string;
+  event: SurfaceEvent;
+  instanceId: string;
+  text?: string;
+  skill?: string;
+  rollupKey?: string;
+  idempotencyKey?: string;
+  data?: Record<string, unknown>;
+}): void {
+  const descriptor = descriptorFor(opts.surface);
+  const skill = opts.skill ?? descriptor.skill;
+  const text =
+    opts.text ??
+    (opts.event === "attached"
+      ? `Surface attached: ${descriptor.label}.` +
+        (skill
+          ? ` [e:INSTRUCTIONS] REQUIRED: call skills_load(skill: "${skill}") before your next reply, then follow its rules while this surface is attached. [/e:INSTRUCTIONS]`
+          : "")
+      : `Surface detached: ${descriptor.label}. Its formatting rules no longer apply.`);
+
+  appendSystemEntry({
+    sessionKey: opts.sessionKey,
+    type: "system-notice",
+    severity: "info",
+    text,
+    rollupKey: opts.rollupKey ?? `surface:${opts.surface}`,
+    data: opts.data ?? {
+      source: "surface",
+      surface: opts.surface,
+      event: opts.event,
+      instanceId: opts.instanceId,
+    },
+    idempotencyKey: opts.idempotencyKey ?? `surface-${opts.event}:${opts.surface}:${opts.instanceId}`,
+  });
+}
+
+/**
+ * The standing context block for the prompt build. Always present when the
+ * session has any surface (baseline or dynamic); absent for subagent /
+ * cron / script sessions. Changes only on attach/detach transitions, so the
+ * prompt prefix stays stable between them.
+ */
+export function buildSurfaceContext(sessionKey: string, isFirstTurn: boolean): string | undefined {
+  const surfaces = getActiveSurfaces(sessionKey);
+  if (surfaces.length === 0) return undefined;
+
+  const fragments = surfaces.map((s) => s.label ?? descriptorFor(s.surface).label);
+  const lines = [`[Active surfaces: ${fragments.join(" | ")}]`];
+
+  for (const s of surfaces) {
+    if (s.extraLines?.length) lines.push(...s.extraLines);
+  }
+
+  if (isFirstTurn) {
+    for (const s of surfaces) {
+      if (s.firstTurnInstruction) lines.push(s.firstTurnInstruction);
+    }
+  }
+
+  return lines.join("\n");
+}

@@ -21,7 +21,7 @@ import { buildHintedToolsSection, buildToolsetsSection } from "../tools-prompt-b
 import { buildForceLoadedSection, buildHintedSection } from "../skills-prompt-builder.js";
 import { detectPromptSource } from "../prompt-source.js";
 import { extractGatewayChannelFromSessionKey } from "../session-key-channel.js";
-import { buildVoiceSessionContext } from "../voice-sessions.js";
+import { buildSurfaceContext } from "../surface-presence.js";
 import { buildForgeSessionDirective, isForgeSession } from "../forge-directive.js";
 import { buildFlowEditorDirective, isFlowEditorSession } from "../flow-editor-directive.js";
 import { consumeNotFoundWarning } from "../tool-not-found-tracker.js";
@@ -163,10 +163,15 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       ? getPendingLargeUploadsForDir(workspaceDir)
       : [];
 
-    // Channel-specific guidance is now auto-force-loaded as a `channel-<name>`
-    // skill inside the skillPreload block below. See SKILL.md files at
-    // plugin/skills/channel-{webchat,voice,telegram,...}.
-    const voiceContext = buildVoiceSessionContext(sessionKey, isFirstTurn);
+    // Channel-specific guidance is auto-force-loaded as a `channel-<name>`
+    // skill inside the skillPreload block below (see SKILL.md files at
+    // plugin/skills/channel-{webchat,voice,telegram,...}). The standing
+    // `[Active surfaces: ...]` line keeps the model aware of every surface
+    // attached to this session -- birth channel plus dynamic viewers (voice
+    // call, web UI viewer, site-assist panel). It changes only on
+    // attach/detach transitions, so the prompt prefix stays stable between
+    // them. See planning/surface-presence.md.
+    const surfaceContext = buildSurfaceContext(sessionKey, isFirstTurn);
 
     // Easy identity and platform knowledge are in the
     // `system-knowledge` skill (hinted on main by default) and referenced from
@@ -542,7 +547,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         systemPaths,
         componentVersionsSection, // ## Component versions (live, cached in-process)
         bootstrapBlock,      // ROLE.md, USER.md, AGENTS.md, memory dumps
-        voiceContext,
+        surfaceContext,
         updatesDirective,
         preloadDirective,
         imageIntentDirective,
@@ -564,7 +569,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         largeUploadSection,
         updateGateDirective,
         customPrepend,
-        voiceContext,
+        surfaceContext,
         updatesDirective,
         skillsPrompt,
         toolsPrompt,
@@ -746,7 +751,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
 
     // Legacy fallback: merge skills + job context + custom text. Channel guidance
     // ships via auto-force-loaded `channel-*` skills in skillsPrompt.
-    const parts = [customPrepend, voiceContext, updatesDirective, skillsPrompt, systemPaths, componentVersionsSection, preloadDirective, sandboxKnowledge, jobContext?.appendSystemContext, customAppend].filter(Boolean);
+    const parts = [customPrepend, surfaceContext, updatesDirective, skillsPrompt, systemPaths, componentVersionsSection, preloadDirective, sandboxKnowledge, jobContext?.appendSystemContext, customAppend].filter(Boolean);
     if (parts.length > 0) {
       return { appendSystemContext: parts.join("\n\n") };
     }

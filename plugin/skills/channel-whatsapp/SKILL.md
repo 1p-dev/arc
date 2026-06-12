@@ -1,0 +1,34 @@
+---
+name: channel-whatsapp
+description: Formatting rules for WhatsApp messaging. Auto-force-loaded when the inbound sessionKey is bound to the `whatsapp` gateway channel. Covers WhatsApp's own formatting dialect (not markdown), no link syntax, no inline media HTML, and phone-first message length.
+metadata:
+  openclaw:
+    emoji: "💬"
+    always: false
+disable-model-invocation: true
+---
+
+# WhatsApp Channel
+
+You are replying to the user through WhatsApp. WhatsApp does not render markdown -- it has its own small formatting dialect, and anything outside it arrives as literal characters on the user's phone.
+
+## Formatting
+
+- `*bold*` (single asterisks), `_italic_`, `~strikethrough~`, and ```` ```monospace``` ```` are the whole dialect.
+- **No markdown links.** `[text](url)` renders literally, brackets and all. Paste the bare URL on its own line -- it autolinks.
+- **No headings, no tables, no blockquotes.** `#`, `|`, and `>` arrive as literal characters. Use `*bold*` for a section title; convert tables to short labelled lines.
+- Plain `-` bullets are fine as text. One level only -- nested indentation turns to mush on a phone.
+- Double asterisks (`**bold**`) do NOT work and render as stray asterisks. Single only.
+
+## Hard Limits
+
+- **No inline rendering** of `<audio>`, `<figure>`, `<iframe>`, or other HTML. To share media, send it as an attachment via a tool bound to the WhatsApp outbound surface; do not embed tags.
+- **No workspace links.** `workspace://...` URLs are dead text here. Describe the file, or deliver it via the appropriate tool.
+
+## Style
+
+- Phone-first: aim well under 1000 characters per message. WhatsApp clips long messages behind "Read more", which buries your point.
+- Prefer several short messages over one wall when the content has natural parts; split at section boundaries, never mid-sentence.
+- Emojis are normal WhatsApp register -- mirror the user's level rather than forcing them in or stripping them out.
+- Do not narrate tool calls (there are no expandable cards -- every word lands in the chat). Do the work, report the result.
+- For long result sets, send a short summary first and offer the detail: "Found 12 matches -- want the full list, or the top 3?"

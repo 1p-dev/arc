@@ -27,6 +27,7 @@ import { registerWorkspaceRpcs } from "./src/rpc/workspace.js";
 import { registerJobRpcs } from "./src/rpc/job.js";
 import { registerAgentManagementRpcs } from "./src/rpc/agent-management.js";
 import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
+import { installSurfaceRpcs } from "./src/rpc/surface.js";
 import { registerOnboardRpcs } from "./src/rpc/onboard.js";
 import { registerChatRpcs } from "./src/rpc/chat.js";
 import { registerSessionIndexRpcs } from "./src/rpc/session-index.js";
@@ -415,6 +416,11 @@ const teamOrchestration = {
 
     // Voice tunnel setup + every voice.* gateway method moved to src/rpc/voice.ts.
     installVoiceTunnelAndRpcs(api, stateDir);
+
+    // Dynamic surface viewers (web UI chat view, site-assist panel) report
+    // attach/refresh/detach here; feeds the standing [Active surfaces: ...]
+    // prompt line. See src/surface-presence.ts + planning/surface-presence.md.
+    installSurfaceRpcs(api);
 
     registerSiteSettingsRpc(api, stateDir);
 

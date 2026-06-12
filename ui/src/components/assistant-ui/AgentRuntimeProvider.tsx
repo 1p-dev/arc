@@ -36,6 +36,7 @@ import { useChatModelSendRef, useChatModel, useChatModelChatStartedRef } from "@
 import { AudioRecordingProvider } from "@/contexts/AudioRecordingContext";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useSurfacePresence, type PresenceSurface } from "@/hooks/useSurfacePresence";
 
 const attachmentAdapter = new ChatAttachmentAdapter();
 
@@ -202,6 +203,7 @@ export function AgentRuntimeProvider({
   onToolComplete,
   onRunComplete,
   onChatStarted,
+  presenceSurface = "webchat",
   children,
 }: {
   agentName: string;
@@ -225,6 +227,11 @@ export function AgentRuntimeProvider({
   onRunComplete?: (info: RunCompleteInfo) => void;
   /** Fires once when the first message is sent (text or audio), with the session key. */
   onChatStarted?: (sessionKey: string) => void;
+  /** Viewer kind reported to the gateway's surface-presence registry while
+   *  this runtime is mounted (standing [Active surfaces: ...] prompt line).
+   *  Defaults to "webchat"; the site-assist panel passes "site-assist";
+   *  pass null to opt out. */
+  presenceSurface?: PresenceSurface | null;
   children: ReactNode;
 }) {
   const { setChatActive } = useSession();
@@ -242,6 +249,10 @@ export function AgentRuntimeProvider({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [sessionKey],
   );
+
+  // Tell the gateway a viewer of this kind has the session open (feeds the
+  // agent's standing [Active surfaces: ...] prompt line).
+  useSurfacePresence(effectiveKey, presenceSurface);
 
   // Convert SessionMessage[] to RawChatMessage[] for useChatSync seed
   const seedMessages: RawChatMessage[] | undefined = useMemo(() => {

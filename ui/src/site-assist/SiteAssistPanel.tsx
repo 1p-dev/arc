@@ -177,6 +177,7 @@ export default function SiteAssistPanel() {
               sessionKey={sessionKey}
               transformUserMessage={transformUserMessage}
               onChatStarted={onSessionStarted}
+              presenceSurface="site-assist"
             >
               <PendingPromptBridge />
               <Thread
