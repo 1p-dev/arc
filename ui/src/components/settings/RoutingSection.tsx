@@ -663,6 +663,41 @@ export function RoutingSection() {
     };
   }, [draft, isDirty, loading, routing]);
 
+  // Follow EXTERNAL writes live: the routing tool (LLM set_rule/set_agent/
+  // set_default), another browser tab, or the simulator's store all emit
+  // route.table_updated through routing.set. Refetch silently -- but only
+  // when the local draft is clean and no modal is open: a dirty draft is an
+  // in-flight operator edit and wins until its auto-save lands (which emits
+  // its own table_updated; by then draft == server and the refetch is a
+  // no-op).
+  const externalRefetchGuard = useRef({ dirty: false, saving: false, modalOpen: false });
+  externalRefetchGuard.current = {
+    dirty: isDirty,
+    saving,
+    modalOpen: editingRuleIdx !== null || confirmDeleteIdx !== null,
+  };
+  useEffect(() => {
+    if (status !== "connected") return;
+    const unsub = gw.on("routing.event", (event: unknown) => {
+      const type = (event as { type?: string } | undefined)?.type;
+      if (type !== "route.table_updated") return;
+      const guard = externalRefetchGuard.current;
+      if (guard.dirty || guard.saving || guard.modalOpen) return;
+      routing
+        .getTable()
+        .then((table) => {
+          setServerTable((prev) =>
+            JSON.stringify(prev) === JSON.stringify(table) ? prev : table,
+          );
+          setDraft((prev) =>
+            JSON.stringify(prev) === JSON.stringify(table) ? prev : clone(table),
+          );
+        })
+        .catch(() => {});
+    });
+    return () => unsub();
+  }, [status, gw, routing]);
+
   const updateRule = useCallback((index: number, next: RoutingRule) => {
     setDraft((prev) => {
       const rules = [...(prev.rules ?? [])];

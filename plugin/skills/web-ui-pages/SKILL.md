@@ -93,9 +93,9 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | Route | Tab |
 |-------|-----|
 | `/settings` | Site (default — name, branding, profile) |
-| `/settings/providers` | Providers — connect LLM providers (OAuth / API keys); auth-profile order. |
-| `/settings/models` | Models — the Model Router. Default sub-tab: the catch-all model chain (primary + fallbacks). |
-| `/settings/models/routing` | Models → Advanced Routing — first-match rules (agent/surface/task/...), named lists. |
+| `/settings/providers` | Providers — connect LLM providers (OAuth / API keys); drag cards to set the provider ORDER (drives the implicit default); each card shows its default model + masked account. |
+| `/settings/models` | Models → Default — the catch-all model chain (primary + fallbacks). Edits AUTO-SAVE (no Apply button). With no chain set, a read-only panel shows the implicit default ("first provider, first model") that will run. |
+| `/settings/models/routing` | Models → Advanced Routing — first-match rules picked from human scenarios (Coordinator, Job workers, Voice calls, Telegram, ...) or advanced conditions (agent/surface/task/...); rules auto-save; non-agentic chains get a red warning banner. |
 | `/settings/models/simulate` | Models → Simulate — try a context, see which rule matches and which models run. |
 | `/settings/voice` | Voice — ElevenLabs health, per-agent voice config. |
 | `/settings/appearance` | Appearance — theme, dev-mode toggle. |

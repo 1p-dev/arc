@@ -51,6 +51,10 @@ type ModelEntry = {
   id: string;
   provider: string;
   name?: string;
+  /** Curated relative cost within the provider -- the test prefers "low". */
+  tokenUsage?: "low" | "average" | "high";
+  /** Curated role grades; chat:"unsupported" rows can't serve a probe turn. */
+  capabilities?: Record<string, "native" | "limited" | "unsupported">;
 };
 
 // ---------------------------------------------------------------------------
@@ -96,9 +100,10 @@ function setupIdForProvider(info: ProviderInfo): string | undefined {
 
 /** Preferred test model per provider -- used before auto-selection. */
 const PROVIDER_TEST_MODEL: Record<string, string> = {
-  google: "gemini-3.1-flash-preview",
-  gemini: "gemini-3.1-flash-preview",
-  "google-vertex": "gemini-3.1-flash-preview",
+  // The cheapest current curated Gemini tier (the old preview id is shut down).
+  google: "gemini-3.1-flash-lite",
+  gemini: "gemini-3.1-flash-lite",
+  "google-vertex": "gemini-3.1-flash-lite",
 };
 
 /** Fallback aliases: tried only when exact provider match finds zero models. */
@@ -123,21 +128,51 @@ function credTypeBadge(info: ProviderInfo): string {
   return "Profile";
 }
 
-/** Pick the OLDEST model in our catalogue for this provider. The newest ids are
- *  the ones most likely to be missing from a given subscription/account (a plan
- *  may not have been granted the latest model yet), which made the test fail with
- *  "model does not exist" for GPT/Grok. The oldest curated model is the safest,
- *  cheapest bet for a pure connectivity probe. "Oldest" = lowest version parsed
- *  from the id (catalogue is authored newest-first). */
+/** Partially censor an account identity for the always-visible providers
+ *  list: "maxwell@gmail.com" -> "ma**@**il.com". Enough to recognise which
+ *  account is signed in without exposing the full address to shoulder-surfers
+ *  or screenshots; the provider detail panel still shows it in full. */
+function maskAccountIdentity(value: string): string {
+  const at = value.indexOf("@");
+  if (at > 0) {
+    const local = value.slice(0, at);
+    const domain = value.slice(at + 1);
+    const domainVisible = domain.length > 6 ? domain.slice(-6) : domain.slice(-Math.min(2, domain.length));
+    return `${local.slice(0, 2)}**@**${domainVisible}`;
+  }
+  if (value.length <= 4) return `${value.slice(0, 1)}**`;
+  return `${value.slice(0, 2)}**${value.slice(-2)}`;
+}
+
+/** Pick the OLDEST model in a pool. The newest ids are the ones most likely
+ *  to be missing from a given subscription/account (a plan may not have been
+ *  granted the latest model yet), which made the test fail with "model does
+ *  not exist" for GPT/Grok. "Oldest" = lowest version parsed from the id
+ *  (catalogue is authored newest-first). */
 function pickOldest(matching: ModelEntry[]): ModelEntry | undefined {
   if (matching.length === 0) return undefined;
   return matching.reduce((oldest, m) => (modelVersion(m) < modelVersion(oldest) ? m : oldest));
 }
 
+/** A connectivity probe should burn as little budget as possible: prefer the
+ *  curated `tokenUsage: "low"` tier (cheapest + fastest within the provider),
+ *  then "average", then anything; within a tier take the oldest id (most
+ *  likely to exist on every plan). Image/Live specialists (chat:"unsupported")
+ *  can't serve the probe turn and are excluded up front. */
+function pickCheapest(matching: ModelEntry[]): ModelEntry | undefined {
+  const dispatchable = matching.filter((m) => m.capabilities?.chat !== "unsupported");
+  const pool = dispatchable.length > 0 ? dispatchable : matching;
+  for (const tier of ["low", "average"] as const) {
+    const inTier = pool.filter((m) => m.tokenUsage === tier);
+    if (inTier.length > 0) return pickOldest(inTier);
+  }
+  return pickOldest(pool);
+}
+
 /** Find a model from the given provider to probe for the connectivity test.
- *  Checks PROVIDER_TEST_MODEL first, then auto-selects the oldest catalogue
- *  model. Filters through the freshness rules first so outdated/withdrawn models
- *  are excluded. */
+ *  Checks PROVIDER_TEST_MODEL first, then auto-selects the cheapest catalogue
+ *  model (see pickCheapest). Filters through the freshness rules first so
+ *  outdated/withdrawn models are excluded. */
 function pickTestModel(models: ModelEntry[], provider: string): ModelEntry | undefined {
   const preferred = PROVIDER_TEST_MODEL[provider];
   const allProviders = [provider, ...(PROVIDER_FALLBACKS[provider] ?? [])];
@@ -157,7 +192,7 @@ function pickTestModel(models: ModelEntry[], provider: string): ModelEntry | und
     const candidates = models
       .filter((m) => m.provider.toLowerCase() === p.toLowerCase())
       .filter(isModelFresh);
-    if (candidates.length > 0) return pickOldest(candidates);
+    if (candidates.length > 0) return pickCheapest(candidates);
   }
 
   return undefined;
@@ -691,8 +726,11 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
                         <div className="mt-1 space-y-0.5">
                           <div className="flex items-center gap-1.5">
                             {p.account.email && (
-                              <span className="text-[11px] text-foreground truncate" title={p.account.email}>
-                                {p.account.email}
+                              // Masked on the list (hover too -- a title would
+                              // leak the full address); the detail panel shows
+                              // the real value.
+                              <span className="text-[11px] text-foreground truncate" title={maskAccountIdentity(p.account.email)}>
+                                {maskAccountIdentity(p.account.email)}
                               </span>
                             )}
                             {p.account.planLabel && (

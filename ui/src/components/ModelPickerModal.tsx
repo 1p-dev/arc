@@ -1,12 +1,12 @@
 /* eslint-disable react-refresh/only-export-components */
 import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { X, Search, Check, Brain, Shield, Globe, Key, ChevronDown, AlertTriangle } from "lucide-react";
+import { X, Search, Check, Brain, Shield, Globe, Key, Plus, AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import { groupModelsByFamily, resolveProviderFamily, displayModelName, compareOllamaModels } from "@/components/modelProviders";
 import { getModelMeta, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelMeta";
-import { hasWarningCapability, ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
-import { ModelInfoButton, ModelInfoModal } from "@/components/ModelInfoModal";
+import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
+import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ProviderLogo } from "@/components/ProviderLogo";
 
 // ---------------------------------------------------------------------------
@@ -288,6 +288,23 @@ export function ModelPickerModal({
   const [capabilityFilters, setCapabilityFilters] = useState<Set<string>>(new Set());
   const [usageFilters, setUsageFilters] = useState<Set<string>>(new Set());
   const searchRef = useRef<HTMLInputElement>(null);
+  // Horizontal overflow of the provider-columns area: when the columns run
+  // off-screen, floating left/right arrows page the scroll.
+  const columnsScrollRef = useRef<HTMLDivElement>(null);
+  const [columnsOverflow, setColumnsOverflow] = useState({ left: false, right: false });
+
+  const updateColumnsOverflow = () => {
+    const el = columnsScrollRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 1;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setColumnsOverflow((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  };
+
+  const scrollColumnsBy = (dir: -1 | 1) => {
+    // One provider column (w-80) + the gap, so each click pages a column.
+    columnsScrollRef.current?.scrollBy({ left: dir * 340, behavior: "smooth" });
+  };
 
   const toggleSetEntry = (set: Set<string>, key: string): Set<string> => {
     const next = new Set(set);
@@ -340,6 +357,14 @@ export function ModelPickerModal({
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, [onClose]);
+
+  // Re-measure horizontal overflow when the window resizes (the column set
+  // changing re-measures via the layout effect below the grouping).
+  useEffect(() => {
+    updateColumnsOverflow();
+    window.addEventListener("resize", updateColumnsOverflow);
+    return () => window.removeEventListener("resize", updateColumnsOverflow);
+  }, []);
 
   // Family labels for the filter chips. Built from the same shared grouping the
   // columns use (and the chat popover uses), in family order, so chips and
@@ -410,6 +435,11 @@ export function ModelPickerModal({
       return { family, models: [...fits, ...tooSmall] };
     });
   }, [filtered, currentSessionTokens, sourceContextWindow]);
+
+  // Column set changed (filters/search) -- the overflow arrows must follow.
+  useEffect(() => {
+    updateColumnsOverflow();
+  }, [grouped]);
 
   /*
    * Vibrant Figma mirror for the model picker:
@@ -508,8 +538,11 @@ export function ModelPickerModal({
       {/* Capability / usage filter switches. These select on the EXPLICIT
           curated grades (an "Agentic" filter shows only models graded
           agentic:native -- never guessed), so the filter row is a working
-          tool, not decoration. Usage chips OR together; capability chips AND. */}
-      <div className="flex items-center gap-2 px-6 pb-3 overflow-x-auto scrollbar-none">
+          tool, not decoration. Usage chips OR together; capability chips AND.
+          Same band treatment as the provider row above (border + backdrop +
+          symmetric py-3) so the two chip rows read as two comfortable
+          toolbars instead of one cramped block. */}
+      <div className="shrink-0 border-b border-border bg-card/50 px-6 py-3 flex items-center gap-2 overflow-x-auto scrollbar-none">
         {/* Same chip geometry as the provider row above, and a border in BOTH
             states (transparent when active) so toggling never shifts layout. */}
         {(
@@ -572,8 +605,11 @@ export function ModelPickerModal({
         )}
       </div>
 
-      {/* Model columns -- one per provider family, scroll horizontally */}
-      <div className="flex-1 overflow-auto">
+      {/* Model columns -- one per provider family, scroll horizontally.
+          When the columns overflow the viewport, floating left/right arrows
+          page the scroll one column at a time. */}
+      <div className="relative flex-1 min-h-0">
+        <div ref={columnsScrollRef} onScroll={updateColumnsOverflow} className="h-full overflow-auto">
         {filtered.length === 0 ? (
           <div className="text-sm text-muted-foreground text-center py-12">
             No models match your search.
@@ -646,12 +682,17 @@ export function ModelPickerModal({
                         currentSessionTokens && sourceContextWindow
                           ? Math.min(currentSessionTokens, sourceContextWindow)
                           : currentSessionTokens;
-                      // A "Compaction Needed" row becomes a CTA when the caller
-                      // wires a compact handler: it stays clickable, closes the
-                      // picker, and asks the caller to open the confirm dialog.
-                      // Without a handler the row keeps its old disabled/greyed
-                      // behaviour (cron config and other configuration screens).
+                      // A "Compaction Needed" row keeps its "+" column live as
+                      // a CTA when the caller wires a compact handler: clicking
+                      // it closes the picker and asks the caller to open the
+                      // confirm dialog. Without a handler the column is
+                      // disabled/greyed (cron config and other screens).
                       const showCompactCta = tooSmall && !!onCompactRequest;
+                      // Specialists that cannot serve a chat/agent run at all
+                      // (image generators, Live-API models). Selectable rows
+                      // here feed chat sessions and routing chains, so the
+                      // "+" column is disabled -- row click (info) still works.
+                      const notChat = m.capabilities?.chat === "unsupported";
                       const meta = getModelMeta(m);
                       return (
                         <div
@@ -667,25 +708,16 @@ export function ModelPickerModal({
                           }`}
                         >
                           <div className="flex items-stretch">
+                            {/* The row body IS the info surface: clicking
+                                anywhere on it opens the full ModelInfoModal.
+                                Selecting lives in the "+" column on the right,
+                                so browsing a model's details can never
+                                accidentally switch onto it. */}
                             <button
                               type="button"
-                              disabled={tooSmall && !showCompactCta}
-                              onClick={() => {
-                                if (showCompactCta) {
-                                  onClose();
-                                  onCompactRequest?.();
-                                  return;
-                                }
-                                if (tooSmall) return;
-                                if (selected && onClear) onClear();
-                                else onSelect(qualifiedId);
-                              }}
-                              title={
-                                tooSmall && effectiveTokens
-                                  ? `Compaction needed: this thread is ~${formatContextWindow(effectiveTokens)}; ${displayModelName(m)}'s window is ${formatContextWindow(m.contextWindow)}.${showCompactCta ? " Click to compact this thread." : ""}`
-                                  : undefined
-                              }
-                              className={`flex-1 min-w-0 flex items-center gap-3 px-4 py-3 rounded-lg text-left ${tooSmall && !showCompactCta ? "cursor-not-allowed" : "cursor-pointer"}`}
+                              onClick={() => setInfoModel(m)}
+                              title={`${displayModelName(m)} — model information`}
+                              className="flex-1 min-w-0 flex items-center gap-3 px-4 py-3 rounded-l-lg text-left cursor-pointer"
                             >
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -749,22 +781,56 @@ export function ModelPickerModal({
                                   )}
                                 </div>
                               </div>
-                              {selected && !tooSmall && (
-                                <div className="w-6 h-6 rounded-full bg-brand-icon text-white flex items-center justify-center shrink-0 shadow-sm">
-                                  <Check className="w-3.5 h-3.5" strokeWidth={3} />
-                                </div>
+                            </button>
+                            {/* The add/select column: full row height, on the
+                                right. This is the ONLY way to pick the model
+                                (or toggle it off when already selected); on a
+                                "Compaction Needed" row it fires the compact
+                                CTA instead. */}
+                            <button
+                              type="button"
+                              disabled={notChat || (tooSmall && !showCompactCta)}
+                              onClick={() => {
+                                if (notChat) return;
+                                if (showCompactCta) {
+                                  onClose();
+                                  onCompactRequest?.();
+                                  return;
+                                }
+                                if (tooSmall) return;
+                                if (selected && onClear) onClear();
+                                else onSelect(qualifiedId);
+                              }}
+                              title={
+                                notChat
+                                  ? `${displayModelName(m)} is a specialist (image/translate) — it cannot run chats or agents, so it can't be selected here.`
+                                  : tooSmall && effectiveTokens
+                                    ? `Compaction needed: this thread is ~${formatContextWindow(effectiveTokens)}; ${displayModelName(m)}'s window is ${formatContextWindow(m.contextWindow)}.${showCompactCta ? " Click to compact this thread." : ""}`
+                                    : selected
+                                      ? onClear
+                                        ? "Currently selected — click to clear"
+                                        : "Currently selected"
+                                      : `Use ${displayModelName(m)}`
+                              }
+                              aria-label={selected && !tooSmall ? `Clear ${displayModelName(m)}` : `Use ${displayModelName(m)}`}
+                              className={`w-12 shrink-0 flex items-center justify-center rounded-r-lg border-l transition-colors ${
+                                notChat
+                                  ? "border-border/40 text-muted-foreground/30 cursor-not-allowed"
+                                  : showCompactCta
+                                    ? "border-destructive/30 text-destructive hover:bg-destructive hover:text-white cursor-pointer"
+                                    : tooSmall
+                                      ? "border-border/40 text-muted-foreground/30 cursor-not-allowed"
+                                      : selected
+                                        ? "border-brand-icon/40 bg-brand-icon text-white hover:bg-brand-icon/85 cursor-pointer"
+                                        : "border-border/60 text-muted-foreground hover:bg-brand-icon hover:text-white cursor-pointer"
+                              }`}
+                            >
+                              {selected && !tooSmall ? (
+                                <Check className="w-4 h-4" strokeWidth={3} />
+                              ) : (
+                                <Plus className="w-4 h-4" strokeWidth={2.5} />
                               )}
                             </button>
-                            {/* The same info button every model list carries:
-                                opens the full ModelInfoModal (identity, tags
-                                with explanations, description). Red when the
-                                model carries a warning flag. */}
-                            <span className="shrink-0 self-center pr-1.5">
-                              <ModelInfoButton
-                                onClick={() => setInfoModel(m)}
-                                warning={hasWarningCapability(m.capabilities)}
-                              />
-                            </span>
                           </div>
                         </div>
                       );
@@ -774,6 +840,27 @@ export function ModelPickerModal({
               );
             })}
           </div>
+        )}
+        </div>
+        {columnsOverflow.left && (
+          <button
+            type="button"
+            onClick={() => scrollColumnsBy(-1)}
+            aria-label="Scroll providers left"
+            className="absolute left-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-card border border-border shadow-lg flex items-center justify-center text-muted-foreground hover:text-brand-icon hover:border-brand-icon/40 transition-colors"
+          >
+            <ChevronLeft className="w-5 h-5" strokeWidth={2.25} />
+          </button>
+        )}
+        {columnsOverflow.right && (
+          <button
+            type="button"
+            onClick={() => scrollColumnsBy(1)}
+            aria-label="Scroll providers right"
+            className="absolute right-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-card border border-border shadow-lg flex items-center justify-center text-muted-foreground hover:text-brand-icon hover:border-brand-icon/40 transition-colors"
+          >
+            <ChevronRight className="w-5 h-5" strokeWidth={2.25} />
+          </button>
         )}
       </div>
       {infoModel && <ModelInfoModal model={infoModel} onClose={() => setInfoModel(null)} />}

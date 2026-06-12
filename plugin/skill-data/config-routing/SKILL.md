@@ -85,7 +85,11 @@ default pick -- what the implicit default leads with) and `tokenUsage`
 
 ## How to change routing
 
-Prefer the **`routing` tool** (tools_load it if not loaded):
+Prefer the **`routing` tool** -- load it together with its siblings via
+`tools_load({ toolsets: ["models-providers"] })` (models, whoami,
+providers_info, routing). If the load answers `unavailable_for_agent`, this
+agent's role does not include the models/routing surface: stop and tell the
+operator (do not self-grant tools or write tool policy).
 
 - `routing` (action `get`) -- the full table + the resolved default chain.
 - `routing` action `simulate` -- which models a context would get; pass
@@ -94,6 +98,10 @@ Prefer the **`routing` tool** (tools_load it if not loaded):
 - `routing` action `set_default` -- replace the catch-all chain (instance-wide).
 - `routing` action `set_agent` -- give one agent its own chain (empty list
   clears it).
+- `routing` action `set_rule` -- upsert any rule by `ruleId`: conditions in
+  `when` (AND-chained `{provider, op?, value}` from the table above), chain in
+  `models`, optional `role` and `position` (0-based; first match wins).
+- `routing` action `remove_rule` -- delete a rule by `ruleId`.
 - `routing` action `set_chat` -- route the CALLING chat only.
 
 Every `set_*` result may carry a `warning` when the chain contains a
@@ -104,29 +112,61 @@ Related reads: `routing.flagships` (gateway RPC) returns each provider's
 default pick -- its `recommended` model, else its first agentic model -- which
 is what the implicit default leads with per the provider order.
 
-For full rule authoring (surface/task/channel rules, roles, reordering) use
-the Settings -> Routing UI, or the `routing.set` gateway RPC with a complete
-table:
+Rule-authoring examples (all through the `routing` tool -- it does the safe
+read-modify-write of the live table for you):
 
 ```jsonc
-{
-  "lists":   { "main": { "label": "Main", "models": ["anthropic/claude-opus-4-8", "openai/gpt-5.5"] } },
-  "rules": [
-    { "id": "fold-passthrough",
-      "when": [{ "provider": "surface", "value": "fold" }],
-      "role": "passthrough",
-      "use": { "models": ["anthropic/claude-haiku-4-5-20251001"] } },
-    { "id": "worker-jobs",
-      "when": [{ "provider": "agent", "value": "worker" }, { "provider": "task", "value": "job" }],
-      "role": "coding",
-      "use": { "models": ["openai/gpt-5.5", "anthropic/claude-opus-4-8"] } }
-  ],
-  "default": { "list": "main" }
-}
+// Fold passthrough on a cheap model:
+routing({ action: "set_rule", ruleId: "fold-passthrough",
+  when: [{ provider: "surface", value: "fold" }],
+  role: "passthrough",
+  models: ["anthropic/claude-haiku-4-5-20251001"] })
+
+// Worker jobs on a coding chain (two AND-ed conditions):
+routing({ action: "set_rule", ruleId: "worker-jobs",
+  when: [{ provider: "agent", value: "worker" }, { provider: "task", value: "job" }],
+  role: "coding",
+  models: ["openai/gpt-5.5", "anthropic/claude-opus-4-8"] })
+
+// Make a rule fire before everything else:
+routing({ action: "set_rule", ruleId: "worker-jobs", when: [...], models: [...], position: 0 })
+
+// Retire it:
+routing({ action: "remove_rule", ruleId: "worker-jobs" })
 ```
 
-`routing.set` replaces the WHOLE table -- always `routing.get` first and edit
-that object, never compose one from memory.
+The Settings -> Routing UI edits the same store; `routing.set` (gateway RPC)
+exists for whole-table replacement but is NOT the LLM path -- the tool's
+narrow actions preserve everything you didn't touch.
+
+## Translating operator goals into routes (recipes)
+
+Operators state goals, not predicates. Work from FIRST PRINCIPLES each time:
+`models` list gives the explicit grades (`agentic`, `tokenUsage`,
+`recommended`, role tags) -- pick models BY THOSE GRADES, never by name
+recognition, then `simulate` to prove the result. Worked translations:
+
+- **"Use as few tokens as possible"** -- pick `tokenUsage: "low"` models that
+  are still `agentic: "native"` for the default chain (e.g. a flash tier),
+  and keep one stronger model as fallback. Route genuinely non-agentic cheap
+  models (Haiku) only at narrow lanes like `surface=fold` (passthrough).
+- **"I want speed when appropriate"** -- keep the default chain on the
+  strong/recommended model, and add narrow rules where speed beats depth:
+  `surface=fold` or `channel` rules onto a low-usage agentic model. "When
+  appropriate" = scoped rules, NOT a cheaper default.
+- **"Don't burn my subscription on background work"** -- `task=job` /
+  `task=flow` rules onto an API-key provider or a low-usage tier; leave
+  interactive chat on the subscription flagship.
+- **"Best quality for coding jobs"** -- a rule on the coding lane (e.g.
+  `agent=<coding worker>` or `task=job`) using a `coding: "native"` model
+  that is ALSO `agentic: "native"` (GLM/MiniMax class), with the recommended
+  generalist as fallback.
+- **"This channel should feel instant"** -- `channel=telegram` (or similar)
+  onto a low-usage agentic model with the default chain as implicit safety
+  net (rules fall through when their models are unavailable).
+
+Always finish with `simulate` for each context you changed, and relay any
+non-agentic `warning` the tool returns.
 
 ## Gotchas
 

@@ -485,24 +485,34 @@ const XAI: CuratedModel[] = [
   },
 ];
 
-// ── Google / Gemini (display/discovery; dispatch via the bundled provider) ──
+// ── Google / Gemini (curated; dispatch via config injection when keyed) ─────
 // Google's live /models API returns the full catalogue (older 1.5/2.x,
 // preview snapshots, ...); everything outside these rows is suppressed.
 // `google-vertex` is intentionally NOT curated here -- it is gated by the UI
-// GCP toggle. These rows are display-only (no `api`): the easy-models google
-// hook augments/enriches the discovered entries with this metadata, so the
-// Gemini rows carry tags like every other curated provider. The fast tiers
-// came BACK once `agentic: "limited"` could say what they are for.
+// GCP toggle.
+//
+// Dispatchability: rows with a `cost` get `api: "google-generative-ai"` and
+// are config-INJECTED by inject-curated-models (auth-gated: only when a
+// Google credential exists), because pi-ai's bundled google registry does
+// not know these ids -- a catalogue-only row is selectable but throws
+// "Unknown model" at dispatch and silently falls down the fallback chain
+// (live hit on mai 2026-06-12: picked gemini-3.5-flash, ran Fable 5).
+// The image + Live-Translate rows stay display-only (no api): they cannot
+// serve normal chat dispatch at all, and carry `chat: "unsupported"` so the
+// pickers can gate them out of chat selection.
 const googleRow = (
   id: string,
   name: string,
   meta: CuratedModelMeta & { tokenUsage?: CuratedModel["tokenUsage"] },
   capabilities?: CuratedModel["capabilities"],
   recommended?: boolean,
+  /** USD per 1M tokens; presence makes the row dispatch-injectable. */
+  cost?: CuratedModel["cost"],
 ): CuratedModel => ({
   id,
   name,
   provider: "google",
+  ...(cost ? { api: "google-generative-ai" as const, cost } : {}),
   reasoning: true,
   input: ["text", "image", "document"],
   contextWindow: 1_000_000,
@@ -529,6 +539,7 @@ const GOOGLE: CuratedModel[] = [
     },
     undefined,
     true,
+    { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 0 },
   ),
   googleRow(
     "gemini-3.5-flash",
@@ -543,6 +554,8 @@ const GOOGLE: CuratedModel[] = [
     // The one flash tier that clears the strict agentic bar (Google bills it
     // for sustained agentic work explicitly).
     undefined,
+    undefined,
+    { input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0 },
   ),
   googleRow(
     "gemini-3.1-pro-preview-customtools",
@@ -555,6 +568,8 @@ const GOOGLE: CuratedModel[] = [
         "Gemini 3.1 Pro Preview (custom tools): the 19 Feb 2026 Gemini 3.1 Pro configured for custom tool / function calling, over the same 1M-token multimodal reasoning core.",
     },
     { "tool-use": "native" },
+    undefined,
+    { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 0 },
   ),
   googleRow(
     "gemini-3-flash-preview",
@@ -568,6 +583,8 @@ const GOOGLE: CuratedModel[] = [
     },
     // Fast tier: great chat value, but held to the strict agentic bar.
     { agentic: "limited", chat: "native" },
+    undefined,
+    { input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0 },
   ),
   googleRow(
     "gemini-3.1-flash-lite",
@@ -581,6 +598,8 @@ const GOOGLE: CuratedModel[] = [
     },
     // Smallest tier: high-volume single-shot work, not an agentic driver.
     { agentic: "limited", reasoning: "limited", chat: "native" },
+    undefined,
+    { input: 0.1, output: 0.4, cacheRead: 0.01, cacheWrite: 0 },
   ),
   googleRow(
     "gemini-3.5-live-translate-preview",
@@ -592,7 +611,11 @@ const GOOGLE: CuratedModel[] = [
       description:
         "Gemini 3.5 Live Translate (preview): Google's dedicated real-time speech/text translation model covering 70+ languages. A translation specialist -- not a general chat or agent model.",
     },
-    { agentic: "limited", translate: "native" },
+    // Live-API realtime model: cannot serve normal chat dispatch at all
+    // (picking it in chat threw "Unknown model" and silently fell down the
+    // fallback chain -- the original mai incident). chat:"unsupported" lets
+    // the pickers gate it out of chat selection.
+    { agentic: "limited", translate: "native", chat: "unsupported" },
   ),
   googleRow(
     "gemini-3.1-flash-image",

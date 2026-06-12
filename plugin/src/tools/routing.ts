@@ -5,15 +5,18 @@
  * Deliberately thin over the same gateway RPCs the Settings -> Routing UI
  * uses; no local routing logic:
  *   - `routing.get`: the full routing table (rules, lists, default chain).
- *   - `routing.set`: replace the table (used here only for the narrow
- *     set_default / set_agent helpers -- read-modify-write so other rules
- *     are preserved; full rule authoring belongs in the UI or routing.set).
+ *   - `routing.set`: replace the table (every write helper here does a
+ *     read-modify-write of the live table so other rules are preserved --
+ *     the LLM never composes a table from memory).
  *   - `routing.test`: pure simulation -- which rule matches a context and
  *     which models would run.
  *   - `routing.session.set`: THIS session's per-chat route.
  *
- * set_default / set_agent change INSTANCE-WIDE routing; set_chat affects only
- * the calling session. All changes apply from the next message -- no restart.
+ * set_default / set_agent / set_rule / remove_rule change INSTANCE-WIDE
+ * routing; set_chat affects only the calling session. All changes apply from
+ * the next message -- no restart. This tool is the LLM's managed surface for
+ * routing (the config-routing skill documents it); rule validation stays at
+ * the gateway's routing.set write boundary.
  */
 
 import { withLoopbackGateway } from "../gateway-loopback.js";
@@ -105,13 +108,13 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
     name: "routing",
     label: "Model routing (rules / chains / simulate)",
     description:
-      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel; first match wins; each route is an ordered chain of primary + fallbacks). action=get (default): the full routing table. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel. action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_chat: route THIS chat through models (empty list clears it). Changes apply from the next message; chains are 'provider/model-id' strings in priority order. Use the models tool to see what's available.",
+      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel; first match wins; each route is an ordered chain of primary + fallbacks). action=get (default): the full routing table. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel. action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_rule: upsert a full rule by ruleId -- conditions in `when` (AND-chained {provider, op?, value}), chain in models, optional role and position (instance-wide). action=remove_rule: delete the rule with ruleId. action=set_chat: route THIS chat through models (empty list clears it). Changes apply from the next message; chains are 'provider/model-id' strings in priority order. Use the models tool to see what's available.",
     parameters: {
       type: "object",
       properties: {
         action: {
           type: "string",
-          enum: ["get", "simulate", "set_default", "set_agent", "set_chat"],
+          enum: ["get", "simulate", "set_default", "set_agent", "set_rule", "remove_rule", "set_chat"],
           description: "What to do. Defaults to 'get'.",
         },
         models: {
@@ -123,6 +126,39 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
         agentId: {
           type: "string",
           description: "set_agent: target agent. simulate: agent in the simulated context.",
+        },
+        ruleId: {
+          type: "string",
+          description:
+            "set_rule / remove_rule: the rule's stable id. set_rule with an existing id replaces that rule; a new id appends.",
+        },
+        when: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              provider: {
+                type: "string",
+                description: "Condition kind: agent, surface, voice, task, job, flow, channel.",
+              },
+              op: { type: "string", description: "eq (default), in, or matches (regex)." },
+              value: {
+                description: "String for eq/matches; array of strings for in.",
+              },
+            },
+            required: ["provider", "value"],
+          },
+          description:
+            "set_rule only: the rule's conditions, AND-chained (every condition must match).",
+        },
+        role: {
+          type: "string",
+          description: "set_rule only: optional role the route serves (e.g. coding, passthrough).",
+        },
+        position: {
+          type: "number",
+          description:
+            "set_rule only: 0-based position in the rules table (first match wins). Omit to keep an existing rule's position / append a new one.",
         },
         surface: { type: "string", description: "simulate only." },
         taskKind: { type: "string", description: "simulate only (job/flow/run)." },
@@ -204,6 +240,56 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             }
             await setTable({ ...table, rules });
             return ok({ agentId, chain: models, warning: await nonAgenticWarning(models) });
+          }
+          case "set_rule": {
+            const ruleId = typeof params.ruleId === "string" ? params.ruleId.trim() : "";
+            const models = parseModels(params);
+            const when = Array.isArray(params.when)
+              ? (params.when as RoutingRule["when"]).filter(
+                  (c) => c && typeof c.provider === "string" && c.value !== undefined,
+                )
+              : [];
+            if (!ruleId || !models || models.length === 0 || when.length === 0) {
+              return err(
+                "invalid_params",
+                "set_rule needs ruleId, when: [{provider, value, op?}] (at least one condition), and a non-empty models chain.",
+              );
+            }
+            const table = await getTable();
+            const rules = [...(table.rules ?? [])];
+            const idx = rules.findIndex((rule) => rule.id === ruleId);
+            const rule: RoutingRule = {
+              id: ruleId,
+              when,
+              role: typeof params.role === "string" && params.role ? params.role : undefined,
+              use: { models },
+            };
+            if (idx >= 0) rules[idx] = rule;
+            else rules.push(rule);
+            if (typeof params.position === "number" && Number.isInteger(params.position)) {
+              const from = idx >= 0 ? idx : rules.length - 1;
+              const to = Math.max(0, Math.min(rules.length - 1, params.position));
+              rules.splice(to, 0, ...rules.splice(from, 1));
+            }
+            await setTable({ ...table, rules });
+            return ok({
+              ruleId,
+              rule,
+              position: rules.findIndex((r) => r.id === ruleId),
+              warning: await nonAgenticWarning(models),
+              note: "Rules are first-match-wins; simulate the contexts you care about to confirm.",
+            });
+          }
+          case "remove_rule": {
+            const ruleId = typeof params.ruleId === "string" ? params.ruleId.trim() : "";
+            if (!ruleId) return err("invalid_params", "remove_rule needs ruleId.");
+            const table = await getTable();
+            const rules = [...(table.rules ?? [])];
+            const idx = rules.findIndex((rule) => rule.id === ruleId);
+            if (idx < 0) return err("not_found", `No rule with id "${ruleId}".`);
+            const [removed] = rules.splice(idx, 1);
+            await setTable({ ...table, rules });
+            return ok({ removed });
           }
           case "set_chat": {
             if (!sessionKey) return err("no_session", "No calling session to scope the route to.");
