@@ -4,7 +4,6 @@ import EmptyState from "@/components/EmptyState";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { DragDropContext, Droppable, Draggable, type DropResult } from "@hello-pangea/dnd";
-import { useChat } from "@/contexts/ChatContext";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useAgentsMonitor } from "@/monitors/hooks";
@@ -140,8 +139,7 @@ function useOverflow(deps: unknown[]) {
 export default function Agents() {
   const navigate = useNavigate();
   const gw = useContext(GatewayContext);
-  const { openChat } = useChat();
-  const { resetChat } = useSession();
+  const { resetChat, setSelectedAgentId } = useSession();
   const { data, loading, error } = useAgentsMonitor();
   const allAgents = useMemo(() => data?.agents ?? [], [data?.agents]);
   const { query } = useHeaderSearch();
@@ -439,7 +437,14 @@ export default function Agents() {
 
               {/* Quick-chat shortcut — hovered out of the banner corner. */}
               <button
-                onClick={(e) => { e.stopPropagation(); openChat(agent.id); }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  // Order matters: resetChat() rescopes to "main", so the
+                  // agent selection must come after it.
+                  resetChat();
+                  setSelectedAgentId(agent.id);
+                  navigate("/");
+                }}
                 className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/10 backdrop-blur border border-white/15 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-white/20 text-white z-10"
                 title={`Chat with ${name}`}
               >

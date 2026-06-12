@@ -6,7 +6,6 @@ import { EasyLoader } from "./components/EasyLoader";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import ChatWidget from "./components/ChatWidget";
 import { ChatDebugPanel } from "./components/ChatDebugPanel";
 import { StickyLayer } from "./components/notes/StickyLayer";
 import Layout from "./components/Layout";
@@ -15,7 +14,6 @@ import { ConnectionManager } from "./components/setup/ConnectionManager";
 import { BootstrapGate, TestBootstrapChat } from "./components/setup/BootstrapGate";
 import { SetupGate } from "./components/setup/SetupGate";
 import { UpdateGate } from "./components/setup/UpdateGate";
-import { ChatProvider } from "./contexts/ChatContext";
 import { NotesProvider } from "./contexts/NotesContext";
 import { PageSubtitleProvider } from "./contexts/PageSubtitleContext";
 import { SessionProvider } from "./contexts/SessionContext";
@@ -28,6 +26,9 @@ import { SubagentInlineProvider } from "./contexts/SubagentInlineContext";
 import { VoiceSessionProvider } from "./contexts/VoiceSessionContext";
 import { VoiceSettingsProvider } from "./contexts/VoiceSettingsContext";
 import { GatewayProvider } from "./gateway/store";
+import { SiteAssistProvider } from "./site-assist/SiteAssistContext";
+import SiteAssistButton from "./site-assist/SiteAssistButton";
+import SiteAssistPanel from "./site-assist/SiteAssistPanel";
 import { lazyWithRetry } from "./lib/lazyWithRetry";
 // Route pages are lazy-loaded so each one (and its heavy deps — recharts on
 // Usage, the Plate editor on notes, the xlsx/mammoth/plyr file viewers under
@@ -98,13 +99,16 @@ const App = () => (
         <OnboardingGate>
           <NotesProvider>
           <SessionProvider>
-            <ChatProvider>
             <VoiceSessionProvider>
               <Toaster />
               <Sonner />
               <BootstrapGate>
               <UpdateGate>
               <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+                {/* SiteAssistProvider wraps the routes so any page, tab, or
+                    modal can register an assist definition while mounted;
+                    the button + panel render as siblings of the routes. */}
+                <SiteAssistProvider>
                 <ClipboardProvider>
                 <HeaderSearchProvider>
                 <SubagentInlineProvider>
@@ -167,14 +171,15 @@ const App = () => (
                 </SubagentInlineProvider>
                 </HeaderSearchProvider>
                 </ClipboardProvider>
-                <ChatWidget />
+                <SiteAssistButton />
+                <SiteAssistPanel />
+                </SiteAssistProvider>
                 <ChatDebugPanel />
                 <StickyLayer />
               </BrowserRouter>
               </UpdateGate>
               </BootstrapGate>
             </VoiceSessionProvider>
-            </ChatProvider>
           </SessionProvider>
           </NotesProvider>
         </OnboardingGate>

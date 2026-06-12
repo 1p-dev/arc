@@ -331,19 +331,24 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         // the first-turn voice context line both say to `skills_load`
         // channel-voice, so the skill body arrives as an appended tool
         // result and the prefix stays byte-stable.
-        const channelSkillName = gatewayChannel
-          ? `channel-${gatewayChannel}`
+        const channelSkillNames: string[] = gatewayChannel
+          ? [`channel-${gatewayChannel}`]
           : promptSource === "webchat"
-            ? `channel-${promptSource}`
-            : undefined;
-        if (channelSkillName) {
-          const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
-          if (!alreadyLoaded.has(channelSkillName)) {
-            const content = await readSkillContent(channelSkillName);
-            if (content) {
-              const skillPath = nodePath.join(os.homedir(), ".openclaw", "skills", channelSkillName, "SKILL.md");
-              skillsVisibility.forceLoaded.push({ name: channelSkillName, content, path: skillPath });
-            }
+            ? // Webchat also rides the site-assist behaviour skill by default:
+              // panel messages carry a "Site context" block (operator URL,
+              // surface markers, coverage, ui-* skills) and ui-assistant is
+              // how the agent reads and acts on it. Loaded unconditionally
+              // for webchat (stable prompt prefix); revisit when a proper
+              // surface-detection/swap system lands (planning/site-assist).
+              [`channel-${promptSource}`, "ui-assistant"]
+            : [];
+        const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
+        for (const channelSkillName of channelSkillNames) {
+          if (alreadyLoaded.has(channelSkillName)) continue;
+          const content = await readSkillContent(channelSkillName);
+          if (content) {
+            const skillPath = nodePath.join(os.homedir(), ".openclaw", "skills", channelSkillName, "SKILL.md");
+            skillsVisibility.forceLoaded.push({ name: channelSkillName, content, path: skillPath });
           }
         }
       } catch (err) {

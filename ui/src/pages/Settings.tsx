@@ -300,7 +300,10 @@ export default function Settings() {
 
   return (
     <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader>
-      <div className="space-y-6">
+      {/* data-assist-surface: the site-assist fallback marker -- the panel
+          scans visible markers at send time so the agent knows which tab the
+          operator is on even when the tab has no assist definition. */}
+      <div className="space-y-6" data-assist-surface={`Settings › ${activeTab}`}>
         {activeTab === "Site" ? (
           <>
             <SiteSection

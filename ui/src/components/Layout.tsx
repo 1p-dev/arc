@@ -11,6 +11,7 @@ import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useSession } from "@/contexts/SessionContext";
+import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { colorToHslTriplet } from "@/lib/brand-color";
 import { setPendingChatPrompt } from "@/lib/pendingChatPrompt";
@@ -1309,6 +1310,17 @@ export default function Layout() {
 
   const isSearchActive = isOnSearch || isFilterablePage;
 
+  // Site-assist panel offsets: push shifts the whole shell, squeeze narrows
+  // only <main>. Both are 0 when the panel is closed or overlaying. While the
+  // operator drags the panel's resize handle the margin transition is
+  // suspended so the page tracks the handle 1:1.
+  const {
+    shellOffsetPx: assistShellOffsetPx,
+    mainOffsetPx: assistMainOffsetPx,
+    isResizing: assistResizing,
+  } = useSiteAssist();
+  const assistTransitionCls = assistResizing ? "" : " transition-[margin-right] duration-200";
+
   const handleHeaderSearchChange = (value: string) => {
     setHeaderQuery(value);
     if (isOnSearch) {
@@ -1326,10 +1338,13 @@ export default function Layout() {
   return (
     <SidebarCollapseProvider>
     <div
-      className="flex flex-col bg-background overflow-hidden"
+      className={`flex flex-col bg-background overflow-hidden${assistTransitionCls}`}
       style={{
         height: "calc(100dvh - var(--debug-panel-h, 0px))",
         marginTop: "var(--debug-panel-h, 0px)",
+        // Site-assist push: the whole shell (topbar included) shifts left
+        // so the panel gets a full-height column.
+        marginRight: assistShellOffsetPx ? `${assistShellOffsetPx}px` : undefined,
         // CSS var consumed by floating UI (ChatWidget FAB, scroll-to-bottom,
         // etc.) so they lift above the bottom-tab nav on mobile and sit
         // flush with the page edge on desktop.
@@ -1683,12 +1698,19 @@ export default function Layout() {
           </div>
         )}
         <main
-          className="flex-1 min-h-0 min-w-0 overflow-hidden relative z-10"
-          style={
-            isMobile
+          // Site-assist fallback marker: every routed page advertises its
+          // resolved title, so the assistant can locate the operator even on
+          // pages without an assist definition.
+          data-assist-surface={info.title}
+          className={`flex-1 min-h-0 min-w-0 overflow-hidden relative z-10${assistTransitionCls}`}
+          style={{
+            ...(isMobile
               ? { paddingBottom: `calc(env(safe-area-inset-bottom) + ${BOTTOM_TAB_BAR_HEIGHT_PX}px)` }
-              : undefined
-          }
+              : undefined),
+            // Site-assist squeeze: only the content area narrows; the
+            // topbar and sidebar keep their full width.
+            marginRight: assistMainOffsetPx ? `${assistMainOffsetPx}px` : undefined,
+          }}
         >
           <PluginBanner />
           {/* Suspense boundary for lazy-loaded route pages (App.tsx). Lives

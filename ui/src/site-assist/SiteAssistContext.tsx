@@ -1,0 +1,459 @@
+/* eslint-disable react-refresh/only-export-components */
+// ---------------------------------------------------------------------------
+// Site Assist -- registration stack, resolver, and panel state
+// ---------------------------------------------------------------------------
+//
+// Pages, tabs, and modals register their SiteAssistDefinition while mounted
+// (useAssistDefinition / useAssistDefinitions). The resolver picks the
+// topmost active surface (modal > tab > page) and falls back to the built-in
+// generic definition, so the assist button works everywhere unless a surface
+// opts out with `hidden`.
+//
+// The active definition is mirrored into a module-level snapshot (same
+// pattern as forgeContextBus) so the panel's transformUserMessage can read
+// it synchronously at send time without re-memoising on every state tick.
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  GENERIC_ASSIST_DEFINITION,
+  type SiteAssistDefinition,
+} from "./schema";
+
+export type AssistSurface = "page" | "tab" | "modal";
+export type ResolvedPresentation = "push" | "squeeze" | "overlay";
+export type AssistPromptMode = "send" | "draft";
+
+// ---------------------------------------------------------------------------
+// Persisted state -- the continual assist session survives reloads
+// ---------------------------------------------------------------------------
+
+const STORAGE_KEY = "easy.siteAssist.v1";
+
+interface StoredAssistState {
+  /** Key of the continual site-assist session on the main agent. Per device
+   *  until session tags land (see planning/site-assist/README.md). */
+  sessionKey?: string;
+  /** True once the session's first assist turn has carried the full
+   *  ui-assistant load instruction; later turns only get the hint. */
+  bootstrapped?: boolean;
+  /** Operator-chosen panel width (drag-resize). Overrides the definition's
+   *  width preset once set. */
+  widthPx?: number;
+  /** Surface the previous assist turn was sent from -- lets the next turn
+   *  tell the agent the operator has moved, across reloads too. */
+  lastSent?: { defId: string; title: string; path: string };
+}
+
+function loadStored(): StoredAssistState {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as StoredAssistState) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveStored(patch: Partial<StoredAssistState>): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...loadStored(), ...patch }));
+  } catch {
+    /* private mode -- the session just won't persist */
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Send-time snapshot (module-level, read imperatively by the panel)
+// ---------------------------------------------------------------------------
+
+interface SendSnapshot {
+  def: SiteAssistDefinition;
+  bootstrapped: boolean;
+}
+
+let sendSnapshot: SendSnapshot = {
+  def: GENERIC_ASSIST_DEFINITION,
+  bootstrapped: loadStored().bootstrapped === true,
+};
+
+let lastSentLocation = loadStored().lastSent ?? null;
+
+/** Visible `data-assist-surface` markers in DOM order (outermost first).
+ *  The common fallback marking: any page, tab, or modal can set the
+ *  attribute on its content root and the assistant knows where the
+ *  operator is even without a definition. */
+function collectSurfaceMarkers(): string[] {
+  try {
+    const labels: string[] = [];
+    for (const el of Array.from(
+      document.querySelectorAll<HTMLElement>("[data-assist-surface]"),
+    )) {
+      if (el.getClientRects().length === 0) continue; // hidden / unmounted-from-view
+      const label = el.dataset.assistSurface?.trim();
+      if (label && !labels.includes(label)) labels.push(label);
+    }
+    return labels;
+  } catch {
+    return [];
+  }
+}
+
+export interface SiteAssistTurnSnapshot {
+  def: SiteAssistDefinition;
+  /** First assist turn of the session: carry the full main-skill load
+   *  instruction; later turns only get the re-load hint. */
+  firstTurn: boolean;
+  /** Current UI location (path + query) at send time. */
+  path: string;
+  /** Visible on-screen surface markers (data-assist-surface), outermost
+   *  first. Fallback location signal for surfaces without a definition. */
+  markers: string[];
+  /** Where the previous assist turn was sent from, when the operator has
+   *  since moved to a different surface or path. Null on the first turn and
+   *  while they stay put. Navigation alone never sends anything -- the agent
+   *  simply learns about the move on the next turn. */
+  movedFrom: { title: string; path: string } | null;
+}
+
+/** Snapshot everything one assist turn needs, exactly once per send: the
+ *  active definition, the live path, whether the operator moved since the
+ *  previous turn, and the first-turn flag (consumed as a side effect). Both
+ *  send paths (composer transform + programmatic prompts) go through here so
+ *  they can never drift. */
+export function takeSiteAssistTurn(): SiteAssistTurnSnapshot {
+  const path = `${window.location.pathname}${window.location.search}`;
+  const { def, bootstrapped } = sendSnapshot;
+  const movedFrom =
+    lastSentLocation && (lastSentLocation.defId !== def.id || lastSentLocation.path !== path)
+      ? { title: lastSentLocation.title, path: lastSentLocation.path }
+      : null;
+  lastSentLocation = { defId: def.id, title: def.title, path };
+  saveStored({ lastSent: lastSentLocation, bootstrapped: true });
+  if (!bootstrapped) sendSnapshot = { ...sendSnapshot, bootstrapped: true };
+  return { def, firstTurn: !bootstrapped, path, markers: collectSurfaceMarkers(), movedFrom };
+}
+
+// ---------------------------------------------------------------------------
+// Context
+// ---------------------------------------------------------------------------
+
+interface RegistryEntry {
+  uid: number;
+  def: SiteAssistDefinition;
+  surface: AssistSurface;
+}
+
+interface PendingPrompt {
+  text: string;
+  mode: AssistPromptMode;
+  /** Monotonic id so the panel bridge can consume each prompt exactly once. */
+  seq: number;
+}
+
+interface SiteAssistContextValue {
+  isOpen: boolean;
+  open: () => void;
+  close: () => void;
+  toggle: () => void;
+
+  /** Topmost registered definition, or the generic fallback. Never null. */
+  activeDefinition: SiteAssistDefinition;
+  /** True when a modal surface is registered (forces push presentation). */
+  hasModal: boolean;
+
+  presentation: ResolvedPresentation;
+  widthPx: number;
+  /** Set the panel width (drag-resize). Clamped; pass persist on release so
+   *  intermediate drag frames don't hammer localStorage. */
+  setPanelWidthPx: (px: number, opts?: { persist?: boolean }) => void;
+  /** True while the operator is dragging the resize handle -- consumers
+   *  should suspend width/margin transitions so the page tracks 1:1. */
+  isResizing: boolean;
+  setResizing: (resizing: boolean) => void;
+  /** Right offset for the whole app shell (push mode). 0 when closed. */
+  shellOffsetPx: number;
+  /** Right offset for the content area only (squeeze mode). 0 when closed. */
+  mainOffsetPx: number;
+
+  /** Open the panel and fire a prompt: free text, or a predefined prompt by
+   *  id from the active definition. */
+  openWithPrompt: (
+    input: string | { promptId: string },
+    opts?: { mode?: AssistPromptMode },
+  ) => void;
+  pendingPrompt: PendingPrompt | null;
+  consumePendingPrompt: () => PendingPrompt | null;
+
+  /** Persisted key of the continual assist session (undefined until the
+   *  panel is first opened). */
+  sessionKey: string | undefined;
+  /** Mint + persist the assist session key if none is stored yet. Called by
+   *  the panel as soon as it knows the main agent -- session reuse must NOT
+   *  depend on onChatStarted, which only fires on composer/audio sends and
+   *  is bypassed by programmatic prompt sends. */
+  ensureSessionKey: (agentId: string) => string;
+  /** Wire to AgentRuntimeProvider's onChatStarted (belt and braces). */
+  onSessionStarted: (sessionKey: string) => void;
+
+  /** Register a definition while a surface is mounted; returns unregister.
+   *  Prefer the useAssistDefinition / useAssistDefinitions hooks. */
+  register: (def: SiteAssistDefinition, surface: AssistSurface) => () => void;
+}
+
+const SiteAssistContext = createContext<SiteAssistContextValue | null>(null);
+
+const SURFACE_PRECEDENCE: Record<AssistSurface, number> = { page: 0, tab: 1, modal: 2 };
+const PANEL_WIDTHS_PX = { sm: 368, md: 442, lg: 515 } as const;
+
+export const MIN_PANEL_WIDTH_PX = 300;
+export const MAX_PANEL_WIDTH_PX = 800;
+
+function clampPanelWidth(px: number): number {
+  // Leave the page at least ~360px of room on small desktop windows.
+  const viewportMax =
+    typeof window !== "undefined" ? Math.max(MIN_PANEL_WIDTH_PX, window.innerWidth - 360) : MAX_PANEL_WIDTH_PX;
+  return Math.round(Math.min(MAX_PANEL_WIDTH_PX, viewportMax, Math.max(MIN_PANEL_WIDTH_PX, px)));
+}
+
+let nextUid = 1;
+let nextPromptSeq = 1;
+
+/** Last auto-sent opening prompt. Re-firing the identical prompt from the
+ *  same surface is a no-op open (no duplicate agent turn) -- the send-time
+ *  context buffer already tells the agent where the operator is if they
+ *  type instead. */
+let lastAutoPrompt: { text: string; defId: string; path: string } | null = null;
+
+function resolveActive(entries: RegistryEntry[]): SiteAssistDefinition {
+  let best: RegistryEntry | null = null;
+  for (const entry of entries) {
+    if (
+      !best ||
+      SURFACE_PRECEDENCE[entry.surface] > SURFACE_PRECEDENCE[best.surface] ||
+      (SURFACE_PRECEDENCE[entry.surface] === SURFACE_PRECEDENCE[best.surface] &&
+        entry.uid > best.uid)
+    ) {
+      best = entry;
+    }
+  }
+  return best?.def ?? GENERIC_ASSIST_DEFINITION;
+}
+
+export function SiteAssistProvider({ children }: { children: ReactNode }) {
+  const [entries, setEntries] = useState<RegistryEntry[]>([]);
+  const [isOpen, setIsOpen] = useState(false);
+  const [pendingPrompt, setPendingPrompt] = useState<PendingPrompt | null>(null);
+  // Mirror of pendingPrompt for synchronous one-shot consumption -- reading
+  // state out of a setState updater is not guaranteed to run synchronously.
+  const pendingPromptRef = useRef<PendingPrompt | null>(null);
+  const [sessionKey, setSessionKey] = useState<string | undefined>(() => loadStored().sessionKey);
+  const sessionKeyRef = useRef(sessionKey);
+  sessionKeyRef.current = sessionKey;
+  const [userWidthPx, setUserWidthPx] = useState<number | undefined>(() => loadStored().widthPx);
+  const [isResizing, setIsResizing] = useState(false);
+
+  const register = useCallback((def: SiteAssistDefinition, surface: AssistSurface) => {
+    const entry: RegistryEntry = { uid: nextUid++, def, surface };
+    setEntries((prev) => [...prev, entry]);
+    return () => setEntries((prev) => prev.filter((e) => e.uid !== entry.uid));
+  }, []);
+
+  const activeDefinition = useMemo(() => resolveActive(entries), [entries]);
+  const hasModal = useMemo(() => entries.some((e) => e.surface === "modal"), [entries]);
+
+  // Mirror the active definition for send-time reads.
+  useEffect(() => {
+    sendSnapshot = { ...sendSnapshot, def: activeDefinition };
+  }, [activeDefinition]);
+
+  // Presentation: the definition hints, the UI decides. A registered modal
+  // forces push so the modal stays usable; `auto` resolves to squeeze (the
+  // wide-preview treatment) on regular pages.
+  const presentation = useMemo<ResolvedPresentation>(() => {
+    if (hasModal) return "push";
+    const hint = activeDefinition.panel?.presentation ?? "auto";
+    return hint === "auto" ? "squeeze" : hint;
+  }, [hasModal, activeDefinition]);
+
+  // Operator-chosen width (drag-resize, persisted) wins over the active
+  // definition's preset.
+  const widthPx = clampPanelWidth(userWidthPx ?? PANEL_WIDTHS_PX[activeDefinition.panel?.width ?? "md"]);
+  const shellOffsetPx = isOpen && presentation === "push" ? widthPx : 0;
+  const mainOffsetPx = isOpen && presentation === "squeeze" ? widthPx : 0;
+
+  const setPanelWidthPx = useCallback((px: number, opts?: { persist?: boolean }) => {
+    const clamped = clampPanelWidth(px);
+    setUserWidthPx(clamped);
+    if (opts?.persist) saveStored({ widthPx: clamped });
+  }, []);
+
+  const open = useCallback(() => setIsOpen(true), []);
+  const close = useCallback(() => setIsOpen(false), []);
+  const toggle = useCallback(() => setIsOpen((v) => !v), []);
+
+  const activeDefinitionRef = useRef(activeDefinition);
+  activeDefinitionRef.current = activeDefinition;
+
+  const openWithPrompt = useCallback(
+    (input: string | { promptId: string }, opts?: { mode?: AssistPromptMode }) => {
+      let text: string;
+      let mode = opts?.mode;
+      if (typeof input === "string") {
+        text = input;
+      } else {
+        const prompt = activeDefinitionRef.current.prompts?.find((p) => p.id === input.promptId);
+        if (!prompt) {
+          console.warn(
+            `[site-assist] Unknown promptId "${input.promptId}" on definition "${activeDefinitionRef.current.id}"`,
+          );
+          return;
+        }
+        text = prompt.prompt;
+        mode = mode ?? prompt.mode;
+      }
+      if (!text.trim()) return;
+      const resolvedMode = mode ?? "send";
+      if (resolvedMode === "send") {
+        // Same prompt from the same surface as the previous auto-send: just
+        // open and wait instead of re-submitting (repeat clicks would
+        // otherwise spam the transcript and burn agent turns).
+        const path = `${window.location.pathname}${window.location.search}`;
+        const defId = activeDefinitionRef.current.id;
+        if (
+          lastAutoPrompt &&
+          lastAutoPrompt.text === text &&
+          lastAutoPrompt.defId === defId &&
+          lastAutoPrompt.path === path
+        ) {
+          setIsOpen(true);
+          return;
+        }
+        lastAutoPrompt = { text, defId, path };
+      }
+      const prompt: PendingPrompt = { text, mode: resolvedMode, seq: nextPromptSeq++ };
+      pendingPromptRef.current = prompt;
+      setPendingPrompt(prompt);
+      setIsOpen(true);
+    },
+    [],
+  );
+
+  const consumePendingPrompt = useCallback((): PendingPrompt | null => {
+    const taken = pendingPromptRef.current;
+    pendingPromptRef.current = null;
+    if (taken) setPendingPrompt(null);
+    return taken;
+  }, []);
+
+  const ensureSessionKey = useCallback((agentId: string): string => {
+    if (sessionKeyRef.current) return sessionKeyRef.current;
+    // Same key shape AgentRuntimeProvider generates; minting it here lets us
+    // persist it before any message is sent, so reopening the panel always
+    // resumes the same session.
+    const key = `agent:${agentId}:aa:${crypto.randomUUID()}`;
+    sessionKeyRef.current = key;
+    setSessionKey(key);
+    saveStored({ sessionKey: key });
+    return key;
+  }, []);
+
+  const onSessionStarted = useCallback((key: string) => {
+    sessionKeyRef.current = key;
+    setSessionKey(key);
+    saveStored({ sessionKey: key });
+  }, []);
+
+  const value = useMemo<SiteAssistContextValue>(
+    () => ({
+      isOpen,
+      open,
+      close,
+      toggle,
+      activeDefinition,
+      hasModal,
+      presentation,
+      widthPx,
+      setPanelWidthPx,
+      isResizing,
+      setResizing: setIsResizing,
+      shellOffsetPx,
+      mainOffsetPx,
+      openWithPrompt,
+      pendingPrompt,
+      consumePendingPrompt,
+      sessionKey,
+      ensureSessionKey,
+      onSessionStarted,
+      register,
+    }),
+    [
+      isOpen,
+      open,
+      close,
+      toggle,
+      activeDefinition,
+      hasModal,
+      presentation,
+      widthPx,
+      setPanelWidthPx,
+      isResizing,
+      shellOffsetPx,
+      mainOffsetPx,
+      openWithPrompt,
+      pendingPrompt,
+      consumePendingPrompt,
+      sessionKey,
+      ensureSessionKey,
+      onSessionStarted,
+      register,
+    ],
+  );
+
+  return <SiteAssistContext.Provider value={value}>{children}</SiteAssistContext.Provider>;
+}
+
+export function useSiteAssist(): SiteAssistContextValue {
+  const ctx = useContext(SiteAssistContext);
+  if (!ctx) throw new Error("useSiteAssist must be used within SiteAssistProvider");
+  return ctx;
+}
+
+/**
+ * Register a definition while the calling surface is mounted. Definitions
+ * should be module-scope constants (via defineAssist) so the identity is
+ * stable and registration doesn't churn on re-render.
+ */
+export function useAssistDefinition(
+  def: SiteAssistDefinition | null | undefined,
+  surface: AssistSurface = "page",
+): void {
+  const { register } = useSiteAssist();
+  useEffect(() => {
+    if (!def) return undefined;
+    return register(def, surface);
+  }, [register, def, surface]);
+}
+
+/**
+ * For files that own several surfaces (e.g. a tabbed page): registers only
+ * the definition whose id matches `activeId`.
+ */
+export function useAssistDefinitions(
+  defs: readonly SiteAssistDefinition[],
+  activeId: string | null | undefined,
+  surface: AssistSurface = "page",
+): void {
+  const active = useMemo(
+    () => defs.find((d) => d.id === activeId) ?? null,
+    [defs, activeId],
+  );
+  useAssistDefinition(active, surface);
+}

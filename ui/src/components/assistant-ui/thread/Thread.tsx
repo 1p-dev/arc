@@ -552,8 +552,10 @@ const Thread = ({
         <div className="flex justify-end items-center gap-2">
           {/* Subagent toggle is meaningless until there's an actual conversation
               (no messages -> no subagents). Gating on messageCount covers every
-              surface, incl. mobile where the landing isn't "centered". */}
-          {messageCount > 0 && <SubagentInlineToggle />}
+              surface, incl. mobile where the landing isn't "centered". Squeezed
+              side chats (wide preview, site assist) drop it -- no room for
+              extra chrome. */}
+          {messageCount > 0 && !squeezed && <SubagentInlineToggle />}
           {topRight}
         </div>
       </div>

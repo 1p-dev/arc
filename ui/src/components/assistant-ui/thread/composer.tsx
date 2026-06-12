@@ -1,7 +1,7 @@
 // The chat composer: pending-attachment thumbnails, the send/queue button,
 // attach + voice controls, draft persistence, and the composer form itself.
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { ArrowUp, AudioLines, ClipboardList, FileText, Loader2, Mic, Paperclip, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
@@ -32,6 +32,7 @@ import { takePendingChatPrompt } from "@/lib/pendingChatPrompt";
 import { useChatComposer, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useAgentSessions, useConnectedModels } from "@/monitors/hooks";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
+import { CompactLayoutContext } from "./contexts";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import {
   CLIPBOARD_PASTE_CHAR_THRESHOLD,
@@ -376,13 +377,16 @@ const SystemMessageGuard = () => {
 export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall, onComposeActivity }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean; onComposeActivity?: () => void }) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const isMobile = useIsMobile();
+  // Squeezed side chats (wide preview, the site-assist panel) always use the
+  // flat composer -- Thread publishes `squeezed` via CompactLayoutContext.
+  const squeezed = useContext(CompactLayoutContext);
   // On phones, once the conversation has started (the thread has messages), the
   // composer drops to an edge-to-edge flat bar: no side padding, no radius, top
   // border only, no gap below. While the thread is still empty (incl. the mobile
   // homepage, which isn't "centered") it keeps the original rounded card, and
   // animates down into the flat position when the page populates. (Same flat
-  // treatment the sidebar-hidden embed always uses.)
-  const flat = sidebarHidden || (isMobile && !!started);
+  // treatment the sidebar-hidden embed and squeezed side chats always use.)
+  const flat = sidebarHidden || squeezed || (isMobile && !!started);
   const composerRef = useRef<HTMLFormElement>(null);
   const [recorderState, recorderControls] = useAudioRecorder();
   const audioCtx = useAudioRecording();

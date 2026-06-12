@@ -8,7 +8,6 @@ import {
   GripVertical,
   Info,
   Loader2,
-  MessageCircle,
   Pencil,
   Plus,
   RotateCcw,
@@ -19,9 +18,10 @@ import {
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { Switch } from "@/components/ui/switch";
-import { useSession } from "@/contexts/SessionContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { setPendingChatPrompt } from "@/lib/pendingChatPrompt";
+import { AssistPromptButton } from "@/site-assist/AssistPrompt";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition, useSiteAssist } from "@/site-assist/SiteAssistContext";
 import {
   listRefModels,
   useRoutingApi,
@@ -564,6 +564,48 @@ function SimulateBox(props: { agents: { id: string }[] }) {
   );
 }
 
+// ── Site assist ─────────────────────────────────────────────────────────────
+
+const MODELS_ASSIST = defineAssist({
+  id: "settings-models",
+  title: "Model routing",
+  coverage: {
+    level: "partial",
+    notes:
+      "The default model chain, advanced routing rules, and the routing simulator are covered. " +
+      "Provider sign-in and auth ordering live on the Providers tab.",
+  },
+  summary:
+    "Settings → Models: the model router. The operator sets the default model chain (primary model " +
+    "plus ordered fallbacks) and advanced routing rules that pick model chains per agent, surface " +
+    "(voice, fold, jobs) or specific chat, with a Simulate sub-tab showing which model a request " +
+    "would resolve to. Changes auto-save. The routing table lives in gateway config -- you can read " +
+    "and change it with your routing/config tools and the page updates live.",
+  // skills: ["ui-models"] ships with phase 3 of planning/site-assist/README.md.
+  panel: {
+    title: "Model routing",
+    placeholder: "Ask about models or routing…",
+    greeting: "I can explain the routing table, set up rules for you, or help you pick models.",
+  },
+  prompts: [
+    {
+      id: "make-routing-rule",
+      label: "Help me make a routing rule",
+      prompt:
+        "I'd like you to make a model routing rule -- help me out. Show me the current routing first, " +
+        "then ask what I want to route (an agent, a surface like fold or voice, jobs, or a specific " +
+        "chat) and which models to use, in what order.",
+    },
+    {
+      id: "choose-model",
+      label: "Help me choose a model",
+      prompt:
+        "Help me choose the right model setup. Ask me what I mainly use my agents for and my " +
+        "priorities (capability, speed, cost), then recommend a default chain.",
+    },
+  ],
+});
+
 // ── Section ─────────────────────────────────────────────────────────────────
 
 type ModelsSubTab = "default" | "advanced" | "simulate";
@@ -575,10 +617,14 @@ export function RoutingSection() {
   const agents = useAgentList();
   const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
 
+  // Publish this tab's assist definition while mounted; react to the panel
+  // state so the layout can reformat while the assistant is open.
+  useAssistDefinition(MODELS_ASSIST, "tab");
+  const { isOpen: assistOpen } = useSiteAssist();
+
   // URL-driven sub-tab: /settings/models (Default) and
   // /settings/models/routing (Advanced Routing).
   const navigate = useNavigate();
-  const { resetChat, setSelectedAgentId } = useSession();
   const wildcard = useParams()["*"] ?? "";
   const urlSegment = wildcard.split("/").filter(Boolean)[1]?.toLowerCase();
   const subTab: ModelsSubTab =
@@ -1044,32 +1090,28 @@ export function RoutingSection() {
       )}
       </div>
 
-      {/* Right column: agents can do this too. */}
+      {/* Right column: agents can do this too. Hidden while the assist panel
+          is open -- the panel IS that affordance, and the freed width lets the
+          routing table breathe next to the chat. */}
+      {!assistOpen && (
       <div className="flex items-start gap-2.5 px-4 py-4 rounded-xl border border-brand-icon/25 bg-brand-icon/5">
         <Info className="w-4 h-4 text-brand-icon shrink-0 mt-0.5" />
         <div className="flex-1 min-w-0 space-y-3">
           <p className="text-sm text-muted-foreground">
             You can also ask your agents to set up routing for you. They can help.
           </p>
-          <button
-            onClick={() => {
-              setPendingChatPrompt(
-                "I'd like you to make a model routing rule — help me out. Show me the current routing first, then ask what I want to route (an agent, a surface like fold or voice, jobs, or a specific chat) and which models to use, in what order.",
-              );
-              // Routing changes are owner territory: always land on main's
-              // chat, not whichever agent the chat surface last had selected.
-              setSelectedAgentId("main");
-              resetChat();
-              navigate("/");
-            }}
+          {/* Opens the site-assist panel in place (Site context attached)
+              instead of navigating away to the main chat. */}
+          <AssistPromptButton
+            promptId="make-routing-rule"
+            title="Set up routing together in the side panel"
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-brand-icon/10 text-brand-icon text-xs font-medium hover:bg-brand-icon/20 transition-colors"
-            title="Open a chat to set up routing together"
           >
-            <MessageCircle className="w-3.5 h-3.5" />
             Ask in chat
-          </button>
+          </AssistPromptButton>
         </div>
       </div>
+      )}
       </div>
 
       {editingRuleIdx !== null && rules[editingRuleIdx] && (
