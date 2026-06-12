@@ -16,8 +16,13 @@ export type GatewayInjectedTranscriptAppendResult = {
   error?: string;
 };
 
-export function appendInjectedAssistantMessageToTranscript(params: {
-  transcriptPath: string;
+/**
+ * Build the message body for a gateway-injected assistant transcript entry.
+ * Shared by the file-path writer below and callers that already hold a live
+ * SessionManager (e.g. the embedded runner's interrupted-turn closer) so the
+ * injected shape stays identical everywhere.
+ */
+export function buildGatewayInjectedAssistantMessage(params: {
   message: string;
   label?: string;
   idempotencyKey?: string;
@@ -25,7 +30,7 @@ export function appendInjectedAssistantMessageToTranscript(params: {
   /** Typed system-entry metadata stored under `openclawSystem` (see sessions/system-entry.ts). */
   system?: Record<string, unknown>;
   now?: number;
-}): GatewayInjectedTranscriptAppendResult {
+}): AppendMessageArg & Record<string, unknown> {
   const now = params.now ?? Date.now();
   const labelPrefix = params.label ? `[${params.label}]\n\n` : "";
   const usage = {
@@ -42,7 +47,7 @@ export function appendInjectedAssistantMessageToTranscript(params: {
       total: 0,
     },
   };
-  const messageBody: AppendMessageArg & Record<string, unknown> = {
+  return {
     role: "assistant",
     content: [{ type: "text", text: `${labelPrefix}${params.message}` }],
     timestamp: now,
@@ -66,6 +71,19 @@ export function appendInjectedAssistantMessageToTranscript(params: {
       : {}),
     ...(params.system ? { openclawSystem: params.system } : {}),
   };
+}
+
+export function appendInjectedAssistantMessageToTranscript(params: {
+  transcriptPath: string;
+  message: string;
+  label?: string;
+  idempotencyKey?: string;
+  abortMeta?: GatewayInjectedAbortMeta;
+  /** Typed system-entry metadata stored under `openclawSystem` (see sessions/system-entry.ts). */
+  system?: Record<string, unknown>;
+  now?: number;
+}): GatewayInjectedTranscriptAppendResult {
+  const messageBody = buildGatewayInjectedAssistantMessage(params);
 
   try {
     // IMPORTANT: Use SessionManager so the entry is attached to the current leaf via parentId.

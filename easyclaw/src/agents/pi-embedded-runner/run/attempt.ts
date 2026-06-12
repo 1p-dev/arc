@@ -166,6 +166,7 @@ import {
 } from "./compaction-timeout.js";
 import { pruneProcessedHistoryImages } from "./history-image-prune.js";
 import { detectAndLoadPromptImages } from "./images.js";
+import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
 import type { EmbeddedRunAttemptParams, EmbeddedRunAttemptResult } from "./types.js";
 
 type PromptBuildHookRunner = {
@@ -2996,18 +2997,14 @@ export async function runEmbeddedAttempt(
           messages: activeSession.messages,
         });
 
-        // Repair orphaned trailing user messages so new prompts don't violate role ordering.
-        const leafEntry = sessionManager.getLeafEntry();
-        if (leafEntry?.type === "message" && leafEntry.message.role === "user") {
-          if (leafEntry.parentId) {
-            sessionManager.branch(leafEntry.parentId);
-          } else {
-            sessionManager.resetLeaf();
-          }
+        // A trailing user-role leaf means the previous run died before it
+        // produced a reply. Close the turn with an assistant notice instead of
+        // dropping the message from the chain -- see run/interrupted-turn.ts.
+        if (closeInterruptedTurnIfNeeded(sessionManager)) {
           const sessionContext = sessionManager.buildSessionContext();
           activeSession.agent.replaceMessages(sessionContext.messages);
           log.warn(
-            `Removed orphaned user message to prevent consecutive user turns. ` +
+            `Closed interrupted turn with an assistant notice (previous run produced no reply). ` +
               `runId=${params.runId} sessionId=${params.sessionId}`,
           );
         }
