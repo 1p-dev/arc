@@ -89,6 +89,44 @@ describe("routing store", () => {
     expect(resolveRoute({ cfg: {}, context: ctx }).source).toBe("rule");
   });
 
+  it("routes a scope rule (the auto-titler lane) without catching other passthrough runs", () => {
+    freshStore();
+    writeRoutingTable({
+      rules: [
+        {
+          id: "chat-titles",
+          when: [{ provider: "scope", value: "auto-title" }],
+          use: { models: [HAIKU] },
+        },
+      ],
+      default: { models: [SONNET] },
+    });
+
+    // The titler: agentId passthrough + scope auto-title (declared via the
+    // agent RPC's routingScope, or derived from its session key).
+    const titler = resolveRoute({
+      cfg: {},
+      context: {
+        agentId: "passthrough",
+        ...deriveRoutingContextFromSessionKey("agent:passthrough:auto-title:abc"),
+      },
+    });
+    expect(titler.matchedRuleId).toBe("chat-titles");
+    expect(titler.primary.model).toBe("claude-haiku-4-5-20251001");
+
+    // A DIFFERENT passthrough run (provider connectivity probe) must NOT
+    // match -- scope, not agent, is the discriminator.
+    const probe = resolveRoute({
+      cfg: {},
+      context: {
+        agentId: "passthrough",
+        ...deriveRoutingContextFromSessionKey("agent:passthrough:test:google/gemini-3.5-flash"),
+      },
+    });
+    expect(probe.matchedRuleId).toBeUndefined();
+    expect(probe.source).toBe("default");
+  });
+
   it("AND-chains predicates and respects first-match order", () => {
     freshStore();
     writeRoutingTable({
@@ -375,22 +413,33 @@ describe("legacy migration", () => {
 });
 
 describe("session-key context derivation", () => {
-  it("derives job, flow, generic run, and voice contexts", () => {
+  it("derives job, flow, generic run, and voice contexts (with scope)", () => {
     expect(
       deriveRoutingContextFromSessionKey("agent:main:subagent:job-abc123-run_9"),
-    ).toEqual({ taskKind: "job", jobId: "abc123" });
+    ).toEqual({ scope: "subagent", taskKind: "job", jobId: "abc123" });
     expect(deriveRoutingContextFromSessionKey("agent:x:flow-runtime:run42:call_1")).toEqual({
+      scope: "flow-runtime",
       taskKind: "flow",
       flowId: "run42",
     });
     expect(deriveRoutingContextFromSessionKey("agent:x:subagent:9f0a")).toEqual({
+      scope: "subagent",
       taskKind: "run",
     });
     expect(deriveRoutingContextFromSessionKey("agent:x:voice:call-7")).toEqual({
+      scope: "voice",
       voiceMode: true,
       surface: "voice",
     });
+    // A bare 3-segment key's tail is an id, not a scope.
     expect(deriveRoutingContextFromSessionKey("agent:x:webchat")).toEqual({});
     expect(deriveRoutingContextFromSessionKey(undefined)).toEqual({});
+  });
+
+  it("derives the auto-titler's scope so a scope rule can target it", () => {
+    expect(
+      deriveRoutingContextFromSessionKey("agent:passthrough:auto-title:3c1d4f"),
+    ).toEqual({ scope: "auto-title" });
+    expect(deriveRoutingContextFromSessionKey("agent:main:aa:9d2e")).toEqual({ scope: "aa" });
   });
 });

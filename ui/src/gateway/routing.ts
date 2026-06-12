@@ -59,6 +59,8 @@ export type RoutingTestContext = {
   jobId?: string;
   flowId?: string;
   messageChannel?: string;
+  /** Run scope (session-key segment / caller-declared): auto-title, test, aa, ... */
+  scope?: string;
 };
 
 function errMessage(error: unknown, fallback: string): string {

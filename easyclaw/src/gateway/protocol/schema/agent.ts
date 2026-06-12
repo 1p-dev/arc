@@ -130,6 +130,12 @@ export const AgentParamsSchema = Type.Object(
     bestEffortDeliver: Type.Optional(Type.Boolean()),
     lane: Type.Optional(Type.String()),
     extraSystemPrompt: Type.Optional(Type.String()),
+    // Model Router "scope" for this run -- what KIND of run it is (e.g.
+    // "auto-title" for the chat-title generator). Internal system callers set
+    // it so routing rules can target them without overloading the agent id
+    // (the passthrough agent serves many purposes). Falls back to the
+    // session-key scope segment when absent.
+    routingScope: Type.Optional(Type.String()),
     internalEvents: Type.Optional(Type.Array(AgentInternalEventSchema)),
     inputProvenance: Type.Optional(InputProvenanceSchema),
     idempotencyKey: NonEmptyString,

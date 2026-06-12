@@ -57,6 +57,7 @@ function sanitizeContext(raw: Record<string, unknown> | undefined): RoutingConte
     jobId: str(raw?.jobId),
     flowId: str(raw?.flowId),
     messageChannel: str(raw?.messageChannel),
+    scope: str(raw?.scope),
   };
 }
 

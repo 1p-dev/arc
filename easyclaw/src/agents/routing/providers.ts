@@ -24,6 +24,15 @@ export type RoutingContext = {
   /** Message channel id (telegram, whatsapp, webchat, ...). */
   messageChannel?: string;
   /**
+   * The run's session-key scope -- the third segment of structured
+   * `agent:<id>:<scope>:<rest>` keys. Distinguishes WHAT KIND of run this is
+   * when the agent alone is too broad (the passthrough agent serves chat
+   * titles, provider tests, and more): "auto-title" = chat-title generation,
+   * "test" = provider connectivity probe, "aa" = web chat, "subagent",
+   * "flow-runtime", "voice", ...
+   */
+  scope?: string;
+  /**
    * Per-chat route stored on the session record (NOT a rule -- rules would
    * grow with session count). Loaded with the session entry the run path
    * already reads, so it costs nothing extra.
@@ -91,6 +100,12 @@ export const ROUTING_PREDICATE_PROVIDERS: Record<string, PredicateProvider> = {
     get: (ctx) => ctx.messageChannel,
     options: "channels",
   },
+  scope: {
+    label: "Run scope",
+    description:
+      "What kind of run this is, from the session key's scope segment: auto-title (chat-title generation), test (provider connectivity probe), aa (web chat), subagent, flow-runtime, voice. Use it when the agent alone is too broad -- e.g. the passthrough agent serves titles AND tests.",
+    get: (ctx) => ctx.scope,
+  },
 };
 
 /**
@@ -106,26 +121,32 @@ export const ROUTING_PREDICATE_PROVIDERS: Record<string, PredicateProvider> = {
  */
 export function deriveRoutingContextFromSessionKey(
   sessionKey: string | undefined,
-): Pick<RoutingContext, "taskKind" | "jobId" | "flowId" | "voiceMode" | "surface"> {
+): Pick<RoutingContext, "taskKind" | "jobId" | "flowId" | "voiceMode" | "surface" | "scope"> {
   const key = sessionKey?.trim() ?? "";
   if (!key.startsWith("agent:")) {
     return {};
   }
+  // The scope segment of agent:<id>:<scope>:<rest> keys -- only when a <rest>
+  // exists (a bare 3-segment key's tail is an id, not a scope). This is what
+  // lets a rule single out e.g. the auto-titler's runs on the otherwise very
+  // shared passthrough agent.
+  const segments = key.split(":");
+  const scope = segments.length >= 4 && segments[2] ? { scope: segments[2] } : {};
   if (key.includes(":voice:")) {
-    return { voiceMode: true, surface: "voice" };
+    return { ...scope, voiceMode: true, surface: "voice" };
   }
   const flowMatch = key.match(/:flow-runtime:([^:]+):/);
   if (flowMatch) {
-    return { taskKind: "flow", flowId: flowMatch[1] };
+    return { ...scope, taskKind: "flow", flowId: flowMatch[1] };
   }
   const jobMatch = key.match(/:subagent:job-([A-Za-z0-9_-]+?)-[^-]*$/);
   if (jobMatch) {
-    return { taskKind: "job", jobId: jobMatch[1] };
+    return { ...scope, taskKind: "job", jobId: jobMatch[1] };
   }
   if (key.includes(":subagent:")) {
-    return { taskKind: "run" };
+    return { ...scope, taskKind: "run" };
   }
-  return {};
+  return scope;
 }
 
 export type CompiledPredicate = {

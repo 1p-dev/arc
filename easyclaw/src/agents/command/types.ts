@@ -42,6 +42,9 @@ export type AgentRunContext = {
     taskKind?: string;
     jobId?: string;
     flowId?: string;
+    /** Caller-declared run scope (e.g. "auto-title"); wins over the
+     *  session-key-derived scope. */
+    scope?: string;
   };
 };
 

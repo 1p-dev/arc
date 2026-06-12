@@ -66,6 +66,18 @@ export const RULE_SCENARIOS: RuleScenario[] = [
     role: "passthrough",
   },
   {
+    // The auto-titler declares routingScope "auto-title" on its agent RPC
+    // (and its session key carries the same scope segment), so this targets
+    // ONLY title generation -- the passthrough agent's other duties
+    // (provider tests, Fold work) are untouched. A cheap chat-capable model
+    // is ideal here.
+    id: "chat-titles",
+    label: "Chat titles",
+    description: "The automatic chat-title generator (a one-line task — a cheap model is perfect)",
+    when: [{ provider: "scope", value: "auto-title" }],
+    role: "passthrough",
+  },
+  {
     id: "telegram",
     label: "Telegram",
     description: "Messages arriving on the Telegram channel",
@@ -136,11 +148,21 @@ export const CHANNEL_LABELS: Record<string, string> = {
   signal: "Signal",
 };
 
+export const SCOPE_LABELS: Record<string, string> = {
+  "auto-title": "Chat titles",
+  test: "Provider tests",
+  aa: "Web chat",
+  subagent: "Subagent",
+  "flow-runtime": "Flow runtime",
+  voice: "Voice",
+};
+
 /** Friendly display for one predicate value (falls back to the raw value). */
 export function predicateValueLabel(provider: string, value: string): string {
   if (provider === "surface") return SURFACE_LABELS[value] ?? value;
   if (provider === "task") return TASK_LABELS[value] ?? value;
   if (provider === "channel") return CHANNEL_LABELS[value] ?? value;
+  if (provider === "scope") return SCOPE_LABELS[value] ?? value;
   if (provider === "agent") return value.charAt(0).toUpperCase() + value.slice(1);
   return value;
 }

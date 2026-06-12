@@ -261,6 +261,8 @@ export const agentHandlers: GatewayRequestHandlers = {
       groupSpace?: string;
       lane?: string;
       extraSystemPrompt?: string;
+      /** Caller-declared Model Router scope (e.g. "auto-title"). */
+      routingScope?: string;
       internalEvents?: AgentInternalEvent[];
       idempotencyKey: string;
       timeout?: number;
@@ -776,6 +778,11 @@ export const agentHandlers: GatewayRequestHandlers = {
           groupChannel: resolvedGroupChannel,
           groupSpace: resolvedGroupSpace,
           currentThreadTs: resolvedThreadId != null ? String(resolvedThreadId) : undefined,
+          // Caller-declared Model Router scope (e.g. the auto-titler sends
+          // "auto-title"): explicit beats the session-key derivation.
+          ...(typeof request.routingScope === "string" && request.routingScope.trim()
+            ? { routing: { scope: request.routingScope.trim() } }
+            : {}),
         },
         groupId: resolvedGroupId,
         groupChannel: resolvedGroupChannel,

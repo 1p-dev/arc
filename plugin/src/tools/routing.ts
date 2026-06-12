@@ -165,6 +165,11 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
         jobId: { type: "string", description: "simulate only." },
         flowId: { type: "string", description: "simulate only." },
         channel: { type: "string", description: "simulate only (message channel id)." },
+        scope: {
+          type: "string",
+          description:
+            "simulate only. Run scope: what KIND of run (auto-title = chat-title generation, test = provider probe, aa = web chat, subagent, flow-runtime).",
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>, ctx?: any) {
@@ -183,7 +188,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
           }
           case "simulate": {
             const context: Record<string, unknown> = {};
-            for (const key of ["agentId", "surface", "taskKind", "jobId", "flowId"]) {
+            for (const key of ["agentId", "surface", "taskKind", "jobId", "flowId", "scope"]) {
               if (typeof params[key] === "string" && params[key]) context[key] = params[key];
             }
             if (typeof params.channel === "string" && params.channel) {

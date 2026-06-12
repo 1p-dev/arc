@@ -52,8 +52,13 @@ know, or that a provider rejected (`model_not_found`), are skipped and flagged
 | `job` | a specific job id | job id |
 | `flow` | a specific flow id | flow id |
 | `channel` | message channel | `telegram`, `whatsapp`, ... |
+| `scope` | what KIND of run (caller-declared `routingScope` on the agent RPC, else the session key's scope segment) | `auto-title` (chat titles), `test` (provider probes), `aa` (web chats), `subagent`, `flow-runtime` |
 
 Ops: `eq` (default), `in` (any of a list), `matches` (regex).
+
+`scope` exists because an agent id alone can be too broad: the `passthrough`
+agent serves chat titles, provider tests, and more. System callers declare
+their purpose (`routingScope: "auto-title"`); rules target the purpose.
 
 ## Model capabilities and the `agentic` flag
 
@@ -164,6 +169,13 @@ recognition, then `simulate` to prove the result. Worked translations:
 - **"This channel should feel instant"** -- `channel=telegram` (or similar)
   onto a low-usage agentic model with the default chain as implicit safety
   net (rules fall through when their models are unavailable).
+- **"Don't waste money on chat titles"** -- the auto-titler declares
+  `scope=auto-title`, so one rule covers it without touching the passthrough
+  agent's other duties: `scope=auto-title` onto a `tokenUsage: "low"`
+  chat-capable model (Haiku-class), role `passthrough`. The Settings UI
+  offers this as the "Chat titles" scenario, and onboarding's model-defaults
+  step creates it (rule id `chat-titles`). NEVER use `agent=passthrough` for
+  this -- passthrough serves many different purposes.
 
 Always finish with `simulate` for each context you changed, and relay any
 non-agentic `warning` the tool returns.

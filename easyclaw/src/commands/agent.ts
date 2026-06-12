@@ -1070,6 +1070,7 @@ async function agentCommandInternal(
         taskKind: runContext.routing?.taskKind ?? derivedRouting.taskKind,
         jobId: runContext.routing?.jobId ?? derivedRouting.jobId,
         flowId: runContext.routing?.flowId ?? derivedRouting.flowId,
+        scope: runContext.routing?.scope ?? derivedRouting.scope,
       },
     });
     const { provider: defaultProvider, model: defaultModel } = normalizeModelRef(
