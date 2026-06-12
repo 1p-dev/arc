@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Site assistant (web UI)
 
-The web UI can open you in a side panel next to any page (Site Assist). Every message sent from the panel ends with a hidden marker comment (stripped from the operator's view, visible to you):
+The web UI can open you in a side panel next to any page — shown to the operator as **Easy Support** (internally: site assist), so that is the name they will use for it. Every message sent from the panel ends with a hidden marker comment (stripped from the operator's view, visible to you):
 
 ```
 <!-- site-context: {"path":"/settings/models","surface":"settings-models","title":"Model routing","coverage":"partial","markers":["Settings › Models"],"skills":["ui-models"]} -->
@@ -42,6 +42,8 @@ The marker names the active surface and how far your material extends:
 When the marker lists surface skills (`ui-models`, `ui-providers`, ...), load each with your skill tools before answering questions about that surface — they hold its processes, events, and equivalent tools. A question that spans surfaces (a models question asked from the providers page) can pull a sibling `ui-*` skill the same way.
 
 For an index of the site's main areas and which of them have dedicated coverage, load `ui-assistant-sitemap` — useful when the operator asks about a different part of the site than the one they are on, or you need to know whether a page has a skill before pointing them there.
+
+When the question is about the **chrome around the page** rather than the page itself — the header/topbar (search, usage chips, notes/inbox/tasks shortcuts), the sidebar, or anything else on screen that no page surface covers — search your skills for a site **layout** skill and load it if one exists. If there isn't one, say that part of the screen has no dedicated coverage yet and answer from what the operator describes.
 
 ## Acting on pages
 

@@ -127,7 +127,7 @@ export const GENERIC_ASSIST_DEFINITION: SiteAssistDefinition = defineAssist({
     "Help with general platform questions, point them at the right page or setting, and use your tools " +
     "to look up anything page-specific they ask about.",
   panel: {
-    title: "Site assist",
+    title: "Easy Support",
     placeholder: "Ask about anything on this site…",
   },
 });

@@ -6,13 +6,11 @@ import { useLocation } from "react-router-dom";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSiteAssist } from "./SiteAssistContext";
 
-/** Pages with their own inline chat keep their existing affordances. */
+/** Only the dedicated chat surfaces hide the assist button: the homepage
+ *  (the main chat) and resumed-session routes. Everything else shows it --
+ *  a page that wants no assist can opt out via `hidden` on its definition. */
 function hasInlineChat(pathname: string): boolean {
-  return (
-    pathname === "/" ||
-    pathname.startsWith("/chat/") ||
-    pathname.startsWith("/agents/")
-  );
+  return pathname === "/" || pathname.startsWith("/chat/");
 }
 
 export default function SiteAssistButton() {
@@ -33,8 +31,13 @@ export default function SiteAssistButton() {
   return (
     <button
       onClick={open}
-      title={covered ? `Site assist: ${activeDefinition.title}` : "Site assist"}
-      className={`fixed right-6 w-14 h-14 rounded-full shadow-lg z-50 transition-transform hover:scale-105 ${
+      title={covered ? `Easy Support: ${activeDefinition.title}` : "Easy Support"}
+      // !fixed: search-border-glow sets `position: relative` (it relies on
+      // its host being positioned) and, being later in the cascade, it beats
+      // the plain `fixed` utility -- which knocked the FAB out of fixed
+      // positioning and off-layout the moment a covered page applied the
+      // glow. The important marker keeps the button pinned.
+      className={`!fixed right-6 w-14 h-14 rounded-full shadow-lg z-[9999] transition-transform hover:scale-105 ${
         covered ? "search-border-glow" : ""
       }`}
       style={{
@@ -43,9 +46,13 @@ export default function SiteAssistButton() {
       }}
     >
       {/* Logo face on its own clipping layer -- the glow's ::after ring sits
-          outside the button edge and must not be clipped. The mark SVG is
-          transparent, so the navy circle shows through behind it. */}
-      <span className="absolute inset-0 rounded-full overflow-hidden flex items-center justify-center">
+          outside the button edge and must not be clipped. z-[1] lifts the
+          face above that ::after (z-0): in some browsers the glow's masked
+          gradient paints OVER in-flow content and swallows the button (the
+          composer hit the same thing -- see composer.tsx's queue-button
+          wrapper, which pairs search-border-glow with a z-[1] child). The
+          mark SVG is transparent, so the navy circle shows through. */}
+      <span className="absolute inset-0 z-[1] rounded-full overflow-hidden flex items-center justify-center">
         <img
           src="/easy-mark.svg"
           alt=""
