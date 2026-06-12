@@ -20,6 +20,7 @@
  */
 
 import { withLoopbackGateway } from "../gateway-loopback.js";
+import { isSubscriptionServed } from "./model-billing.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -86,12 +87,15 @@ function parseModels(params: Record<string, unknown>): string[] | null {
 }
 
 /**
- * Warn when a chain being written contains NON-AGENTIC models (curated
- * `capabilities.agentic === "limited"`): they cannot reliably drive
- * tool-using agent loops, so routing autonomous work at them is usually a
- * mistake. Best-effort -- a catalogue read failure never blocks the write.
+ * Warnings for a chain being written. Two checks, both best-effort (a
+ * catalogue read failure never blocks the write):
+ *  - NON-AGENTIC models (curated `capabilities.agentic === "limited"`)
+ *    cannot reliably drive tool-using agent loops;
+ *  - PER-TOKEN BILLED models (not subscription-served) cost real money per
+ *    message -- routed work should stay on subscription models unless the
+ *    operator explicitly confirmed otherwise.
  */
-async function nonAgenticWarning(models: string[]): Promise<string | undefined> {
+async function chainWarnings(models: string[]): Promise<string | undefined> {
   if (models.length === 0) return undefined;
   try {
     const catalog = await withLoopbackGateway(async (client) => {
@@ -100,17 +104,41 @@ async function nonAgenticWarning(models: string[]): Promise<string | undefined> 
       }>("models.list", {});
       return Array.isArray(payload?.models) ? payload.models : [];
     });
-    const flagged = models.filter((ref) => {
-      const m = catalog.find((c) => `${c.provider}/${c.id}` === ref || c.id === ref);
+    const resolve = (ref: string) =>
+      catalog.find((c) => `${c.provider}/${c.id}` === ref || c.id === ref);
+    const warnings: string[] = [];
+
+    const nonAgentic = models.filter((ref) => {
+      const m = resolve(ref);
       return m?.capabilities?.agentic === "limited" || m?.capabilities?.agentic === "unsupported";
     });
-    if (flagged.length === 0) return undefined;
-    return (
-      `WARNING: ${flagged.join(", ")} ${flagged.length === 1 ? "is" : "are"} NOT agentic ` +
-      "(specialised or weak with tools/reasoning). Runs routed here may fail to drive tools " +
-      "or multi-step work. Keep non-agentic models for narrow, single-shot routes; confirm " +
-      "with the operator before using this chain for agents, jobs, or flows."
-    );
+    if (nonAgentic.length > 0) {
+      warnings.push(
+        `WARNING: ${nonAgentic.join(", ")} ${nonAgentic.length === 1 ? "is" : "are"} NOT agentic ` +
+          "(specialised or weak with tools/reasoning). Runs routed here may fail to drive tools " +
+          "or multi-step work. Keep non-agentic models for narrow, single-shot routes; confirm " +
+          "with the operator before using this chain for agents, jobs, or flows.",
+      );
+    }
+
+    // Billing: a chain that leaves subscription coverage costs real per-token
+    // dollars on every message. Only warn when the instance actually HAS
+    // subscription-served models to use instead.
+    const paid = models.filter((ref) => {
+      const m = resolve(ref);
+      return m ? !isSubscriptionServed(m.provider.toLowerCase()) : false;
+    });
+    const subscriptionAvailable = catalog.some((c) => isSubscriptionServed(c.provider.toLowerCase()));
+    if (paid.length > 0 && subscriptionAvailable) {
+      warnings.push(
+        `BILLING WARNING: ${paid.join(", ")} ${paid.length === 1 ? "is" : "are"} per-token API ` +
+          "billed (NOT covered by a subscription), so every message routed here costs real money " +
+          "while subscription models are available on this instance. Do not use this route unless " +
+          "no subscription model fits the need or the operator has explicitly confirmed the cost.",
+      );
+    }
+
+    return warnings.length > 0 ? warnings.join("\n") : undefined;
   } catch {
     return undefined;
   }
@@ -252,7 +280,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
               }
               await setTable(table);
             });
-            return ok({ defaultChain: models, warning: await nonAgenticWarning(models) });
+            return ok({ defaultChain: models, warning: await chainWarnings(models) });
           }
           case "set_agent": {
             const agentId = typeof params.agentId === "string" ? params.agentId.trim() : "";
@@ -285,7 +313,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
               }
               await setTable({ ...table, rules });
             });
-            return ok({ agentId, chain: models, warning: await nonAgenticWarning(models) });
+            return ok({ agentId, chain: models, warning: await chainWarnings(models) });
           }
           case "set_rule": {
             const ruleId = typeof params.ruleId === "string" ? params.ruleId.trim() : "";
@@ -324,7 +352,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             return ok({
               ruleId,
               position: finalPosition,
-              warning: await nonAgenticWarning(models),
+              warning: await chainWarnings(models),
               note: "Rules are first-match-wins; simulate the contexts you care about to confirm.",
             });
           }
@@ -390,7 +418,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
               sessionKey,
               chain: models,
               note: models.length === 0 ? "Per-chat route cleared." : "This chat now uses its own chain.",
-              warning: await nonAgenticWarning(models),
+              warning: await chainWarnings(models),
             });
           }
           default:

@@ -154,12 +154,26 @@ The Settings -> Routing UI edits the same store; `routing.set` (gateway RPC)
 exists for whole-table replacement but is NOT the LLM path -- the tool's
 narrow actions preserve everything you didn't touch.
 
+## Subscription first -- the billing rule
+
+The `models` tool marks every row `subscription: true|false`. Subscription
+models (ChatGPT/Claude/X Premium plans, Ollama Cloud) cost PLAN QUOTA;
+non-subscription models (API-key providers: openai, google, openrouter, or
+anthropic/xai connected via API key) cost REAL DOLLARS per token.
+
+**Never suggest or write a route using non-subscription models unless (a) no
+subscription model can serve the need, or (b) the operator has been asked
+and explicitly confirmed the per-token cost.** The routing tool attaches a
+BILLING WARNING to any write that breaks subscription coverage -- relay it
+verbatim and treat it as a stop unless confirmation already happened.
+
 ## Translating operator goals into routes (recipes)
 
 Operators state goals, not predicates. Work from FIRST PRINCIPLES each time:
 `models` list gives the explicit grades (`agentic`, `tokenUsage`,
-`recommended`, role tags) -- pick models BY THOSE GRADES, never by name
-recognition, then `simulate` to prove the result. Worked translations:
+`recommended`, `subscription`, role tags) -- pick models BY THOSE GRADES,
+never by name recognition, prefer `subscription: true` rows (see the billing
+rule above), then `simulate` to prove the result. Worked translations:
 
 - **"Use as few tokens as possible"** -- pick `tokenUsage: "low"` models that
   are still `agentic: "native"` for the default chain (e.g. a flash tier),

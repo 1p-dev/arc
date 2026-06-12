@@ -103,6 +103,27 @@ export function groupModelsByFamily<T extends { provider: string }>(
 }
 
 /* -------------------------------------------------------------------------- */
+/* Subscription billing                                                       */
+/* -------------------------------------------------------------------------- */
+
+// Whether a model is served under a SUBSCRIPTION plan (flat-rate; using it
+// does not add per-token API costs) -- a property of the provider AND the
+// connected credential, not of the model row itself:
+//   - openai-codex only works against a ChatGPT subscription;
+//   - cloud-ollama is Ollama's flat monthly plan (catalogue cost is zero);
+//   - anthropic / xai are subscriptions when connected via OAuth
+//     (Claude Pro/Max, X Premium/SuperGrok) but per-token via API key.
+// Routing should STRONGLY prefer subscription-served models -- the same model
+// answer costs real dollars on an API key and nothing extra on a plan.
+const ALWAYS_SUBSCRIPTION_PROVIDERS = new Set(["openai-codex", "cloud-ollama"]);
+const OAUTH_SUBSCRIPTION_PROVIDERS = new Set(["anthropic", "xai"]);
+
+export function isSubscriptionServed(provider: string, credentialType?: string): boolean {
+  if (ALWAYS_SUBSCRIPTION_PROVIDERS.has(provider)) return true;
+  return OAUTH_SUBSCRIPTION_PROVIDERS.has(provider) && credentialType === "oauth";
+}
+
+/* -------------------------------------------------------------------------- */
 /* Model name display                                                         */
 /* -------------------------------------------------------------------------- */
 

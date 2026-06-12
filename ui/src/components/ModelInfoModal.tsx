@@ -42,12 +42,24 @@ export function ModelInfoButton(props: {
   );
 }
 
-export function ModelInfoModal({ model, onClose }: { model: ModelChoice; onClose: () => void }) {
+export function ModelInfoModal({
+  model,
+  subscription,
+  onClose,
+}: {
+  model: ModelChoice;
+  /** Served under a connected subscription plan -- no per-token API cost.
+   *  Derived by the caller from provider + credential type
+   *  (isSubscriptionServed in modelProviders). */
+  subscription?: boolean;
+  onClose: () => void;
+}) {
   const meta = getModelMeta(model);
   const details = describeModelCapabilities({
     capabilities: model.capabilities,
     tokenUsage: model.tokenUsage,
     recommended: model.recommended,
+    subscription,
   });
 
   useEffect(() => {
@@ -87,6 +99,7 @@ export function ModelInfoModal({ model, onClose }: { model: ModelChoice; onClose
               capabilities={model.capabilities}
               tokenUsage={model.tokenUsage}
               recommended={model.recommended}
+              subscription={subscription}
             />
           </div>
 

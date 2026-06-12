@@ -1,4 +1,4 @@
-import { Bot, CircleDollarSign, Code2, Star, TriangleAlert } from "lucide-react";
+import { BadgeCheck, Bot, CircleDollarSign, Code2, Star, TriangleAlert } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 // Capability / usage markers shown on model rows (routing chains, rule rows,
@@ -20,6 +20,9 @@ export const NOT_AGENTIC_INFO =
 
 export const RECOMMENDED_INFO =
   "The provider's recommended default. When no model is specified, routing picks this one first.";
+
+export const SUBSCRIPTION_INFO =
+  "Included in a subscription you've connected (Claude/ChatGPT/X Premium plan or Ollama Cloud) — using it costs no extra per-token API money, only plan quota. Prefer subscription models in routing; per-token API models cost real dollars per message.";
 
 /**
  * Role tags: a model's curated `native` capability grades become tags, so the
@@ -137,11 +140,14 @@ export function ModelCapabilityBadges({
   capabilities,
   tokenUsage,
   recommended,
+  subscription,
   onBadgeClick,
 }: {
   capabilities: Capabilities;
   tokenUsage?: "low" | "average" | "high";
   recommended?: boolean;
+  /** Served under a connected subscription plan -- no per-token API cost. */
+  subscription?: boolean;
   /** When set, clicking ANY badge opens the caller's model info surface
    *  instead of the badge's own mini popover. */
   onBadgeClick?: () => void;
@@ -155,6 +161,15 @@ export function ModelCapabilityBadges({
           icon={<Star className="w-3 h-3" strokeWidth={2.5} />}
           label="Recommended"
           info={RECOMMENDED_INFO}
+          onActivate={onBadgeClick}
+        />
+      )}
+      {subscription && (
+        <BadgeWithInfo
+          className="bg-emerald-600/12 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-600/20"
+          icon={<BadgeCheck className="w-3 h-3" strokeWidth={2.5} />}
+          label="Subscription"
+          info={SUBSCRIPTION_INFO}
           onActivate={onBadgeClick}
         />
       )}
@@ -216,10 +231,13 @@ export function ModelCapabilityBadges({
 export function ModelCapabilityPills({
   capabilities,
   tokenUsage,
+  subscription,
   active,
 }: {
   capabilities: Capabilities;
   tokenUsage?: "low" | "average" | "high";
+  /** Served under a connected subscription plan -- no per-token API cost. */
+  subscription?: boolean;
   /** Row is highlighted (dark background) -- raise pill contrast. */
   active?: boolean;
 }) {
@@ -233,6 +251,8 @@ export function ModelCapabilityPills({
     </span>
   );
   const out: React.ReactNode[] = [];
+  if (subscription)
+    out.push(pill("subscription", "Sub", "bg-emerald-600/15 text-emerald-700 dark:text-emerald-400", SUBSCRIPTION_INFO));
   const agentic = capabilities?.agentic;
   if (agentic === "native")
     out.push(pill("agentic", "Agentic", "bg-emerald-600/15 text-emerald-700 dark:text-emerald-400", AGENTIC_INFO));
@@ -268,9 +288,11 @@ export function describeModelCapabilities(params: {
   capabilities: Capabilities;
   tokenUsage?: "low" | "average" | "high";
   recommended?: boolean;
+  subscription?: boolean;
 }): { title: string; body: string }[] {
   const out: { title: string; body: string }[] = [];
   if (params.recommended) out.push({ title: "Recommended", body: RECOMMENDED_INFO });
+  if (params.subscription) out.push({ title: "Subscription", body: SUBSCRIPTION_INFO });
   const agentic = params.capabilities?.agentic;
   if (agentic === "native") out.push({ title: "Agentic", body: AGENTIC_INFO });
   if (agentic === "limited" || agentic === "unsupported")

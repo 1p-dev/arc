@@ -3,7 +3,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X, Search, Check, Brain, Shield, Globe, Key, Plus, AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
-import { groupModelsByFamily, resolveProviderFamily, displayModelName, compareOllamaModels } from "@/components/modelProviders";
+import { groupModelsByFamily, resolveProviderFamily, displayModelName, compareOllamaModels, isSubscriptionServed } from "@/components/modelProviders";
 import { getModelMeta, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelMeta";
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
@@ -315,6 +315,7 @@ export function ModelPickerModal({
 
   const matchesCapabilityFilters = (m: ModelChoice): boolean => {
     for (const key of capabilityFilters) {
+      if (key === "subscription" && !isSubscriptionServed(m.provider, providerMetaMap.get(m.provider)?.type)) return false;
       if (key === "agentic" && m.capabilities?.agentic !== "native") return false;
       if (key === "coding" && m.capabilities?.coding !== "native") return false;
       if (key === "vision" && m.capabilities?.vision !== "native" && !(m.input ?? []).includes("image")) return false;
@@ -395,8 +396,8 @@ export function ModelPickerModal({
       list = list.filter(matchesCapabilityFilters);
     }
     return list;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- matchesCapabilityFilters reads only the two filter sets below
-  }, [models, search, providerFilter, capabilityFilters, usageFilters]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- matchesCapabilityFilters reads only the filter sets + providerMetaMap below
+  }, [models, search, providerFilter, capabilityFilters, usageFilters, providerMetaMap]);
 
   // The currently-active model -- used as the cap for `currentSessionTokens`
   // in getModelFitStatus. See the comment on that function for why this
@@ -547,6 +548,7 @@ export function ModelPickerModal({
             states (transparent when active) so toggling never shifts layout. */}
         {(
           [
+            { key: "subscription", label: "Subscription" },
             { key: "agentic", label: "Agentic" },
             { key: "recommended", label: "Recommended" },
             { key: "reasoning", label: "Reasoning" },
@@ -693,6 +695,7 @@ export function ModelPickerModal({
                       // here feed chat sessions and routing chains, so the
                       // "+" column is disabled -- row click (info) still works.
                       const notChat = m.capabilities?.chat === "unsupported";
+                      const subscription = isSubscriptionServed(m.provider, providerMetaMap.get(m.provider)?.type);
                       const meta = getModelMeta(m);
                       return (
                         <div
@@ -741,6 +744,7 @@ export function ModelPickerModal({
                                   <ModelCapabilityBadges
                                     capabilities={m.capabilities}
                                     tokenUsage={m.tokenUsage}
+                                    subscription={subscription}
                                     onBadgeClick={() => setInfoModel(m)}
                                   />
                                   {recommendation && (
@@ -863,7 +867,13 @@ export function ModelPickerModal({
           </button>
         )}
       </div>
-      {infoModel && <ModelInfoModal model={infoModel} onClose={() => setInfoModel(null)} />}
+      {infoModel && (
+        <ModelInfoModal
+          model={infoModel}
+          subscription={isSubscriptionServed(infoModel.provider, providerMetaMap.get(infoModel.provider)?.type)}
+          onClose={() => setInfoModel(null)}
+        />
+      )}
     </div>,
     document.body,
   );

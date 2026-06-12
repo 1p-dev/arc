@@ -33,6 +33,7 @@ Curated rows in `easy-models/catalog.ts` carry, beyond dispatch fields, the meta
 - **`recommended`** — exactly one per provider; the provider's default pick, what the implicit default leads with.
 - **`tokenUsage`** — `low|average|high`, relative cost WITHIN that provider (subscription quota for the subsidised subs — Claude / ChatGPT / xAI / Ollama Cloud — or API dollars otherwise).
 - **`releasedAt` / `tagline` / `description`** — display metadata (picker sort, the one-liner, the expanded detail).
+- **`subscription`** (DERIVED, not a row field) — whether the model is plan-billed on this instance. Computed from provider + connected credential (openai-codex and cloud-ollama always; anthropic/xai only when connected via OAuth subscription; API-key providers never). The `models` tool reports it per row; routing must strongly prefer `subscription: true` models — per-token routes need explicit operator consent.
 
 To change any of these, edit the row in `easy-models/catalog.ts` (single source) and redeploy the plugin; the boot inject reconciles existing config rows. The strict rules for the `agentic` grade live in that file's header — read them before re-grading.
 

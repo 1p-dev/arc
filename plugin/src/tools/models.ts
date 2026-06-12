@@ -28,6 +28,7 @@ import { resolveProviderDisplay } from "../provider-display.js";
 import { getStateDir } from "../openclaw-paths.js";
 import { withLoopbackGateway } from "../gateway-loopback.js";
 import { updateVoiceSessionLlm } from "../voice-sessions.js";
+import { isSubscriptionServed } from "./model-billing.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -94,7 +95,7 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
     name: "models",
     label: "Models (list / search / switch)",
     description:
-      "The live model catalogue of this instance, and the switch. action=list (default): every model the instance can run, grouped by provider, with context window, reasoning flag, the credential state, and the model THIS session is on; narrow with provider (exact id, e.g. 'anthropic') and/or search (substring across provider and model ids/names, e.g. 'opus'). Curated models also carry routing metadata: `capabilities` (role grades native|limited|unsupported -- KEY one is `agentic`: if `agentic` is `limited` the model canNOT reliably drive tool-using agent loops, so do not route autonomous work at it; other keys grade tool-use/coding/reasoning/vision/chat/passthrough), `recommended` (the provider's default pick), and `tokenUsage` (relative cost WITHIN that provider: low|average|high). action=switch: switch THIS session to model ('provider/model-id', a bare id from the list, or 'default' to return to the agent default) -- same validated path as the operator's model picker; takes effect from the next run. Use providers_info for account/plan detail, whoami for current-identity detail.",
+      "The live model catalogue of this instance, and the switch. action=list (default): every model the instance can run, grouped by provider, with context window, reasoning flag, the credential state, and the model THIS session is on; narrow with provider (exact id, e.g. 'anthropic') and/or search (substring across provider and model ids/names, e.g. 'opus'). Curated models also carry routing metadata: `capabilities` (role grades native|limited|unsupported -- KEY one is `agentic`: if `agentic` is `limited` the model canNOT reliably drive tool-using agent loops, so do not route autonomous work at it; other keys grade tool-use/coding/reasoning/vision/chat/passthrough), `recommended` (the provider's default pick), `tokenUsage` (relative cost WITHIN that provider: low|average|high), and `subscription` (true = plan-billed: ChatGPT/Claude/X Premium subscription or Ollama Cloud flat plan, so using it costs NO per-token money -- STRONGLY prefer subscription models when routing or suggesting; non-subscription models bill real dollars per token and need explicit operator confirmation). action=switch: switch THIS session to model ('provider/model-id', a bare id from the list, or 'default' to return to the agent default) -- same validated path as the operator's model picker; takes effect from the next run. Use providers_info for account/plan detail, whoami for current-identity detail.",
     parameters: {
       type: "object",
       properties: {
@@ -149,7 +150,14 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
   // Group in catalogue order -- the curated ordering is deliberate.
   const groups = new Map<
     string,
-    { provider: string; name: string; vendor: string | null; connected: boolean; models: object[] }
+    {
+      provider: string;
+      name: string;
+      vendor: string | null;
+      connected: boolean;
+      subscription: boolean;
+      models: object[];
+    }
   >();
   let totalModels = 0;
   for (const m of catalog) {
@@ -164,6 +172,10 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
         name: display.name,
         vendor: display.vendor ?? null,
         connected: connected.has(pid),
+        // Plan-billed (ChatGPT/Claude/X Premium subscription, Ollama Cloud
+        // flat plan): using these models costs plan quota, NOT per-token
+        // dollars. STRONGLY prefer subscription models in routing.
+        subscription: isSubscriptionServed(pid),
         models: [],
       };
       groups.set(pid, group);
@@ -173,6 +185,7 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
       name: m.name ?? m.id,
       contextWindow: m.contextWindow ?? null,
       reasoning: m.reasoning ?? false,
+      subscription: isSubscriptionServed(pid),
       ...(m.input && m.input.length > 0 ? { input: m.input } : {}),
       // Curated routing/selection metadata. `agentic` is the master flag:
       // capabilities.agentic === "limited" => do NOT route autonomous

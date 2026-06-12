@@ -67,6 +67,16 @@
 // re-apply these rules: leave generalists' `agentic` to the default, and mark
 // every specialist / weak / small / vision tier `agentic: "limited"` plus its
 // evidence grades.
+//
+// SUBSCRIPTION BILLING is deliberately NOT a row field here: whether a model
+// is plan-billed depends on the provider AND the connected credential
+// (anthropic/xai are subscriptions via OAuth but per-token via API key;
+// openai-codex and cloud-ollama are inherently plan-billed; openai/google/
+// openrouter are per-token). The flag is DERIVED at read time -- see
+// plugin/src/tools/model-billing.ts (tools) and ui modelProviders
+// isSubscriptionServed (display); keep those two tables in step. Routing and
+// suggestions must STRONGLY prefer subscription-served models: a per-token
+// route costs real dollars per message and needs explicit operator consent.
 
 export type ModelRole =
   | "agentic"
