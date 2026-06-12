@@ -572,11 +572,11 @@ function SimulateBox(props: { agents: { id: string }[] }) {
 
 const MAKE_RULE_PROMPT = {
   id: "make-routing-rule",
-  label: "Help me make a routing rule",
+  label: "Help me with routing rules",
   prompt:
-    "I'd like you to make a model routing rule -- help me out. Show me the current routing first, " +
-    "then ask what I want to route (an agent, a surface like fold or voice, jobs, or a specific " +
-    "chat) and which models to use, in what order.",
+    "What are model routing rules, and what are they used for? Explain briefly, show me my " +
+    "current routing, and suggest a sensible routing setup for this instance. Ask me before " +
+    "changing anything.",
 };
 
 const MODELS_PANEL = {

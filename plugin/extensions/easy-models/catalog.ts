@@ -240,9 +240,9 @@ const ANTHROPIC: CuratedModel[] = [
     maxTokens: 128_000,
     releasedAt: "2026-05-28",
     tokenUsage: "average",
-    tagline: "Flagship Claude: top reasoning and agentic coding",
+    tagline: "Flagship Claude: top reasoning and agentic coding at half Fable's price",
     description:
-      "Anthropic's most capable model (28 May 2026). Adds effort controls (defaults to high), a dynamic-workflow tool, and a fast mode up to 2.5x faster output at premium pricing, with better honesty and substantially lower misaligned behaviour. 1M-token context. Best for complex reasoning and agentic coding.",
+      "Anthropic's flagship and the recommended default (28 May 2026). Adds effort controls (defaults to high), a dynamic-workflow tool, and a fast mode up to 2.5x faster output at premium pricing, with better honesty and substantially lower misaligned behaviour. 1M-token context. Best value for complex reasoning and agentic coding — Fable 5 is stronger but costs twice as much.",
   },
   {
     id: "claude-fable-5",
@@ -256,9 +256,9 @@ const ANTHROPIC: CuratedModel[] = [
     maxTokens: 128_000,
     releasedAt: "2026-06-09",
     tokenUsage: "high",
-    tagline: "Mythos-class Claude: the tier above Opus",
+    tagline: "The best model available right now — at 2x the price of Opus 4.8",
     description:
-      "Claude Fable 5 (9 Jun 2026): Anthropic's Mythos-class model, a capability tier above Opus, state-of-the-art on nearly all tested benchmarks. Works autonomously for longer than any previous Claude and stays focused across millions of tokens in long-running tasks. Strong on software engineering, codebase migrations, complex analysis and vision. 1M-token context, priced $10/$50.",
+      "Claude Fable 5 (9 Jun 2026): the most capable model available right now. Anthropic's Mythos-class tier above Opus, state-of-the-art on nearly all tested benchmarks; works autonomously for longer than any previous Claude and stays focused across millions of tokens in long-running tasks. Strong on software engineering, codebase migrations, complex analysis and vision. 1M-token context — but TWICE the price of Opus 4.8 ($10/$50 vs $5/$25 per 1M tokens), so route it at work that earns it.",
   },
   {
     id: "claude-opus-4-7",
