@@ -199,5 +199,15 @@ non-agentic `warning` the tool returns.
   the raw form.
 - Per-chat routes and the rules table are separate: deleting a chat deletes
   its route; deleting an agent prunes its rules.
+- **NEVER write `routing.db` directly** (sqlite UPDATE/INSERT/DELETE). The
+  gateway is the single writer and its compiled-route cache keys on an
+  in-process revision -- a direct write serves STALE routes until something
+  else flushes. Reading the DB (read-only) for inspection is fine. If the
+  routing tool lacks an action you need (e.g. provider order), use the
+  Settings UI or tell the operator about the gap.
+- The `easy-dev-fake` provider + `dev-fake-*` agents are an env-gated test
+  fixture: while `EASY_DEV_FAKE_PROVIDER=1` is in the gateway env, a boot
+  reconcile re-creates them -- deleting the provider from config will not
+  stick. The switch is the env var (operator-owned).
 - Operator chats where a `/model` override is set ignore route primaries (the
   override wins) but still use the route's fallbacks.
