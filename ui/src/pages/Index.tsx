@@ -735,8 +735,20 @@ export default function Dashboard() {
   // scopes its pinned + recent lists (and shows the agent-name chip) to whoever
   // we're composing for. Persisted across navigation -- not cleared on unmount --
   // so the scope + name follow you onto other pages, not just the chat surface.
+  //
+  // Only publish once the positional `selectedIndex` has settled onto the agent
+  // we actually intend to compose for. On a fresh load `selectedIndex` is 0 --
+  // whatever agent the gateway listed first (often the coordinator) -- before
+  // the default-to-main / deep-link / realign effects move it onto "main". The
+  // old unconditional publish broadcast that transient first, so the Sidebar
+  // fetched the coordinator's chats and then snapped to main's: the "wrong set
+  // of chats" flash on first load. `intendedAgentIdRef` is the source of truth
+  // for who we mean; gating on it keeps the Sidebar scoped to one agent only.
+  // (The ref doesn't re-run this effect, but `selected?.id` changes when the
+  // index realigns, which re-fires it at the settled value.)
   useEffect(() => {
-    setSelectedAgentId(selected?.id ?? null);
+    if (!selected || selected.id !== intendedAgentIdRef.current) return;
+    setSelectedAgentId(selected.id);
   }, [selected?.id, setSelectedAgentId]);
 
   // Quick-switch row: the best agents by usage (main pinned first), minus the

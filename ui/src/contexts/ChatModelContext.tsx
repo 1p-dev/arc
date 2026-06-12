@@ -37,6 +37,12 @@ interface ChatModelContextValue {
   effectiveModel: string | null;
   /** The global default model (from config), regardless of session/agent override. */
   defaultModel: string | null;
+  /** True once the authoritative route for this context has responded, so
+   *  `effectiveModel` is the final value rather than a transient fallback. The
+   *  picker keeps its trigger label hidden until this flips, so a fresh chat
+   *  never flashes the global default (e.g. "haiku") before the agent's routed
+   *  model lands. */
+  modelReady: boolean;
   /** Select a model. Sends `/model` immediately on a live chat; on a not-yet-
    *  started chat it only records the choice (the first message carries it). */
   selectModel: (modelId: string | null) => void;
@@ -88,6 +94,12 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const gw = useGateway();
   const [defaultModel, setDefaultModel] = useState<string | null>(null);
   const [routedModel, setRoutedModel] = useState<string | null>(null);
+  // Whether each routing.test has responded at least once. Used to gate the
+  // picker's trigger label (see `modelReady`). One-way latches: once a route
+  // has answered we never flip back to "loading", so a later refetch (config
+  // change / reconnect) doesn't re-hide the label.
+  const [defaultFetched, setDefaultFetched] = useState(false);
+  const [routedFetched, setRoutedFetched] = useState(false);
 
   // Resolve the default + this agent's routed model via the Model Router
   // (routing.test is a pure simulation of the live resolution, so per-agent
@@ -98,10 +110,12 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       if (gw.status !== "connected") return;
       gw.request("routing.test", { context: {} }).then((res) => {
         if (res.ok) setDefaultModel(routePrimary(res.payload));
+        setDefaultFetched(true);
       });
       if (agentId) {
         gw.request("routing.test", { context: { agentId } }).then((res) => {
           if (res.ok) setRoutedModel(routePrimary(res.payload));
+          setRoutedFetched(true);
         });
       } else {
         setRoutedModel(null);
@@ -136,6 +150,13 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   // Resolution chain: session override > routed (agent rules) > legacy agent
   // field > global default.
   const effectiveModel = activeModel ?? routedModel ?? agentModel ?? defaultModel;
+
+  // The model is "ready" to show once nothing higher-priority can still arrive
+  // and flip the label. An explicit session override is authoritative on its
+  // own; otherwise wait for the global default route AND (on an agent chat) the
+  // agent's own route, since the agent route outranks the default and lands a
+  // beat later -- that lag is exactly the haiku-then-real flash.
+  const modelReady = activeModel != null || (defaultFetched && (!agentId || routedFetched));
 
   const selectModel = useCallback((modelId: string | null) => {
     setActiveModel(modelId);
@@ -184,6 +205,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
             activeModel,
             effectiveModel,
             defaultModel,
+            modelReady,
             selectModel,
             selectEffort,
             selectFast,

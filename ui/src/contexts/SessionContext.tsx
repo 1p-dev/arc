@@ -126,7 +126,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [chatNonce, setChatNonce] = useState(0);
   const [chatActive, setChatActive] = useState(false);
   const [chatTitle, setChatTitle] = useState<string | null>(null);
-  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  // Default to "main" so the global Sidebar's first scoped fetch already matches
+  // the agent a fresh chat composes for. Starting at null made the Sidebar fetch
+  // the all-agents view on first load and then snap to main once the chat page
+  // published its selection -- the "wrong set of chats" flash. main is the
+  // canonical default agent (resetChat returns here too); any surface that wants
+  // a different scope sets it explicitly.
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>("main");
   const fetchRef = useRef(0);
 
   // useChatSync is the single authoritative loader for the thread: it fetches
