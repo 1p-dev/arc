@@ -1,0 +1,200 @@
+import { useCallback, useContext, useMemo } from "react";
+import { GatewayContext } from "@/gateway/store";
+
+// Model Router client API. Routing data lives in the gateway's SQLite store
+// (not openclaw.json), so reads/writes go through the routing.* RPCs -- no
+// config.patch, no gateway restart, changes apply on the next message.
+
+export type RoutingPredicate = {
+  provider: string;
+  op?: "eq" | "in" | "matches";
+  value: string | string[];
+};
+
+export type RoutingListRef = { list: string } | { models: string[] };
+
+export type RoutingRule = {
+  id: string;
+  enabled?: boolean;
+  when: RoutingPredicate[];
+  role?: string;
+  use: RoutingListRef;
+};
+
+export type RoutingTable = {
+  lists?: Record<string, { label?: string; models: string[] }>;
+  rules?: RoutingRule[];
+  default?: RoutingListRef;
+  /** Provider priority for the implicit default (no chains configured). */
+  providerOrder?: string[];
+  migratedFrom?: string;
+};
+
+export type ResolvedRoute = {
+  primary: { provider: string; model: string };
+  fallbacks: string[];
+  role?: string;
+  source: "activation" | "session" | "rule" | "default" | "platform";
+  matchedRuleId?: string;
+};
+
+export type RoutingPredicateProviderInfo = {
+  id: string;
+  label: string;
+  description: string;
+  options?: string;
+};
+
+export type RoutingProvidersInfo = {
+  providers: RoutingPredicateProviderInfo[];
+  roles: readonly string[];
+};
+
+export type RoutingTestContext = {
+  agentId?: string;
+  sessionId?: string;
+  surface?: string;
+  voiceMode?: boolean;
+  taskKind?: string;
+  jobId?: string;
+  flowId?: string;
+  messageChannel?: string;
+};
+
+function errMessage(error: unknown, fallback: string): string {
+  return (error as { message?: string } | undefined)?.message ?? fallback;
+}
+
+export function useRoutingApi() {
+  const gw = useContext(GatewayContext);
+
+  const getTable = useCallback(async (): Promise<RoutingTable> => {
+    const res = await gw.request("routing.get", {});
+    if (!res.ok) throw new Error(errMessage(res.error, "routing.get failed"));
+    return ((res.payload as { table?: RoutingTable }).table ?? {}) as RoutingTable;
+  }, [gw]);
+
+  const setTable = useCallback(
+    async (table: RoutingTable): Promise<void> => {
+      const res = await gw.request("routing.set", { table });
+      if (!res.ok) throw new Error(errMessage(res.error, "routing.set failed"));
+    },
+    [gw],
+  );
+
+  const test = useCallback(
+    async (context: RoutingTestContext): Promise<ResolvedRoute> => {
+      const res = await gw.request("routing.test", { context });
+      if (!res.ok) throw new Error(errMessage(res.error, "routing.test failed"));
+      return (res.payload as { route: ResolvedRoute }).route;
+    },
+    [gw],
+  );
+
+  const providers = useCallback(async (): Promise<RoutingProvidersInfo> => {
+    const res = await gw.request("routing.providers", {});
+    if (!res.ok) throw new Error(errMessage(res.error, "routing.providers failed"));
+    return res.payload as RoutingProvidersInfo;
+  }, [gw]);
+
+  const getSessionRoute = useCallback(
+    async (sessionKey: string): Promise<RoutingListRef | null> => {
+      const res = await gw.request("routing.session.get", { sessionKey });
+      if (!res.ok) throw new Error(errMessage(res.error, "routing.session.get failed"));
+      return ((res.payload as { use?: RoutingListRef | null }).use ?? null) as RoutingListRef | null;
+    },
+    [gw],
+  );
+
+  const setSessionRoute = useCallback(
+    async (sessionKey: string, use: RoutingListRef | null): Promise<void> => {
+      const res = await gw.request("routing.session.set", { sessionKey, use });
+      if (!res.ok) throw new Error(errMessage(res.error, "routing.session.set failed"));
+    },
+    [gw],
+  );
+
+  // Stable identity: consumers hang load effects off this object, so a fresh
+  // object per render would refire those effects every render (visible as a
+  // flickering page stuck in a load loop).
+  return useMemo(
+    () => ({ getTable, setTable, test, providers, getSessionRoute, setSessionRoute }),
+    [getTable, setTable, test, providers, getSessionRoute, setSessionRoute],
+  );
+}
+
+// ── Table helpers (pure) ────────────────────────────────────────────────────
+
+/** Stable rule id for the rule that scopes an agent's models. */
+export function agentRuleId(agentId: string): string {
+  return `agent-${agentId}`;
+}
+
+/** Find the rule that is exactly "agent == <id>" (the per-agent chain). */
+export function findAgentRule(table: RoutingTable, agentId: string): RoutingRule | undefined {
+  return table.rules?.find(
+    (rule) =>
+      rule.when.length === 1 &&
+      rule.when[0]?.provider === "agent" &&
+      rule.when[0]?.op !== "matches" &&
+      (Array.isArray(rule.when[0]?.value) ? rule.when[0].value[0] : rule.when[0]?.value) ===
+        agentId,
+  );
+}
+
+/** Models of a ListRef, resolving named lists against the table. */
+export function listRefModels(table: RoutingTable, use: RoutingListRef | undefined): string[] {
+  if (!use) return [];
+  if ("models" in use) return use.models;
+  return table.lists?.[use.list]?.models ?? [];
+}
+
+/**
+ * Upsert (or remove, when `models` is empty) the per-agent rule in a table.
+ * Returns a NEW table; agent rules are appended after existing rules so
+ * more-specific operator rules keep winning first-match.
+ */
+export function withAgentRule(
+  table: RoutingTable,
+  agentId: string,
+  models: string[],
+): RoutingTable {
+  const rules = [...(table.rules ?? [])];
+  const existing = findAgentRule(table, agentId);
+  const idx = existing ? rules.indexOf(existing) : -1;
+  if (models.length === 0) {
+    if (idx >= 0) rules.splice(idx, 1);
+    return { ...table, rules };
+  }
+  const rule: RoutingRule = {
+    id: existing?.id ?? agentRuleId(agentId),
+    enabled: existing?.enabled,
+    when: [{ provider: "agent", value: agentId }],
+    role: existing?.role,
+    use: { models },
+  };
+  if (idx >= 0) rules[idx] = rule;
+  else rules.push(rule);
+  return { ...table, rules };
+}
+
+/** Replace the default chain (empty list clears it). */
+export function withDefaultChain(table: RoutingTable, models: string[]): RoutingTable {
+  if (models.length === 0) {
+    const { default: _drop, ...rest } = table;
+    return rest;
+  }
+  // Keep using the `main` named list when the default already points at one;
+  // otherwise write the chain inline.
+  if (table.default && "list" in table.default) {
+    const listId = table.default.list;
+    return {
+      ...table,
+      lists: {
+        ...table.lists,
+        [listId]: { ...(table.lists?.[listId] ?? {}), models },
+      },
+    };
+  }
+  return { ...table, default: { models } };
+}

@@ -1,8 +1,7 @@
-import { beforeAll, beforeEach, describe, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  expectAugmentedCodexCatalog,
-  expectCodexBuiltInSuppression,
   expectCodexMissingAuthHint,
+  openaiCodexCatalogEntries,
 } from "../provider-runtime.test-support.js";
 import { requireProviderContractProvider } from "./registry.js";
 
@@ -40,7 +39,12 @@ let resolveProviderContractPluginIdsForProvider: typeof import("./registry.js").
 let resolveProviderContractProvidersForPluginIds: typeof import("./registry.js").resolveProviderContractProvidersForPluginIds;
 let uniqueProviderContractProviders: typeof import("./registry.js").uniqueProviderContractProviders;
 
-describe("provider catalog contract", () => {
+// Timeout note: on a cold Windows checkout the first test to touch the
+// provider-hook resolution path pays a one-off multi-minute cost (evaluating
+// the full bundled-extension registry; observed ~370s, blocking enough that
+// the default 120s timeout cannot fire on time). The assertions themselves
+// are instant once warm -- the raised ceiling only absorbs that cold start.
+describe("provider catalog contract", { timeout: 600_000 }, () => {
   beforeAll(async () => {
     ({
       resolveProviderContractPluginIdsForProvider,
@@ -82,11 +86,33 @@ describe("provider catalog contract", () => {
     );
   });
 
-  it("keeps built-in model suppression wired through the provider runtime", () => {
-    expectCodexBuiltInSuppression(resolveProviderBuiltInModelSuppression);
+  // Catalogue curation moved to the agency-agent plugin (inject-curated-models
+  // + the easy-models extension): bundled extensions deliberately ship NO
+  // suppressBuiltInModel or augmentModelCatalog hooks. If either assertion
+  // below starts failing, someone re-added catalogue hooks to a bundled
+  // extension and is re-duplicating plugin-owned curation.
+  it("ships no built-in model suppression hooks in bundled extensions", () => {
+    expect(
+      resolveProviderBuiltInModelSuppression({
+        env: process.env,
+        context: {
+          env: process.env,
+          provider: "azure-openai-responses",
+          modelId: "gpt-5.3-codex-spark",
+        },
+      }),
+    ).toBeUndefined();
   });
 
-  it("keeps bundled model augmentation wired through the provider runtime", async () => {
-    await expectAugmentedCodexCatalog(augmentModelCatalogWithProviderPlugins);
+  it("ships no catalogue augmentation hooks in bundled extensions", async () => {
+    await expect(
+      augmentModelCatalogWithProviderPlugins({
+        env: process.env,
+        context: {
+          env: process.env,
+          entries: openaiCodexCatalogEntries,
+        },
+      }),
+    ).resolves.toEqual([]);
   });
 });

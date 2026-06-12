@@ -1,0 +1,193 @@
+import type { RoutingListRef, RoutingPredicate } from "../../config/types.model-routing.js";
+import { type ModelRole, roleForSurface } from "./roles.js";
+
+/**
+ * Everything the Model Router may match on for one run. Assembled at each
+ * entry point (chat command, auto-reply, OpenAI-compat HTTP, voice, job/flow
+ * spawns) from values those paths already hold -- assembling a context must
+ * never add I/O to the hot path.
+ *
+ * Subagent spawns inherit the parent's surface unless the spawn pins one, so
+ * voice/fold scoping doesn't leak into tool subagents.
+ */
+export type RoutingContext = {
+  agentId?: string;
+  sessionId?: string;
+  /** Calling surface: "ui" | "fold" | "cli" | "voice" | "extension" | "messaging" | "api" | raw client tag. */
+  surface?: string;
+  /** True while the session is on a live voice call. */
+  voiceMode?: boolean;
+  /** Orchestration context: "job" | "flow" | "run". */
+  taskKind?: string;
+  jobId?: string;
+  flowId?: string;
+  /** Message channel id (telegram, whatsapp, webchat, ...). */
+  messageChannel?: string;
+  /**
+   * Per-chat route stored on the session record (NOT a rule -- rules would
+   * grow with session count). Loaded with the session entry the run path
+   * already reads, so it costs nothing extra.
+   */
+  sessionRouting?: RoutingListRef;
+};
+
+/**
+ * A predicate provider is a ROW, not a module: which context key it reads and
+ * how the rule editor should present it. Matching itself is the single
+ * `matchesPredicate` below -- providers never implement matching logic.
+ * Adding a dimension = one row here + one optional field on RoutingContext.
+ */
+export type PredicateProvider = {
+  label: string;
+  description: string;
+  get: (ctx: RoutingContext) => string | undefined;
+  /** UI hint for the value editor: where to offer options from. */
+  options?: "agents" | "surfaces" | "boolean" | "taskKinds" | "channels" | "flows" | "jobs";
+  /** Role implied when a matched rule doesn't declare one. */
+  defaultRole?: (value: string) => ModelRole | undefined;
+};
+
+export const ROUTING_PREDICATE_PROVIDERS: Record<string, PredicateProvider> = {
+  agent: {
+    label: "Agent",
+    description: "The agent handling the run.",
+    get: (ctx) => ctx.agentId,
+    options: "agents",
+  },
+  surface: {
+    label: "Surface",
+    description: "Where the request came from (ui, fold, cli, voice, extension, messaging, api).",
+    get: (ctx) => ctx.surface,
+    options: "surfaces",
+    defaultRole: (value) => roleForSurface(value),
+  },
+  voice: {
+    label: "Voice",
+    description: "Whether the session is on a live voice call (on/off).",
+    get: (ctx) => (ctx.voiceMode === undefined ? undefined : ctx.voiceMode ? "on" : "off"),
+    options: "boolean",
+  },
+  task: {
+    label: "Task",
+    description: "Orchestration context of the run (job, flow, run).",
+    get: (ctx) => ctx.taskKind,
+    options: "taskKinds",
+  },
+  job: {
+    label: "Job",
+    description: "The orchestration job id the worker is running.",
+    get: (ctx) => ctx.jobId,
+    options: "jobs",
+  },
+  flow: {
+    label: "Flow",
+    description: "The Flowdown flow id the run belongs to.",
+    get: (ctx) => ctx.flowId,
+    options: "flows",
+  },
+  channel: {
+    label: "Channel",
+    description: "The message channel the run is replying on.",
+    get: (ctx) => ctx.messageChannel,
+    options: "channels",
+  },
+};
+
+/**
+ * Derive task/voice context from the platform's structured session keys, so
+ * every spawn path (job workers, flow runtime calls, generic subagents, voice
+ * sessions) routes correctly without threading new fields through the RPC
+ * protocol. Conventions (all producers live in the orchestration plugin):
+ *   agent:<id>:subagent:job-<jobId>-<runId>  -> job worker
+ *   agent:<id>:flow-runtime:<runId>:<callId> -> flow runtime call
+ *   agent:<id>:subagent:<uuid>               -> generic spawned run
+ *   agent:<id>:voice:<callId>                -> live voice session
+ * Explicitly provided context always wins over the derived values.
+ */
+export function deriveRoutingContextFromSessionKey(
+  sessionKey: string | undefined,
+): Pick<RoutingContext, "taskKind" | "jobId" | "flowId" | "voiceMode" | "surface"> {
+  const key = sessionKey?.trim() ?? "";
+  if (!key.startsWith("agent:")) {
+    return {};
+  }
+  if (key.includes(":voice:")) {
+    return { voiceMode: true, surface: "voice" };
+  }
+  const flowMatch = key.match(/:flow-runtime:([^:]+):/);
+  if (flowMatch) {
+    return { taskKind: "flow", flowId: flowMatch[1] };
+  }
+  const jobMatch = key.match(/:subagent:job-([A-Za-z0-9_-]+?)-[^-]*$/);
+  if (jobMatch) {
+    return { taskKind: "job", jobId: jobMatch[1] };
+  }
+  if (key.includes(":subagent:")) {
+    return { taskKind: "run" };
+  }
+  return {};
+}
+
+export type CompiledPredicate = {
+  provider: string;
+  op: "eq" | "in" | "matches";
+  /** Lowercased for eq/in; source string for matches. */
+  values: string[];
+  /** Pre-compiled for op "matches"; null when the pattern failed to compile. */
+  regex: RegExp | null;
+};
+
+/**
+ * Compile a config predicate once (per CompiledRoutes build). Unknown provider
+ * ids and invalid regexes compile to never-matching predicates -- the compiler
+ * reports them; matching stays silent and fast.
+ */
+export function compilePredicate(pred: RoutingPredicate): {
+  compiled: CompiledPredicate;
+  problem?: string;
+} {
+  const op = pred.op ?? "eq";
+  const values = (Array.isArray(pred.value) ? pred.value : [pred.value]).map((v) =>
+    String(v ?? "").trim(),
+  );
+  let regex: RegExp | null = null;
+  let problem: string | undefined;
+  if (!(pred.provider in ROUTING_PREDICATE_PROVIDERS)) {
+    problem = `unknown predicate provider "${pred.provider}"`;
+  } else if (op === "matches") {
+    try {
+      regex = new RegExp(values[0] ?? "");
+    } catch {
+      problem = `invalid pattern ${JSON.stringify(values[0] ?? "")} for provider "${pred.provider}"`;
+    }
+  }
+  return {
+    compiled: {
+      provider: pred.provider,
+      op,
+      values: op === "matches" ? values : values.map((v) => v.toLowerCase()),
+      regex,
+    },
+    problem,
+  };
+}
+
+/**
+ * THE matcher -- the only place predicate semantics live. An absent context
+ * value never matches; comparisons are case-insensitive for eq/in.
+ */
+export function matchesPredicate(pred: CompiledPredicate, ctx: RoutingContext): boolean {
+  const provider = ROUTING_PREDICATE_PROVIDERS[pred.provider];
+  const raw = provider?.get(ctx)?.trim();
+  if (!raw) {
+    return false;
+  }
+  switch (pred.op) {
+    case "eq":
+      return raw.toLowerCase() === pred.values[0];
+    case "in":
+      return pred.values.includes(raw.toLowerCase());
+    case "matches":
+      return pred.regex !== null && pred.regex.test(raw);
+  }
+}

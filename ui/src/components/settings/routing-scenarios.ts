@@ -1,0 +1,172 @@
+import type { RoutingPredicate } from "@/gateway/routing";
+
+// Human-meaning layer over the Model Router's raw predicates. Operators pick
+// a SCENARIO ("Voice calls", "Job workers", "Coordinator"); the scenario
+// compiles to the engine's predicate(s). The raw predicate builder stays
+// available behind "Advanced conditions" -- scenarios are sugar, not a new
+// rule model, so everything the gateway resolves/simulates is unchanged.
+
+export interface RuleScenario {
+  id: string;
+  /** Operator-facing name, e.g. "Voice calls". */
+  label: string;
+  /** One-liner shown under the name. */
+  description: string;
+  when: RoutingPredicate[];
+  /** Suggested chain role (pre-filled when the rule has none yet). */
+  role?: string;
+}
+
+export const RULE_SCENARIOS: RuleScenario[] = [
+  {
+    id: "coordinator",
+    label: "Coordinator",
+    description: "Everything the coordinator agent runs",
+    when: [{ provider: "agent", value: "coordinator" }],
+    role: "reasoning",
+  },
+  {
+    id: "job-workers",
+    label: "Job workers",
+    description: "All job worker runs",
+    when: [{ provider: "task", value: "job" }],
+    role: "tool-use",
+  },
+  {
+    id: "flows",
+    label: "Flows",
+    description: "All flow runtime runs",
+    when: [{ provider: "task", value: "flow" }],
+  },
+  {
+    id: "subagents",
+    label: "Subagent runs",
+    description: "Spawned subagent (sessions_spawn) runs",
+    when: [{ provider: "task", value: "run" }],
+  },
+  {
+    id: "voice",
+    label: "Voice calls",
+    description: "All voice-mode calls",
+    when: [{ provider: "surface", value: "voice" }],
+    role: "chat",
+  },
+  {
+    id: "web",
+    label: "Web chat",
+    description: "Chats on the web UI",
+    when: [{ provider: "surface", value: "ui" }],
+    role: "chat",
+  },
+  {
+    id: "fold",
+    label: "Fold search",
+    description: "Fold passthrough completions",
+    when: [{ provider: "surface", value: "fold" }],
+    role: "passthrough",
+  },
+  {
+    id: "telegram",
+    label: "Telegram",
+    description: "Messages arriving on the Telegram channel",
+    when: [{ provider: "channel", value: "telegram" }],
+    role: "chat",
+  },
+  {
+    id: "whatsapp",
+    label: "WhatsApp",
+    description: "Messages arriving on the WhatsApp channel",
+    when: [{ provider: "channel", value: "whatsapp" }],
+    role: "chat",
+  },
+  {
+    id: "email",
+    label: "Email",
+    description: "Messages arriving on the email channel",
+    when: [{ provider: "channel", value: "email" }],
+    role: "chat",
+  },
+  {
+    id: "slack",
+    label: "Slack",
+    description: "Messages arriving on the Slack channel",
+    when: [{ provider: "channel", value: "slack" }],
+    role: "chat",
+  },
+  {
+    id: "api",
+    label: "API clients",
+    description: "Direct OpenAI-compatible API callers",
+    when: [{ provider: "surface", value: "api" }],
+  },
+  {
+    id: "extension",
+    label: "Browser extension",
+    description: "Easy Rider side-panel chats",
+    when: [{ provider: "surface", value: "extension" }],
+    role: "chat",
+  },
+];
+
+// Friendly names for raw predicate values, used wherever a rule is described
+// in a sentence (rule rows, simulator). The engine keys stay what they are.
+export const SURFACE_LABELS: Record<string, string> = {
+  ui: "Web",
+  fold: "Fold",
+  cli: "CLI",
+  voice: "Voice",
+  extension: "Browser extension",
+  messaging: "Messaging",
+  api: "API",
+};
+
+export const TASK_LABELS: Record<string, string> = {
+  job: "Job worker",
+  flow: "Flow",
+  run: "Subagent run",
+};
+
+export const CHANNEL_LABELS: Record<string, string> = {
+  webchat: "Web",
+  telegram: "Telegram",
+  whatsapp: "WhatsApp",
+  email: "Email",
+  slack: "Slack",
+  discord: "Discord",
+  signal: "Signal",
+};
+
+/** Friendly display for one predicate value (falls back to the raw value). */
+export function predicateValueLabel(provider: string, value: string): string {
+  if (provider === "surface") return SURFACE_LABELS[value] ?? value;
+  if (provider === "task") return TASK_LABELS[value] ?? value;
+  if (provider === "channel") return CHANNEL_LABELS[value] ?? value;
+  if (provider === "agent") return value.charAt(0).toUpperCase() + value.slice(1);
+  return value;
+}
+
+function predicateEquals(a: RoutingPredicate, b: RoutingPredicate): boolean {
+  const op = (p: RoutingPredicate) => p.op ?? "eq";
+  return (
+    a.provider === b.provider &&
+    op(a) === op(b) &&
+    JSON.stringify(a.value) === JSON.stringify(b.value)
+  );
+}
+
+/** The scenario a rule's conditions exactly correspond to, if any. */
+export function matchScenario(when: RoutingPredicate[]): RuleScenario | undefined {
+  return RULE_SCENARIOS.find(
+    (s) =>
+      s.when.length === when.length &&
+      s.when.every((pred, i) => predicateEquals(pred, when[i])),
+  );
+}
+
+/** A specific-agent rule ("Agent is <name>") that isn't one of the presets. */
+export function matchAgentScenario(when: RoutingPredicate[]): string | undefined {
+  if (when.length !== 1) return undefined;
+  const pred = when[0];
+  if (pred.provider !== "agent" || (pred.op ?? "eq") !== "eq") return undefined;
+  return typeof pred.value === "string" ? pred.value : undefined;
+}

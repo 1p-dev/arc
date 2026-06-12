@@ -1,0 +1,77 @@
+/**
+ * Model Router data shapes.
+ *
+ * Declarative, ordered, first-match-wins rules mapping a routing context
+ * (agent, surface, voice, task, flow, channel, ...) to an ordered model chain
+ * (primary + fallbacks). Replaces the legacy `agents.defaults.model` /
+ * `agents.list[].model` resolution; those config keys remain parseable but
+ * unread.
+ *
+ * Routing data does NOT live in openclaw.json -- rules, lists, per-chat
+ * routes, activations, and availability flags are rows in the gateway-owned
+ * SQLite routing store (`src/agents/routing/store.ts`). These types describe
+ * the row payloads and the RPC/tool write boundary; resolution lives in
+ * `src/agents/routing/router.ts`.
+ */
+
+/** Comparison applied between a predicate provider's context value and `value`. */
+export type RoutingPredicateOp = "eq" | "in" | "matches";
+
+/**
+ * One predicate on a rule. `provider` names a row in the predicate-provider
+ * table (`src/agents/routing/providers.ts`), e.g. "agent", "surface", "voice".
+ * Predicates on a rule are AND-chained.
+ */
+export type RoutingPredicate = {
+  provider: string;
+  /** Default: "eq". "in" matches any of value[]; "matches" is a regex test. */
+  op?: RoutingPredicateOp;
+  value: string | string[];
+};
+
+/** Reference to a named list, or an inline ordered chain. */
+export type RoutingListRef = { list: string } | { models: string[] };
+
+/** Named, reusable ordered model chain ("provider/model" strings; index 0 = primary). */
+export type RoutingList = {
+  label?: string;
+  models: string[];
+};
+
+export type RoutingRule = {
+  /** Stable id (referenced by events, UI, prune operations). */
+  id: string;
+  /** Default: true. Disabled rules are kept but never match. */
+  enabled?: boolean;
+  /** AND-chained predicates; empty/missing matches nothing (use `default` for catch-all). */
+  when: RoutingPredicate[];
+  /** Role this route serves (validated against the role registry); inferred from predicates when absent. */
+  role?: string;
+  use: RoutingListRef;
+};
+
+export type ModelRoutingConfig = {
+  /** Reusable ordered chains, keyed by list id. */
+  lists?: Record<string, RoutingList>;
+  /** Ordered, first-match-wins. */
+  rules?: RoutingRule[];
+  /** Catch-all chain when no rule matches (the migrated legacy chain). */
+  default?: RoutingListRef;
+  /**
+   * Provider priority for the implicit default (no catch-all configured):
+   * providers are tried in this order, each contributing its flagship.
+   * Providers not listed follow after (safelisted subscription providers
+   * first). Operator-draggable in Settings -> Providers.
+   */
+  providerOrder?: string[];
+  /** Set by the boot migration for debuggability (e.g. "agents.defaults.model@<date>"). */
+  migratedFrom?: string;
+};
+
+/**
+ * Session-scoped route override (per-chat). A `routing_sessions` row in the
+ * routing store, point-queried by session key -- NOT a rule -- so thousands
+ * of chats never bloat the compiled rule table or memory. Deleted with the
+ * session.
+ */
+export type SessionRoutingOverride = RoutingListRef;

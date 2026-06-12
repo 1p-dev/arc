@@ -16,6 +16,9 @@ import {
 
 export const AgentDefaultsSchema = z
   .object({
+    // DEPRECATED, unread: superseded by `models.routing` (the Model Router).
+    // Kept parseable so a failed routing migration can never crash-loop boot;
+    // the boot migration removes it on success. Do not add new readers.
     model: AgentModelSchema.optional(),
     imageModel: AgentModelSchema.optional(),
     imageGenerationModel: AgentModelSchema.optional(),

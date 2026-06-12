@@ -37,6 +37,7 @@ import { createAgentCreateTool } from "./tools/agent-create.js";
 import { createAgentInspectTool } from "./tools/agent-inspect.js";
 import { createWhoamiTool, createProvidersInfoTool } from "./tools/whoami.js";
 import { createModelsTool } from "./tools/models.js";
+import { createRoutingTool } from "./tools/routing.js";
 import {
   createSandboxWorkspaceShareTool,
   createSandboxWorkspaceUnshareTool,
@@ -222,6 +223,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createWhoamiTool({ sessionKey: ctx?.sessionKey }));
   api.registerTool(() => createProvidersInfoTool());
   api.registerTool((ctx: any) => createModelsTool({ sessionKey: ctx?.sessionKey }));
+  api.registerTool((ctx: any) => createRoutingTool({ sessionKey: ctx?.sessionKey }));
 
   // --- Handoff (linked session transfer between agents, web UI only) ---
   api.registerTool((ctx: any) => {

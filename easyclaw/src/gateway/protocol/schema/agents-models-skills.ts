@@ -8,6 +8,29 @@ export const ModelChoiceSchema = Type.Object(
     provider: NonEmptyString,
     contextWindow: Type.Optional(Type.Integer({ minimum: 1 })),
     reasoning: Type.Optional(Type.Boolean()),
+    maxTokens: Type.Optional(Type.Integer({ minimum: 1 })),
+    input: Type.Optional(Type.Array(Type.String())),
+    /** Role suitability grades (Model Router roles) -- drives picker badges/red warnings. */
+    capabilities: Type.Optional(
+      Type.Record(
+        Type.String(),
+        Type.Union([
+          Type.Literal("native"),
+          Type.Literal("limited"),
+          Type.Literal("unsupported"),
+        ]),
+      ),
+    ),
+    /** Display metadata from the curated catalogue (single source of truth). */
+    releasedAt: Type.Optional(Type.String()),
+    tagline: Type.Optional(Type.String()),
+    description: Type.Optional(Type.String()),
+    /** The provider's default pick; shown as "Recommended" and leads implicit routing. */
+    recommended: Type.Optional(Type.Boolean()),
+    /** Relative token cost within the provider. */
+    tokenUsage: Type.Optional(
+      Type.Union([Type.Literal("low"), Type.Literal("average"), Type.Literal("high")]),
+    ),
   },
   { additionalProperties: false },
 );
@@ -165,6 +188,68 @@ export const AgentsFilesSetResultSchema = Type.Object(
 );
 
 export const ModelsListParamsSchema = Type.Object({}, { additionalProperties: false });
+
+// ── Model Router (routing.*) ───────────────────────────────────────────────
+// Wire shapes stay permissive (Type.Unknown) for the routing table / chain
+// payloads; the handlers validate those precisely with the Zod write-boundary
+// schemas (zod-schema.model-routing.ts) before any store write, so error
+// messages come from one source of truth.
+
+export const RoutingGetParamsSchema = Type.Object({}, { additionalProperties: false });
+
+export const RoutingSetParamsSchema = Type.Object(
+  {
+    table: Type.Unknown(),
+  },
+  { additionalProperties: false },
+);
+
+export const RoutingTestParamsSchema = Type.Object(
+  {
+    context: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+  },
+  { additionalProperties: false },
+);
+
+export const RoutingProvidersParamsSchema = Type.Object({}, { additionalProperties: false });
+
+export const RoutingFlagshipsParamsSchema = Type.Object({}, { additionalProperties: false });
+
+export const RoutingSessionGetParamsSchema = Type.Object(
+  {
+    sessionKey: NonEmptyString,
+  },
+  { additionalProperties: false },
+);
+
+export const RoutingSessionSetParamsSchema = Type.Object(
+  {
+    sessionKey: NonEmptyString,
+    /** A ListRef ({list} | {models}) to set, or null/absent to clear. */
+    use: Type.Optional(Type.Unknown()),
+  },
+  { additionalProperties: false },
+);
+
+export const RoutingActivateParamsSchema = Type.Object(
+  {
+    sessionKey: NonEmptyString,
+    use: Type.Unknown(),
+    owner: NonEmptyString,
+    role: Type.Optional(NonEmptyString),
+    ttlMs: Type.Optional(Type.Integer({ minimum: 1 })),
+    reason: Type.Optional(Type.String()),
+  },
+  { additionalProperties: false },
+);
+
+export const RoutingDeactivateParamsSchema = Type.Object(
+  {
+    sessionKey: NonEmptyString,
+    owner: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
 
 export const ModelsListResultSchema = Type.Object(
   {

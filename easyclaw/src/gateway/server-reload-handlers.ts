@@ -1,5 +1,6 @@
 import { resetModelCatalogCache } from "../agents/model-catalog.js";
 import { flushModelProviderCaches } from "../agents/model-provider-cache.js";
+import { flushRouterCaches, primeRouterCatalog } from "../agents/routing/router.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
 import type { CliDeps } from "../cli/deps.js";
@@ -88,6 +89,15 @@ export function createGatewayReloadHandlers(params: {
       // watcher. Flush the in-memory model/provider caches so the new/removed
       // credential takes effect on the next request -- no gateway restart.
       flushModelProviderCaches();
+    }
+
+    if (plan.resetModelCatalog || plan.flushModelProviderCaches) {
+      // The Model Router's compiled cache keys on the in-process store
+      // revision + catalogue signature, so a catalogue/provider flush must
+      // also drop it and re-prime. This is also what picks up an
+      // out-of-band routing.db edit without a gateway restart.
+      flushRouterCaches();
+      void primeRouterCatalog(nextConfig).catch(() => {});
     }
 
     resetDirectoryCache();

@@ -13,7 +13,8 @@ import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, 
 import { useAgentList } from "@/monitors/hooks";
 import { ConnectionStatus } from "@/components/setup/ConnectionStatus";
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
-import { ModelsSection } from "@/components/settings/ModelsSection";
+import { ModelsSection, ModelsMovedShortcut } from "@/components/settings/ModelsSection";
+import { RoutingSection } from "@/components/settings/RoutingSection";
 import { ProviderStatusBar } from "@/components/settings/ProviderStatusBar";
 import { VoiceSettingsSection } from "@/components/settings/VoiceSettingsSection";
 import { VoiceHealthSection } from "@/components/settings/VoiceHealthSection";
@@ -31,7 +32,9 @@ const UI_VERSION = (() => {
   return `${mo}.${dd}.${hh}${mm}`;
 })();
 
-const settingsTabs = ["Site", "Gateway", "Providers", "Appearance", "Search", "Fold", "Voice"] as const;
+// "Appearance" lives inside the Site tab now (bottom section); /settings/appearance
+// deep links fall back to Site.
+const settingsTabs = ["Site", "Gateway", "Providers", "Models", "Search", "Fold", "Voice"] as const;
 type SettingsTab = (typeof settingsTabs)[number];
 
 // Tabs hidden from the visible tab bar by default. The full `settingsTabs`
@@ -111,6 +114,14 @@ export default function Settings() {
     if (tab === "Site") navigate("/settings", { replace: true });
     else navigate(`/settings/${tab.toLowerCase()}`, { replace: true });
   }, [navigate]);
+  // Follow URL changes made by in-page links (e.g. the Providers panel's
+  // "Models have moved here" shortcut) -- the initial useState read only
+  // covers the first mount.
+  useEffect(() => {
+    if (!urlTab) return;
+    const match = settingsTabs.find((t) => t.toLowerCase() === urlTab.toLowerCase());
+    if (match) setActiveTabState((current) => (current === match ? current : match));
+  }, [urlTab]);
   // Search / Fold ride the always-available Advanced flag so they stay
   // reachable on deployed instances; Gateway stays behind Development mode.
   const isTabVisible = useCallback((tab: SettingsTab) => {
@@ -291,15 +302,18 @@ export default function Settings() {
     <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader>
       <div className="space-y-6">
         {activeTab === "Site" ? (
-          <SiteSection
-            uiVersion={UI_VERSION}
-            gatewayVersion={componentVersions.gateway ?? serverInfo?.version}
-            buildCommit={pluginBuild && pluginBuild.commit !== "unknown" ? pluginBuild.commit : undefined}
-            buildTime={pluginBuild?.builtAt}
-            foldVersion={componentVersions.fold}
-            voiceVersion={componentVersions.voice}
-            searchVersion={componentVersions.search}
-          />
+          <>
+            <SiteSection
+              uiVersion={UI_VERSION}
+              gatewayVersion={componentVersions.gateway ?? serverInfo?.version}
+              buildCommit={pluginBuild && pluginBuild.commit !== "unknown" ? pluginBuild.commit : undefined}
+              buildTime={pluginBuild?.builtAt}
+              foldVersion={componentVersions.fold}
+              voiceVersion={componentVersions.voice}
+              searchVersion={componentVersions.search}
+            />
+            <AppearanceSection />
+          </>
         ) : null}
 
         {activeTab === "Gateway" ? (
@@ -372,10 +386,17 @@ export default function Settings() {
           <div className="space-y-6">
             <ProviderStatusBar />
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-              <ModelsSection />
               <ProvidersSection />
+              <div className="space-y-4">
+                <ModelsSection />
+                <ModelsMovedShortcut />
+              </div>
             </div>
           </div>
+        ) : null}
+
+        {activeTab === "Models" ? (
+          <RoutingSection />
         ) : null}
 
         {activeTab === "Voice" ? (
@@ -385,9 +406,6 @@ export default function Settings() {
           </div>
         ) : null}
 
-        {activeTab === "Appearance" ? (
-          <AppearanceSection />
-        ) : null}
 
         {activeTab === "Search" ? (
           <div className="space-y-6">

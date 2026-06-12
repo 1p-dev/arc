@@ -1,4 +1,5 @@
 import { type OpenClawConfig, loadConfig } from "../config/config.js";
+import type { ModelCapabilityGrade } from "../config/types.models.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { augmentModelCatalogWithProviderPlugins } from "../plugins/provider-runtime.runtime.js";
 import { resolveOpenClawAgentDir } from "./agent-paths.js";
@@ -15,6 +16,18 @@ export type ModelCatalogEntry = {
   contextWindow?: number;
   reasoning?: boolean;
   input?: ModelInputType[];
+  /** Role suitability grades from the curated catalogue (see routing/roles.ts). */
+  capabilities?: Record<string, ModelCapabilityGrade>;
+  /** Public release date (ISO YYYY-MM-DD) from the curated catalogue; display only. */
+  releasedAt?: string;
+  /** One-liner shown under the model in pickers; from the curated catalogue. */
+  tagline?: string;
+  /** Longer detail shown in the model adder; from the curated catalogue. */
+  description?: string;
+  /** The provider's default pick (one per provider); leads the implicit routing default. */
+  recommended?: boolean;
+  /** Relative token cost WITHIN the provider (subscription burn or API dollars). */
+  tokenUsage?: "low" | "average" | "high";
 };
 
 type DiscoveredModel = {
@@ -58,6 +71,29 @@ function normalizeConfiguredModelInput(input: unknown): ModelInputType[] | undef
   return normalized.length > 0 ? normalized : undefined;
 }
 
+function normalizeConfiguredText(raw: unknown): string | undefined {
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function normalizeConfiguredCapabilities(
+  raw: unknown,
+): Record<string, ModelCapabilityGrade> | undefined {
+  if (!raw || typeof raw !== "object") {
+    return undefined;
+  }
+  const out: Record<string, ModelCapabilityGrade> = {};
+  for (const [role, grade] of Object.entries(raw as Record<string, unknown>)) {
+    if (grade === "native" || grade === "limited" || grade === "unsupported") {
+      out[role] = grade;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function readConfiguredOptInProviderModels(config: OpenClawConfig): ModelCatalogEntry[] {
   const providers = config.models?.providers;
   if (!providers || typeof providers !== "object") {
@@ -96,7 +132,37 @@ function readConfiguredOptInProviderModels(config: OpenClawConfig): ModelCatalog
       const reasoningRaw = (configuredModel as { reasoning?: unknown }).reasoning;
       const reasoning = typeof reasoningRaw === "boolean" ? reasoningRaw : undefined;
       const input = normalizeConfiguredModelInput((configuredModel as { input?: unknown }).input);
-      out.push({ id, name, provider, contextWindow, reasoning, input });
+      const capabilities = normalizeConfiguredCapabilities(
+        (configuredModel as { capabilities?: unknown }).capabilities,
+      );
+      const releasedAt = normalizeConfiguredText(
+        (configuredModel as { releasedAt?: unknown }).releasedAt,
+      );
+      const tagline = normalizeConfiguredText((configuredModel as { tagline?: unknown }).tagline);
+      const description = normalizeConfiguredText(
+        (configuredModel as { description?: unknown }).description,
+      );
+      const recommendedRaw = (configuredModel as { recommended?: unknown }).recommended;
+      const recommended = recommendedRaw === true ? true : undefined;
+      const tokenUsageRaw = (configuredModel as { tokenUsage?: unknown }).tokenUsage;
+      const tokenUsage =
+        tokenUsageRaw === "low" || tokenUsageRaw === "average" || tokenUsageRaw === "high"
+          ? tokenUsageRaw
+          : undefined;
+      out.push({
+        id,
+        name,
+        provider,
+        contextWindow,
+        reasoning,
+        input,
+        capabilities,
+        releasedAt,
+        tagline,
+        description,
+        recommended,
+        tokenUsage,
+      });
     }
   }
 
@@ -146,6 +212,17 @@ export function resetModelCatalogCacheForTest() {
   modelCatalogPromise = null;
   hasLoggedModelCatalogError = false;
   importPiSdk = defaultImportPiSdk;
+  augmentCatalog = augmentModelCatalogWithProviderPlugins;
+}
+
+// Test seam for the provider-plugin augmentation boundary. vi.mock cannot
+// reliably intercept this module's static import of the runtime wrapper
+// (module linking happens before an imported harness's mocks register), so
+// tests inject a stub here instead -- the same pattern as
+// __setModelCatalogImportForTest below.
+let augmentCatalog = augmentModelCatalogWithProviderPlugins;
+export function __setModelCatalogAugmentForTest(fn?: typeof augmentModelCatalogWithProviderPlugins) {
+  augmentCatalog = fn ?? augmentModelCatalogWithProviderPlugins;
 }
 
 // Runtime cache invalidation. Called when `models.*` config paths change via
@@ -220,6 +297,19 @@ export async function loadModelCatalog(params?: {
       logStage("registry-ready");
       const entries = Array.isArray(registry) ? registry : registry.getAll();
       logStage("registry-read", `entries=${entries.length}`);
+      // Config rows by provider::id. A model can exist BOTH in pi's bundled
+      // registry (discovered below, no curated metadata) and as a curated
+      // config row (capabilities, display name, releasedAt/tagline/
+      // description). The discovered entry wins the slot -- the merge later
+      // drops the config row as a duplicate -- so the curated fields must be
+      // OVERLAID here or e.g. Haiku never shows its Limited Reasoning grade.
+      const configuredByKey = new Map<string, ModelCatalogEntry>();
+      for (const entry of readConfiguredOptInProviderModels(cfg)) {
+        configuredByKey.set(
+          `${entry.provider.toLowerCase()}::${entry.id.toLowerCase()}`,
+          entry,
+        );
+      }
       for (const entry of entries) {
         const id = String(entry?.id ?? "").trim();
         if (!id) {
@@ -232,14 +322,33 @@ export async function loadModelCatalog(params?: {
         if (shouldSuppressBuiltInModel({ provider, id, config: cfg })) {
           continue;
         }
-        const name = String(entry?.name ?? id).trim() || id;
+        const curated = configuredByKey.get(`${provider.toLowerCase()}::${id.toLowerCase()}`);
+        // Display name: a REAL discovered name wins (operator-configured rows
+        // like kilocode keep the registry's label); the curated config name
+        // only replaces a bare id-as-name (the injected-row case, e.g.
+        // "gpt-5.5" -> "GPT-5.5").
+        const discoveredName = String(entry?.name ?? id).trim() || id;
+        const name = (discoveredName === id ? curated?.name : undefined) ?? discoveredName;
         const contextWindow =
           typeof entry?.contextWindow === "number" && entry.contextWindow > 0
             ? entry.contextWindow
             : undefined;
         const reasoning = typeof entry?.reasoning === "boolean" ? entry.reasoning : undefined;
         const input = Array.isArray(entry?.input) ? entry.input : undefined;
-        models.push({ id, name, provider, contextWindow, reasoning, input });
+        models.push({
+          id,
+          name,
+          provider,
+          contextWindow,
+          reasoning,
+          input,
+          capabilities: curated?.capabilities,
+          releasedAt: curated?.releasedAt,
+          tagline: curated?.tagline,
+          description: curated?.description,
+          recommended: curated?.recommended,
+          tokenUsage: curated?.tokenUsage,
+        });
       }
       mergeConfiguredOptInProviderModels({
         config: cfg,
@@ -247,7 +356,7 @@ export async function loadModelCatalog(params?: {
         shouldSuppress: shouldSuppressBuiltInModel,
       });
       logStage("configured-models-merged", `entries=${models.length}`);
-      const supplemental = await augmentModelCatalogWithProviderPlugins({
+      const supplemental = await augmentCatalog({
         config: cfg,
         env: process.env,
         context: {
@@ -258,18 +367,33 @@ export async function loadModelCatalog(params?: {
         },
       });
       if (supplemental.length > 0) {
-        const seen = new Set(
-          models.map(
-            (entry) => `${entry.provider.toLowerCase().trim()}::${entry.id.toLowerCase().trim()}`,
-          ),
+        const byKey = new Map(
+          models.map((entry) => [
+            `${entry.provider.toLowerCase().trim()}::${entry.id.toLowerCase().trim()}`,
+            entry,
+          ]),
         );
         for (const entry of supplemental) {
           const key = `${entry.provider.toLowerCase().trim()}::${entry.id.toLowerCase().trim()}`;
-          if (seen.has(key)) {
+          const existing = byKey.get(key);
+          if (existing) {
+            // The row already exists (live-discovered, e.g. Google /models or
+            // pi built-ins). Don't drop the curated supplemental -- OVERLAY
+            // the metadata discovery can't know, mirroring the config-row
+            // overlay above. Without this, Gemini/Grok rows ship without
+            // their agentic grades, usage tiers, and descriptions.
+            existing.name = existing.name === existing.id ? (entry.name ?? existing.name) : existing.name;
+            existing.capabilities ??= entry.capabilities;
+            existing.releasedAt ??= entry.releasedAt;
+            existing.tagline ??= entry.tagline;
+            existing.description ??= entry.description;
+            existing.recommended ??= entry.recommended;
+            existing.tokenUsage ??= entry.tokenUsage;
+            existing.contextWindow ??= entry.contextWindow;
             continue;
           }
           models.push(entry);
-          seen.add(key);
+          byKey.set(key, entry);
         }
       }
       logStage("plugin-models-merged", `entries=${models.length}`);

@@ -10,11 +10,11 @@ import {
 } from "../agents/model-selection.js";
 import { ensureOpenClawModelsJson } from "../agents/models-config.js";
 import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
+import { initModelRouter, resolveRoute } from "../agents/routing/router.js";
 import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
 import { cleanStaleLockFiles } from "../agents/session-write-lock.js";
 import type { CliDeps } from "../cli/deps.js";
 import type { loadConfig } from "../config/config.js";
-import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import { resolveStateDir } from "../config/paths.js";
 import { startGmailWatcherWithLogs } from "../hooks/gmail-watcher-lifecycle.js";
 import {
@@ -39,15 +39,13 @@ async function prewarmConfiguredPrimaryModel(params: {
   cfg: ReturnType<typeof loadConfig>;
   log: { warn: (msg: string) => void };
 }): Promise<void> {
-  const explicitPrimary = resolveAgentModelPrimaryValue(params.cfg.agents?.defaults?.model)?.trim();
-  if (!explicitPrimary) {
+  // Only prewarm when routing is explicitly configured -- an implicit
+  // ("platform") route means no operator-chosen primary to warm.
+  const route = resolveRoute({ cfg: params.cfg, context: {} });
+  if (route.source === "platform") {
     return;
   }
-  const { provider, model } = resolveConfiguredModelRef({
-    cfg: params.cfg,
-    defaultProvider: DEFAULT_PROVIDER,
-    defaultModel: DEFAULT_MODEL,
-  });
+  const { provider, model } = route.primary;
   const agentDir = resolveOpenClawAgentDir();
   try {
     await ensureOpenClawModelsJson(params.cfg, agentDir);
@@ -90,6 +88,14 @@ export async function startGatewaySidecars(params: {
     }
   } catch (err) {
     params.log.warn(`session lock cleanup failed on startup: ${String(err)}`);
+  }
+
+  // Model Router boot: migrate legacy model config into the routing store
+  // (one-shot, fail-open), prime the catalogue, run the hygiene pass.
+  try {
+    await initModelRouter({ cfg: params.cfg });
+  } catch (err) {
+    params.log.warn(`model router init failed (continuing on implicit default): ${String(err)}`);
   }
 
   // Start OpenClaw browser control server (unless disabled via config).

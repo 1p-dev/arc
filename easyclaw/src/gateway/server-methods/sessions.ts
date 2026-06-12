@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { CURRENT_SESSION_VERSION } from "@mariozechner/pi-coding-agent";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { deleteSessionRoutingRows } from "../../agents/routing/store.js";
 import {
   abortEmbeddedPiRun,
   isEmbeddedPiRunActive,
@@ -1184,6 +1185,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         reason: "session-delete",
         emitHooks: emitLifecycleHooks,
       });
+      // Model Router: the chat's per-session route + any activation die with
+      // the session (the periodic sweep is only the backstop).
+      deleteSessionRoutingRows(target.canonicalKey ?? key);
     }
 
     respond(true, { ok: true, key: target.canonicalKey, deleted, archived }, undefined);

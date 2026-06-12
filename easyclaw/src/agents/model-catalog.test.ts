@@ -3,6 +3,7 @@ import type { OpenClawConfig } from "../config/config.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
 import {
+  __setModelCatalogAugmentForTest,
   __setModelCatalogImportForTest,
   loadModelCatalog,
   mergeConfiguredOptInProviderModels,
@@ -12,6 +13,32 @@ import {
   mockCatalogImportFailThenRecover,
   type PiSdkModule,
 } from "./model-catalog.test-harness.js";
+
+// These mocks MUST be registered here (vitest hoists vi.mock above this
+// file's imports) -- model-catalog.ts imports these modules statically, so a
+// vi.mock inside the imported test-harness module registers too late.
+//
+// Suppression + catalogue augmentation are hermetically stubbed out: the real
+// hooks live in provider plugins, and resolving them triggers bundled
+// extension discovery (a synchronous jiti compile that takes minutes on a
+// cold checkout and blocks even the test timeout). Catalogue curation is
+// plugin-owned (agency-agent plugin); this file only tests the
+// merge/normalisation logic in model-catalog.ts itself.
+vi.mock("./models-config.js", () => ({
+  ensureOpenClawModelsJson: vi.fn().mockResolvedValue({ agentDir: "/tmp", wrote: false }),
+}));
+
+vi.mock("./agent-paths.js", () => ({
+  resolveOpenClawAgentDir: () => "/tmp/openclaw",
+}));
+
+vi.mock("./model-suppression.runtime.js", () => ({
+  shouldSuppressBuiltInModel: () => false,
+}));
+
+vi.mock("../plugins/provider-runtime.runtime.js", () => ({
+  augmentModelCatalogWithProviderPlugins: async () => [],
+}));
 
 function mockPiDiscoveryModels(models: unknown[]) {
   __setModelCatalogImportForTest(
@@ -32,7 +59,14 @@ function mockSingleOpenAiCatalogModel() {
   mockPiDiscoveryModels([{ id: "gpt-4.1", provider: "openai", name: "GPT-4.1" }]);
 }
 
-describe("loadModelCatalog", () => {
+// Timeout note: on a cold Windows checkout the FIRST test in this process
+// pays a one-off multi-minute cost (first touch of the heavy provider-runtime
+// module graph; observed ~330-390s, blocking enough that the default 120s
+// timeout cannot fire on time). Every boundary this file exercises is mocked
+// (see the vi.mock block above) and all assertions pass once warm, so the
+// raised ceiling only absorbs that environmental cold start -- it is not a
+// licence for slow tests.
+describe("loadModelCatalog", { timeout: 600_000 }, () => {
   installModelCatalogTestHooks();
 
   it("retries after import failure without poisoning the cache", async () => {
@@ -90,186 +124,148 @@ describe("loadModelCatalog", () => {
     }
   });
 
-  it("adds openai-codex/gpt-5.3-codex-spark when base gpt-5.4 exists", async () => {
+  // NOTE: catalogue curation -- curated model lists, withdrawn-model
+  // suppression (e.g. the retired gpt-5.x-codex variants), and forward-compat
+  // entries -- is owned by the agency-agent plugin (inject-curated-models +
+  // the easy-models extension), not by this module. The old tests asserting
+  // bundled-extension augmentation were removed when those hooks moved out.
+
+  it("overlays curated config fields onto models that also exist in the discovery registry", async () => {
+    // Haiku case: pi's bundled registry knows the id (no curated metadata),
+    // and the curated injector writes a config row for the SAME id carrying
+    // capabilities + display metadata. The discovered entry keeps the slot,
+    // but the curated fields must survive onto it.
     mockPiDiscoveryModels([
       {
-        id: "gpt-5.4",
-        provider: "openai-codex",
-        name: "GPT-5.3 Codex",
+        id: "claude-haiku-4-5-20251001",
+        provider: "anthropic",
+        name: "Claude Haiku 4.5",
         reasoning: true,
         contextWindow: 200000,
-        input: ["text"],
-      },
-      {
-        id: "gpt-5.2-codex",
-        provider: "openai-codex",
-        name: "GPT-5.2 Codex",
+        input: ["text", "image"],
       },
     ]);
 
-    const result = await loadModelCatalog({ config: {} as OpenClawConfig });
-    expect(result).toContainEqual(
-      expect.objectContaining({
-        provider: "openai-codex",
-        id: "gpt-5.3-codex-spark",
-      }),
+    const result = await loadModelCatalog({
+      config: {
+        models: {
+          providers: {
+            anthropic: {
+              baseUrl: "https://api.anthropic.com",
+              api: "anthropic-messages",
+              models: [
+                {
+                  id: "claude-haiku-4-5-20251001",
+                  name: "Claude Haiku 4.5",
+                  capabilities: { reasoning: "limited", chat: "native" },
+                  tagline: "Fastest, cheapest Claude",
+                  description: "Cheap and fast for plain chat.",
+                  releasedAt: "2025-10-15",
+                },
+              ],
+            },
+          },
+        },
+      } as unknown as OpenClawConfig,
+    });
+
+    const haiku = result.filter(
+      (m) => m.provider === "anthropic" && m.id === "claude-haiku-4-5-20251001",
     );
-    const spark = result.find((entry) => entry.id === "gpt-5.3-codex-spark");
-    expect(spark?.name).toBe("gpt-5.3-codex-spark");
-    expect(spark?.reasoning).toBe(true);
+    expect(haiku).toHaveLength(1);
+    expect(haiku[0]?.capabilities).toEqual({ reasoning: "limited", chat: "native" });
+    expect(haiku[0]?.tagline).toBe("Fastest, cheapest Claude");
+    expect(haiku[0]?.releasedAt).toBe("2025-10-15");
   });
 
-  it("filters stale openai gpt-5.3-codex-spark built-ins from the catalog", async () => {
+  it("overlays curated supplemental fields onto live-discovered duplicates and adds new rows", async () => {
+    // Gemini case: Google's models arrive via live discovery (bare rows), and
+    // the easy-models augment supplies the SAME ids enriched with agentic
+    // grades + display metadata. The duplicate must enrich the discovered row
+    // (not be dropped), while genuinely new curated ids still append.
     mockPiDiscoveryModels([
       {
-        id: "gpt-5.3-codex-spark",
-        provider: "openai",
-        name: "GPT-5.3 Codex Spark",
+        id: "gemini-3.1-pro-preview",
+        provider: "google",
+        name: "gemini-3.1-pro-preview",
         reasoning: true,
-        contextWindow: 128000,
+        contextWindow: 1_000_000,
         input: ["text", "image"],
-      },
-      {
-        id: "gpt-5.3-codex-spark",
-        provider: "azure-openai-responses",
-        name: "GPT-5.3 Codex Spark",
-        reasoning: true,
-        contextWindow: 128000,
-        input: ["text", "image"],
-      },
-      {
-        id: "gpt-5.3-codex-spark",
-        provider: "openai-codex",
-        name: "GPT-5.3 Codex Spark",
-        reasoning: true,
-        contextWindow: 128000,
-        input: ["text"],
       },
     ]);
+    const curatedSupplemental: ModelCatalogEntry[] = [
+      {
+        id: "gemini-3.1-pro-preview",
+        provider: "google",
+        name: "Gemini 3.1 Pro",
+        capabilities: { agentic: "native" },
+        tokenUsage: "average",
+        tagline: "Google's most advanced reasoning model",
+        recommended: true,
+      },
+      {
+        id: "gemini-3-flash-preview",
+        provider: "google",
+        name: "Gemini 3 Flash",
+        capabilities: { agentic: "limited", chat: "native" },
+        tokenUsage: "low",
+      },
+    ];
+    __setModelCatalogAugmentForTest(async () => curatedSupplemental);
+    try {
+      const result = await loadModelCatalog({ config: {} as OpenClawConfig });
 
-    const result = await loadModelCatalog({ config: {} as OpenClawConfig });
-    expect(result).not.toContainEqual(
-      expect.objectContaining({
-        provider: "openai",
-        id: "gpt-5.3-codex-spark",
-      }),
-    );
-    expect(result).not.toContainEqual(
-      expect.objectContaining({
-        provider: "azure-openai-responses",
-        id: "gpt-5.3-codex-spark",
-      }),
-    );
-    expect(result).toContainEqual(
-      expect.objectContaining({
-        provider: "openai-codex",
-        id: "gpt-5.3-codex-spark",
-      }),
-    );
+      const pro = result.filter((m) => m.provider === "google" && m.id === "gemini-3.1-pro-preview");
+      expect(pro).toHaveLength(1);
+      expect(pro[0]?.name).toBe("Gemini 3.1 Pro");
+      expect(pro[0]?.capabilities).toEqual({ agentic: "native" });
+      expect(pro[0]?.tokenUsage).toBe("average");
+      expect(pro[0]?.recommended).toBe(true);
+      // Discovery's real context window survives the overlay.
+      expect(pro[0]?.contextWindow).toBe(1_000_000);
+
+      const flash = result.find((m) => m.provider === "google" && m.id === "gemini-3-flash-preview");
+      expect(flash?.capabilities).toEqual({ agentic: "limited", chat: "native" });
+    } finally {
+      __setModelCatalogAugmentForTest();
+    }
   });
 
-  it("adds OpenAI forward-compat catalog entries when template models exist", async () => {
-    mockPiDiscoveryModels([
-      {
-        id: "gpt-5.2",
-        provider: "openai",
-        name: "GPT-5.2",
-        reasoning: true,
-        contextWindow: 1_050_000,
-        input: ["text", "image"],
-      },
-      {
-        id: "gpt-5.2-pro",
-        provider: "openai",
-        name: "GPT-5.2 Pro",
-        reasoning: true,
-        contextWindow: 1_050_000,
-        input: ["text", "image"],
-      },
-      {
-        id: "gpt-5-mini",
-        provider: "openai",
-        name: "GPT-5 mini",
-        reasoning: true,
-        contextWindow: 400_000,
-        input: ["text", "image"],
-      },
-      {
-        id: "gpt-5-nano",
-        provider: "openai",
-        name: "GPT-5 nano",
-        reasoning: true,
-        contextWindow: 400_000,
-        input: ["text", "image"],
-      },
-      {
-        id: "gpt-5.4",
-        provider: "openai-codex",
-        name: "GPT-5.3 Codex",
-        reasoning: true,
-        contextWindow: 272000,
-        input: ["text", "image"],
-      },
-    ]);
+  it("surfaces capabilities and display metadata from configured provider models", async () => {
+    mockSingleOpenAiCatalogModel();
 
-    const result = await loadModelCatalog({ config: {} as OpenClawConfig });
+    const result = await loadModelCatalog({
+      config: {
+        models: {
+          providers: {
+            kilocode: {
+              baseUrl: "https://api.kilo.ai/api/gateway/",
+              api: "openai-completions",
+              models: [
+                {
+                  id: "google/gemini-3-pro-preview",
+                  name: "Gemini 3 Pro Preview",
+                  capabilities: {
+                    chat: "native",
+                    reasoning: "limited",
+                    coding: "very-good", // invalid grade -- must be dropped
+                  },
+                  releasedAt: "2025-11-18",
+                  tagline: "Gemini 3 flagship reasoning model",
+                  description: "  Strong multimodal reasoning with a 1M-token context.  ",
+                },
+              ],
+            },
+          },
+        },
+      } as unknown as OpenClawConfig,
+    });
 
-    expect(result).toContainEqual(
-      expect.objectContaining({
-        provider: "openai",
-        id: "gpt-5.5",
-        name: "gpt-5.5",
-      }),
-    );
-    expect(result).toContainEqual(
-      expect.objectContaining({
-        provider: "openai",
-        id: "gpt-5.5-pro",
-        name: "gpt-5.5-pro",
-      }),
-    );
-    expect(result).toContainEqual(
-      expect.objectContaining({
-        provider: "openai",
-        id: "gpt-5.4",
-        name: "gpt-5.4",
-      }),
-    );
-    expect(result).toContainEqual(
-      expect.objectContaining({
-        provider: "openai",
-        id: "gpt-5.4-pro",
-        name: "gpt-5.4-pro",
-      }),
-    );
-    expect(result).toContainEqual(
-      expect.objectContaining({
-        provider: "openai",
-        id: "gpt-5.4-mini",
-        name: "gpt-5.4-mini",
-      }),
-    );
-    expect(result).toContainEqual(
-      expect.objectContaining({
-        provider: "openai",
-        id: "gpt-5.4-nano",
-        name: "gpt-5.4-nano",
-      }),
-    );
-    expect(result).toContainEqual(
-      expect.objectContaining({
-        provider: "openai-codex",
-        id: "gpt-5.5",
-        name: "gpt-5.5",
-      }),
-    );
-    expect(result).toContainEqual(
-      expect.objectContaining({
-        provider: "openai-codex",
-        id: "gpt-5.4",
-        name: "gpt-5.4",
-      }),
-    );
+    const entry = result.find((m) => m.id === "google/gemini-3-pro-preview");
+    expect(entry?.capabilities).toEqual({ chat: "native", reasoning: "limited" });
+    expect(entry?.releasedAt).toBe("2025-11-18");
+    expect(entry?.tagline).toBe("Gemini 3 flagship reasoning model");
+    expect(entry?.description).toBe("Strong multimodal reasoning with a 1M-token context.");
   });
 
   it("merges configured models for opted-in non-pi-native providers", async () => {
@@ -308,37 +304,10 @@ describe("loadModelCatalog", () => {
     );
   });
 
-  it("does not merge configured models for providers that are not opted in", async () => {
-    mockSingleOpenAiCatalogModel();
-
-    const result = await loadModelCatalog({
-      config: {
-        models: {
-          providers: {
-            qianfan: {
-              baseUrl: "https://qianfan.baidubce.com/v2",
-              api: "openai-completions",
-              models: [
-                {
-                  id: "deepseek-v3.2",
-                  name: "DEEPSEEK V3.2",
-                  reasoning: true,
-                  input: ["text"],
-                  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-                  contextWindow: 98304,
-                  maxTokens: 32768,
-                },
-              ],
-            },
-          },
-        },
-      } as OpenClawConfig,
-    });
-
-    expect(
-      result.some((entry) => entry.provider === "qianfan" && entry.id === "deepseek-v3.2"),
-    ).toBe(false);
-  });
+  // NOTE: the old "not opted in" allowlist gate was replaced by provider-plugin
+  // suppression (G1 fork patch 2026-06-04, see mergeConfiguredOptInProviderModels):
+  // every configured model merges unless a plugin hook suppresses it. The
+  // suppression behaviour is covered by the cloud-ollama curation tests below.
 
   it("does not duplicate opted-in configured models already present in ModelRegistry", async () => {
     mockPiDiscoveryModels([

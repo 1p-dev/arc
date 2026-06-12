@@ -99,9 +99,12 @@ function showGatewayReconnectedToast(reconnectedAt: string, uiStale: boolean): v
         "div",
         {
           role: "status",
+          // Click anywhere on the toast to dismiss it, not just the X. Inner
+          // buttons stop propagation so they keep their own behaviour.
+          onClick: () => toast.dismiss(id),
           className:
             "relative flex w-[min(360px,86vw)] items-start gap-3 rounded-lg border border-border " +
-            "bg-background p-4 pr-9 shadow-lg",
+            "bg-background p-4 pr-9 shadow-lg cursor-pointer",
         },
         createElement(TriangleAlert, {
           className: "w-5 h-5 shrink-0 mt-0.5 text-amber-500",
@@ -126,7 +129,7 @@ function showGatewayReconnectedToast(reconnectedAt: string, uiStale: boolean): v
               "button",
               {
                 type: "button",
-                onClick: () => window.location.reload(),
+                onClick: (e: { stopPropagation: () => void }) => { e.stopPropagation(); window.location.reload(); },
                 className:
                   "mt-2.5 inline-flex items-center gap-1.5 rounded-md bg-destructive px-3 py-1.5 " +
                   "text-xs font-medium text-destructive-foreground hover:bg-destructive/90 transition-colors",
@@ -142,7 +145,7 @@ function showGatewayReconnectedToast(reconnectedAt: string, uiStale: boolean): v
           {
             type: "button",
             "aria-label": "Dismiss",
-            onClick: () => toast.dismiss(id),
+            onClick: (e: { stopPropagation: () => void }) => { e.stopPropagation(); toast.dismiss(id); },
             className:
               "absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-md " +
               "text-muted-foreground hover:bg-muted hover:text-foreground transition-colors",

@@ -1,0 +1,233 @@
+/**
+ * routing -- inspect and control the Model Router (which models serve which
+ * work) on this instance.
+ *
+ * Deliberately thin over the same gateway RPCs the Settings -> Routing UI
+ * uses; no local routing logic:
+ *   - `routing.get`: the full routing table (rules, lists, default chain).
+ *   - `routing.set`: replace the table (used here only for the narrow
+ *     set_default / set_agent helpers -- read-modify-write so other rules
+ *     are preserved; full rule authoring belongs in the UI or routing.set).
+ *   - `routing.test`: pure simulation -- which rule matches a context and
+ *     which models would run.
+ *   - `routing.session.set`: THIS session's per-chat route.
+ *
+ * set_default / set_agent change INSTANCE-WIDE routing; set_chat affects only
+ * the calling session. All changes apply from the next message -- no restart.
+ */
+
+import { withLoopbackGateway } from "../gateway-loopback.js";
+
+function ok(data: Record<string, unknown>) {
+  return { status: "ok", ...data };
+}
+function err(code: string, message: string) {
+  return { status: "error", error: code, message };
+}
+
+type ListRef = { list: string } | { models: string[] };
+
+interface RoutingRule {
+  id: string;
+  enabled?: boolean;
+  when: Array<{ provider: string; op?: string; value: string | string[] }>;
+  role?: string;
+  use: ListRef;
+}
+
+interface RoutingTable {
+  lists?: Record<string, { label?: string; models: string[] }>;
+  rules?: RoutingRule[];
+  default?: ListRef;
+  migratedFrom?: string;
+}
+
+function listRefModels(table: RoutingTable, use: ListRef | undefined): string[] {
+  if (!use) return [];
+  if ("models" in use) return use.models;
+  return table.lists?.[use.list]?.models ?? [];
+}
+
+async function getTable(): Promise<RoutingTable> {
+  return withLoopbackGateway(async (client) => {
+    const payload = await client.request<{ table?: RoutingTable }>("routing.get", {});
+    return payload?.table ?? {};
+  });
+}
+
+async function setTable(table: RoutingTable): Promise<void> {
+  await withLoopbackGateway(async (client) => {
+    await client.request("routing.set", { table });
+  });
+}
+
+function parseModels(params: Record<string, unknown>): string[] | null {
+  if (!Array.isArray(params.models)) return null;
+  const models = params.models.map((m) => String(m ?? "").trim()).filter(Boolean);
+  return models;
+}
+
+/**
+ * Warn when a chain being written contains NON-AGENTIC models (curated
+ * `capabilities.agentic === "limited"`): they cannot reliably drive
+ * tool-using agent loops, so routing autonomous work at them is usually a
+ * mistake. Best-effort -- a catalogue read failure never blocks the write.
+ */
+async function nonAgenticWarning(models: string[]): Promise<string | undefined> {
+  if (models.length === 0) return undefined;
+  try {
+    const catalog = await withLoopbackGateway(async (client) => {
+      const payload = await client.request<{
+        models?: Array<{ id: string; provider: string; capabilities?: Record<string, string> }>;
+      }>("models.list", {});
+      return Array.isArray(payload?.models) ? payload.models : [];
+    });
+    const flagged = models.filter((ref) => {
+      const m = catalog.find((c) => `${c.provider}/${c.id}` === ref || c.id === ref);
+      return m?.capabilities?.agentic === "limited" || m?.capabilities?.agentic === "unsupported";
+    });
+    if (flagged.length === 0) return undefined;
+    return (
+      `WARNING: ${flagged.join(", ")} ${flagged.length === 1 ? "is" : "are"} NOT agentic ` +
+      "(specialised or weak with tools/reasoning). Runs routed here may fail to drive tools " +
+      "or multi-step work. Keep non-agentic models for narrow, single-shot routes; confirm " +
+      "with the operator before using this chain for agents, jobs, or flows."
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
+  const registrationSessionKey =
+    typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
+  return {
+    name: "routing",
+    label: "Model routing (rules / chains / simulate)",
+    description:
+      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel; first match wins; each route is an ordered chain of primary + fallbacks). action=get (default): the full routing table. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel. action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_chat: route THIS chat through models (empty list clears it). Changes apply from the next message; chains are 'provider/model-id' strings in priority order. Use the models tool to see what's available.",
+    parameters: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["get", "simulate", "set_default", "set_agent", "set_chat"],
+          description: "What to do. Defaults to 'get'.",
+        },
+        models: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "set_* only: ordered chain, primary first (e.g. ['anthropic/claude-opus-4-8', 'openai/gpt-5.5']). Empty list clears the route.",
+        },
+        agentId: {
+          type: "string",
+          description: "set_agent: target agent. simulate: agent in the simulated context.",
+        },
+        surface: { type: "string", description: "simulate only." },
+        taskKind: { type: "string", description: "simulate only (job/flow/run)." },
+        jobId: { type: "string", description: "simulate only." },
+        flowId: { type: "string", description: "simulate only." },
+        channel: { type: "string", description: "simulate only (message channel id)." },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>, ctx?: any) {
+      const sessionKey =
+        (typeof ctx?.sessionKey === "string" && ctx.sessionKey) || registrationSessionKey;
+      const action = typeof params.action === "string" ? params.action : "get";
+      try {
+        switch (action) {
+          case "get": {
+            const table = await getTable();
+            return ok({
+              table,
+              defaultChain: listRefModels(table, table.default),
+              note: "Rules are checked top to bottom; the first match decides the chain. No match = default chain; no default = newest model from connected providers.",
+            });
+          }
+          case "simulate": {
+            const context: Record<string, unknown> = {};
+            for (const key of ["agentId", "surface", "taskKind", "jobId", "flowId"]) {
+              if (typeof params[key] === "string" && params[key]) context[key] = params[key];
+            }
+            if (typeof params.channel === "string" && params.channel) {
+              context.messageChannel = params.channel;
+            }
+            if (context.surface === "voice") context.voiceMode = true;
+            const route = await withLoopbackGateway(async (client) =>
+              client.request("routing.test", { context }),
+            );
+            return ok({ route });
+          }
+          case "set_default": {
+            const models = parseModels(params);
+            if (!models) return err("invalid_params", "set_default needs models: string[]");
+            const table = await getTable();
+            if (models.length === 0) {
+              delete table.default;
+            } else if (table.default && "list" in table.default) {
+              const id = table.default.list;
+              table.lists = { ...table.lists, [id]: { ...(table.lists?.[id] ?? {}), models } };
+            } else {
+              table.default = { models };
+            }
+            await setTable(table);
+            return ok({ defaultChain: models, warning: await nonAgenticWarning(models) });
+          }
+          case "set_agent": {
+            const agentId = typeof params.agentId === "string" ? params.agentId.trim() : "";
+            const models = parseModels(params);
+            if (!agentId || !models) {
+              return err("invalid_params", "set_agent needs agentId and models: string[]");
+            }
+            const table = await getTable();
+            const rules = [...(table.rules ?? [])];
+            const idx = rules.findIndex(
+              (rule) =>
+                rule.when.length === 1 &&
+                rule.when[0]?.provider === "agent" &&
+                (Array.isArray(rule.when[0]?.value)
+                  ? rule.when[0].value[0]
+                  : rule.when[0]?.value) === agentId,
+            );
+            if (models.length === 0) {
+              if (idx >= 0) rules.splice(idx, 1);
+            } else {
+              const rule: RoutingRule = {
+                id: idx >= 0 ? rules[idx].id : `agent-${agentId}`,
+                when: [{ provider: "agent", value: agentId }],
+                role: idx >= 0 ? rules[idx].role : undefined,
+                use: { models },
+              };
+              if (idx >= 0) rules[idx] = rule;
+              else rules.push(rule);
+            }
+            await setTable({ ...table, rules });
+            return ok({ agentId, chain: models, warning: await nonAgenticWarning(models) });
+          }
+          case "set_chat": {
+            if (!sessionKey) return err("no_session", "No calling session to scope the route to.");
+            const models = parseModels(params);
+            if (!models) return err("invalid_params", "set_chat needs models: string[]");
+            await withLoopbackGateway(async (client) => {
+              await client.request("routing.session.set", {
+                sessionKey,
+                use: models.length === 0 ? null : { models },
+              });
+            });
+            return ok({
+              sessionKey,
+              chain: models,
+              note: models.length === 0 ? "Per-chat route cleared." : "This chat now uses its own chain.",
+              warning: await nonAgenticWarning(models),
+            });
+          }
+          default:
+            return err("invalid_action", `Unknown action: ${action}`);
+        }
+      } catch (e) {
+        return err("routing_failed", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}

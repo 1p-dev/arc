@@ -625,6 +625,21 @@ export default function Dashboard() {
   // Pick up session key from /chat/... URL and load it
   const sessionConsumedRef = useRef<string | null>(null);
 
+  // The agent we INTEND to be selected, by id. selectedIndex is positional,
+  // and the agents array can re-order between monitor refreshes (recency
+  // ranking) -- without this pin, "main" visibly flicks to whatever agent
+  // lands on the old index (live hit: new chat briefly showed main, then
+  // snapped to coordinator). Every explicit selection records the id here;
+  // the effect below re-aligns the index whenever the list moves under it.
+  const intendedAgentIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const intended = intendedAgentIdRef.current;
+    if (!intended || agents.length === 0) return;
+    if (agents[selectedIndex]?.id === intended) return;
+    const idx = agents.findIndex((a) => a.id === intended);
+    if (idx >= 0) setSelectedIndex(idx);
+  }, [agents, selectedIndex]);
+
   useEffect(() => {
     if (!sessionKeyFromPath || agents.length === 0) return;
     if (sessionConsumedRef.current === sessionKeyFromPath) return;
@@ -633,6 +648,7 @@ export default function Dashboard() {
     // Auto-select the agent that matches the session key
     const agentId = parseAgentIdFromKey(sessionKeyFromPath);
     if (agentId) {
+      intendedAgentIdRef.current = agentId;
       const idx = agents.findIndex((a) => a.id === agentId);
       if (idx >= 0) setSelectedIndex(idx);
     }
@@ -654,9 +670,29 @@ export default function Dashboard() {
       navigate("/chat", { replace: true });
       return;
     }
+    intendedAgentIdRef.current = newChatAgentId;
     const idx = agents.findIndex((a) => a.id === newChatAgentId);
     if (idx >= 0) setSelectedIndex(idx);
   }, [newChatAgentId, agents, navigate]);
+
+  // A blank chat composes for MAIN. selectedIndex starts at 0 -- whatever
+  // agent the gateway happened to list first (often the coordinator) -- so
+  // without this a fresh "/" load, or a "New chat" from any surface, starts
+  // on the wrong agent. (Setting the context's selectedAgentId in resetChat
+  // is not enough: this page's own index drives the composer and an effect
+  // republishes it over the context value.) Runs once per chatNonce: on the
+  // first agents load and again after every resetChat. Deep links
+  // (/chat/<key>, /chat/<agent-id>) and restored sessions keep their own
+  // agent; a manual pick is never overridden (the nonce is already consumed).
+  const defaultedNonceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (agents.length === 0 || defaultedNonceRef.current === chatNonce) return;
+    defaultedNonceRef.current = chatNonce;
+    if (sessionKeyFromPath || newChatAgentId || activeSession?.agentId) return;
+    intendedAgentIdRef.current = "main";
+    const idx = agents.findIndex((a) => a.id === "main");
+    if (idx >= 0) setSelectedIndex(idx);
+  }, [agents, chatNonce, sessionKeyFromPath, newChatAgentId, activeSession?.agentId]);
 
 
   // Helper: reset chat and clear session from URL
@@ -685,6 +721,7 @@ export default function Dashboard() {
   // Sync dropdown when activeSession changes (e.g. loading a former session)
   useEffect(() => {
     if (!activeSession?.agentId || agents.length === 0) return;
+    intendedAgentIdRef.current = activeSession.agentId;
     const idx = agents.findIndex((a) => a.id === activeSession.agentId);
     if (idx >= 0 && idx !== selectedIndex) setSelectedIndex(idx);
   }, [activeSession?.agentId, agents, selectedIndex]);
@@ -837,9 +874,13 @@ export default function Dashboard() {
   const effectiveAgentId = parseAgentIdFromKey(renderSessionKey ?? "") ?? selected?.id ?? "none";
 
   const handleAgentSelect = (index: number) => {
+    intendedAgentIdRef.current = agents[index]?.id ?? null;
     setSelectedIndex(index);
     setStartedSessionKey(null);
     setFrozenRuntimeKey(null);
+    // resetChat() bumps chatNonce, which would let the default-to-main
+    // effect override this explicit pick -- pre-consume the next nonce.
+    defaultedNonceRef.current = chatNonce + 1;
     resetChat();
     // Preserve flow-edit context: switching agent rewires the session
     // key to the new agent but keeps the flow params + deterministic

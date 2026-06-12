@@ -141,6 +141,24 @@ import {
   LogsTailResultSchema,
   type ModelsListParams,
   ModelsListParamsSchema,
+  type RoutingActivateParams,
+  RoutingActivateParamsSchema,
+  type RoutingDeactivateParams,
+  RoutingDeactivateParamsSchema,
+  type RoutingFlagshipsParams,
+  RoutingFlagshipsParamsSchema,
+  type RoutingGetParams,
+  RoutingGetParamsSchema,
+  type RoutingProvidersParams,
+  RoutingProvidersParamsSchema,
+  type RoutingSessionGetParams,
+  RoutingSessionGetParamsSchema,
+  type RoutingSessionSetParams,
+  RoutingSessionSetParamsSchema,
+  type RoutingSetParams,
+  RoutingSetParamsSchema,
+  type RoutingTestParams,
+  RoutingTestParamsSchema,
   type NodeDescribeParams,
   NodeDescribeParamsSchema,
   type NodeEventParams,
@@ -404,6 +422,27 @@ export const validateChannelsLogoutParams = ajv.compile<ChannelsLogoutParams>(
   ChannelsLogoutParamsSchema,
 );
 export const validateModelsListParams = ajv.compile<ModelsListParams>(ModelsListParamsSchema);
+export const validateRoutingGetParams = ajv.compile<RoutingGetParams>(RoutingGetParamsSchema);
+export const validateRoutingSetParams = ajv.compile<RoutingSetParams>(RoutingSetParamsSchema);
+export const validateRoutingTestParams = ajv.compile<RoutingTestParams>(RoutingTestParamsSchema);
+export const validateRoutingProvidersParams = ajv.compile<RoutingProvidersParams>(
+  RoutingProvidersParamsSchema,
+);
+export const validateRoutingFlagshipsParams = ajv.compile<RoutingFlagshipsParams>(
+  RoutingFlagshipsParamsSchema,
+);
+export const validateRoutingSessionGetParams = ajv.compile<RoutingSessionGetParams>(
+  RoutingSessionGetParamsSchema,
+);
+export const validateRoutingSessionSetParams = ajv.compile<RoutingSessionSetParams>(
+  RoutingSessionSetParamsSchema,
+);
+export const validateRoutingActivateParams = ajv.compile<RoutingActivateParams>(
+  RoutingActivateParamsSchema,
+);
+export const validateRoutingDeactivateParams = ajv.compile<RoutingDeactivateParams>(
+  RoutingDeactivateParamsSchema,
+);
 export const validateSkillsStatusParams = ajv.compile<SkillsStatusParams>(SkillsStatusParamsSchema);
 export const validateToolsCatalogParams = ajv.compile<ToolsCatalogParams>(ToolsCatalogParamsSchema);
 export const validateSkillsBinsParams = ajv.compile<SkillsBinsParams>(SkillsBinsParamsSchema);

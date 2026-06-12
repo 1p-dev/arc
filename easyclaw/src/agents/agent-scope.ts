@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { OpenClawConfig } from "../config/config.js";
-import { resolveAgentModelFallbackValues } from "../config/model-input.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
@@ -11,6 +10,7 @@ import {
   resolveAgentIdFromSessionKey,
 } from "../routing/session-key.js";
 import { resolveUserPath } from "../utils.js";
+import { resolveRoute } from "./routing/router.js";
 import { normalizeSkillFilter } from "./skills/filter.js";
 import { resolveDefaultAgentWorkspaceDir } from "./workspace.js";
 const log = createSubsystemLogger("agent-scope");
@@ -157,38 +157,29 @@ export function resolveAgentSkillsFilter(
   return normalizeSkillFilter(resolveAgentConfig(cfg, agentId)?.skills);
 }
 
-function resolveModelPrimary(raw: unknown): string | undefined {
-  if (typeof raw === "string") {
-    const trimmed = raw.trim();
-    return trimmed || undefined;
-  }
-  if (!raw || typeof raw !== "object") {
-    return undefined;
-  }
-  const primary = (raw as { primary?: unknown }).primary;
-  if (typeof primary !== "string") {
-    return undefined;
-  }
-  const trimmed = primary.trim();
-  return trimmed || undefined;
-}
+// Model choice is owned by the Model Router (src/agents/routing/) -- the
+// helpers below are compat accessors over resolveRoute so existing callers
+// (status displays, cron, auto-reply) share one resolution path. The legacy
+// config keys (agents.defaults.model / agents.list[].model) are deprecated and
+// unread; the boot migration moves them into the routing store.
 
+/** Primary from a rule scoped to this agent (undefined when only default/platform routing applies). */
 export function resolveAgentExplicitModelPrimary(
   cfg: OpenClawConfig,
   agentId: string,
 ): string | undefined {
-  const raw = resolveAgentConfig(cfg, agentId)?.model;
-  return resolveModelPrimary(raw);
+  const route = resolveRoute({ cfg, context: { agentId: normalizeAgentId(agentId) } });
+  return route.source === "rule" ? `${route.primary.provider}/${route.primary.model}` : undefined;
 }
 
 export function resolveAgentEffectiveModelPrimary(
   cfg: OpenClawConfig,
   agentId: string,
 ): string | undefined {
-  return (
-    resolveAgentExplicitModelPrimary(cfg, agentId) ??
-    resolveModelPrimary(cfg.agents?.defaults?.model)
-  );
+  const route = resolveRoute({ cfg, context: { agentId: normalizeAgentId(agentId) } });
+  return route.source === "platform"
+    ? undefined
+    : `${route.primary.provider}/${route.primary.model}`;
 }
 
 // Backward-compatible alias. Prefer explicit/effective helpers at new call sites.
@@ -196,19 +187,13 @@ export function resolveAgentModelPrimary(cfg: OpenClawConfig, agentId: string): 
   return resolveAgentExplicitModelPrimary(cfg, agentId);
 }
 
+/** Fallback chain from a rule scoped to this agent (undefined when no rule matched). */
 export function resolveAgentModelFallbacksOverride(
   cfg: OpenClawConfig,
   agentId: string,
 ): string[] | undefined {
-  const raw = resolveAgentConfig(cfg, agentId)?.model;
-  if (!raw || typeof raw === "string") {
-    return undefined;
-  }
-  // Important: treat an explicitly provided empty array as an override to disable global fallbacks.
-  if (!Object.hasOwn(raw, "fallbacks")) {
-    return undefined;
-  }
-  return Array.isArray(raw.fallbacks) ? raw.fallbacks : undefined;
+  const route = resolveRoute({ cfg, context: { agentId: normalizeAgentId(agentId) } });
+  return route.source === "rule" ? route.fallbacks : undefined;
 }
 
 export function resolveFallbackAgentId(params: {
@@ -222,6 +207,11 @@ export function resolveFallbackAgentId(params: {
   return resolveAgentIdFromSessionKey(params.sessionKey);
 }
 
+/**
+ * Routed fallback chain for a run (rules + default + per-chat all considered).
+ * Always defined when cfg is present, so runWithModelFallback never falls back
+ * to reading the deprecated config keys.
+ */
 export function resolveRunModelFallbacksOverride(params: {
   cfg: OpenClawConfig | undefined;
   agentId?: string | null;
@@ -230,10 +220,14 @@ export function resolveRunModelFallbacksOverride(params: {
   if (!params.cfg) {
     return undefined;
   }
-  return resolveAgentModelFallbacksOverride(
-    params.cfg,
-    resolveFallbackAgentId({ agentId: params.agentId, sessionKey: params.sessionKey }),
-  );
+  const route = resolveRoute({
+    cfg: params.cfg,
+    context: {
+      agentId: resolveFallbackAgentId({ agentId: params.agentId, sessionKey: params.sessionKey }),
+      sessionId: params.sessionKey ?? undefined,
+    },
+  });
+  return route.fallbacks;
 }
 
 export function hasConfiguredModelFallbacks(params: {
@@ -241,22 +235,7 @@ export function hasConfiguredModelFallbacks(params: {
   agentId?: string | null;
   sessionKey?: string | null;
 }): boolean {
-  const fallbacksOverride = resolveRunModelFallbacksOverride(params);
-  const defaultFallbacks = resolveAgentModelFallbackValues(params.cfg?.agents?.defaults?.model);
-  return (fallbacksOverride ?? defaultFallbacks).length > 0;
-}
-
-export function resolveEffectiveModelFallbacks(params: {
-  cfg: OpenClawConfig;
-  agentId: string;
-  hasSessionModelOverride: boolean;
-}): string[] | undefined {
-  const agentFallbacksOverride = resolveAgentModelFallbacksOverride(params.cfg, params.agentId);
-  if (!params.hasSessionModelOverride) {
-    return agentFallbacksOverride;
-  }
-  const defaultFallbacks = resolveAgentModelFallbackValues(params.cfg.agents?.defaults?.model);
-  return agentFallbacksOverride ?? defaultFallbacks;
+  return (resolveRunModelFallbacksOverride(params) ?? []).length > 0;
 }
 
 export function resolveAgentWorkspaceDir(cfg: OpenClawConfig, agentId: string) {

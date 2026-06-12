@@ -11,7 +11,8 @@ import { FullscreenMdEditor } from "@/components/FullscreenMdEditor";
 import { AvatarUpload } from "@/components/AvatarUpload";
 import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
-import { toModelList, fromModelList, parseModelConfig, modelListsEqual, type ModelConfig } from "@/components/model-routing";
+import { modelListsEqual } from "@/components/model-routing";
+import { findAgentRule, listRefModels, useRoutingApi, withAgentRule } from "@/gateway/routing";
 import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, useAgentSessions, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent, getSkillDefaults, saveSkillsConfig, useAgentTags, useAllTags, setAgentTagsRpc } from "@/monitors/hooks";
 import type { SkillsConfig } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
@@ -106,6 +107,7 @@ export default function AgentDetail() {
   // useAgentFiles still needed for page-level loading state
   const { files, loading } = useAgentFiles(agentId);
   const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
+  const routingApi = useRoutingApi();
   const sessionsState = useAgentSessions(agentId);
   const allSkills = useSkillList();
   const api = useJobsApi();
@@ -341,22 +343,23 @@ export default function AgentDetail() {
     }
   };
 
-  // Load the full per-agent model config (primary + fallbacks) from gateway config
+  // Load the agent's model chain from the Model Router (the rule scoped to
+  // this agent in the routing store -- replaces the old agents.list[].model
+  // config key, which is migrated and no longer read).
   useEffect(() => {
     if (!agentId || gwStatus !== "connected") return;
     let cancelled = false;
     setModelListLoading(true);
-    gw.request("config.get", {}).then((res) => {
-      if (cancelled || !res.ok) { setModelListLoading(false); return; }
-      const payload = res.payload as { config?: { agents?: { list?: Array<{ id: string; model?: string | ModelConfig }> } } };
-      const entry = payload.config?.agents?.list?.find((a) => a.id === agentId);
-      const list = toModelList(parseModelConfig(entry?.model));
+    routingApi.getTable().then((table) => {
+      if (cancelled) { return; }
+      const rule = findAgentRule(table, agentId);
+      const list = listRefModels(table, rule?.use);
       serverModelList.current = list;
       setAgentModelList(list);
       setModelListLoading(false);
     }).catch(() => { if (!cancelled) setModelListLoading(false); });
     return () => { cancelled = true; };
-  }, [agentId, gwStatus, gw]);
+  }, [agentId, gwStatus, routingApi]);
 
   const agentModelDirty = !modelListsEqual(agentModelList, serverModelList.current);
 
@@ -364,23 +367,10 @@ export default function AgentDetail() {
     if (!agentId) return;
     setModelSaving(true);
     try {
-      const configRes = await gw.request("config.get", {});
-      if (!configRes.ok) throw new Error("Failed to read config");
-      const baseHash = (configRes.payload as { hash?: string }).hash;
-      const cfg = fromModelList(agentModelList);
-      const modelValue: unknown = cfg.primary
-        ? { primary: cfg.primary, ...(cfg.fallbacks?.length ? { fallbacks: cfg.fallbacks } : {}) }
-        : null;
-      const patch = { agents: { list: [{ id: agentId, model: modelValue }] } };
-      // [g1-patch] config.patch requires acknowledged_skills_loaded:true;
-      // the UI acknowledges on the operator's behalf (human-supervised).
-      const patchParams: Record<string, unknown> = {
-        raw: JSON.stringify(patch),
-        acknowledged_skills_loaded: true,
-      };
-      if (baseHash) patchParams.baseHash = baseHash;
-      const patchRes = await gw.request("config.patch", patchParams);
-      if (!patchRes.ok) throw new Error((patchRes.error as { message?: string })?.message ?? "Patch failed");
+      // Read-modify-write the routing table: upsert (or drop, when emptied)
+      // the agent-scoped rule. Applies on the next message -- no restart.
+      const table = await routingApi.getTable();
+      await routingApi.setTable(withAgentRule(table, agentId, agentModelList));
       serverModelList.current = [...agentModelList];
       await agentsMonitor.refresh();
       toast.success(agentModelList.length > 0 ? `Model routing updated` : "Model cleared (using default)");

@@ -60,7 +60,7 @@ Routes not in the sidebar but reachable from the UI:
 | `/workspaces/:workspaceId` | **Workspace files** — drag-and-drop file manager, file viewer, Fold panel (attach / detach / reindex / search / stats). |
 | `/manage/flows/:runId` | **Flow run detail** — live visualiser + right rail with run metadata, source/build traceability, inputs, progress, saved result, and event log. Events and step rows pan the canvas to the matching card when step information is available. |
 | `/search` | Dashboard / global search — active-job count, unread messages, recent agents, cross-index search box. |
-| `/settings/*` | **Settings** — tabs for Providers (credentials), Models (defaults + freshness), Voice (health + per-voice), Appearance (theme, dev mode, site name), Search (Session Index config), plus a gateway restart action. |
+| `/settings/*` | **Settings** — tabs for Providers (credentials + auth-profile order), Models (the Model Router: `/settings/models` default chain, `/settings/models/routing` rules + simulator), Voice (health + per-voice), Appearance (theme, dev mode, site name), Search (Session Index config), plus a gateway restart action. |
 
 ## The chat page in detail
 
@@ -78,8 +78,8 @@ The chat page is the default and the one the user spends most time on.
 
 Settings (`/settings`) is tabbed:
 
-- **Providers** — connect LLM providers (token paste / OAuth / CLI / custom API key). Test credentials via the passthrough agent. See which providers have OAuth refresh available.
-- **Models** — pick global default model, manage per-provider freshness rules (what shows in the picker), reorder provider auth profiles when a provider has multiple.
+- **Providers** — connect LLM providers (token paste / OAuth / CLI / custom API key). Test credentials via the passthrough agent. See which providers have OAuth refresh available. Reorder provider auth profiles when a provider has multiple.
+- **Models** — the Model Router. "Default" sub-tab (`/settings/models`): the catch-all chain (primary + fallbacks, drag to reorder). "Advanced Routing" (`/settings/models/routing`): ordered first-match rules (conditions on agent / surface / voice / task / job / flow / channel AND together; rows drag to reorder, switch to enable, pencil opens the rule editor modal), per-rule roles with red warnings for weak models, and named lists. "Simulate" (`/settings/models/simulate`): try a context and see which rule matches. Changes apply on the next message — no restart.
 - **Voice** — ElevenLabs health, default voice assignments per agent, voice config.
 - **Appearance** — theme (light / dark), site name + description, developer mode toggle.
 - **Search** — Session Index configuration (reindex, limits).

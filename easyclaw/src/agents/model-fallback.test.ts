@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
@@ -10,20 +10,26 @@ import { saveAuthProfileStore } from "./auth-profiles.js";
 import { AUTH_STORE_VERSION } from "./auth-profiles/constants.js";
 import { isAnthropicBillingError } from "./live-auth-keys.js";
 import { runWithImageModelFallback, runWithModelFallback } from "./model-fallback.js";
-import { makeModelFallbackCfg } from "./test-helpers/model-fallback-config-fixture.js";
+import {
+  makeModelFallbackCfg,
+  resetModelFallbackFixture,
+  seedRoutingDefaultChain,
+} from "./test-helpers/model-fallback-config-fixture.js";
 
 const makeCfg = makeModelFallbackCfg;
 
+afterEach(() => {
+  resetModelFallbackFixture();
+});
+
+/**
+ * A chain with only one entry: under the Model Router there is no separate
+ * "fallbacks without a primary" shape -- the first chain entry IS the
+ * primary, and runs on another model fall back into the chain.
+ */
 function makeFallbacksOnlyCfg(): OpenClawConfig {
-  return {
-    agents: {
-      defaults: {
-        model: {
-          fallbacks: ["openai/gpt-5.2"],
-        },
-      },
-    },
-  } as OpenClawConfig;
+  seedRoutingDefaultChain(["openai/gpt-5.2"]);
+  return {} as OpenClawConfig;
 }
 
 function makeProviderFallbackCfg(provider: string): OpenClawConfig {

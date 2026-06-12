@@ -19,11 +19,22 @@ A model the operator can pick or an agent can run is the product of three on-dis
 
 ## The three sources of truth (on disk)
 
-1. **`openclaw.json` → `models.providers.<provider>.models[]`** — config-declared models. The plugin injects curated rows here for `anthropic`, `openai`, `openai-codex` so their default models stay dispatchable (see `inject-curated-models`). A model present here is dispatchable; a model *referenced* (a pin, a fallback, `agents.defaults.model`) but not present anywhere resolves to `Unknown model: <provider>/<id>`.
+1. **`openclaw.json` → `models.providers.<provider>.models[]`** — config-declared models. The plugin injects curated rows here for `anthropic`, `openai`, `openai-codex`, `cloud-ollama` so their default models stay dispatchable (see `inject-curated-models`; the row data is authored once in the plugin's `easy-models/catalog.ts`). A model present here is dispatchable; a model *referenced* (a session pin, or a Model Router chain — routing rules/lists live in the gateway's routing store, not config; see the `routing` tool) but not present anywhere resolves to `Unknown model: <provider>/<id>`.
 2. **`auth-profiles.json`** (canonical: `agents/default/agent/auth-profiles.json`, symlinked from every agent) — the credentials. A provider with no usable profile is "not connected"; its models should not be offered.
 3. **Plugin-curated provider hooks** (`easy-models` extension, `registerProvider`) — these own `xai` and `google` entirely at runtime (not in config) and curate `anthropic`/`openai`/`openai-codex` on top of config. `augmentModelCatalog` adds the curated set; `suppressBuiltInModel` hides everything outside it. This is why a provider's raw `/v1/models` list (full of dated snapshots and retired aliases) is NOT what the picker shows — the curated set is.
 
 Key consequence: **the picker and the dispatch resolver can disagree.** If a stale config row or a cache lists a model that the curation suppresses from dispatch, the operator can *pick* it and then get `Unknown model` on send. The fix is to make them agree — usually by flushing caches, sometimes by removing a stale config row.
+
+## Curated metadata on each row (capabilities, recommended, usage)
+
+Curated rows in `easy-models/catalog.ts` carry, beyond dispatch fields, the metadata that drives selection and the pickers (all flow over `models.list` to the UI and the `models` tool):
+
+- **`capabilities`** — role grades, each `native|limited|unsupported`. The KEY one is **`agentic`**: `limited` means the model cannot reliably drive autonomous tool-using loops (a coding specialist, a weak/small tier, a vision model, a no-thinking model). Such a model is warned in pickers and never chosen as an implicit routing default. Other keys grade `tool-use` / `coding` / `reasoning` / `vision` / `chat` / `passthrough`. Every curated row gets an explicit `agentic` grade (`native` is defaulted in the projection; rows override to `limited`).
+- **`recommended`** — exactly one per provider; the provider's default pick, what the implicit default leads with.
+- **`tokenUsage`** — `low|average|high`, relative cost WITHIN that provider (subscription quota for the subsidised subs — Claude / ChatGPT / xAI / Ollama Cloud — or API dollars otherwise).
+- **`releasedAt` / `tagline` / `description`** — display metadata (picker sort, the one-liner, the expanded detail).
+
+To change any of these, edit the row in `easy-models/catalog.ts` (single source) and redeploy the plugin; the boot inject reconciles existing config rows. The strict rules for the `agentic` grade live in that file's header — read them before re-grading.
 
 ## The caches in front of the truth
 

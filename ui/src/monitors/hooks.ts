@@ -259,12 +259,28 @@ export interface ModelChoice {
   provider: string;
   contextWindow?: number;
   reasoning?: boolean;
+  /** Supported input modalities (text/image/...) from the catalogue. */
+  input?: string[];
   /** Public release date (YYYY-MM-DD). Drives the picker sort order so
    *  newer models surface above older ones in the same family. Optional
    *  — the picker falls back to a version-from-id heuristic when this
    *  isn't set yet (e.g. before the gateway plugin is rebuilt to
    *  populate it). */
   releasedAt?: string;
+  /** Model Router role suitability grades from the curated catalogue.
+   *  Absent role = unknown = allowed without a badge. Drives the red
+   *  "may be unsuitable" warnings in routing chain editors. */
+  capabilities?: Record<string, "native" | "limited" | "unsupported">;
+  /** One-liner from the curated catalogue, shown under the model in pickers.
+   *  Falls back to the local modelMeta map when absent. */
+  tagline?: string;
+  /** Longer detail from the curated catalogue, shown in the model adder.
+   *  Falls back to the local modelMeta map when absent. */
+  description?: string;
+  /** The provider's default pick; routing leads with it when nothing is set. */
+  recommended?: boolean;
+  /** Relative token cost within the provider (low/average/high). */
+  tokenUsage?: "low" | "average" | "high";
 }
 
 interface ModelsListPayload {

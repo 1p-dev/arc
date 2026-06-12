@@ -767,6 +767,9 @@ export const AgentEntrySchema = z
     name: z.string().optional(),
     workspace: z.string().optional(),
     agentDir: z.string().optional(),
+    // DEPRECATED, unread: per-agent models now live in `models.routing` rules
+    // (agent predicate). Kept parseable for fail-open migration; removed by
+    // the boot migration on success. Do not add new readers.
     model: AgentModelSchema.optional(),
     thinkingDefault: z
       .enum(["off", "minimal", "low", "medium", "high", "xhigh", "adaptive"])

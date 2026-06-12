@@ -1,4 +1,9 @@
+import path from "node:path";
+import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
+import { maintainRoutingStore } from "../agents/routing/store.js";
 import type { HealthSummary } from "../commands/health.js";
+import { loadSessionStore } from "../config/sessions/store.js";
+import { resolveStateDir } from "../config/paths.js";
 import { cleanOldMedia } from "../media/store.js";
 import { abortChatRunById, type ChatAbortControllerEntry } from "./chat-abort.js";
 import type { ChatRunEntry } from "./server-chat.js";
@@ -45,6 +50,7 @@ export function startGatewayMaintenanceTimers(params: {
   healthInterval: ReturnType<typeof setInterval>;
   dedupeCleanup: ReturnType<typeof setInterval>;
   mediaCleanup: ReturnType<typeof setInterval> | null;
+  routingMaintenance: ReturnType<typeof setInterval>;
 } {
   setBroadcastHealthUpdate((snap: HealthSummary) => {
     params.broadcast("health", snap, {
@@ -153,8 +159,43 @@ export function startGatewayMaintenanceTimers(params: {
     }
   }, 60_000);
 
+  // Model Router store hygiene: gateways run for weeks, so expired voice
+  // activations, per-chat rows for deleted sessions, and aged unavailable
+  // flags are swept periodically (not just at boot). Live session keys come
+  // from every agent's sessions.json; if collection fails or looks empty the
+  // sweep is skipped (purges/WAL compaction still run) -- an empty key set
+  // must never be allowed to wipe all per-chat routes.
+  const runRoutingMaintenance = async (): Promise<void> => {
+    let liveSessionKeys: Set<string> | undefined;
+    try {
+      const keys = new Set<string>();
+      const sessionDirs = await resolveAgentSessionDirs(resolveStateDir(process.env));
+      for (const sessionsDir of sessionDirs) {
+        const store = loadSessionStore(path.join(sessionsDir, "sessions.json"));
+        for (const key of Object.keys(store)) {
+          keys.add(key);
+        }
+      }
+      if (keys.size > 0) {
+        liveSessionKeys = keys;
+      }
+    } catch (err) {
+      params.logHealth.error(`routing maintenance key collection failed: ${formatError(err)}`);
+    }
+    maintainRoutingStore(liveSessionKeys ? { liveSessionKeys } : undefined);
+  };
+
+  const routingMaintenance = setInterval(
+    () => {
+      void runRoutingMaintenance().catch((err) => {
+        params.logHealth.error(`routing maintenance failed: ${formatError(err)}`);
+      });
+    },
+    6 * 60 * 60_000,
+  );
+
   if (typeof params.mediaCleanupTtlMs !== "number") {
-    return { tickInterval, healthInterval, dedupeCleanup, mediaCleanup: null };
+    return { tickInterval, healthInterval, dedupeCleanup, mediaCleanup: null, routingMaintenance };
   }
 
   let mediaCleanupInFlight: Promise<void> | null = null;
@@ -181,5 +222,5 @@ export function startGatewayMaintenanceTimers(params: {
 
   void runMediaCleanup();
 
-  return { tickInterval, healthInterval, dedupeCleanup, mediaCleanup };
+  return { tickInterval, healthInterval, dedupeCleanup, mediaCleanup, routingMaintenance };
 }

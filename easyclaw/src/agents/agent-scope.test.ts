@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
+import type { ModelRoutingConfig } from "../config/types.model-routing.js";
 import {
   hasConfiguredModelFallbacks,
   resolveAgentConfig,
@@ -10,7 +11,6 @@ import {
   resolveAgentEffectiveModelPrimary,
   resolveAgentExplicitModelPrimary,
   resolveFallbackAgentId,
-  resolveEffectiveModelFallbacks,
   resolveAgentModelFallbacksOverride,
   resolveAgentModelPrimary,
   resolveRunModelFallbacksOverride,
@@ -18,9 +18,21 @@ import {
   resolveAgentIdByWorkspacePath,
   resolveAgentIdsByWorkspacePath,
 } from "./agent-scope.js";
+import { flushRouterCaches } from "./routing/router.js";
+import { setRoutingDbPathForTests, writeRoutingTable } from "./routing/store.js";
+
+/** Point the Model Router at a throwaway routing.db seeded with `table`. */
+function seedRoutingStore(table: ModelRoutingConfig): void {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-scope-routing-"));
+  setRoutingDbPathForTests(path.join(dir, "routing.db"));
+  flushRouterCaches();
+  writeRoutingTable(table);
+}
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  setRoutingDbPathForTests(null);
+  flushRouterCaches();
 });
 
 describe("resolveAgentConfig", () => {
@@ -68,153 +80,54 @@ describe("resolveAgentConfig", () => {
     });
   });
 
-  it("resolves explicit and effective model primary separately", () => {
-    const cfgWithStringDefault = {
-      agents: {
-        defaults: {
-          model: "anthropic/claude-sonnet-4-6",
-        },
-        list: [{ id: "main" }],
-      },
-    } as unknown as OpenClawConfig;
-    expect(resolveAgentExplicitModelPrimary(cfgWithStringDefault, "main")).toBeUndefined();
-    expect(resolveAgentEffectiveModelPrimary(cfgWithStringDefault, "main")).toBe(
-      "anthropic/claude-sonnet-4-6",
-    );
+  it("resolves explicit and effective model primary from the routing store", () => {
+    const cfg: OpenClawConfig = { agents: { list: [{ id: "main" }] } };
 
-    const cfgWithObjectDefault: OpenClawConfig = {
-      agents: {
-        defaults: {
-          model: {
-            primary: "openai/gpt-5.4",
-            fallbacks: ["anthropic/claude-sonnet-4-6"],
-          },
-        },
-        list: [{ id: "main" }],
-      },
-    };
-    expect(resolveAgentExplicitModelPrimary(cfgWithObjectDefault, "main")).toBeUndefined();
-    expect(resolveAgentEffectiveModelPrimary(cfgWithObjectDefault, "main")).toBe("openai/gpt-5.4");
+    // Default chain only: effective resolves, explicit (rule-scoped) does not.
+    seedRoutingStore({ default: { models: ["anthropic/claude-sonnet-4-6"] } });
+    expect(resolveAgentExplicitModelPrimary(cfg, "main")).toBeUndefined();
+    expect(resolveAgentEffectiveModelPrimary(cfg, "main")).toBe("anthropic/claude-sonnet-4-6");
 
-    const cfgNoDefaults: OpenClawConfig = {
-      agents: {
-        list: [{ id: "main" }],
-      },
-    };
-    expect(resolveAgentExplicitModelPrimary(cfgNoDefaults, "main")).toBeUndefined();
-    expect(resolveAgentEffectiveModelPrimary(cfgNoDefaults, "main")).toBeUndefined();
+    // Empty store: nothing configured -> both undefined (implicit/platform routing).
+    seedRoutingStore({});
+    expect(resolveAgentExplicitModelPrimary(cfg, "main")).toBeUndefined();
+    expect(resolveAgentEffectiveModelPrimary(cfg, "main")).toBeUndefined();
   });
 
-  it("supports per-agent model primary+fallbacks", () => {
-    const cfg: OpenClawConfig = {
-      agents: {
-        defaults: {
-          model: {
-            primary: "openai/gpt-5.4",
-            fallbacks: ["anthropic/claude-sonnet-4-6"],
-          },
+  it("supports per-agent rules with primary+fallback chains", () => {
+    const cfg: OpenClawConfig = { agents: { list: [{ id: "linus" }] } };
+    seedRoutingStore({
+      rules: [
+        {
+          id: "agent-linus",
+          when: [{ provider: "agent", value: "linus" }],
+          use: { models: ["anthropic/claude-sonnet-4-6", "openai/gpt-5.4"] },
         },
-        list: [
-          {
-            id: "linus",
-            model: {
-              primary: "anthropic/claude-sonnet-4-6",
-              fallbacks: ["openai/gpt-5.4"],
-            },
-          },
-        ],
-      },
-    };
+      ],
+      default: { models: ["openai/gpt-5.4", "anthropic/claude-sonnet-4-6"] },
+    });
 
     expect(resolveAgentModelPrimary(cfg, "linus")).toBe("anthropic/claude-sonnet-4-6");
     expect(resolveAgentExplicitModelPrimary(cfg, "linus")).toBe("anthropic/claude-sonnet-4-6");
     expect(resolveAgentEffectiveModelPrimary(cfg, "linus")).toBe("anthropic/claude-sonnet-4-6");
     expect(resolveAgentModelFallbacksOverride(cfg, "linus")).toEqual(["openai/gpt-5.4"]);
 
-    // If fallbacks isn't present, we don't override the global fallbacks.
-    const cfgNoOverride: OpenClawConfig = {
-      agents: {
-        list: [
-          {
-            id: "linus",
-            model: {
-              primary: "anthropic/claude-sonnet-4-6",
-            },
-          },
-        ],
-      },
-    };
-    expect(resolveAgentModelFallbacksOverride(cfgNoOverride, "linus")).toBe(undefined);
+    // No rule for this agent: falls through to the default chain, so there is
+    // no agent-scoped fallbacks override.
+    expect(resolveAgentModelFallbacksOverride(cfg, "other")).toBeUndefined();
+    expect(resolveAgentEffectiveModelPrimary(cfg, "other")).toBe("openai/gpt-5.4");
 
-    // Explicit empty list disables global fallbacks for that agent.
-    const cfgDisable: OpenClawConfig = {
-      agents: {
-        list: [
-          {
-            id: "linus",
-            model: {
-              primary: "anthropic/claude-sonnet-4-6",
-              fallbacks: [],
-            },
-          },
-        ],
-      },
-    };
-    expect(resolveAgentModelFallbacksOverride(cfgDisable, "linus")).toEqual([]);
-
-    expect(
-      resolveEffectiveModelFallbacks({
-        cfg,
-        agentId: "linus",
-        hasSessionModelOverride: false,
-      }),
-    ).toEqual(["openai/gpt-5.4"]);
-    expect(
-      resolveEffectiveModelFallbacks({
-        cfg,
-        agentId: "linus",
-        hasSessionModelOverride: true,
-      }),
-    ).toEqual(["openai/gpt-5.4"]);
-    expect(
-      resolveEffectiveModelFallbacks({
-        cfg: cfgNoOverride,
-        agentId: "linus",
-        hasSessionModelOverride: true,
-      }),
-    ).toEqual([]);
-
-    const cfgInheritDefaults: OpenClawConfig = {
-      agents: {
-        defaults: {
-          model: {
-            fallbacks: ["openai/gpt-5.4"],
-          },
+    // Single-model rule: primary only, no fallbacks for that agent.
+    seedRoutingStore({
+      rules: [
+        {
+          id: "agent-linus",
+          when: [{ provider: "agent", value: "linus" }],
+          use: { models: ["anthropic/claude-sonnet-4-6"] },
         },
-        list: [
-          {
-            id: "linus",
-            model: {
-              primary: "anthropic/claude-sonnet-4-6",
-            },
-          },
-        ],
-      },
-    };
-    expect(
-      resolveEffectiveModelFallbacks({
-        cfg: cfgInheritDefaults,
-        agentId: "linus",
-        hasSessionModelOverride: true,
-      }),
-    ).toEqual(["openai/gpt-5.4"]);
-    expect(
-      resolveEffectiveModelFallbacks({
-        cfg: cfgDisable,
-        agentId: "linus",
-        hasSessionModelOverride: true,
-      }),
-    ).toEqual([]);
+      ],
+    });
+    expect(resolveAgentModelFallbacksOverride(cfg, "linus")).toEqual([]);
   });
 
   it("resolves fallback agent id from explicit agent id first", () => {
@@ -235,23 +148,17 @@ describe("resolveAgentConfig", () => {
   });
 
   it("resolves run fallback overrides via shared helper", () => {
-    const cfg: OpenClawConfig = {
-      agents: {
-        defaults: {
-          model: {
-            fallbacks: ["anthropic/claude-sonnet-4-6"],
-          },
+    const cfg: OpenClawConfig = { agents: { list: [{ id: "support" }] } };
+    seedRoutingStore({
+      rules: [
+        {
+          id: "agent-support",
+          when: [{ provider: "agent", value: "support" }],
+          use: { models: ["anthropic/claude-sonnet-4-6", "openai/gpt-5.4"] },
         },
-        list: [
-          {
-            id: "support",
-            model: {
-              fallbacks: ["openai/gpt-5.4"],
-            },
-          },
-        ],
-      },
-    };
+      ],
+      default: { models: ["anthropic/claude-sonnet-4-6"] },
+    });
 
     expect(
       resolveRunModelFallbacksOverride({
@@ -260,6 +167,7 @@ describe("resolveAgentConfig", () => {
         sessionKey: "agent:main:session",
       }),
     ).toEqual(["openai/gpt-5.4"]);
+    // Agent id derived from the session key when not passed explicitly.
     expect(
       resolveRunModelFallbacksOverride({
         cfg,
@@ -270,50 +178,29 @@ describe("resolveAgentConfig", () => {
   });
 
   it("computes whether any model fallbacks are configured via shared helper", () => {
-    const cfgDefaultsOnly: OpenClawConfig = {
-      agents: {
-        defaults: {
-          model: {
-            fallbacks: ["openai/gpt-5.4"],
-          },
-        },
-        list: [{ id: "main" }],
-      },
-    };
-    expect(
-      hasConfiguredModelFallbacks({
-        cfg: cfgDefaultsOnly,
-        sessionKey: "agent:main:session",
-      }),
-    ).toBe(true);
+    const cfg: OpenClawConfig = { agents: { list: [{ id: "main" }, { id: "support" }] } };
 
-    const cfgAgentOverrideOnly: OpenClawConfig = {
-      agents: {
-        defaults: {
-          model: {
-            fallbacks: [],
-          },
+    seedRoutingStore({
+      rules: [
+        {
+          id: "agent-support",
+          when: [{ provider: "agent", value: "support" }],
+          use: { models: ["anthropic/claude-sonnet-4-6", "openai/gpt-5.4"] },
         },
-        list: [
-          {
-            id: "support",
-            model: {
-              fallbacks: ["openai/gpt-5.4"],
-            },
-          },
-        ],
-      },
-    };
+      ],
+      default: { models: ["anthropic/claude-sonnet-4-6"] },
+    });
     expect(
       hasConfiguredModelFallbacks({
-        cfg: cfgAgentOverrideOnly,
+        cfg,
         agentId: "support",
         sessionKey: "agent:support:session",
       }),
     ).toBe(true);
+    // Default chain has a single model: no fallbacks for unscoped agents.
     expect(
       hasConfiguredModelFallbacks({
-        cfg: cfgAgentOverrideOnly,
+        cfg,
         agentId: "main",
         sessionKey: "agent:main:session",
       }),

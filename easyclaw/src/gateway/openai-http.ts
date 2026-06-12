@@ -182,6 +182,7 @@ function buildAgentCommandInput(params: {
   runId: string;
   messageChannel: string;
   clientTools?: ClientToolDefinition[];
+  routingSurface?: string;
 }) {
   return {
     message: params.prompt.message,
@@ -199,6 +200,15 @@ function buildAgentCommandInput(params: {
     // HTTP API callers are authenticated operator clients for this gateway context.
     senderIsOwner: true as const,
     allowModelOverride: true as const,
+    // Model Router surface: "fold" gets its own routes (e.g. passthrough
+    // chains), the voice tunnel declares "voice" (which is also a live call),
+    // every other OpenAI-compat caller routes as "api".
+    runContext: {
+      routing: {
+        surface: params.routingSurface,
+        voiceMode: params.routingSurface === "voice" ? true : undefined,
+      },
+    },
   };
 }
 
@@ -284,6 +294,19 @@ function resolveClientUsageTag(req: IncomingMessage): string {
     return ua.slice(0, MAX_CLIENT_TAG_LEN);
   }
   return "unknown";
+}
+
+// Model Router surface for this request. Authenticated internal callers (the
+// voice tunnel, extensions) declare themselves via x-easy-routing-surface;
+// otherwise Fold's client tag maps to "fold" and everything else is "api".
+const KNOWN_ROUTING_SURFACES = new Set(["ui", "fold", "cli", "voice", "extension", "api"]);
+
+function resolveRoutingSurface(req: IncomingMessage, clientTag: string): string {
+  const declared = getHeader(req, "x-easy-routing-surface")?.trim().toLowerCase();
+  if (declared && KNOWN_ROUTING_SURFACES.has(declared)) {
+    return declared;
+  }
+  return clientTag === "fold" ? "fold" : "api";
 }
 
 function recordCompletionUsage(clientTag: string | undefined, result: unknown): void {
@@ -725,6 +748,7 @@ export async function handleOpenAiHttpRequest(
     runId,
     messageChannel,
     clientTools: proxyMode ? proxyClientTools : undefined,
+    routingSurface: resolveRoutingSurface(req, clientTag),
   });
 
   if (!stream) {

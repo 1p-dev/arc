@@ -23,6 +23,11 @@ export const REMOVED_MODEL_PATTERNS: readonly RegExp[] = [
   // subscription. (Legacy `gpt-5.3-codex-spark` etc. are handled by ordinary
   // curated-list staleness, not this list.)
   /(?:^|\/)gpt-5[.-]3-codex$/i,
+  // gpt-5.5-codex / gpt-5.4-codex were briefly curated (2026-06-12) but do
+  // NOT resolve for ChatGPT-subscription accounts on the Codex surface. The
+  // inject step had already written them into deployed configs; this strips
+  // those rows (and any pins) at boot.
+  /(?:^|\/)gpt-5[.-][45]-codex$/i,
 ];
 
 /** True if `modelRef` (a `<provider>/<id>` ref or bare id) names a withdrawn model. */

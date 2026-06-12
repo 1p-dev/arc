@@ -243,6 +243,23 @@ export const ModelDefinitionSchema = z
     maxTokens: z.number().positive().optional(),
     headers: z.record(z.string(), z.string()).optional(),
     compat: ModelCompatSchema,
+    // Role suitability grades ("chat", "tool-use", "coding", ...) -- see
+    // src/agents/routing/roles.ts. Absent key = unknown = allowed without
+    // badge. Curated injectors write this, so the schema must accept it.
+    capabilities: z
+      .record(z.string(), z.enum(["native", "limited", "unsupported"]))
+      .optional(),
+    // Display metadata written by the curated injector (single-source model
+    // catalogue): release date, picker one-liner, adder detail. Display only;
+    // never read by dispatch.
+    releasedAt: z.string().optional(),
+    tagline: z.string().optional(),
+    description: z.string().optional(),
+    // The provider's default pick (one per provider): shown as "Recommended"
+    // and leads the Model Router's implicit default.
+    recommended: z.boolean().optional(),
+    // Relative token cost within the provider (low/average/high).
+    tokenUsage: z.enum(["low", "average", "high"]).optional(),
   })
   .strict();
 
@@ -273,6 +290,10 @@ export const BedrockDiscoverySchema = z
   .strict()
   .optional();
 
+// NOTE: model routing deliberately does NOT live in config -- rules, lists,
+// per-chat routes, activations, and availability flags are rows in the
+// gateway-owned routing store (src/agents/routing/store.ts). See
+// planning/model-router.md.
 export const ModelsConfigSchema = z
   .object({
     mode: z.union([z.literal("merge"), z.literal("replace")]).optional(),

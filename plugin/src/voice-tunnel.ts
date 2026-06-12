@@ -237,6 +237,9 @@ export class VoiceTunnelClient {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       "Authorization": `Bearer ${this.gatewayToken}`,
+      // Model Router: voice-tunnel requests are live calls -- route them via
+      // the "voice" surface (latency-sensitive chains, post-call revert).
+      "x-easy-routing-surface": "voice",
     };
     for (const [k, v] of Object.entries(reqHeaders)) {
       if (k.startsWith("x-openclaw-")) {

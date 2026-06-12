@@ -1,0 +1,396 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import type { OpenClawConfig } from "../../config/config.js";
+import { buildMigratedRoutingTable, migrateLegacyRoutingIntoStore } from "./migrate.js";
+import { deriveRoutingContextFromSessionKey } from "./providers.js";
+import { _routerInternals, flushRouterCaches, resolveRoute } from "./router.js";
+import {
+  activateRoute,
+  deactivateRoute,
+  deleteSessionRoutingRows,
+  flagModelUnavailable,
+  getRouteActivation,
+  maintainRoutingStore,
+  pruneRoutingReferences,
+  purgeStaleUnavailable,
+  readRoutingTable,
+  setRoutingDbPathForTests,
+  setSessionRoute,
+  sweepSessionRoutingRows,
+  writeRoutingTable,
+} from "./store.js";
+
+const SONNET = "anthropic/claude-sonnet-4-6";
+const GPT = "openai/gpt-5.4";
+const HAIKU = "anthropic/claude-haiku-4-5-20251001";
+
+function freshStore(): void {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "model-router-test-"));
+  setRoutingDbPathForTests(path.join(dir, "routing.db"));
+  flushRouterCaches();
+}
+
+afterEach(() => {
+  setRoutingDbPathForTests(null);
+  flushRouterCaches();
+});
+
+describe("routing store", () => {
+  it("round-trips the routing table and bumps compile on writes", () => {
+    freshStore();
+    writeRoutingTable({
+      lists: { main: { label: "Main", models: [SONNET, GPT] } },
+      rules: [
+        { id: "r1", when: [{ provider: "agent", value: "linus" }], use: { list: "main" } },
+      ],
+      default: { list: "main" },
+    });
+    const table = readRoutingTable();
+    expect(Object.keys(table.lists ?? {})).toEqual(["main"]);
+    expect(table.rules?.[0]?.id).toBe("r1");
+    expect(table.default).toEqual({ list: "main" });
+
+    const route = resolveRoute({ cfg: {}, context: { agentId: "linus" } });
+    expect(route.source).toBe("rule");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
+    expect(route.fallbacks).toEqual([GPT]);
+
+    // Update through the store -> revision bump -> new resolution.
+    writeRoutingTable({ default: { models: [GPT] } });
+    const updated = resolveRoute({ cfg: {}, context: { agentId: "linus" } });
+    expect(updated.source).toBe("default");
+    expect(`${updated.primary.provider}/${updated.primary.model}`).toBe(GPT);
+  });
+
+  it("resolves precedence: activation > per-chat > rules > default", () => {
+    freshStore();
+    writeRoutingTable({
+      rules: [{ id: "r1", when: [{ provider: "agent", value: "main" }], use: { models: [GPT] } }],
+      default: { models: [SONNET] },
+    });
+    const ctx = { agentId: "main", sessionId: "agent:main:chat-1" };
+
+    expect(resolveRoute({ cfg: {}, context: ctx }).source).toBe("rule");
+
+    setSessionRoute(ctx.sessionId, { models: [HAIKU] });
+    const sessionRoute = resolveRoute({ cfg: {}, context: ctx });
+    expect(sessionRoute.source).toBe("session");
+    expect(sessionRoute.primary.model).toBe("claude-haiku-4-5-20251001");
+
+    activateRoute({ sessionKey: ctx.sessionId, use: { models: [SONNET] }, owner: "voice" });
+    expect(resolveRoute({ cfg: {}, context: ctx }).source).toBe("activation");
+
+    deactivateRoute({ sessionKey: ctx.sessionId, owner: "voice" });
+    expect(resolveRoute({ cfg: {}, context: ctx }).source).toBe("session");
+
+    setSessionRoute(ctx.sessionId, null);
+    expect(resolveRoute({ cfg: {}, context: ctx }).source).toBe("rule");
+  });
+
+  it("AND-chains predicates and respects first-match order", () => {
+    freshStore();
+    writeRoutingTable({
+      rules: [
+        {
+          id: "agent-and-task",
+          when: [
+            { provider: "agent", value: "worker" },
+            { provider: "task", value: "job" },
+          ],
+          use: { models: [GPT] },
+        },
+        { id: "agent-only", when: [{ provider: "agent", value: "worker" }], use: { models: [SONNET] } },
+      ],
+      default: { models: [HAIKU] },
+    });
+
+    const jobRun = resolveRoute({
+      cfg: {},
+      context: { agentId: "worker", taskKind: "job", jobId: "j1" },
+    });
+    expect(jobRun.matchedRuleId).toBe("agent-and-task");
+
+    const chatRun = resolveRoute({ cfg: {}, context: { agentId: "worker" } });
+    expect(chatRun.matchedRuleId).toBe("agent-only");
+
+    const other = resolveRoute({ cfg: {}, context: { agentId: "someone" } });
+    expect(other.source).toBe("default");
+  });
+
+  it("expires activations via TTL and survives owner replacement", () => {
+    freshStore();
+    activateRoute({
+      sessionKey: "agent:main:s1",
+      use: { models: [GPT] },
+      owner: "voice",
+      ttlMs: 1,
+    });
+    // TTL elapses (1ms); the read deletes the expired row.
+    const start = Date.now();
+    while (Date.now() - start < 5) {
+      // spin briefly; node:sqlite is sync so no timers are involved
+    }
+    expect(getRouteActivation("agent:main:s1")).toBeUndefined();
+  });
+
+  it("prunes rules referencing deleted entities", () => {
+    freshStore();
+    writeRoutingTable({
+      rules: [
+        { id: "agent-bob", when: [{ provider: "agent", value: "bob" }], use: { models: [GPT] } },
+        { id: "flow-x", when: [{ provider: "flow", value: "flow-1" }], use: { models: [SONNET] } },
+      ],
+      default: { models: [SONNET] },
+    });
+    expect(pruneRoutingReferences({ referenceKind: "agent", referenceId: "bob" })).toEqual([
+      "agent-bob",
+    ]);
+    expect(readRoutingTable().rules?.map((r) => r.id)).toEqual(["flow-x"]);
+    // No-op when nothing references the id.
+    expect(pruneRoutingReferences({ referenceKind: "agent", referenceId: "bob" })).toEqual([]);
+  });
+
+  // THE RULE: with no catch-all configured, the route is the first
+  // provider's first model -- "first provider" per the operator's dragged
+  // order, "first model" the provider's flagship. routing.test (the
+  // simulator) reports exactly this resolution too, since it goes through
+  // the same resolveRoute.
+  it("implicit default picks the first provider's first model per operator order", () => {
+    freshStore();
+    const cfg = {
+      models: {
+        providers: {
+          anthropic: { models: [{ id: "claude-opus-4-8" }, { id: "claude-haiku-4-5" }] },
+          openai: { models: [{ id: "gpt-5.5" }, { id: "gpt-5.4" }] },
+        },
+      },
+    } as unknown as OpenClawConfig;
+
+    writeRoutingTable({ providerOrder: ["openai", "anthropic"] });
+    const route = resolveRoute({ cfg, context: {} });
+    expect(route.source).toBe("platform");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe("openai/gpt-5.5");
+    expect(route.fallbacks[0]).toBe("anthropic/claude-opus-4-8");
+
+    // Re-order -> store revision bump -> the very next resolution flips,
+    // with no cache flush or restart.
+    writeRoutingTable({ providerOrder: ["anthropic", "openai"] });
+    const flipped = resolveRoute({ cfg, context: {} });
+    expect(`${flipped.primary.provider}/${flipped.primary.model}`).toBe(
+      "anthropic/claude-opus-4-8",
+    );
+    expect(flipped.fallbacks[0]).toBe("openai/gpt-5.5");
+  });
+
+  it("implicit default prefers the provider's recommended row over position", () => {
+    freshStore();
+    const cfg = {
+      models: {
+        providers: {
+          anthropic: {
+            models: [
+              { id: "claude-fable-5" },
+              { id: "claude-opus-4-8", recommended: true },
+              { id: "claude-haiku-4-5", capabilities: { reasoning: "limited" } },
+            ],
+          },
+        },
+      },
+    } as unknown as OpenClawConfig;
+
+    writeRoutingTable({ providerOrder: ["anthropic"] });
+    const route = resolveRoute({ cfg, context: {} });
+    expect(route.source).toBe("platform");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(
+      "anthropic/claude-opus-4-8",
+    );
+  });
+
+  it("implicit default skips non-agentic models (agentic:limited)", () => {
+    freshStore();
+    const cfg = {
+      models: {
+        providers: {
+          xai: {
+            models: [
+              // A coding specialist graded non-agentic: must be skipped even
+              // though it appears first.
+              { id: "grok-build-0.1", capabilities: { agentic: "limited", coding: "native" } },
+              { id: "grok-4.3", capabilities: { agentic: "native" } },
+            ],
+          },
+          anthropic: {
+            models: [
+              { id: "claude-haiku-4-5", capabilities: { agentic: "limited" } },
+              { id: "claude-opus-4-8", capabilities: { agentic: "native" } },
+            ],
+          },
+        },
+      },
+    } as unknown as OpenClawConfig;
+
+    writeRoutingTable({ providerOrder: ["xai", "anthropic"] });
+    const route = resolveRoute({ cfg, context: {} });
+    expect(route.source).toBe("platform");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe("xai/grok-4.3");
+    expect(route.fallbacks[0]).toBe("anthropic/claude-opus-4-8");
+  });
+
+  it("does NOT skip a model that is both a coding specialist AND agentic", () => {
+    freshStore();
+    const cfg = {
+      models: {
+        providers: {
+          // GLM 5.1 / MiniMax shape: coding:native but agentic:native -> kept.
+          "cloud-ollama": {
+            models: [{ id: "glm-5.1", capabilities: { agentic: "native", coding: "native" } }],
+          },
+        },
+      },
+    } as unknown as OpenClawConfig;
+    writeRoutingTable({ providerOrder: ["cloud-ollama"] });
+    const route = resolveRoute({ cfg, context: {} });
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe("cloud-ollama/glm-5.1");
+  });
+
+  it("operator order can lead with a catalogue-only provider (xai, no config rows)", () => {
+    freshStore();
+    const cfg = {
+      models: {
+        providers: {
+          anthropic: { models: [{ id: "claude-opus-4-8" }] },
+        },
+      },
+    } as unknown as OpenClawConfig;
+    // xai has NO models.providers entry -- its models arrive via provider
+    // hooks and exist only in the primed catalogue.
+    _routerInternals.primedCatalogForTests = {
+      known: new Set(["xai/grok-4.3", "xai/grok-build-0.1", "anthropic/claude-opus-4-8"]),
+      capabilities: new Map(),
+      firstModelByProvider: new Map([
+        ["xai", "grok-4.3"],
+        ["anthropic", "claude-opus-4-8"],
+      ]),
+      signature: "test",
+    };
+    try {
+      writeRoutingTable({ providerOrder: ["xai", "anthropic"] });
+      const route = resolveRoute({ cfg, context: {} });
+      expect(route.source).toBe("platform");
+      expect(`${route.primary.provider}/${route.primary.model}`).toBe("xai/grok-4.3");
+      expect(route.fallbacks[0]).toBe("anthropic/claude-opus-4-8");
+    } finally {
+      _routerInternals.primedCatalogForTests = null;
+    }
+  });
+
+  it("sweeps per-chat rows for dead sessions and deletes rows with the session", () => {
+    freshStore();
+    setSessionRoute("agent:main:alive", { models: [GPT] });
+    setSessionRoute("agent:main:dead", { models: [SONNET] });
+    activateRoute({ sessionKey: "agent:main:dead", use: { models: [GPT] }, owner: "voice" });
+
+    expect(sweepSessionRoutingRows(new Set(["agent:main:alive"]))).toBe(2);
+    expect(
+      resolveRoute({ cfg: {}, context: { sessionId: "agent:main:alive" } }).source,
+    ).toBe("session");
+    expect(resolveRoute({ cfg: {}, context: { sessionId: "agent:main:dead" } }).source).toBe(
+      "platform",
+    );
+
+    deleteSessionRoutingRows("agent:main:alive");
+    expect(resolveRoute({ cfg: {}, context: { sessionId: "agent:main:alive" } }).source).toBe(
+      "platform",
+    );
+  });
+
+  it("ages out month-old model_not_found flags via maintenance", () => {
+    freshStore();
+    expect(
+      flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "sig" }),
+    ).toBe(true);
+    // Same flag again is a no-op.
+    expect(
+      flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "sig" }),
+    ).toBe(false);
+    // Signature change purges it (model/provider change detected).
+    expect(purgeStaleUnavailable("new-signature")).toBe(1);
+    const result = maintainRoutingStore();
+    expect(result.expiredActivations).toBe(0);
+  });
+});
+
+describe("legacy migration", () => {
+  const legacyCfg = {
+    agents: {
+      defaults: { model: { primary: SONNET, fallbacks: [GPT] } },
+      list: [
+        { id: "main" },
+        { id: "linus", model: { primary: GPT, fallbacks: [HAIKU] } },
+        { id: "quiet", model: { primary: HAIKU, fallbacks: [] } },
+      ],
+    },
+  } as unknown as OpenClawConfig;
+
+  it("converts the legacy chain + per-agent models, preserving effective resolution", () => {
+    freshStore();
+    expect(migrateLegacyRoutingIntoStore(legacyCfg)).toBe(true);
+
+    const def = resolveRoute({ cfg: legacyCfg, context: { agentId: "main" } });
+    expect(def.source).toBe("default");
+    expect(`${def.primary.provider}/${def.primary.model}`).toBe(SONNET);
+    expect(def.fallbacks).toEqual([GPT]);
+
+    const linus = resolveRoute({ cfg: legacyCfg, context: { agentId: "linus" } });
+    expect(linus.source).toBe("rule");
+    expect(`${linus.primary.provider}/${linus.primary.model}`).toBe(GPT);
+    expect(linus.fallbacks).toEqual([HAIKU]);
+
+    // Explicit empty fallbacks used to disable the global chain: single-model rule.
+    const quiet = resolveRoute({ cfg: legacyCfg, context: { agentId: "quiet" } });
+    expect(quiet.source).toBe("rule");
+    expect(quiet.fallbacks).toEqual([]);
+
+    // Idempotent: second run is a no-op (migratedFrom is stamped).
+    expect(migrateLegacyRoutingIntoStore(legacyCfg)).toBe(false);
+    expect(readRoutingTable().migratedFrom).toBe("agents.defaults.model");
+  });
+
+  it("never overwrites operator-configured routing", () => {
+    freshStore();
+    writeRoutingTable({ default: { models: [HAIKU] } });
+    expect(migrateLegacyRoutingIntoStore(legacyCfg)).toBe(false);
+    const route = resolveRoute({ cfg: legacyCfg, context: {} });
+    expect(route.primary.model).toBe("claude-haiku-4-5-20251001");
+  });
+
+  it("builds a table only from what the legacy config carries", () => {
+    const table = buildMigratedRoutingTable({} as OpenClawConfig);
+    expect(table.default).toBeUndefined();
+    expect(table.rules).toBeUndefined();
+    expect(table.migratedFrom).toBe("agents.defaults.model");
+  });
+});
+
+describe("session-key context derivation", () => {
+  it("derives job, flow, generic run, and voice contexts", () => {
+    expect(
+      deriveRoutingContextFromSessionKey("agent:main:subagent:job-abc123-run_9"),
+    ).toEqual({ taskKind: "job", jobId: "abc123" });
+    expect(deriveRoutingContextFromSessionKey("agent:x:flow-runtime:run42:call_1")).toEqual({
+      taskKind: "flow",
+      flowId: "run42",
+    });
+    expect(deriveRoutingContextFromSessionKey("agent:x:subagent:9f0a")).toEqual({
+      taskKind: "run",
+    });
+    expect(deriveRoutingContextFromSessionKey("agent:x:voice:call-7")).toEqual({
+      voiceMode: true,
+      surface: "voice",
+    });
+    expect(deriveRoutingContextFromSessionKey("agent:x:webchat")).toEqual({});
+    expect(deriveRoutingContextFromSessionKey(undefined)).toEqual({});
+  });
+});

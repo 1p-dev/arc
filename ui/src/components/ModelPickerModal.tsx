@@ -5,6 +5,8 @@ import { X, Search, Check, Brain, Shield, Globe, Key, ChevronDown, AlertTriangle
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import { groupModelsByFamily, resolveProviderFamily, displayModelName, compareOllamaModels } from "@/components/modelProviders";
 import { getModelMeta, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelMeta";
+import { hasWarningCapability, ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
+import { ModelInfoButton, ModelInfoModal } from "@/components/ModelInfoModal";
 import { ProviderLogo } from "@/components/ProviderLogo";
 
 // ---------------------------------------------------------------------------
@@ -277,9 +279,37 @@ export function ModelPickerModal({
 }) {
   const [search, setSearch] = useState("");
   const [providerFilter, setProviderFilter] = useState<string | null>(null);
-  // Which model row has its capability detail expanded (one at a time).
-  const [expandedModelId, setExpandedModelId] = useState<string | null>(null);
+  // Row whose full information modal is open (Info button on each row).
+  const [infoModel, setInfoModel] = useState<ModelChoice | null>(null);
+  // Capability filter switches. Each active key requires the model to carry
+  // that EXPLICIT grade (agentic/coding/vision/tools native); usage filters
+  // OR together within the usage group. Uncurated rows (no grades) only match
+  // when no capability filter is active -- filters select facts, not guesses.
+  const [capabilityFilters, setCapabilityFilters] = useState<Set<string>>(new Set());
+  const [usageFilters, setUsageFilters] = useState<Set<string>>(new Set());
   const searchRef = useRef<HTMLInputElement>(null);
+
+  const toggleSetEntry = (set: Set<string>, key: string): Set<string> => {
+    const next = new Set(set);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  };
+
+  const matchesCapabilityFilters = (m: ModelChoice): boolean => {
+    for (const key of capabilityFilters) {
+      if (key === "agentic" && m.capabilities?.agentic !== "native") return false;
+      if (key === "coding" && m.capabilities?.coding !== "native") return false;
+      if (key === "vision" && m.capabilities?.vision !== "native" && !(m.input ?? []).includes("image")) return false;
+      if (key === "tools" && m.capabilities?.["tool-use"] !== "native") return false;
+      if (key === "translate" && m.capabilities?.translate !== "native") return false;
+      if (key === "image" && m.capabilities?.image !== "native") return false;
+      if (key === "reasoning" && m.reasoning !== true) return false;
+      if (key === "recommended" && m.recommended !== true) return false;
+    }
+    if (usageFilters.size > 0 && !(m.tokenUsage && usageFilters.has(m.tokenUsage))) return false;
+    return true;
+  };
 
   // Build a map from provider name -> meta for quick lookup
   const providerMetaMap = useMemo(() => {
@@ -336,8 +366,12 @@ export function ModelPickerModal({
           resolveProviderFamily(m.provider).label.toLowerCase().includes(q),
       );
     }
+    if (capabilityFilters.size > 0 || usageFilters.size > 0) {
+      list = list.filter(matchesCapabilityFilters);
+    }
     return list;
-  }, [models, search, providerFilter]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- matchesCapabilityFilters reads only the two filter sets below
+  }, [models, search, providerFilter, capabilityFilters, usageFilters]);
 
   // The currently-active model -- used as the cap for `currentSessionTokens`
   // in getModelFitStatus. See the comment on that function for why this
@@ -446,10 +480,10 @@ export function ModelPickerModal({
           <button
             type="button"
             onClick={() => setProviderFilter(null)}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 ${
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 border ${
               !providerFilter
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "text-muted-foreground hover:text-brand-icon hover:bg-brand-icon/8 border border-border"
+                ? "bg-primary text-primary-foreground shadow-sm border-transparent"
+                : "text-muted-foreground hover:text-brand-icon hover:bg-brand-icon/8 border-border"
             }`}
           >
             All
@@ -459,10 +493,10 @@ export function ModelPickerModal({
               key={displayName}
               type="button"
               onClick={() => setProviderFilter(providerFilter === displayName ? null : displayName)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 border ${
                 providerFilter === displayName
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-brand-icon hover:bg-brand-icon/8 border border-border"
+                  ? "bg-primary text-primary-foreground shadow-sm border-transparent"
+                  : "text-muted-foreground hover:text-brand-icon hover:bg-brand-icon/8 border-border"
               }`}
             >
               {displayName}
@@ -470,6 +504,73 @@ export function ModelPickerModal({
           ))}
         </div>
       )}
+
+      {/* Capability / usage filter switches. These select on the EXPLICIT
+          curated grades (an "Agentic" filter shows only models graded
+          agentic:native -- never guessed), so the filter row is a working
+          tool, not decoration. Usage chips OR together; capability chips AND. */}
+      <div className="flex items-center gap-2 px-6 pb-3 overflow-x-auto scrollbar-none">
+        {/* Same chip geometry as the provider row above, and a border in BOTH
+            states (transparent when active) so toggling never shifts layout. */}
+        {(
+          [
+            { key: "agentic", label: "Agentic" },
+            { key: "recommended", label: "Recommended" },
+            { key: "reasoning", label: "Reasoning" },
+            { key: "tools", label: "Tools" },
+            { key: "coding", label: "Coding" },
+            { key: "vision", label: "Vision" },
+            { key: "translate", label: "Translate" },
+            { key: "image", label: "Image" },
+          ] as const
+        ).map((f) => (
+          <button
+            key={f.key}
+            type="button"
+            onClick={() => setCapabilityFilters((prev) => toggleSetEntry(prev, f.key))}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 border ${
+              capabilityFilters.has(f.key)
+                ? "bg-primary text-primary-foreground shadow-sm border-transparent"
+                : "text-muted-foreground hover:text-brand-icon hover:bg-brand-icon/8 border-border"
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
+        <span className="w-px h-4 bg-border shrink-0 mx-1" />
+        {(
+          [
+            { key: "low", label: "Low usage" },
+            { key: "average", label: "Average usage" },
+            { key: "high", label: "High usage" },
+          ] as const
+        ).map((f) => (
+          <button
+            key={f.key}
+            type="button"
+            onClick={() => setUsageFilters((prev) => toggleSetEntry(prev, f.key))}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 border ${
+              usageFilters.has(f.key)
+                ? "bg-primary text-primary-foreground shadow-sm border-transparent"
+                : "text-muted-foreground hover:text-brand-icon hover:bg-brand-icon/8 border-border"
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
+        {(capabilityFilters.size > 0 || usageFilters.size > 0) && (
+          <button
+            type="button"
+            onClick={() => {
+              setCapabilityFilters(new Set());
+              setUsageFilters(new Set());
+            }}
+            className="px-3.5 py-1.5 rounded-full text-xs font-medium text-muted-foreground hover:text-foreground transition-colors shrink-0 border border-transparent"
+          >
+            Clear
+          </button>
+        )}
+      </div>
 
       {/* Model columns -- one per provider family, scroll horizontally */}
       <div className="flex-1 overflow-auto">
@@ -552,7 +653,6 @@ export function ModelPickerModal({
                       // behaviour (cron config and other configuration screens).
                       const showCompactCta = tooSmall && !!onCompactRequest;
                       const meta = getModelMeta(m);
-                      const isExpanded = expandedModelId === m.id;
                       return (
                         <div
                           key={m.id}
@@ -597,11 +697,20 @@ export function ModelPickerModal({
                                       <Brain className="w-3.5 h-3.5 text-brand-icon" aria-label="reasoning" strokeWidth={2.25} />
                                     </span>
                                   )}
-                                  {m.reasoning === false && (
+                                  {/* The Agentic / Not-Agentic pill carries the
+                                      curated signal; the bare triangle is only a
+                                      fallback for UNCURATED rows (no agentic grade)
+                                      that the gateway reports as non-reasoning. */}
+                                  {m.reasoning === false && m.capabilities?.agentic === undefined && (
                                     <span title={NON_REASONING_AGENTIC_WARNING} className="inline-flex shrink-0">
                                       <AlertTriangle className="w-3.5 h-3.5 text-amber-500" aria-label="no reasoning mode -- weak for agentic use" strokeWidth={2.25} />
                                     </span>
                                   )}
+                                  <ModelCapabilityBadges
+                                    capabilities={m.capabilities}
+                                    tokenUsage={m.tokenUsage}
+                                    onBadgeClick={() => setInfoModel(m)}
+                                  />
                                   {recommendation && (
                                     <span
                                       className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${recommendation.className}`}
@@ -646,37 +755,17 @@ export function ModelPickerModal({
                                 </div>
                               )}
                             </button>
-                            {meta && (
-                              <button
-                                type="button"
-                                onClick={() => setExpandedModelId(isExpanded ? null : m.id)}
-                                className="shrink-0 self-stretch px-2.5 rounded-r-lg text-muted-foreground hover:text-brand-icon hover:bg-muted/60 transition-colors"
-                                title={isExpanded ? "Hide details" : "Show details"}
-                                aria-expanded={isExpanded}
-                                aria-label={isExpanded ? "Hide model details" : "Show model details"}
-                              >
-                                <ChevronDown className={`w-4 h-4 transition-transform ${isExpanded ? "rotate-180" : ""}`} strokeWidth={2.25} />
-                              </button>
-                            )}
+                            {/* The same info button every model list carries:
+                                opens the full ModelInfoModal (identity, tags
+                                with explanations, description). Red when the
+                                model carries a warning flag. */}
+                            <span className="shrink-0 self-center pr-1.5">
+                              <ModelInfoButton
+                                onClick={() => setInfoModel(m)}
+                                warning={hasWarningCapability(m.capabilities)}
+                              />
+                            </span>
                           </div>
-                          {meta && isExpanded && (
-                            <div className="px-4 pb-3 pt-2 space-y-1 border-t border-border/60">
-                              {meta.releasedAt && (
-                                <div className="text-[11px] font-semibold text-foreground">
-                                  Released {formatReleaseDate(meta.releasedAt, "long")}
-                                </div>
-                              )}
-                              <p className="text-[12px] leading-relaxed text-muted-foreground">
-                                {meta.description}
-                              </p>
-                              {m.reasoning === false && (
-                                <div className="flex items-start gap-1.5 text-[11px] text-amber-600 dark:text-amber-500">
-                                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" strokeWidth={2.25} />
-                                  <span>{NON_REASONING_AGENTIC_WARNING}</span>
-                                </div>
-                              )}
-                            </div>
-                          )}
                         </div>
                       );
                     })}
@@ -687,6 +776,7 @@ export function ModelPickerModal({
           </div>
         )}
       </div>
+      {infoModel && <ModelInfoModal model={infoModel} onClose={() => setInfoModel(null)} />}
     </div>,
     document.body,
   );

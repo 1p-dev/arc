@@ -169,6 +169,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const resetChat = useCallback(() => {
     clearSession();
     setChatActive(false);
+    // A fresh chat always starts with main -- without this the surface keeps
+    // whatever agent was last scoped (e.g. a coordinator from a job chat).
+    setSelectedAgentId("main");
     setChatNonce((n) => n + 1);
   }, [clearSession]);
 

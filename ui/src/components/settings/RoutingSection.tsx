@@ -1,0 +1,1096 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useNavigate, useParams } from "react-router-dom";
+import { toast } from "sonner";
+import {
+  Check,
+  FlaskConical,
+  GripVertical,
+  Info,
+  Loader2,
+  MessageCircle,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Route,
+  Trash2,
+  X,
+} from "lucide-react";
+import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
+import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
+import { Switch } from "@/components/ui/switch";
+import { useSession } from "@/contexts/SessionContext";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { setPendingChatPrompt } from "@/lib/pendingChatPrompt";
+import {
+  listRefModels,
+  useRoutingApi,
+  withDefaultChain,
+  type ResolvedRoute,
+  type RoutingPredicate,
+  type RoutingPredicateProviderInfo,
+  type RoutingRule,
+  type RoutingTable,
+} from "@/gateway/routing";
+import { useAgentList, useConnectedModels } from "@/monitors/hooks";
+import {
+  matchAgentScenario,
+  matchScenario,
+  predicateValueLabel,
+  RULE_SCENARIOS,
+  SURFACE_LABELS,
+  TASK_LABELS,
+} from "./routing-scenarios";
+
+// Settings -> Models: the Model Router. "Default" holds the catch-all chain
+// (the familiar primary + fallbacks editor); "Advanced Routing" holds the
+// ordered first-match rules (predicates AND together), named lists, and the
+// simulator. Data lives in the gateway's routing store -- applying changes
+// needs no restart.
+
+const SURFACE_OPTIONS = ["ui", "fold", "cli", "voice", "extension", "messaging", "api"];
+const TASK_OPTIONS = ["job", "flow", "run"];
+
+// Named lists are HIDDEN for now (operator call, 2026-06-12): the gateway
+// supports them but nothing creates them yet, so an empty management panel
+// only confuses. Flip to re-enable.
+const SHOW_NAMED_LISTS = false;
+
+function predicateValueText(value: string | string[]): string {
+  return Array.isArray(value) ? value.join(", ") : value;
+}
+
+/**
+ * Union of the marker-relevant capability grades across a chain's models, so
+ * a rule row carries the load-bearing markers without per-model noise: a red
+ * "Not Agentic" if ANY model in the chain is graded agentic-limited, a blue
+ * Coding tag if any member is a coding specialist. The positive green
+ * Agentic pill is deliberately NOT unioned here -- it would sit on every
+ * healthy rule row and drown the warnings.
+ */
+function chainCapabilities(
+  chain: string[],
+  models: { provider: string; id: string; capabilities?: Record<string, string> }[],
+): Record<string, "native" | "limited" | "unsupported"> | undefined {
+  const merged: Record<string, "native" | "limited" | "unsupported"> = {};
+  for (const ref of chain) {
+    const m = models.find((m) => `${m.provider}/${m.id}` === ref || m.id === ref);
+    if (m?.capabilities?.agentic === "limited" || m?.capabilities?.agentic === "unsupported") {
+      merged.agentic = "limited";
+    }
+    if (m?.capabilities?.coding === "native") merged.coding = "native";
+  }
+  return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+let ruleSeq = 0;
+function newRuleId(existing: RoutingRule[]): string {
+  const taken = new Set(existing.map((r) => r.id));
+  let id: string;
+  do {
+    ruleSeq += 1;
+    id = `rule-${ruleSeq}`;
+  } while (taken.has(id));
+  return id;
+}
+
+// ── Predicate editor (inside the rule modal) ────────────────────────────────
+
+function PredicateEditor(props: {
+  predicate: RoutingPredicate;
+  providers: RoutingPredicateProviderInfo[];
+  agents: { id: string }[];
+  onChange: (next: RoutingPredicate) => void;
+  onRemove: () => void;
+}) {
+  const { predicate, providers, agents, onChange, onRemove } = props;
+  const provider = providers.find((p) => p.id === predicate.provider);
+  const valueText = predicateValueText(predicate.value);
+
+  const valueOptions: string[] | null =
+    provider?.options === "agents"
+      ? agents.map((a) => a.id)
+      : provider?.options === "surfaces"
+        ? SURFACE_OPTIONS
+        : provider?.options === "taskKinds"
+          ? TASK_OPTIONS
+          : provider?.options === "boolean"
+            ? ["on", "off"]
+            : null;
+
+  return (
+    <div className="flex items-center gap-1.5 flex-wrap">
+      <select
+        value={predicate.provider}
+        // Switching the condition TYPE blanks the value -- an agent id makes
+        // no sense as a surface, and a stale value silently mis-matches.
+        onChange={(e) => onChange({ ...predicate, provider: e.target.value, value: "" })}
+        className="h-9 rounded-lg border border-border bg-background px-2.5 text-sm focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+        title={provider?.description}
+      >
+        {providers.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.label}
+          </option>
+        ))}
+      </select>
+      <select
+        value={predicate.op ?? "eq"}
+        onChange={(e) => onChange({ ...predicate, op: e.target.value as RoutingPredicate["op"] })}
+        className="h-9 rounded-lg border border-border bg-background px-2.5 text-sm focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+      >
+        <option value="eq">is</option>
+        <option value="in">is any of</option>
+        <option value="matches">matches</option>
+      </select>
+      {valueOptions && (predicate.op ?? "eq") === "eq" ? (
+        <select
+          value={valueText}
+          onChange={(e) => onChange({ ...predicate, value: e.target.value })}
+          className="h-9 rounded-lg border border-border bg-background px-2.5 text-sm font-mono focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+        >
+          {!valueOptions.includes(valueText) && <option value={valueText}>{valueText || "—"}</option>}
+          {valueOptions.map((v) => (
+            <option key={v} value={v}>
+              {v}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <input
+          value={valueText}
+          placeholder={(predicate.op ?? "eq") === "in" ? "a, b, c" : "value"}
+          onChange={(e) =>
+            onChange({
+              ...predicate,
+              value:
+                (predicate.op ?? "eq") === "in"
+                  ? e.target.value.split(",").map((s) => s.trim()).filter(Boolean)
+                  : e.target.value,
+            })
+          }
+          className="h-9 w-48 rounded-lg border border-border bg-background px-2.5 text-sm font-mono focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+        />
+      )}
+      <button
+        onClick={onRemove}
+        className="p-1.5 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+        title="Remove condition"
+      >
+        <Trash2 className="w-3.5 h-3.5" />
+      </button>
+      {/* What this condition reads, full-width under the row -- raw keys mean
+          nothing without it. */}
+      {provider?.description && (
+        <p className="basis-full text-[11px] leading-snug text-muted-foreground">
+          {provider.description}
+          {(predicate.op ?? "eq") === "in" && " Separate multiple values with commas."}
+          {(predicate.op ?? "eq") === "matches" && " The value is a regular expression."}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// ── Rule edit modal ─────────────────────────────────────────────────────────
+
+function RuleEditModal(props: {
+  rule: RoutingRule;
+  table: RoutingTable;
+  providers: RoutingPredicateProviderInfo[];
+  roles: readonly string[];
+  agents: { id: string }[];
+  onSave: (next: RoutingRule) => void;
+  onClose: () => void;
+}) {
+  const { table, providers, roles, agents, onSave, onClose } = props;
+  const [draft, setDraft] = useState<RoutingRule>(() => clone(props.rule));
+  const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
+  const chain = listRefModels(table, draft.use);
+  const usesNamedList = "list" in draft.use;
+
+  // Scenario layer: the operator picks a human-named scenario; the raw
+  // predicate builder lives behind "Advanced conditions". A rule whose
+  // conditions match no scenario opens with the advanced editor visible.
+  const scenario = matchScenario(draft.when);
+  const agentScenario = scenario ? undefined : matchAgentScenario(draft.when);
+  const scenarioValue = scenario
+    ? `s:${scenario.id}`
+    : agentScenario
+      ? `a:${agentScenario}`
+      : "custom";
+  const [showAdvanced, setShowAdvanced] = useState(
+    () => !matchScenario(props.rule.when) && !matchAgentScenario(props.rule.when),
+  );
+  const applyScenarioValue = (value: string) => {
+    if (value.startsWith("s:")) {
+      const next = RULE_SCENARIOS.find((s) => s.id === value.slice(2));
+      if (next) {
+        setDraft({ ...draft, when: clone(next.when), role: draft.role ?? next.role });
+        setShowAdvanced(false);
+      }
+    } else if (value.startsWith("a:")) {
+      setDraft({ ...draft, when: [{ provider: "agent", value: value.slice(2) }] });
+      setShowAdvanced(false);
+    } else {
+      setShowAdvanced(true);
+    }
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return createPortal(
+    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative w-full max-w-2xl max-h-[85vh] overflow-y-auto bg-card border border-border rounded-xl shadow-xl animate-in fade-in zoom-in-95 duration-150">
+        <div className="sticky top-0 z-10 flex items-center gap-2 px-5 py-3.5 border-b border-border bg-card/95 backdrop-blur">
+          <span className="inline-flex w-7 h-7 rounded-full bg-brand-icon/12 items-center justify-center">
+            <Route className="w-4 h-4 text-brand-icon" strokeWidth={2.25} />
+          </span>
+          <span className="text-[15px] font-bold text-foreground flex-1">Edit Rule</span>
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+            title="Close"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-7">
+          <div className="space-y-2.5">
+            <div>
+              <div className="text-base font-semibold text-foreground mb-0.5">When</div>
+              <p className="text-xs text-muted-foreground">
+                Pick what this rule applies to.
+              </p>
+            </div>
+            <select
+              value={scenarioValue}
+              onChange={(e) => applyScenarioValue(e.target.value)}
+              className="w-full h-11 rounded-lg border border-border bg-background px-3 text-sm focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+            >
+              <optgroup label="Scenarios">
+                {RULE_SCENARIOS.map((s) => (
+                  <option key={s.id} value={`s:${s.id}`}>
+                    {s.label}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="A specific agent">
+                {agents.map((a) => (
+                  <option key={a.id} value={`a:${a.id}`}>
+                    Agent is {predicateValueLabel("agent", a.id)}
+                  </option>
+                ))}
+                {agentScenario && !agents.some((a) => a.id === agentScenario) && (
+                  <option value={`a:${agentScenario}`}>
+                    Agent is {predicateValueLabel("agent", agentScenario)}
+                  </option>
+                )}
+              </optgroup>
+              <option value="custom">Custom conditions…</option>
+            </select>
+            <p className="text-xs text-muted-foreground">
+              {scenario
+                ? scenario.description
+                : agentScenario
+                  ? `Everything the ${predicateValueLabel("agent", agentScenario)} agent runs.`
+                  : "Combine raw conditions below — all of them must match."}
+            </p>
+
+            {!showAdvanced ? (
+              <button
+                onClick={() => setShowAdvanced(true)}
+                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+              >
+                <Plus className="w-3 h-3" />
+                Advanced conditions
+              </button>
+            ) : (
+              <div className="space-y-2.5 pt-1">
+                <p className="text-[11px] leading-snug text-muted-foreground">
+                  Each condition reads one fact about a run (which agent, which surface, which
+                  channel, …) and compares it to your value — “is” for an exact value, “is any
+                  of” for a comma-separated set, “matches” for a regular expression. ALL
+                  conditions must hold for the rule to apply.
+                </p>
+                {draft.when.map((pred, i) => (
+                  <PredicateEditor
+                    key={i}
+                    predicate={pred}
+                    providers={providers}
+                    agents={agents}
+                    onChange={(next) => {
+                      const when = [...draft.when];
+                      when[i] = next;
+                      setDraft({ ...draft, when });
+                    }}
+                    onRemove={() =>
+                      setDraft({ ...draft, when: draft.when.filter((_, j) => j !== i) })
+                    }
+                  />
+                ))}
+                <button
+                  onClick={() =>
+                    setDraft({
+                      ...draft,
+                      when: [...draft.when, { provider: providers[0]?.id ?? "agent", value: "" }],
+                    })
+                  }
+                  className="flex items-center gap-1.5 text-sm text-primary hover:underline"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add condition
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div>
+            <div className="text-base font-semibold text-foreground mb-0.5">Role</div>
+            <p className="text-xs text-muted-foreground mb-2">
+              What this route is for — models that are weak at it get a red warning.
+            </p>
+            <select
+              value={draft.role ?? ""}
+              onChange={(e) => setDraft({ ...draft, role: e.target.value || undefined })}
+              className="h-10 rounded-lg border border-border bg-background px-3 text-sm focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+            >
+              <option value="">(none)</option>
+              {roles.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {usesNamedList && "list" in draft.use ? (
+            <p className="text-sm text-muted-foreground">
+              This rule uses the named list <span className="font-mono">{draft.use.list}</span> —{" "}
+              <button
+                className="text-primary hover:underline"
+                onClick={() => setDraft({ ...draft, use: { models: chain } })}
+              >
+                convert it to an inline chain
+              </button>{" "}
+              to edit the models here.
+            </p>
+          ) : (
+            <ModelRoutingEditor
+              compact
+              label="Models"
+              subtitle="Primary first, then fallbacks in order."
+              modelList={chain}
+              onChange={(models) => setDraft({ ...draft, use: { models } })}
+              connectedModels={connectedModels}
+              connectedProviders={connectedProviders}
+              role={draft.role}
+            />
+          )}
+        </div>
+
+        <div className="sticky bottom-0 flex items-center justify-end gap-2 px-5 py-3.5 border-t border-border bg-card/95 backdrop-blur">
+          <button
+            onClick={onClose}
+            className="px-4 py-2 rounded-lg border border-border text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={() => {
+              onSave(draft);
+              onClose();
+            }}
+            className="flex items-center gap-1.5 px-5 py-2 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors"
+          >
+            <Check className="w-4 h-4" />
+            Done
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+// ── Simulate box ────────────────────────────────────────────────────────────
+
+function SimulateBox(props: { agents: { id: string }[] }) {
+  const routing = useRoutingApi();
+  const [agentId, setAgentId] = useState("");
+  const [surface, setSurface] = useState("");
+  const [taskKind, setTaskKind] = useState("");
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<ResolvedRoute | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = useCallback(async () => {
+    setRunning(true);
+    setError(null);
+    try {
+      setResult(
+        await routing.test({
+          agentId: agentId || undefined,
+          surface: surface || undefined,
+          taskKind: taskKind || undefined,
+          voiceMode: surface === "voice" ? true : undefined,
+        }),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setResult(null);
+    } finally {
+      setRunning(false);
+    }
+  }, [routing, agentId, surface, taskKind]);
+
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <label className="block">
+          <span className="block text-xs font-medium text-muted-foreground mb-1.5">Agent</span>
+          <select
+            value={agentId}
+            onChange={(e) => setAgentId(e.target.value)}
+            className="w-full h-11 rounded-lg border border-border bg-background px-3 text-sm focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+          >
+            <option value="">Any agent</option>
+            {props.agents.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.id}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="block text-xs font-medium text-muted-foreground mb-1.5">
+            Where it came from
+          </span>
+          <select
+            value={surface}
+            onChange={(e) => setSurface(e.target.value)}
+            className="w-full h-11 rounded-lg border border-border bg-background px-3 text-sm focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+          >
+            <option value="">Any surface</option>
+            {SURFACE_OPTIONS.map((s) => (
+              <option key={s} value={s}>
+                {SURFACE_LABELS[s] ?? s}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="block text-xs font-medium text-muted-foreground mb-1.5">
+            Doing what
+          </span>
+          <select
+            value={taskKind}
+            onChange={(e) => setTaskKind(e.target.value)}
+            className="w-full h-11 rounded-lg border border-border bg-background px-3 text-sm focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+          >
+            <option value="">Just chatting</option>
+            {TASK_OPTIONS.map((t) => (
+              <option key={t} value={t}>
+                {TASK_LABELS[t] ?? t}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <p className="text-xs text-muted-foreground">
+        With nothing configured, the answer is the built-in default: your first
+        provider's first model (drag the order under Settings → Providers).
+      </p>
+
+      <button
+        onClick={() => void run()}
+        disabled={running}
+        className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors disabled:opacity-50"
+      >
+        {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <FlaskConical className="w-4 h-4" />}
+        Run simulation
+      </button>
+
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      {result && (
+        <div className="rounded-xl border border-brand-icon/25 bg-brand-icon/5 px-4 py-3.5 space-y-2">
+          <div className="flex items-baseline gap-2">
+            <span className="text-xs text-muted-foreground w-20 shrink-0">Model</span>
+            <span className="text-sm font-semibold text-foreground font-mono">
+              {result.primary.provider}/{result.primary.model}
+            </span>
+          </div>
+          {result.fallbacks.length > 0 && (
+            <div className="flex items-baseline gap-2">
+              <span className="text-xs text-muted-foreground w-20 shrink-0">Fallbacks</span>
+              <span className="text-sm font-mono text-foreground">
+                {result.fallbacks.join(" → ")}
+              </span>
+            </div>
+          )}
+          <div className="flex items-baseline gap-2">
+            <span className="text-xs text-muted-foreground w-20 shrink-0">Decided by</span>
+            <span className="text-sm text-foreground">
+              {result.source === "rule" ? (
+                <>
+                  rule <span className="font-mono">{result.matchedRuleId}</span>
+                </>
+              ) : result.source === "default" ? (
+                "the default chain"
+              ) : result.source === "platform" ? (
+                "the built-in default: first provider, first model"
+              ) : (
+                result.source
+              )}
+              {result.role ? ` · role: ${result.role}` : ""}
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Section ─────────────────────────────────────────────────────────────────
+
+type ModelsSubTab = "default" | "advanced" | "simulate";
+
+export function RoutingSection() {
+  const routing = useRoutingApi();
+  const gw = useGateway();
+  const { status } = useGatewayStatus();
+  const agents = useAgentList();
+  const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
+
+  // URL-driven sub-tab: /settings/models (Default) and
+  // /settings/models/routing (Advanced Routing).
+  const navigate = useNavigate();
+  const { resetChat, setSelectedAgentId } = useSession();
+  const wildcard = useParams()["*"] ?? "";
+  const urlSegment = wildcard.split("/").filter(Boolean)[1]?.toLowerCase();
+  const subTab: ModelsSubTab =
+    urlSegment === "routing" ? "advanced" : urlSegment === "simulate" ? "simulate" : "default";
+  const setSubTab = useCallback(
+    (tab: ModelsSubTab) => {
+      navigate(
+        tab === "advanced"
+          ? "/settings/models/routing"
+          : tab === "simulate"
+            ? "/settings/models/simulate"
+            : "/settings/models",
+        { replace: true },
+      );
+    },
+    [navigate],
+  );
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [serverTable, setServerTable] = useState<RoutingTable>({});
+  const [draft, setDraft] = useState<RoutingTable>({});
+  const [providersInfo, setProvidersInfo] = useState<RoutingPredicateProviderInfo[]>([]);
+  const [roles, setRoles] = useState<readonly string[]>([]);
+  const [editingRuleIdx, setEditingRuleIdx] = useState<number | null>(null);
+  const [confirmDeleteIdx, setConfirmDeleteIdx] = useState<number | null>(null);
+
+  // Rule drag state (mirrors ModelRoutingEditor's row drag behaviour).
+  const [dragging, setDragging] = useState<number | null>(null);
+  const [overIdx, setOverIdx] = useState<number | null>(null);
+  const dragSrc = useRef<number | null>(null);
+
+  const isDirty = useMemo(
+    () => JSON.stringify(draft) !== JSON.stringify(serverTable),
+    [draft, serverTable],
+  );
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [table, info] = await Promise.all([routing.getTable(), routing.providers()]);
+      setServerTable(table);
+      setDraft(clone(table));
+      setProvidersInfo(info.providers);
+      setRoles(info.roles);
+    } catch (err) {
+      toast.error(`Couldn't load routing: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setLoading(false);
+    }
+  }, [routing]);
+
+  useEffect(() => {
+    if (status === "connected") void loadAll();
+  }, [status, loadAll]);
+
+  // Auto-save: the table saves itself shortly after the last edit (operator
+  // call 2026-06-12 -- an explicit Apply was too easy to miss, and an
+  // "unsaved" rule silently never fired). Errors surface as toasts and the
+  // draft stays dirty, so the next edit retries the save.
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (loading || !isDirty) return;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    const snapshot = draft;
+    saveTimer.current = setTimeout(() => {
+      setSaving(true);
+      routing
+        .setTable(snapshot)
+        .then(() => {
+          setServerTable(clone(snapshot));
+          toast.success("Routing saved — applies to the next message.", {
+            id: "routing-autosave",
+          });
+        })
+        .catch((err) =>
+          toast.error(`Couldn't save routing: ${err instanceof Error ? err.message : String(err)}`),
+        )
+        .finally(() => setSaving(false));
+    }, 600);
+    return () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+    };
+  }, [draft, isDirty, loading, routing]);
+
+  const updateRule = useCallback((index: number, next: RoutingRule) => {
+    setDraft((prev) => {
+      const rules = [...(prev.rules ?? [])];
+      rules[index] = next;
+      return { ...prev, rules };
+    });
+  }, []);
+
+  const handleRuleDrop = useCallback(
+    (targetIdx: number) => {
+      const srcIdx = dragSrc.current;
+      dragSrc.current = null;
+      setDragging(null);
+      setOverIdx(null);
+      if (srcIdx === null || srcIdx === targetIdx) return;
+      setDraft((prev) => {
+        const rules = [...(prev.rules ?? [])];
+        const [moved] = rules.splice(srcIdx, 1);
+        rules.splice(targetIdx, 0, moved);
+        return { ...prev, rules };
+      });
+    },
+    [],
+  );
+
+  const defaultChain = listRefModels(draft, draft.default);
+  const rules = draft.rules ?? [];
+
+  // With no default chain selected, show (read-only) what the platform will
+  // actually pick -- the first provider's first non-specialised model -- so
+  // an empty editor never reads as "no model". Re-resolves on routing
+  // events (e.g. the operator drags the provider order).
+  const [implicitDefault, setImplicitDefault] = useState<string | null>(null);
+  const noDefaultConfigured = !loading && defaultChain.length === 0;
+  useEffect(() => {
+    if (status !== "connected" || !noDefaultConfigured) return;
+    let cancelled = false;
+    const fetchImplicit = () => {
+      routing
+        .test({})
+        .then((route) => {
+          if (!cancelled) {
+            setImplicitDefault(`${route.primary.provider}/${route.primary.model}`);
+          }
+        })
+        .catch(() => {});
+    };
+    fetchImplicit();
+    const unsub = gw.on("routing.event", (event: unknown) => {
+      const type = (event as { type?: string } | undefined)?.type;
+      if (type && type !== "route.resolved") fetchImplicit();
+    });
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [status, noDefaultConfigured, routing, gw]);
+
+  if (loading) {
+    return (
+      <div className="bg-card border border-border rounded-xl p-6">
+        <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  const subTabDescription =
+    subTab === "default"
+      ? "Used when no routing rule matches. Primary first, then fallbacks in order."
+      : subTab === "advanced"
+        ? "Rules are checked top to bottom; the first match decides the models. Conditions on a rule must all match. Chats with their own model choice are applied before these rules."
+        : "Pretend a request just arrived and see which rule matches and which models would answer.";
+
+  return (
+    <div className="space-y-6">
+      {/* Sub-tab bar (Alerts-page style) + description, full width */}
+      <div className="flex items-center gap-5 sm:gap-8 border-b border-border overflow-x-auto scrollbar-none -mx-1 px-1">
+        {[
+          { key: "default" as const, label: "Default" },
+          { key: "advanced" as const, label: "Advanced Routing" },
+          { key: "simulate" as const, label: "Simulate" },
+        ].map((tab) => (
+          <button
+            key={tab.key}
+            onClick={() => setSubTab(tab.key)}
+            className={`shrink-0 py-3 text-sm whitespace-nowrap border-b-2 -mb-px transition-colors cursor-pointer ${
+              subTab === tab.key
+                ? "border-brand-icon text-foreground font-bold"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground -mt-2">{subTabDescription}</p>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 lg:gap-x-14 gap-6 items-start">
+      <div className="lg:col-span-2 space-y-6">
+
+      {/* ── Default: the catch-all chain ──────────────────── */}
+      {subTab === "default" && (
+        <div className="space-y-4">
+          {noDefaultConfigured && (
+            <div className="flex items-start gap-2.5 px-4 py-3.5 rounded-xl border border-brand-icon/25 bg-brand-icon/5">
+              <Info className="w-4 h-4 text-brand-icon shrink-0 mt-0.5" />
+              <div className="flex-1 min-w-0 space-y-1">
+                <p className="text-sm text-foreground">
+                  Nothing selected — your first provider's first model is used:
+                  {implicitDefault ? (
+                    <span className="font-mono font-semibold"> {implicitDefault}</span>
+                  ) : (
+                    " resolving…"
+                  )}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  This follows the provider order (drag it under Settings → Providers). Add a
+                  model below if you want an explicit default instead.
+                </p>
+              </div>
+            </div>
+          )}
+          <ModelRoutingEditor
+            label=""
+            subtitle=""
+            modelList={defaultChain}
+            onChange={(models) => setDraft((prev) => withDefaultChain(prev, models))}
+            connectedModels={connectedModels}
+            connectedProviders={connectedProviders}
+            saving={saving}
+          />
+        </div>
+      )}
+
+      {/* ── Advanced Routing: rules, lists, simulate ──────── */}
+      {subTab === "advanced" && (
+        <>
+          <div className="space-y-4">
+            {rules.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-border px-4 py-6 text-center">
+                <p className="text-sm text-muted-foreground">
+                  No rules — everything uses the default chain.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {rules.map((rule, i) => {
+                  const chain = listRefModels(draft, rule.use);
+                  // A rule with no models can never fire (the gateway compiler
+                  // skips it) -- render it inert and keep the switch off so an
+                  // "enabled" empty rule can't masquerade as active.
+                  const emptyChain = chain.length === 0;
+                  const enabled = rule.enabled !== false && !emptyChain;
+                  const isDraggingThis = dragging === i;
+                  const isOver = overIdx === i && dragging !== null && dragging !== i;
+                  return (
+                    <div
+                      key={rule.id}
+                      draggable
+                      onDragStart={() => {
+                        dragSrc.current = i;
+                        setDragging(i);
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setOverIdx(i);
+                      }}
+                      onDrop={() => handleRuleDrop(i)}
+                      onDragEnd={() => {
+                        dragSrc.current = null;
+                        setDragging(null);
+                        setOverIdx(null);
+                      }}
+                      className={`flex items-center gap-2 px-3 py-2.5 rounded-lg border transition-all ${
+                        isDraggingThis
+                          ? "opacity-40 border-border bg-muted/30"
+                          : isOver
+                            ? "border-primary/40 bg-primary/5"
+                            : "border-border bg-muted/30"
+                      } ${!isDraggingThis ? "cursor-grab active:cursor-grabbing" : ""} ${
+                        enabled ? "" : "opacity-60"
+                      }`}
+                    >
+                      <div className="shrink-0 text-muted-foreground/40 hover:text-muted-foreground transition-colors">
+                        <GripVertical className="w-4 h-4" />
+                      </div>
+
+                      <span className="shrink-0 w-5 h-5 rounded text-[11px] font-bold flex items-center justify-center bg-muted text-muted-foreground/50">
+                        {i + 1}
+                      </span>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-medium text-foreground truncate">
+                            {(() => {
+                              // Lead with the human scenario name where the
+                              // conditions match one; raw sentences only for
+                              // genuinely custom rules.
+                              const scenario = matchScenario(rule.when);
+                              if (scenario) return scenario.label;
+                              const agentId = matchAgentScenario(rule.when);
+                              if (agentId) return `Agent is ${predicateValueLabel("agent", agentId)}`;
+                              return rule.when
+                                .map((pred) => {
+                                  const label =
+                                    providersInfo.find((p) => p.id === pred.provider)?.label ??
+                                    pred.provider;
+                                  const op =
+                                    (pred.op ?? "eq") === "eq"
+                                      ? "is"
+                                      : (pred.op ?? "eq") === "in"
+                                        ? "is any of"
+                                        : "matches";
+                                  const value = Array.isArray(pred.value)
+                                    ? pred.value
+                                        .map((v) => predicateValueLabel(pred.provider, v))
+                                        .join(", ")
+                                    : predicateValueLabel(pred.provider, pred.value);
+                                  return `${label} ${op} ${value}`;
+                                })
+                                .join(" and ");
+                            })()}
+                          </span>
+                          {rule.role && (
+                            <span className="shrink-0 inline-flex px-1.5 py-0.5 rounded bg-primary/10 text-primary text-[10px] font-medium">
+                              {rule.role}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className="text-[11px] text-muted-foreground font-mono truncate">
+                            {chain.join(" → ") || "(no models)"}
+                          </span>
+                        </div>
+                      </div>
+
+                      <ModelCapabilityBadges
+                        capabilities={chainCapabilities(chain, connectedModels)}
+                      />
+
+                      <Switch
+                        checked={enabled}
+                        disabled={saving || emptyChain}
+                        onCheckedChange={(checked) =>
+                          updateRule(i, { ...rule, enabled: checked ? undefined : false })
+                        }
+                        onClick={(e) => e.stopPropagation()}
+                        title={
+                          emptyChain
+                            ? "This rule has no models — add models to enable it"
+                            : enabled
+                              ? "Rule is on"
+                              : "Rule is off"
+                        }
+                      />
+
+                      <button
+                        onClick={() => setEditingRuleIdx(i)}
+                        disabled={saving}
+                        className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors shrink-0 disabled:opacity-50"
+                        title="Edit rule"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+
+                      <button
+                        onClick={() => setConfirmDeleteIdx(i)}
+                        disabled={saving}
+                        className="p-1.5 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors shrink-0 disabled:opacity-50"
+                        title="Delete rule"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <button
+              onClick={() => {
+                const next: RoutingRule = {
+                  id: newRuleId(rules),
+                  when: [{ provider: "agent", value: agents[0]?.id ?? "" }],
+                  use: { models: defaultChain.slice(0, 1) },
+                };
+                setDraft((prev) => ({ ...prev, rules: [...(prev.rules ?? []), next] }));
+                setEditingRuleIdx(rules.length);
+              }}
+              disabled={saving}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add rule
+            </button>
+          </div>
+
+          {SHOW_NAMED_LISTS && Object.keys(draft.lists ?? {}).filter(
+            (id) => !(draft.default && "list" in draft.default && draft.default.list === id),
+          ).length > 0 && (
+            <div className="bg-card border border-border rounded-xl p-6 space-y-5">
+              <div>
+                <h2 className="text-base font-semibold text-foreground mb-0.5">Named Lists</h2>
+                <p className="text-xs text-muted-foreground">
+                  Reusable chains that rules can point at.
+                </p>
+              </div>
+              {Object.entries(draft.lists ?? {})
+                .filter(
+                  ([id]) => !(draft.default && "list" in draft.default && draft.default.list === id),
+                )
+                .map(([id, list]) => (
+                  <ModelRoutingEditor
+                    key={id}
+                    compact
+                    label={list.label ?? id}
+                    subtitle={`list: ${id}`}
+                    modelList={list.models}
+                    onChange={(models) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        lists: { ...prev.lists, [id]: { ...list, models } },
+                      }))
+                    }
+                    connectedModels={connectedModels}
+                    connectedProviders={connectedProviders}
+                    saving={saving}
+                  />
+                ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* ── Simulate ──────────────────────────────────────── */}
+      {subTab === "simulate" && <SimulateBox agents={agents} />}
+
+      {/* Changes auto-save (debounced); a quiet indicator beats a missable Apply. */}
+      {saving && (
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Loader2 className="w-3 h-3 animate-spin" />
+          Saving…
+        </div>
+      )}
+      </div>
+
+      {/* Right column: agents can do this too. */}
+      <div className="flex items-start gap-2.5 px-4 py-4 rounded-xl border border-brand-icon/25 bg-brand-icon/5">
+        <Info className="w-4 h-4 text-brand-icon shrink-0 mt-0.5" />
+        <div className="flex-1 min-w-0 space-y-3">
+          <p className="text-sm text-muted-foreground">
+            You can also ask your agents to set up routing for you. They can help.
+          </p>
+          <button
+            onClick={() => {
+              setPendingChatPrompt(
+                "I'd like you to make a model routing rule — help me out. Show me the current routing first, then ask what I want to route (an agent, a surface like fold or voice, jobs, or a specific chat) and which models to use, in what order.",
+              );
+              // Routing changes are owner territory: always land on main's
+              // chat, not whichever agent the chat surface last had selected.
+              setSelectedAgentId("main");
+              resetChat();
+              navigate("/");
+            }}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-brand-icon/10 text-brand-icon text-xs font-medium hover:bg-brand-icon/20 transition-colors"
+            title="Open a chat to set up routing together"
+          >
+            <MessageCircle className="w-3.5 h-3.5" />
+            Ask in chat
+          </button>
+        </div>
+      </div>
+      </div>
+
+      {editingRuleIdx !== null && rules[editingRuleIdx] && (
+        <RuleEditModal
+          rule={rules[editingRuleIdx]}
+          table={draft}
+          providers={providersInfo}
+          roles={roles}
+          agents={agents}
+          onSave={(next) => updateRule(editingRuleIdx, next)}
+          onClose={() => setEditingRuleIdx(null)}
+        />
+      )}
+
+      {confirmDeleteIdx !== null &&
+        rules[confirmDeleteIdx] &&
+        createPortal(
+          <div className="fixed inset-0 z-[210] flex items-center justify-center p-4">
+            <div
+              className="absolute inset-0 bg-background/80 backdrop-blur-sm"
+              onClick={() => setConfirmDeleteIdx(null)}
+            />
+            <div className="relative w-full max-w-md bg-card border border-border rounded-xl shadow-xl p-6 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+              <div className="space-y-1.5">
+                <h3 className="text-[15px] font-bold text-foreground">Delete this rule?</h3>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  Runs that matched it will fall through to the next rule or the default chain.
+                  This takes effect when you Apply.
+                </p>
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  onClick={() => setConfirmDeleteIdx(null)}
+                  className="px-4 py-2 rounded-lg border border-border text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    const idx = confirmDeleteIdx;
+                    setConfirmDeleteIdx(null);
+                    setDraft((prev) => ({
+                      ...prev,
+                      rules: (prev.rules ?? []).filter((_, j) => j !== idx),
+                    }));
+                  }}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-destructive text-destructive-foreground text-sm font-semibold hover:bg-destructive/90 transition-colors"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  Delete
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}

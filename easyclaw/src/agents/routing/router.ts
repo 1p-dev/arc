@@ -1,0 +1,659 @@
+import type { OpenClawConfig } from "../../config/config.js";
+import type {
+  ModelRoutingConfig,
+  RoutingListRef,
+  RoutingRule,
+} from "../../config/types.model-routing.js";
+import type { ModelCapabilityGrade } from "../../config/types.models.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
+import {
+  buildModelAliasIndex,
+  type ModelAliasIndex,
+  type ModelRef,
+  modelKey,
+  resolveModelRefFromString,
+} from "../model-selection.js";
+import { emitRouteEvent } from "./events.js";
+import { migrateLegacyRoutingIntoStore } from "./migrate.js";
+import {
+  type CompiledPredicate,
+  compilePredicate,
+  matchesPredicate,
+  ROUTING_PREDICATE_PROVIDERS,
+  type RoutingContext,
+} from "./providers.js";
+import { assessModelForRole } from "./roles.js";
+import {
+  flagModelUnavailable,
+  getRouteActivation,
+  getSessionRoute,
+  maintainRoutingStore,
+  purgeStaleUnavailable,
+  readRoutingTable,
+  readUnavailableModelKeys,
+  resetRoutingStoreFailure,
+  routingStoreRevision,
+} from "./store.js";
+
+const log = createSubsystemLogger("model-router");
+
+/**
+ * The Model Router. THE single place an Easy gateway decides which model
+ * chain a run uses. Every consumer (chat command, auto-reply, OpenAI-compat
+ * HTTP, voice, jobs/flows, RPC, the routing tool) calls `resolveRoute` --
+ * model choice must never be derived anywhere else.
+ *
+ * Data lives in the SQLite routing store (store.ts), not in config.
+ *
+ * Precedence (highest wins):
+ *   1. session /model override + sticky fallback promotion -- applied by the
+ *      CALLER on top of the resolved route (they pick the primary; the
+ *      route's fallbacks still apply),
+ *   2. scoped activation (e.g. live voice call; reverts on release/expiry),
+ *   3. per-chat route (routing_sessions row, point query),
+ *   4. rules -- ordered, first match wins, predicates AND-chained,
+ *   5. the store's default chain,
+ *   6. platform default (DEFAULT_PROVIDER/DEFAULT_MODEL) -- also the
+ *      fail-open answer when the store is empty or unavailable.
+ *
+ * Resolution is sync (node:sqlite). The rule table compiles once into
+ * `CompiledRoutes`, cached by store revision + catalogue signature. Models
+ * the catalogue does not know are dropped at compile time and flagged in the
+ * store (route.model_unavailable -- never silent); models a provider rejects
+ * at dispatch are flagged via `markRouteModelUnavailable`. Flags purge
+ * automatically when the catalogue signature changes, so a model/provider
+ * change re-tries them.
+ */
+
+export type ResolvedRoute = {
+  primary: ModelRef;
+  /** Raw "provider/model" strings, ready for runWithModelFallback's fallbacksOverride. */
+  fallbacks: string[];
+  role?: string;
+  source: "activation" | "session" | "rule" | "default" | "platform";
+  matchedRuleId?: string;
+};
+
+type CompiledChain = {
+  refs: ModelRef[];
+  /** Normalised "provider/model" strings of `refs`. */
+  raw: string[];
+};
+
+type CompiledRule = {
+  id: string;
+  role?: string;
+  predicates: CompiledPredicate[];
+  chain: CompiledChain;
+};
+
+type CompiledRoutes = {
+  cacheKey: string;
+  rules: CompiledRule[];
+  lists: Map<string, CompiledChain>;
+  defaultChain: CompiledChain | null;
+  /** Operator provider priority for the implicit default (store data, so revision-keyed). */
+  providerOrder?: string[];
+  aliasIndex: ModelAliasIndex;
+  unavailable: Set<string>;
+};
+
+// ── Catalogue prime (async refresh, sync reads) ─────────────────────────────
+
+type PrimedCatalog = {
+  /** modelKey(provider, model) for every dispatchable model. */
+  known: Set<string>;
+  capabilities: Map<string, Record<string, ModelCapabilityGrade>>;
+  /**
+   * Implicit-default flagship per provider: the first NON-SPECIALISED
+   * catalogue entry (skipping coding specialists and limited-reasoning
+   * rows), falling back to the literal first entry. Used for providers that
+   * have NO models.providers config rows (display/discovery providers like
+   * xai or google, whose models arrive via provider hooks) -- config-backed
+   * providers scan their own models[] the same way.
+   */
+  firstModelByProvider: Map<string, string>;
+  signature: string;
+};
+
+/**
+ * A non-agentic model must never be the implicit default: one the curated
+ * catalogue graded `agentic: "limited"` (a coding specialist like
+ * grok-build, a weak/small tier like Haiku or gpt-5.4-nano, a vision
+ * specialist, ...). It cannot reliably drive an autonomous tool-using loop.
+ * Operators can still route at it explicitly. Note this is the SINGLE
+ * signal -- a model that is both a coding specialist AND agentic (GLM 5.1,
+ * MiniMax M3) is NOT excluded, because it is not graded agentic:limited.
+ */
+function isNonAgentic(caps: Record<string, ModelCapabilityGrade> | undefined): boolean {
+  return caps?.agentic === "limited" || caps?.agentic === "unsupported";
+}
+
+let primedCatalog: PrimedCatalog | null = null;
+
+/**
+ * Load the model catalogue and remember the known-model set for sync
+ * resolution. Call at boot and from the cache-flush path. Until primed,
+ * availability filtering is OFF (lenient -- same stance as unknown context
+ * windows). A signature change purges stale unavailable flags from the store:
+ * this is the "model or provider change detected" moment.
+ */
+export async function primeRouterCatalog(cfg?: OpenClawConfig): Promise<void> {
+  try {
+    // Lazy import: the resolver is in the hot synchronous path of every core
+    // module; a static edge to model-catalog would drag the provider-plugin
+    // runtime into the core chunk graph (the build's
+    // INEFFECTIVE_DYNAMIC_IMPORT guard rejects exactly that).
+    const { loadModelCatalog } = await import("../model-catalog.js");
+    const catalog = await loadModelCatalog({ config: cfg });
+    const known = new Set<string>();
+    const capabilities = new Map<string, Record<string, ModelCapabilityGrade>>();
+    const firstModelByProvider = new Map<string, string>();
+    // Flagship pick per provider, best tier wins: recommended (0) beats
+    // generalist (1) beats specialist (2); ties keep the earlier entry.
+    const pickTier = new Map<string, number>();
+    const tierOf = (entry: { recommended?: boolean; capabilities?: Record<string, ModelCapabilityGrade> }) =>
+      entry.recommended === true ? 0 : isNonAgentic(entry.capabilities) ? 2 : 1;
+    for (const entry of catalog) {
+      const key = modelKey(entry.provider, entry.id);
+      known.add(key);
+      if (entry.capabilities) {
+        capabilities.set(key, entry.capabilities);
+      }
+      const tier = tierOf(entry);
+      if (tier < (pickTier.get(entry.provider) ?? Number.POSITIVE_INFINITY)) {
+        firstModelByProvider.set(entry.provider, entry.id);
+        pickTier.set(entry.provider, tier);
+      }
+    }
+    const signature = Array.from(known).sort().join(",");
+    const changed = primedCatalog?.signature !== signature;
+    primedCatalog = { known, capabilities, firstModelByProvider, signature };
+    if (changed) {
+      const purged = purgeStaleUnavailable(signature);
+      if (purged > 0) {
+        log.info(`catalogue changed; re-trying ${purged} previously unavailable model(s)`);
+      }
+      compiledCache = null;
+    }
+  } catch (err) {
+    // Keep whatever prime we had; resolution stays lenient without one.
+    log.warn(`catalogue prime failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/**
+ * Gateway-boot initialisation: one-shot legacy config migration into the
+ * store, catalogue prime, and a hygiene pass. Deliberately NOT lazy -- only
+ * the gateway may migrate, so unit tests and CLI tooling that resolve models
+ * with synthetic configs can never write a developer's real routing.db.
+ */
+export async function initModelRouter(params: { cfg: OpenClawConfig }): Promise<void> {
+  migrateLegacyRoutingIntoStore(params.cfg);
+  await primeRouterCatalog(params.cfg);
+  maintainRoutingStore();
+}
+
+/** Capabilities for a model as primed from the catalogue (undefined = unknown). */
+export function getPrimedCapabilities(
+  provider: string,
+  model: string,
+): Record<string, ModelCapabilityGrade> | undefined {
+  return primedCatalog?.capabilities.get(modelKey(provider, model));
+}
+
+/**
+ * Dispatch feedback: a provider said it does not have this model
+ * (failover reason "model_not_found"). Flag it in the store so subsequent
+ * resolutions skip it instead of burning a fallback attempt every message.
+ */
+export function markRouteModelUnavailable(provider: string, model: string): void {
+  const key = modelKey(provider, model);
+  const flagged = flagModelUnavailable({
+    modelKey: key,
+    reason: "model_not_found",
+    catalogSignature: primedCatalog?.signature ?? "",
+  });
+  if (flagged) {
+    emitRouteEvent({
+      type: "route.model_unavailable",
+      model: key,
+      where: "dispatch",
+      reason: "model_not_found",
+    });
+  }
+}
+
+// ── Compilation (cached by store revision + catalogue signature) ────────────
+
+let compiledCache: CompiledRoutes | null = null;
+const announcedProblems = new Set<string>();
+
+export function flushRouterCaches(): void {
+  compiledCache = null;
+  primedCatalog = null;
+  announcedProblems.clear();
+  resetRoutingStoreFailure();
+}
+
+function announceOnce(cacheKey: string, problem: string, where: string): void {
+  const dedupeKey = `${cacheKey}|${where}|${problem}`;
+  if (announcedProblems.has(dedupeKey)) {
+    return;
+  }
+  announcedProblems.add(dedupeKey);
+  // Surfacing matters more than volume: a dropped model or bad predicate
+  // silently changes which LLM answers.
+  log.warn(`${where}: ${problem}`);
+  if (announcedProblems.size > 512) {
+    announcedProblems.clear();
+  }
+}
+
+function compileChain(params: {
+  models: string[];
+  cacheKey: string;
+  where: string;
+  aliasIndex: ModelAliasIndex;
+  unavailable: Set<string>;
+}): CompiledChain {
+  const refs: ModelRef[] = [];
+  const raw: string[] = [];
+  const seen = new Set<string>();
+  for (const value of params.models) {
+    const resolved = resolveModelRefFromString({
+      raw: String(value ?? ""),
+      defaultProvider: DEFAULT_PROVIDER,
+      aliasIndex: params.aliasIndex,
+    });
+    if (!resolved) {
+      announceOnce(params.cacheKey, `unparseable model ${JSON.stringify(value)}`, params.where);
+      continue;
+    }
+    const key = modelKey(resolved.ref.provider, resolved.ref.model);
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    if (primedCatalog && !primedCatalog.known.has(key)) {
+      announceOnce(params.cacheKey, `model ${key} not in catalogue; skipping`, params.where);
+      flagModelUnavailable({
+        modelKey: key,
+        reason: "not_in_catalog",
+        catalogSignature: primedCatalog.signature,
+      });
+      emitRouteEvent({
+        type: "route.model_unavailable",
+        model: key,
+        where: params.where,
+        reason: "not_in_catalog",
+      });
+      continue;
+    }
+    if (params.unavailable.has(key)) {
+      // Already flagged (e.g. dispatch said model_not_found); skip quietly --
+      // the flag's own event already announced it.
+      continue;
+    }
+    refs.push(resolved.ref);
+    raw.push(key);
+  }
+  return { refs, raw };
+}
+
+function resolveListRef(params: {
+  use: RoutingListRef;
+  compiled: CompiledRoutes;
+  where: string;
+}): CompiledChain | null {
+  if ("list" in params.use) {
+    const chain = params.compiled.lists.get(params.use.list);
+    if (!chain) {
+      announceOnce(params.compiled.cacheKey, `unknown list "${params.use.list}"`, params.where);
+      return null;
+    }
+    return chain;
+  }
+  return compileChain({
+    models: params.use.models,
+    cacheKey: params.compiled.cacheKey,
+    where: params.where,
+    aliasIndex: params.compiled.aliasIndex,
+    unavailable: params.compiled.unavailable,
+  });
+}
+
+function inferRuleRole(rule: RoutingRule, predicates: CompiledPredicate[]): string | undefined {
+  if (rule.role) {
+    return rule.role;
+  }
+  const inferred = new Set<string>();
+  for (const pred of predicates) {
+    const provider = ROUTING_PREDICATE_PROVIDERS[pred.provider];
+    if (!provider?.defaultRole) {
+      continue;
+    }
+    for (const value of pred.values) {
+      const role = provider.defaultRole(value);
+      if (role) {
+        inferred.add(role);
+      }
+    }
+  }
+  // Conflicting inferences mean the operator must declare the role explicitly.
+  return inferred.size === 1 ? inferred.values().next().value : undefined;
+}
+
+function compileRoutes(cfg: OpenClawConfig): CompiledRoutes {
+  const cacheKey = `${routingStoreRevision()}|${primedCatalog?.signature ?? ""}`;
+  if (compiledCache?.cacheKey === cacheKey) {
+    return compiledCache;
+  }
+  const table: ModelRoutingConfig = readRoutingTable();
+  const aliasIndex = buildModelAliasIndex({ cfg, defaultProvider: DEFAULT_PROVIDER });
+  const unavailable = readUnavailableModelKeys();
+  const compiled: CompiledRoutes = {
+    cacheKey,
+    rules: [],
+    lists: new Map(),
+    defaultChain: null,
+    aliasIndex,
+    unavailable,
+  };
+
+  for (const [id, list] of Object.entries(table.lists ?? {})) {
+    compiled.lists.set(
+      id,
+      compileChain({
+        models: list.models,
+        cacheKey,
+        where: `list "${id}"`,
+        aliasIndex,
+        unavailable,
+      }),
+    );
+  }
+
+  for (const rule of table.rules ?? []) {
+    if (rule.enabled === false) {
+      continue;
+    }
+    if (rule.when.length === 0) {
+      announceOnce(cacheKey, `rule "${rule.id}" has no predicates; ignoring`, "rules");
+      continue;
+    }
+    const predicates: CompiledPredicate[] = [];
+    let broken = false;
+    for (const pred of rule.when) {
+      const { compiled: compiledPred, problem } = compilePredicate(pred);
+      if (problem) {
+        announceOnce(cacheKey, `rule "${rule.id}": ${problem}; rule disabled`, "rules");
+        emitRouteEvent({ type: "route.compile_problem", problem: `rule "${rule.id}": ${problem}` });
+        broken = true;
+        break;
+      }
+      predicates.push(compiledPred);
+    }
+    if (broken) {
+      continue;
+    }
+    const chain = resolveListRef({ use: rule.use, compiled, where: `rule "${rule.id}"` });
+    if (!chain || chain.refs.length === 0) {
+      announceOnce(cacheKey, `rule "${rule.id}" resolves to no usable models; ignoring`, "rules");
+      continue;
+    }
+    compiled.rules.push({
+      id: rule.id,
+      role: inferRuleRole(rule, predicates),
+      predicates,
+      chain,
+    });
+  }
+
+  compiled.defaultChain = table.default
+    ? resolveListRef({ use: table.default, compiled, where: "default" })
+    : null;
+  compiled.providerOrder = table.providerOrder;
+
+  compiledCache = compiled;
+  return compiled;
+}
+
+// ── Implicit default (no catch-all configured) ──────────────────────────────
+
+/**
+ * Providers safe to pick implicitly, scanned FIRST. Subscription-style
+ * (Claude Pro OAuth, Codex OAuth) with predictable per-token cost. Other
+ * providers are still considered afterwards in declared order -- the operator
+ * connected them deliberately -- but never ahead of these. (agency-agent#37:
+ * implicitly preferring an arbitrary API-key provider caused a billing leak.)
+ */
+const IMPLICIT_DEFAULT_PREFERRED_PROVIDERS = ["anthropic", "openai-codex"] as const;
+const IMPLICIT_DEFAULT_CHAIN_CAP = 3;
+
+/**
+ * THE RULE (first-class, also what routing.test/the simulator reports): with
+ * no default chain configured, the route is the FIRST PROVIDER's FIRST
+ * NON-SPECIALISED MODEL. "First provider" = the operator's dragged order
+ * (Settings -> Providers, stored in the routing store; revision-keyed so a
+ * re-order takes effect on the next resolution). "First model" = the
+ * provider's flagship: the first models[] config row that is not a
+ * specialist (coding specialists and limited-reasoning rows are skipped --
+ * xai leads with grok-4.3, never grok-build; curated rows keep the flagship
+ * first, the established convention also relied on by the stale-pin
+ * rewriter), or for display/discovery providers with no config rows (xai,
+ * google) the equivalent pick primed from the catalogue. Subsequent
+ * providers' flagships form the implicit fallback chain. Providers the
+ * operator did NOT order follow afterwards: safelisted subscription
+ * providers first, then the rest of the config providers. Hardcoded
+ * platform constants answer only when no provider is configured at all.
+ */
+function implicitDefaultChain(cfg: OpenClawConfig, providerOrder?: string[]): CompiledChain {
+  const providers = cfg.models?.providers ?? {};
+  const catalogFirst = primedCatalog?.firstModelByProvider;
+  // The operator's order is explicit intent: it may name catalogue-only
+  // providers (no models.providers entry) -- those are first-class here.
+  const operatorOrder = (providerOrder ?? []).filter(
+    (id) => id in providers || catalogFirst?.has(id),
+  );
+  const remaining = (id: string) => !operatorOrder.includes(id);
+  const orderedIds = [
+    ...operatorOrder,
+    ...IMPLICIT_DEFAULT_PREFERRED_PROVIDERS.filter((id) => id in providers && remaining(id)),
+    ...Object.keys(providers).filter(
+      (id) =>
+        remaining(id) && !(IMPLICIT_DEFAULT_PREFERRED_PROVIDERS as readonly string[]).includes(id),
+    ),
+  ];
+  const refs: ModelRef[] = [];
+  for (const providerId of orderedIds) {
+    if (refs.length >= IMPLICIT_DEFAULT_CHAIN_CAP) {
+      break;
+    }
+    const flagship = flagshipForProvider(cfg, providerId);
+    if (flagship) {
+      refs.push({ provider: providerId, model: flagship });
+    }
+  }
+  if (refs.length === 0) {
+    refs.push({ provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL });
+  }
+  return { refs, raw: refs.map((ref) => modelKey(ref.provider, ref.model)) };
+}
+
+/**
+ * A provider's flagship as the implicit default would pick it, in order of
+ * preference: the row marked `recommended` (the catalogue sets exactly one
+ * per provider), else the first NON-SPECIALISED models[] config row (grades
+ * from the row itself or the primed catalogue; a provider of only
+ * specialists falls back to row 0), else for catalogue-only providers the
+ * primed equivalent.
+ */
+function flagshipForProvider(cfg: OpenClawConfig, providerId: string): string | undefined {
+  const models = cfg.models?.providers?.[providerId]?.models;
+  if (Array.isArray(models) && models.length > 0) {
+    const recommended = models.find(
+      (m) =>
+        (m as { recommended?: boolean }).recommended === true &&
+        typeof m?.id === "string" &&
+        m.id.trim(),
+    );
+    const generalist =
+      recommended ??
+      models.find((m) => {
+        const id = typeof m?.id === "string" ? m.id.trim() : "";
+        if (!id) {
+          return false;
+        }
+        const caps =
+          (m as { capabilities?: Record<string, ModelCapabilityGrade> }).capabilities ??
+          primedCatalog?.capabilities.get(modelKey(providerId, id));
+        return !isNonAgentic(caps);
+      });
+    const flagship = (generalist ?? models[0])?.id;
+    if (typeof flagship === "string" && flagship.trim()) {
+      return flagship.trim();
+    }
+  }
+  return primedCatalog?.firstModelByProvider.get(providerId);
+}
+
+/**
+ * Every known provider's implicit-default pick, for display (the Providers
+ * list shows what each provider would lead with). Keys are provider ids;
+ * values bare model ids.
+ */
+export function resolveProviderFlagships(cfg: OpenClawConfig): Record<string, string> {
+  const out: Record<string, string> = {};
+  const ids = new Set<string>([
+    ...Object.keys(cfg.models?.providers ?? {}),
+    ...(primedCatalog?.firstModelByProvider.keys() ?? []),
+  ]);
+  for (const id of ids) {
+    const flagship = flagshipForProvider(cfg, id);
+    if (flagship) {
+      out[id] = flagship;
+    }
+  }
+  return out;
+}
+
+// ── Resolution ──────────────────────────────────────────────────────────────
+
+function toResolved(params: {
+  /** Guaranteed non-empty by every call site (implicitChain is never empty). */
+  chain: CompiledChain;
+  source: ResolvedRoute["source"];
+  role?: string;
+  matchedRuleId?: string;
+  sessionId?: string;
+}): ResolvedRoute {
+  const chain = params.chain;
+  const primary = chain.refs[0];
+  const route: ResolvedRoute = {
+    primary,
+    fallbacks: chain.raw.slice(1),
+    role: params.role,
+    source: params.source,
+    matchedRuleId: params.matchedRuleId,
+  };
+  if (route.role) {
+    const grade = assessModelForRole(
+      getPrimedCapabilities(primary.provider, primary.model),
+      route.role,
+    );
+    if (grade === "limited" || grade === "unsupported") {
+      emitRouteEvent({
+        type: "route.capability_warning",
+        model: modelKey(primary.provider, primary.model),
+        role: route.role,
+        grade,
+        ruleId: params.matchedRuleId,
+      });
+    }
+  }
+  emitRouteEvent({
+    type: "route.resolved",
+    sessionId: params.sessionId,
+    ruleId: params.matchedRuleId,
+    source: params.source,
+    primary: modelKey(primary.provider, primary.model),
+  });
+  return route;
+}
+
+/**
+ * Resolve the model chain for one run. Sync, cached, never throws: with no
+ * usable routing data the platform default chain answers (fail-open).
+ */
+export function resolveRoute(params: {
+  cfg: OpenClawConfig | undefined;
+  context: RoutingContext;
+}): ResolvedRoute {
+  const cfg = params.cfg ?? {};
+  const ctx = params.context;
+  const compiled = compileRoutes(cfg);
+
+  const activation = getRouteActivation(ctx.sessionId);
+  if (activation) {
+    const chain = resolveListRef({ use: activation.use, compiled, where: "activation" });
+    if (chain && chain.refs.length > 0) {
+      return toResolved({
+        chain,
+        source: "activation",
+        role: activation.role,
+        sessionId: ctx.sessionId,
+      });
+    }
+  }
+
+  const sessionRoute = ctx.sessionRouting ?? getSessionRoute(ctx.sessionId);
+  if (sessionRoute) {
+    const chain = resolveListRef({ use: sessionRoute, compiled, where: "session" });
+    if (chain && chain.refs.length > 0) {
+      return toResolved({ chain, source: "session", sessionId: ctx.sessionId });
+    }
+  }
+
+  for (const rule of compiled.rules) {
+    if (rule.predicates.every((pred) => matchesPredicate(pred, ctx))) {
+      return toResolved({
+        chain: rule.chain,
+        source: "rule",
+        role: rule.role,
+        matchedRuleId: rule.id,
+        sessionId: ctx.sessionId,
+      });
+    }
+  }
+
+  if (compiled.defaultChain && compiled.defaultChain.refs.length > 0) {
+    return toResolved({
+      chain: compiled.defaultChain,
+      source: "default",
+      sessionId: ctx.sessionId,
+    });
+  }
+
+  // No catch-all configured: latest frontier from connected providers.
+  // Computed per call, NOT cached in CompiledRoutes -- it depends on cfg
+  // (models.providers), which can change without a store-revision bump (hot
+  // config reload), and the compiled cache keys only on revision + catalogue.
+  return toResolved({
+    chain: implicitDefaultChain(cfg, compiled.providerOrder),
+    source: "platform",
+    sessionId: ctx.sessionId,
+  });
+}
+
+/** @internal -- unit tests only */
+export const _routerInternals = {
+  compileRoutes,
+  get compiledCache() {
+    return compiledCache;
+  },
+  set primedCatalogForTests(value: PrimedCatalog | null) {
+    primedCatalog = value;
+  },
+};

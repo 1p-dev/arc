@@ -29,6 +29,20 @@ export type AgentRunContext = {
   currentThreadTs?: string;
   replyToMode?: "off" | "first" | "all";
   hasRepliedRef?: { value: boolean };
+  /**
+   * Model Router context for this run (src/agents/routing/). Entry points set
+   * what they know (openai-http: surface; voice: voiceMode + surface; job/flow
+   * spawns: taskKind/jobId/flowId); agentId/session/channel are filled in by
+   * the agent command itself. Subagent spawns inherit the parent's values
+   * unless they pin their own.
+   */
+  routing?: {
+    surface?: string;
+    voiceMode?: boolean;
+    taskKind?: string;
+    jobId?: string;
+    flowId?: string;
+  };
 };
 
 export type AgentCommandOpts = {

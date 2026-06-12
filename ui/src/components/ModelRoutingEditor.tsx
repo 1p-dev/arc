@@ -1,8 +1,15 @@
 import { useState, useCallback, useRef } from "react";
 import {
   Loader2, Plus, Trash2, Check, GripVertical, RotateCcw,
-  ArrowUp, ArrowDown,
+  ArrowUp, ArrowDown, TriangleAlert,
 } from "lucide-react";
+import {
+  hasWarningCapability,
+  ModelCapabilityBadges,
+  NOT_AGENTIC_INFO,
+} from "@/components/ModelCapabilityBadges";
+import { ModelInfoButton, ModelInfoModal } from "@/components/ModelInfoModal";
+import { TriangleAlert as RouteWarnIcon } from "lucide-react";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { displayModelName } from "@/components/modelProviders";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
@@ -37,6 +44,13 @@ interface ModelRoutingEditorProps {
   label?: string;
   /** Subtitle shown below the label. */
   subtitle?: string;
+  /**
+   * Role this chain serves (Model Router role, e.g. "tool-use", "coding",
+   * "passthrough"). Rows whose model is graded limited/unsupported for the
+   * role get a red warning label so weak models can live in the curated
+   * catalogue without being routed at work they are bad at.
+   */
+  role?: string;
 }
 
 export function ModelRoutingEditor({
@@ -52,8 +66,11 @@ export function ModelRoutingEditor({
   compact = false,
   label = "Model Routing",
   subtitle = "Primary model first, then fallbacks in order.",
+  role,
 }: ModelRoutingEditorProps) {
   const [showPicker, setShowPicker] = useState(false);
+  // Row whose full information modal is open (Info button on each row).
+  const [infoModelId, setInfoModelId] = useState<string | null>(null);
 
   // --- Drag state ---
   const [dragging, setDragging] = useState<number | null>(null);
@@ -61,11 +78,17 @@ export function ModelRoutingEditor({
   const dragSrc = useRef<number | null>(null);
 
   const handlePickerSelect = useCallback((modelId: string) => {
-    if (!modelList.includes(modelId)) {
+    // Uniqueness by RESOLVED model, not raw string: "provider/id" and a bare
+    // "id" naming the same catalogue row must not coexist in one chain.
+    const refKey = (ref: string) => {
+      const m = connectedModels.find((c) => `${c.provider}/${c.id}` === ref || c.id === ref);
+      return m ? `${m.provider}/${m.id}` : ref;
+    };
+    if (!modelList.some((existing) => refKey(existing) === refKey(modelId))) {
       onChange([...modelList, modelId]);
     }
     setShowPicker(false);
-  }, [modelList, onChange]);
+  }, [modelList, onChange, connectedModels]);
 
   const handleRemoveModel = useCallback((modelId: string) => {
     onChange(modelList.filter((id) => id !== modelId));
@@ -111,6 +134,23 @@ export function ModelRoutingEditor({
     return id.split("/").pop() ?? id;
   };
 
+  // Capability grade of a row's model for the chain's serving role. Absent
+  // capabilities or an undeclared role = unknown = no badge (same leniency
+  // the gateway applies).
+  const resolveRoleGrade = (id: string): "limited" | "unsupported" | undefined => {
+    if (!role) return undefined;
+    const m = connectedModels.find((m) => `${m.provider}/${m.id}` === id || m.id === id);
+    const grade = m?.capabilities?.[role];
+    return grade === "limited" || grade === "unsupported" ? grade : undefined;
+  };
+
+  // Capability + usage markers are shown on EVERY routing list regardless of
+  // the chain's role -- routing chains drive agentic work by default, so the
+  // explicit Agentic / Not-Agentic grade (and relative cost) belongs on each
+  // row, never inferred from a blank.
+  const resolveModel = (id: string) =>
+    connectedModels.find((m) => `${m.provider}/${m.id}` === id || m.id === id);
+
   const resolveProvider = (id: string): string | undefined => {
     const parts = id.split("/");
     return parts.length >= 2 ? parts[0] : undefined;
@@ -147,6 +187,7 @@ export function ModelRoutingEditor({
               const isDraggingThis = dragging === i;
               const isOver = overIdx === i && dragging !== null && dragging !== i;
               const provider = resolveProvider(modelId);
+              const roleGrade = resolveRoleGrade(modelId);
 
               return (
                 <div
@@ -188,6 +229,15 @@ export function ModelRoutingEditor({
                           Primary
                         </span>
                       )}
+                      {roleGrade && (
+                        <span
+                          className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-destructive/40 bg-destructive/10 text-[10px] font-semibold text-destructive"
+                          title={`This model is ${roleGrade} for ${role} work — it may behave poorly on this route.`}
+                        >
+                          <TriangleAlert className="w-3 h-3" />
+                          {roleGrade === "unsupported" ? `No ${role}` : `Weak ${role}`}
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-2 mt-0.5">
                       <span className="text-[11px] text-muted-foreground font-mono truncate">
@@ -199,7 +249,27 @@ export function ModelRoutingEditor({
                         </span>
                       )}
                     </div>
+                    {/* Badges live on their OWN wrapping row inside the title
+                        column: inline they crush the model name in enclosed
+                        spaces (the rule edit modal). Clicking any badge opens
+                        the full model info modal. */}
+                    {resolveModel(modelId) && (
+                      <div className="flex items-center gap-1 flex-wrap mt-1">
+                        <ModelCapabilityBadges
+                          capabilities={resolveModel(modelId)?.capabilities}
+                          tokenUsage={resolveModel(modelId)?.tokenUsage}
+                          onBadgeClick={() => setInfoModelId(modelId)}
+                        />
+                      </div>
+                    )}
                   </div>
+
+                  {resolveModel(modelId) && (
+                    <ModelInfoButton
+                      onClick={() => setInfoModelId(modelId)}
+                      warning={hasWarningCapability(resolveModel(modelId)?.capabilities)}
+                    />
+                  )}
 
                   <div className="flex items-center gap-0.5 shrink-0">
                     <button
@@ -248,6 +318,21 @@ export function ModelRoutingEditor({
           </div>
         )}
 
+        {/* Standing warning whenever the chain contains a non-agentic model:
+            the per-row pill flags WHICH model; this explains the consequence. */}
+        {modelList.some((id) => {
+          const caps = resolveModel(id)?.capabilities;
+          return caps?.agentic === "limited" || caps?.agentic === "unsupported";
+        }) && (
+          <div className="flex items-start gap-3.5 px-4 py-3.5 rounded-lg bg-red-600 text-white shadow-sm">
+            <RouteWarnIcon className="w-8 h-8 shrink-0 mt-0.5" strokeWidth={2.25} />
+            <p className="text-sm leading-relaxed">
+              <span className="font-bold">You have selected a non-agentic LLM</span>, so runs
+              routed here may fail to drive tools or multi-step work. {NOT_AGENTIC_INFO}
+            </p>
+          </div>
+        )}
+
         <div className="flex items-center gap-2">
           <button
             onClick={() => setShowPicker(true)}
@@ -287,6 +372,12 @@ export function ModelRoutingEditor({
           connectedProviders={connectedProviders}
           onSelect={handlePickerSelect}
           onClose={() => setShowPicker(false)}
+        />
+      )}
+      {infoModelId && resolveModel(infoModelId) && (
+        <ModelInfoModal
+          model={resolveModel(infoModelId)!}
+          onClose={() => setInfoModelId(null)}
         />
       )}
     </>

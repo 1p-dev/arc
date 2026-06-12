@@ -93,8 +93,10 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | Route | Tab |
 |-------|-----|
 | `/settings` | Site (default — name, branding, profile) |
-| `/settings/providers` | Providers — connect LLM providers (OAuth / API keys). |
-| `/settings/models` | Models — default model, per-provider freshness. |
+| `/settings/providers` | Providers — connect LLM providers (OAuth / API keys); auth-profile order. |
+| `/settings/models` | Models — the Model Router. Default sub-tab: the catch-all model chain (primary + fallbacks). |
+| `/settings/models/routing` | Models → Advanced Routing — first-match rules (agent/surface/task/...), named lists. |
+| `/settings/models/simulate` | Models → Simulate — try a context, see which rule matches and which models run. |
 | `/settings/voice` | Voice — ElevenLabs health, per-agent voice config. |
 | `/settings/appearance` | Appearance — theme, dev-mode toggle. |
 | `/settings/search` | Search — Session Index config, reindex. |

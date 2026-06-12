@@ -789,6 +789,26 @@ export default function Sidebar() {
       localStorage.setItem(OPEN_MENU_KEY, "/automations");
     }
   }, [location.pathname]);
+
+  // Settings pages are dense: auto-collapse the sidebar on entry and restore
+  // whatever state it had once the operator navigates away.
+  const collapsedBeforeSettingsRef = useRef<boolean | null>(null);
+  const onSettingsPage =
+    location.pathname === "/settings" || location.pathname.startsWith("/settings/");
+  useEffect(() => {
+    if (onSettingsPage) {
+      if (collapsedBeforeSettingsRef.current === null) {
+        collapsedBeforeSettingsRef.current = collapsed;
+        setCollapsed(true);
+      }
+    } else if (collapsedBeforeSettingsRef.current !== null) {
+      setCollapsed(collapsedBeforeSettingsRef.current);
+      collapsedBeforeSettingsRef.current = null;
+    }
+    // `collapsed` is intentionally NOT a dependency: manual toggles while on
+    // Settings must not re-trigger the snapshot/restore logic.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onSettingsPage]);
   const resolvedAvatarSrc =
     siteSettings.userAvatarDataUrl
     ?? (!gravatarFailed ? derivedAvatarUrl : null);

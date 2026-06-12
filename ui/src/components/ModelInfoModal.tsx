@@ -1,0 +1,133 @@
+import { createPortal } from "react-dom";
+import { useEffect } from "react";
+import { Info, X } from "lucide-react";
+import { ModelCapabilityBadges, describeModelCapabilities } from "@/components/ModelCapabilityBadges";
+import { getModelMeta, formatReleaseDate } from "@/components/modelMeta";
+import { displayModelName } from "@/components/modelProviders";
+import { formatContextWindow } from "@/components/ModelPickerModal";
+import type { ModelChoice } from "@/monitors/hooks";
+
+// The one place a model's information is shown IN FULL: identity, window,
+// release, every capability tag with its explanation, and the long
+// description. Opened from the info button that every model list row carries
+// (chat picker, model picker, routing chains) so the answer to "what is this
+// model?" is always one click away and always the same.
+
+export function ModelInfoButton(props: {
+  onClick: () => void;
+  className?: string;
+  /** Red treatment when the model carries a warning flag (non-agentic). */
+  warning?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        props.onClick();
+      }}
+      onMouseDown={(e) => e.stopPropagation()}
+      draggable={false}
+      title="Model information"
+      aria-label="Model information"
+      className={
+        props.className ??
+        (props.warning
+          ? "shrink-0 p-1.5 rounded-full text-white bg-red-600 hover:bg-red-700 transition-colors"
+          : "shrink-0 p-1.5 rounded-full text-muted-foreground hover:text-brand-icon hover:bg-muted/60 transition-colors")
+      }
+    >
+      <Info className="w-4 h-4" strokeWidth={2.25} />
+    </button>
+  );
+}
+
+export function ModelInfoModal({ model, onClose }: { model: ModelChoice; onClose: () => void }) {
+  const meta = getModelMeta(model);
+  const details = describeModelCapabilities({
+    capabilities: model.capabilities,
+    tokenUsage: model.tokenUsage,
+    recommended: model.recommended,
+  });
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+
+  return createPortal(
+    <div className="fixed inset-0 z-[250] flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative w-full max-w-lg max-h-[85vh] overflow-y-auto bg-card border border-border rounded-xl shadow-xl animate-in fade-in zoom-in-95 duration-150">
+        <div className="sticky top-0 z-10 flex items-center gap-2 px-5 py-3.5 border-b border-border bg-card/95 backdrop-blur">
+          <span className="inline-flex w-7 h-7 rounded-full bg-brand-icon/12 items-center justify-center">
+            <Info className="w-4 h-4 text-brand-icon" strokeWidth={2.25} />
+          </span>
+          <span className="text-[15px] font-bold text-foreground flex-1 truncate">
+            {displayModelName(model)}
+          </span>
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+            title="Close"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <ModelCapabilityBadges
+              capabilities={model.capabilities}
+              tokenUsage={model.tokenUsage}
+              recommended={model.recommended}
+            />
+          </div>
+
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+            <dt className="text-muted-foreground">Model</dt>
+            <dd className="font-mono text-[13px] text-foreground break-all">
+              {model.provider}/{model.id}
+            </dd>
+            <dt className="text-muted-foreground">Context window</dt>
+            <dd className="text-foreground">
+              {model.contextWindow
+                ? `${formatContextWindow(model.contextWindow)} (${model.contextWindow.toLocaleString()} tokens)`
+                : "Unknown"}
+            </dd>
+            <dt className="text-muted-foreground">Reasoning mode</dt>
+            <dd className="text-foreground">{model.reasoning === false ? "No" : model.reasoning ? "Yes" : "Unknown"}</dd>
+            {meta?.releasedAt && (
+              <>
+                <dt className="text-muted-foreground">Released</dt>
+                <dd className="text-foreground">{formatReleaseDate(meta.releasedAt, "long")}</dd>
+              </>
+            )}
+          </dl>
+
+          {meta?.description && (
+            <p className="text-[13px] leading-relaxed text-muted-foreground">{meta.description}</p>
+          )}
+
+          {details.length > 0 && (
+            <div className="space-y-1.5 rounded-lg border border-border bg-muted/30 px-3.5 py-3">
+              {details.map((d) => (
+                <p key={d.title} className="text-xs leading-relaxed">
+                  <span className="font-semibold text-foreground">{d.title}.</span>{" "}
+                  <span className="text-muted-foreground">{d.body}</span>
+                </p>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}

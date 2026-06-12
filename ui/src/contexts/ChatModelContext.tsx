@@ -67,14 +67,13 @@ const SendRefCtx = createContext<React.MutableRefObject<SendFn | null>>({ curren
  */
 const ChatStartedRefCtx = createContext<React.MutableRefObject<boolean>>({ current: false });
 
-interface ConfigPayload {
-  config?: {
-    agents?: {
-      defaults?: {
-        model?: string | { primary?: string };
-      };
-    };
-  };
+interface RoutingTestPayload {
+  route?: { primary?: { provider?: string; model?: string } };
+}
+
+function routePrimary(payload: unknown): string | null {
+  const primary = (payload as RoutingTestPayload | undefined)?.route?.primary;
+  return primary?.provider && primary?.model ? `${primary.provider}/${primary.model}` : null;
 }
 
 export function ChatModelProvider({ agentId, children }: { agentId?: string; children: ReactNode }) {
@@ -88,41 +87,55 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const agents = useAgentList();
   const gw = useGateway();
   const [defaultModel, setDefaultModel] = useState<string | null>(null);
+  const [routedModel, setRoutedModel] = useState<string | null>(null);
 
-  // Fetch the global default model from config, and refetch when the gateway
-  // hot-applies a config change (config.changed) or on reconnect. Without the
-  // refetch, moving a different model into the primary slot leaves the chat
-  // picker showing the old default until a page reload.
+  // Resolve the default + this agent's routed model via the Model Router
+  // (routing.test is a pure simulation of the live resolution, so per-agent
+  // rules and the implicit default are both covered). Refetch on routing
+  // changes (routing.event), config hot-applies, and reconnect.
   useEffect(() => {
     const fetchDefault = () => {
       if (gw.status !== "connected") return;
-      gw.request("config.get", {}).then((res) => {
-        if (!res.ok) return;
-        const payload = res.payload as ConfigPayload;
-        const model = payload.config?.agents?.defaults?.model;
-        setDefaultModel(typeof model === "string" ? model : model?.primary ?? null);
+      gw.request("routing.test", { context: {} }).then((res) => {
+        if (res.ok) setDefaultModel(routePrimary(res.payload));
       });
+      if (agentId) {
+        gw.request("routing.test", { context: { agentId } }).then((res) => {
+          if (res.ok) setRoutedModel(routePrimary(res.payload));
+        });
+      } else {
+        setRoutedModel(null);
+      }
     };
     fetchDefault();
     const unsubConfig = gw.on("config.changed", fetchDefault);
+    const unsubRouting = gw.on("routing.event", (event: unknown) => {
+      // Only re-resolve on events that change resolution (not per-message
+      // route.resolved noise).
+      const type = (event as { type?: string } | undefined)?.type;
+      if (type && type !== "route.resolved") fetchDefault();
+    });
     const unsubStatus = gw.onStatus((s) => {
       if (s === "connected") fetchDefault();
     });
     return () => {
       unsubConfig();
+      unsubRouting();
       unsubStatus();
     };
-  }, [gw]);
+  }, [gw, agentId]);
 
-  // Resolve per-agent model
+  // Fallback for older payloads: the agents monitor used to carry a per-agent
+  // model from config; routing.test supersedes it.
   const agentModel = useMemo(() => {
     if (!agentId) return null;
     const agent = agents.find((a) => a.id === agentId);
     return agent?.model ?? null;
   }, [agentId, agents]);
 
-  // Resolution chain: session override > per-agent > global default
-  const effectiveModel = activeModel ?? agentModel ?? defaultModel;
+  // Resolution chain: session override > routed (agent rules) > legacy agent
+  // field > global default.
+  const effectiveModel = activeModel ?? routedModel ?? agentModel ?? defaultModel;
 
   const selectModel = useCallback((modelId: string | null) => {
     setActiveModel(modelId);

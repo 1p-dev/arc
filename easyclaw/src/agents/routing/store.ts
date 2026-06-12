@@ -1,0 +1,667 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { resolveStateDir } from "../../config/paths.js";
+import type {
+  ModelRoutingConfig,
+  RoutingList,
+  RoutingListRef,
+  RoutingRule,
+} from "../../config/types.model-routing.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { emitRouteEvent } from "./events.js";
+
+const log = createSubsystemLogger("model-router");
+
+/**
+ * The routing store -- ALL Model Router data lives here as rows, none of it
+ * in openclaw.json (operator decision; see planning/model-router.md): rules,
+ * lists, the default chain, per-chat routes, scoped activations, and
+ * unavailable-model flags. SQLite via node:sqlite (sync, fast point queries),
+ * file `<state>/routing.db`, gateway process is the single writer.
+ *
+ * Every mutation bumps `revision`; the resolver's compiled cache keys on it.
+ * The store is deliberately fail-open: if SQLite is unavailable or the file
+ * is corrupt, reads behave as empty (platform-default routing) and writes
+ * throw -- the gateway must never crash-loop over routing data.
+ */
+
+const SCHEMA_VERSION = 1;
+
+export type RoutingSessionRow = { sessionKey: string; use: RoutingListRef };
+export type RoutingActivationRow = {
+  sessionKey: string;
+  use: RoutingListRef;
+  owner: string;
+  role?: string;
+  expiresAt: number;
+};
+export type RoutingUnavailableRow = {
+  modelKey: string;
+  reason: "not_in_catalog" | "model_not_found";
+  catalogSignature: string;
+};
+
+type StoreState = {
+  db: DatabaseSync;
+  revision: number;
+  /** Prepared once per connection -- point queries run per message for weeks. */
+  statements: Map<string, ReturnType<DatabaseSync["prepare"]>>;
+};
+
+let state: StoreState | null = null;
+let openFailed = false;
+let dbPathOverride: string | null = null;
+
+/** Test hook: point the store at a temp file (null = default state dir). */
+export function setRoutingDbPathForTests(p: string | null): void {
+  closeRoutingStore();
+  dbPathOverride = p;
+  openFailed = false;
+}
+
+export function closeRoutingStore(): void {
+  try {
+    state?.db.close();
+  } catch {
+    // already closed
+  }
+  state = null;
+}
+
+function routingDbPath(): string {
+  if (dbPathOverride) {
+    return dbPathOverride;
+  }
+  // Hermetic tests: unit tests that don't explicitly seed a store (via
+  // setRoutingDbPathForTests) must never read a developer's real routing.db --
+  // they get an empty in-memory store (= implicit-default routing).
+  if (process.env.VITEST || process.env.OPENCLAW_TEST_FAST === "1") {
+    return ":memory:";
+  }
+  return path.join(resolveStateDir(), "routing.db");
+}
+
+function migrate(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS routing_settings (
+      key TEXT PRIMARY KEY,
+      value_json TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS routing_lists (
+      id TEXT PRIMARY KEY,
+      label TEXT,
+      models_json TEXT NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS routing_rules (
+      id TEXT PRIMARY KEY,
+      position INTEGER NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      when_json TEXT NOT NULL,
+      role TEXT,
+      use_json TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_routing_rules_position ON routing_rules(position);
+    CREATE TABLE IF NOT EXISTS routing_sessions (
+      session_key TEXT PRIMARY KEY,
+      use_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS routing_activations (
+      session_key TEXT PRIMARY KEY,
+      use_json TEXT NOT NULL,
+      owner TEXT NOT NULL,
+      role TEXT,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_routing_activations_expiry ON routing_activations(expires_at);
+    CREATE TABLE IF NOT EXISTS routing_unavailable (
+      model_key TEXT PRIMARY KEY,
+      reason TEXT NOT NULL,
+      catalog_signature TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+  `);
+  const row = db
+    .prepare(`SELECT value_json FROM routing_settings WHERE key = 'schema_version'`)
+    .get() as { value_json: string } | undefined;
+  const current = row ? Number(JSON.parse(row.value_json)) : 0;
+  if (current < SCHEMA_VERSION) {
+    // Forward-only migrations land here as `if (current < N) { ... }` blocks.
+    db.prepare(
+      `INSERT INTO routing_settings (key, value_json) VALUES ('schema_version', ?)
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+    ).run(JSON.stringify(SCHEMA_VERSION));
+  }
+}
+
+function open(): StoreState | null {
+  if (state) {
+    return state;
+  }
+  if (openFailed) {
+    return null;
+  }
+  try {
+    const sqlite = requireNodeSqlite();
+    const file = routingDbPath();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const db = new sqlite.DatabaseSync(file);
+    db.exec("PRAGMA journal_mode = WAL;");
+    migrate(db);
+    state = { db, revision: 1, statements: new Map() };
+    return state;
+  } catch (err) {
+    // Fail-open: routing degrades to the platform default chain; the gateway
+    // must keep booting. A later flush (oc_flush_model_caches) retries.
+    openFailed = true;
+    log.warn(`routing store unavailable: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
+
+/** Allow a retry after a failed open (called from the cache-flush path). */
+export function resetRoutingStoreFailure(): void {
+  openFailed = false;
+}
+
+/** Prepared-statement cache: point queries run per message for weeks. */
+function stmt(s: StoreState, sql: string): ReturnType<DatabaseSync["prepare"]> {
+  let prepared = s.statements.get(sql);
+  if (!prepared) {
+    prepared = s.db.prepare(sql);
+    s.statements.set(sql, prepared);
+  }
+  return prepared;
+}
+
+/**
+ * Long-uptime hygiene -- gateways run for weeks without a restart, so bloat
+ * control cannot rely on boot sweeps alone. Called at boot AND from the
+ * gateway's periodic session-maintenance pass:
+ *  - purge expired activation rows (TTL'd voice overrides never read again),
+ *  - existence-sweep per-chat rows when the caller provides live session keys,
+ *  - age out month-old model_not_found flags (they deserve a re-try),
+ *  - compact the WAL so the db file cannot creep.
+ */
+export function maintainRoutingStore(params?: { liveSessionKeys?: ReadonlySet<string> }): {
+  expiredActivations: number;
+  sweptSessionRows: number;
+  agedUnavailable: number;
+} {
+  const s = open();
+  if (!s) {
+    return { expiredActivations: 0, sweptSessionRows: 0, agedUnavailable: 0 };
+  }
+  const now = Date.now();
+  let mutated = false;
+
+  const expired = stmt(s, `DELETE FROM routing_activations WHERE expires_at <= ?`).run(now);
+  const expiredActivations = Number(expired.changes ?? 0);
+  mutated ||= expiredActivations > 0;
+
+  let sweptSessionRows = 0;
+  if (params?.liveSessionKeys) {
+    sweptSessionRows = sweepSessionRoutingRowsInternal(s, params.liveSessionKeys);
+    mutated ||= sweptSessionRows > 0;
+  }
+
+  const monthAgo = now - 30 * 24 * 60 * 60 * 1000;
+  const aged = stmt(
+    s,
+    `DELETE FROM routing_unavailable WHERE reason = 'model_not_found' AND created_at <= ?`,
+  ).run(monthAgo);
+  const agedUnavailable = Number(aged.changes ?? 0);
+  mutated ||= agedUnavailable > 0;
+
+  try {
+    s.db.exec("PRAGMA optimize;");
+    s.db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+  } catch {
+    // checkpoint contention is harmless; the next pass retries
+  }
+
+  if (mutated) {
+    bump(s);
+  }
+  return { expiredActivations, sweptSessionRows, agedUnavailable };
+}
+
+/** Monotonic in-process revision; the compiled-route cache keys on it. */
+export function routingStoreRevision(): number {
+  return state?.revision ?? 0;
+}
+
+function bump(s: StoreState): void {
+  s.revision += 1;
+}
+
+function parseJson<T>(raw: string | null | undefined): T | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+// ── Rules / lists / default (the routing table) ─────────────────────────────
+
+/** Read the full routing table (tiny -- compiled + cached by the resolver). */
+export function readRoutingTable(): ModelRoutingConfig {
+  const s = open();
+  if (!s) {
+    return {};
+  }
+  const lists: Record<string, RoutingList> = {};
+  for (const row of s.db
+    .prepare(`SELECT id, label, models_json FROM routing_lists ORDER BY position, id`)
+    .all() as Array<{ id: string; label: string | null; models_json: string }>) {
+    const models = parseJson<string[]>(row.models_json);
+    if (models) {
+      lists[row.id] = { label: row.label ?? undefined, models };
+    }
+  }
+  const rules: RoutingRule[] = [];
+  for (const row of s.db
+    .prepare(
+      `SELECT id, enabled, when_json, role, use_json FROM routing_rules ORDER BY position, id`,
+    )
+    .all() as Array<{
+    id: string;
+    enabled: number;
+    when_json: string;
+    role: string | null;
+    use_json: string;
+  }>) {
+    const when = parseJson<RoutingRule["when"]>(row.when_json);
+    const use = parseJson<RoutingRule["use"]>(row.use_json);
+    if (!when || !use) {
+      continue;
+    }
+    rules.push({
+      id: row.id,
+      enabled: row.enabled !== 0,
+      when,
+      role: row.role ?? undefined,
+      use,
+    });
+  }
+  return {
+    lists,
+    rules,
+    default: readSetting<RoutingListRef>(s, "default"),
+    providerOrder: readSetting<string[]>(s, "providerOrder"),
+    migratedFrom: readSetting<string>(s, "migratedFrom"),
+  };
+}
+
+function readSetting<T>(s: StoreState, key: string): T | undefined {
+  const row = s.db.prepare(`SELECT value_json FROM routing_settings WHERE key = ?`).get(key) as
+    | { value_json: string }
+    | undefined;
+  return parseJson<T>(row?.value_json);
+}
+
+/**
+ * Replace the whole routing table atomically (rules + lists + default).
+ * Callers validate with ModelRoutingSchema BEFORE calling. Throws on store
+ * failure -- writes must never silently no-op.
+ */
+export function writeRoutingTable(table: ModelRoutingConfig): void {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  const tx = s.db;
+  tx.exec("BEGIN");
+  try {
+    tx.exec(`DELETE FROM routing_lists; DELETE FROM routing_rules;`);
+    const insertList = tx.prepare(
+      `INSERT INTO routing_lists (id, label, models_json, position) VALUES (?, ?, ?, ?)`,
+    );
+    let listPos = 0;
+    for (const [id, list] of Object.entries(table.lists ?? {})) {
+      insertList.run(id, list.label ?? null, JSON.stringify(list.models), listPos++);
+    }
+    const insertRule = tx.prepare(
+      `INSERT INTO routing_rules (id, position, enabled, when_json, role, use_json)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    );
+    let rulePos = 0;
+    for (const rule of table.rules ?? []) {
+      insertRule.run(
+        rule.id,
+        rulePos++,
+        rule.enabled === false ? 0 : 1,
+        JSON.stringify(rule.when),
+        rule.role ?? null,
+        JSON.stringify(rule.use),
+      );
+    }
+    writeSetting(s, "default", table.default);
+    writeSetting(s, "providerOrder", table.providerOrder);
+    writeSetting(s, "migratedFrom", table.migratedFrom);
+    tx.exec("COMMIT");
+  } catch (err) {
+    tx.exec("ROLLBACK");
+    throw err;
+  }
+  bump(s);
+}
+
+function writeSetting(s: StoreState, key: string, value: unknown): void {
+  if (value === undefined) {
+    s.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(key);
+    return;
+  }
+  s.db
+    .prepare(
+      `INSERT INTO routing_settings (key, value_json) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+    )
+    .run(key, JSON.stringify(value));
+}
+
+/**
+ * Delete rules whose predicates reference a removed entity. Called from
+ * deletion paths (agent delete, flow unregister) and the boot sweep so stale
+ * rows never accumulate.
+ */
+export function pruneRoutingReferences(params: {
+  referenceKind: "agent" | "flow" | "job";
+  referenceId: string;
+}): string[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  const target = params.referenceId.trim().toLowerCase();
+  const removed: string[] = [];
+  const rows = s.db.prepare(`SELECT id, when_json FROM routing_rules`).all() as Array<{
+    id: string;
+    when_json: string;
+  }>;
+  for (const row of rows) {
+    const when = parseJson<RoutingRule["when"]>(row.when_json) ?? [];
+    const references = when.some(
+      (pred) =>
+        pred.provider === params.referenceKind &&
+        (Array.isArray(pred.value) ? pred.value : [pred.value]).some(
+          (v) => String(v ?? "").trim().toLowerCase() === target,
+        ),
+    );
+    if (references) {
+      removed.push(row.id);
+    }
+  }
+  if (removed.length === 0) {
+    return removed;
+  }
+  const del = s.db.prepare(`DELETE FROM routing_rules WHERE id = ?`);
+  for (const id of removed) {
+    del.run(id);
+    emitRouteEvent({
+      type: "route.rule_pruned",
+      ruleId: id,
+      referenceKind: params.referenceKind,
+      referenceId: params.referenceId,
+    });
+  }
+  bump(s);
+  return removed;
+}
+
+// ── Per-chat routes ─────────────────────────────────────────────────────────
+
+/** Point lookup on the hot path: one cached prepared SELECT by session key. */
+export function getSessionRoute(sessionKey: string | undefined): RoutingListRef | undefined {
+  if (!sessionKey) {
+    return undefined;
+  }
+  const s = open();
+  if (!s) {
+    return undefined;
+  }
+  const row = stmt(s, `SELECT use_json FROM routing_sessions WHERE session_key = ?`).get(
+    sessionKey,
+  ) as { use_json: string } | undefined;
+  return parseJson<RoutingListRef>(row?.use_json);
+}
+
+export function setSessionRoute(sessionKey: string, use: RoutingListRef | null): void {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  if (use === null) {
+    s.db.prepare(`DELETE FROM routing_sessions WHERE session_key = ?`).run(sessionKey);
+  } else {
+    s.db
+      .prepare(
+        `INSERT INTO routing_sessions (session_key, use_json, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(session_key) DO UPDATE SET use_json = excluded.use_json, updated_at = excluded.updated_at`,
+      )
+      .run(sessionKey, JSON.stringify(use), Date.now());
+  }
+  bump(s);
+}
+
+/** Remove all rows for a deleted/reset chat. Wired into session deletion. */
+export function deleteSessionRoutingRows(sessionKey: string): void {
+  const s = open();
+  if (!s) {
+    return;
+  }
+  s.db.prepare(`DELETE FROM routing_sessions WHERE session_key = ?`).run(sessionKey);
+  s.db.prepare(`DELETE FROM routing_activations WHERE session_key = ?`).run(sessionKey);
+  bump(s);
+}
+
+/** Drop per-chat rows whose session no longer exists (boot + periodic maintenance). */
+export function sweepSessionRoutingRows(liveSessionKeys: ReadonlySet<string>): number {
+  const s = open();
+  if (!s) {
+    return 0;
+  }
+  const removed = sweepSessionRoutingRowsInternal(s, liveSessionKeys);
+  if (removed > 0) {
+    bump(s);
+  }
+  return removed;
+}
+
+function sweepSessionRoutingRowsInternal(
+  s: StoreState,
+  liveSessionKeys: ReadonlySet<string>,
+): number {
+  let removed = 0;
+  for (const table of ["routing_sessions", "routing_activations"] as const) {
+    const rows = stmt(s, `SELECT session_key FROM ${table}`).all() as Array<{
+      session_key: string;
+    }>;
+    const del = stmt(s, `DELETE FROM ${table} WHERE session_key = ?`);
+    for (const row of rows) {
+      if (!liveSessionKeys.has(row.session_key)) {
+        del.run(row.session_key);
+        removed += 1;
+      }
+    }
+  }
+  return removed;
+}
+
+// ── Scoped activations (voice etc.) ─────────────────────────────────────────
+
+/** Safety net if the releasing event is lost; owners should release explicitly. */
+const DEFAULT_ACTIVATION_TTL_MS = 4 * 60 * 60 * 1000;
+
+export function activateRoute(params: {
+  sessionKey: string;
+  use: RoutingListRef;
+  owner: string;
+  role?: string;
+  ttlMs?: number;
+  reason?: string;
+}): void {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  const previous = s.db
+    .prepare(`SELECT owner FROM routing_activations WHERE session_key = ?`)
+    .get(params.sessionKey) as { owner: string } | undefined;
+  if (previous && previous.owner !== params.owner) {
+    emitRouteEvent({
+      type: "route.deactivated",
+      sessionId: params.sessionKey,
+      owner: previous.owner,
+      reason: "replaced",
+    });
+  }
+  s.db
+    .prepare(
+      `INSERT INTO routing_activations (session_key, use_json, owner, role, expires_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(session_key) DO UPDATE SET
+         use_json = excluded.use_json, owner = excluded.owner,
+         role = excluded.role, expires_at = excluded.expires_at`,
+    )
+    .run(
+      params.sessionKey,
+      JSON.stringify(params.use),
+      params.owner,
+      params.role ?? null,
+      Date.now() + (params.ttlMs ?? DEFAULT_ACTIVATION_TTL_MS),
+    );
+  bump(s);
+  emitRouteEvent({
+    type: "route.activated",
+    sessionId: params.sessionKey,
+    owner: params.owner,
+    reason: params.reason,
+  });
+}
+
+export function deactivateRoute(params: { sessionKey: string; owner?: string }): boolean {
+  const s = open();
+  if (!s) {
+    return false;
+  }
+  const current = s.db
+    .prepare(`SELECT owner FROM routing_activations WHERE session_key = ?`)
+    .get(params.sessionKey) as { owner: string } | undefined;
+  if (!current || (params.owner && current.owner !== params.owner)) {
+    return false;
+  }
+  s.db.prepare(`DELETE FROM routing_activations WHERE session_key = ?`).run(params.sessionKey);
+  bump(s);
+  emitRouteEvent({
+    type: "route.deactivated",
+    sessionId: params.sessionKey,
+    owner: current.owner,
+    reason: "released",
+  });
+  return true;
+}
+
+export function getRouteActivation(
+  sessionKey: string | undefined,
+): { use: RoutingListRef; owner: string; role?: string } | undefined {
+  if (!sessionKey) {
+    return undefined;
+  }
+  const s = open();
+  if (!s) {
+    return undefined;
+  }
+  const row = stmt(
+    s,
+    `SELECT use_json, owner, role, expires_at FROM routing_activations WHERE session_key = ?`,
+  ).get(sessionKey) as
+    | { use_json: string; owner: string; role: string | null; expires_at: number }
+    | undefined;
+  if (!row) {
+    return undefined;
+  }
+  if (row.expires_at <= Date.now()) {
+    s.db.prepare(`DELETE FROM routing_activations WHERE session_key = ?`).run(sessionKey);
+    bump(s);
+    emitRouteEvent({
+      type: "route.deactivated",
+      sessionId: sessionKey,
+      owner: row.owner,
+      reason: "expired",
+    });
+    return undefined;
+  }
+  const use = parseJson<RoutingListRef>(row.use_json);
+  if (!use) {
+    return undefined;
+  }
+  return { use, owner: row.owner, role: row.role ?? undefined };
+}
+
+// ── Unavailable-model flags ─────────────────────────────────────────────────
+
+/**
+ * Flag a model for skipping. Rows are keyed to the catalogue signature they
+ * were written under; `purgeStaleUnavailable` drops rows from older
+ * signatures, so any model/provider change re-tries the model automatically.
+ */
+export function flagModelUnavailable(row: RoutingUnavailableRow): boolean {
+  const s = open();
+  if (!s) {
+    return false;
+  }
+  const existing = s.db
+    .prepare(`SELECT model_key FROM routing_unavailable WHERE model_key = ?`)
+    .get(row.modelKey);
+  if (existing) {
+    return false;
+  }
+  s.db
+    .prepare(
+      `INSERT INTO routing_unavailable (model_key, reason, catalog_signature, created_at)
+       VALUES (?, ?, ?, ?)`,
+    )
+    .run(row.modelKey, row.reason, row.catalogSignature, Date.now());
+  bump(s);
+  return true;
+}
+
+export function readUnavailableModelKeys(): Set<string> {
+  const s = open();
+  if (!s) {
+    return new Set();
+  }
+  const rows = s.db.prepare(`SELECT model_key FROM routing_unavailable`).all() as Array<{
+    model_key: string;
+  }>;
+  return new Set(rows.map((r) => r.model_key));
+}
+
+/** Drop flags written under a different catalogue signature (model/provider change detected). */
+export function purgeStaleUnavailable(currentCatalogSignature: string): number {
+  const s = open();
+  if (!s) {
+    return 0;
+  }
+  const before = (
+    s.db.prepare(`SELECT COUNT(*) AS n FROM routing_unavailable`).get() as { n: number }
+  ).n;
+  s.db
+    .prepare(`DELETE FROM routing_unavailable WHERE catalog_signature <> ?`)
+    .run(currentCatalogSignature);
+  const after = (
+    s.db.prepare(`SELECT COUNT(*) AS n FROM routing_unavailable`).get() as { n: number }
+  ).n;
+  if (before !== after) {
+    bump(s);
+  }
+  return before - after;
+}

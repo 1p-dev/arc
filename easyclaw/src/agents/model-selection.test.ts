@@ -1,5 +1,9 @@
-import { describe, it, expect, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
+import type { ModelRoutingConfig } from "../config/types.model-routing.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import {
   buildAllowedModelSet,
@@ -15,6 +19,21 @@ import {
   resolveThinkingDefault,
   resolveModelRefFromString,
 } from "./model-selection.js";
+import { flushRouterCaches } from "./routing/router.js";
+import { setRoutingDbPathForTests, writeRoutingTable } from "./routing/store.js";
+
+/** Point the Model Router at a throwaway routing.db seeded with `table`. */
+function seedRoutingStore(table: ModelRoutingConfig): void {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "model-selection-routing-"));
+  setRoutingDbPathForTests(path.join(dir, "routing.db"));
+  flushRouterCaches();
+  writeRoutingTable(table);
+}
+
+afterEach(() => {
+  setRoutingDbPathForTests(null);
+  flushRouterCaches();
+});
 
 const EXPLICIT_ALLOWLIST_CONFIG = {
   agents: {
@@ -50,35 +69,36 @@ function resolveAnthropicOpusThinking(cfg: OpenClawConfig) {
   });
 }
 
+/**
+ * Model chains live in the routing store (Model Router); the config keeps
+ * only the picker allowlist record. Seeds the store with the default chain
+ * and, when agentFallbacks are given, an agent-scoped rule for "coder".
+ */
 function createAgentFallbackConfig(params: {
   primary?: string;
   fallbacks?: string[];
   agentFallbacks?: string[];
 }) {
+  const primary = params.primary ?? "openai/gpt-4o";
+  seedRoutingStore({
+    rules: params.agentFallbacks
+      ? [
+          {
+            id: "agent-coder",
+            when: [{ provider: "agent", value: "coder" }],
+            use: { models: [primary, ...params.agentFallbacks] },
+          },
+        ]
+      : undefined,
+    default: { models: [primary, ...(params.fallbacks ?? [])] },
+  });
   return {
     agents: {
       defaults: {
         models: {
           "openai/gpt-4o": {},
         },
-        model: {
-          primary: params.primary ?? "openai/gpt-4o",
-          fallbacks: params.fallbacks ?? [],
-        },
       },
-      ...(params.agentFallbacks
-        ? {
-            list: [
-              {
-                id: "coder",
-                model: {
-                  primary: params.primary ?? "openai/gpt-4o",
-                  fallbacks: params.agentFallbacks,
-                },
-              },
-            ],
-          }
-        : {}),
     },
   } as OpenClawConfig;
 }
@@ -589,66 +609,19 @@ describe("model-selection", () => {
   });
 
   describe("resolveConfiguredModelRef", () => {
-    it("should fall back to anthropic and warn if provider is missing for non-alias", () => {
-      setLoggerOverride({ level: "silent", consoleLevel: "warn" });
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        const cfg: Partial<OpenClawConfig> = {
-          agents: {
-            defaults: {
-              model: { primary: "claude-3-5-sonnet" },
-            },
-          },
-        };
-
-        const result = resolveConfiguredModelRef({
-          cfg: cfg as OpenClawConfig,
-          defaultProvider: "google",
-          defaultModel: "gemini-pro",
-        });
-
-        expect(result).toEqual({ provider: "anthropic", model: "claude-3-5-sonnet" });
-        expect(warnSpy).toHaveBeenCalledWith(
-          expect.stringContaining('Falling back to "anthropic/claude-3-5-sonnet"'),
-        );
-      } finally {
-        setLoggerOverride(null);
-        resetLogger();
-      }
+    it("resolves a providerless chain entry with the anthropic default prefix", () => {
+      // Bare model ids in a routing chain resolve via parseModelRef's default
+      // provider (anthropic). The old config-time warning path went away with
+      // the legacy keys; the router announces compile problems once instead.
+      seedRoutingStore({ default: { models: ["claude-3-5-sonnet"] } });
+      const result = resolveConfiguredModelRef({
+        cfg: {} as OpenClawConfig,
+        defaultProvider: "google",
+        defaultModel: "gemini-pro",
+      });
+      expect(result).toEqual({ provider: "anthropic", model: "claude-3-5-sonnet" });
     });
 
-    it("sanitizes control characters in providerless-model warnings", () => {
-      setLoggerOverride({ level: "silent", consoleLevel: "warn" });
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        const cfg: Partial<OpenClawConfig> = {
-          agents: {
-            defaults: {
-              model: { primary: "\u001B[31mclaude-3-5-sonnet\nspoof" },
-            },
-          },
-        };
-
-        const result = resolveConfiguredModelRef({
-          cfg: cfg as OpenClawConfig,
-          defaultProvider: "google",
-          defaultModel: "gemini-pro",
-        });
-
-        expect(result).toEqual({
-          provider: "anthropic",
-          model: "\u001B[31mclaude-3-5-sonnet\nspoof",
-        });
-        const warning = warnSpy.mock.calls[0]?.[0] as string;
-        expect(warning).toContain('Falling back to "anthropic/claude-3-5-sonnet"');
-        expect(warning).not.toContain("\u001B");
-        expect(warning).not.toContain("\n");
-      } finally {
-        warnSpy.mockRestore();
-        setLoggerOverride(null);
-        resetLogger();
-      }
-    });
 
     it("should use default provider/model if config is empty", () => {
       const cfg: Partial<OpenClawConfig> = {};
@@ -676,25 +649,54 @@ describe("model-selection", () => {
       expect(result).toEqual({ provider: "openai-codex", model: "gpt-5.4" });
     });
 
-    it("should NOT auto-route to non-safelisted providers (agency-agent#37)", () => {
-      // OpenRouter is added with a populated catalogue but the user has not put
-      // any OpenRouter model in primary/fallbacks. The resolver must fall back
-      // to the hardcoded default rather than silently picking OpenRouter.
-      const cfg = createProviderWithModelsConfig("openrouter", [
-        {
-          id: "anthropic/claude-sonnet-4",
-          name: "Claude Sonnet 4 (via OpenRouter)",
-          reasoning: false,
-          input: ["text"],
-          cost: { input: 0.003, output: 0.015, cacheRead: 0, cacheWrite: 0 },
-          contextWindow: 200000,
-          maxTokens: 8192,
-        },
-      ]);
-      const result = resolveConfiguredRefForTest(cfg);
-      expect(result).toEqual({ provider: "anthropic", model: "claude-opus-4-6" });
-    });
+    it("prefers safelisted providers; arbitrary providers only when nothing else exists (agency-agent#37)", () => {
+      // The #37 lesson, recast for the router's implicit default: a
+      // non-safelisted provider (OpenRouter) must NEVER be picked over a
+      // safelisted one. When it is the ONLY provider configured, its flagship
+      // IS the implicit default -- the old hardcoded-anthropic answer pointed
+      // at a provider with no usable credential. (On Easy installs the
+      // curated injection always provides safelisted provider rows, so the
+      // original leak scenario still routes safe.)
+      const openrouterModel = {
+        id: "anthropic/claude-sonnet-4",
+        name: "Claude Sonnet 4 (via OpenRouter)",
+        reasoning: false,
+        input: ["text"],
+        cost: { input: 0.003, output: 0.015, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 200000,
+        maxTokens: 8192,
+      };
+      const anthropicModel = {
+        id: "claude-opus-4-6",
+        name: "Claude Opus 4.6",
+        reasoning: true,
+        input: ["text", "image"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 200000,
+        maxTokens: 4096,
+      };
 
+      // Safelisted provider present alongside OpenRouter: safelist wins.
+      const both = {
+        models: {
+          providers: {
+            openrouter: { baseUrl: "https://openrouter.example.com", models: [openrouterModel] },
+            anthropic: { baseUrl: "https://anthropic.example.com", models: [anthropicModel] },
+          },
+        },
+      } as Partial<OpenClawConfig>;
+      expect(resolveConfiguredRefForTest(both)).toEqual({
+        provider: "anthropic",
+        model: "claude-opus-4-6",
+      });
+
+      // OpenRouter alone: its flagship is the implicit default.
+      const only = createProviderWithModelsConfig("openrouter", [openrouterModel]);
+      expect(resolveConfiguredRefForTest(only)).toEqual({
+        provider: "openrouter",
+        model: "anthropic/claude-sonnet-4",
+      });
+    });
     it("should keep default provider when it is in models.providers", () => {
       const cfg = createProviderWithModelsConfig("anthropic", [
         {
@@ -717,33 +719,17 @@ describe("model-selection", () => {
       expect(result).toEqual({ provider: "anthropic", model: "claude-opus-4-6" });
     });
 
-    it("should warn when specified model cannot be resolved and falls back to default", () => {
-      setLoggerOverride({ level: "silent", consoleLevel: "warn" });
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        const cfg: Partial<OpenClawConfig> = {
-          agents: {
-            defaults: {
-              model: { primary: "openai/" },
-            },
-          },
-        };
-
-        const result = resolveConfiguredModelRef({
-          cfg: cfg as OpenClawConfig,
-          defaultProvider: "anthropic",
-          defaultModel: "claude-opus-4-6",
-        });
-
-        expect(result).toEqual({ provider: "anthropic", model: "claude-opus-4-6" });
-        expect(warnSpy).toHaveBeenCalledWith(
-          expect.stringContaining('Falling back to default "anthropic/claude-opus-4-6"'),
-        );
-      } finally {
-        warnSpy.mockRestore();
-        setLoggerOverride(null);
-        resetLogger();
-      }
+    it("skips unparseable chain entries and falls back to the caller default", () => {
+      // "openai/" cannot resolve to a model ref; the router skips it at
+      // compile time (announced once via route.compile log) and, with nothing
+      // else configured, the caller's stated default answers.
+      seedRoutingStore({ default: { models: ["openai/"] } });
+      const result = resolveConfiguredModelRef({
+        cfg: {} as OpenClawConfig,
+        defaultProvider: "anthropic",
+        defaultModel: "claude-opus-4-6",
+      });
+      expect(result).toEqual({ provider: "anthropic", model: "claude-opus-4-6" });
     });
   });
 

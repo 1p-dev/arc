@@ -44,6 +44,9 @@ export type ModelCompatConfig = SupportedOpenAICompatFields & {
 
 export type ModelProviderAuthMode = "api-key" | "aws-sdk" | "oauth" | "token";
 
+/** Suitability of a model for a routing role (see src/agents/routing/roles.ts). */
+export type ModelCapabilityGrade = "native" | "limited" | "unsupported";
+
 export type ModelDefinitionConfig = {
   id: string;
   name: string;
@@ -60,6 +63,18 @@ export type ModelDefinitionConfig = {
   maxTokens: number;
   headers?: Record<string, string>;
   compat?: ModelCompatConfig;
+  /** Role suitability grades; absent key = unknown = allowed without badge. */
+  capabilities?: Record<string, ModelCapabilityGrade>;
+  /** Public release date (ISO YYYY-MM-DD); written by curated injectors, display only. */
+  releasedAt?: string;
+  /** One-liner shown under the model in pickers; written by curated injectors. */
+  tagline?: string;
+  /** Longer detail shown in the model adder; written by curated injectors. */
+  description?: string;
+  /** The provider's default pick (one per provider); leads the implicit routing default. */
+  recommended?: boolean;
+  /** Relative token cost WITHIN the provider (subscription burn or API dollars). */
+  tokenUsage?: "low" | "average" | "high";
 };
 
 export type ModelProviderConfig = {

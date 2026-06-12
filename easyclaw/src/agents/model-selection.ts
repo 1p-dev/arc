@@ -1,18 +1,8 @@
 import { resolveThinkingDefaultForModel } from "../auto-reply/thinking.shared.js";
 import type { OpenClawConfig } from "../config/config.js";
-import {
-  resolveAgentModelFallbackValues,
-  resolveAgentModelPrimaryValue,
-  toAgentModelListLike,
-} from "../config/model-input.js";
-import { createSubsystemLogger } from "../logging/subsystem.js";
-import { sanitizeForLog } from "../terminal/ansi.js";
-import {
-  resolveAgentConfig,
-  resolveAgentEffectiveModelPrimary,
-  resolveAgentModelFallbacksOverride,
-} from "./agent-scope.js";
+import { resolveAgentConfig } from "./agent-scope.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "./defaults.js";
+import { resolveRoute } from "./routing/router.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
 import { normalizeGoogleModelId, normalizeXaiModelId } from "./model-id-normalization.js";
 import { splitTrailingAuthProfile } from "./model-ref-profile.js";
@@ -22,26 +12,6 @@ import {
   normalizeProviderId,
   normalizeProviderIdForAuth,
 } from "./provider-id.js";
-
-const log = createSubsystemLogger("model-selection");
-
-/**
- * Providers permitted to be the implicit default when the user's configured primary
- * model cannot be resolved. Restricted to Anthropic (Claude) and OpenAI Codex —
- * these are the providers we treat as subscription-style for routing purposes
- * (Claude Pro OAuth, Codex OAuth) and whose per-token cost is predictable.
- *
- * Any other provider — OpenRouter, Groq, Together, custom OpenAI-compat endpoints
- * etc. — can charge unbounded amounts and must NOT be silently selected. To route
- * to one, the user must place a specific model in `agents.defaults.model.primary`
- * or `.fallbacks` (explicit consent).
- *
- * See agency-agent#37: previously any provider with a populated
- * `models.providers[].models` catalogue could be picked as the implicit default,
- * which caused unexpected OpenRouter charges after users added it via Settings
- * → Providers without selecting any model from it.
- */
-const IMPLICIT_ROUTING_SAFE_PROVIDERS: ReadonlySet<string> = new Set(["anthropic", "openai-codex"]);
 
 export type ModelRef = {
   provider: string;
@@ -294,120 +264,48 @@ export function resolveConfiguredModelRef(params: {
   defaultProvider: string;
   defaultModel: string;
 }): ModelRef {
-  const rawModel = resolveAgentModelPrimaryValue(params.cfg.agents?.defaults?.model) ?? "";
-  if (rawModel) {
-    const trimmed = rawModel.trim();
-    const aliasIndex = buildModelAliasIndex({
-      cfg: params.cfg,
-      defaultProvider: params.defaultProvider,
-    });
-    if (!trimmed.includes("/")) {
-      const aliasKey = normalizeAliasKey(trimmed);
-      const aliasMatch = aliasIndex.byAlias.get(aliasKey);
-      if (aliasMatch) {
-        return aliasMatch.ref;
-      }
-
-      // Default to anthropic if no provider is specified, but warn as this is deprecated.
-      const safeTrimmed = sanitizeForLog(trimmed);
-      log.warn(
-        `Model "${safeTrimmed}" specified without provider. Falling back to "anthropic/${safeTrimmed}". Please use "anthropic/${safeTrimmed}" in your config.`,
-      );
-      return { provider: "anthropic", model: trimmed };
-    }
-
-    const resolved = resolveModelRefFromString({
-      raw: trimmed,
-      defaultProvider: params.defaultProvider,
-      aliasIndex,
-    });
-    if (resolved) {
-      return resolved.ref;
-    }
-
-    // User specified a model but it could not be resolved — warn before falling back.
-    const safe = sanitizeForLog(trimmed);
-    const safeFallback = sanitizeForLog(`${params.defaultProvider}/${params.defaultModel}`);
-    log.warn(`Model "${safe}" could not be resolved. Falling back to default "${safeFallback}".`);
+  // Model choice is owned by the Model Router; this remains the compat
+  // accessor for callers that only need "the configured default". Implicit
+  // defaults (no catch-all configured) are embedded in the router, including
+  // the agency-agent#37 billing safety (subscription providers preferred).
+  const route = resolveRoute({ cfg: params.cfg, context: {} });
+  // When NOTHING is configured (no routing data, no provider flagships) the
+  // router answers with the platform constants; honour the caller's stated
+  // defaults in that case -- that part of the old contract is still real for
+  // callers that pass non-platform defaults.
+  if (
+    route.source === "platform" &&
+    route.primary.provider === DEFAULT_PROVIDER &&
+    route.primary.model === DEFAULT_MODEL &&
+    route.fallbacks.length === 0
+  ) {
+    return normalizeModelRef(params.defaultProvider, params.defaultModel);
   }
-  // Before falling back to the hardcoded default, check if the default provider
-  // is actually available. If it isn't, only consider providers on the implicit
-  // routing safelist (see IMPLICIT_ROUTING_SAFE_PROVIDERS). API-key providers like
-  // OpenRouter can charge unbounded amounts per token, so they are NEVER chosen
-  // as the implicit default — the user must put them in primary/fallbacks to use
-  // them. (Originally #38880 picked any configured provider, which caused the
-  // billing leak in agency-agent#37.)
-  const configuredProviders = params.cfg.models?.providers;
-  if (configuredProviders && typeof configuredProviders === "object") {
-    const hasDefaultProvider = Boolean(configuredProviders[params.defaultProvider]);
-    if (!hasDefaultProvider) {
-      const safeProvider = Object.entries(configuredProviders).find(
-        ([providerId, providerCfg]) =>
-          IMPLICIT_ROUTING_SAFE_PROVIDERS.has(providerId) &&
-          providerCfg &&
-          Array.isArray(providerCfg.models) &&
-          providerCfg.models.length > 0 &&
-          providerCfg.models[0]?.id,
-      );
-      if (safeProvider) {
-        const [providerName, providerCfg] = safeProvider;
-        const firstModel = providerCfg.models[0];
-        return { provider: providerName, model: firstModel.id };
-      }
-    }
-  }
-  return { provider: params.defaultProvider, model: params.defaultModel };
+  return route.primary;
 }
 
 export function resolveDefaultModelForAgent(params: {
   cfg: OpenClawConfig;
   agentId?: string;
 }): ModelRef {
-  const agentModelOverride = params.agentId
-    ? resolveAgentEffectiveModelPrimary(params.cfg, params.agentId)
-    : undefined;
-  const cfg =
-    agentModelOverride && agentModelOverride.length > 0
-      ? {
-          ...params.cfg,
-          agents: {
-            ...params.cfg.agents,
-            defaults: {
-              ...params.cfg.agents?.defaults,
-              model: {
-                ...toAgentModelListLike(params.cfg.agents?.defaults?.model),
-                primary: agentModelOverride,
-              },
-            },
-          },
-        }
-      : params.cfg;
-  return resolveConfiguredModelRef({
-    cfg,
-    defaultProvider: DEFAULT_PROVIDER,
-    defaultModel: DEFAULT_MODEL,
-  });
+  return resolveRoute({ cfg: params.cfg, context: { agentId: params.agentId } }).primary;
 }
 
 function resolveAllowedFallbacks(params: { cfg: OpenClawConfig; agentId?: string }): string[] {
-  if (params.agentId) {
-    const override = resolveAgentModelFallbacksOverride(params.cfg, params.agentId);
-    if (override !== undefined) {
-      return override;
-    }
-  }
-  return resolveAgentModelFallbackValues(params.cfg.agents?.defaults?.model);
+  return resolveRoute({ cfg: params.cfg, context: { agentId: params.agentId } }).fallbacks;
 }
 
 export function resolveSubagentConfiguredModelSelection(params: {
   cfg: OpenClawConfig;
   agentId: string;
 }): string | undefined {
+  // subagents.model stays config-side: it is an input to the spawned
+  // session's override (like a /model directive), not a parallel resolver.
+  // The per-agent model itself comes from the router (resolveDefaultModelForAgent).
   const agentConfig = resolveAgentConfig(params.cfg, params.agentId);
   return (
     normalizeModelSelection(agentConfig?.subagents?.model) ??
-    normalizeModelSelection(params.cfg.agents?.defaults?.subagents?.model) ??
-    normalizeModelSelection(agentConfig?.model)
+    normalizeModelSelection(params.cfg.agents?.defaults?.subagents?.model)
   );
 }
 
@@ -426,7 +324,6 @@ export function resolveSubagentSpawnModelSelection(params: {
       cfg: params.cfg,
       agentId: params.agentId,
     }) ??
-    normalizeModelSelection(resolveAgentModelPrimaryValue(params.cfg.agents?.defaults?.model)) ??
     `${runtimeDefault.provider}/${runtimeDefault.model}`
   );
 }

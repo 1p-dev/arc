@@ -18,7 +18,6 @@ const log = createSubsystemLogger("commands/agent");
 import {
   listAgentIds,
   resolveAgentDir,
-  resolveEffectiveModelFallbacks,
   resolveSessionAgentId,
   resolveAgentSkillsFilter,
   resolveAgentWorkspaceDir,
@@ -45,10 +44,11 @@ import {
   normalizeModelRef,
   normalizeProviderId,
   resolveConfiguredModelRef,
-  resolveDefaultModelForAgent,
   resolveModelRefFromString,
   resolveThinkingDefault,
 } from "../agents/model-selection.js";
+import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
+import { resolveRoute } from "../agents/routing/router.js";
 import { prepareSessionManagerForRun } from "../agents/pi-embedded-runner/session-manager-init.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
@@ -1047,13 +1047,34 @@ async function agentCommandInternal(
       sessionEntry = next;
     }
 
-    const configuredDefaultRef = resolveDefaultModelForAgent({
+    // Model choice comes from the Model Router: one resolveRoute call covers
+    // activations (voice), per-chat routes, rules (agent/surface/task/...),
+    // and the default chain. Session /model overrides are applied on top
+    // below, and the route's fallbacks feed runWithModelFallback unchanged.
+    // Task/voice context not passed explicitly is derived from the structured
+    // session key, so job/flow/voice spawns route without protocol changes.
+    const runContext = resolveAgentRunContext(opts);
+    const messageChannel = resolveMessageChannel(
+      runContext.messageChannel,
+      opts.replyChannel ?? opts.channel,
+    );
+    const derivedRouting = deriveRoutingContextFromSessionKey(sessionKey ?? sessionId);
+    const route = resolveRoute({
       cfg,
-      agentId: sessionAgentId,
+      context: {
+        agentId: sessionAgentId,
+        sessionId: sessionKey ?? sessionId,
+        messageChannel,
+        surface: runContext.routing?.surface ?? derivedRouting.surface,
+        voiceMode: runContext.routing?.voiceMode ?? derivedRouting.voiceMode,
+        taskKind: runContext.routing?.taskKind ?? derivedRouting.taskKind,
+        jobId: runContext.routing?.jobId ?? derivedRouting.jobId,
+        flowId: runContext.routing?.flowId ?? derivedRouting.flowId,
+      },
     });
     const { provider: defaultProvider, model: defaultModel } = normalizeModelRef(
-      configuredDefaultRef.provider,
-      configuredDefaultRef.model,
+      route.primary.provider,
+      route.primary.model,
     );
     let provider = defaultProvider;
     let model = defaultModel;
@@ -1207,19 +1228,11 @@ async function agentCommandInternal(
     let fallbackProvider = provider;
     let fallbackModel = model;
     try {
-      const runContext = resolveAgentRunContext(opts);
-      const messageChannel = resolveMessageChannel(
-        runContext.messageChannel,
-        opts.replyChannel ?? opts.channel,
-      );
       const spawnedBy = normalizedSpawned.spawnedBy ?? sessionEntry?.spawnedBy;
-      // Keep fallback candidate resolution centralized so session model overrides,
-      // per-agent overrides, and default fallbacks stay consistent across callers.
-      const effectiveFallbacksOverride = resolveEffectiveModelFallbacks({
-        cfg,
-        agentId: sessionAgentId,
-        hasSessionModelOverride: Boolean(storedModelOverride),
-      });
+      // Fallbacks come from the resolved route (runContext/messageChannel were
+      // computed alongside it above) -- one centralized resolution path for
+      // session overrides, rules, per-chat routes, and the default chain.
+      const effectiveFallbacksOverride = route.fallbacks;
 
       // Track model fallback attempts so retries on an existing session don't
       // re-inject the original prompt as a duplicate user message.

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight } from "lucide-react";
+import { AlertTriangle, GripVertical, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight } from "lucide-react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { useRoutingApi } from "@/gateway/routing";
 import { invalidateProviderUsage } from "@/gateway/providerUsage";
 import { invalidateProviderAccounts } from "@/gateway/providerAccounts";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
@@ -201,6 +202,39 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
   const [detailProvider, setDetailProvider] = useState<ProviderInfo | null>(null);
   const modelsRef = useRef<ModelEntry[] | null>(null);
 
+  // Provider priority (Model Router): when no model selections are made,
+  // providers are chosen in this order. Drag a card to change it; saved to
+  // the routing store (read-modify-write so rules/lists are preserved).
+  const routingApi = useRoutingApi();
+  const [providerOrder, setProviderOrder] = useState<string[]>([]);
+  const dragProviderRef = useRef<number | null>(null);
+  const [dragOverProvider, setDragOverProvider] = useState<number | null>(null);
+
+  // Each provider's default pick (THE RULE: its recommended row, else its
+  // first agentic model) -- shown on the card so the drag order reads as
+  // "what would actually run". Re-fetched on routing events (re-order, edits).
+  const [flagships, setFlagships] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (status !== "connected") return;
+    let cancelled = false;
+    const fetchFlagships = () => {
+      void gw.request("routing.flagships", {}).then((res) => {
+        if (cancelled || !res.ok) return;
+        const payload = res.payload as { flagships?: Record<string, string> };
+        setFlagships(payload.flagships ?? {});
+      });
+    };
+    fetchFlagships();
+    const unsub = gw.on("routing.event", (event: unknown) => {
+      const type = (event as { type?: string } | undefined)?.type;
+      if (type && type !== "route.resolved") fetchFlagships();
+    });
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [status, gw]);
+
   const loadProviders = useCallback(async () => {
     setLoading(true);
     try {
@@ -239,10 +273,54 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
       }
 
       setProviders(list);
+      try {
+        const table = await routingApi.getTable();
+        setProviderOrder(table.providerOrder ?? []);
+      } catch {
+        // Routing store unavailable: order editing simply stays load-ordered.
+      }
     } finally {
       setLoading(false);
     }
-  }, [gw]);
+  }, [gw, routingApi]);
+
+  /** Providers sorted by the saved priority (unlisted ones keep load order, after). */
+  const orderedProviders = (() => {
+    if (providerOrder.length === 0) return providers;
+    const rank = new Map(providerOrder.map((id, i) => [id, i]));
+    return [...providers].sort(
+      (a, b) =>
+        (rank.get(a.provider) ?? providerOrder.length) -
+        (rank.get(b.provider) ?? providerOrder.length),
+    );
+  })();
+
+  const handleProviderDrop = useCallback(
+    async (targetIdx: number) => {
+      const srcIdx = dragProviderRef.current;
+      dragProviderRef.current = null;
+      setDragOverProvider(null);
+      if (srcIdx === null || srcIdx === targetIdx) return;
+      // Reorder by unique provider id in current display order.
+      const uniqueIds = [...new Set(orderedProviders.map((p) => p.provider))];
+      const fromId = orderedProviders[srcIdx]?.provider;
+      const toId = orderedProviders[targetIdx]?.provider;
+      if (!fromId || !toId || fromId === toId) return;
+      const next = uniqueIds.filter((id) => id !== fromId);
+      next.splice(next.indexOf(toId) + (srcIdx < targetIdx ? 1 : 0), 0, fromId);
+      setProviderOrder(next);
+      try {
+        const table = await routingApi.getTable();
+        await routingApi.setTable({ ...table, providerOrder: next });
+        toast.success("Provider order saved.");
+      } catch (err) {
+        toast.error(
+          `Couldn't save provider order: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    },
+    [orderedProviders, routingApi],
+  );
 
   useEffect(() => {
     if (status === "connected") {
@@ -490,7 +568,8 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
       <div>
         <h2 className="text-base font-semibold text-foreground mb-0.5">Model Providers</h2>
         <p className="text-xs text-muted-foreground">
-          Providers may expire; use the refresh button if you have problems.
+          Providers may expire; use the refresh button if you have problems. Drag to reorder —
+          when no model selections are made, providers are chosen in this order.
         </p>
       </div>
 
@@ -531,15 +610,35 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
         </div>
       ) : (
         <div className="space-y-1.5">
-          {providers.map((p) => {
+          {orderedProviders.map((p, i) => {
             const providerName = providerDisplayName(p.provider);
             const test = testResults[p.id] ?? { status: "idle" as const };
             return (
               <div
                 key={p.id}
-                className="overflow-hidden rounded-lg border border-border"
+                draggable
+                onDragStart={() => {
+                  dragProviderRef.current = i;
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOverProvider(i);
+                }}
+                onDrop={() => void handleProviderDrop(i)}
+                onDragEnd={() => {
+                  dragProviderRef.current = null;
+                  setDragOverProvider(null);
+                }}
+                className={`overflow-hidden rounded-lg border transition-all cursor-grab active:cursor-grabbing ${
+                  dragOverProvider === i && dragProviderRef.current !== null && dragProviderRef.current !== i
+                    ? "border-primary/40 bg-primary/5"
+                    : "border-border"
+                }`}
               >
                   <div className="flex min-h-[3.5rem] sm:min-h-[4.5rem] items-center gap-2 pr-2 sm:pr-3">
+                    <div className="shrink-0 pl-1.5 text-muted-foreground/40">
+                      <GripVertical className="w-4 h-4" />
+                    </div>
                     {/* Logo + identity open the full-detail modal; the action
                         buttons stay separate so they aren't nested in a button. */}
                     <button
@@ -566,6 +665,14 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
                       <div className="text-sm font-medium text-foreground truncate">
                         {providerName}
                       </div>
+                      {/* The provider's default pick: what routing leads with
+                          when nothing is specified (recommended row, else the
+                          first agentic model). */}
+                      {flagships[p.provider] && (
+                        <div className="text-[11px] text-muted-foreground truncate mt-0.5" title="Default model — what routing picks from this provider when nothing is specified">
+                          Default: <span className="font-mono">{flagships[p.provider]}</span>
+                        </div>
+                      )}
                       {/* Credential-type line. Hidden for OAuth providers --
                           the signed-in account (email + plan) below says more
                           than a bare "OAuth" badge. */}

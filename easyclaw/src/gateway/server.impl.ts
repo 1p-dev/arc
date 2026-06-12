@@ -1,6 +1,7 @@
 import path from "node:path";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
+import { setRouteEventSink } from "../agents/routing/events.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
@@ -815,13 +816,22 @@ export async function startGatewayServer(
         }, skillsRefreshDelayMs);
       });
 
+  // Model Router events (activations, capability warnings, pruned rules,
+  // unavailable models) stream to clients as one event channel; the UI's
+  // Routing tab and debug surfaces subscribe to it.
+  setRouteEventSink((event) => {
+    broadcast("routing.event", event, { dropIfSlow: true });
+  });
+
   const noopInterval = () => setInterval(() => {}, 1 << 30);
   let tickInterval = noopInterval();
   let healthInterval = noopInterval();
   let dedupeCleanup = noopInterval();
   let mediaCleanup: ReturnType<typeof setInterval> | null = null;
+  let routingMaintenance: ReturnType<typeof setInterval> | null = null;
   if (!minimalTestGateway) {
-    ({ tickInterval, healthInterval, dedupeCleanup, mediaCleanup } = startGatewayMaintenanceTimers({
+    ({ tickInterval, healthInterval, dedupeCleanup, mediaCleanup, routingMaintenance } =
+      startGatewayMaintenanceTimers({
       broadcast,
       nodeSendToAllSubscribed,
       getPresenceVersion,
@@ -837,10 +847,10 @@ export async function startGatewayServer(
       removeChatRun,
       agentRunSeq,
       nodeSendToSession,
-      ...(typeof cfgAtStart.media?.ttlHours === "number"
-        ? { mediaCleanupTtlMs: resolveMediaCleanupTtlMs(cfgAtStart.media.ttlHours) }
-        : {}),
-    }));
+        ...(typeof cfgAtStart.media?.ttlHours === "number"
+          ? { mediaCleanupTtlMs: resolveMediaCleanupTtlMs(cfgAtStart.media.ttlHours) }
+          : {}),
+      }));
   }
 
   const agentUnsub = minimalTestGateway
@@ -1354,6 +1364,7 @@ export async function startGatewayServer(
     healthInterval,
     dedupeCleanup,
     mediaCleanup,
+    routingMaintenance,
     agentUnsub,
     heartbeatUnsub,
     transcriptUnsub,

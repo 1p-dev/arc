@@ -44,6 +44,15 @@ interface CatalogModel {
   contextWindow?: number;
   reasoning?: boolean;
   input?: string[];
+  /** Role suitability grades (Model Router roles); see capability field docs below. */
+  capabilities?: Record<string, "native" | "limited" | "unsupported">;
+  /** The provider's default pick; routing leads with it when nothing is set. */
+  recommended?: boolean;
+  /** Relative token cost WITHIN the provider (low/average/high). */
+  tokenUsage?: "low" | "average" | "high";
+  releasedAt?: string;
+  tagline?: string;
+  description?: string;
 }
 
 interface SessionsPatchPayload {
@@ -85,7 +94,7 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
     name: "models",
     label: "Models (list / search / switch)",
     description:
-      "The live model catalogue of this instance, and the switch. action=list (default): every model the instance can run, grouped by provider, with context window, reasoning/vision flags, whether the provider has a credential, and the model THIS session is currently on; narrow with provider (exact id, e.g. 'anthropic') and/or search (substring across provider and model ids/names, e.g. 'opus'). action=switch: switch THIS session to model ('provider/model-id', a bare id from the list, or 'default' to return to the agent default) -- same validated path as the operator's model picker; takes effect from the next run. Use providers_info for account/plan detail behind each provider, whoami for full current-identity detail.",
+      "The live model catalogue of this instance, and the switch. action=list (default): every model the instance can run, grouped by provider, with context window, reasoning flag, the credential state, and the model THIS session is on; narrow with provider (exact id, e.g. 'anthropic') and/or search (substring across provider and model ids/names, e.g. 'opus'). Curated models also carry routing metadata: `capabilities` (role grades native|limited|unsupported -- KEY one is `agentic`: if `agentic` is `limited` the model canNOT reliably drive tool-using agent loops, so do not route autonomous work at it; other keys grade tool-use/coding/reasoning/vision/chat/passthrough), `recommended` (the provider's default pick), and `tokenUsage` (relative cost WITHIN that provider: low|average|high). action=switch: switch THIS session to model ('provider/model-id', a bare id from the list, or 'default' to return to the agent default) -- same validated path as the operator's model picker; takes effect from the next run. Use providers_info for account/plan detail, whoami for current-identity detail.",
     parameters: {
       type: "object",
       properties: {
@@ -165,6 +174,17 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
       contextWindow: m.contextWindow ?? null,
       reasoning: m.reasoning ?? false,
       ...(m.input && m.input.length > 0 ? { input: m.input } : {}),
+      // Curated routing/selection metadata. `agentic` is the master flag:
+      // capabilities.agentic === "limited" => do NOT route autonomous
+      // tool-using work at this model (it is specialised or weak); it is also
+      // skipped as an implicit default. Other capability keys grade specific
+      // roles (tool-use / coding / reasoning / vision / chat / passthrough)
+      // as native|limited|unsupported. recommended = the provider's default
+      // pick. tokenUsage = relative cost WITHIN the provider (low|average|high).
+      ...(m.capabilities ? { capabilities: m.capabilities } : {}),
+      ...(m.recommended ? { recommended: true } : {}),
+      ...(m.tokenUsage ? { tokenUsage: m.tokenUsage } : {}),
+      ...(m.tagline ? { tagline: m.tagline } : {}),
     });
     totalModels += 1;
   }

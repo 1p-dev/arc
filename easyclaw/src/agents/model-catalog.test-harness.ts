@@ -4,13 +4,11 @@ import { __setModelCatalogImportForTest, resetModelCatalogCacheForTest } from ".
 
 export type PiSdkModule = typeof import("./pi-model-discovery.js");
 
-vi.mock("./models-config.js", () => ({
-  ensureOpenClawModelsJson: vi.fn().mockResolvedValue({ agentDir: "/tmp", wrote: false }),
-}));
-
-vi.mock("./agent-paths.js", () => ({
-  resolveOpenClawAgentDir: () => "/tmp/openclaw",
-}));
+// NOTE: vi.mock calls for modules that model-catalog.ts imports STATICALLY
+// must live in the test file itself (vitest hoists them above its imports);
+// registering them here is too late -- model-catalog.js links against the
+// real modules before this harness module evaluates. The mocks are at the
+// top of model-catalog.test.ts.
 
 export function installModelCatalogTestHooks() {
   beforeEach(() => {

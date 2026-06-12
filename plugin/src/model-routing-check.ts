@@ -27,6 +27,16 @@
 //    the system default) and array entries are removed. This applies to ANY
 //    provider, not just the curated ones.
 //
+// Model Router chains (the routing store, routing.db) are deliberately NOT
+// scanned here: the router validates every chain against the live model
+// catalogue at resolution time -- unknown/withdrawn models are skipped and
+// flagged (route.model_unavailable), and the flags purge when the catalogue
+// changes. Boot-rewriting store rows would duplicate that mechanism (and a
+// rewriting scanner walking into definitions is how the gpt-5.3-codex
+// schema-corruption incident happened). This file's remaining scope is the
+// OTHER config model refs (compaction/heartbeat/channel overrides) plus any
+// legacy pins on installs that have not migrated yet.
+//
 // Idempotent: subsequent runs on a fresh config are no-ops.
 
 import { composeAgentsIntoConfig } from "./config-write.js";

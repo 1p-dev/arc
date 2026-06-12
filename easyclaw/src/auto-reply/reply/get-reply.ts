@@ -124,6 +124,9 @@ export async function getReplyFromConfig(
   const { defaultProvider, defaultModel, aliasIndex } = resolveDefaultModel({
     cfg,
     agentId,
+    sessionKey: agentSessionKey,
+    messageChannel: ctx.OriginatingChannel ?? ctx.Surface ?? ctx.Provider,
+    surface: "messaging",
   });
   let provider = defaultProvider;
   let model = defaultModel;

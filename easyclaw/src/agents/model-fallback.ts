@@ -3,6 +3,7 @@ import {
   resolveAgentModelFallbackValues,
   resolveAgentModelPrimaryValue,
 } from "../config/model-input.js";
+import { resolveRoute } from "./routing/router.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { candidateModelFitsThread, formatContextFit } from "../sessions/model-fit-check.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
@@ -29,6 +30,7 @@ import {
   shouldUseTransientCooldownProbeSlot,
 } from "./failover-policy.js";
 import { logModelFallbackDecision } from "./model-fallback-observation.js";
+import { markRouteModelUnavailable } from "./routing/router.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
 import {
   buildConfiguredAllowlistKeys,
@@ -382,9 +384,12 @@ function resolveFallbackCandidates(params: {
     if (params.fallbacksOverride !== undefined) {
       return params.fallbacksOverride;
     }
-    const configuredFallbacks = resolveAgentModelFallbackValues(
-      params.cfg?.agents?.defaults?.model,
-    );
+    // No explicit override: the configured chain comes from the Model Router
+    // (routing store). Callers normally pass the route's fallbacks; this
+    // branch is the backstop for direct runWithModelFallback callers.
+    const configuredFallbacks = params.cfg
+      ? resolveRoute({ cfg: params.cfg, context: {} }).fallbacks
+      : [];
     // When user runs a different provider than config, only use configured fallbacks
     // if the current model is already in that chain (e.g. session on first fallback).
     if (normalizedPrimary.provider !== configuredPrimary.provider) {
@@ -925,6 +930,11 @@ export async function runWithModelFallback<T>(params: {
 
       lastError = isKnownFailover ? normalized : err;
       const described = describeFailoverError(normalized);
+      if (described.reason === "model_not_found") {
+        // Feed the Model Router so future resolutions skip this model until a
+        // model/provider change purges the flag (routing store, not memory).
+        markRouteModelUnavailable(candidate.provider, candidate.model);
+      }
       attempts.push({
         provider: candidate.provider,
         model: candidate.model,

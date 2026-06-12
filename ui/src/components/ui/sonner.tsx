@@ -10,6 +10,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner
       theme={theme as ToasterProps["theme"]}
+      // Always lay toasts out at their real height. With the default collapsed
+      // stack, a taller-than-assumed toast (e.g. the gateway-reconnected one with
+      // a Reload button) jumps to its true position on hover. expand avoids that.
+      expand
       className="toaster group"
       toastOptions={{
         classNames: {

@@ -16,50 +16,25 @@ import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as nodePath from "node:path";
+import {
+  CURATED,
+  CURATED_GOOGLE_IDS,
+  type CuratedModel,
+  type CuratedModelEntry,
+  toModelEntry,
+} from "./catalog.js";
 
 
-// ── Curated allowlists (FIRST entry is the flagship) ────────────────────
+// ── Curated allowlists (derived from catalog.ts; FIRST entry = flagship) ──
+// All curated model data lives in ./catalog.ts (single source of truth shared
+// with plugin/src/inject-curated-models.ts). These consts keep the historical
+// local names so the hook/cache code below stays unchanged.
 
-const CURATED_ANTHROPIC: readonly string[] = [
-  "claude-opus-4-8",
-  "claude-fable-5",
-  "claude-opus-4-7",
-  "claude-sonnet-4-6",
-  "claude-haiku-4-5-20251001",
-] as const;
-
-const CURATED_OPENAI: readonly string[] = [
-  "gpt-5.5",
-  "gpt-5.5-pro",
-  "gpt-5.4",
-  "gpt-5.4-pro",
-  "gpt-5.4-mini",
-  "gpt-5.4-nano",
-  "gpt-5.3",
-] as const;
-
-const CURATED_CODEX: readonly string[] = [
-  "gpt-5.5",
-  "gpt-5.4",
-  // gpt-5.3-codex withdrawn by OpenAI -- see plugin/src/removed-models.ts.
-] as const;
-
-// The current xAI frontier models per the live /v1/models API (everything else
-// it returns -- grok-4, grok-4-fast, grok-3, grok-4.20-0309-* -- is an older
-// alias/snapshot). grok-4.3 = general flagship, grok-build-0.1 = coding/build.
-const CURATED_XAI: readonly string[] = ["grok-4.3", "grok-build-0.1"] as const;
-
-// Curated Gemini set (provider `google` / `gemini`). Google's live /models API
-// returns the full catalogue (older 1.5/2.x, preview snapshots, ...); we
-// suppress everything outside this list. `google-vertex` is intentionally NOT
-// curated here -- it's gated by the UI GCP toggle.
-const CURATED_GOOGLE: readonly string[] = [
-  "gemini-3.1-pro-preview",
-  "gemini-3.1-pro-preview-customtools",
-  "gemini-3.1-flash-lite-preview",
-  // 3.1+ only -- gemini-3-flash-preview / gemini-3-pro-preview (3.0 gen) and
-  // anything older are suppressed.
-] as const;
+const CURATED_ANTHROPIC: readonly string[] = CURATED.anthropic.map((m) => m.id);
+const CURATED_OPENAI: readonly string[] = CURATED.openai.map((m) => m.id);
+const CURATED_CODEX: readonly string[] = CURATED.codex.map((m) => m.id);
+const CURATED_XAI: readonly string[] = CURATED.xai.map((m) => m.id);
+const CURATED_GOOGLE: readonly string[] = CURATED_GOOGLE_IDS;
 
 const OPENAI_XHIGH: readonly string[] = [
   "gpt-5.5",
@@ -83,192 +58,21 @@ const OPENAI_MODERN: readonly string[] = [
 const CODEX_XHIGH: readonly string[] = ["gpt-5.5", "gpt-5.4"] as const;
 const CODEX_MODERN: readonly string[] = ["gpt-5.5", "gpt-5.4"] as const;
 
-// ── Fallback metadata ───────────────────────────────────────────────────
+// ── Fallback metadata (derived from catalog.ts) ─────────────────────────
+// Used when the live provider API is unreachable or rows need static
+// metadata. One projection per provider group; catalog.ts owns the data.
 
-interface ModelEntry {
-  id: string;
-  name: string;
-  provider: string;
-  contextWindow?: number;
-  maxTokens?: number;
-  reasoning?: boolean;
-  input?: Array<"text" | "image" | "document">;
+type ModelEntry = CuratedModelEntry;
+
+function fallbackById(rows: readonly CuratedModel[]): Record<string, ModelEntry> {
+  return Object.fromEntries(rows.map((m) => [m.id, toModelEntry(m)]));
 }
 
-const ANTHROPIC_FALLBACK: Record<string, ModelEntry> = {
-  "claude-opus-4-8": {
-    id: "claude-opus-4-8",
-    name: "Claude Opus 4.8",
-    provider: "anthropic",
-    contextWindow: 1_000_000,
-    maxTokens: 128_000,
-    reasoning: true,
-    input: ["text", "image", "document"],
-  },
-  "claude-fable-5": {
-    id: "claude-fable-5",
-    name: "Claude Fable 5",
-    provider: "anthropic",
-    contextWindow: 1_000_000,
-    maxTokens: 128_000,
-    reasoning: true,
-    input: ["text", "image", "document"],
-  },
-  "claude-opus-4-7": {
-    id: "claude-opus-4-7",
-    name: "Claude Opus 4.7",
-    provider: "anthropic",
-    contextWindow: 1_000_000,
-    maxTokens: 128_000,
-    reasoning: true,
-    input: ["text", "image", "document"],
-  },
-  "claude-sonnet-4-6": {
-    id: "claude-sonnet-4-6",
-    name: "Claude Sonnet 4.6",
-    provider: "anthropic",
-    contextWindow: 1_000_000,
-    maxTokens: 64_000,
-    reasoning: true,
-    input: ["text", "image", "document"],
-  },
-  "claude-haiku-4-5-20251001": {
-    id: "claude-haiku-4-5-20251001",
-    name: "Claude Haiku 4.5",
-    provider: "anthropic",
-    contextWindow: 200_000,
-    maxTokens: 64_000,
-    reasoning: true,
-    input: ["text", "image", "document"],
-  },
-};
-
-const OPENAI_LARGE_CTX = 1_050_000;
-const OPENAI_LARGE_MAX = 128_000;
-
-const OPENAI_FALLBACK: Record<string, ModelEntry> = {
-  "gpt-5.5": {
-    id: "gpt-5.5",
-    name: "gpt-5.5",
-    provider: "openai",
-    contextWindow: OPENAI_LARGE_CTX,
-    maxTokens: OPENAI_LARGE_MAX,
-    reasoning: true,
-    input: ["text", "image"],
-  },
-  "gpt-5.5-pro": {
-    id: "gpt-5.5-pro",
-    name: "gpt-5.5-pro",
-    provider: "openai",
-    contextWindow: OPENAI_LARGE_CTX,
-    maxTokens: OPENAI_LARGE_MAX,
-    reasoning: true,
-    input: ["text", "image"],
-  },
-  "gpt-5.4": {
-    id: "gpt-5.4",
-    name: "gpt-5.4",
-    provider: "openai",
-    contextWindow: OPENAI_LARGE_CTX,
-    maxTokens: OPENAI_LARGE_MAX,
-    reasoning: true,
-    input: ["text", "image"],
-  },
-  "gpt-5.4-pro": {
-    id: "gpt-5.4-pro",
-    name: "gpt-5.4-pro",
-    provider: "openai",
-    contextWindow: OPENAI_LARGE_CTX,
-    maxTokens: OPENAI_LARGE_MAX,
-    reasoning: true,
-    input: ["text", "image"],
-  },
-  "gpt-5.4-mini": {
-    id: "gpt-5.4-mini",
-    name: "gpt-5.4-mini",
-    provider: "openai",
-    reasoning: true,
-    input: ["text", "image"],
-  },
-  "gpt-5.4-nano": {
-    id: "gpt-5.4-nano",
-    name: "gpt-5.4-nano",
-    provider: "openai",
-    reasoning: true,
-    input: ["text", "image"],
-  },
-  "gpt-5.3": {
-    id: "gpt-5.3",
-    name: "gpt-5.3",
-    provider: "openai",
-    reasoning: true,
-    input: ["text", "image"],
-  },
-};
-
-const CODEX_MAX = 128_000;
-
-// Codex (ChatGPT subscription) input window. The model card advertises a 400K
-// total window for GPT-5.5 in Codex, but that is 272K input + 128K reserved
-// output (openai/codex#19409, #19319). Our contextWindow is the INPUT window
-// (maxTokens is the output budget), same as every other model here, so it is
-// 272K -- the same as gpt-5.4 Codex. NOT the old flat 240K, and NOT the 400K
-// total (which would let the fit guard overrun the real input cap). The
-// authoritative dispatch value lives in inject-curated-models.ts; keep in sync.
-const CODEX_CTX = 272_000;
-const CODEX_FALLBACK: Record<string, ModelEntry> = {
-  "gpt-5.5": {
-    id: "gpt-5.5",
-    name: "gpt-5.5",
-    provider: "openai-codex",
-    contextWindow: CODEX_CTX,
-    maxTokens: CODEX_MAX,
-    reasoning: true,
-    input: ["text", "image"],
-  },
-  "gpt-5.4": {
-    id: "gpt-5.4",
-    name: "gpt-5.4",
-    provider: "openai-codex",
-    contextWindow: CODEX_CTX,
-    maxTokens: CODEX_MAX,
-    reasoning: true,
-    input: ["text", "image"],
-  },
-};
-
-const XAI_DEFAULT_CTX = 256_000;
-// grok-4.3 context window per xAI docs (https://docs.x.ai/developers/models/grok-4.3):
-// 1,000,000 tokens, always-on reasoning, no stated output-token limit. NOT the
-// 256k default and NOT the 2M of grok-4-fast/grok-4.1-fast (4.3 aliases those
-// ids for routing but has its own 1M window). The subscription gates
-// access/usage, not the context window — we dispatch against api.x.ai with the
-// api:access scope. grok-build-0.1 has no published window (its API entry shows
-// a long-context tier above 200k), so it stays at the conservative default.
-const XAI_GROK_4_3_CTX = 1_000_000;
-
-const XAI_FALLBACK: Record<string, ModelEntry> = {
-  // Real id + capabilities from xAI /v1/language-models: text+image in, text
-  // out, long-context tier above 200k. Older grok-4*/grok-3* ids alias to this.
-  "grok-4.3": {
-    id: "grok-4.3",
-    name: "Grok 4.3",
-    provider: "xai",
-    contextWindow: XAI_GROK_4_3_CTX,
-    maxTokens: 64_000,
-    reasoning: true,
-    input: ["text", "image"],
-  },
-  "grok-build-0.1": {
-    id: "grok-build-0.1",
-    name: "Grok Build 0.1",
-    provider: "xai",
-    contextWindow: XAI_DEFAULT_CTX,
-    maxTokens: 64_000,
-    reasoning: true,
-    input: ["text", "image"],
-  },
-};
+const ANTHROPIC_FALLBACK: Record<string, ModelEntry> = fallbackById(CURATED.anthropic);
+const OPENAI_FALLBACK: Record<string, ModelEntry> = fallbackById(CURATED.openai);
+const CODEX_FALLBACK: Record<string, ModelEntry> = fallbackById(CURATED.codex);
+const XAI_FALLBACK: Record<string, ModelEntry> = fallbackById(CURATED.xai);
+const GOOGLE_FALLBACK: Record<string, ModelEntry> = fallbackById(CURATED.google);
 
 // ── Anthropic API fetch (uses OAuth token from auth-profiles) ───────────
 
@@ -365,6 +169,12 @@ function anthropicAuth(): AuthState {
 // xAI: OAuth subscription profile or XAI_API_KEY env.
 function xaiAuth(): AuthState {
   return providerAuthState("xai:default", ["XAI_API_KEY"]);
+}
+// Google: api-key profile under either alias, or the usual env keys.
+function googleAuth(): AuthState {
+  const direct = providerAuthState("google:default", ["GOOGLE_API_KEY", "GEMINI_API_KEY"]);
+  if (direct !== "absent") return direct;
+  return providerAuthState("gemini:default", []);
 }
 
 interface CacheFile {
@@ -580,6 +390,19 @@ async function getXaiCatalog(): Promise<ModelEntry[]> {
   return entries;
 }
 
+async function getGoogleCatalog(): Promise<ModelEntry[]> {
+  // Google's models are discovered live by the bundled provider; these
+  // curated entries exist to ENRICH them (tags, usage, display metadata) via
+  // the gateway's supplemental-overlay merge, and to keep the curated set
+  // visible if discovery is down. Same cache pattern as the others.
+  const sig = curatedSignature(CURATED_GOOGLE, GOOGLE_FALLBACK);
+  const cached = loadCache("google");
+  if (cacheFresh(cached, sig)) return cached.entries;
+  const entries = CURATED_GOOGLE.map((id) => GOOGLE_FALLBACK[id]).filter(Boolean);
+  saveCache("google", entries, sig);
+  return entries;
+}
+
 // ── Matching helpers ─────────────────────────────────────────────────────
 
 function matchesPrefix(modelId: string, ids: readonly string[]): boolean {
@@ -717,14 +540,34 @@ export default definePluginEntry({
       },
     });
 
-    // Google (Gemini) — curated like the others. Unlike the subscription
-    // providers, Google discovers its models live (/models), so suppression
-    // alone curates it: we drop everything outside CURATED_GOOGLE. No augment
-    // hook needed. google-vertex is left untouched (it shows only if Vertex is
-    // actually connected; it is a separate SA-auth provider, not curated here).
+    // Google (Gemini) — curated like the others. Google discovers its models
+    // live (/models): suppression drops everything outside CURATED_GOOGLE, and
+    // the augment supplies the curated rows WITH metadata (agentic grades,
+    // usage, descriptions) — the gateway's supplemental-overlay merge enriches
+    // the discovered duplicates instead of dropping these. google-vertex is
+    // left untouched (separate SA-auth provider, not curated here).
     (api as any).registerProvider({
       id: "easy-curated-google",
       label: "Google (curated)",
+      augmentModelCatalog: async () => {
+        api.logger.info("[easy-models] google augmentModelCatalog called");
+        try {
+          // Auth-GATED: with no Google credential these rows could not
+          // dispatch, so advertising them would put phantom Gemini entries in
+          // every picker. "unknown" fails open (transient read errors must
+          // not blank a connected provider's rows).
+          if (googleAuth() === "absent") {
+            api.logger.info("[easy-models] google: no credential; returning no curated entries");
+            return [];
+          }
+          const out = await getGoogleCatalog();
+          api.logger.info(`[easy-models] google returning ${out.length} curated entries`);
+          return out;
+        } catch (err) {
+          api.logger.warn(`[easy-models] google augment failed: ${String(err)}`);
+          return [];
+        }
+      },
       suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
         if (ctx.provider !== "google" && ctx.provider !== "gemini") return undefined;
         const id = ctx.modelId.trim();
