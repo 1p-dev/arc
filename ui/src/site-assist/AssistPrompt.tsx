@@ -25,6 +25,8 @@ interface AssistPromptButtonProps {
   mode?: AssistPromptMode;
   /** Custom label; defaults to the predefined prompt's label. */
   children?: ReactNode;
+  /** Custom leading icon; defaults to the assist chat icon. */
+  icon?: ReactNode;
   className?: string;
   title?: string;
 }
@@ -34,6 +36,7 @@ export function AssistPromptButton({
   prompt,
   mode,
   children,
+  icon,
   className,
   title,
 }: AssistPromptButtonProps) {
@@ -58,7 +61,7 @@ export function AssistPromptButton({
         "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 text-primary text-xs font-medium hover:bg-primary/20 transition-colors"
       }
     >
-      <MessageCircleQuestion className="w-3.5 h-3.5 shrink-0" />
+      {icon ?? <MessageCircleQuestion className="w-3.5 h-3.5 shrink-0" />}
       {label}
     </button>
   );

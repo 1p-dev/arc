@@ -13,6 +13,7 @@ import {
   RotateCcw,
   Route,
   Trash2,
+  Wand2,
   X,
 } from "lucide-react";
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
@@ -905,7 +906,10 @@ export function RoutingSection() {
       <p className="text-xs text-muted-foreground -mt-2">{subTabDescription}</p>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 lg:gap-x-14 gap-6 items-start">
-      <div className="lg:col-span-2 space-y-6">
+      {/* When the assist panel is open the right-column CTA hides AND its
+          column is reclaimed -- the table spans the full grid next to the
+          chat. */}
+      <div className={`${assistOpen ? "lg:col-span-3" : "lg:col-span-2"} space-y-6`}>
 
       {/* ── Default: the catch-all chain ──────────────────── */}
       {subTab === "default" && (
@@ -1157,20 +1161,29 @@ export function RoutingSection() {
           is open -- the panel IS that affordance, and the freed width lets the
           routing table breathe next to the chat. */}
       {!assistOpen && (
-      <div className="flex items-start gap-2.5 px-4 py-4 rounded-xl border border-brand-icon/25 bg-brand-icon/5">
-        <Info className="w-4 h-4 text-brand-icon shrink-0 mt-0.5" />
-        <div className="flex-1 min-w-0 space-y-3">
-          <p className="text-sm text-muted-foreground">
-            You can also ask your agents to set up routing for you. They can help.
+      <div className="search-border-glow rounded-2xl border border-brand-icon/25 bg-brand-icon/5">
+        {/* z-[1] keeps the content above the glow's ::after overlay (the
+            class also owns its host's position -- fine here, in-flow). */}
+        <div className="relative z-[1] flex flex-col items-center text-center gap-4 px-6 py-8">
+          <img
+            src="/easy-mark.svg"
+            alt=""
+            aria-hidden
+            draggable={false}
+            className="w-14 h-14 select-none"
+          />
+          <p className="text-base font-medium text-foreground max-w-[24ch]">
+            Ask Easy to automatically configure routing for you.
           </p>
           {/* Opens the site-assist panel in place (Site context attached)
               instead of navigating away to the main chat. */}
           <AssistPromptButton
             promptId="make-routing-rule"
             title="Set up routing together in the side panel"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-brand-icon/10 text-brand-icon text-xs font-medium hover:bg-brand-icon/20 transition-colors"
+            icon={<Wand2 className="w-4 h-4 shrink-0" />}
+            className="flex items-center gap-2 px-6 py-3 rounded-full bg-brand-icon text-white text-sm font-semibold shadow-md hover:bg-brand-icon/90 hover:scale-[1.04] active:scale-[0.98] transition-all"
           >
-            Ask in chat
+            Configure Now
           </AssistPromptButton>
         </div>
       </div>

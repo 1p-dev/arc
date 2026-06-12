@@ -11,7 +11,7 @@
 // chat list.
 
 import { ArrowUp, Maximize2, X } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAui } from "@assistant-ui/store";
 import {
@@ -22,6 +22,8 @@ import {
 import Thread from "@/components/assistant-ui/thread";
 import { ChatModelProvider } from "@/contexts/ChatModelContext";
 import { useIsMobile } from "@/hooks/use-mobile";
+import type { ToolEventInfo } from "@/hooks/useChatSync";
+import { isSafeUiPath } from "@/lib/safe-ui-path";
 import { useAgentList } from "@/monitors/hooks";
 import { appendSiteMarker, buildSiteMarker } from "./site-marker";
 import { takeSiteAssistTurn, useSiteAssist } from "./SiteAssistContext";
@@ -142,6 +144,21 @@ export default function SiteAssistPanel() {
     agents.find((a) => a.id === "main") ?? agents.find((a) => a.isDefault) ?? agents[0];
   const mainAgentId = mainAgent?.id;
 
+  // page.navigate (via the panel_command tool) moves the page the panel sits
+  // beside. Consent is enforced agent-side -- the tool description only
+  // permits it on an explicit operator ask; the path check mirrors the
+  // plugin-side validator. Other panel commands need the right-panel
+  // workspace, which does not exist in this squeezed context.
+  const handleToolComplete = useCallback(
+    (info: ToolEventInfo) => {
+      if (info.isError || info.toolName !== "panel_command") return;
+      if (info.args?.command !== "page.navigate") return;
+      const path = info.args?.path;
+      if (isSafeUiPath(path)) navigate(path);
+    },
+    [navigate],
+  );
+
   // Mint + persist the session key as soon as the CHAT opens (NOT on first
   // send -- programmatic prompt sends bypass onChatStarted, which previously
   // left the key unpersisted so every visit started a fresh session). The
@@ -187,7 +204,14 @@ export default function SiteAssistPanel() {
 
   return (
     <aside
-      className={`fixed right-0 bottom-0 z-40 flex flex-col bg-card border-l border-border animate-in slide-in-from-right-4 fade-in duration-200 ${
+      // z-[500]: above every modal stratum (shadcn dialogs z-50, the
+      // settings portals z-[200]/z-[210]) so the chat stays usable while a
+      // modal is up, below the FAB (z-[9999]). No DOM relocation needed --
+      // z-index wins within the root stacking context, and the panel has no
+      // transformed/z-indexed ancestor. (If a future layout DID force a
+      // move, createPortal re-parents the DOM without unmounting the React
+      // tree, so the live chat would survive that too.)
+      className={`fixed right-0 bottom-0 z-[500] flex flex-col bg-card border-l border-border animate-in slide-in-from-right-4 fade-in duration-200 ${
         presentation === "overlay" ? "shadow-2xl" : ""
       }`}
       style={{ width: widthPx, top }}
@@ -242,6 +266,7 @@ export default function SiteAssistPanel() {
               agentName={mainAgent.id}
               sessionKey={sessionKey}
               transformUserMessage={transformUserMessage}
+              onToolComplete={handleToolComplete}
               onChatStarted={onSessionStarted}
               presenceSurface="site-assist"
             >

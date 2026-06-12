@@ -17,6 +17,7 @@ import { useSession, type SessionMessage } from "@/contexts/SessionContext";
 import { GatewayContext } from "@/gateway/store";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { buildForgeBootstrapMessage } from "@/lib/forgeBootstrap";
+import { isSafeUiPath } from "@/lib/safe-ui-path";
 import { isSilentReplyStreamingPrefix } from "@/lib/sanitize-text";
 import { cn } from "@/lib/utils";
 import {
@@ -836,6 +837,12 @@ function ChatArtifactWorkspaceView({
           }
           break;
         }
+        case "page.navigate":
+          // Agent-driven page move. Consent is enforced agent-side (the
+          // tool description only permits it on an explicit operator ask);
+          // the path check mirrors the plugin-side validator.
+          if (isSafeUiPath(path)) navigate(path);
+          break;
         case "panel.close":
           close();
           break;
@@ -920,7 +927,7 @@ function ChatArtifactWorkspaceView({
     deferExpandRef.current = !isMobile;
     openTool("workspace");
     if (isMobile) setMobileTab("canvas");
-  }, [openTool, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, openProviderApproval, openForgeGallery, close, isMobile, gw, sessionKey, nextWorkspaceRequestKey, previewTarget, refreshPreview, setWorkspaceTarget, state]);
+  }, [openTool, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, openProviderApproval, openForgeGallery, close, navigate, isMobile, gw, sessionKey, nextWorkspaceRequestKey, previewTarget, refreshPreview, setWorkspaceTarget, state]);
 
   // Workspace link click: open the workspace panel and navigate to the path.
   // If the link carries `?preview=standard|wide`, reactivate the preview pane

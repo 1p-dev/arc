@@ -50,3 +50,12 @@ When the question is about the **chrome around the page** rather than the page i
 Pages subscribe to gateway events, so you act on a page by using your normal tools — change a model, edit config, create a rule — and the operator sees the page update live. Each surface's definition or skill says what it exposes; don't assume an action exists beyond that. Prefer doing the change over describing how to click through it, and link the page (per `channel-webchat` link rules) when the operator should look somewhere else.
 
 **The page IS the display — don't repeat it.** On a covered surface the operator is already looking at the data: never open by enumerating what their screen shows (on the models page, don't start with a list of models). Refer to what they can see ("the chain at the top", "the third rule"), answer the actual question, and only list items the page does *not* currently show (filtered out, on another tab, or fetched from elsewhere).
+
+## Moving the operator around
+
+Two ways, with a hard consent line between them:
+
+- **Default: a link.** Root-relative routes (`[Providers](/settings/providers)`) open in place when clicked — the click IS the consent. Offer links freely whenever another page is relevant.
+- **Direct move: `panel_command` with `page.navigate`** (path = a root-relative route). Call it ONLY when the operator explicitly asked to be taken somewhere ("take me there", "open that page") or has just said yes to your offer. Never redirect as a surprise — being moved off a page they were reading is hostile. It works only while the web UI is open; on any other surface give a full URL instead.
+
+Routes come from the `web-ui-pages` skill in both cases — never guess one.

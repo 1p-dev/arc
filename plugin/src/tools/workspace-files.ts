@@ -723,6 +723,7 @@ const PANEL_COMMANDS = new Set([
   // that may still try to call it -- it dispatches as a no-op client-side.
   "forge.start_building",
   "panel.close",
+  "page.navigate",
 ]);
 
 const FORGE_DRAFT_FIELDS = new Set([
@@ -784,7 +785,12 @@ export function createPanelCommandTool() {
       "'forge.commit_request' (shows a small banner nudging the operator to press Forge this / signal commit intent; optional reason string). " +
       "'forge.start_building' is legacy and dispatches as a no-op -- use 'forge.set_field' for preview overrides instead. " +
       "Other: " +
-      "'panel.close' (closes whatever right-panel tool is active).",
+      "'panel.close' (closes whatever right-panel tool is active). " +
+      "'page.navigate' (requires path - a root-relative UI route like /settings/models) moves the operator's " +
+      "current browser page. CONSENT IS MANDATORY: call it only when the operator explicitly asked to be taken " +
+      "somewhere, or has just said yes to your offer. In every other case give them a root-relative markdown " +
+      "link instead -- clicking it is their consent. Web UI only: with no browser viewing this session the " +
+      "command lands nowhere. Take routes from the web-ui-pages skill; never guess one.",
     parameters: PanelCommandInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const command = params.command as string | undefined;
@@ -812,6 +818,19 @@ export function createPanelCommandTool() {
       if (command === "provider.approval") {
         const providerId = params.providerId as string | undefined;
         if (!providerId) return err("missing_provider_id", "provider.approval requires providerId.");
+      }
+      if (command === "page.navigate") {
+        const path = params.path as string | undefined;
+        if (!path) return err("missing_path", "page.navigate requires path.");
+        // Root-relative UI routes only: no scheme, no host, no
+        // protocol-relative `//`, no control characters. The UI applies the
+        // same check before navigating.
+        if (!/^\/(?!\/)/.test(path) || path.includes("://") || /[\n\r]/.test(path)) {
+          return err(
+            "bad_path",
+            "path must be a root-relative UI route like /settings/models (no scheme or host). Get routes from the web-ui-pages skill.",
+          );
+        }
       }
       if (command === "forge.set_field" || command === "forge.suggest") {
         const field = params.field as string | undefined;
