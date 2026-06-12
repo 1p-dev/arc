@@ -689,6 +689,15 @@ export async function startGatewayServer(
     channelRuntimeEnvs,
     resolveChannelRuntime: getChannelRuntime,
   });
+  // [easy] In-process bridge so a channel's login-completion path can bring the
+  // account online the moment pairing succeeds, instead of requiring a full
+  // gateway restart. Channel plugins live behind the extension boundary and
+  // cannot import this manager directly, so expose it the same way as the other
+  // __g1_* gateway<->plugin signals. startChannel is idempotent (it dedupes via
+  // the manager's `starting` map), so a redundant call is a safe no-op.
+  (globalThis as { __g1_startChannelAccount?: (channel: string, accountId?: string) => Promise<void> })
+    .__g1_startChannelAccount = (channel: string, accountId?: string) =>
+    channelManager.startChannel(channel as Parameters<typeof channelManager.startChannel>[0], accountId);
   const getReadiness = createReadinessChecker({
     channelManager,
     startedAt: serverStartedAt,

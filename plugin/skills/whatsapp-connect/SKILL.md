@@ -80,17 +80,15 @@ If `connected: false` and the QR expired, generate a fresh one with `action: "st
 
 If the phone shows an explicit error like **"Couldn't link device"** right after scanning (rather than quietly timing out), do **not** regenerate — retries cannot fix it and only burn pairing slots. See the error reference: the gateway's WhatsApp library is likely out of date.
 
-### Step 4: Restart and self-test
+### Step 4: Self-test (no restart needed)
 
-Once `wait` returned `connected: true`, restart the gateway so the WhatsApp channel listeners wire up cleanly against the new credentials:
+Once `wait` returned `connected: true`, the gateway brings the WhatsApp account online automatically — the inbound listener starts the moment pairing completes. You do **not** need to restart the gateway. Go straight to the end-to-end test:
 
-```
-gateway({ action: "restart", note: "WhatsApp linked — restarting to wire up channel listeners. After this restart, please send a WhatsApp message to your own number to verify the channel end-to-end." })
-```
+1. Ask the user if you can send a WhatsApp message **to their own number** — this is the cleanest end-to-end test.
 
-The `note` is delivered to the user automatically once the gateway comes back (a few seconds). When you regain control after the restart:
+**Tell the user not to wait for a notification.** A message to your own number lands in the "Message yourself" / note-to-self chat and WhatsApp does **not** raise a notification for it, so a missing banner does **not** mean failure. The real confirmation is on our side: the gateway receives the inbound message and the agent reacts to it. Judge success by whether the message reached the agent, not by a phone alert.
 
-1. Ask the user if you can send a WhatsApp message **to their own number**, this is the cleanest end-to-end test.
+(If inbound genuinely never arrives even though the link is healthy — device listed on the phone, config correct, status connected — a one-off `gateway({ action: "restart" })` is a safe fallback to re-wire listeners. It should not normally be necessary.)
 
 **Broken-connect is a known WhatsApp failure mode, not an edge case.** The phone's "Linking…" spinner can run for a long time then quietly time out without surfacing an error, while the gateway's pairing handshake has already returned `connected: true`. Status will keep reporting "connected" but no messages flow in either direction. **The only fix is a full disconnect and retry — the partially-connected state cannot be repaired in place.** Always validate with the self-message after **every** link or relink, no exceptions — the pairing is not done until that message round-trips.
 

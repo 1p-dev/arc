@@ -64,6 +64,42 @@ function isLoginFresh(login: ActiveLogin) {
   return Date.now() - login.startedAt < ACTIVE_LOGIN_TTL_MS;
 }
 
+/**
+ * Bring the WhatsApp inbound monitor online immediately after a successful
+ * link, so the channel starts listening without a gateway restart. Flushes the
+ * credential save queue first so the monitor reads a complete auth store, then
+ * asks the gateway's channel manager to start this account via the in-process
+ * bridge published in server.impl.ts (`__g1_startChannelAccount`). Best-effort:
+ * if the bridge is absent (e.g. a CLI login with no running gateway) or the
+ * start fails, the channel still comes up on the next gateway restart or
+ * health-monitor pass, so we only log and move on.
+ */
+async function startChannelAfterLogin(authDir: string, accountId: string, runtime: RuntimeEnv) {
+  try {
+    await waitForCredsSaveQueueWithTimeout(authDir);
+  } catch {
+    // best-effort flush; start anyway -- the monitor re-reads creds on connect
+  }
+  const startAccount = (
+    globalThis as {
+      __g1_startChannelAccount?: (channel: string, accountId?: string) => Promise<void>;
+    }
+  ).__g1_startChannelAccount;
+  if (!startAccount) {
+    return;
+  }
+  try {
+    await startAccount("whatsapp", accountId);
+  } catch (err) {
+    runtime.log(
+      danger(
+        `WhatsApp linked but the channel did not auto-start (${formatError(err)}); ` +
+          "restart the gateway to begin listening.",
+      ),
+    );
+  }
+}
+
 function attachLoginWaiter(accountId: string, login: ActiveLogin) {
   login.waitPromise = waitForWaConnection(login.sock)
     .then(() => {
@@ -291,6 +327,7 @@ export async function waitForWebLogin(
       const message = "✅ Linked! WhatsApp is ready.";
       runtime.log(success(message));
       await resetActiveLogin(account.accountId);
+      await startChannelAfterLogin(account.authDir, account.accountId, runtime);
       return { connected: true, message };
     }
 
