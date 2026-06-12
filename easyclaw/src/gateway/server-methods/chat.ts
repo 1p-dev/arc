@@ -43,7 +43,7 @@ import {
   isWebchatClient,
   normalizeMessageChannel,
 } from "../../utils/message-channel.js";
-import { markRunEnded } from "../active-runs.js";
+import { markRunEnded, surfaceInterruptedRun } from "../active-runs.js";
 import { clearAutoContinuationPending, peekAutoContinuationPending } from "../auto-continuation.js";
 import {
   abortChatRunById,
@@ -1704,6 +1704,15 @@ export const chatHandlers: GatewayRequestHandlers = {
     const rawSessionKey = p.sessionKey;
     const { cfg, entry, canonicalKey: sessionKey } = loadSessionEntry(rawSessionKey);
     aliasGatewayEntry(rawSessionKey, sessionKey);
+    // Surface a restart-interrupted previous run BEFORE this run is dispatched:
+    // the embedded runner snapshots the transcript when it starts, so the
+    // gateway-restart notice must be appended now to land on the leaf path the
+    // run will build its model context from (appended any later, the transcript
+    // forks and the model never sees it). Skipped for Stop presses -- they abort
+    // rather than start a turn.
+    if (!stopCommand) {
+      surfaceInterruptedRun(sessionKey);
+    }
     const timeoutMs = resolveAgentTimeoutMs({
       cfg,
       overrideMs: p.timeoutMs,

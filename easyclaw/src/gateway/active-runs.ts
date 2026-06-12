@@ -95,9 +95,14 @@ function detectInterruptedRun(runs: ActiveRun[], sessionKey: string): ActiveRun[
     sessionKey,
     type: "gateway-restart",
     severity: "warn",
+    // Addressed to the model as much as the user: the previous reply was cut
+    // off mid-run, so the message above this notice may be unanswered or only
+    // partially handled. Do NOT tell the model to "continue from here" -- that
+    // reads as permission to ignore the dangling message.
     text:
       "The gateway restarted while this conversation was mid-response. " +
-      "The previous run was interrupted -- continuing from here.",
+      "The reply to the message before this notice may be missing or " +
+      "incomplete -- review that message and address anything left unanswered.",
     rollupKey: "gateway-restart",
     data: { runId: marker.runId, interruptedAt: marker.startedAt },
     idempotencyKey: `${marker.runId}:gateway-restart`,
@@ -107,8 +112,38 @@ function detectInterruptedRun(runs: ActiveRun[], sessionKey: string): ActiveRun[
 }
 
 /**
- * Record a run as in-flight (called on lifecycle start). First lazily surfaces
- * any restart that interrupted a previous run on this same session.
+ * Surface any restart-interrupted run for this session BEFORE its next run is
+ * dispatched. Call this from the inbound handler (chat.send) while nothing else
+ * holds the transcript: the embedded runner opens its own SessionManager when
+ * the run starts, and an entry appended after that load attaches to a stale
+ * leaf -- the transcript forks and the notice is invisible to the model (it
+ * still shows in file-order readers, which is how the bug hid). Appending here,
+ * pre-dispatch, puts the notice on the leaf path so the run's user message
+ * parents onto it.
+ */
+export function surfaceInterruptedRun(sessionKey: string): void {
+  if (!sessionKey) {
+    return;
+  }
+  try {
+    const runs = readActiveRuns();
+    const next = detectInterruptedRun(runs, sessionKey);
+    if (next.length !== runs.length) {
+      writeActiveRuns(next);
+    }
+  } catch {
+    // best-effort
+  }
+}
+
+/**
+ * Record a run as in-flight (called on lifecycle start). Also surfaces any
+ * restart-interrupted run as a fallback for surfaces that do not go through
+ * chat.send -- placement is imperfect there (the runner has usually already
+ * loaded the session, so the notice can land off the leaf path and reach only
+ * the UI), but a UI-only notice beats none. The webchat path surfaces it
+ * correctly via surfaceInterruptedRun() before dispatch, which also clears the
+ * stale entry so this fallback no-ops.
  */
 export function markRunActive(params: { sessionKey: string; runId: string }): void {
   if (!params.sessionKey || !params.runId) {
