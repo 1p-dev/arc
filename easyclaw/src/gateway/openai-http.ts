@@ -200,6 +200,11 @@ function buildAgentCommandInput(params: {
     // HTTP API callers are authenticated operator clients for this gateway context.
     senderIsOwner: true as const,
     allowModelOverride: true as const,
+    // NEVER parse slash directives out of API payloads: callers embed
+    // arbitrary content (Fold summarises files that legitimately CONTAIN
+    // "/model ..." text), and a matched directive would poison the session's
+    // model override (live hit: anthropic/switch from our own docs).
+    parseInlineDirectives: false as const,
     // Model Router surface: "fold" gets its own routes (e.g. passthrough
     // chains), the voice tunnel declares "voice" (which is also a live call),
     // every other OpenAI-compat caller routes as "api".

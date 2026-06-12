@@ -24,7 +24,11 @@ export function getBearerToken(req: IncomingMessage): string | undefined {
 }
 
 export function resolveAgentIdFromHeader(req: IncomingMessage): string | undefined {
+  // x-easy-* is the preferred header family (matches x-easy-routing-surface);
+  // the x-openclaw-* forms stay accepted for backward compatibility.
   const raw =
+    getHeader(req, "x-easy-agent-id")?.trim() ||
+    getHeader(req, "x-easy-agent")?.trim() ||
     getHeader(req, "x-openclaw-agent-id")?.trim() ||
     getHeader(req, "x-openclaw-agent")?.trim() ||
     "";
@@ -69,7 +73,10 @@ export function resolveSessionKey(params: {
   user?: string | undefined;
   prefix: string;
 }): string {
-  const explicit = getHeader(params.req, "x-openclaw-session-key")?.trim();
+  // Preferred x-easy-* form first; x-openclaw-* kept for backward compat.
+  const explicit =
+    getHeader(params.req, "x-easy-session-key")?.trim() ||
+    getHeader(params.req, "x-openclaw-session-key")?.trim();
   if (explicit) {
     return explicit;
   }
@@ -96,8 +103,10 @@ export function resolveGatewayRequestContext(params: {
   });
 
   const messageChannel = params.useMessageChannelHeader
-    ? (normalizeMessageChannel(getHeader(params.req, "x-openclaw-message-channel")) ??
-      params.defaultMessageChannel)
+    ? (normalizeMessageChannel(
+        getHeader(params.req, "x-easy-message-channel") ??
+          getHeader(params.req, "x-openclaw-message-channel"),
+      ) ?? params.defaultMessageChannel)
     : params.defaultMessageChannel;
 
   return { agentId, sessionKey, messageChannel };

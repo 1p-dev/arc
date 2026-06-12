@@ -65,9 +65,10 @@ their purpose (`routingScope: "auto-title"`); rules target the purpose.
 Fold's indexer/memory calls hit the OpenAI-compatible
 `/v1/chat/completions` endpoint. Their routing context:
 
-- **agent**: from the `x-easy-agent-id` header (`x-openclaw-agent-id`
-  and the `model: "agent:<id>"` form are accepted too). Fold targets
-  `passthrough` — keep that agent minimal and tool-less.
+- **agent**: use the `x-easy-agent-id` header. The legacy
+  `x-openclaw-agent-id` and `model: "agent:<id>"` forms still work for
+  backward compatibility but should not be used in new integrations. Fold
+  targets `passthrough` — keep that agent minimal and tool-less.
 - **surface**: `fold` (from the `X-Fold-Client` header / Fold user-agent);
   other API callers get `api`. So `surface=fold` is THE condition for Fold
   traffic, and `agent=<id> AND surface=fold` isolates one Fold subsystem.

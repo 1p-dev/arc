@@ -526,9 +526,15 @@ async function prepareAgentCommandExecution(
     throw new Error("Message (--message) is required");
   }
 
+  // API ingress (openai-compat) opts out of inline-directive parsing: its
+  // payloads are machine-built and can EMBED directive-shaped text (file
+  // content with "/model ..." examples) -- see AgentCommandOpts.
+  const inlineDirectivesEnabled = opts.parseInlineDirectives !== false;
   // Extract /model directive from message text (UI sends "/model provider/model"
   // standalone or prepended to a message).
-  const modelDirective = extractModelDirective(rawMessage);
+  const modelDirective = inlineDirectivesEnabled
+    ? extractModelDirective(rawMessage)
+    : { cleaned: rawMessage, hasDirective: false as const };
   const message = modelDirective.hasDirective ? modelDirective.cleaned : rawMessage;
   // When the directive is the entire message there is no user prompt left;
   // the caller will short-circuit before an LLM turn instead of resending the

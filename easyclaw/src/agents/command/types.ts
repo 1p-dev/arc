@@ -101,6 +101,15 @@ export type AgentCommandOpts = {
   extraSystemPrompt?: string;
   internalEvents?: AgentInternalEvent[];
   inputProvenance?: InputProvenance;
+  /**
+   * Parse inline slash directives (e.g. "/model x") out of the message text.
+   * Defaults to true (operator chat). API ingress (openai-compat) MUST set
+   * false: its payloads are machine-built and may EMBED directive-shaped
+   * text -- Fold summarising our own docs shipped chunks containing
+   * "/model switch", which set a session model override of "switch" and
+   * dispatched as anthropic/switch (live incident, 2026-06-12).
+   */
+  parseInlineDirectives?: boolean;
   /** Per-call stream param overrides (best-effort). */
   streamParams?: AgentStreamParams;
   /** Explicit workspace directory override (for subagents to inherit parent workspace). */
