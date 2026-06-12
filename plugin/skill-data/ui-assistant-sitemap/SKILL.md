@@ -23,6 +23,6 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Manage (`/manage/*`, `/cron`) | Messaging, memories, contacts and scheduled jobs (actionable), plus flows, webhooks and alerts (monitoring/config) | partial | `ui-manage` |
 | Usage (`/usage`) | Token and provider usage dashboards | generic | -- |
 
-Not every surface is a page. The **top bar** that rides every page (logo, search, the usage chips, the notes/inbox/jobs shortcuts) is described by the `ui-header` skill -- reach for it when the operator asks about something "up the top".
+Not every surface is a page. The chrome that rides every page -- the top bar, the sidebar, the mobile bar -- is covered by the `ui-layout` skill (which leads to the `ui-header` skill for the top bar). Reach for it when the operator asks about something on screen everywhere, not part of the page itself.
 
 Rows move from `generic` to real coverage as pages gain definitions and `ui-*` skills (the rollout procedure lives with the platform developers). When you load this index and the operator's surface has a skill, load that skill before answering.

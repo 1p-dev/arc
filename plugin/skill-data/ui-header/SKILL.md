@@ -1,7 +1,7 @@
 ---
 name: ui-header
 description: "The web UI's top bar (the strip across the top of every page): the logo/home, the back button, the search box, chat controls (pin, rename), the usage chips (token use and the signed-in subscription account), and the notes/inbox/jobs shortcuts. What each one is and how to answer questions about it. It is a global element, not a page, so there is no marker for it -- reach for this when the operator asks about something 'up the top'."
-parent: ui-assistant
+parent: ui-layout
 metadata:
   openclaw:
     emoji: "\U0001F51D"
