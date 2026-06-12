@@ -9,6 +9,8 @@ import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { isModelFresh, modelVersion } from "@/components/ModelPickerModal";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -219,10 +221,55 @@ function showRemoveError(label: string, message?: string): void {
 }
 
 // ---------------------------------------------------------------------------
+// Site assist
+// ---------------------------------------------------------------------------
+
+const PROVIDERS_ASSIST_DEF = defineAssist({
+  id: "settings-providers",
+  title: "Providers",
+  coverage: {
+    level: "partial",
+    notes:
+      "Signing a provider in (OAuth or API key) and dragging the cards to re-order them happen in " +
+      "the browser -- the assistant can read provider and account status and fix stale model lists, " +
+      "but cannot sign a provider in or re-order for the operator.",
+  },
+  summary:
+    "Settings → Providers: the connected AI services. One card per provider shows how it is signed " +
+    "in (a subscription account or an API key), its default model, the signed-in account and plan, " +
+    "and test/refresh/remove controls. The card order sets which provider's model everything falls " +
+    "back to. The assistant can report provider and account status and clear stale model caches; " +
+    "sign-in and re-ordering are done on the page.",
+  skills: ["ui-providers"],
+  panel: {
+    title: "Providers",
+    placeholder: "Ask about your connected services…",
+    greeting: "I can check which services are connected, what each is signed in as, and fix stale model lists.",
+  },
+  prompts: [
+    {
+      id: "check-providers",
+      label: "Check my connected services",
+      prompt:
+        "Check which AI providers I have connected, which account each is signed in with, and " +
+        "whether any need attention -- an expired sign-in, a cooldown, or a stale model list.",
+    },
+    {
+      id: "models-look-stale",
+      label: "My models look out of date",
+      prompt:
+        "My model list looks out of date after a sign-in or plan change. Flush the model and " +
+        "provider caches and tell me whether that fixed it.",
+    },
+  ],
+});
+
+// ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 
 export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConnect?: boolean } = {}) {
+  useAssistDefinition(PROVIDERS_ASSIST_DEF, "tab");
   const gw = useGateway();
   const { status } = useGatewayStatus();
   const [providers, setProviders] = useState<ProviderInfo[]>([]);

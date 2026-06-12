@@ -62,6 +62,93 @@ const SETTINGS_ASSIST = defineAssist({
   },
 });
 
+// Tab-level definitions for the tabs whose content lives in this file (Site,
+// Search, Fold). Models/Providers/Voice publish their own from their section
+// components. Each overrides SETTINGS_ASSIST while its tab is active; the Site
+// def keeps the auto-open greeter because Site is the default landing tab.
+const SITE_ASSIST_DEF = defineAssist({
+  id: "settings-site",
+  title: "Site",
+  coverage: {
+    level: "partial",
+    notes:
+      "Branding and the workspace name are editable through config; the Advanced/Development toggles " +
+      "and Restart Gateway are operator actions, and the version display is read-only.",
+  },
+  summary:
+    "Settings → Site: instance branding (name, logo, accent colour), the workspace user name, the " +
+    "Advanced and Development toggles, a Flush Caches button (clears model/provider caches, no " +
+    "restart), a light Restart Gateway, and read-only component versions.",
+  skills: ["ui-site"],
+  panel: {
+    autoOpen: true,
+    intro: "Easy can help you with settings, just ask here.",
+    placeholder: "Ask about settings…",
+    title: "Site",
+  },
+  prompts: [
+    {
+      id: "update-branding",
+      label: "Update my branding",
+      mode: "draft",
+      prompt:
+        "Help me update my instance branding -- the name, logo and accent colour. Tell me exactly " +
+        "what you'll change before saving.",
+    },
+    {
+      id: "flush-stale-models",
+      label: "My models look out of date",
+      prompt:
+        "My model or provider list looks stale. Flush the model and provider caches and tell me " +
+        "whether that fixed it.",
+    },
+  ],
+});
+
+const SEARCH_ASSIST_DEF = defineAssist({
+  id: "settings-search",
+  title: "Search",
+  coverage: {
+    level: "info",
+    notes:
+      "Reindex is an operator button; no write actions are wired here. To actually search, use the " +
+      "context_search tool rather than this page.",
+  },
+  summary:
+    "Settings → Search: diagnostics for the local full-text index that powers context_search over " +
+    "chats, sessions, workspace files and documents -- index health, recent indexing runs, " +
+    "document-type counts, and Full Reindex (plus a session-index reindex). Behind the Advanced flag.",
+  context:
+    "This tab is read-only diagnostics. The index it describes is what the context_search tool " +
+    "queries, so answer the operator's find/search questions by running context_search, not by " +
+    "reading this page. Full Reindex rebuilds the index and is a heavy, operator-triggered action.",
+  panel: {
+    title: "Search",
+    placeholder: "Ask about search or the index…",
+  },
+});
+
+const FOLD_ASSIST_DEF = defineAssist({
+  id: "settings-fold",
+  title: "Fold",
+  coverage: {
+    level: "info",
+    notes: "Read-only provenance and health; configuring Fold is a gateway concern, not a page action.",
+  },
+  summary:
+    "Settings → Fold: status and provenance for the Fold semantic index -- connection state, indexed " +
+    "projects and per-project stats (documents, last indexed). Fold is a semantic search source that " +
+    "context_search can draw on alongside the local index. Behind the Advanced flag.",
+  context:
+    "Diagnostics only -- no agent write actions. Fold is the semantic search provider; when it is a " +
+    "configured source the context_search tool can query it. Answer search questions with " +
+    "context_search rather than from this page.",
+  panel: {
+    title: "Fold",
+    placeholder: "Ask about Fold or semantic search…",
+  },
+});
+
 // Tabs hidden from the visible tab bar by default. The full `settingsTabs`
 // list is still used for URL → tab resolution so saved deep links like
 // `/settings/search` still resolve their content; we just don't render the
@@ -141,6 +228,19 @@ export default function Settings() {
   }, [navigate]);
   // Site assist: register the page definition (auto-opens the greeter panel).
   useAssistDefinition(SETTINGS_ASSIST, "page");
+  // ...and the active tab's own definition for the tabs this file renders
+  // inline (Site/Search/Fold). Tab precedence overrides the page def; the
+  // other tabs register their definitions from their section components.
+  useAssistDefinition(
+    activeTab === "Site"
+      ? SITE_ASSIST_DEF
+      : activeTab === "Search"
+        ? SEARCH_ASSIST_DEF
+        : activeTab === "Fold"
+          ? FOLD_ASSIST_DEF
+          : null,
+    "tab",
+  );
   // Follow URL changes made by in-page links (e.g. the Providers panel's
   // "Models have moved here" shortcut) -- the initial useState read only
   // covers the first mount.

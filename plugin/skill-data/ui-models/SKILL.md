@@ -1,7 +1,7 @@
 ---
 name: ui-models
 description: "The Settings → Models page (the Model Router UI): what each tab shows (Default chain, Advanced Routing, Simulate), how the page maps to the routing/models tools, live-update and draft behaviour, and how to help the operator from the site-assist panel. Load config-routing for routing semantics (precedence, predicates, capability grades, recipes)."
-parent: ui-assistant
+parent: ui-settings
 metadata:
   openclaw:
     emoji: "\U0001F500"
