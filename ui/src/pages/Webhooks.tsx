@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import PageShell from "@/components/PageShell";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useGateway } from "@/gateway/hooks";
 import { Copy, Trash2, RefreshCw, ExternalLink, ShieldCheck, ShieldOff, Webhook } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
@@ -68,7 +70,29 @@ async function gwCall<T = Record<string, unknown>>(gw: GwClient, method: string,
 // Page
 // ---------------------------------------------------------------------------
 
+const WEBHOOKS_ASSIST_DEF = defineAssist({
+  id: "manage-webhooks",
+  title: "Webhooks",
+  coverage: {
+    level: "info",
+    notes:
+      "The page lists inbound webhook endpoints; creating and wiring them up is mostly configuration.",
+  },
+  summary:
+    "The Webhooks page: inbound webhook endpoints that let an outside system trigger a flow, a one-shot " +
+    "run, or a consumer. Each row shows its URL, whether it is signed, and its fire count.",
+  context:
+    "Load the `webhooks` skill for how inbound webhooks work and how they map to flows and triggers " +
+    "(one_shot / flow_trigger / consumer kinds). This page lists endpoints; wiring a webhook to a flow " +
+    "is the substantive task and lives in that skill (and `flow-router`).",
+  panel: {
+    title: "Webhooks",
+    placeholder: "Ask about webhooks…",
+  },
+});
+
 export default function Webhooks() {
+  useAssistDefinition(WEBHOOKS_ASSIST_DEF, "page");
   const gw = useGateway();
 
   const [data, setData] = useState<WebhookListPayload | null>(null);

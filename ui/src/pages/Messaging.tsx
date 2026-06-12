@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
@@ -125,7 +127,47 @@ function relTime(ts: number | null | undefined): string | null {
 
 type ConfirmState = { channel: string; accountId: string } | null;
 
+const MESSAGING_ASSIST_DEF = defineAssist({
+  id: "manage-messaging",
+  title: "Messaging",
+  coverage: {
+    level: "partial",
+    notes:
+      "The assistant can read channel status and walk the operator through setup, but the final connect " +
+      "step (scanning a QR, an OAuth sign-in, entering a token) happens in the operator's browser or on " +
+      "their phone.",
+  },
+  summary:
+    "The Messaging page: which chat apps the assistant is connected to (Telegram, WhatsApp, email, " +
+    "Discord, Signal, iMessage, LINE, in-app), each one's status, and connect/disconnect/test. The " +
+    "assistant can report status and guide setup; the final connect step is the operator's.",
+  skills: ["ui-messaging"],
+  panel: {
+    title: "Messaging",
+    placeholder: "Ask about your messaging channels…",
+    greeting: "I can tell you which apps you're connected on and help you set up a new one.",
+  },
+  prompts: [
+    {
+      id: "channel-status",
+      label: "Which channels are connected?",
+      prompt:
+        "Tell me which messaging channels are connected and working, and whether any need attention or " +
+        "reconnecting.",
+    },
+    {
+      id: "connect-channel",
+      label: "Connect a new channel",
+      mode: "draft",
+      prompt:
+        "Help me connect a new messaging channel. Tell me which apps I can use and walk me through " +
+        "setting one up.",
+    },
+  ],
+});
+
 export default function Messaging() {
+  useAssistDefinition(MESSAGING_ASSIST_DEF, "page");
   const gw = useGateway();
   const [status, setStatus] = useState<StatusPayload | null>(null);
   const [loading, setLoading] = useState(true);

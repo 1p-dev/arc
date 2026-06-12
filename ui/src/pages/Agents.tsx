@@ -15,6 +15,48 @@ import { AgentAvatarLock } from "@/components/AgentAvatarLock";
 import { GatewayContext } from "@/gateway/store";
 import PageShell from "@/components/PageShell";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+
+const AGENTS_ASSIST_DEF = defineAssist({
+  id: "agents",
+  title: "Agents",
+  coverage: {
+    level: "partial",
+    notes:
+      "Building a new agent is fully supported (through Forge). Editing an existing agent lives on its " +
+      "own detail page, which has its own inline chat and no assist panel, so changes there go through " +
+      "Forge or are done by the operator on that page.",
+  },
+  summary:
+    "The Agents gallery: the grid of every agent (the default team plus any the operator has built), " +
+    "filtered by tag and sorted by recent use. The '+' opens Forge to build a new agent. The assistant " +
+    "can build an agent here and help the operator find the right one; per-agent editing happens on the " +
+    "agent's own detail page.",
+  skills: ["ui-agents"],
+  panel: {
+    title: "Agents",
+    placeholder: "Ask about your agents…",
+    greeting: "I can build you a new agent or help you find the right one for a job.",
+  },
+  prompts: [
+    {
+      id: "build-agent",
+      label: "Build me an agent",
+      mode: "draft",
+      prompt:
+        "Help me build a new agent. Ask me what I want it to do, then set it up -- name, role, the " +
+        "tools and skills it needs.",
+    },
+    {
+      id: "which-agent",
+      label: "Which agent should I use?",
+      prompt:
+        "Help me pick the right agent for a task. Ask what I'm trying to do, then point me at the best " +
+        "fit from my team (or offer to build one if there's no good match).",
+    },
+  ],
+});
 
 const CARD_COLORS = [
   "bg-sky-100",
@@ -137,6 +179,7 @@ function useOverflow(deps: unknown[]) {
 // Main page
 
 export default function Agents() {
+  useAssistDefinition(AGENTS_ASSIST_DEF, "page");
   const navigate = useNavigate();
   const gw = useContext(GatewayContext);
   const { resetChat, setSelectedAgentId } = useSession();

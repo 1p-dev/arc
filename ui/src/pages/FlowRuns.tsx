@@ -15,6 +15,8 @@ import FlowRunsTable from "@/pages/flows/FlowRunsTable";
 import FlowLibraryTable from "@/pages/flows/FlowLibraryTable";
 import FlowProvidersTable from "@/pages/flows/FlowProvidersTable";
 import FlowConfigsTable from "@/pages/flows/FlowConfigsTable";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 type Tab = "library" | "runs" | "providers" | "configs";
 
@@ -26,7 +28,31 @@ const TAB_LABELS: Record<Tab, string> = {
 };
 const TAB_ORDER: Tab[] = ["library", "runs", "providers", "configs"];
 
+const FLOWS_ASSIST_DEF = defineAssist({
+  id: "manage-flows",
+  title: "Flows",
+  coverage: {
+    level: "info",
+    notes:
+      "This page monitors Flowdown runs and lists the flow library, providers, and configs; acting on " +
+      "flows is done through the flow tools.",
+  },
+  summary:
+    "The Flows page: Flowdown automations -- a Library tab (what flows exist and are firing), a Runs tab " +
+    "(live + historical executions), and Providers/Configs tabs. Mostly a monitoring and library surface.",
+  context:
+    "To act on flows -- start one, inspect a run, manage triggers (list/pause/resume/fire) -- load " +
+    "`flow-router` (it routes to the flow tools and the deeper flowdown skills). For the consumer " +
+    "picture of what flows are and how they help, load `easy-flows`. This page is where the operator " +
+    "watches runs and browses the library.",
+  panel: {
+    title: "Flows",
+    placeholder: "Ask about your flows…",
+  },
+});
+
 export default function FlowRuns() {
+  useAssistDefinition(FLOWS_ASSIST_DEF, "page");
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   // Library is the default landing tab. /manage/flows/runs is the

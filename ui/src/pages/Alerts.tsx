@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import PageShell from "@/components/PageShell";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
 import { useGateway } from "@/gateway/hooks";
@@ -125,7 +127,31 @@ type ChannelTarget = Record<string, string>;
 type ChannelTargets = Record<string, ChannelTarget[]>;
 type Routing = Partial<Record<"default" | Tier["key"], string[]>>;
 
+const ALERTS_ASSIST_DEF = defineAssist({
+  id: "manage-alerts",
+  title: "Alerts",
+  coverage: {
+    level: "info",
+    notes:
+      "Alert routing is configured through operator-notification settings; this page lists the rules and " +
+      "recent operator requests.",
+  },
+  summary:
+    "The Alerts page: the rules for how the platform reaches the operator, plus recent operator requests " +
+    "and notifications. It governs when and where the platform sends the operator alerts.",
+  context:
+    "This page is about how the PLATFORM notifies the OPERATOR (not inbound chat). To set up or change " +
+    "where alerts go, load the `communication` skill -- it covers operator_notify (one-way alerts) and " +
+    "operator_channel_config (managing the operator's alert channels). The page itself mostly lists " +
+    "rules and recent requests.",
+  panel: {
+    title: "Alerts",
+    placeholder: "Ask about alerts…",
+  },
+});
+
 export default function Alerts() {
+  useAssistDefinition(ALERTS_ASSIST_DEF, "page");
   const gw = useGateway();
   const [channels, setChannels] = useState<ChannelTargets>({});
   const [routing, setRouting] = useState<Routing>({});

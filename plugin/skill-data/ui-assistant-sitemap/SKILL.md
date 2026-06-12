@@ -15,12 +15,12 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Area | What it is | Coverage | Skill |
 |---|---|---|---|
 | Chat (`/`, `/chat/*`) | The main conversation surface; has its own inline chat, so no assist panel here | -- | -- |
-| Agents (`/agents`, `/agents/:name`) | Agent gallery and per-agent detail (profile, tools, sessions) | generic | -- |
+| Agents (`/agents`) | The gallery of every agent: build a new one (Forge) or find the right one. The per-agent detail page (`/agents/:name`) has its own inline chat, so no assist panel there | partial | `ui-agents` |
 | Settings (`/settings/*`) | Platform configuration in tabs -- model routing, connected providers, voice, branding, and search/Fold diagnostics; the assist panel auto-opens here | partial | `ui-settings` |
 | Workspaces (`/workspaces`) | File workspaces: browse, preview, upload | generic | -- |
 | Jobs (`/jobs`) | Multi-agent job orchestration: teams, tasks, runs | generic | -- |
 | Skills (`/skills`) | Skill library: browse, enable, configure | generic | -- |
-| Manage (`/manage/*`) | Flows, alerts, contacts, webhooks, memories, messaging | generic | -- |
+| Manage (`/manage/*`, `/cron`) | Messaging, memories, contacts and scheduled jobs (actionable), plus flows, webhooks and alerts (monitoring/config) | partial | `ui-manage` |
 | Usage (`/usage`) | Token and provider usage dashboards | generic | -- |
 
 Rows move from `generic` to real coverage as pages gain definitions and `ui-*` skills (the rollout procedure lives with the platform developers). When you load this index and the operator's surface has a skill, load that skill before answering.

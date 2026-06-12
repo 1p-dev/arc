@@ -26,10 +26,49 @@ import CronJobRow from "@/components/cron/CronJobRow";
 import CronJobForm from "@/components/cron/CronJobForm";
 import CronRunHistory from "@/components/cron/CronRunHistory";
 import type { CronJob } from "@/components/cron/cron-utils";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 type View = "list" | "runs";
 
+const CRON_ASSIST_DEF = defineAssist({
+  id: "cron",
+  title: "Scheduled Jobs",
+  coverage: {
+    level: "full",
+    notes:
+      "The assistant manages schedules end to end (create, edit, run now, delete); deleting or disabling " +
+      "a job is treated as a change worth confirming first.",
+  },
+  summary:
+    "The Scheduled Jobs page: recurring jobs that run on a schedule (create, edit, run now, delete). The " +
+    "assistant manages them with its scheduling tool and reflects changes on the page; describe the " +
+    "timing in plain words and it sets the schedule.",
+  skills: ["ui-cron"],
+  panel: {
+    title: "Scheduled Jobs",
+    placeholder: "Ask about scheduled jobs…",
+    greeting: "I can set up a recurring job, change its timing, run it now, or remove it.",
+  },
+  prompts: [
+    {
+      id: "schedule-job",
+      label: "Schedule something",
+      mode: "draft",
+      prompt: "Set up a recurring job for me. I want it to: ",
+    },
+    {
+      id: "review-schedules",
+      label: "Review my schedules",
+      prompt:
+        "Walk me through my scheduled jobs: what each one does, when it runs, and whether any look stale " +
+        "or broken.",
+    },
+  ],
+});
+
 export default function CronJobs() {
+  useAssistDefinition(CRON_ASSIST_DEF, "page");
   const {
     jobs, total, loading, error, status,
     loadJobs, loadStatus, addJob, updateJob, removeJob, runJob, loadRuns,

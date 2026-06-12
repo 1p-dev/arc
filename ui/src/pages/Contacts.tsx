@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PageShell from "@/components/PageShell";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useGateway } from "@/gateway/hooks";
 import { Plus, Trash2, Star, Contact2, Mail, MessageCircle, Phone, AtSign, Globe, BadgeCheck, X, GripVertical } from "lucide-react";
 import { DragDropContext, Droppable, Draggable, type DropResult, type DraggableProvidedDragHandleProps } from "@hello-pangea/dnd";
@@ -121,7 +123,41 @@ async function gwCall<T = Record<string, unknown>>(gw: GwClient, method: string,
 // Page
 // ---------------------------------------------------------------------------
 
+const CONTACTS_ASSIST_DEF = defineAssist({
+  id: "manage-contacts",
+  title: "Contacts",
+  coverage: {
+    level: "partial",
+    notes:
+      "Adding, finding, and editing contacts and lists is supported through the contact tools; large " +
+      "hand-curation may be quicker on the page.",
+  },
+  summary:
+    "The Contacts page: the address book agents use to reach people, plus the lists they group into. " +
+    "The assistant can add, find, and edit contacts and build lists, and the page reflects the changes.",
+  skills: ["ui-contacts"],
+  panel: {
+    title: "Contacts",
+    placeholder: "Ask about your contacts…",
+    greeting: "I can add a contact, find one, or build a list for you.",
+  },
+  prompts: [
+    {
+      id: "add-contact",
+      label: "Add a contact",
+      mode: "draft",
+      prompt: "Add a new contact: ",
+    },
+    {
+      id: "make-list",
+      label: "Build a contact list",
+      prompt: "Help me build a contact list. Ask who should be on it, then create it.",
+    },
+  ],
+});
+
 export default function Contacts() {
+  useAssistDefinition(CONTACTS_ASSIST_DEF, "page");
   const gw = useGateway();
 
   const [lists, setLists] = useState<ContactList[]>([]);

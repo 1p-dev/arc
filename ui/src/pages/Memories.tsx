@@ -38,6 +38,8 @@ import {
 } from "@/components/ui/select";
 import WorkspaceExplorer from "@/components/workspace/WorkspaceExplorer";
 import { cn } from "@/lib/utils";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useMemorySystemList, useMemorySystemsMonitor } from "@/monitors/hooks";
 import {
   deleteMemorySystem,
@@ -59,7 +61,43 @@ import {
 
 const CREATE_PROMPT = "I'd like to create a new memory system";
 
+const MEMORIES_ASSIST_DEF = defineAssist({
+  id: "manage-memories",
+  title: "Memories",
+  coverage: {
+    level: "partial",
+    notes:
+      "Saving a memory and inspecting what an agent remembers are supported; browsing and hand-editing " +
+      "individual entries are done on the page.",
+  },
+  summary:
+    "The Memories page: the durable things agents remember, grouped by memory system (one per agent). " +
+    "The assistant can save a new memory and inspect what a given agent remembers, and the page updates " +
+    "live. Editing or deleting individual entries is done on the page.",
+  skills: ["ui-memories"],
+  panel: {
+    title: "Memories",
+    placeholder: "Ask about what your assistant remembers…",
+    greeting: "I can save something for your assistant to remember, or tell you what an agent already knows.",
+  },
+  prompts: [
+    {
+      id: "remember-this",
+      label: "Remember something",
+      mode: "draft",
+      prompt: "Remember this for me: ",
+    },
+    {
+      id: "what-remembered",
+      label: "What does my assistant remember?",
+      prompt:
+        "Summarise what my assistant currently remembers, and flag anything that looks out of date or wrong.",
+    },
+  ],
+});
+
 export default function Memories() {
+  useAssistDefinition(MEMORIES_ASSIST_DEF, "page");
   const gw = useContext(GatewayContext);
   const navigate = useNavigate();
   const { resetChat } = useSession();
