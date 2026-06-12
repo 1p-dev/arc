@@ -106,7 +106,10 @@ operator (do not self-grant tools or write tool policy).
 - `routing` action `set_rule` -- upsert any rule by `ruleId`: conditions in
   `when` (AND-chained `{provider, op?, value}` from the table above), chain in
   `models`, optional `role` and `position` (0-based; first match wins).
-- `routing` action `remove_rule` -- delete a rule by `ruleId`.
+- `routing` action `remove_rule` -- delete rules by `ruleId`, or several at
+  once with `ruleIds` (ONE call, one write). Never fire multiple routing
+  writes in parallel in a single turn: the tool serialises them now, but a
+  batch is still clearer and cheaper.
 - `routing` action `set_chat` -- route the CALLING chat only.
 
 Every `set_*` result may carry a `warning` when the chain contains a
