@@ -161,6 +161,12 @@ models (ChatGPT/Claude/X Premium plans, Ollama Cloud) cost PLAN QUOTA;
 non-subscription models (API-key providers: openai, google, openrouter, or
 anthropic/xai connected via API key) cost REAL DOLLARS per token.
 
+Subscription does NOT mean free, unlimited, or self-hosted. In particular
+`cloud-ollama` is Ollama's HOSTED cloud service on a PAID monthly plan --
+never describe it as "self-hosted" or "zero cost". Its config rows carry
+per-token cost fields of 0 only because billing is the flat plan; usage
+still consumes paid quota with rate limits, like every other subscription.
+
 **Never suggest or write a route using non-subscription models unless (a) no
 subscription model can serve the need, or (b) the operator has been asked
 and explicitly confirmed the per-token cost.** The routing tool attaches a

@@ -659,7 +659,14 @@ export const CURATED_GOOGLE_IDS: readonly string[] = GOOGLE.map((m) => m.id);
 // STATIC, hand-curated subset; deliberately NOT discovered live. The fork's
 // ollama setup writes a raw heuristic list (wrong reasoning, default
 // contexts); the inject step REPLACES it with this curated set so picker and
-// dispatch share one static truth. Cost is zero (subscription-billed).
+// dispatch share one static truth.
+//
+// BILLING: Ollama Cloud is Ollama's HOSTED cloud service on a PAID
+// subscription plan -- it is NOT self-hosted and NOT free (a live agent once
+// described it as "self-hosted, zero cost"; that is wrong). The per-token
+// `cost` fields below are zero only because billing is the flat plan, so
+// calculateCost must not add API dollars -- usage still consumes paid plan
+// quota with hourly/daily limits.
 // Taglines/descriptions sourced from the ollama.com/library model pages.
 const T: Array<"text" | "image" | "document"> = ["text"];
 const TI: Array<"text" | "image" | "document"> = ["text", "image"];
