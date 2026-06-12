@@ -42,6 +42,8 @@ interface RoutingTable {
   lists?: Record<string, { label?: string; models: string[] }>;
   rules?: RoutingRule[];
   default?: ListRef;
+  /** Operator provider priority -- leads the implicit default. */
+  providerOrder?: string[];
   migratedFrom?: string;
 }
 
@@ -121,13 +123,22 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
     name: "routing",
     label: "Model routing (rules / chains / simulate)",
     description:
-      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel; first match wins; each route is an ordered chain of primary + fallbacks). action=get (default): the full routing table. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel. action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_rule: upsert a full rule by ruleId -- conditions in `when` (AND-chained {provider, op?, value}), chain in models, optional role and position (instance-wide). action=remove_rule: delete rules by ruleId or ruleIds (use ruleIds to remove several in one call -- never issue parallel single removes). action=set_chat: route THIS chat through models (empty list clears it). Changes apply from the next message; chains are 'provider/model-id' strings in priority order. Use the models tool to see what's available.",
+      "The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel; first match wins; each route is an ordered chain of primary + fallbacks). action=get (default): the full routing table. action=simulate: which models a context would get -- pass any of agentId, surface (ui/fold/cli/voice/extension/messaging/api), taskKind (job/flow/run), jobId, flowId, channel. action=set_default: replace the catch-all chain with models (instance-wide). action=set_agent: give agentId its own chain (models; empty list clears the agent rule; instance-wide). action=set_rule: upsert a full rule by ruleId -- conditions in `when` (AND-chained {provider, op?, value}), chain in models, optional role and position (instance-wide). action=remove_rule: delete rules by ruleId or ruleIds (use ruleIds to remove several in one call -- never issue parallel single removes). action=set_provider_order: set the operator provider priority (providers; leads the implicit 'first provider, first model' default; empty list clears to unordered). action=set_chat: route THIS chat through models (empty list clears it). To REORDER models in a chain, re-set it with the new order (chains are ordered arrays); to reorder a rule, set_rule with position. Changes apply from the next message; chains are 'provider/model-id' strings in priority order. Use the models tool to see what's available.",
     parameters: {
       type: "object",
       properties: {
         action: {
           type: "string",
-          enum: ["get", "simulate", "set_default", "set_agent", "set_rule", "remove_rule", "set_chat"],
+          enum: [
+            "get",
+            "simulate",
+            "set_default",
+            "set_agent",
+            "set_rule",
+            "remove_rule",
+            "set_provider_order",
+            "set_chat",
+          ],
           description: "What to do. Defaults to 'get'.",
         },
         models: {
@@ -150,6 +161,12 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
           items: { type: "string" },
           description:
             "remove_rule only: remove several rules in ONE write. Always prefer this over parallel single-id calls.",
+        },
+        providers: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "set_provider_order only: provider ids in priority order (e.g. ['anthropic', 'xai', 'cloud-ollama']). Drives the implicit default ('first provider, first model') and the Providers page order. Unlisted connected providers follow in their existing order; empty list clears the ordering.",
         },
         when: {
           type: "array",
@@ -202,7 +219,8 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             return ok({
               table,
               defaultChain: listRefModels(table, table.default),
-              note: "Rules are checked top to bottom; the first match decides the chain. No match = default chain; no default = newest model from connected providers.",
+              providerOrder: table.providerOrder ?? [],
+              note: "Rules are checked top to bottom; the first match decides the chain. No match = default chain; no default = the implicit pick (first provider in providerOrder, first model).",
             });
           }
           case "simulate": {
@@ -339,6 +357,23 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
             return ok({
               removed,
               ...(missing.length > 0 ? { missing } : {}),
+            });
+          }
+          case "set_provider_order": {
+            if (!Array.isArray(params.providers)) {
+              return err("invalid_params", "set_provider_order needs providers: string[] (priority order; empty clears).");
+            }
+            const order = params.providers.map((p) => String(p ?? "").trim()).filter(Boolean);
+            await withTableLock(async () => {
+              const table = await getTable();
+              if (order.length === 0) delete table.providerOrder;
+              else table.providerOrder = order;
+              await setTable(table);
+            });
+            return ok({
+              providerOrder: order,
+              note:
+                "Provider priority saved. It leads the implicit default (first provider, first model) and the Providers page order; unlisted connected providers follow after the listed ones.",
             });
           }
           case "set_chat": {

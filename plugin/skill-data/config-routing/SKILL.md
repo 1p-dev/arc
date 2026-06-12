@@ -110,6 +110,13 @@ operator (do not self-grant tools or write tool policy).
   once with `ruleIds` (ONE call, one write). Never fire multiple routing
   writes in parallel in a single turn: the tool serialises them now, but a
   batch is still clearer and cheaper.
+- `routing` action `set_provider_order` -- the operator provider priority
+  (`providers: string[]`): leads the implicit "first provider, first model"
+  default and the Providers page order. Empty list clears it. This is the
+  TOOL path for provider re-ordering -- never touch routing.db directly.
+- Re-ordering MODELS in a chain = re-set the chain with the new order
+  (set_default / set_agent / set_rule take ordered arrays). Re-ordering a
+  RULE = set_rule with `position`.
 - `routing` action `set_chat` -- route the CALLING chat only.
 
 Every `set_*` result may carry a `warning` when the chain contains a
