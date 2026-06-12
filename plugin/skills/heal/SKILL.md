@@ -18,6 +18,8 @@ The heal-* family covers diagnosis and recovery for a broken or degraded tenant.
    - **Job / worker orchestration problems** (job says complete while workers still run, stop/cancel did not stop work, duplicate workers, worker lost after gateway restart) → load `job-debugger` and `tools_load({toolsets: ["job-debug", "coordinator-control"]})`, then use `job_status({jobId})` plus `worker_list({jobId, includeTerminal: true})`. Cancel live work with `job_cancel` or `worker_cancel`; never delete sessions as a recovery step.
 3. **If no pattern matches**, stop and tell the operator. Don't improvise on an unrecognised fault — surface the evidence and escalate.
 
+Reports made from the web UI often come with page context: site-assist messages carry a location marker, and covered pages have `ui-*` skills describing what the operator is looking at and how that page behaves (see `ui-assistant`, force-loaded on webchat sessions). Load the page's skill alongside the heal skill — it tells you what the operator can see, which live-update behaviour to expect, and where to send them on screen.
+
 ## Skill index
 
 | When | Load |

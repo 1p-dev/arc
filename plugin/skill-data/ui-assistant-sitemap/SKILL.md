@@ -1,0 +1,26 @@
+---
+name: ui-assistant-sitemap
+description: "Index of the Easy web UI's main areas and their site-assist coverage: what each area is in one line, which surfaces publish assist definitions, and which ui-* skill serves them. Linked from ui-assistant; updated whenever a page gains coverage. For the full route-to-page map use web-ui-pages."
+parent: ui-assistant
+metadata:
+  openclaw:
+    emoji: "\U0001F5FA"
+disable-model-invocation: true
+---
+
+# Site-assist sitemap
+
+The web UI's main areas, one line each, with their assist coverage. This is the coverage index, not the route map -- for linking the operator to any page, load `web-ui-pages`. An area listed without a skill still works through the generic assistant plus your tools.
+
+| Area | What it is | Coverage | Skill |
+|---|---|---|---|
+| Chat (`/`, `/chat/*`) | The main conversation surface; has its own inline chat, so no assist panel here | -- | -- |
+| Agents (`/agents`, `/agents/:name`) | Agent gallery and per-agent detail (profile, tools, sessions) | generic | -- |
+| Settings (`/settings/*`) | Platform configuration in tabs -- model routing, connected providers, voice, branding, and search/Fold diagnostics; the assist panel auto-opens here | partial | `ui-settings` |
+| Workspaces (`/workspaces`) | File workspaces: browse, preview, upload | generic | -- |
+| Jobs (`/jobs`) | Multi-agent job orchestration: teams, tasks, runs | generic | -- |
+| Skills (`/skills`) | Skill library: browse, enable, configure | generic | -- |
+| Manage (`/manage/*`) | Flows, alerts, contacts, webhooks, memories, messaging | generic | -- |
+| Usage (`/usage`) | Token and provider usage dashboards | generic | -- |
+
+Rows move from `generic` to real coverage as pages gain definitions and `ui-*` skills (the rollout procedure lives with the platform developers). When you load this index and the operator's surface has a skill, load that skill before answering.

@@ -19,6 +19,8 @@ Whatever you do, remember it afterwards, remember in memory as a note beyond wha
 
 ## 1. Understand the symptom before you act
 
+**If the report comes from the web UI, check where the operator is standing first.** Messages sent from the site-assist panel carry a location marker, and pages with assist coverage have their own `ui-*` skills describing what that page shows and how it behaves (your `ui-assistant` skill explains how to read the marker and which skills to load). Knowing the exact page often turns a vague "it looks wrong" into a precise symptom, and lets you guide the operator on the screen they are already looking at.
+
 Ask, or work out, one thing: **is this a user-visible glitch, or is the platform actually failing?**
 
 - "The sidebar is missing / the button is gone / the icon looks wrong / the chat looks bare" -- almost always a UI caching or rendering issue. Go to section 2.

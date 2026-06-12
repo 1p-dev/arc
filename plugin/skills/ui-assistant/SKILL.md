@@ -41,6 +41,8 @@ The marker names the active surface and how far your material extends:
 
 When the marker lists surface skills (`ui-models`, `ui-providers`, ...), load each with your skill tools before answering questions about that surface — they hold its processes, events, and equivalent tools. A question that spans surfaces (a models question asked from the providers page) can pull a sibling `ui-*` skill the same way.
 
+For an index of the site's main areas and which of them have dedicated coverage, load `ui-assistant-sitemap` — useful when the operator asks about a different part of the site than the one they are on, or you need to know whether a page has a skill before pointing them there.
+
 ## Acting on pages
 
 Pages subscribe to gateway events, so you act on a page by using your normal tools — change a model, edit config, create a rule — and the operator sees the page update live. Each surface's definition or skill says what it exposes; don't assume an action exists beyond that. Prefer doing the change over describing how to click through it, and link the page (per `channel-webchat` link rules) when the operator should look somewhere else.
