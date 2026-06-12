@@ -1,5 +1,6 @@
 import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2, Briefcase, Cog, ChevronRight, Activity, ExternalLink, Plug, MessageCircleQuestion, MessageSquare } from "lucide-react";
 import { useMemo, useState, useEffect, useRef, useCallback, useContext, Suspense } from "react";
+import { createPortal } from "react-dom";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { EasyLoader } from "./EasyLoader";
 import { useAgentList, usePinnedSessions, renameSession } from "@/monitors/hooks";
@@ -663,6 +664,10 @@ function ProviderUsageDropdown({
 }) {
   const [open, setOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  // Viewport anchor for the portalled panel, measured when the chip opens.
+  // The topbar is a fixed-height bar at the top, so one measurement holds
+  // for the dropdown's lifetime (it closes on outside click / Escape).
+  const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
@@ -705,7 +710,11 @@ function ProviderUsageDropdown({
       <button
         type="button"
         className={`flex flex-col items-center justify-center gap-1 cursor-pointer transition-opacity select-none px-2.5 h-full ${open ? "bg-card text-foreground" : "hover:opacity-80"}`}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          const rect = triggerRef.current?.getBoundingClientRect();
+          setAnchor(rect ? { top: rect.bottom, right: window.innerWidth - rect.right } : null);
+          setOpen((v) => !v);
+        }}
         title={name}
       >
         {clients ? (
@@ -769,10 +778,16 @@ function ProviderUsageDropdown({
         )}
       </button>
 
-      {open && (
+      {open && createPortal(
+        // Portalled out of the topbar: the header is a z-30 stacking context,
+        // which clamped this panel underneath the Easy Support chat (z-500).
+        // Stacking policy: these usage dropdowns are the ONLY surface that
+        // sits above the side chat, hence z-[600] at the body level. Fixed
+        // position anchored to the chip keeps the connected-to-topbar look.
         <div
           ref={panelRef}
-          className="absolute top-full right-0 w-72 bg-card border-x border-b border-border rounded-b-xl shadow-lg z-50 overflow-hidden"
+          className="fixed w-72 bg-card border-x border-b border-border rounded-b-xl shadow-lg z-[600] overflow-hidden"
+          style={anchor ? { top: anchor.top, right: anchor.right } : undefined}
         >
           {/* Settings cog -- jumps to the Providers settings tab. Shown on every
               provider dropdown, pinned to the panel's top-right corner. Hidden
@@ -932,7 +947,8 @@ function ProviderUsageDropdown({
               </a>
             );
           })()}
-        </div>
+        </div>,
+        document.body,
       )}
 
       {/* Full account-detail modal -- unique layout per provider. Rendered
