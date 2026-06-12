@@ -18,6 +18,8 @@ import { RoutingSection } from "@/components/settings/RoutingSection";
 import { ProviderStatusBar } from "@/components/settings/ProviderStatusBar";
 import { VoiceSettingsSection } from "@/components/settings/VoiceSettingsSection";
 import { VoiceHealthSection } from "@/components/settings/VoiceHealthSection";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import type { GatewayConfig } from "@/gateway/types";
 
 /** Dev version: MM.DD.HHMM timestamp of when the UI was built/loaded. */
@@ -36,6 +38,29 @@ const UI_VERSION = (() => {
 // deep links fall back to Site.
 const settingsTabs = ["Site", "Gateway", "Providers", "Models", "Search", "Fold", "Voice"] as const;
 type SettingsTab = (typeof settingsTabs)[number];
+
+// Page-level site-assist definition. autoOpen brings the panel up in its
+// greeter state when the operator lands anywhere in Settings (no session, no
+// chat runtime until they engage). Tab-level definitions (e.g. the Models
+// sub-tabs in RoutingSection) override this one while their tab is active.
+const SETTINGS_ASSIST = defineAssist({
+  id: "settings",
+  title: "Settings",
+  coverage: {
+    level: "info",
+    notes:
+      "The Models tab has dedicated coverage; other tabs rely on general platform knowledge and tools.",
+  },
+  summary:
+    "Settings: gateway and platform configuration in tabs (Site, Gateway, Providers, Models, Voice, " +
+    "Search, Fold). The on-screen markers name the active tab. Most settings map to gateway config " +
+    "or dedicated tools.",
+  panel: {
+    autoOpen: true,
+    intro: "Easy can help you with settings, just ask here.",
+    placeholder: "Ask about settings…",
+  },
+});
 
 // Tabs hidden from the visible tab bar by default. The full `settingsTabs`
 // list is still used for URL → tab resolution so saved deep links like
@@ -114,6 +139,8 @@ export default function Settings() {
     if (tab === "Site") navigate("/settings", { replace: true });
     else navigate(`/settings/${tab.toLowerCase()}`, { replace: true });
   }, [navigate]);
+  // Site assist: register the page definition (auto-opens the greeter panel).
+  useAssistDefinition(SETTINGS_ASSIST, "page");
   // Follow URL changes made by in-page links (e.g. the Providers panel's
   // "Models have moved here" shortcut) -- the initial useState read only
   // covers the first mount.

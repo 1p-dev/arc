@@ -31,6 +31,10 @@ import {
 export type AssistSurface = "page" | "tab" | "modal";
 export type ResolvedPresentation = "push" | "squeeze" | "overlay";
 export type AssistPromptMode = "send" | "draft";
+/** "chat" is the full assistant; "greeter" is the lightweight auto-opened
+ *  info state -- no session minted, no chat runtime mounted -- until the
+ *  operator engages. */
+export type AssistPanelMode = "chat" | "greeter";
 
 // ---------------------------------------------------------------------------
 // Persisted state -- the continual assist session survives reloads
@@ -108,37 +112,32 @@ function collectSurfaceMarkers(): string[] {
 
 export interface SiteAssistTurnSnapshot {
   def: SiteAssistDefinition;
-  /** First assist turn of the session: carry the full main-skill load
-   *  instruction; later turns only get the re-load hint. */
-  firstTurn: boolean;
   /** Current UI location (path + query) at send time. */
   path: string;
   /** Visible on-screen surface markers (data-assist-surface), outermost
    *  first. Fallback location signal for surfaces without a definition. */
   markers: string[];
-  /** Where the previous assist turn was sent from, when the operator has
-   *  since moved to a different surface or path. Null on the first turn and
-   *  while they stay put. Navigation alone never sends anything -- the agent
-   *  simply learns about the move on the next turn. */
-  movedFrom: { title: string; path: string } | null;
+  /** True when this is the first assist turn from this surface (first ever,
+   *  or the operator entered it since the previous turn). The marker carries
+   *  the surface brief (summary/notes/context) only then, so repeat messages
+   *  from the same page stay slim. Navigation alone never sends anything --
+   *  the agent learns about moves from the marker on the next message. */
+  surfaceChanged: boolean;
 }
 
 /** Snapshot everything one assist turn needs, exactly once per send: the
- *  active definition, the live path, whether the operator moved since the
- *  previous turn, and the first-turn flag (consumed as a side effect). Both
- *  send paths (composer transform + programmatic prompts) go through here so
- *  they can never drift. */
+ *  active definition, the live path, visible markers, and whether the
+ *  operator entered this surface since the previous turn. Both send paths
+ *  (composer transform + programmatic prompts) go through here so they can
+ *  never drift. */
 export function takeSiteAssistTurn(): SiteAssistTurnSnapshot {
   const path = `${window.location.pathname}${window.location.search}`;
-  const { def, bootstrapped } = sendSnapshot;
-  const movedFrom =
-    lastSentLocation && (lastSentLocation.defId !== def.id || lastSentLocation.path !== path)
-      ? { title: lastSentLocation.title, path: lastSentLocation.path }
-      : null;
+  const { def } = sendSnapshot;
+  const surfaceChanged = !lastSentLocation || lastSentLocation.defId !== def.id;
   lastSentLocation = { defId: def.id, title: def.title, path };
   saveStored({ lastSent: lastSentLocation, bootstrapped: true });
-  if (!bootstrapped) sendSnapshot = { ...sendSnapshot, bootstrapped: true };
-  return { def, firstTurn: !bootstrapped, path, markers: collectSurfaceMarkers(), movedFrom };
+  if (!sendSnapshot.bootstrapped) sendSnapshot = { ...sendSnapshot, bootstrapped: true };
+  return { def, path, markers: collectSurfaceMarkers(), surfaceChanged };
 }
 
 // ---------------------------------------------------------------------------
@@ -163,6 +162,10 @@ interface SiteAssistContextValue {
   open: () => void;
   close: () => void;
   toggle: () => void;
+  /** Greeter (auto-opened info state) vs the full chat. */
+  panelMode: AssistPanelMode;
+  /** The registered definition that requested auto-open, if any. */
+  autoOpenDefinition: SiteAssistDefinition | null;
 
   /** Topmost registered definition, or the generic fallback. Never null. */
   activeDefinition: SiteAssistDefinition;
@@ -250,6 +253,7 @@ function resolveActive(entries: RegistryEntry[]): SiteAssistDefinition {
 export function SiteAssistProvider({ children }: { children: ReactNode }) {
   const [entries, setEntries] = useState<RegistryEntry[]>([]);
   const [isOpen, setIsOpen] = useState(false);
+  const [panelMode, setPanelMode] = useState<AssistPanelMode>("chat");
   const [pendingPrompt, setPendingPrompt] = useState<PendingPrompt | null>(null);
   // Mirror of pendingPrompt for synchronous one-shot consumption -- reading
   // state out of a setState updater is not guaranteed to run synchronously.
@@ -295,9 +299,46 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
     if (opts?.persist) saveStored({ widthPx: clamped });
   }, []);
 
-  const open = useCallback(() => setIsOpen(true), []);
-  const close = useCallback(() => setIsOpen(false), []);
-  const toggle = useCallback(() => setIsOpen((v) => !v), []);
+  // Auto-open greeter: a surface can request the panel to open in a
+  // lightweight info state (panel.autoOpen). Closing it means "not now" --
+  // suppressed until the operator leaves the auto-open surface and returns.
+  const autoOpenDefinition = useMemo(
+    () => entries.find((e) => e.def.panel?.autoOpen)?.def ?? null,
+    [entries],
+  );
+  const autoOpenDefinitionRef = useRef(autoOpenDefinition);
+  autoOpenDefinitionRef.current = autoOpenDefinition;
+  const autoOpenSuppressedRef = useRef(false);
+  const isOpenRef = useRef(isOpen);
+  isOpenRef.current = isOpen;
+  const panelModeRef = useRef(panelMode);
+  panelModeRef.current = panelMode;
+
+  const open = useCallback(() => {
+    setPanelMode("chat");
+    setIsOpen(true);
+  }, []);
+  const close = useCallback(() => {
+    if (autoOpenDefinitionRef.current) autoOpenSuppressedRef.current = true;
+    setIsOpen(false);
+  }, []);
+  const toggle = useCallback(() => {
+    if (isOpenRef.current) close();
+    else open();
+  }, [open, close]);
+
+  useEffect(() => {
+    if (!autoOpenDefinition) {
+      autoOpenSuppressedRef.current = false;
+      // The greeter follows its surface: leaving the area closes it. An
+      // engaged chat (mode "chat") stays open wherever the operator goes.
+      if (panelModeRef.current === "greeter" && isOpenRef.current) setIsOpen(false);
+      return;
+    }
+    if (isOpenRef.current || autoOpenSuppressedRef.current) return;
+    setPanelMode("greeter");
+    setIsOpen(true);
+  }, [autoOpenDefinition]);
 
   const activeDefinitionRef = useRef(activeDefinition);
   activeDefinitionRef.current = activeDefinition;
@@ -333,6 +374,7 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
           lastAutoPrompt.defId === defId &&
           lastAutoPrompt.path === path
         ) {
+          setPanelMode("chat");
           setIsOpen(true);
           return;
         }
@@ -341,6 +383,8 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
       const prompt: PendingPrompt = { text, mode: resolvedMode, seq: nextPromptSeq++ };
       pendingPromptRef.current = prompt;
       setPendingPrompt(prompt);
+      // Prompts always engage the full chat -- a greeter panel upgrades.
+      setPanelMode("chat");
       setIsOpen(true);
     },
     [],
@@ -377,6 +421,8 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
       open,
       close,
       toggle,
+      panelMode,
+      autoOpenDefinition,
       activeDefinition,
       hasModal,
       presentation,
@@ -399,6 +445,8 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
       open,
       close,
       toggle,
+      panelMode,
+      autoOpenDefinition,
       activeDefinition,
       hasModal,
       presentation,

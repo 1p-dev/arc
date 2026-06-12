@@ -3,14 +3,15 @@
 // ---------------------------------------------------------------------------
 //
 // A continual chat with the main agent, rendered beside whatever page the
-// operator is viewing. Every send carries a "Site context" block (built from
-// the active definition at send time) via extraSystemPrompt, so the agent
-// always knows which surface the operator is looking at. The session key is
-// persisted, so the conversation continues across pages and reloads, and the
-// same session is visible in the normal chat list.
+// operator is viewing. Every send ends with a hidden site-context marker
+// comment (built from the active definition at send time -- see
+// site-marker.ts), so the agent always knows which surface the operator is
+// looking at. The session key is persisted, so the conversation continues
+// across pages and reloads, and the same session is visible in the normal
+// chat list.
 
-import { Maximize2, X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { ArrowUp, Maximize2, X } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAui } from "@assistant-ui/store";
 import {
@@ -22,15 +23,16 @@ import Thread from "@/components/assistant-ui/thread";
 import { ChatModelProvider } from "@/contexts/ChatModelContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useAgentList } from "@/monitors/hooks";
-import { buildSiteContextPrompt } from "./prompt";
+import { appendSiteMarker, buildSiteMarker } from "./site-marker";
 import { takeSiteAssistTurn, useSiteAssist } from "./SiteAssistContext";
 
-/** Build the Site context block from the live snapshot at send time. Module
- *  scope keeps the reference stable across renders (the runtime re-inits when
- *  transform props change identity). */
+/** Append the site-context marker to the outgoing text at send time (the
+ *  operator's bubble shows displayText, without it). Module scope keeps the
+ *  reference stable across renders (the runtime re-inits when transform props
+ *  change identity). */
 const transformUserMessage: TransformUserMessage = ({ text }) => ({
-  text,
-  extraSystemPrompt: buildSiteContextPrompt(takeSiteAssistTurn()),
+  text: appendSiteMarker(text, buildSiteMarker(takeSiteAssistTurn())),
+  displayText: text,
 });
 
 /** Consumes queued opening prompts (predefined, computed, or typed) once the
@@ -49,12 +51,70 @@ function PendingPromptBridge() {
       aui.composer().setText(prompt.text);
       return;
     }
-    // Programmatic sends bypass transformUserMessage, so attach the Site
-    // context explicitly through the same builder.
-    void sendMessage(prompt.text, buildSiteContextPrompt(takeSiteAssistTurn()));
+    // Programmatic sends bypass transformUserMessage, so append the marker
+    // explicitly through the same builder.
+    void sendMessage(
+      appendSiteMarker(prompt.text, buildSiteMarker(takeSiteAssistTurn())),
+      undefined,
+      undefined,
+      prompt.text,
+    );
   }, [pendingPrompt, consumePendingPrompt, sendMessage, aui]);
 
   return null;
+}
+
+/** The auto-open greeter: an info card plus an input, deliberately doing NO
+ *  work -- no session minted, no chat runtime, no history fetch, no presence
+ *  attach -- until the operator engages. Submitting upgrades the panel to the
+ *  full chat via openWithPrompt (which queues the text for the bridge). */
+function GreeterBody() {
+  const { activeDefinition, autoOpenDefinition, openWithPrompt } = useSiteAssist();
+  const [text, setText] = useState("");
+  const intro =
+    autoOpenDefinition?.panel?.intro ??
+    activeDefinition.panel?.greeting ??
+    "Easy can help you with this page, just ask here.";
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    setText("");
+    openWithPrompt(trimmed);
+  };
+
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-4 px-6 pb-10 text-center">
+      <img
+        src="/easy-mark.svg"
+        alt=""
+        aria-hidden
+        draggable={false}
+        className="w-14 h-14 select-none"
+      />
+      <p className="text-sm text-muted-foreground max-w-[30ch] leading-relaxed">{intro}</p>
+      <form
+        onSubmit={submit}
+        className="w-full max-w-[20rem] flex items-center gap-1.5 rounded-full border border-border bg-background pl-4 pr-1.5 py-1.5 focus-within:border-brand-icon/40 focus-within:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12)] transition-all"
+      >
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Ask anything…"
+          className="flex-1 min-w-0 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+        />
+        <button
+          type="submit"
+          disabled={!text.trim()}
+          title="Ask the assistant"
+          className="w-8 h-8 shrink-0 rounded-full bg-primary text-primary-foreground flex items-center justify-center hover:bg-primary/90 disabled:opacity-40 transition-colors"
+        >
+          <ArrowUp className="w-4 h-4" />
+        </button>
+      </form>
+    </div>
+  );
 }
 
 export default function SiteAssistPanel() {
@@ -66,6 +126,7 @@ export default function SiteAssistPanel() {
     widthPx,
     setPanelWidthPx,
     setResizing,
+    panelMode,
     sessionKey,
     ensureSessionKey,
     onSessionStarted,
@@ -81,12 +142,15 @@ export default function SiteAssistPanel() {
     agents.find((a) => a.id === "main") ?? agents.find((a) => a.isDefault) ?? agents[0];
   const mainAgentId = mainAgent?.id;
 
-  // Mint + persist the session key as soon as the panel opens (NOT on first
+  // Mint + persist the session key as soon as the CHAT opens (NOT on first
   // send -- programmatic prompt sends bypass onChatStarted, which previously
-  // left the key unpersisted so every visit started a fresh session).
+  // left the key unpersisted so every visit started a fresh session). The
+  // greeter deliberately mints nothing.
   useEffect(() => {
-    if (isOpen && !isMobile && mainAgentId && !sessionKey) ensureSessionKey(mainAgentId);
-  }, [isOpen, isMobile, mainAgentId, sessionKey, ensureSessionKey]);
+    if (isOpen && panelMode === "chat" && !isMobile && mainAgentId && !sessionKey) {
+      ensureSessionKey(mainAgentId);
+    }
+  }, [isOpen, panelMode, isMobile, mainAgentId, sessionKey, ensureSessionKey]);
 
   // v1 is desktop-only, like the old ChatWidget FAB -- mobile gets a
   // full-screen overlay treatment in a later phase.
@@ -170,7 +234,9 @@ export default function SiteAssistPanel() {
       </div>
 
       <div className="flex-1 min-h-0">
-        {mainAgent && sessionKey ? (
+        {panelMode === "greeter" ? (
+          <GreeterBody />
+        ) : mainAgent && sessionKey ? (
           <ChatModelProvider agentId={mainAgent.id}>
             <AgentRuntimeProvider
               agentName={mainAgent.id}

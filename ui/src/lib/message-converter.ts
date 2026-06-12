@@ -168,13 +168,23 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
   return meta;
 }
 
+/** Hidden machine markers embedded in message text for the gateway/agent:
+ *  the send-dedupe clientId and the site-assist location comment. Stripped
+ *  before display; the agent still sees them in the raw transcript. */
+function stripHiddenMarkers(text: string): string {
+  return text
+    .replace(/\n?<!-- clientId:[\w-]+ -->/, "")
+    .replace(/\n*<!-- site-context: .*? -->/gs, "");
+}
+
 /**
  * Canonical mapper: raw gateway history records (from `chat.history` or
  * `chat.history.page`, which share a shape) → `RawChatMessage[]`. Strips
- * clientId markers, preserves model/usage, toolResult metadata, transcript
- * seqs, compaction markers, and a stable messageId. This is the ONE place
- * gateway messages become app messages -- the seed builders and useChatSync
- * (poll + load-older) all go through it so they can't diverge.
+ * clientId and site-context markers, preserves model/usage, toolResult
+ * metadata, transcript seqs, compaction markers, and a stable messageId.
+ * This is the ONE place gateway messages become app messages -- the seed
+ * builders and useChatSync (poll + load-older) all go through it so they
+ * can't diverge.
  */
 export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessage[] {
   const messages: RawChatMessage[] = [];
@@ -199,18 +209,20 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
     if (role === "user" && rawContentStr && isForgeBootstrapMessage(rawContentStr)) continue;
     const clientIdMatch = rawContentStr.match(/<!-- clientId:([\w-]+) -->/);
 
-    // Strip <!-- clientId:... --> from content so it never reaches display
+    // Strip hidden machine markers (<!-- clientId:... -->, the site-assist
+    // <!-- site-context: {...} --> location comment) so they never reach
+    // display.
     let content: string | ChatContentBlock[];
     if (Array.isArray(msg.content)) {
       content = (msg.content as ChatContentBlock[]).map((block) =>
         block.type === "text" && typeof block.text === "string"
-          ? { ...block, text: block.text.replace(/\n?<!-- clientId:[\w-]+ -->/, "") }
+          ? { ...block, text: stripHiddenMarkers(block.text) }
           : block,
       );
     } else if (typeof msg.content === "string") {
-      content = msg.content.replace(/\n?<!-- clientId:[\w-]+ -->/, "");
+      content = stripHiddenMarkers(msg.content);
     } else if (typeof msg.text === "string") {
-      content = (msg.text as string).replace(/\n?<!-- clientId:[\w-]+ -->/, "");
+      content = stripHiddenMarkers(msg.text as string);
     } else {
       continue;
     }

@@ -38,6 +38,14 @@ const panelConfigSchema = z
     placeholder: z.string().min(1).optional(),
     /** Welcome line shown above the composer when the thread is empty. */
     greeting: z.string().min(1).optional(),
+    /** Auto-open the panel in a lightweight greeter state when this surface
+     *  becomes active: an info card plus an input, no session created and no
+     *  chat mounted until the operator engages. Closing it suppresses
+     *  re-opening until they leave the surface and come back. */
+    autoOpen: z.boolean().optional(),
+    /** The greeter line, e.g. "Easy can help you with settings, just ask
+     *  here". Shown only in the auto-opened greeter state. */
+    intro: z.string().min(1).optional(),
   })
   .strict();
 

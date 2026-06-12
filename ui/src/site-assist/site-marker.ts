@@ -1,67 +1,50 @@
 // ---------------------------------------------------------------------------
-// Site Assist -- system-prompt block builder
+// Site Assist -- per-message location marker
 // ---------------------------------------------------------------------------
 //
-// Builds the "Site context" block attached (via extraSystemPrompt) to every
-// message sent from the assist panel. Built from the active definition at
-// send time so it is never stale: the operator can navigate freely with the
-// panel open and the agent sees wherever they are NOW on the next message.
+// Each message sent from the assist panel ends with a hidden HTML comment
+// (same convention as the clientId marker):
+//
+//   <!-- site-context: {"path":"/settings/models","surface":"settings-models",
+//        "title":"Model routing","coverage":"partial","markers":["Settings › Models"]} -->
+//
+// In-message rather than extraSystemPrompt, deliberately:
+//   - provable: it lands in the transcript, so delivery is inspectable in the
+//     session JSONL instead of an invisible side channel;
+//   - cache-friendly: appended with the message, so the prompt prefix stays
+//     byte-stable (the surface-presence standing line owns the coarse layer);
+//   - self-trailing: history naturally shows where the operator was at each
+//     turn -- the newest marker is where they are NOW.
+//
+// The first message from a newly entered surface also carries the surface
+// brief (summary, coverage notes, optional context); repeat messages from the
+// same surface stay slim. The `ui-assistant` skill (force-loaded for webchat
+// sessions) teaches the agent to read all of this. The UI strips the comment
+// from display in message-converter.ts, alongside the clientId strip.
 
-import type { SiteAssistDefinition } from "./schema";
 import type { SiteAssistTurnSnapshot } from "./SiteAssistContext";
 
-// Behavioural guidance lives in the `ui-assistant` platform skill, which the
-// gateway force-loads for every webchat session (plugin prompt-builder). The
-// block below carries the data plus a compact behaviour line as deploy-skew
-// insurance (the UI can ship ahead of the plugin).
-
-const COVERAGE_DESCRIPTIONS: Record<SiteAssistDefinition["coverage"]["level"], string> = {
-  full: "full -- this context plus the listed skills cover the page; answer and act with confidence",
-  partial: "partial -- parts of the page are covered; say so when asked about the rest",
-  info: "informational -- you can explain this page but it has no dedicated actions wired up",
-  generic: "none -- no page-specific coverage; rely on your general platform knowledge and tools",
-};
-
-/** Build the Site context block for one assist turn. Take the snapshot with
- *  takeSiteAssistTurn() (SiteAssistContext) -- it captures the definition,
- *  live path, and moved-since-last-turn state exactly once per send. */
-export function buildSiteContextPrompt(turn: SiteAssistTurnSnapshot): string {
-  const { def, path, markers, movedFrom } = turn;
-  const lines: string[] = [
-    "## Site context",
-    "",
-    "The operator has the site assistant panel open in the Easy web UI. Treat their message as being " +
-      "about the surface below unless they clearly mean something else. Pages update live from gateway " +
-      "events, so changes you make with tools appear on the operator's screen immediately.",
-    "",
-    `Operator location: ${path}`,
-  ];
-  if (markers.length) lines.push(`On-screen surface markers: ${markers.join(" › ")}`);
-  lines.push(
-    "These location fields are authoritative -- you CAN tell where the operator is, so never say you " +
-      "cannot see their screen. The web-ui-pages skill maps UI paths to pages; load it to identify or " +
-      "link locations. If a question needs page detail beyond this context, say the page has no assist " +
-      "coverage yet and ask the operator to describe what they're looking at.",
-    `Current surface: ${def.title} (${def.id})`,
-  );
-  if (movedFrom) {
-    lines.push(
-      `The operator has moved since their previous message (they were on: ${movedFrom.title} -- ` +
-        `${movedFrom.path}). This message most likely concerns the new surface.`,
-    );
+export function buildSiteMarker(turn: SiteAssistTurnSnapshot): string {
+  const { def, path, markers, surfaceChanged } = turn;
+  const payload: Record<string, unknown> = {
+    path,
+    surface: def.id,
+    title: def.title,
+    coverage: def.coverage.level,
+  };
+  if (markers.length) payload.markers = markers;
+  if (def.skills?.length) payload.skills = def.skills;
+  if (surfaceChanged) {
+    payload.summary = def.summary;
+    if (def.coverage.notes) payload.coverageNotes = def.coverage.notes;
+    if (def.context) payload.context = def.context;
   }
-  lines.push(`Coverage: ${COVERAGE_DESCRIPTIONS[def.coverage.level]}`);
-  if (def.coverage.notes) lines.push(`Coverage notes: ${def.coverage.notes}`);
-  lines.push("", def.summary);
-  if (def.context) lines.push("", def.context);
+  return `<!-- site-context: ${JSON.stringify(payload)} -->`;
+}
 
-  if (def.skills?.length) {
-    lines.push(
-      "",
-      `Surface skills: ${def.skills.join(", ")}. Load each of them with your skill tools before ` +
-        "answering questions about this surface -- they hold its processes, events, and equivalent tools.",
-    );
-  }
-
-  return lines.join("\n");
+/** Append the marker to an outgoing panel message. Slash commands are left
+ *  untouched so the gateway command parser sees a clean line. */
+export function appendSiteMarker(text: string, marker: string): string {
+  if (text.trimStart().startsWith("/")) return text;
+  return `${text}\n\n${marker}`;
 }

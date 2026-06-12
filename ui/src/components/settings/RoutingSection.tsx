@@ -21,7 +21,7 @@ import { Switch } from "@/components/ui/switch";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { AssistPromptButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
-import { useAssistDefinition, useSiteAssist } from "@/site-assist/SiteAssistContext";
+import { useAssistDefinitions, useSiteAssist } from "@/site-assist/SiteAssistContext";
 import {
   listRefModels,
   useRoutingApi,
@@ -565,46 +565,107 @@ function SimulateBox(props: { agents: { id: string }[] }) {
 }
 
 // ── Site assist ─────────────────────────────────────────────────────────────
+// One definition per sub-tab: /settings/models shows the Default tab, not the
+// whole page, and the assistant should know exactly which one is on screen.
+// All three share the ui-models page skill (config-routing holds the deep
+// routing semantics).
 
-const MODELS_ASSIST = defineAssist({
-  id: "settings-models",
+const MAKE_RULE_PROMPT = {
+  id: "make-routing-rule",
+  label: "Help me make a routing rule",
+  prompt:
+    "I'd like you to make a model routing rule -- help me out. Show me the current routing first, " +
+    "then ask what I want to route (an agent, a surface like fold or voice, jobs, or a specific " +
+    "chat) and which models to use, in what order.",
+};
+
+const MODELS_PANEL = {
   title: "Model routing",
-  coverage: {
-    level: "partial",
-    notes:
-      "The default model chain, advanced routing rules, and the routing simulator are covered. " +
-      "Provider sign-in and auth ordering live on the Providers tab.",
-  },
-  summary:
-    "Settings → Models: the model router. The operator sets the default model chain (primary model " +
-    "plus ordered fallbacks) and advanced routing rules that pick model chains per agent, surface " +
-    "(voice, fold, jobs) or specific chat, with a Simulate sub-tab showing which model a request " +
-    "would resolve to. Changes auto-save. The routing table lives in gateway config -- you can read " +
-    "and change it with your routing/config tools and the page updates live.",
-  // skills: ["ui-models"] ships with phase 3 of planning/site-assist/README.md.
-  panel: {
-    title: "Model routing",
-    placeholder: "Ask about models or routing…",
-    greeting: "I can explain the routing table, set up rules for you, or help you pick models.",
-  },
-  prompts: [
-    {
-      id: "make-routing-rule",
-      label: "Help me make a routing rule",
-      prompt:
-        "I'd like you to make a model routing rule -- help me out. Show me the current routing first, " +
-        "then ask what I want to route (an agent, a surface like fold or voice, jobs, or a specific " +
-        "chat) and which models to use, in what order.",
+  placeholder: "Ask about models or routing…",
+  greeting: "I can explain the routing table, set up rules for you, or help you pick models.",
+};
+
+const MODELS_ASSIST_DEFS = [
+  defineAssist({
+    id: "settings-models-default",
+    title: "Default model chain",
+    coverage: {
+      level: "full",
+      notes: "Provider sign-in and auth ordering live on the Providers tab.",
     },
-    {
-      id: "choose-model",
-      label: "Help me choose a model",
-      prompt:
-        "Help me choose the right model setup. Ask me what I mainly use my agents for and my " +
-        "priorities (capability, speed, cost), then recommend a default chain.",
+    summary:
+      "Settings → Models, Default tab: the catch-all model chain editor. The first entry is the " +
+      "primary model, the rest are ordered fallbacks tried when a provider fails. Rows carry " +
+      "capability badges; changes auto-save and the page updates live when routing changes via tools.",
+    skills: ["ui-models"],
+    panel: MODELS_PANEL,
+    prompts: [
+      {
+        id: "choose-model",
+        label: "Help me choose a model",
+        prompt:
+          "Help me choose the right model setup. Ask me what I mainly use my agents for and my " +
+          "priorities (capability, speed, cost), then recommend a default chain.",
+      },
+      MAKE_RULE_PROMPT,
+    ],
+  }),
+  defineAssist({
+    id: "settings-models-routing",
+    title: "Advanced routing rules",
+    coverage: {
+      level: "full",
+      notes: "Provider sign-in and auth ordering live on the Providers tab.",
     },
-  ],
-});
+    summary:
+      "Settings → Models, Advanced Routing tab: the ordered first-match rule list. Each rule ANDs " +
+      "its conditions (agent, surface, task, job, flow, channel) and routes to its own model chain; " +
+      "rules are edited in a modal and scenario names compile to raw predicates. Changes auto-save.",
+    skills: ["ui-models"],
+    panel: MODELS_PANEL,
+    prompts: [
+      MAKE_RULE_PROMPT,
+      {
+        id: "explain-rules",
+        label: "Explain my current rules",
+        prompt:
+          "Walk me through my current routing rules: what each one matches, which models it routes " +
+          "to, and whether any are dead, shadowed by an earlier rule, or routing at a non-agentic model.",
+      },
+    ],
+  }),
+  defineAssist({
+    id: "settings-models-simulate",
+    title: "Routing simulator",
+    coverage: {
+      level: "full",
+      notes: "Provider sign-in and auth ordering live on the Providers tab.",
+    },
+    summary:
+      "Settings → Models, Simulate tab: resolves which model chain a given context (agent, surface, " +
+      "task, job, flow, channel) would get, mirroring the routing tool's simulate action. Use it to " +
+      "verify rules after changes.",
+    skills: ["ui-models"],
+    panel: MODELS_PANEL,
+    prompts: [
+      {
+        id: "explain-resolution",
+        label: "Explain this resolution",
+        prompt:
+          "Run the routing simulation for the context I'm looking at and explain why it resolves " +
+          "the way it does: which rule matched (or fell through to the default chain) and what " +
+          "would change it.",
+      },
+      MAKE_RULE_PROMPT,
+    ],
+  }),
+];
+
+const SUBTAB_TO_ASSIST_ID: Record<ModelsSubTab, string> = {
+  default: "settings-models-default",
+  advanced: "settings-models-routing",
+  simulate: "settings-models-simulate",
+};
 
 // ── Section ─────────────────────────────────────────────────────────────────
 
@@ -617,11 +678,6 @@ export function RoutingSection() {
   const agents = useAgentList();
   const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
 
-  // Publish this tab's assist definition while mounted; react to the panel
-  // state so the layout can reformat while the assistant is open.
-  useAssistDefinition(MODELS_ASSIST, "tab");
-  const { isOpen: assistOpen } = useSiteAssist();
-
   // URL-driven sub-tab: /settings/models (Default) and
   // /settings/models/routing (Advanced Routing).
   const navigate = useNavigate();
@@ -629,6 +685,13 @@ export function RoutingSection() {
   const urlSegment = wildcard.split("/").filter(Boolean)[1]?.toLowerCase();
   const subTab: ModelsSubTab =
     urlSegment === "routing" ? "advanced" : urlSegment === "simulate" ? "simulate" : "default";
+
+  // Publish the ACTIVE sub-tab's assist definition while mounted (the panel
+  // re-themes and the site-context marker re-anchors as the operator moves
+  // between tabs); react to the panel state so the layout can reformat while
+  // the assistant is open.
+  useAssistDefinitions(MODELS_ASSIST_DEFS, SUBTAB_TO_ASSIST_ID[subTab], "tab");
+  const { isOpen: assistOpen } = useSiteAssist();
   const setSubTab = useCallback(
     (tab: ModelsSubTab) => {
       navigate(
