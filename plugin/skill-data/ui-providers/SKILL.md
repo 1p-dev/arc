@@ -23,7 +23,7 @@ The operator already sees the cards, so lead with what they do not show: a plan 
 Sign-in and ordering happen in the browser, and you cannot do them for the operator:
 
 - **Connecting / signing in** -- OAuth and API-key entry run through an interactive screen. Walk the operator through which service to pick and what it needs, but the sign-in click is theirs. No tool signs a provider in.
-- **Re-ordering** -- the priority order is set by dragging the cards. You can explain the effect (it chooses the implicit default model) and recommend an order, but tell the operator to drag, or change the actual default with the `routing` tool instead.
+- **Re-ordering** -- the operator can drag the cards, and you can set the same order yourself with the `routing` tool's `set_provider_order` action. Either way it changes which provider's flagship becomes the implicit default; work out the order from what the operator describes, then apply it.
 
 ## Stale models, cooldowns, "Unknown model"
 

@@ -230,16 +230,16 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
   coverage: {
     level: "partial",
     notes:
-      "Signing a provider in (OAuth or API key) and dragging the cards to re-order them happen in " +
-      "the browser -- the assistant can read provider and account status and fix stale model lists, " +
-      "but cannot sign a provider in or re-order for the operator.",
+      "Signing a provider in (OAuth or API key) is interactive in the browser -- the assistant can " +
+      "read provider and account status, set the provider order, and fix stale model lists, but " +
+      "cannot complete the sign-in for the operator.",
   },
   summary:
     "Settings → Providers: the connected AI services. One card per provider shows how it is signed " +
     "in (a subscription account or an API key), its default model, the signed-in account and plan, " +
     "and test/refresh/remove controls. The card order sets which provider's model everything falls " +
-    "back to. The assistant can report provider and account status and clear stale model caches; " +
-    "sign-in and re-ordering are done on the page.",
+    "back to. The assistant can report provider and account status, set the provider order, and " +
+    "clear stale model caches; sign-in is interactive on the page.",
   skills: ["ui-providers"],
   panel: {
     title: "Providers",
