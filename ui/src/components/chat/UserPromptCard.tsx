@@ -29,8 +29,25 @@ import {
   SkipForward,
 } from "lucide-react";
 
+// LLMs sometimes emit JSON-escaped prose into these description strings (literal
+// "\n", "\t", "\uXXXX") instead of real characters, which then render verbatim in
+// the widget (e.g. "\n\n" between paragraphs, "→" instead of "→"). Decode the
+// common escapes defensively so the text reads right even when the model gets the
+// formatting wrong. The short-circuit keeps normal backslash-free prose untouched.
+// (The communication skill also tells agents to use real characters; this is the
+// belt-and-braces UI side.)
+function decodeJsonEscapes(s: string): string {
+  if (!s.includes("\\")) return s;
+  return s
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_m, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/\\n/g, "\n")
+    .replace(/\\t/g, "\t")
+    .replace(/\\r/g, "");
+}
+
 // Lightweight markdown renderer for description text. Links open in a new tab.
 function MarkdownText({ text, className }: { text: string; className?: string }) {
+  const decoded = useMemo(() => decodeJsonEscapes(text), [text]);
   return (
     <div
       className={cn(
@@ -60,7 +77,7 @@ function MarkdownText({ text, className }: { text: string; className?: string })
           ),
         }}
       >
-        {text}
+        {decoded}
       </ReactMarkdown>
     </div>
   );

@@ -146,6 +146,30 @@ operator_channel_config({
 
 ---
 
+## Writing the message -- format for the widget, not for JSON
+
+Every operator-facing string you pass (`question`, `context`, `operator_notify`'s
+`message`, and any option labels/descriptions on a prompt) is rendered **verbatim**
+in the in-app widget and forwarded as-is to Telegram / Slack / email. It is NOT
+re-parsed as a JSON string, so escape sequences are shown literally.
+
+So write it the way it should READ, with real characters:
+
+- **Real line breaks, not `\n`.** Press a newline / use an actual blank line
+  between paragraphs. A literal `\n\n` renders as the four characters `\n\n`, not
+  a gap.
+- **Real Unicode, not `\uXXXX`.** Write `→`, `—`, `•`, `…` directly. A literal
+  `→` renders as `→`, not an arrow.
+- **No tabs-as-`\t`, no escaped quotes.** Same reason.
+
+If you find yourself typing a backslash followed by a letter to mean a control
+character, stop -- that backslash will be shown to the operator. When in doubt,
+picture the string dropped straight into the chat bubble: that is exactly what the
+operator sees. (Keep the prose plain too -- operator names and labels, no raw
+config keys or IDs; see the operator-language preference.)
+
+---
+
 ## The UI -- `/manage/communication`
 
 There is a dedicated page under the Manage sidebar section. Everything `operator_channel_config` does, the operator can do from there:
