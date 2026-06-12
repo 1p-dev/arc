@@ -1,0 +1,26 @@
+---
+name: ui-skills
+description: "The Skills page (/skills): the catalogue of skills the operator's agents can use -- browse, search, enable, and install. The skill-router skill is the entry point for any skill task (writing, importing, configuring, loading); the skill-marketplace skill installs new ones."
+parent: ui-assistant
+metadata:
+  openclaw:
+    emoji: "\U0001F4DA"
+disable-model-invocation: true
+---
+
+# Skills (/skills)
+
+The catalogue of skills -- the bits of know-how an agent can pick up to do a particular kind of work. The page lets the operator browse by category, search, and enable or configure a skill. Talk to the operator about "what your agents know how to do", not skill tiers.
+
+## Acting on this page
+
+- **Find and explain.** The `skills_search` tool finds skills by what they do; use it to answer "is there a skill for X" or "what does this one do". The operator can see the list, so lead with the answer, not a re-list.
+- **Skill tasks.** Writing a new skill, importing one, configuring or refining one -- the `skill-router` skill routes all of these to the right procedure; lean on it rather than improvising.
+- **Install new ones.** The `skill-marketplace` skill covers finding and installing skills from the marketplace.
+
+## Deep material
+
+- The `skill-router` skill -- the entry point for authoring, importing, configuring, or loading skills.
+- The `skill-marketplace` skill -- browsing and installing marketplace skills.
+
+Coverage is partial: searching, explaining, and routing skill work are supported; enabling or configuring a specific skill on the page is the operator's switch.

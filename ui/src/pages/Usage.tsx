@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { Info, X, BarChart3 } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
@@ -133,7 +135,30 @@ function agentLabel(agentId: string): string {
   return last.charAt(0).toUpperCase() + last.slice(1);
 }
 
+const USAGE_ASSIST_DEF = defineAssist({
+  id: "usage",
+  title: "Usage",
+  coverage: {
+    level: "info",
+    notes:
+      "Read-only dashboards; the account and live usage are also available to the assistant through " +
+      "its tools.",
+  },
+  summary:
+    "The Usage page: token and cost usage broken down by provider, agent, and session, with a " +
+    "time-range filter. A read-only dashboard.",
+  context:
+    "For \"which account am I on\", \"what plan\", or \"how much have I used\", the `whoami` tool and the " +
+    "`providers_info` tool carry the live account, plan, and usage, and the `models-providers` skill " +
+    "is the wider surface. This page is the visual breakdown; nothing here is an action.",
+  panel: {
+    title: "Usage",
+    placeholder: "Ask about your usage and costs…",
+  },
+});
+
 export default function Usage() {
+  useAssistDefinition(USAGE_ASSIST_DEF, "page");
   const [period, setPeriod] = useState<Period>("This Week");
   const [chartTab, setChartTab] = useState<ChartTab>("Cost");
 

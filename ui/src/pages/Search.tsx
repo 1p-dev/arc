@@ -1,5 +1,7 @@
 import { useMemo, useCallback, useState, useRef, useEffect, useContext } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { Bot, Briefcase, MessageSquare, Zap, Clock, Users, FileText, Search, Loader2, Sparkles, CalendarDays, X, ChevronRight, Pin } from "lucide-react";
 import { format, isToday, isYesterday, isThisWeek } from "date-fns";
 import type { DateRange } from "react-day-picker";
@@ -313,7 +315,30 @@ const scopeMeta: Record<Scope, { label: string; color: string; meiliType?: strin
   files: { label: "Files", color: "bg-rose-100 text-rose-600 dark:bg-rose-900/30 dark:text-rose-400", meiliType: "workspace_file" },
 };
 
+const SEARCH_ASSIST_DEF = defineAssist({
+  id: "search",
+  title: "Search",
+  coverage: {
+    level: "info",
+    notes:
+      "This is the operator's manual search; the assistant searches the same content with the " +
+      "context_search tool.",
+  },
+  summary:
+    "The Search page: one search across the operator's chats, agents, sessions, and files, with scopes " +
+    "to narrow it. The manual version of what the assistant does with its search tool.",
+  context:
+    "When the operator wants to find something, run the `context_search` tool and answer, rather than " +
+    "pointing them at this page -- it reads the same content. The page is here for them to browse " +
+    "results themselves.",
+  panel: {
+    title: "Search",
+    placeholder: "Search your chats, agents, files…",
+  },
+});
+
 export default function SearchPage() {
+  useAssistDefinition(SEARCH_ASSIST_DEF, "page");
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { continueSession } = useSession();

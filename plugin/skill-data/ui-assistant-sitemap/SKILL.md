@@ -17,11 +17,16 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Chat (`/`, `/chat/*`) | The main conversation surface; has its own inline chat, so no assist panel here | -- | -- |
 | Agents (`/agents`) | The gallery of every agent: build a new one (Forge) or find the right one. The per-agent detail page (`/agents/:name`) has its own inline chat, so no assist panel there | partial | `ui-agents` |
 | Settings (`/settings/*`) | Platform configuration in tabs -- model routing, connected providers, voice, branding, and search/Fold diagnostics; the assist panel auto-opens here | partial | `ui-settings` |
-| Workspaces (`/workspaces`) | File workspaces: browse, preview, upload | generic | -- |
-| Jobs (`/jobs`) | Multi-agent job orchestration: teams, tasks, runs | generic | -- |
-| Skills (`/skills`) | Skill library: browse, enable, configure | generic | -- |
+| Workspaces (`/workspaces`) | The file spaces agents read and write: create, browse, upload, attach cloud or a Fold index | partial | `ui-workspaces` |
+| Jobs (`/jobs`) | Background multi-agent work: a coordinator plans, dispatches workers, reports back; list plus a job's team/tasks/plan/files | partial | `ui-jobs` |
+| Skills (`/skills`) | The catalogue of skills agents can use: browse, search, enable, install | partial | `ui-skills` |
 | Manage (`/manage/*`, `/cron`) | Messaging, memories, contacts and scheduled jobs (actionable), plus flows, webhooks and alerts (monitoring/config) | partial | `ui-manage` |
-| Usage (`/usage`) | Token and provider usage dashboards | generic | -- |
+| Usage (`/usage`) | Token and cost usage dashboards (read-only) | info | -- |
+| Dashboard (`/dashboard`) | The operator overview / launchpad: active jobs, recent agents, quick actions | info | -- |
+| Messages (`/activity`) | Cross-job activity feed: the operator inbox and agent-to-agent traffic | info | -- |
+| Search (`/search`) | Manual cross-index search (chats, agents, sessions, files); the assistant searches the same content with its tool | info | -- |
+| Backups (`/backups`) | Snapshot and restore instance state: exports, imports, audit log (operator-driven) | info | -- |
+| Devices (`/devices`) | Devices paired to this instance; pairing/revoking is operator-managed | info | -- |
 
 Not every surface is a page. The chrome that rides every page -- the top bar, the sidebar, the mobile bar -- is covered by the `ui-layout` skill (which leads to the `ui-header` skill for the top bar). Reach for it when the operator asks about something on screen everywhere, not part of the page itself.
 

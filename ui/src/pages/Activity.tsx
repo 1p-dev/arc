@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { ChevronLeft, ChevronRight, Activity as ActivityIcon, Inbox } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
@@ -61,7 +63,30 @@ function dateLabel(iso: string): string {
   return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 }
 
+const ACTIVITY_ASSIST_DEF = defineAssist({
+  id: "activity",
+  title: "Messages",
+  coverage: {
+    level: "info",
+    notes:
+      "The operator's inbox and cross-agent feed; the communication skill covers how the platform " +
+      "reaches the operator.",
+  },
+  summary:
+    "The Messages page: a cross-job activity feed -- the operator's inbox plus agent-to-agent traffic. " +
+    "Where messages between the operator and the platform, and between agents, show up.",
+  context:
+    "This is the operator's inbox and the cross-agent feed. The `communication` skill covers how the " +
+    "platform reaches the operator (one-way alerts and two-way asks). The page is mostly read; answer " +
+    "from it, and act through the relevant tool when the operator wants to respond to something.",
+  panel: {
+    title: "Messages",
+    placeholder: "Ask about your messages…",
+  },
+});
+
 export default function ActivityPage() {
+  useAssistDefinition(ACTIVITY_ASSIST_DEF, "page");
   const navigate = useNavigate();
   const { query } = useHeaderSearch();
   const [page, setPage] = useState(0);

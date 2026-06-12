@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import {
   ChevronLeft,
   ChevronRight,
@@ -71,7 +73,29 @@ function absTime(ms?: number): string {
   }
 }
 
+const DEVICES_ASSIST_DEF = defineAssist({
+  id: "devices",
+  title: "Devices",
+  coverage: {
+    level: "info",
+    notes:
+      "Pairing and revoking devices is a security action the operator manages; no agent action is " +
+      "wired.",
+  },
+  summary:
+    "The Devices page: the devices paired to this instance -- what is connected, and the controls to " +
+    "pair a new one or revoke access.",
+  context:
+    "Pairing and revoking devices is a security action the operator owns; no agent tool does it. " +
+    "Explain what a pairing is and what revoking does, and leave the action to the operator.",
+  panel: {
+    title: "Devices",
+    placeholder: "Ask about paired devices…",
+  },
+});
+
 export default function Devices() {
+  useAssistDefinition(DEVICES_ASSIST_DEF, "page");
   const gateway = useGateway();
   const [devices, setDevices] = useState<PairedDevice[]>([]);
   const [loading, setLoading] = useState(true);

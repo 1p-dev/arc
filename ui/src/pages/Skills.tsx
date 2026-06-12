@@ -11,6 +11,8 @@ import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { fuzzyMatch } from "@/lib/fuzzy-match";
 import { GatewayContext } from "@/gateway/store";
 import { useSkillsMonitor, installSkillDep } from "@/monitors/hooks";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { skillCategory, type SkillCategory, type SkillEntry } from "@/monitors/skills";
 import SkillPreviewModal from "@/components/skills/SkillPreviewModal";
 
@@ -146,7 +148,43 @@ function SkillRow({ skill, onOpen }: { skill: SkillEntry; onOpen: (s: SkillEntry
   );
 }
 
+const SKILLS_ASSIST_DEF = defineAssist({
+  id: "skills",
+  title: "Skills",
+  coverage: {
+    level: "partial",
+    notes:
+      "Searching, explaining, and routing skill work are supported; enabling or configuring a specific " +
+      "skill on the page is the operator's switch.",
+  },
+  summary:
+    "The Skills page: the catalogue of skills -- the know-how an agent can pick up for a kind of work. " +
+    "Browse by category, search, enable, configure, install. The assistant can find and explain skills " +
+    "and take on skill work (writing, importing, configuring) through its skill tools.",
+  skills: ["ui-skills"],
+  panel: {
+    title: "Skills",
+    placeholder: "Ask about skills…",
+    greeting: "I can find a skill for what you need, explain one, or build a new one.",
+  },
+  prompts: [
+    {
+      id: "find-skill",
+      label: "Is there a skill for…?",
+      mode: "draft",
+      prompt: "Is there a skill for: ",
+    },
+    {
+      id: "explain-skills",
+      label: "What can my agents do?",
+      prompt:
+        "Give me a sense of what my agents can do -- the main skills they have and what each is for.",
+    },
+  ],
+});
+
 export default function Skills() {
+  useAssistDefinition(SKILLS_ASSIST_DEF, "page");
   const { data, loading, error } = useSkillsMonitor();
   const skills = data?.skills ?? [];
   const workspaceDir = data?.workspaceDir ?? "";

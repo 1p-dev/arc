@@ -6,6 +6,8 @@ import PageShell from "@/components/PageShell";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useJobActivities, useJobDetail, useJobsApi, type RichChatMessage, type Run, type Task } from "@/gateway/jobsApi";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import JobTaskBoard from "@/components/JobTaskBoard";
 import JobDotsMenu from "@/components/JobDotsMenu";
@@ -55,7 +57,45 @@ const runPriority: Record<"planned" | "pending" | "active" | "done" | "failed", 
 };
 
 
+const JOBS_ASSIST_DEF = defineAssist({
+  id: "jobs",
+  title: "Jobs",
+  coverage: {
+    level: "partial",
+    notes:
+      "The assistant can start a job and report on its progress, but the work runs autonomously once " +
+      "started -- it does not do the workers' work, and a job that needs the operator's input says so " +
+      "on its own.",
+  },
+  summary:
+    "The Jobs area: background multi-agent work -- a coordinator plans, dispatches workers, and reports " +
+    "back. The list shows every job and its state; a job opens to its team, tasks, plan, files, " +
+    "messages and activity. The assistant can start a job and follow or stop one, and it updates live.",
+  skills: ["ui-jobs"],
+  panel: {
+    title: "Jobs",
+    placeholder: "Ask about your jobs…",
+    greeting: "I can set a team on a piece of work and report back, or tell you how a running job is doing.",
+  },
+  prompts: [
+    {
+      id: "start-job",
+      label: "Set a team on something",
+      mode: "draft",
+      prompt: "Set up some background work for me. I want a team to: ",
+    },
+    {
+      id: "job-status",
+      label: "How are my jobs doing?",
+      prompt:
+        "Walk me through my jobs: which are running, which are stuck or waiting on me, and what each " +
+        "one is up to.",
+    },
+  ],
+});
+
 export default function Jobs() {
+  useAssistDefinition(JOBS_ASSIST_DEF, "page");
   const { jobId: routeJobId } = useParams<{ jobId: string }>();
   const navigate = useNavigate();
   const location = useLocation();

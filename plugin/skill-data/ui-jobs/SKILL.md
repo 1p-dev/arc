@@ -1,0 +1,28 @@
+---
+name: ui-jobs
+description: "The Jobs area (/jobs and a job's detail): background multi-agent work -- a coordinator plans, dispatches workers, and reports back. What the page shows (the job list, and a job's Team / Tasks / Plan / Files / Messages / Activity tabs) and how to start and follow a job. The work-router skill decides when something should be a job; the job tools start and inspect them."
+parent: ui-assistant
+metadata:
+  openclaw:
+    emoji: "\U0001F9F0"
+disable-model-invocation: true
+---
+
+# Jobs (/jobs)
+
+Background work that runs itself: a coordinator plans the work, dispatches worker agents, and reports back, without the operator babysitting it. The list page shows every job with its state; opening one shows its **Team** (the workers and their sessions), **Tasks**, **Plan**, **Files** (the shared job workspace), **Messages**, and **Activity**. Talk to the operator about "background work" and "the team working on it", not orchestration internals.
+
+## Acting on this area
+
+- **Start a job.** The `work-router` skill decides whether a request is a quick answer, a scheduled task, or a job; when it is a job, the `job_create` tool starts one. Frame it for the operator as "I'll set a team on this and report back".
+- **Follow / manage one.** The `job_list` and `job_status` tools report what is running and how far along; the `job_cancel`, `job_close`, and `job_resume` tools stop, finish, or restart one; the `worker_list` tool shows who is on it. The page updates live as the job progresses, so what you report and what the operator sees stay in step.
+- The operator can see the board, so lead with what it does not show: why a job stalled, what a worker is blocked on, what a task is waiting for.
+
+## The boundary (partial coverage)
+
+The work itself runs autonomously once started -- you kick it off and keep the operator informed, but you do not do the workers' work from here, and a job that needs the operator's input surfaces that on its own. Reading and inspecting are fully supported; the doing is the team's.
+
+## Deep material
+
+- The `work-router` skill -- deciding when a request should become a job at all (versus an answer, a scheduled task, or a flow).
+- The `job-coordinator` skill -- how a coordinator plans, dispatches, and closes a job, for explaining what is happening inside one.

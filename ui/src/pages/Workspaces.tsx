@@ -46,6 +46,8 @@ import PageShell from "@/components/PageShell";
 import ConnectStorageButton from "@/components/ConnectStorageButton";
 import WorkspaceExplorer from "@/components/workspace/WorkspaceExplorer";
 import { useWorkspaceRecent } from "@/hooks/useWorkspaceRecent";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -398,7 +400,42 @@ function StatusInfoMenu({
 // Main page
 // ---------------------------------------------------------------------------
 
+const WORKSPACES_ASSIST_DEF = defineAssist({
+  id: "workspaces",
+  title: "Workspaces",
+  coverage: {
+    level: "partial",
+    notes:
+      "Creating, reading, writing, and searching files is supported through the workspace tools; " +
+      "uploading from the operator's machine and attaching cloud storage are done on the page.",
+  },
+  summary:
+    "The Workspaces area: the file spaces agents read and write -- documents, data, and the outputs of " +
+    "a job. The list shows every workspace (create, pin, attach cloud or a Fold index); a workspace " +
+    "opens to a file manager. The assistant can create workspaces and read, write, and search files.",
+  skills: ["ui-workspaces"],
+  panel: {
+    title: "Workspaces",
+    placeholder: "Ask about your files and workspaces…",
+    greeting: "I can make a workspace, find a file, or read and edit what's in one.",
+  },
+  prompts: [
+    {
+      id: "find-in-files",
+      label: "Find something in my files",
+      mode: "draft",
+      prompt: "Search my workspaces for: ",
+    },
+    {
+      id: "new-workspace",
+      label: "Make a new workspace",
+      prompt: "Help me set up a new workspace. Ask what it's for, then create it.",
+    },
+  ],
+});
+
 export default function Workspaces() {
+  useAssistDefinition(WORKSPACES_ASSIST_DEF, "page");
   const api = useJobsApi();
   const { status } = useGatewayStatus();
   const [workspaces, setWorkspaces] = useState<NamedWorkspace[]>([]);
