@@ -34,7 +34,9 @@ export async function logoutChannelAccount(params: {
   channelId: ChannelId;
   accountId?: string | null;
   cfg: OpenClawConfig;
-  context: GatewayRequestContext;
+  // Narrowed so non-RPC callers (e.g. the in-process logout bridge in
+  // server.impl.ts) can pass just the channel-manager surface they have.
+  context: Pick<GatewayRequestContext, "stopChannel" | "markChannelLoggedOut">;
   plugin: ChannelPlugin;
 }): Promise<ChannelLogoutPayload> {
   const resolvedAccountId =

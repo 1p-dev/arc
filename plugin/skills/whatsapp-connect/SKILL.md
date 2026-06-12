@@ -166,7 +166,7 @@ After setup, guide the user through these tests:
 whatsapp_connect({ action: "disconnect" })
 ```
 
-This removes all WhatsApp auth data **on the agent side only**. The phone still has this device listed under **WhatsApp → Settings → Linked Devices** until the user removes it there. Until they do, the stale entry counts against their 4-linked-device cap and can confuse future reconnection attempts.
+This stops the live listener and removes all WhatsApp auth data **on the agent side only** — no gateway restart is needed. The phone still has this device listed under **WhatsApp → Settings → Linked Devices** until the user removes it there. Until they do, the stale entry counts against their 4-linked-device cap and can confuse future reconnection attempts.
 
 **Always tell the user to also remove the device on their phone:**
 
@@ -174,7 +174,7 @@ This removes all WhatsApp auth data **on the agent side only**. The phone still 
 2. Tap the entry for this agent (look for a recently-added device matching the time of pairing).
 3. Tap **Log Out** to revoke it.
 
-A gateway restart is recommended afterwards for a clean state. The user can re-link any time with `whatsapp_connect({ action: "start" })` once both sides are clean.
+The user can re-link any time with `whatsapp_connect({ action: "start" })` once both sides are clean. (Only if the tool's response explicitly recommends a restart — an older gateway without the runtime-stop path — offer one.)
 
 ---
 

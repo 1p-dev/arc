@@ -287,8 +287,39 @@ export function createWhatsAppConnectTool(_sessionKey?: string) {
           }
 
           case "disconnect": {
-            // Resolve the WhatsApp auth directory and delete it.
-            // This mirrors what logoutWeb() in the extension does.
+            // Preferred path: the gateway's full logout flow via the in-process
+            // bridge published in server.impl.ts -- stops the live inbound
+            // listener, clears creds through the extension's logoutAccount, and
+            // marks the account logged-out so the auto-restart loop stays
+            // quiet. Same flow as the native channels.logout RPC. No gateway
+            // restart needed afterwards.
+            const logout = (
+              globalThis as {
+                __g1_logoutChannelAccount?: (
+                  channel: string,
+                  accountId?: string,
+                ) => Promise<{ cleared: boolean }>;
+              }
+            ).__g1_logoutChannelAccount;
+            if (logout) {
+              try {
+                const result = await logout("whatsapp");
+                return ok({
+                  disconnected: true,
+                  cleared: result.cleared,
+                  message: result.cleared
+                    ? "WhatsApp unlinked: listener stopped and credentials cleared. No gateway restart needed."
+                    : "WhatsApp listener stopped; no stored credentials found (was already disconnected).",
+                  hint: "Tell the user to also remove the device on their phone (WhatsApp → Settings → Linked Devices) so it stops counting against their linked-device cap. They can re-link any time with 'start'.",
+                });
+              } catch {
+                // fall through to the legacy file-clearing path
+              }
+            }
+
+            // Fallback (bridge unavailable -- e.g. older gateway): delete the
+            // auth directories directly. This cannot stop the in-memory
+            // listener, hence the restart recommendation.
             const credBase = statePath("credentials", "whatsapp");
             const stateBase = path.join(
               process.env.OPENCLAW_STATE_DIR || "/data/state",

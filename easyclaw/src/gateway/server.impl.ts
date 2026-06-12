@@ -6,7 +6,7 @@ import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
 import type { CanvasHostServer } from "../canvas-host/server.js";
-import { type ChannelId, listChannelPlugins } from "../channels/plugins/index.js";
+import { type ChannelId, getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import { createDefaultDeps } from "../cli/deps.js";
 import { isRestartEnabled } from "../config/commands.js";
@@ -100,6 +100,7 @@ import { applyGatewayLaneConcurrency } from "./server-lanes.js";
 import { startGatewayMaintenanceTimers } from "./server-maintenance.js";
 import { GATEWAY_EVENTS, listGatewayMethods } from "./server-methods-list.js";
 import { coreGatewayHandlers } from "./server-methods.js";
+import { logoutChannelAccount } from "./server-methods/channels.js";
 import { createExecApprovalHandlers } from "./server-methods/exec-approval.js";
 import { safeParseJson } from "./server-methods/nodes.helpers.js";
 import { createSecretsHandlers } from "./server-methods/secrets.js";
@@ -689,15 +690,48 @@ export async function startGatewayServer(
     channelRuntimeEnvs,
     resolveChannelRuntime: getChannelRuntime,
   });
-  // [easy] In-process bridge so a channel's login-completion path can bring the
-  // account online the moment pairing succeeds, instead of requiring a full
-  // gateway restart. Channel plugins live behind the extension boundary and
-  // cannot import this manager directly, so expose it the same way as the other
-  // __g1_* gateway<->plugin signals. startChannel is idempotent (it dedupes via
-  // the manager's `starting` map), so a redundant call is a safe no-op.
-  (globalThis as { __g1_startChannelAccount?: (channel: string, accountId?: string) => Promise<void> })
-    .__g1_startChannelAccount = (channel: string, accountId?: string) =>
-    channelManager.startChannel(channel as Parameters<typeof channelManager.startChannel>[0], accountId);
+  // [easy] In-process bridges so channel link/unlink paths work at runtime
+  // without a gateway restart. Channel plugins and the orchestration plugin
+  // live behind the extension boundary and cannot import this manager
+  // directly, so expose these the same way as the other __g1_* signals.
+  // - start: a channel's login-completion path brings the account online the
+  //   moment pairing succeeds. Idempotent (dedupes via the manager's
+  //   `starting` map), so a redundant call is a safe no-op.
+  // - logout: the full unlink flow the channels.logout RPC uses (stop the
+  //   live listener, run the plugin's logoutAccount to clear creds, mark
+  //   logged-out so the auto-restart loop stays quiet).
+  type G1ChannelBridges = {
+    __g1_startChannelAccount?: (channel: string, accountId?: string) => Promise<void>;
+    __g1_logoutChannelAccount?: (
+      channel: string,
+      accountId?: string,
+    ) => Promise<{ cleared: boolean; loggedOut?: boolean }>;
+  };
+  (globalThis as G1ChannelBridges).__g1_startChannelAccount = (
+    channel: string,
+    accountId?: string,
+  ) => channelManager.startChannel(channel as ChannelId, accountId);
+  (globalThis as G1ChannelBridges).__g1_logoutChannelAccount = async (
+    channel: string,
+    accountId?: string,
+  ) => {
+    const channelId = channel as ChannelId;
+    const plugin = getChannelPlugin(channelId);
+    if (!plugin?.gateway?.logoutAccount) {
+      throw new Error(`channel ${channel} does not support logout`);
+    }
+    const { cleared, loggedOut } = await logoutChannelAccount({
+      channelId,
+      accountId: accountId ?? null,
+      cfg: loadConfig(),
+      context: {
+        stopChannel: channelManager.stopChannel,
+        markChannelLoggedOut: channelManager.markChannelLoggedOut,
+      },
+      plugin,
+    });
+    return { cleared, loggedOut: typeof loggedOut === "boolean" ? loggedOut : undefined };
+  };
   const getReadiness = createReadinessChecker({
     channelManager,
     startedAt: serverStartedAt,
