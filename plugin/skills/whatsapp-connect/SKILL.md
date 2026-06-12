@@ -26,7 +26,13 @@ The built-in `whatsapp_login` tool returns the QR as a ~10KB base64 data URL. Yo
 
 ### Step 1: Configure channel security FIRST
 
-Before generating any QR code, set the WhatsApp channel policy. Ask the user:
+Before generating any QR code, set the WhatsApp channel policy. You need the user's phone number for the allowlist — but you may already have it: **check the contacts directory first.** Look for `kind: "operator"` contacts with a phone/WhatsApp channel row:
+
+```
+contacts_manage({ action: "list", listId: "list_main", limit: 200 })
+```
+
+If you find the operator's number, confirm instead of asking cold: *"Shall I lock WhatsApp to +447700900123 (from your contact entry)?"*. Only if contacts have nothing, ask:
 
 > "What is your WhatsApp number? (International format, e.g. +447700900123)"
 
