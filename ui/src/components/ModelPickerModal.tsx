@@ -302,8 +302,8 @@ export function ModelPickerModal({
   };
 
   const scrollColumnsBy = (dir: -1 | 1) => {
-    // One provider column (w-80) + the gap, so each click pages a column.
-    columnsScrollRef.current?.scrollBy({ left: dir * 340, behavior: "smooth" });
+    // Two provider columns (w-80 + gap each) per click -- one felt too slow.
+    columnsScrollRef.current?.scrollBy({ left: dir * 680, behavior: "smooth" });
   };
 
   const toggleSetEntry = (set: Set<string>, key: string): Set<string> => {
