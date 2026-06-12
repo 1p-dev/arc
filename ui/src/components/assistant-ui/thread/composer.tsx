@@ -350,6 +350,29 @@ const ComposerDraftPersister = ({ draftKey }: { draftKey: string | null }) => {
   return null;
 };
 
+// System / orchestration messages start with "[" (e.g. "[[oc ...]]"). A user
+// never types one of these into chat.
+const isSystemMessageText = (t: string): boolean => /^\s*\[/.test(t);
+
+// Some flows (notably stopping a run) restore the in-flight / last message back
+// into the composer. We don't want SYSTEM messages to land in the input. A
+// restore sets the whole string in one go, so a multi-character jump tells us it
+// was programmatic (not someone typing "[" key by key) -- only then do we clear.
+const SystemMessageGuard = () => {
+  const text = useAuiState((s) => s.composer.text);
+  const aui = useAui();
+  const prevRef = useRef("");
+  useEffect(() => {
+    const prev = prevRef.current;
+    const next = text ?? "";
+    prevRef.current = next;
+    if (next.length - prev.length > 1 && isSystemMessageText(next)) {
+      aui.composer().setText("");
+    }
+  }, [text, aui]);
+  return null;
+};
+
 export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall, onComposeActivity }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean; onComposeActivity?: () => void }) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const isMobile = useIsMobile();
@@ -606,6 +629,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
       >
         <div className="flex flex-col flex-1 min-w-0">
           <ComposerDraftPersister draftKey={draftKey} />
+          <SystemMessageGuard />
           <div className="flex gap-2 px-3 pt-3 empty:hidden flex-wrap">
             <ComposerPrimitive.Attachments
               components={{
