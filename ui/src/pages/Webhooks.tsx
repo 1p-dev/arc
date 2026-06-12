@@ -82,9 +82,9 @@ const WEBHOOKS_ASSIST_DEF = defineAssist({
     "The Webhooks page: inbound webhook endpoints that let an outside system trigger a flow, a one-shot " +
     "run, or a consumer. Each row shows its URL, whether it is signed, and its fire count.",
   context:
-    "Load the `webhooks` skill for how inbound webhooks work and how they map to flows and triggers " +
+    "The `webhooks` skill covers how inbound webhooks work and how they map to flows and triggers " +
     "(one_shot / flow_trigger / consumer kinds). This page lists endpoints; wiring a webhook to a flow " +
-    "is the substantive task and lives in that skill (and `flow-router`).",
+    "is the substantive task, and it lives in that skill and the `flow-router` skill.",
   panel: {
     title: "Webhooks",
     placeholder: "Ask about webhooks…",

@@ -140,10 +140,10 @@ const ALERTS_ASSIST_DEF = defineAssist({
     "The Alerts page: the rules for how the platform reaches the operator, plus recent operator requests " +
     "and notifications. It governs when and where the platform sends the operator alerts.",
   context:
-    "This page is about how the PLATFORM notifies the OPERATOR (not inbound chat). To set up or change " +
-    "where alerts go, load the `communication` skill -- it covers operator_notify (one-way alerts) and " +
-    "operator_channel_config (managing the operator's alert channels). The page itself mostly lists " +
-    "rules and recent requests.",
+    "This page is about how the PLATFORM notifies the OPERATOR (not inbound chat). The `communication` " +
+    "skill covers setting up or changing where alerts go -- the `operator_notify` tool (one-way alerts) " +
+    "and the `operator_channel_config` tool (managing the operator's alert channels). The page itself " +
+    "mostly lists rules and recent requests.",
   panel: {
     title: "Alerts",
     placeholder: "Ask about alerts…",

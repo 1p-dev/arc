@@ -41,10 +41,10 @@ const FLOWS_ASSIST_DEF = defineAssist({
     "The Flows page: Flowdown automations -- a Library tab (what flows exist and are firing), a Runs tab " +
     "(live + historical executions), and Providers/Configs tabs. Mostly a monitoring and library surface.",
   context:
-    "To act on flows -- start one, inspect a run, manage triggers (list/pause/resume/fire) -- load " +
-    "`flow-router` (it routes to the flow tools and the deeper flowdown skills). For the consumer " +
-    "picture of what flows are and how they help, load `easy-flows`. This page is where the operator " +
-    "watches runs and browses the library.",
+    "To act on flows -- start one, inspect a run, manage triggers (list/pause/resume/fire) -- the " +
+    "`flow-router` skill routes to the flow tools and the deeper flowdown skills. For the consumer " +
+    "picture of what flows are and how they help, the `easy-flows` skill has it. This page is where " +
+    "the operator watches runs and browses the library.",
   panel: {
     title: "Flows",
     placeholder: "Ask about your flows…",

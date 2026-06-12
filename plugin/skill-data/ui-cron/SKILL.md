@@ -1,6 +1,6 @@
 ---
 name: ui-cron
-description: "The Scheduled Jobs page (/cron): recurring jobs that fire on a schedule -- create, edit, run now, delete. The assistant manages these with the oc_cron tool; load cron-scheduling for the schedule syntax and patterns."
+description: "The Scheduled Jobs page (/cron): recurring jobs that fire on a schedule -- create, edit, run now, delete. The oc_cron tool manages these; the cron-scheduling skill has the schedule syntax and patterns; the flow-router skill takes over when the work is too shaped for a plain schedule."
 parent: ui-manage
 metadata:
   openclaw:
@@ -10,22 +10,17 @@ disable-model-invocation: true
 
 # Scheduled Jobs (/cron)
 
-Recurring jobs that run themselves on a schedule -- a daily summary, a weekly
-cleanup, an hourly check. The page lists each job with its schedule and lets the
-operator create, edit, run-now, and delete. Talk to the operator about "things
-that run on a schedule", not cron expressions, unless they go technical.
+Recurring jobs that run themselves on a schedule -- a daily summary, a weekly cleanup, an hourly check. The page lists each job with its schedule and lets the operator create, edit, run-now, and delete. Talk to the operator about "things that run on a schedule", not cron expressions, unless they go technical.
 
 ## Acting on this page
 
-The schedule surface is the `oc_cron` tool -- load `cron-scheduling` for the
-schedule syntax and the common patterns. The agent owns this surface end to end:
-you can create a job, change its schedule, run it now, and remove it, and the
-page reflects the change. Prefer translating the operator's intent ("every
-Monday at 9") into the schedule yourself rather than making them write it.
+The `oc_cron` tool is the schedule surface, and the `cron-scheduling` skill has the syntax and the common patterns. The agent owns this surface end to end: you can create a job, change its schedule, run it now, and remove it, and the page reflects the change. Prefer translating the operator's intent ("every Monday at 9") into the schedule yourself rather than making them write it.
 
-Deleting or disabling a job stops future runs -- treat it as a change worth
-confirming first, the same as any destructive edit.
+Deleting or disabling a job stops future runs -- treat it as a change worth confirming first, the same as any destructive edit.
+
+If what the operator describes is more than "run this on a timer" -- it branches, calls services, or has several steps -- it may belong as a flow rather than a scheduled job. The `flow-router` skill is where that goes; steer them there instead of forcing it into cron.
 
 ## Deep material
 
-- `cron-scheduling` -- schedule syntax, patterns, and the `oc_cron` actions.
+- The `cron-scheduling` skill -- schedule syntax, patterns, and the `oc_cron` tool's actions.
+- The `flow-router` skill -- when the work is too shaped for a plain schedule.
