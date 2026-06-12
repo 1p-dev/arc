@@ -60,6 +60,28 @@ Ops: `eq` (default), `in` (any of a list), `matches` (regex).
 agent serves chat titles, provider tests, and more. System callers declare
 their purpose (`routingScope: "auto-title"`); rules target the purpose.
 
+## How Fold (and other API clients) arrive
+
+Fold's indexer/memory calls hit the OpenAI-compatible
+`/v1/chat/completions` endpoint. Their routing context:
+
+- **agent**: from the `x-easy-agent-id` header (`x-openclaw-agent-id`
+  and the `model: "agent:<id>"` form are accepted too). Fold targets
+  `passthrough` — keep that agent minimal and tool-less.
+- **surface**: `fold` (from the `X-Fold-Client` header / Fold user-agent);
+  other API callers get `api`. So `surface=fold` is THE condition for Fold
+  traffic, and `agent=<id> AND surface=fold` isolates one Fold subsystem.
+- The request's `model` field does NOT pick the model on this endpoint —
+  the Model Router decides (rules then default chain). A bare model value
+  there is echoed back but otherwise ignored, so route Fold with a
+  `surface=fold` rule rather than trying to pin models in Fold's config.
+- Message content on this endpoint is NEVER parsed for slash directives
+  (machine-built payloads can legitimately contain `/model ...` text; a
+  2026-06-12 incident had Fold's summaries of our own docs setting bogus
+  session overrides like `anthropic/switch` before this was disabled).
+- Sessions are throwaway per request unless the caller pins
+  `x-easy-session-key` or sends an OpenAI `user` field.
+
 ## Model capabilities and the `agentic` flag
 
 Every curated model carries `capabilities` -- role grades, each
