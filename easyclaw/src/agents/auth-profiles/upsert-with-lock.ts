@@ -1,5 +1,5 @@
 import { withFileLock } from "../../infra/file-lock.js";
-import { loadJsonFile, saveJsonFile } from "../../infra/json-file.js";
+import { loadJsonFile, saveJsonFileAtomic } from "../../infra/json-file.js";
 import { AUTH_STORE_LOCK_OPTIONS, AUTH_STORE_VERSION } from "./constants.js";
 import { ensureAuthStoreFile, resolveAuthStorePath } from "./paths.js";
 import { collectForeignStoreKeys } from "./store.js";
@@ -51,7 +51,7 @@ export async function upsertAuthProfileWithLock(params: {
     return await withFileLock(authPath, AUTH_STORE_LOCK_OPTIONS, async () => {
       const store = coerceAuthProfileStore(loadJsonFile(authPath));
       store.profiles[params.profileId] = params.credential;
-      saveJsonFile(authPath, store);
+      saveJsonFileAtomic(authPath, store);
       return store;
     });
   } catch {
