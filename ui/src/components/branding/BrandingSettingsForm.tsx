@@ -141,7 +141,7 @@ export function BrandingSettingsForm({
   saveLabel = "Save branding",
   showDescriptionField = true,
 }: BrandingSettingsFormProps) {
-  const { settings, update, siteLogoUrl } = useSiteSettings();
+  const { settings, update, siteLogoUrl, userAvatarUrl } = useSiteSettings();
   const [companyName, setCompanyName] = useState(settings.siteName || "Easy");
   const [description, setDescription] = useState(settings.siteDescription || "AI agent orchestration platform");
   // The server no longer sends the existing logo dataURL (it's served as a
@@ -151,13 +151,21 @@ export function BrandingSettingsForm({
   // worse, clobbering — the existing logo when it wasn't edited).
   const [logoDataUrl, setLogoDataUrl] = useState<string | undefined>(undefined);
   const [logoTouched, setLogoTouched] = useState(false);
-  const [topbarLogoDataUrl, setTopbarLogoDataUrl] = useState<string | undefined>(settings.topbarLogoDataUrl);
+  // Topbar wordmark + avatar are now hosted assets (their dataURLs are stripped
+  // from the wire), so local state starts empty and the CURRENT asset is shown
+  // from the hosted `topbarLogoUrl` / `userAvatarUrl` (via context). Like the
+  // logo, only write them on save when the operator actually changed them this
+  // session (the `*Touched` flag): omitting the key preserves the existing hosted
+  // asset; sending `null` for an untouched field would clear it.
+  const [topbarLogoDataUrl, setTopbarLogoDataUrl] = useState<string | undefined>(undefined);
+  const [topbarLogoTouched, setTopbarLogoTouched] = useState(false);
   const [topbarColor, setTopbarColor] = useState<string | undefined>(settings.topbarColor);
   const [accentColor, setAccentColor] = useState<string | undefined>(settings.accentColor);
   const [topbarIconColor, setTopbarIconColor] = useState<string | undefined>(settings.topbarIconColor);
   const [userName, setUserName] = useState(settings.userName || "");
   const [userRole, setUserRole] = useState(settings.userRole || "Head of AI");
-  const [userAvatarDataUrl, setUserAvatarDataUrl] = useState<string | undefined>(settings.userAvatarDataUrl);
+  const [userAvatarDataUrl, setUserAvatarDataUrl] = useState<string | undefined>(undefined);
+  const [userAvatarTouched, setUserAvatarTouched] = useState(false);
   const [cropFile, setCropFile] = useState<{ file: File; target: "site" | "topbar" | "user" } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -167,17 +175,23 @@ export function BrandingSettingsForm({
     setDescription(settings.siteDescription || "AI agent orchestration platform");
     setLogoDataUrl(undefined);
     setLogoTouched(false);
-    setTopbarLogoDataUrl(settings.topbarLogoDataUrl);
+    setTopbarLogoDataUrl(undefined);
+    setTopbarLogoTouched(false);
     setTopbarColor(settings.topbarColor);
     setAccentColor(settings.accentColor);
     setTopbarIconColor(settings.topbarIconColor);
     setUserName(settings.userName || "");
     setUserRole(settings.userRole || "Head of AI");
-    setUserAvatarDataUrl(settings.userAvatarDataUrl);
+    setUserAvatarDataUrl(undefined);
+    setUserAvatarTouched(false);
+    // Depend on the hosted-asset flags (hasSiteLogo/hasTopbarLogo/hasUserAvatar),
+    // NOT the dataURL fields — those are stripped from the wire and always
+    // undefined, so they'd never fire this effect to clear the *Touched flags
+    // after a save (which would re-upload the full base64 on the next save).
   }, [
-    settings.siteName, settings.siteDescription, settings.hasSiteLogo,
-    settings.topbarLogoDataUrl, settings.topbarColor, settings.accentColor, settings.topbarIconColor,
-    settings.userName, settings.userRole, settings.userAvatarDataUrl,
+    settings.siteName, settings.siteDescription, settings.hasSiteLogo, settings.hasTopbarLogo, settings.hasUserAvatar,
+    settings.topbarColor, settings.accentColor, settings.topbarIconColor,
+    settings.userName, settings.userRole,
   ]);
 
   const validateAndStart = useCallback((file: File, target: "site" | "topbar" | "user") => {
@@ -194,7 +208,7 @@ export function BrandingSettingsForm({
       const reader = new FileReader();
       reader.onload = () => {
         const result = reader.result;
-        if (typeof result === "string") setTopbarLogoDataUrl(result);
+        if (typeof result === "string") { setTopbarLogoDataUrl(result); setTopbarLogoTouched(true); }
       };
       reader.readAsDataURL(file);
       return;
@@ -213,20 +227,21 @@ export function BrandingSettingsForm({
       const patch: Parameters<typeof update>[0] = {
         siteName: nextName,
         siteDescription: nextDescription,
-        topbarLogoDataUrl: topbarLogoDataUrl ?? null,
         topbarColor: topbarColor ?? null,
         accentColor: accentColor ?? null,
         topbarIconColor: topbarIconColor ?? null,
         userName: nextUserName,
         userRole: nextUserRole,
-        userAvatarDataUrl: userAvatarDataUrl ?? null,
         brandingCompletedAt: settings.brandingCompletedAt || new Date().toISOString(),
       };
-      // Only write the logo when the operator actually changed it this session.
-      // Omitting the key preserves the existing logo; sending the hosted URL (or
-      // re-sending the unchanged dataURL) would either fail validation and clear
-      // it, or waste the upload.
+      // Only write the image assets (logo, topbar wordmark, avatar) when the
+      // operator actually changed them this session. Their dataURLs are stripped
+      // from the wire and served as hosted assets, so omitting the key preserves
+      // the existing hosted asset; sending `null` for an untouched field would
+      // clear it, and re-sending the unchanged dataURL would waste the upload.
       if (logoTouched) patch.siteLogoDataUrl = logoDataUrl ?? null;
+      if (topbarLogoTouched) patch.topbarLogoDataUrl = topbarLogoDataUrl ?? null;
+      if (userAvatarTouched) patch.userAvatarDataUrl = userAvatarDataUrl ?? null;
       await update(patch);
       onComplete?.();
     } catch (saveError) {
@@ -235,8 +250,8 @@ export function BrandingSettingsForm({
       setSaving(false);
     }
   }, [
-    companyName, description, logoDataUrl, logoTouched, topbarLogoDataUrl, topbarColor, accentColor, topbarIconColor,
-    userName, userRole, userAvatarDataUrl,
+    companyName, description, logoDataUrl, logoTouched, topbarLogoDataUrl, topbarLogoTouched, topbarColor, accentColor, topbarIconColor,
+    userName, userRole, userAvatarDataUrl, userAvatarTouched,
     onComplete, settings.brandingCompletedAt, update,
   ]);
 
@@ -248,10 +263,12 @@ export function BrandingSettingsForm({
   const askRemoveTopbarLogo = useCallback(() => {
     if (!window.confirm("Remove the topbar logo?")) return;
     setTopbarLogoDataUrl(undefined);
+    setTopbarLogoTouched(true);
   }, []);
   const askRemoveUserAvatar = useCallback(() => {
     if (!window.confirm("Remove your avatar?")) return;
     setUserAvatarDataUrl(undefined);
+    setUserAvatarTouched(true);
   }, []);
 
   const canSave = companyName.trim().length > 0;
@@ -332,7 +349,7 @@ export function BrandingSettingsForm({
           </div>
           <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
             <ImageUploadSlot
-              value={userAvatarDataUrl}
+              value={userAvatarDataUrl ?? (userAvatarTouched ? undefined : userAvatarUrl)}
               onFileChosen={(f) => validateAndStart(f, "user")}
               onRemove={askRemoveUserAvatar}
               label="Avatar"
@@ -559,8 +576,8 @@ export function BrandingSettingsForm({
         outputQuality={0.92}
         viewportSize={360}
         onConfirm={(dataUrl) => {
-          if (cropFile?.target === "topbar") setTopbarLogoDataUrl(dataUrl);
-          else if (cropFile?.target === "user") setUserAvatarDataUrl(dataUrl);
+          if (cropFile?.target === "topbar") { setTopbarLogoDataUrl(dataUrl); setTopbarLogoTouched(true); }
+          else if (cropFile?.target === "user") { setUserAvatarDataUrl(dataUrl); setUserAvatarTouched(true); }
           else { setLogoDataUrl(dataUrl); setLogoTouched(true); }
           setCropFile(null);
         }}

@@ -772,13 +772,20 @@ export default function Sidebar() {
   const { developmentMode } = useDevelopmentMode();
   const showDevelopmentMenu = DEVELOPMENT_ENABLED && developmentMode;
   const { resetChat } = useSession();
-  const { settings: siteSettings, initials, derivedAvatarUrl } = useSiteSettings();
-  // Component-local flag for "the Gravatar lookup 404'd or errored" so
-  // we fall through to initials cleanly instead of rendering a broken
-  // <img>. Reset whenever the underlying source changes so a new
-  // uploaded avatar or a renamed user gets a fresh chance to load.
+  const { settings: siteSettings, initials, derivedAvatarUrl, userAvatarUrl } = useSiteSettings();
+  // The uploaded operator avatar: the optimistic just-cropped dataURL if present,
+  // otherwise the hosted `/__branding__/user-avatar.png` URL. Two component-local
+  // failure flags drive the fallback chain (uploaded → Gravatar → initials) so a
+  // 404 on the hosted asset or a Gravatar miss falls through cleanly instead of
+  // rendering a broken <img>. Reset whenever a source changes so a fresh upload
+  // or a renamed user gets another chance to load.
+  const uploadedAvatarSrc = siteSettings.userAvatarDataUrl ?? userAvatarUrl;
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const [gravatarFailed, setGravatarFailed] = useState(false);
-  useEffect(() => { setGravatarFailed(false); }, [siteSettings.userAvatarDataUrl, derivedAvatarUrl]);
+  useEffect(() => {
+    setAvatarFailed(false);
+    setGravatarFailed(false);
+  }, [uploadedAvatarSrc, derivedAvatarUrl]);
 
   useEffect(() => {
     const onAutomations = AUTOMATIONS_PATHS.some(
@@ -810,8 +817,9 @@ export default function Sidebar() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onSettingsPage]);
   const resolvedAvatarSrc =
-    siteSettings.userAvatarDataUrl
-    ?? (!gravatarFailed ? derivedAvatarUrl : null);
+    (!avatarFailed ? uploadedAvatarSrc : undefined)
+    ?? (!gravatarFailed ? derivedAvatarUrl : null)
+    ?? null;
   // "Builder" (the Node-RED automation editor) is gated behind the
   // Development toggle. Strip it out of the Automations submenu unless
   // development mode is on, so it never shows in the public menu.
@@ -1008,7 +1016,8 @@ export default function Sidebar() {
         <div className={`flex items-center gap-2 ${collapsed ? "flex-col" : ""}`}>
           {/*
            * Avatar precedence:
-           *   1. siteSettings.userAvatarDataUrl -- uploaded
+           *   1. uploadedAvatarSrc -- hosted /__branding__/user-avatar.png
+           *      (or the optimistic just-cropped dataURL)
            *   2. derivedAvatarUrl -- Gravatar from userName if email-shaped
            *   3. initials in a navy circle -- text fallback
            * Brand logos do NOT show here -- this card is the person,
@@ -1025,7 +1034,12 @@ export default function Sidebar() {
                 alt=""
                 className="w-full h-full object-cover"
                 draggable={false}
-                onError={() => setGravatarFailed(true)}
+                onError={() => {
+                  // Advance one rung down the fallback chain: hosted/uploaded
+                  // avatar → Gravatar → initials.
+                  if (uploadedAvatarSrc && !avatarFailed) setAvatarFailed(true);
+                  else setGravatarFailed(true);
+                }}
               />
             ) : (
               <span className="text-sm font-bold tracking-wider">{initials}</span>

@@ -17,7 +17,7 @@
 import * as fs from "fs/promises";
 import type { ServerResponse } from "http";
 import { brandingFile } from "./paths.js";
-import { ICO_FILE, ICONS, MANIFEST_FILE, MASTER_FILE } from "./spec.js";
+import { ICO_FILE, ICONS, MANIFEST_FILE, MASTER_FILE, TOPBAR_LOGO_FILE, USER_AVATAR_FILE } from "./spec.js";
 import { buildWebManifest } from "./manifest.js";
 import { fallbackIconSvg, ogSvg } from "./defaults.js";
 
@@ -36,6 +36,13 @@ export interface BrandMeta {
 export type BrandMetaReader = () => Promise<BrandMeta>;
 
 const RASTER_FILES = new Set<string>([MASTER_FILE, ...ICONS.map((i) => i.file)]);
+
+// Standalone hosted PNGs that have NO generated fallback: the operator avatar
+// and the topbar wordmark. Unlike the logo rasters (which fall back to a
+// generated initial icon so a favicon request never 404s), these must 404 when
+// absent so the UI's own fallback chain runs — avatar → Gravatar → initials,
+// topbar wordmark → site logo.
+const STANDALONE_FILES = new Set<string>([USER_AVATAR_FILE, TOPBAR_LOGO_FILE]);
 
 function send(res: ServerResponse, status: number, body: string | Buffer, headers: Record<string, string>): void {
   res.writeHead(status, { "Access-Control-Allow-Origin": "*", ...headers });
@@ -125,6 +132,19 @@ export function createBrandingHttpHandler(stateDir: string, readMeta: BrandMetaR
       // No materialised .ico (no logo, or generated where sharp was absent) —
       // fall back to the generated SVG so the request still gets a valid image.
       send(res, 200, fallbackIconSvg(meta.siteName), cacheHeaders(meta.version, "image/svg+xml"));
+      return true;
+    }
+
+    if (STANDALONE_FILES.has(pathName)) {
+      const onDisk = await readFileOrNull(brandingFile(stateDir, pathName));
+      if (onDisk) {
+        send(res, 200, onDisk, cacheHeaders(meta.version, "image/png"));
+        return true;
+      }
+      // No materialised asset — 404 (no logo/initials fallback) so the UI falls
+      // through to its own chain (Gravatar/initials for the avatar, site logo
+      // for the topbar wordmark).
+      send(res, 404, "not found", { "Content-Type": "text/plain", "Cache-Control": "no-store" });
       return true;
     }
 

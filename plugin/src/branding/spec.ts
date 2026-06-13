@@ -62,5 +62,20 @@ export const ICONS: readonly IconSpec[] = [
 /** Every generated image file we own (master + derivatives + ico) — used when clearing. */
 export const ALL_RASTER_FILES: readonly string[] = [MASTER_FILE, ...ICONS.map((i) => i.file), ICO_FILE];
 
+/** The signed-in operator's own avatar — distinct from the brand logo, served as
+ *  a single square PNG at `/__branding__/<file>`. Materialised independently of
+ *  the logo (an avatar can exist with no site logo, and vice versa). */
+export const USER_AVATAR_FILE = "user-avatar.png";
+
+/** Longest edge (px) the stored avatar is bounded to. Avatars render small
+ *  (~36–40px in the sidebar/topbar); 256 keeps it crisp on retina without
+ *  carrying a multi-hundred-KB original. */
+export const USER_AVATAR_MAX_EDGE = 256;
+
+/** The light-on-dark topbar wordmark variant. A logo-shaped (not square) asset,
+ *  bounded like the master logo and served as a single PNG. Materialised
+ *  independently of the master logo. */
+export const TOPBAR_LOGO_FILE = "topbar-logo.png";
+
 /** Default theme colour when the tenant hasn't chosen an accent. */
 export const DEFAULT_THEME_COLOR = "#0099ff";

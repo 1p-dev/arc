@@ -1040,16 +1040,23 @@ export default function Layout() {
   };
 
   const { activeSession, chatActive, resetChat, chatTitle, setChatTitle } = useSession();
-  const { settings: siteSettings, initials, derivedAvatarUrl, siteLogoUrl, ready: siteReady } = useSiteSettings();
-  // Same precedence as the Sidebar user-card: uploaded avatar wins,
-  // then the Gravatar derived from userName, then initials. Tracking
-  // load failure locally so a 404 from Gravatar falls through to
-  // initials instead of showing a broken <img>.
+  const { settings: siteSettings, initials, derivedAvatarUrl, siteLogoUrl, userAvatarUrl, topbarLogoUrl, ready: siteReady } = useSiteSettings();
+  // Same precedence as the Sidebar user-card: uploaded avatar (hosted
+  // /__branding__/user-avatar.png, or the optimistic just-cropped dataURL)
+  // wins, then the Gravatar derived from userName, then initials. Two failure
+  // flags so a 404 on the hosted asset or a Gravatar miss falls through
+  // instead of showing a broken <img>.
+  const uploadedTopbarAvatarSrc = siteSettings.userAvatarDataUrl ?? userAvatarUrl;
+  const [topbarAvatarFailed, setTopbarAvatarFailed] = useState(false);
   const [topbarGravatarFailed, setTopbarGravatarFailed] = useState(false);
-  useEffect(() => { setTopbarGravatarFailed(false); }, [siteSettings.userAvatarDataUrl, derivedAvatarUrl]);
+  useEffect(() => {
+    setTopbarAvatarFailed(false);
+    setTopbarGravatarFailed(false);
+  }, [uploadedTopbarAvatarSrc, derivedAvatarUrl]);
   const mobileAvatarSrc =
-    siteSettings.userAvatarDataUrl
-    ?? (!topbarGravatarFailed ? derivedAvatarUrl : null);
+    (!topbarAvatarFailed ? uploadedTopbarAvatarSrc : undefined)
+    ?? (!topbarGravatarFailed ? derivedAvatarUrl : null)
+    ?? null;
 
   /*
    * Topbar color resolution. When `siteSettings.topbarColor` is unset
@@ -1407,20 +1414,27 @@ export default function Layout() {
             // Hold the slot blank until settings hydrate so we don't flash the
             // wordmark and then swap in the logo on every load.
             <span className="inline-block h-[28px] md:h-[40px]" aria-hidden />
-          ) : (siteSettings.topbarLogoDataUrl || siteSettings.siteLogoDataUrl || siteLogoUrl) ? (
+          ) : (topbarLogoUrl || siteLogoUrl || siteSettings.topbarLogoDataUrl || siteSettings.siteLogoDataUrl) ? (
             <img
-              // Prefer the dedicated topbar variant, then the inline dataURL
-              // (renders instantly, no flicker), then the hosted asset — which
-              // is the only source in hosted-only mode (EASY_BRANDING_HOSTED_ONLY).
-              src={siteSettings.topbarLogoDataUrl ?? siteSettings.siteLogoDataUrl ?? siteLogoUrl}
+              // Prefer the hosted dedicated topbar wordmark, then the hosted site
+              // logo, then any legacy inline dataURL still present on an older
+              // gateway (the dataURLs are no longer sent on the wire).
+              src={topbarLogoUrl ?? siteLogoUrl ?? siteSettings.topbarLogoDataUrl ?? siteSettings.siteLogoDataUrl}
               alt={siteSettings.siteName}
               className="max-h-[28px] md:max-h-[40px] max-w-[160px] md:max-w-[260px] w-auto h-auto object-contain animate-logo-pop"
               draggable={false}
               onError={(e) => {
-                // Hosted logo failed (e.g. a tenant whose ingress doesn't route
-                // /__branding__ yet) — fall back to the inline dataURL if present.
-                const fallback = siteSettings.siteLogoDataUrl;
-                if (fallback && e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                // Forward-only fallback chain: topbar wordmark → hosted site logo →
+                // legacy inline dataURL (older gateways only). Advance by where we
+                // currently are (compared against the resolved absolute src), so a
+                // failed source is never re-selected — a plain "first that differs"
+                // walk would ping-pong between two failing hosted URLs forever.
+                const abs = (u?: string) => { try { return u ? new URL(u, window.location.href).href : undefined; } catch { return u; } };
+                const cur = e.currentTarget.src;
+                let next: string | undefined;
+                if (topbarLogoUrl && cur === abs(topbarLogoUrl)) next = siteLogoUrl ?? siteSettings.siteLogoDataUrl;
+                else if (siteLogoUrl && cur === abs(siteLogoUrl)) next = siteSettings.siteLogoDataUrl;
+                if (next && abs(next) !== cur) e.currentTarget.src = next;
               }}
             />
           ) : (
@@ -1618,7 +1632,11 @@ export default function Layout() {
                 alt=""
                 className="w-full h-full object-cover"
                 draggable={false}
-                onError={() => setTopbarGravatarFailed(true)}
+                onError={() => {
+                  // Advance one rung: hosted/uploaded avatar → Gravatar → initials.
+                  if (uploadedTopbarAvatarSrc && !topbarAvatarFailed) setTopbarAvatarFailed(true);
+                  else setTopbarGravatarFailed(true);
+                }}
               />
             ) : (
               <span className="text-xs font-bold tracking-wider">{initials}</span>

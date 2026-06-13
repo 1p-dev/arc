@@ -1,6 +1,6 @@
 import * as fs from "fs/promises";
 import * as path from "path";
-import { materialiseBranding, brandSourceFromSettings } from "./branding/index.js";
+import { materialiseBranding, brandSourceFromSettings, readBrandingIndex, type BrandingIndex } from "./branding/index.js";
 
 const DEFAULT_SITE_SETTINGS: SiteSettings = {
   siteName: "Easy",
@@ -99,6 +99,22 @@ function cleanLogoDataUrl(value: unknown): string | undefined {
   return logo;
 }
 
+/**
+ * Like cleanLogoDataUrl but RASTER-only (no SVG). The user avatar is rendered
+ * inside a circular clip and materialised as a PNG; if sharp can't rasterise an
+ * SVG (e.g. a libvips build without librsvg) the un-resized SVG bytes would be
+ * written and then served as `image/png` — a content-type lie that renders
+ * inconsistently. The avatar always arrives as a PNG from the crop dialog, so
+ * restricting to raster here costs nothing and closes that hole. (The logo and
+ * topbar wordmark keep accepting SVG, where a crisp vector mark is desirable.)
+ */
+function cleanRasterDataUrl(value: unknown): string | undefined {
+  const img = cleanOptionalString(value, MAX_LOGO_DATA_URL_CHARS);
+  if (!img) return undefined;
+  if (!/^data:image\/(png|webp|jpeg|jpg);base64,/i.test(img)) return undefined;
+  return img;
+}
+
 function cleanTopbarColor(value: unknown): string | undefined {
   // Accept any short-ish CSS colour string. The UI sends a 7-char hex
   // from the native <input type="color"> by default, but a tenant might
@@ -126,7 +142,7 @@ function normaliseSiteSettings(raw: unknown): SiteSettings {
   if (accentColor) settings.accentColor = accentColor;
   const topbarIconColor = cleanTopbarColor(value.topbarIconColor);
   if (topbarIconColor) settings.topbarIconColor = topbarIconColor;
-  const avatar = cleanLogoDataUrl(value.userAvatarDataUrl);
+  const avatar = cleanRasterDataUrl(value.userAvatarDataUrl);
   if (avatar) settings.userAvatarDataUrl = avatar;
   const role = cleanOptionalString(value.userRole, 80);
   if (role) settings.userRole = role;
@@ -211,7 +227,7 @@ export async function writeSiteSettings(
   }
 
   if ("userAvatarDataUrl" in raw) {
-    const avatar = cleanLogoDataUrl(raw.userAvatarDataUrl);
+    const avatar = cleanRasterDataUrl(raw.userAvatarDataUrl);
     if (avatar) merged.userAvatarDataUrl = avatar;
     else delete merged.userAvatarDataUrl;
   }
@@ -242,27 +258,42 @@ export async function writeSiteSettings(
 }
 
 /**
- * Shape the settings sent to the UI. The heavy `siteLogoDataUrl` base64 (often
- * hundreds of KB) is never put on the wire — the UI renders the logo from the
- * hosted `/__branding__/logo.png` asset instead. `hasSiteLogo` tells the UI a
- * logo exists so it knows to reference the hosted URL. The raw bytes remain the
- * on-disk source (and the hosted assets are generated from them); the SET path
- * still accepts a dataURL on upload. The topbar variant is left inline for now
- * (optional, rare, and not materialised as a hosted asset).
+ * Shape the settings sent to the UI. The heavy base64 image dataURLs (site
+ * logo, topbar wordmark, operator avatar — often hundreds of KB each) are never
+ * put on the wire: the UI renders each from its hosted `/__branding__/<file>`
+ * asset instead, cache-busted by `updatedAt`. The `hasSiteLogo` / `hasTopbarLogo`
+ * / `hasUserAvatar` booleans tell the UI which hosted URLs exist. The raw bytes
+ * remain the on-disk source (and the hosted assets are materialised from them on
+ * every write + the boot reconcile); the SET path still accepts a dataURL on
+ * upload.
  */
-function toClientSettings(settings: SiteSettings): SiteSettings & { hasSiteLogo: boolean } {
-  const out: SiteSettings & { hasSiteLogo: boolean } = {
+function toClientSettings(
+  settings: SiteSettings,
+  index?: BrandingIndex | null,
+): SiteSettings & { hasSiteLogo: boolean; hasTopbarLogo: boolean; hasUserAvatar: boolean } {
+  // Prefer the materialised BrandingIndex (authoritative on-disk truth) over the
+  // raw dataURLs: if a materialise failed (disk full, rename error) the dataURL
+  // is still in settings but the hosted PNG is absent, and reporting `has*: true`
+  // would point the UI at a 404. The index reflects what was actually written.
+  // Falls back to the dataURL presence when no index exists yet (pre-first
+  // materialise — the boot reconcile writes one before any real GET).
+  const out: SiteSettings & { hasSiteLogo: boolean; hasTopbarLogo: boolean; hasUserAvatar: boolean } = {
     ...settings,
-    hasSiteLogo: Boolean(settings.siteLogoDataUrl),
+    hasSiteLogo: index ? index.hasLogo : Boolean(settings.siteLogoDataUrl),
+    hasTopbarLogo: index ? index.hasTopbarLogo : Boolean(settings.topbarLogoDataUrl),
+    hasUserAvatar: index ? index.hasUserAvatar : Boolean(settings.userAvatarDataUrl),
   };
   delete out.siteLogoDataUrl;
+  delete out.topbarLogoDataUrl;
+  delete out.userAvatarDataUrl;
   return out;
 }
 
 export function registerSiteSettingsRpc(api: GatewayApi, stateDir: string): void {
   api.registerGatewayMethod("site.settings.get", async ({ respond }: any) => {
     try {
-      respond(true, { settings: toClientSettings(await readSiteSettings(stateDir)) });
+      const settings = await readSiteSettings(stateDir);
+      respond(true, { settings: toClientSettings(settings, await readBrandingIndex(stateDir)) });
     } catch (error) {
       respond(false, undefined, {
         code: "site_settings_get_failed",
@@ -273,7 +304,8 @@ export function registerSiteSettingsRpc(api: GatewayApi, stateDir: string): void
 
   api.registerGatewayMethod("site.settings.set", async ({ params, respond }: any) => {
     try {
-      const settings = toClientSettings(await writeSiteSettings(stateDir, params?.settings ?? params ?? {}));
+      const next = await writeSiteSettings(stateDir, params?.settings ?? params ?? {});
+      const settings = toClientSettings(next, await readBrandingIndex(stateDir));
       respond(true, { settings });
     } catch (error) {
       respond(false, undefined, {

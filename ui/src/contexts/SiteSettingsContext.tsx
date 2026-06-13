@@ -19,6 +19,10 @@ export interface SiteSettings {
    *  when not set, but uploading a dedicated light-on-dark variant
    *  guarantees the topbar reads cleanly. */
   topbarLogoDataUrl?: string;
+  /** Whether a topbar wordmark exists server-side (hosted at
+   *  `/__branding__/topbar-logo.png`). The heavy dataURL is no longer sent on
+   *  the wire; render from `topbarLogoUrl` instead. */
+  hasTopbarLogo?: boolean;
   /** Operator-chosen topbar background color (any CSS color string —
    *  hex `#232351`, hsl, etc.). When undefined the topbar falls back
    *  to the default `hsl(var(--brand-950))` so the design stays the
@@ -42,6 +46,10 @@ export interface SiteSettings {
   /** The signed-in user's personal avatar. Distinct from the brand logo
    *  so the sidebar user-card doesn't conflate brand and user identity. */
   userAvatarDataUrl?: string;
+  /** Whether an operator avatar exists server-side (hosted at
+   *  `/__branding__/user-avatar.png`). The heavy dataURL is no longer sent on
+   *  the wire; render from `userAvatarUrl` instead. */
+  hasUserAvatar?: boolean;
   /** The signed-in user's role / title shown under their name in the
    *  sidebar user-card (Figma: "Head of AI"). */
   userRole?: string;
@@ -67,10 +75,12 @@ function normaliseSettings(raw: unknown): SiteSettings {
   if (typeof value.siteLogoDataUrl === "string" && value.siteLogoDataUrl) settings.siteLogoDataUrl = value.siteLogoDataUrl;
   if (typeof value.hasSiteLogo === "boolean") settings.hasSiteLogo = value.hasSiteLogo;
   if (typeof value.topbarLogoDataUrl === "string" && value.topbarLogoDataUrl) settings.topbarLogoDataUrl = value.topbarLogoDataUrl;
+  if (typeof value.hasTopbarLogo === "boolean") settings.hasTopbarLogo = value.hasTopbarLogo;
   if (typeof value.topbarColor === "string" && value.topbarColor.trim()) settings.topbarColor = value.topbarColor.trim();
   if (typeof value.accentColor === "string" && value.accentColor.trim()) settings.accentColor = value.accentColor.trim();
   if (typeof value.topbarIconColor === "string" && value.topbarIconColor.trim()) settings.topbarIconColor = value.topbarIconColor.trim();
   if (typeof value.userAvatarDataUrl === "string" && value.userAvatarDataUrl) settings.userAvatarDataUrl = value.userAvatarDataUrl;
+  if (typeof value.hasUserAvatar === "boolean") settings.hasUserAvatar = value.hasUserAvatar;
   if (typeof value.brandingCompletedAt === "string" && value.brandingCompletedAt) settings.brandingCompletedAt = value.brandingCompletedAt;
   if (typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt)) settings.updatedAt = value.updatedAt;
   return settings;
@@ -161,6 +171,19 @@ interface SiteSettingsContextValue {
    * route `/__branding__` yet.
    */
   siteLogoUrl?: string;
+  /**
+   * Hosted URL for the operator avatar (`/__branding__/user-avatar.png?v=<updatedAt>`),
+   * or `undefined` when none exists. Render the avatar from this instead of the
+   * inline dataURL so the bytes don't travel over the socket; fall through to
+   * the Gravatar / initials chain on load error.
+   */
+  userAvatarUrl?: string;
+  /**
+   * Hosted URL for the topbar wordmark (`/__branding__/topbar-logo.png?v=<updatedAt>`),
+   * or `undefined` when none exists. The topbar falls back to `siteLogoUrl` when
+   * no dedicated wordmark is set.
+   */
+  topbarLogoUrl?: string;
   update: (patch: Partial<SiteSettings> & {
     siteLogoDataUrl?: string | null;
     topbarLogoDataUrl?: string | null;
@@ -299,9 +322,19 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   const siteLogoUrl = brandBase && (settings.hasSiteLogo ?? Boolean(settings.siteLogoDataUrl))
     ? `${brandBase}/logo.png?v=${settings.updatedAt ?? 0}`
     : undefined;
+  // Hosted operator avatar + topbar wordmark, same hosted-asset pattern as the
+  // logo (bytes served under /__branding__, cache-busted by updatedAt). The
+  // `?? Boolean(dataUrl)` keeps the optimistic just-uploaded dataURL working
+  // before the server round-trip swaps in `hasUserAvatar`/`hasTopbarLogo`.
+  const userAvatarUrl = brandBase && (settings.hasUserAvatar ?? Boolean(settings.userAvatarDataUrl))
+    ? `${brandBase}/user-avatar.png?v=${settings.updatedAt ?? 0}`
+    : undefined;
+  const topbarLogoUrl = brandBase && (settings.hasTopbarLogo ?? Boolean(settings.topbarLogoDataUrl))
+    ? `${brandBase}/topbar-logo.png?v=${settings.updatedAt ?? 0}`
+    : undefined;
 
   return (
-    <SiteSettingsContext.Provider value={{ settings, initials, ready, derivedAvatarUrl, siteLogoUrl, update }}>
+    <SiteSettingsContext.Provider value={{ settings, initials, ready, derivedAvatarUrl, siteLogoUrl, userAvatarUrl, topbarLogoUrl, update }}>
       {children}
     </SiteSettingsContext.Provider>
   );

@@ -11,7 +11,19 @@
 import * as fs from "fs/promises";
 import * as crypto from "crypto";
 import { brandingDir, brandingFile } from "./paths.js";
-import { ALL_RASTER_FILES, ICO_FILE, ICO_SIZES, ICONS, INDEX_FILE, MANIFEST_FILE, MASTER_FILE, MASTER_MAX_EDGE } from "./spec.js";
+import {
+  ALL_RASTER_FILES,
+  ICO_FILE,
+  ICO_SIZES,
+  ICONS,
+  INDEX_FILE,
+  MANIFEST_FILE,
+  MASTER_FILE,
+  MASTER_MAX_EDGE,
+  TOPBAR_LOGO_FILE,
+  USER_AVATAR_FILE,
+  USER_AVATAR_MAX_EDGE,
+} from "./spec.js";
 import { buildIco, compressMaster, renderIcon } from "./transcode.js";
 import { buildWebManifest } from "./manifest.js";
 import type { BrandSource } from "./source.js";
@@ -19,18 +31,55 @@ import type { BrandSource } from "./source.js";
 export interface BrandingIndex {
   version: number;
   hasLogo: boolean;
+  hasUserAvatar: boolean;
+  hasTopbarLogo: boolean;
   sourceHash: string;
   generatedAt: number;
 }
 
-/** Stable content hash of everything that affects the generated assets. */
+/** Stable content hash of everything that affects the generated assets. The
+ *  avatar and topbar wordmark are folded in so a change to either regenerates
+ *  the dir via the boot reconcile (and migrates pre-existing dataURLs on the
+ *  first boot after this feature ships, since the hash will differ). */
 export function brandSourceHash(src: BrandSource): string {
   const h = crypto.createHash("sha256");
   h.update(src.siteName).update("\0");
   h.update(src.siteDescription).update("\0");
   h.update(src.accentColor ?? "").update("\0");
-  h.update(src.logo ?? Buffer.from("nologo"));
+  h.update(src.logo ?? Buffer.from("nologo")).update("\0avatar\0");
+  h.update(src.userAvatar ?? Buffer.from("noavatar")).update("\0topbar\0");
+  h.update(src.topbarLogo ?? Buffer.from("notopbar"));
   return h.digest("hex");
+}
+
+/**
+ * Render one bounded PNG asset (operator avatar, topbar wordmark) into the
+ * branding dir, or remove it when the source is absent. Mirrors the master
+ * logo's graceful fallback: if sharp can't load, the original bytes are served
+ * un-resized rather than dropping the asset. Independent of the master-logo
+ * block so clearing the logo never wipes the avatar (and vice versa).
+ */
+async function materialiseSingle(
+  stateDir: string,
+  bytes: Buffer | null,
+  file: string,
+  maxEdge: number,
+): Promise<void> {
+  if (!bytes) {
+    await fs.rm(brandingFile(stateDir, file), { force: true });
+    return;
+  }
+  let out: Buffer;
+  try {
+    out = await compressMaster(bytes, maxEdge);
+  } catch (err) {
+    console.warn(
+      `[branding] sharp unavailable; serving un-resized ${file}:`,
+      err instanceof Error ? err.message : String(err),
+    );
+    out = bytes;
+  }
+  await writeAtomic(brandingFile(stateDir, file), out);
 }
 
 async function writeAtomic(file: string, data: Buffer | string): Promise<void> {
@@ -73,6 +122,12 @@ export async function materialiseBranding(stateDir: string, src: BrandSource): P
     );
   }
 
+  // Operator avatar (square) and topbar wordmark — hosted as single PNGs,
+  // materialised independently of the master logo above (the no-logo branch
+  // must not wipe them). Each is removed when its source is cleared.
+  await materialiseSingle(stateDir, src.userAvatar, USER_AVATAR_FILE, USER_AVATAR_MAX_EDGE);
+  await materialiseSingle(stateDir, src.topbarLogo, TOPBAR_LOGO_FILE, MASTER_MAX_EDGE);
+
   const manifest = buildWebManifest({
     siteName: src.siteName,
     siteDescription: src.siteDescription,
@@ -85,6 +140,8 @@ export async function materialiseBranding(stateDir: string, src: BrandSource): P
   const index: BrandingIndex = {
     version: src.version,
     hasLogo: Boolean(src.logo),
+    hasUserAvatar: Boolean(src.userAvatar),
+    hasTopbarLogo: Boolean(src.topbarLogo),
     sourceHash: brandSourceHash(src),
     generatedAt: Date.now(),
   };

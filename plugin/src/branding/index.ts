@@ -23,6 +23,9 @@ export {
   MANIFEST_FILE,
   ICONS,
   ALL_RASTER_FILES,
+  USER_AVATAR_FILE,
+  USER_AVATAR_MAX_EDGE,
+  TOPBAR_LOGO_FILE,
   DEFAULT_THEME_COLOR,
   type IconSpec,
 } from "./spec.js";

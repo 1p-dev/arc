@@ -43,9 +43,13 @@ export const UserMessage = memo(function UserMessage() {
   const message = useMessage();
   const handoff = useContext(HandoffContext);
   const squeezed = useContext(CompactLayoutContext);
-  const { settings: siteSettings, initials: operatorInitials } = useSiteSettings();
+  const { settings: siteSettings, initials: operatorInitials, userAvatarUrl } = useSiteSettings();
   const operatorName = siteSettings.userName || "You";
+  // Hosted operator avatar (or the optimistic just-cropped dataURL), falling back
+  // to the generated DiceBear avatar. `handleAvatarError` swaps to DiceBear if the
+  // hosted asset 404s.
   const operatorAvatarUrl = siteSettings.userAvatarDataUrl
+    ?? userAvatarUrl
     ?? getAgentAvatarUrl({ name: operatorName });
   const rawText = typeof message.content === "string"
     ? message.content

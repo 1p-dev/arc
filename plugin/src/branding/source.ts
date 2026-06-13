@@ -14,6 +14,12 @@ export interface BrandSource {
   accentColor?: string;
   /** Decoded logo bytes, or null when the tenant uses the default. */
   logo: Buffer | null;
+  /** Decoded operator-avatar bytes, or null when none is set. Hosted as a
+   *  single square PNG, independent of the logo. */
+  userAvatar: Buffer | null;
+  /** Decoded light-on-dark topbar wordmark bytes, or null when unset. Hosted
+   *  as a single PNG, independent of the master logo. */
+  topbarLogo: Buffer | null;
   /** Cache-busting version stamp (the brand's updatedAt). */
   version: number;
 }
@@ -24,6 +30,8 @@ export interface BrandSettingsLike {
   siteDescription: string;
   accentColor?: string;
   siteLogoDataUrl?: string;
+  topbarLogoDataUrl?: string;
+  userAvatarDataUrl?: string;
   updatedAt?: number;
 }
 
@@ -45,6 +53,8 @@ export function brandSourceFromSettings(s: BrandSettingsLike): BrandSource {
     siteDescription: s.siteDescription,
     accentColor: s.accentColor,
     logo: decodeDataUrl(s.siteLogoDataUrl),
+    userAvatar: decodeDataUrl(s.userAvatarDataUrl),
+    topbarLogo: decodeDataUrl(s.topbarLogoDataUrl),
     version: s.updatedAt ?? 0,
   };
 }
