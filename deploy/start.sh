@@ -15,9 +15,27 @@ rm -f /tmp/gateway-ready /tmp/gateway-ready.json
 # consequence matters), but failures must be VISIBLE: a swallowed chown
 # error on a fresh PVC is how tenant b4c5d6e8 booted with a root-owned
 # workspace, lost its BOOTSTRAP.md seed, and silently skipped onboarding.
-log "Fixing volume ownership (/home/node/.openclaw, /data)..."
-if ! chown -R node:node /home/node/.openclaw /data; then
-    log "WARNING: chown of /home/node/.openclaw or /data reported errors (see above)"
+# The recursive chown stat-walks the ENTIRE persistent volume (both targets are
+# on the same PVC -- ~119k files / ~18s of pod-start wall time on a large tenant)
+# only to confirm ownership that is already correct after the first boot: the
+# gateway only ever writes as `node`. Gate it behind a marker ON the volume so
+# restarts skip the walk. A fresh or replaced PVC has no marker (it lives on the
+# same disk), so it still gets the one-time fix. The marker is written ONLY after
+# a clean chown, so the b4c5d6e8 root-owned-workspace trap still retries on a
+# partial failure instead of being masked. Bump the version suffix to force a
+# one-time re-run across the fleet; delete the file to force it on one tenant.
+OWNERSHIP_MARKER=/home/node/.openclaw/.easy-volume-ownership-v1
+if [ -f "$OWNERSHIP_MARKER" ]; then
+    log "Volume ownership already normalised (marker present); skipping recursive chown."
+else
+    log "Fixing volume ownership (/home/node/.openclaw, /data)..."
+    if chown -R node:node /home/node/.openclaw /data; then
+        printf 'ownership normalised %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$OWNERSHIP_MARKER" \
+            && chown node:node "$OWNERSHIP_MARKER"
+        log "Volume ownership normalised; wrote marker $OWNERSHIP_MARKER (skipped next boot)."
+    else
+        log "WARNING: chown of /home/node/.openclaw or /data reported errors (see above); marker NOT written, will retry next boot."
+    fi
 fi
 mkdir -p /data/tools/bin /data/tools/pip /data/tools/npm
 chown -R node:node /data/tools
