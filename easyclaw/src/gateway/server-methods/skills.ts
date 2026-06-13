@@ -87,7 +87,20 @@ export const skillsHandlers: GatewayRequestHandlers = {
       config: cfg,
       eligibility: { remote: getRemoteSkillEligibility() },
     });
-    respond(true, report, undefined);
+    // Slim the wire response: the Control UI reads only each skill's `missing`
+    // requirements, never the full `requirements` arrays or `configChecks`.
+    // Dropping those two heavy per-skill fields cut this response materially
+    // (it was the single largest frame on the new-chat page). The shared
+    // builder still returns the full entries to the CLI / doctor in-process.
+    const slim = {
+      workspaceDir: report.workspaceDir,
+      managedSkillsDir: report.managedSkillsDir,
+      skills: report.skills.map((entry) => {
+        const { requirements: _requirements, configChecks: _configChecks, ...rest } = entry;
+        return rest;
+      }),
+    };
+    respond(true, slim, undefined);
   },
   "skills.bins": ({ params, respond }) => {
     if (!validateSkillsBinsParams(params)) {
