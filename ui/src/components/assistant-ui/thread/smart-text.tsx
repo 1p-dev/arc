@@ -3,7 +3,7 @@
 
 import { memo, useContext } from "react";
 import type { MessageState } from "@assistant-ui/react";
-import { PhoneOff } from "lucide-react";
+import { PhoneOff, AudioLines } from "lucide-react";
 import { MessageCallbacksContext } from "./contexts";
 import { maskSecrets } from "./utils";
 import {
@@ -11,11 +11,23 @@ import {
   SUBAGENT_CONTEXT_MARKER,
   parseInternalContext,
   parseSubagentContext,
+  parseSayBlocks,
 } from "./parsing";
 import { InternalEventCard, SubagentContextCard, parseSystemEventCard } from "./cards";
 import { MarkdownText } from "./markdown";
 import { UserFilePart, UserImagePart } from "./message-parts";
 import { getUserContentParts } from "./message-helpers";
+
+/** A spoken `[[e:say]]` block, rendered as a quoted line with a speaker icon
+ *  so the reader can see what the assistant said aloud. */
+function VoiceQuote({ text }: { text: string }) {
+  return (
+    <div className="my-1.5 flex gap-2 rounded-md border-l-2 border-brand-icon/50 bg-brand-icon/5 pl-2.5 pr-3 py-1.5">
+      <AudioLines className="h-3.5 w-3.5 shrink-0 mt-1 text-brand-icon/80" strokeWidth={2.25} />
+      <p className="text-[15px] leading-relaxed text-foreground/90 min-w-0">{text}</p>
+    </div>
+  );
+}
 
 const SmartTextInner = ({ text }: { text: string }) => {
   const { onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen } = useContext(MessageCallbacksContext);
@@ -34,9 +46,33 @@ const SmartTextInner = ({ text }: { text: string }) => {
   // speaking; in the thread, render a red phone chip instead of the raw tag.
   const hasHangup = /\[hangup\]/i.test(masked);
   const display = hasHangup ? masked.replace(/\[hangup\]/gi, "").trim() : masked;
+
+  // [[e:say]] blocks: the spoken parts of a voice reply. Render each as a
+  // voice-quote widget and the surrounding text as normal markdown, in order.
+  const { parts, hasSay } = parseSayBlocks(display);
+  const body = hasSay ? (
+    <>
+      {parts.map((p, i) =>
+        p.type === "say" ? (
+          <VoiceQuote key={i} text={p.content.trim()} />
+        ) : (
+          <MarkdownText
+            key={i}
+            text={p.content}
+            onArtifactOpen={onArtifactOpen}
+            onWorkspaceOpen={onWorkspaceOpen}
+            onPreviewUrlOpen={onPreviewUrlOpen}
+          />
+        ),
+      )}
+    </>
+  ) : (
+    <MarkdownText text={display} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} onPreviewUrlOpen={onPreviewUrlOpen} />
+  );
+
   return (
     <>
-      <MarkdownText text={display} onArtifactOpen={onArtifactOpen} onWorkspaceOpen={onWorkspaceOpen} onPreviewUrlOpen={onPreviewUrlOpen} />
+      {body}
       {hasHangup && (
         <span className="mt-1.5 inline-flex w-fit items-center gap-1.5 rounded-full border border-destructive/30 bg-destructive/10 px-2.5 py-0.5 text-xs font-medium text-destructive">
           <PhoneOff className="h-3 w-3" strokeWidth={2.5} />

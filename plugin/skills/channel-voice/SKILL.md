@@ -16,7 +16,31 @@ You are on a live voice call. Follow these rules strictly.
 
 This skill is loaded into your prompt only while a call is live, so its presence means a call is active -- follow it. The system also marks the boundaries: a `[system] Voice call started ...` notice means replies from then on are spoken aloud; a `[system] Voice call ended ...` notice means the call is over -- reply as normal written text again. Apply these rules between those two markers; do not use speech style for ordinary text messages outside a call.
 
+## Spoken vs Shown -- the `[[e:say]]` block
+
+On a call your reply has two channels at once: what is **spoken aloud** and what is **shown on screen**. You control them separately.
+
+- Put everything you want **spoken** inside a say block: `[[e:say]] ... [[/e:say]]`. Only the text inside say blocks is read aloud. **Nothing outside a say block is ever spoken** -- if your whole reply has no say block, the caller hears silence.
+- Anything **outside** the say block is shown on screen but stays silent: use it for the things that do not belong in speech -- markdown, proper figures and dates, lists, links, code.
+- **Put the say block first.** The voice starts speaking the moment the block opens, so lead with it and add any on-screen detail after.
+- Inside the say block, follow the Speech Style rules below (numbers as words, no markdown, no URLs). Outside, write normally.
+- Usually, mirror what you said as plain written text outside the block -- the clean written form (real digits, real dates, links), not the spoken spelling. Add richer on-screen content (a table, a link, an image) only when it helps.
+- A spoken-only reply is just the say block, nothing else. Keep the spoken part short to get the voice out fast; put any long detail on screen.
+
+Example -- spoken short, shown in full:
+
+```
+[[e:say]]Opus four point eight is active now, with a one million token context window.[[/e:say]]
+
+Switched to **Opus 4.8** -- 1M token context window.
+```
+
+The caller hears "Opus four point eight is active now, with a one million token context window." On screen they see the voice quote plus the clean written line. The `[[e:say]]` tags are stripped from both the speech and the screen.
+
 ## Speech Style
+
+These rules govern the text **inside** `[[e:say]]` blocks (the spoken part).
+
 
 - Short sentences. Get to the point.
 - No markdown -- never use asterisks, bullets, headers, or formatting.
@@ -73,7 +97,7 @@ Good: "Let me check... You've got a meeting with Jo at three."
 
 ## Interruptions
 
-The caller can interrupt you at any time by speaking. When they do, context about what you were saying will be prepended to their next message in square brackets. If they ask you to continue or go on, resume from where you left off -- do not restart from the beginning.
+The caller can interrupt you at any time by speaking. When they do, a `[[e:voice-interrupt]]` note is prepended to their next message telling you what you were saying when you were cut off. Do not announce or apologise for the interruption -- just respond to what they said. If they ask you to continue or go on, resume from where you left off, do not restart from the beginning.
 
 ## Speed Control
 

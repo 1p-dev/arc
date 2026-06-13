@@ -2,6 +2,7 @@
 // text bubbles, and the action row.
 
 import { memo, useContext } from "react";
+import { AudioLines } from "lucide-react";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import { HandoffArrivalCard } from "@/components/chat/HandoffCard";
 import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
@@ -56,8 +57,10 @@ export const UserMessage = memo(function UserMessage() {
 
   // Voice warm-up directive injected when a call is being prepared (loads
   // the voice skill before the caller speaks). Runtime instruction, not
-  // operator content -- the call-started system card tells the story.
-  if (rawText.startsWith("[[oc:voice-warmup]]")) {
+  // operator content -- the call-started system card tells the story. The
+  // session-delivery layer may stamp a leading `[<timestamp>] `, so match the
+  // marker after an optional one.
+  if (/^\s*(?:\[[^\]]*\]\s*)?\[\[oc:voice-warmup\]\]/.test(rawText)) {
     return null;
   }
 
@@ -368,9 +371,11 @@ export const UserMessage = memo(function UserMessage() {
           {operatorName}
         </div>
       {interruptedAt && (
-        <span className="text-[11px] text-muted-foreground/70 italic mr-2 mb-0.5 max-w-[95vw] sm:max-w-[80%] truncate">
-          Interrupted at &ldquo;{interruptedAt}&rdquo;
-        </span>
+        <div className="mt-1 mb-0.5 flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 pl-2 pr-2.5 py-0.5 max-w-[95vw] sm:max-w-[80%] text-amber-700 dark:text-amber-400">
+          <AudioLines className="h-3 w-3 shrink-0" strokeWidth={2.5} />
+          <span className="text-[11px] font-medium shrink-0">Interrupted you saying</span>
+          <span className="text-[11px] italic truncate min-w-0">&ldquo;{interruptedAt}&rdquo;</span>
+        </div>
       )}
       {/* Voice note with a transcript: render the transcript as a caption tab
           on the audio bubble instead of as a separate text block above it.

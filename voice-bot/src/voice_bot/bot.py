@@ -841,9 +841,13 @@ class MessageBufferProcessor(FrameProcessor):
                         )
 
                 if interrupted:
+                    # [[e:voice-interrupt]] external-event marker (HTML-style
+                    # family, same as [[e:web-page-reply]] etc.): the UI renders
+                    # it as an interrupt widget above the user's message, and
+                    # the model reads the note. Behaviour (resume if asked, stay
+                    # silent about the note) lives in the channel-voice skill.
                     content = (
-                        f'[Interrupt: I interrupted you while saying: "{interrupted}". '
-                        f"If I ask you to continue, pick up from where you left off. Do not mention this note.]\n\n"
+                        f'[[e:voice-interrupt]] The user interrupted while you were saying: "{interrupted}".\n\n'
                         + content
                     )
                     logger.info("injected interrupted-text context (%d chars)", len(interrupted))
@@ -1290,6 +1294,104 @@ class SpeedCommandProcessor(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
+_SAY_OPEN = "[[e:say]]"
+_SAY_CLOSE = "[[/e:say]]"
+
+
+def _held_partial_len(buf: str, marker: str) -> int:
+    """Length of the longest suffix of buf that is a non-empty proper prefix
+    of marker -- the part to hold back because it might complete into the
+    marker on the next streamed frame (e.g. buf ending '[[e:s' for '[[e:say]]')."""
+    maxk = min(len(buf), len(marker) - 1)
+    for k in range(maxk, 0, -1):
+        if buf[-k:] == marker[:k]:
+            return k
+    return 0
+
+
+class SayFilterProcessor(FrameProcessor):
+    """Speak only the text inside [[e:say]] ... [[/e:say]] blocks.
+
+    The model's full reply (markers and all) still reaches the transcript and
+    the web UI -- this only filters the copy bound for TTS. TTS starts the
+    instant an open marker appears (inner text streams straight through). An
+    unclosed block is treated as closing at end of response. A reply with no
+    say block speaks nothing (fallback: no speaking).
+
+    Sits right before TTS, AFTER the first-token tracker, so the tracker still
+    sees the full LLM output and never mistakes a no-say reply for an empty
+    response. Markers can split across streamed TextFrames, so a partial
+    marker tail is held back until the next frame disambiguates it.
+    """
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._inside = False
+        self._buf = ""
+
+    def _reset(self) -> None:
+        self._inside = False
+        self._buf = ""
+
+    def _consume(self, text: str) -> str:
+        """Feed streamed text; return the spoken (inner) text to forward now."""
+        self._buf += text
+        out: list[str] = []
+        while self._buf:
+            if not self._inside:
+                idx = self._buf.find(_SAY_OPEN)
+                if idx >= 0:
+                    self._buf = self._buf[idx + len(_SAY_OPEN):]
+                    self._inside = True
+                    continue
+                # No full open marker: outside text is never spoken. Keep only a
+                # possible partial-open tail for the next frame.
+                keep = _held_partial_len(self._buf, _SAY_OPEN)
+                self._buf = self._buf[len(self._buf) - keep:] if keep else ""
+                break
+            idx = self._buf.find(_SAY_CLOSE)
+            if idx >= 0:
+                if idx:
+                    out.append(self._buf[:idx])
+                self._buf = self._buf[idx + len(_SAY_CLOSE):]
+                self._inside = False
+                continue
+            # Inside, no full close marker yet: emit the confirmed inner text,
+            # holding back a possible partial-close tail.
+            keep = _held_partial_len(self._buf, _SAY_CLOSE)
+            emit = self._buf[: len(self._buf) - keep] if keep else self._buf
+            if emit:
+                out.append(emit)
+            self._buf = self._buf[len(self._buf) - keep:] if keep else ""
+            break
+        return "".join(out)
+
+    async def process_frame(self, frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+
+        if isinstance(frame, LLMFullResponseStartFrame):
+            self._reset()
+            await self.push_frame(frame, direction)
+            return
+
+        if isinstance(frame, TextFrame) and direction == FrameDirection.DOWNSTREAM:
+            spoken = self._consume(frame.text)
+            if spoken:
+                await self.push_frame(TextFrame(text=spoken), direction)
+            return  # original frame suppressed; only spoken text is forwarded
+
+        if isinstance(frame, LLMFullResponseEndFrame):
+            # Unclosed block -> closes at end of response: flush the remaining
+            # inner text. Outside text (or a partial-open tail) is dropped.
+            if self._inside and self._buf:
+                await self.push_frame(TextFrame(text=self._buf), direction)
+            self._reset()
+            await self.push_frame(frame, direction)
+            return
+
+        await self.push_frame(frame, direction)
+
+
 _HANGUP_TAG_RE = _re.compile(r"\[hangup\]", _re.IGNORECASE)
 
 
@@ -1482,6 +1584,11 @@ async def run_voice_session(
     # stripped before TTS; the on_hangup wiring happens after task creation.
     hangup_processor = HangupCommandProcessor()
 
+    # Say-filter: only text inside [[e:say]] ... [[/e:say]] is spoken. Placed
+    # right before TTS (after the first-token tracker) so the tracker still
+    # sees the full reply and never treats a no-say reply as an empty response.
+    say_filter = SayFilterProcessor()
+
     pipeline = Pipeline(
         [
             transport.input(),
@@ -1496,6 +1603,7 @@ async def run_voice_session(
             hangup_processor,
             first_token_tracker,
             error_speaker,
+            say_filter,
             tts,
             transport.output(),
             context_aggregator.assistant(),

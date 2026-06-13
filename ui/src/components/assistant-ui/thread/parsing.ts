@@ -301,13 +301,73 @@ export function parseCronTrigger(text: string): { name: string; prompt: string }
   return { name, prompt: cleaned };
 }
 
-// ── Interrupt prefix parsing ─────────────────────────────────────────
-// Matches: [Interrupt: Note silently that you were interrupted while saying: "...". If the user asks you to continue, pick up from where you left off.]
-const INTERRUPT_RE =
-  /^\[Interrupt:\s*Note silently that you were interrupted while saying:\s*"([^"]+)"\..*?\]\s*/;
+// ── Voice interrupt marker parsing ───────────────────────────────────
+// The voice-bot prepends this to the caller's next message when they cut the
+// assistant off mid-speech (bot.py). External-event marker family `[[e:*]]`:
+//
+//   [[e:voice-interrupt]] The user interrupted while you were saying: "<said>".
+//   If asked to continue, pick up from where you left off. Do not mention this note.
+//
+//   <the caller's actual next utterance>
+//
+// `<said>` (the first quoted span) drives the widget; the rest of the note is
+// model-facing and hidden from the thread. The body after the blank line is
+// the caller's real message and renders normally. The session-delivery layer
+// may stamp a leading `[<timestamp>] ` before the marker -- tolerate one.
+const VOICE_INTERRUPT_MARKER = "[[e:voice-interrupt]]";
+
+// ── Voice "say" block parsing ────────────────────────────────────────
+// Assistant voice replies wrap the spoken part in [[e:say]] ... [[/e:say]].
+// The voice-bot speaks only that; on screen it renders as a "voice quote"
+// widget while the rest renders as normal markdown. An unclosed block runs to
+// the end of the text (matches the bot, which treats it as closing at end of
+// response). Returns the message split into ordered parts; `hasSay` is false
+// when there is no say block so callers can fast-path to plain rendering.
+export type SayPart = { type: "text" | "say"; content: string };
+
+export function parseSayBlocks(text: string): { parts: SayPart[]; hasSay: boolean } {
+  const OPEN = "[[e:say]]";
+  const CLOSE = "[[/e:say]]";
+  if (!text.includes(OPEN)) return { parts: [{ type: "text", content: text }], hasSay: false };
+
+  const parts: SayPart[] = [];
+  let i = 0;
+  while (i < text.length) {
+    const open = text.indexOf(OPEN, i);
+    if (open === -1) {
+      if (i < text.length) parts.push({ type: "text", content: text.slice(i) });
+      break;
+    }
+    if (open > i) parts.push({ type: "text", content: text.slice(i, open) });
+    const innerStart = open + OPEN.length;
+    const close = text.indexOf(CLOSE, innerStart);
+    if (close === -1) {
+      // Unclosed: the rest of the message is spoken content.
+      parts.push({ type: "say", content: text.slice(innerStart) });
+      break;
+    }
+    parts.push({ type: "say", content: text.slice(innerStart, close) });
+    i = close + CLOSE.length;
+  }
+  // Drop empty fragments left by adjacent markers / whitespace-only gaps.
+  const cleaned = parts.filter((p) => p.content.trim().length > 0);
+  return { parts: cleaned.length ? cleaned : parts, hasSay: true };
+}
 
 export function parseInterruptPrefix(text: string): { interruptedAt: string | null; cleanText: string } {
-  const m = text.match(INTERRUPT_RE);
-  if (!m) return { interruptedAt: null, cleanText: text };
-  return { interruptedAt: m[1], cleanText: text.slice(m[0].length) };
+  let work = text;
+  const ts = text.match(/^\s*\[[^\]]*\]\s+(?=\[\[e:voice-interrupt\]\])/);
+  if (ts) work = text.slice(ts[0].length);
+  if (!work.startsWith(VOICE_INTERRUPT_MARKER)) return { interruptedAt: null, cleanText: text };
+
+  const after = work.slice(VOICE_INTERRUPT_MARKER.length);
+  // The note and the caller's utterance are separated by the first blank line.
+  const splitIdx = after.indexOf("\n\n");
+  const note = splitIdx >= 0 ? after.slice(0, splitIdx) : after;
+  const cleanText = splitIdx >= 0 ? after.slice(splitIdx + 2).trim() : "";
+  // The interrupted phrase is the first quoted span in the note; fall back to
+  // the whole note text if the wording ever drifts.
+  const quoted = note.match(/"([^"]*)"/);
+  const interruptedAt = (quoted ? quoted[1] : note).trim();
+  return { interruptedAt, cleanText };
 }
