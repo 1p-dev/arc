@@ -28,6 +28,16 @@ import { buildGatewayCronService, type GatewayCronState } from "./server-cron.js
 import type { HookClientIpConfig } from "./server-http.js";
 import { resolveHookClientIpConfig } from "./server/hooks.js";
 
+// Trailing-edge debounce window for the model-catalogue reset + router
+// re-prime (see applyHotReload). ~1s comfortably clears the config watcher's
+// ~500ms floor so a burst of boot writes coalesces into one rebuild. Tunable
+// via env for emergency tuning without a deploy; deliberately NOT a config
+// field -- the model-system v2 work removes this reload path entirely.
+const CATALOG_RESET_DEBOUNCE_MS = (() => {
+  const raw = Number(process.env.OPENCLAW_CATALOG_RESET_DEBOUNCE_MS);
+  return Number.isFinite(raw) && raw >= 0 ? raw : 1000;
+})();
+
 type GatewayHotReloadState = {
   hooksConfig: ReturnType<typeof resolveHooksConfig>;
   hookClientIpConfig: HookClientIpConfig;
@@ -59,6 +69,39 @@ export function createGatewayReloadHandlers(params: {
     maxRestartsPerHour?: number;
   }) => ChannelHealthMonitor;
 }) {
+  // Debounced model-catalogue reset + router re-prime (the expensive pair: the
+  // next request lazily rebuilds the catalogue, re-running every provider's
+  // curation hooks). A boot right after a config change makes several
+  // independent openclaw.json writes (inject-curated-models, model-routing-check,
+  // ...), each landing its own hot reload; coalescing the resets into one keeps
+  // the event loop from paying N rebuilds during e.g. a voice call's
+  // models.list. See planning/boot-config-writes-model-catalogue-reprime-storm.md.
+  let catalogResetTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingCatalogConfig: ReturnType<typeof loadConfig> | null = null;
+  const runCatalogReset = (cfg: ReturnType<typeof loadConfig>) => {
+    resetModelCatalogCache();
+    flushRouterCaches();
+    void primeRouterCatalog(cfg).catch(() => {});
+  };
+  const cancelPendingCatalogReset = () => {
+    if (catalogResetTimer) {
+      clearTimeout(catalogResetTimer);
+      catalogResetTimer = null;
+    }
+    pendingCatalogConfig = null;
+  };
+  const scheduleCatalogReset = (nextConfig: ReturnType<typeof loadConfig>) => {
+    pendingCatalogConfig = nextConfig; // ALWAYS the latest -- the converged write
+    if (catalogResetTimer) clearTimeout(catalogResetTimer);
+    catalogResetTimer = setTimeout(() => {
+      catalogResetTimer = null;
+      const cfg = pendingCatalogConfig;
+      pendingCatalogConfig = null;
+      if (cfg) runCatalogReset(cfg);
+    }, CATALOG_RESET_DEBOUNCE_MS);
+    if (typeof catalogResetTimer.unref === "function") catalogResetTimer.unref();
+  };
+
   const applyHotReload = async (
     plan: GatewayReloadPlan,
     nextConfig: ReturnType<typeof loadConfig>,
@@ -80,24 +123,22 @@ export function createGatewayReloadHandlers(params: {
       nextState.heartbeatRunner.updateConfig(nextConfig);
     }
 
-    if (plan.resetModelCatalog) {
-      resetModelCatalogCache();
-    }
-
     if (plan.flushModelProviderCaches) {
-      // An auth.profiles change (provider connect/remove) landed via the config
-      // watcher. Flush the in-memory model/provider caches so the new/removed
-      // credential takes effect on the next request -- no gateway restart.
+      // AUTH change (provider connect/remove): must take effect IMMEDIATELY, so
+      // do not debounce. flushModelProviderCaches also resets the model
+      // catalogue; pair it with an immediate router flush + re-prime. Supersede
+      // any pending debounced model reset -- this just did that work.
+      cancelPendingCatalogReset();
       flushModelProviderCaches();
-    }
-
-    if (plan.resetModelCatalog || plan.flushModelProviderCaches) {
-      // The Model Router's compiled cache keys on the in-process store
-      // revision + catalogue signature, so a catalogue/provider flush must
-      // also drop it and re-prime. This is also what picks up an
-      // out-of-band routing.db edit without a gateway restart.
       flushRouterCaches();
       void primeRouterCatalog(nextConfig).catch(() => {});
+    } else if (plan.resetModelCatalog) {
+      // MODELS change: debounce the catalogue reset + router re-prime so a
+      // burst of boot writes does ONE rebuild with the latest config, instead
+      // of N (the catalogue-reprime storm). A models.list during the window
+      // returns the slightly-stale catalogue for up to the debounce -- an
+      // accepted trade for not stalling the loop on call setup.
+      scheduleCatalogReset(nextConfig);
     }
 
     resetDirectoryCache();
