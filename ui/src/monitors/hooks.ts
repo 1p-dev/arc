@@ -8,6 +8,7 @@ import type { SkillEntry, SkillsState } from "./skills";
 import type { MemorySystemRow, MemorySystemsState } from "./memory-systems";
 import { agentsMonitor, skillsMonitor, memorySystemsMonitor } from "./instances";
 import { useOrchestrationEvents } from "../gateway/useOrchestrationEvents";
+import { loadServerConfig, invalidateServerConfig } from "../gateway/serverConfigCache";
 
 // ---------------------------------------------------------------------------
 // Generic hook -- works with any ResourceMonitor<T>
@@ -406,9 +407,11 @@ function fetchConnectedModels(gw: GatewayClient): Promise<void> {
   connectedInflight = Promise.all([
     gw.request("models.list", {}),
     gw.request("onboard.status", {}),
-    gw.request("config.get", {}),
+    // Shared (deduped) config snapshot -- AgentsMonitor fetches the same
+    // config.get on connect; the cache collapses both into one round-trip.
+    loadServerConfig(gw).catch(() => null),
   ])
-    .then(([modelsRes, statusRes, configRes]) => {
+    .then(([modelsRes, statusRes, configPayload]) => {
       if (gen !== connectedGen) return; // superseded by a newer fetch
       if (!modelsRes.ok || !modelsRes.payload) {
         publishConnected({ error: modelsRes.error?.message ?? "models.list failed", loading: false });
@@ -425,11 +428,9 @@ function fetchConnectedModels(gw: GatewayClient): Promise<void> {
       // models.providers config -- lets us tell a real config credential from
       // our keyless curated-model injection.
       const cfgProviders =
-        (configRes.ok
-          ? (configRes.payload as {
-              config?: { models?: { providers?: Record<string, { apiKey?: unknown }> } };
-            }).config?.models?.providers
-          : undefined) ?? {};
+        (configPayload as {
+          config?: { models?: { providers?: Record<string, { apiKey?: unknown }> } };
+        } | null)?.config?.models?.providers ?? {};
 
       // Build set of connected provider names (with aliases expanded).
       const connectedSet = new Set<string>();
@@ -452,8 +453,8 @@ function fetchConnectedModels(gw: GatewayClient): Promise<void> {
 
       // WORKAROUND: detect custom models.providers entries not in onboard.status
       // (env-var-only provider plugins the gateway doesn't report).
-      if (configRes.ok) {
-        const cfg = (configRes.payload as { config?: { models?: { providers?: Record<string, { apiKey?: unknown }> } } }).config;
+      if (configPayload) {
+        const cfg = (configPayload as { config?: { models?: { providers?: Record<string, { apiKey?: unknown }> } } }).config;
         const customProviders = cfg?.models?.providers ?? {};
         for (const [id, entry] of Object.entries(customProviders)) {
           if (!entry || typeof entry !== "object") continue;
@@ -481,6 +482,11 @@ function fetchConnectedModels(gw: GatewayClient): Promise<void> {
 /** Force the shared connected-models list to refetch (bypasses the in-flight
  *  dedup) -- e.g. after the gateway reconnects or a config/provider change. */
 export function refreshConnectedModels(gw: GatewayClient): void {
+  // Force-drop the shared config snapshot too: this path runs on reconnect and
+  // on config.changed, where the providers config may have changed. Invalidating
+  // here (not just in store.ts) makes the refresh correct regardless of the
+  // order the two config.changed/onStatus listeners fire in.
+  invalidateServerConfig();
   connectedInflight = null;
   void fetchConnectedModels(gw);
 }
@@ -783,6 +789,10 @@ export function useRecentSessions(
       limit: RECENT_SESSIONS_LIMIT,
       orderBy: "lastTextAt",
       order: "desc",
+      // Recent-chats grid renders only title + age, so request the slim column
+      // set and skip the COUNT -- the full rows were ~100 KB on the wire.
+      slim: true,
+      includeTotal: false,
     }).then(
       (res) => {
         if (id !== fetchRef.current) return;
@@ -952,7 +962,9 @@ export function usePinnedSessions(): {
     }
     const id = ++fetchRef.current;
     setLoading(true);
-    gw.request("session_index.list", { isPinned: true, limit: 200 }).then(
+    // Pinned list renders only label + date, so request the slim column set and
+    // skip the COUNT -- full rows for up to 200 pins were a large wire payload.
+    gw.request("session_index.list", { isPinned: true, limit: 200, slim: true, includeTotal: false }).then(
       (res) => {
         if (id !== fetchRef.current) return;
         if (res.ok && res.payload) {

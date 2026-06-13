@@ -874,7 +874,7 @@ export default function Dashboard() {
     const agentId = selected?.id;
     if (!agentId || gwStatus !== "connected") { setAgentWorkspaceId(undefined); return; }
     let cancelled = false;
-    api.listNamedWorkspaces().then((workspaces) => {
+    api.getWorkspaceList().then((workspaces) => {
       if (cancelled) return;
       const ws = workspaces.find((w) => w.agentId === agentId && (w.kind === "agent" || w.kind === "workspace" || !w.kind));
       setAgentWorkspaceId(ws?.id);

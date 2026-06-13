@@ -1,6 +1,7 @@
 import type { GatewayClient } from "../gateway/client";
 import type { SessionInfo } from "../gateway/types";
 import { getOrchestrationEventStream } from "../gateway/orchestrationEvents";
+import { loadServerConfig } from "../gateway/serverConfigCache";
 import { ResourceMonitor } from "./resource-monitor";
 
 // ---------------------------------------------------------------------------
@@ -181,9 +182,12 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
     let agentTagsMap = new Map<string, string[]>();
     let sandboxedIds = new Set<string>();
     try {
-      const [profileRes, configRes, tagsRes, sandboxRes] = await Promise.all([
+      const [profileRes, configPayload, tagsRes, sandboxRes] = await Promise.all([
         gw.request("agents.profiles", {}),
-        gw.request("config.get", {}),
+        // Shared (deduped) config snapshot -- fetchConnectedModels fetches the
+        // same config.get on connect; routing both through the cache collapses
+        // the two ~178 KB round-trips into one.
+        loadServerConfig(gw).catch(() => null),
         gw.request("agent-tags.bulk", {}).catch(() => null),
         gw.request("agent.sandbox.list", {}).catch(() => null),
       ]);
@@ -197,8 +201,8 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
         profileMap = new Map(profiles.map((pr) => [pr.agentId, pr]));
         globalToolsConfig = p.globalToolsConfig;
       }
-      if (configRes.ok && configRes.payload) {
-        const cfg = configRes.payload as {
+      if (configPayload) {
+        const cfg = configPayload as {
           config?: {
             agents?: {
               defaults?: { model?: string | { primary?: string } };

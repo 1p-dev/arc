@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGateway, useGatewayStatus } from "./hooks";
 import { useOrchestrationEvents } from "./useOrchestrationEvents";
 import { useVisiblePolling } from "./useVisiblePolling";
+import { getWorkspaceList, invalidateWorkspaceList } from "./workspaceCache";
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import {
   getCachedProviderUsage,
@@ -1175,6 +1176,7 @@ export function useJobsApi() {
         const payload = res.payload as { message?: string } | undefined;
         throw new Error(payload?.message || res.error?.message || "Failed to create workspace.");
       }
+      invalidateWorkspaceList();
       return res.payload as NamedWorkspace;
     },
 
@@ -1186,6 +1188,12 @@ export function useJobsApi() {
       }
       return res.payload as NamedWorkspace[];
     },
+
+    /** Deduplicated workspace.list for the always-mounted / home-route id
+     *  lookups (Index agent-workspace, NotesContext). Shares one fetch + a short
+     *  cache across callers; invalidated on workspace mutations and reconnect.
+     *  Route-gated pages keep using listNamedWorkspaces() for a fresh list. */
+    getWorkspaceList: (opts: { force?: boolean } = {}) => getWorkspaceList(gw, opts),
 
     getNamedWorkspace: async (id: string) => {
       const res = await gw.request("workspace.get", { id });
@@ -1220,6 +1228,7 @@ export function useJobsApi() {
         const payload = res.payload as { message?: string } | undefined;
         throw new Error(payload?.message || res.error?.message || "Failed to delete workspace.");
       }
+      invalidateWorkspaceList();
       return res.payload as { deleted: true; id: string };
     },
 
@@ -2379,15 +2388,14 @@ export function useHeaderStats(agentIds: string[]): {
   const fetchJobs = useCallback(async () => {
     if (!connected) return;
     try {
-      const jobsRes = await gw.request("job.list", { summary: true });
-      let runsActive = 0;
-      if (jobsRes.ok && Array.isArray(jobsRes.payload)) {
-        for (const job of jobsRes.payload as JobSummary[]) {
-          if (job.status === "active") {
-            runsActive += job.counts?.runsActive ?? 0;
-          }
-        }
-      }
+      // job.stats returns just the aggregate active-run count -- the only thing
+      // the header badge needs -- instead of the whole job list (~118 KB) that
+      // we then reduced to one integer.
+      const statsRes = await gw.request("job.stats", {});
+      const runsActive =
+        statsRes.ok && typeof (statsRes.payload as { runsActive?: number } | undefined)?.runsActive === "number"
+          ? (statsRes.payload as { runsActive: number }).runsActive
+          : 0;
       setStats((prev) => ({ ...prev, runsActive }));
       setLoading(false);
     } catch {

@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { GatewayClient } from "./client";
 import { loadConfig, saveConfig, isConfigured, getSidecarUrl, resolveGatewayUrl, isDirectMode } from "./settings";
 import { createSidecarApi } from "./sidecarApi";
+import { invalidateServerConfig } from "./serverConfigCache";
+import { invalidateWorkspaceList } from "./workspaceCache";
 import { agentsMonitor, skillsMonitor, memorySystemsMonitor } from "../monitors/instances";
 import { checkUiBuildStale, uiBuildKnownStale } from "../lib/ui-build-check";
 
@@ -162,6 +164,11 @@ function showGatewayReconnectedToast(reconnectedAt: string, uiStale: boolean): v
 let reconnectEpoch = 0;
 gatewayClient.onStatus((status) => {
   if (status === "connected") {
+    // Drop the cached config snapshot + workspace list so the post-(re)connect
+    // refreshes fetch fresh rather than a pre-disconnect copy that may be stale
+    // after a gateway restart.
+    invalidateServerConfig();
+    invalidateWorkspaceList();
     gatewayClient.request("sessions.subscribe").catch(() => {});
     if (gatewayConnectionDown) {
       gatewayConnectionDown = false;
@@ -189,6 +196,9 @@ gatewayClient.onStatus((status) => {
 // useAgentList consumers (incl. the chat model picker's agentModel) reflect it
 // without a page reload.
 gatewayClient.on("config.changed", () => {
+  // The snapshot just changed server-side -- drop the cache before the monitor
+  // refetches so it sees the new config (and not the 5 s-TTL'd old copy).
+  invalidateServerConfig();
   void agentsMonitor.refresh().catch(() => {});
 });
 
