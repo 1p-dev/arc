@@ -254,22 +254,9 @@ const ANTHROPIC: CuratedModel[] = [
     description:
       "Anthropic's flagship and the recommended default (28 May 2026). Adds effort controls (defaults to high), a dynamic-workflow tool, and a fast mode up to 2.5x faster output at premium pricing, with better honesty and substantially lower misaligned behaviour. 1M-token context. Best value for complex reasoning and agentic coding — Fable 5 is stronger but costs twice as much.",
   },
-  {
-    id: "claude-fable-5",
-    name: "Claude Fable 5",
-    provider: "anthropic",
-    api: "anthropic-messages",
-    reasoning: true,
-    input: ["text", "image", "document"],
-    cost: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
-    contextWindow: 1_000_000,
-    maxTokens: 128_000,
-    releasedAt: "2026-06-09",
-    tokenUsage: "high",
-    tagline: "The best model available right now — at 2x the price of Opus 4.8",
-    description:
-      "Claude Fable 5 (9 Jun 2026): the most capable model available right now. Anthropic's Mythos-class tier above Opus, state-of-the-art on nearly all tested benchmarks; works autonomously for longer than any previous Claude and stays focused across millions of tokens in long-running tasks. Strong on software engineering, codebase migrations, complex analysis and vision. 1M-token context — but TWICE the price of Opus 4.8 ($10/$50 vs $5/$25 per 1M tokens), so route it at work that earns it.",
-  },
+  // Claude Fable 5 is currently in DISABLED (see below) -- temporarily pulled
+  // from the lists; its full definition is preserved there for a clean
+  // re-enable. Do NOT add it back here without moving it out of DISABLED.
   {
     id: "claude-opus-4-7",
     name: "Claude Opus 4.7",
@@ -889,3 +876,42 @@ export const CURATED = {
   google: GOOGLE,
   cloudOllama: CLOUD_OLLAMA,
 } as const;
+
+// ── Temporarily disabled ─────────────────────────────────────────────────────
+// Models pulled from the lists but kept here in FULL so they come back cleanly.
+// They are NOT part of CURATED, so they are neither injected nor shown anywhere.
+// inject-curated-models also DELETES any already-deployed config row whose id is
+// in this list (so a disabled model disappears from existing instances too, not
+// just fresh ones) -- this is the reversible cousin of removed-models.ts (a
+// deliberate pause, not a permanent withdrawal).
+//
+// To RE-ENABLE a model: move its row from here back into its provider array
+// above (anthropic/openai/...) -- that single move restores it everywhere.
+const DISABLED: CuratedModel[] = [
+  {
+    id: "claude-fable-5",
+    name: "Claude Fable 5",
+    provider: "anthropic",
+    api: "anthropic-messages",
+    reasoning: true,
+    input: ["text", "image", "document"],
+    cost: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+    releasedAt: "2026-06-09",
+    tokenUsage: "high",
+    tagline: "The best model available right now — at 2x the price of Opus 4.8",
+    description:
+      "Claude Fable 5 (9 Jun 2026): the most capable model available right now. Anthropic's Mythos-class tier above Opus, state-of-the-art on nearly all tested benchmarks; works autonomously for longer than any previous Claude and stays focused across millions of tokens in long-running tasks. Strong on software engineering, codebase migrations, complex analysis and vision. 1M-token context — but TWICE the price of Opus 4.8 ($10/$50 vs $5/$25 per 1M tokens), so route it at work that earns it.",
+  },
+];
+
+export const DISABLED_MODEL_IDS: readonly string[] = DISABLED.map(
+  (m) => `${m.provider}/${m.id}`,
+);
+
+/** True if `modelRef` (a `<provider>/<id>` ref or bare id) names a disabled model. */
+export function isDisabledModel(modelRef: string): boolean {
+  const ref = modelRef.trim();
+  return DISABLED.some((m) => ref === `${m.provider}/${m.id}` || ref === m.id);
+}
