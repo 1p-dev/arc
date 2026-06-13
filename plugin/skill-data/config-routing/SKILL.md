@@ -60,6 +60,33 @@ Ops: `eq` (default), `in` (any of a list), `matches` (regex).
 agent serves chat titles, provider tests, and more. System callers declare
 their purpose (`routingScope: "auto-title"`); rules target the purpose.
 
+## A run has BOTH an agent AND a surface -- match the right one
+
+Every run carries an `agent` AND a `surface` (plus task/scope/channel where
+they apply). They are independent: a voice call, a Fold request, a Telegram
+message all run ON some agent (usually `main`) WHILE also carrying their
+surface. So `agent` and `surface` answer different questions:
+
+- `agent=<id>` -- "everything THIS agent does, on any surface."
+- `surface=voice` / `voice=on` -- "every VOICE call, whichever agent answers."
+
+**Voice is the classic trap.** A voice call is `agent:<whoever>:voice:<id>` --
+it runs on the answering agent (normally `main`) and derives `surface=voice` /
+`voice=on`. It does NOT run on an agent literally named "voice" unless you
+configured voice to use that agent. So to route ALL voice calls, match
+`surface=voice` (or `voice=on`) -- NOT `agent=voice` (that only catches a
+dedicated voice agent, and misses every voice call on `main`).
+
+**Ordering decides who wins.** Rules are first-match-wins, top to bottom. A
+broad per-agent rule placed ABOVE a surface rule will swallow that surface:
+`agent=main` (pos 5) above nothing is fine, but if a voice call is meant to
+go to Haiku via a `surface=voice` rule, that rule must sit ABOVE the
+`agent=main` rule -- otherwise the main-agent voice call matches `agent=main`
+first and never reaches it. General rule: **cross-agent conditions
+(surface / task / channel / scope) usually belong ABOVE per-agent rules**, or
+the per-agent rule wins for those runs. Use `position` on `set_rule` to place
+them.
+
 ## How Fold (and other API clients) arrive
 
 Fold's indexer/memory calls hit the OpenAI-compatible
@@ -111,6 +138,28 @@ Routing a model at a role it is `limited`/`unsupported` for emits a
 default pick -- what the implicit default leads with) and `tokenUsage`
 (`low`/`average`/`high`, relative cost WITHIN that provider).
 
+## ALWAYS simulate the REAL context before you confirm
+
+Never tell the operator a route is set until you have PROVEN it with
+`simulate` -- and simulate the FULL context the run actually carries, not a
+convenient subset. A rule can look right and still never fire (wrong
+predicate, or a higher rule wins first). The voice incident: a
+`surface=voice` change was needed, but simulating only `surface=voice`
+without `agentId` would have hidden that `agent=main` outranks it for a real
+main-agent call.
+
+So, for every change, simulate the genuine contexts:
+- Include the AGENT the surface really runs on. Voice/Fold/messaging all run
+  on some agent (usually `main`) -- simulate e.g.
+  `{ surface: "voice", agentId: "main", voiceMode: true }`, not just
+  `{ surface: "voice" }`.
+- Check the cases the change is meant to AFFECT and at least one it should
+  NOT (so you catch a rule that's too broad).
+- Read back `primary`, `source`, and `matchedRuleId`. If `matchedRuleId`
+  isn't the rule you just wrote, it didn't win -- fix ordering (`position`)
+  or the predicate and simulate again. Only confirm once the simulation
+  matches the intent.
+
 ## How to change routing
 
 Prefer the **`routing` tool** -- load it together with its siblings via
@@ -121,8 +170,7 @@ operator (do not self-grant tools or write tool policy).
 
 - `routing` (action `get`) -- the full table + the resolved default chain.
 - `routing` action `simulate` -- which models a context would get; pass
-  `agentId`, `surface`, `taskKind`, `jobId`, `flowId`, `channel`. ALWAYS
-  simulate after a change to confirm the route you expect.
+  `agentId`, `surface`, `taskKind`, `jobId`, `flowId`, `channel`, `scope`.
 - `routing` action `set_default` -- replace the catch-all chain (instance-wide).
 - `routing` action `set_agent` -- give one agent its own chain (empty list
   clears it).
