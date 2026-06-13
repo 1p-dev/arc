@@ -73,26 +73,57 @@ export function getLoadedSkills(agentId: string, sessionKey: string): string[] {
 /**
  * Add a skill name to the session's loadedSkills array. Atomic via
  * updateSessionStore's file lock. Idempotent (re-adding is a no-op).
- * Returns true if newly added, false if already present or no entry.
+ * Returns "added" when newly added, "present" when it was already there, and
+ * "no-entry" when the session has no store entry yet (the caller can retry
+ * once the entry exists -- e.g. a fresh voice session whose transcript the
+ * warm-up run is still creating).
  */
 export async function loadSkill(
   agentId: string,
   sessionKey: string,
   skillName: string,
-): Promise<boolean> {
-  if (!agentId || !sessionKey || !skillName) return false;
-  let added = false;
+): Promise<"added" | "present" | "no-entry"> {
+  if (!agentId || !sessionKey || !skillName) return "no-entry";
+  let result: "added" | "present" | "no-entry" = "no-entry";
   await updateSessionStore(storePathForAgent(agentId), (store) => {
     const resolved = resolveSessionStoreEntry({ store, sessionKey });
     const existing = resolved.existing;
     if (!existing) return;
     const current = new Set(existing.loadedSkills ?? []);
-    if (current.has(skillName)) return;
+    if (current.has(skillName)) {
+      result = "present";
+      return;
+    }
     const next = [...(existing.loadedSkills ?? []), skillName];
-    added = true;
+    result = "added";
     store[resolved.normalizedKey] = { ...existing, loadedSkills: next, updatedAt: Date.now() };
   });
-  return added;
+  return result;
+}
+
+/**
+ * Remove a skill name from the session's loadedSkills array. Atomic, idempotent
+ * (removing an absent skill is a no-op). The counterpart to loadSkill -- voice
+ * unpins channel-voice on call end so the session returns to its normal skill
+ * set once replies are written text again.
+ */
+export async function unloadSkill(
+  agentId: string,
+  sessionKey: string,
+  skillName: string,
+): Promise<boolean> {
+  if (!agentId || !sessionKey || !skillName) return false;
+  let removed = false;
+  await updateSessionStore(storePathForAgent(agentId), (store) => {
+    const resolved = resolveSessionStoreEntry({ store, sessionKey });
+    const existing = resolved.existing;
+    if (!existing?.loadedSkills?.length) return;
+    if (!existing.loadedSkills.includes(skillName)) return;
+    const next = existing.loadedSkills.filter((n) => n !== skillName);
+    removed = true;
+    store[resolved.normalizedKey] = { ...existing, loadedSkills: next, updatedAt: Date.now() };
+  });
+  return removed;
 }
 
 // ---------------------------------------------------------------------------

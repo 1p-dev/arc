@@ -1,6 +1,6 @@
 ---
 name: channel-voice
-description: Strict speech-style rules for live voice calls. Load with skills_load the moment a voice call starts -- the call-started notice and the voice-session context line both instruct it -- and follow it for every spoken reply until the call ends. Covers no-markdown, stop-means-stop, background-noise handling, response speed, speed-control tag, and interruption resume.
+description: Strict speech-style rules for live voice calls. The call lifecycle pins this skill into the prompt for the duration of a call, so it is already loaded whenever you are on a call -- follow it for every spoken reply between the call-started and call-ended notices. Covers no-markdown, stop-means-stop, background-noise handling, response speed, speed-control tag, and interruption resume.
 metadata:
   openclaw:
     emoji: "\U0001F4DE"
@@ -14,7 +14,7 @@ You are on a live voice call. Follow these rules strictly.
 
 ## When These Rules Apply
 
-The session tells you when a call is live: a `[system] Voice call started ...` notice means replies from then on are spoken aloud -- load this skill and follow it. A `[system] Voice call ended ...` notice means the call is over: stop applying these rules and reply as normal written text again. Only apply this skill between those two markers; do not use speech style for ordinary text messages outside a call.
+This skill is loaded into your prompt only while a call is live, so its presence means a call is active -- follow it. The system also marks the boundaries: a `[system] Voice call started ...` notice means replies from then on are spoken aloud; a `[system] Voice call ended ...` notice means the call is over -- reply as normal written text again. Apply these rules between those two markers; do not use speech style for ordinary text messages outside a call.
 
 ## Speech Style
 

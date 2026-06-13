@@ -1,6 +1,38 @@
 import { randomUUID } from "crypto";
 
 import { attachSurface, detachSurface, recordSurfaceChange } from "./surface-presence.js";
+import { loadSkill, unloadSkill } from "./skills-visibility.js";
+
+/** The skill that carries the spoken-reply rules. Pinned into the session's
+ *  loadedSkills for the duration of a call so its body is force-loaded into
+ *  the prompt every turn -- the model never has to skills_load it mid-call. */
+const VOICE_SKILL = "channel-voice";
+
+/**
+ * Pin the voice skill into the session's loadedSkills so the prompt builder
+ * force-loads its body every turn (no skills_load round-trip on the first
+ * spoken turn). A fresh voice session has no store entry until the warm-up
+ * run creates it, so loadSkill returns "no-entry" at call-start time; retry on
+ * a short ladder until it lands (or is already present). Idempotent; reconnects
+ * skip recordVoiceCallStarted entirely so this only fires for genuine new calls.
+ */
+function pinVoiceSkill(agentId: string, sessionKey: string): void {
+  if (!agentId || !sessionKey) return;
+  let attempt = 0;
+  const tryPin = () => {
+    attempt += 1;
+    void loadSkill(agentId, sessionKey, VOICE_SKILL)
+      .then((result) => {
+        if (result === "no-entry" && attempt < 6) {
+          setTimeout(tryPin, 2000);
+        }
+      })
+      .catch(() => {
+        if (attempt < 6) setTimeout(tryPin, 2000);
+      });
+  };
+  tryPin();
+}
 
 export type VoiceSessionRecord = {
   agentId: string;
@@ -188,13 +220,11 @@ function syncVoiceSurface(session: VoiceSessionRecord): void {
     surface: "voice",
     instanceId: session.callId,
     extraLines,
-    // First turn of a fresh voice session: the call-start system entry cannot
-    // exist yet (no transcript before this turn), so the load instruction
-    // rides the standing context. The skill body itself is deliberately NOT
-    // injected into the base prompt -- it arrives in-stream as the
-    // skills_load tool result.
-    firstTurnInstruction:
-      `[Your replies are spoken aloud. REQUIRED FIRST ACTION: call skills_load(skill: "channel-voice") and follow its speech rules for every spoken reply.]`,
+    // No skills_load instruction: the call lifecycle pins channel-voice into
+    // the session's loadedSkills (pinVoiceSkill), so the prompt builder
+    // force-loads its body every turn. The standing line below just states
+    // the surface; the speech rules arrive as the loaded skill.
+    firstTurnInstruction: `[Your replies are spoken aloud -- follow the voice call speech rules.]`,
     persistent: true,
   });
 }
@@ -271,17 +301,16 @@ export function endVoiceSession(input: VoiceSessionLookup): VoiceSessionRecord |
  */
 export function recordVoiceCallStarted(session: VoiceSessionRecord): void {
   syncVoiceSurface(session);
+  // Pin the voice skill into loadedSkills so its body is force-loaded into the
+  // prompt from the first spoken turn -- no skills_load round-trip, no
+  // model-facing load instruction needed.
+  pinVoiceSkill(session.agentId, session.sessionKey);
   recordSurfaceChange({
     sessionKey: session.sessionKey,
     surface: "voice",
     event: "attached",
     instanceId: session.callId,
-    // The [e:INSTRUCTIONS] block is model-facing only: the UI strips it from
-    // the rendered system card (SystemMessage.tsx), the wire adapter forwards
-    // the full text.
-    text:
-      "Voice call started: replies on this session are now spoken aloud. " +
-      '[e:INSTRUCTIONS] REQUIRED: call skills_load(skill: "channel-voice") before your next reply, then follow its speech rules while the call lasts. [/e:INSTRUCTIONS]',
+    text: "Voice call started: replies on this session are now spoken aloud.",
     rollupKey: "voice:call-started",
     data: { source: "voice", event: "call-started", callId: session.callId },
     idempotencyKey: `voice-start:${session.callId}`,
@@ -296,6 +325,9 @@ export function recordVoiceCallStarted(session: VoiceSessionRecord): void {
  */
 export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
   detachSurface(session.sessionKey, "voice", session.callId);
+  // Unpin the voice skill so the session returns to its normal skill set once
+  // replies are written text again (counterpart to the call-start pin).
+  void unloadSkill(session.agentId, session.sessionKey, VOICE_SKILL).catch(() => {});
   recordSurfaceChange({
     sessionKey: session.sessionKey,
     surface: "voice",
