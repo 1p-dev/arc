@@ -13,6 +13,7 @@ export type SessionIndexRow = {
   pinLabel: string | null;
   kind: string | null;
   model: string | null;
+  modelProvider: string | null;
   messageCount: number;
   durationMs: number | null;
   firstText: string | null;
@@ -215,6 +216,7 @@ function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
     pinLabel: row.pinLabel != null ? String(row.pinLabel) : null,
     kind: row.kind != null ? String(row.kind) : null,
     model: row.model != null ? String(row.model) : null,
+    modelProvider: row.modelProvider != null ? String(row.modelProvider) : null,
     messageCount: Number(row.messageCount ?? 0),
     durationMs: row.durationMs != null ? Number(row.durationMs) : null,
     firstText: row.firstText != null ? String(row.firstText) : null,
@@ -418,6 +420,43 @@ export function sessionIndexSetModel(sessionKey: string, model: string): void {
   db.prepare(
     "UPDATE session_index SET model = ?, updatedAt = ? WHERE sessionKey = ?",
   ).run(...sqlParams(model, now(), sessionKey));
+}
+
+/**
+ * Record the session's active model + provider, captured on llm_input. The
+ * provider id (e.g. "anthropic", "ollama", "xai") is what the topbar usage
+ * chips filter on, so storing it here lets `debug.session.tokenUsage` aggregate
+ * per provider with one indexed SQL query instead of reading every agent's
+ * sessions.json on each poll. Ensures the row exists first (a turn can land
+ * before session_start in edge cases). Empty/whitespace values are ignored so
+ * a turn that lacks one field never blanks a previously good value.
+ */
+export function sessionIndexSetModelProvider(
+  sessionKey: string,
+  model: string | undefined,
+  provider: string | undefined,
+): void {
+  if (!sessionKey) return;
+  const cleanModel = typeof model === "string" && model.trim() ? model.trim() : null;
+  const cleanProvider = typeof provider === "string" && provider.trim() ? provider.trim() : null;
+  if (!cleanModel && !cleanProvider) return;
+  const db = getDb();
+  const ts = now();
+  const agentId = deriveAgentId(sessionKey);
+  db.prepare(
+    `INSERT INTO session_index (sessionKey, agentId, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(sessionKey) DO UPDATE SET
+       agentId   = COALESCE(session_index.agentId, excluded.agentId),
+       deletedAt = NULL`,
+  ).run(...sqlParams(sessionKey, agentId, ts, ts));
+  db.prepare(
+    `UPDATE session_index SET
+       model         = COALESCE(?, model),
+       modelProvider = COALESCE(?, modelProvider),
+       updatedAt     = ?
+     WHERE sessionKey = ?`,
+  ).run(...sqlParams(cleanModel, cleanProvider, ts, sessionKey));
 }
 
 /**
@@ -770,6 +809,51 @@ export function sessionIndexUsage(windowHours = 5): SessionUsageResult {
       sessionCount: Number(r.cnt),
     })),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Per-provider windowed token sums (topbar usage chips)
+// ---------------------------------------------------------------------------
+
+export type ProviderUsageWindow = { hours: number; totalTokens: number; sessionCount: number };
+
+/**
+ * Sum session token counts across several rolling time windows, optionally
+ * filtered to a provider (case-insensitive substring of `modelProvider`, e.g.
+ * "ollama" or "xai"). One indexed SQL query per window over `session_index`,
+ * which replaces the old `debug.session.tokenUsage` path that read and
+ * JSON-parsed every agent's `sessions.json` on each poll (seconds of
+ * event-loop-blocking work; the UI polls it every 30s on every visible tab).
+ *
+ * Returns the windows in the same order as `windowsHours`, each a flat
+ * `{ hours, totalTokens, sessionCount }` so the RPC payload is unchanged.
+ */
+export function sessionIndexUsageWindows(
+  windowsHours: number[],
+  providerContains?: string,
+): ProviderUsageWindow[] {
+  const db = getDb();
+  const hoursList = windowsHours.filter((h) => typeof h === "number" && h > 0);
+  const needle = providerContains?.trim().toLowerCase();
+  const providerClause = needle ? " AND LOWER(modelProvider) LIKE ?" : "";
+  const now = Date.now();
+
+  const stmt = db.prepare(
+    `SELECT COALESCE(SUM(totalTokens), 0) AS tot, COUNT(*) AS cnt
+       FROM session_index
+      WHERE deletedAt IS NULL AND updatedAt >= ?${providerClause}`,
+  );
+
+  return hoursList.map((hours) => {
+    const since = new Date(now - hours * 3600_000).toISOString();
+    const bindings = needle ? [since, `%${needle}%`] : [since];
+    const row = stmt.get(...sqlParams(...bindings)) as { tot: number; cnt: number } | undefined;
+    return {
+      hours,
+      totalTokens: Number(row?.tot ?? 0),
+      sessionCount: Number(row?.cnt ?? 0),
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------

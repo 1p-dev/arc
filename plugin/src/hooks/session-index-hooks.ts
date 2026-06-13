@@ -6,6 +6,7 @@ import {
   sessionIndexOnMessage,
   sessionIndexOnStart,
   sessionIndexSetLastTurnPromptTokens,
+  sessionIndexSetModelProvider,
 } from "../session-index.js";
 import {
   emitChatCompactionEnd,
@@ -105,6 +106,23 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
       } catch (err) {
         api.logger.warn(`[runtime auto-touch] outbound: ${(err as Error).message}`);
       }
+    }
+  });
+
+  // Capture the session's active model + provider at request time. The
+  // provider id is what the topbar usage chips filter on, so persisting it
+  // here lets `debug.session.tokenUsage` aggregate per-provider sums with one
+  // indexed SQL query instead of parsing every sessions.json on each poll.
+  api.on("llm_input", (_event: any, ctx: any) => {
+    const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+    if (!sessionKey) return;
+    const model = typeof _event.model === "string" ? _event.model : undefined;
+    const provider = typeof _event.provider === "string" ? _event.provider : undefined;
+    if (!model && !provider) return;
+    try {
+      sessionIndexSetModelProvider(sessionKey, model, provider);
+    } catch (err) {
+      api.logger.warn(`session-index: llm_input model capture failed: ${err}`);
     }
   });
 

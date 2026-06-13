@@ -13,6 +13,19 @@ import {
   readTranscript,
   resolveSessionFile,
 } from "../tools/debug-utils.js";
+import { sessionIndexUsageWindows, type ProviderUsageWindow } from "../session-index.js";
+
+// Tiny TTL cache for the topbar usage-chip aggregate. The SQL query behind it
+// is sub-millisecond, but the UI polls per provider (ollama + xai) on every
+// visible tab every 30s, so several identical calls can land in the same
+// window -- the cache collapses them to one query. Anchored on globalThis
+// because EasyClaw evaluates the plugin module more than once per process.
+const TOKEN_USAGE_CACHE_TTL_MS = 10_000;
+type TokenUsageCacheEntry = { expiresAt: number; windows: ProviderUsageWindow[] };
+const _gv = globalThis as Record<string, unknown>;
+const tokenUsageCache: Map<string, TokenUsageCacheEntry> =
+  (_gv.__g1_tokenUsageCache as Map<string, TokenUsageCacheEntry>) ?? new Map();
+_gv.__g1_tokenUsageCache = tokenUsageCache;
 
 /**
  * Register every `debug.*` gateway method used by the operator-facing
@@ -199,10 +212,12 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
     }
   });
 
-  // Server-side token aggregate over the session store. The topbar usage chip
-  // used to pull debug.session.list { limit: 500 } (~100KB) every 30s on every
-  // page just to SUM tokens for one provider (Ollama) across rolling windows.
-  // This returns only the per-window sums — a few numbers — instead.
+  // Server-side token aggregate for the topbar usage chips (Ollama / Grok).
+  // Served from the SQLite session-index: one indexed SQL SUM per window,
+  // filtered by provider. The old path read AND synchronously JSON.parsed every
+  // agent's sessions.json on every poll, then iterated all sessions in JS --
+  // seconds of event-loop-blocking work on a busy tenant, fired every 30s per
+  // visible tab per provider. A short TTL cache collapses concurrent polls.
   api.registerGatewayMethod("debug.session.tokenUsage", async ({ params, respond }: any) => {
     try {
       const { providerContains, windowsHours } = (params ?? {}) as {
@@ -212,22 +227,18 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
       const hoursList = Array.isArray(windowsHours) && windowsHours.length > 0
         ? windowsHours.filter((h) => typeof h === "number" && h > 0)
         : [1, 24, 168];
-      const maxHours = Math.max(...hoursList);
-      const now = Date.now();
-      const sessions = await listSessionKeys({ minUpdatedAt: now - maxHours * 60 * 60 * 1000 });
-      const needle = providerContains?.toLowerCase();
-      const windows = hoursList.map((hours) => ({ hours, totalTokens: 0, sessionCount: 0 }));
-      for (const s of sessions as any[]) {
-        if (needle && !String(s.modelProvider ?? "").toLowerCase().includes(needle)) continue;
-        const at = s.updatedAt ? new Date(s.updatedAt).getTime() : 0;
-        const tokens = Number(s.totalTokens ?? 0);
-        for (const w of windows) {
-          if (at >= now - w.hours * 60 * 60 * 1000) {
-            w.totalTokens += tokens;
-            w.sessionCount += 1;
-          }
-        }
+
+      const needle = providerContains?.trim().toLowerCase() ?? "";
+      const cacheKey = `${needle}|${hoursList.join(",")}`;
+      const cached = tokenUsageCache.get(cacheKey);
+      const nowMs = Date.now();
+      if (cached && cached.expiresAt > nowMs) {
+        respond(true, { windows: cached.windows });
+        return;
       }
+
+      const windows = sessionIndexUsageWindows(hoursList, needle || undefined);
+      tokenUsageCache.set(cacheKey, { expiresAt: nowMs + TOKEN_USAGE_CACHE_TTL_MS, windows });
       respond(true, { windows });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to aggregate session token usage" });
