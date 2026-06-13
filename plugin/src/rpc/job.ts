@@ -11,6 +11,7 @@ import {
   getJob,
   insertRun,
   listActivities,
+  countActiveRuns,
   listJobs,
   listJobSessions,
   listJobsPaged,
@@ -167,6 +168,17 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
       }
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to list jobs" });
+    }
+  });
+
+  // Lightweight header-badge stat: just the active-run count, so the always-
+  // mounted header doesn't pull the entire job list (~118 KB) on every route to
+  // derive one integer. See registry.countActiveRuns.
+  api.registerGatewayMethod("job.stats", async ({ respond }: any) => {
+    try {
+      respond(true, { runsActive: countActiveRuns() });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to get job stats" });
     }
   });
 
