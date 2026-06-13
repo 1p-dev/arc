@@ -27,6 +27,18 @@ The tools for this surface are the `routing` tool, the `models` tool, the `provi
 - For routing semantics -- resolution precedence, predicates, capability grades, goal-to-route recipes, gotchas -- the `config-routing` skill has them. For model facts (grades, token usage, recommended), the `models` tool is authoritative; never pick models by name recognition.
 - After any change, simulate the contexts you touched (the `routing` tool's simulate action, or point the operator at the Simulate tab) and relay any non-agentic warning.
 
+## Related places
+
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Provider settings](/settings/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+
+- Default chain -- `/settings/models`
+- Advanced routing rules -- `/settings/models/routing`
+- Routing simulator -- `/settings/models/simulate`
+- Provider sign-in and auth order -- `/settings/providers`
+- Token and cost usage -- `/usage`
+
+The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
+
 ## Helping the operator choose
 
 "Which model should I use" questions are answered from grades, not vibes: ask what the work is (interactive chat, jobs/flows, coding lanes, cheap passthrough), then follow the recipes in the `config-routing` skill. The operator can see the page -- reference rows by position or name instead of re-listing them.

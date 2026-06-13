@@ -698,6 +698,11 @@ export function createWorkspacePreviewTool() {
 // on the `onToolComplete` hook. The UI is the source of truth for which
 // commands are valid; the plugin just passes the request through.
 
+// KEEP IN SYNC with the `command` enum in PanelCommandInput
+// (plugin/src/tool-schemas.ts). The schema enum gates the parameter via AJV
+// BEFORE this Set is consulted, so a command missing from the enum fails
+// validation ("must be equal to one of the allowed values") and never reaches
+// the handler -- adding it here alone does nothing.
 const PANEL_COMMANDS = new Set([
   "flowdown.focus_step",
   "flowdown.zoom_fit",

@@ -14,7 +14,7 @@ import { SubagentInlineToggle } from "@/components/chat/HandoffCard";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useMessageWindow, useChatLoadingHistory } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { ArtifactStreamingContext, CompactLayoutContext, HandoffContext, MessageCallbacksContext, NowContext, type MessageCallbacks } from "./contexts";
+import { ArtifactStreamingContext, CompactLayoutContext, HandoffContext, HiddenSystemNoticesContext, MessageCallbacksContext, NowContext, type MessageCallbacks } from "./contexts";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
 import { UserMessage } from "./UserMessage";
@@ -84,6 +84,10 @@ const emptySessionHint = (
   </div>
 );
 
+/** Stable empty default so the HiddenSystemNoticesContext provider value
+ *  doesn't churn when no notices are hidden (the common case). */
+const NO_HIDDEN_NOTICES: readonly string[] = [];
+
 interface ThreadProps {
   welcomeMessage?: ReactNode;
   composerExtra?: ReactNode;
@@ -111,6 +115,10 @@ interface ThreadProps {
   historyLoading?: boolean;
   /** Content rendered below the composer when centered (e.g. a chat-history link). */
   centerFooter?: ReactNode;
+  /** System-notice discriminators this stream hides (matched against a
+   *  notice's `type` and `data.source`). The site-assist panel passes
+   *  `["surface"]` so its own attach/detach notices don't clutter it. */
+  hiddenSystemNotices?: readonly string[];
   /** Called when the user clicks the voice call button in the composer. */
   onVoiceCall?: () => void;
   /** When true, the composer is replaced by the voice orb. */
@@ -353,6 +361,7 @@ const Thread = ({
   centerOnEmpty,
   historyLoading,
   centerFooter,
+  hiddenSystemNotices,
   onVoiceCall,
   voiceMode,
   onVoiceEnd,
@@ -545,6 +554,7 @@ const Thread = ({
     <HandoffContext.Provider value={useMemo(() => ({ fromAgentId: handoffFromAgentId ?? null }), [handoffFromAgentId])}>
     <MessageCallbacksContext.Provider value={callbacks}>
     <CompactLayoutContext.Provider value={!!squeezed}>
+    <HiddenSystemNoticesContext.Provider value={hiddenSystemNotices ?? NO_HIDDEN_NOTICES}>
     <NowProvider>
     <ThreadPrimitive.Root className="flex flex-col h-full">
     <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center border-2 border-transparent data-[dragging]:border-dashed data-[dragging]:border-primary/40 transition-colors">
@@ -649,6 +659,7 @@ const Thread = ({
     </ComposerPrimitive.AttachmentDropzone>
     </ThreadPrimitive.Root>
     </NowProvider>
+    </HiddenSystemNoticesContext.Provider>
     </CompactLayoutContext.Provider>
     </MessageCallbacksContext.Provider>
     </HandoffContext.Provider>

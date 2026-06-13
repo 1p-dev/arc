@@ -336,7 +336,12 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
       return;
     }
     if (isOpenRef.current || autoOpenSuppressedRef.current) return;
-    setPanelMode("greeter");
+    // If the operator already has a site-assist conversation, resume it
+    // straight away rather than showing the greeter -- the session exists,
+    // so there is no work to defer. The greeter is only for a first visit
+    // with no chat yet (where it avoids minting an empty session on a
+    // passive page open).
+    setPanelMode(sessionKeyRef.current ? "chat" : "greeter");
     setIsOpen(true);
   }, [autoOpenDefinition]);
 

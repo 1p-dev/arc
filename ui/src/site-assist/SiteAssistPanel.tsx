@@ -17,6 +17,7 @@ import { useAui } from "@assistant-ui/store";
 import {
   AgentRuntimeProvider,
   useChatComposer,
+  useChatLoadingHistory,
   type TransformUserMessage,
 } from "@/components/assistant-ui/AgentRuntimeProvider";
 import Thread from "@/components/assistant-ui/thread";
@@ -36,6 +37,33 @@ const transformUserMessage: TransformUserMessage = ({ text }) => ({
   text: appendSiteMarker(text, buildSiteMarker(takeSiteAssistTurn())),
   displayText: text,
 });
+
+/** The site-assist panel hides its OWN surface attach/detach notices -- they
+ *  describe the very panel the operator is looking at, so they are noise here
+ *  (they still reach the agent and still show in the full chat view). */
+const HIDDEN_NOTICES = ["surface"] as const;
+
+/** Opening agent line for an EMPTY assist chat. */
+const ASSIST_INTRO =
+  "I can see the page you're working in, so I can help with anything from a quick question to a bigger decision about your setup.";
+
+/** The opening line, shown only when the assist chat has no messages. It rides
+ *  the Thread's empty state, so it needs no turn and is never persisted, and it
+ *  is gated on history-loading so it never flashes while a resumed conversation
+ *  is still being fetched. Matches the squeezed assistant-message look (no
+ *  avatar, agent name above the body). */
+function AssistChatIntro({ agentLabel }: { agentLabel: string }) {
+  const loadingHistory = useChatLoadingHistory();
+  if (loadingHistory) return null;
+  return (
+    <div className="flex flex-col px-1">
+      <div className="text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight">
+        {agentLabel}
+      </div>
+      <p className="text-foreground pb-3 text-base leading-relaxed">{ASSIST_INTRO}</p>
+    </div>
+  );
+}
 
 /** Consumes queued opening prompts (predefined, computed, or typed) once the
  *  chat runtime is mounted: `send` fires immediately with the Site context
@@ -275,13 +303,8 @@ export default function SiteAssistPanel() {
                 squeezed
                 agentName={mainAgent.id}
                 placeholder={def.panel?.placeholder ?? "Ask about this page…"}
-                welcomeMessage={
-                  def.panel?.greeting ? (
-                    <p className="text-sm text-muted-foreground text-center px-4">
-                      {def.panel.greeting}
-                    </p>
-                  ) : undefined
-                }
+                hiddenSystemNotices={HIDDEN_NOTICES}
+                welcomeMessage={<AssistChatIntro agentLabel={mainAgent.name ?? mainAgent.id} />}
               />
             </AgentRuntimeProvider>
           </ChatModelProvider>

@@ -9,6 +9,14 @@ import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 export const ArtifactStreamingContext = createContext(false);
 export const HandoffContext = createContext<{ fromAgentId: string | null }>({ fromAgentId: null });
 
+/** Discriminators (matched against a system notice's `type` and its
+ *  `data.source`) that the current surface hides from its own stream.
+ *  `SystemMessage` consults this and renders nothing for a match. Empty by
+ *  default, so every surface shows all notices unless it opts in -- the
+ *  site-assist panel passes `["surface"]` to drop the attach/detach notices
+ *  for the very panel they describe. */
+export const HiddenSystemNoticesContext = createContext<readonly string[]>([]);
+
 /** True when the thread renders in a squeezed column (the side-chat next to a
  *  wide preview pane). Message components consume this to drop layout that
  *  assumes a wide centred column with side gutters -- notably the user-avatar

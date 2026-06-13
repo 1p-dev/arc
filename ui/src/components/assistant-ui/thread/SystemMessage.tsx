@@ -6,14 +6,16 @@
 // SystemNoticeCard. Any other system message renders nothing, preserving the
 // prior "system messages are hidden" behaviour.
 
-import { memo } from "react";
+import { memo, useContext } from "react";
 import { useMessage } from "@assistant-ui/react";
 import { CompactionDivider } from "@/components/chat/CompactionDivider";
 import { ModelSwitchDivider } from "@/components/chat/ModelSwitchDivider";
 import { SystemNoticeCard } from "./cards";
+import { HiddenSystemNoticesContext } from "./contexts";
 
 export const SystemMessage = memo(function SystemMessage() {
   const message = useMessage();
+  const hiddenNotices = useContext(HiddenSystemNoticesContext);
   const custom = message.metadata?.custom as Record<string, unknown> | undefined;
   const compaction = custom?.compaction as { id?: string } | undefined;
 
@@ -30,6 +32,16 @@ export const SystemMessage = memo(function SystemMessage() {
     | { type: string; severity: "info" | "warn" | "error"; data?: Record<string, unknown> }
     | undefined;
   if (system) {
+    // Surface-scoped suppression: a stream can opt to hide notices by `type`
+    // or by `data.source` (e.g. the site-assist panel hides its own
+    // "surface" attach/detach notices). The model still receives the entry;
+    // only this stream's rendering is dropped.
+    if (hiddenNotices.length) {
+      const source = typeof system.data?.source === "string" ? system.data.source : undefined;
+      if (hiddenNotices.includes(system.type) || (source !== undefined && hiddenNotices.includes(source))) {
+        return null;
+      }
+    }
     const raw = Array.isArray(message.content)
       ? message.content
           .filter((p): p is { type: "text"; text: string } => p.type === "text")
