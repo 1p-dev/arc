@@ -52,9 +52,59 @@ describe("markdownToTelegramHtml", () => {
     expect(res.match(/<blockquote>/g)).toHaveLength(2);
   });
 
-  it("renders fenced code blocks", () => {
+  it("renders fenced code blocks with a syntax-highlight language class", () => {
     const res = markdownToTelegramHtml("```js\nconst x = 1;\n```");
-    expect(res).toBe("<pre><code>const x = 1;\n</code></pre>");
+    expect(res).toBe('<pre><code class="language-js">const x = 1;\n</code></pre>');
+  });
+
+  it("renders language-less fenced code blocks as plain pre/code", () => {
+    const res = markdownToTelegramHtml("```\nplain\n```");
+    expect(res).toBe("<pre><code>plain\n</code></pre>");
+  });
+
+  it("uses only the first info word and sanitises the language class", () => {
+    const res = markdownToTelegramHtml('```python title="x"\ncode\n```');
+    expect(res).toBe('<pre><code class="language-python">code\n</code></pre>');
+  });
+
+  it("renders ++underline++ as a Telegram <u> tag", () => {
+    expect(markdownToTelegramHtml("an ++underlined++ word")).toBe(
+      "an <u>underlined</u> word",
+    );
+  });
+
+  it("does not treat C++ or version bumps as underline", () => {
+    expect(markdownToTelegramHtml("I love C++ and D++ a lot")).toBe(
+      "I love C++ and D++ a lot",
+    );
+    expect(markdownToTelegramHtml("counter++ then other++")).toBe(
+      "counter++ then other++",
+    );
+  });
+
+  it("renders underline nested with other inline formatting", () => {
+    expect(markdownToTelegramHtml("++**bold** under++")).toBe(
+      "<u><b>bold</b> under</u>",
+    );
+  });
+
+  it("auto-collapses long blockquotes into an expandable Telegram blockquote", () => {
+    const quoted = Array.from({ length: 6 }, (_, i) => `> line ${i + 1}`).join("\n");
+    const res = markdownToTelegramHtml(quoted);
+    expect(res).toContain("<blockquote expandable>");
+    expect(res).toContain("</blockquote>");
+  });
+
+  it("keeps short blockquotes non-expandable", () => {
+    const res = markdownToTelegramHtml("> short");
+    expect(res).toBe("<blockquote>short</blockquote>");
+  });
+
+  it("never expands blockquotes when auto-expand is disabled (streaming previews)", () => {
+    const quoted = Array.from({ length: 6 }, (_, i) => `> line ${i + 1}`).join("\n");
+    const res = markdownToTelegramHtml(quoted, { autoExpandBlockquotes: false });
+    expect(res).toContain("<blockquote>");
+    expect(res).not.toContain("expandable");
   });
 
   it("properly nests overlapping bold and autolink (#4071)", () => {
@@ -133,5 +183,26 @@ describe("markdownToTelegramHtml", () => {
 
   it("fails loudly when tag overhead leaves no room for text", () => {
     expect(() => splitTelegramHtmlChunks("<b><i><u>x</u></i></b>", 10)).toThrow(/tag overhead/i);
+  });
+
+  it("re-opens an attributed code fence with its language class across chunk boundaries", () => {
+    const code = `<pre><code class="language-python">${"x\n".repeat(2500)}</code></pre>`;
+    const chunks = splitTelegramHtmlChunks(code, 4000);
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.every((chunk) => chunk.length <= 4000)).toBe(true);
+    for (const chunk of chunks) {
+      expect(chunk.startsWith('<pre><code class="language-python">')).toBe(true);
+      expect(chunk.endsWith("</code></pre>")).toBe(true);
+    }
+  });
+
+  it("preserves the expandable attribute when splitting a long blockquote", () => {
+    const bq = `<blockquote expandable>${"q\n".repeat(2500)}</blockquote>`;
+    const chunks = splitTelegramHtmlChunks(bq, 4000);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) {
+      expect(chunk.startsWith("<blockquote expandable>")).toBe(true);
+      expect(chunk.endsWith("</blockquote>")).toBe(true);
+    }
   });
 });

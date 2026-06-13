@@ -18,6 +18,14 @@ export type RenderOptions = {
   styleMarkers: RenderStyleMap;
   escapeText: (text: string) => string;
   buildLink?: (link: MarkdownLinkSpan, text: string) => RenderLink | null;
+  /**
+   * Per-span marker override (mirrors `buildLink`). Lets a renderer emit a
+   * dynamic open/close tag that the static `styleMarkers` map cannot express —
+   * e.g. `<pre><code class="language-x">` from a code-fence language, or
+   * `<blockquote expandable>` for a long quote. Return `null` to fall back to
+   * the static marker for that style.
+   */
+  buildStyle?: (span: MarkdownStyleSpan, text: string) => RenderStyleMarker | null;
 };
 
 const STYLE_ORDER: MarkdownStyle[] = [
@@ -27,6 +35,7 @@ const STYLE_ORDER: MarkdownStyle[] = [
   "bold",
   "italic",
   "strikethrough",
+  "underline",
   "spoiler",
 ];
 
@@ -147,7 +156,7 @@ export function renderMarkdownWithMarkers(ir: MarkdownIR, options: RenderOptions
     const openingStyles = startsAt.get(pos);
     if (openingStyles) {
       for (const [index, span] of openingStyles.entries()) {
-        const marker = styleMarkers[span.style];
+        const marker = options.buildStyle?.(span, text) ?? styleMarkers[span.style];
         if (!marker) {
           continue;
         }

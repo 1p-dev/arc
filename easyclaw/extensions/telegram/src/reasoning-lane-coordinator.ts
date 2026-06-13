@@ -87,6 +87,42 @@ export function splitTelegramReasoningText(text?: string): TelegramReasoningSpli
   return { reasoningText, answerText };
 }
 
+/**
+ * Render reasoning/thinking text as a Telegram markdown blockquote so the
+ * Telegram renderer collapses it into `<blockquote expandable>`.
+ *
+ * The "Reasoning:" header is kept OUTSIDE the quote (it is also what
+ * {@link splitTelegramReasoningText} keys on), and only the body lines are
+ * quoted. Blank lines become a bare ">" so multi-paragraph reasoning stays a
+ * single quote, and already-quoted lines are left untouched (idempotent, so a
+ * streamed partial that is re-quoted is safe).
+ */
+export function quoteTelegramReasoning(reasoningText: string): string {
+  if (!reasoningText) {
+    return reasoningText;
+  }
+  let header = "";
+  let body = reasoningText;
+  if (reasoningText.startsWith(REASONING_MESSAGE_PREFIX)) {
+    header = REASONING_MESSAGE_PREFIX.slice(0, -1); // "Reasoning:" without trailing newline
+    body = reasoningText.slice(REASONING_MESSAGE_PREFIX.length);
+  }
+  const quotedBody = body
+    .replace(/\s+$/, "")
+    .split("\n")
+    .map((line) => {
+      if (line.startsWith(">")) {
+        return line;
+      }
+      return line === "" ? ">" : `> ${line}`;
+    })
+    .join("\n");
+  if (!quotedBody) {
+    return reasoningText;
+  }
+  return header ? `${header}\n${quotedBody}` : quotedBody;
+}
+
 export type BufferedFinalAnswer = {
   payload: ReplyPayload;
   text: string;

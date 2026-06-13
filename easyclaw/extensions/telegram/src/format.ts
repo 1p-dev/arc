@@ -55,11 +55,67 @@ function buildTelegramLink(link: MarkdownLinkSpan, text: string) {
   };
 }
 
-function renderTelegramHtml(ir: MarkdownIR): string {
+type TelegramStyleSpan = MarkdownIR["styles"][number];
+
+/**
+ * A blockquote is rendered as Telegram's collapsible `<blockquote expandable>`
+ * once it is "long" (so short quotes stay fully shown). Reasoning/thinking
+ * previews are emitted as quotes and naturally cross this threshold.
+ */
+const EXPANDABLE_BLOCKQUOTE_MIN_CHARS = 280;
+const EXPANDABLE_BLOCKQUOTE_MIN_LINES = 3;
+
+/** Sanitise a code-fence language into a safe `language-…` class token. */
+function sanitizeCodeLanguage(lang: string): string | undefined {
+  const cleaned = lang
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9+#._-]/g, "");
+  return cleaned ? cleaned.slice(0, 30) : undefined;
+}
+
+function isLongBlockquote(text: string): boolean {
+  if (text.length >= EXPANDABLE_BLOCKQUOTE_MIN_CHARS) {
+    return true;
+  }
+  let lines = 1;
+  for (const ch of text) {
+    if (ch === "\n") {
+      lines += 1;
+    }
+  }
+  return lines > EXPANDABLE_BLOCKQUOTE_MIN_LINES;
+}
+
+function buildTelegramStyle(
+  span: TelegramStyleSpan,
+  text: string,
+  autoExpandBlockquotes: boolean,
+): { open: string; close: string } | null {
+  if (span.style === "code_block" && span.lang) {
+    const lang = sanitizeCodeLanguage(span.lang);
+    if (lang) {
+      return { open: `<pre><code class="language-${escapeHtmlAttr(lang)}">`, close: "</code></pre>" };
+    }
+    return null;
+  }
+  if (
+    span.style === "blockquote" &&
+    autoExpandBlockquotes &&
+    isLongBlockquote(text.slice(span.start, span.end))
+  ) {
+    return { open: "<blockquote expandable>", close: "</blockquote>" };
+  }
+  return null;
+}
+
+function renderTelegramHtml(ir: MarkdownIR, options: { autoExpandBlockquotes?: boolean } = {}): string {
+  const autoExpandBlockquotes = options.autoExpandBlockquotes ?? true;
   return renderMarkdownWithMarkers(ir, {
     styleMarkers: {
       bold: { open: "<b>", close: "</b>" },
       italic: { open: "<i>", close: "</i>" },
+      underline: { open: "<u>", close: "</u>" },
       strikethrough: { open: "<s>", close: "</s>" },
       code: { open: "<code>", close: "</code>" },
       code_block: { open: "<pre><code>", close: "</code></pre>" },
@@ -68,21 +124,27 @@ function renderTelegramHtml(ir: MarkdownIR): string {
     },
     escapeText: escapeHtml,
     buildLink: buildTelegramLink,
+    buildStyle: (span, text) => buildTelegramStyle(span, text, autoExpandBlockquotes),
   });
 }
 
 export function markdownToTelegramHtml(
   markdown: string,
-  options: { tableMode?: MarkdownTableMode; wrapFileRefs?: boolean } = {},
+  options: {
+    tableMode?: MarkdownTableMode;
+    wrapFileRefs?: boolean;
+    autoExpandBlockquotes?: boolean;
+  } = {},
 ): string {
   const ir = markdownToIR(markdown ?? "", {
     linkify: true,
     enableSpoilers: true,
+    enableUnderline: true,
     headingStyle: "none",
     blockquotePrefix: "",
     tableMode: options.tableMode,
   });
-  const html = renderTelegramHtml(ir);
+  const html = renderTelegramHtml(ir, { autoExpandBlockquotes: options.autoExpandBlockquotes });
   // Apply file reference wrapping if requested (for chunked rendering)
   if (options.wrapFileRefs !== false) {
     return wrapFileReferencesInHtml(html);
@@ -211,7 +273,11 @@ export function wrapFileReferencesInHtml(html: string): string {
 
 export function renderTelegramHtmlText(
   text: string,
-  options: { textMode?: "markdown" | "html"; tableMode?: MarkdownTableMode } = {},
+  options: {
+    textMode?: "markdown" | "html";
+    tableMode?: MarkdownTableMode;
+    autoExpandBlockquotes?: boolean;
+  } = {},
 ): string {
   const textMode = options.textMode ?? "markdown";
   if (textMode === "html") {
@@ -219,7 +285,10 @@ export function renderTelegramHtmlText(
     return text;
   }
   // markdownToTelegramHtml already wraps file references by default
-  return markdownToTelegramHtml(text, { tableMode: options.tableMode });
+  return markdownToTelegramHtml(text, {
+    tableMode: options.tableMode,
+    autoExpandBlockquotes: options.autoExpandBlockquotes,
+  });
 }
 
 type TelegramHtmlTag = {
@@ -757,6 +826,7 @@ export function markdownToTelegramChunks(
   const ir = markdownToIR(markdown ?? "", {
     linkify: true,
     enableSpoilers: true,
+    enableUnderline: true,
     headingStyle: "none",
     blockquotePrefix: "",
     tableMode: options.tableMode,

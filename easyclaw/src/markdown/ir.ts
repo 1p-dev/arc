@@ -19,6 +19,8 @@ type RenderEnv = {
 type MarkdownToken = {
   type: string;
   content?: string;
+  /** Fence info string (markdown-it puts the code-fence language here, e.g. "python"). */
+  info?: string;
   children?: MarkdownToken[];
   attrs?: [string, string][];
   attrGet?: (name: string) => string | null;
@@ -27,6 +29,7 @@ type MarkdownToken = {
 export type MarkdownStyle =
   | "bold"
   | "italic"
+  | "underline"
   | "strikethrough"
   | "code"
   | "code_block"
@@ -37,6 +40,12 @@ export type MarkdownStyleSpan = {
   start: number;
   end: number;
   style: MarkdownStyle;
+  /**
+   * Code-fence language for `code_block` spans (from the markdown-it fence info
+   * string), e.g. "python". Channel-neutral and optional: renderers that don't
+   * support syntax highlighting simply ignore it.
+   */
+  lang?: string;
 };
 
 export type MarkdownLinkSpan = {
@@ -83,6 +92,7 @@ type RenderState = RenderTarget & {
   headingStyle: "none" | "bold";
   blockquotePrefix: string;
   enableSpoilers: boolean;
+  enableUnderline: boolean;
   tableMode: MarkdownTableMode;
   table: TableState | null;
   hasTables: boolean;
@@ -91,6 +101,8 @@ type RenderState = RenderTarget & {
 export type MarkdownParseOptions = {
   linkify?: boolean;
   enableSpoilers?: boolean;
+  /** Enable `++underline++` parsing (flanking-aware, so "C++" is never matched). */
+  enableUnderline?: boolean;
   headingStyle?: "none" | "bold";
   blockquotePrefix?: string;
   autolink?: boolean;
@@ -210,6 +222,140 @@ function injectSpoilersIntoInline(tokens: MarkdownToken[]): MarkdownToken[] {
   return result;
 }
 
+const UNDERLINE_DELIM = "++";
+
+function applyUnderlineTokens(tokens: MarkdownToken[]): void {
+  for (const token of tokens) {
+    if (token.children && token.children.length > 0) {
+      token.children = injectUnderlineIntoInline(token.children);
+    }
+  }
+}
+
+/**
+ * Convert `++text++` into underline spans on already-parsed inline tokens.
+ *
+ * markdown-it binds both `__`/`**` to bold, so underline needs its own
+ * delimiter. We classify each `++` with emphasis-style flanking (a delimiter
+ * can only OPEN when a non-space follows it and only CLOSE when a non-space
+ * precedes it) and pair openers with the next eligible closer. This is what
+ * keeps "C++", "a++ b++" and version strings from ever being matched — they
+ * only ever produce closer-candidates with no opener.
+ *
+ * Only `text` tokens are scanned, so `++` inside code spans/blocks is untouched.
+ */
+function injectUnderlineIntoInline(tokens: MarkdownToken[]): MarkdownToken[] {
+  type Candidate = { tokenIndex: number; pos: number; canOpen: boolean; canClose: boolean };
+  const candidates: Candidate[] = [];
+
+  // When a `++` sits at the start/end of a text token, the relevant neighbour
+  // char lives in a sibling token. A non-text inline token (bold/italic/code/
+  // link) counts as adjacent content (a non-space sentinel) so `++**bold**++`
+  // underlines; the run boundary counts as whitespace ("").
+  const CONTENT_SENTINEL = "x"; // any non-whitespace stand-in for adjacent markup
+  const neighborChar = (tokenIndex: number, direction: -1 | 1): string => {
+    for (let j = tokenIndex + direction; j >= 0 && j < tokens.length; j += direction) {
+      const sibling = tokens[j];
+      if (sibling.type !== "text") {
+        return CONTENT_SENTINEL;
+      }
+      const content = sibling.content ?? "";
+      if (content.length === 0) {
+        continue;
+      }
+      return direction === 1 ? content[0] : content[content.length - 1];
+    }
+    return "";
+  };
+
+  tokens.forEach((token, tokenIndex) => {
+    if (token.type !== "text") {
+      return;
+    }
+    const content = token.content ?? "";
+    let index = 0;
+    while (index < content.length) {
+      const next = content.indexOf(UNDERLINE_DELIM, index);
+      if (next === -1) {
+        break;
+      }
+      const before = next > 0 ? content[next - 1] : neighborChar(tokenIndex, -1);
+      const after = next + 2 < content.length ? content[next + 2] : neighborChar(tokenIndex, 1);
+      // A delimiter can only OPEN when non-space follows and only CLOSE when
+      // non-space precedes — emphasis-style flanking. This is what keeps "C++"
+      // (only ever a closer-candidate, with no opener) from matching.
+      const canOpen = after !== "" && !/\s/.test(after);
+      const canClose = before !== "" && !/\s/.test(before);
+      candidates.push({ tokenIndex, pos: next, canOpen, canClose });
+      index = next + 2;
+    }
+  });
+
+  if (candidates.length < 2) {
+    return tokens;
+  }
+
+  // Greedy left-to-right matching: an opener pairs with the next closer.
+  const roleByKey = new Map<string, "open" | "close">();
+  let pendingOpen: Candidate | null = null;
+  let matched = false;
+  for (const candidate of candidates) {
+    if (pendingOpen && candidate.canClose && candidate !== pendingOpen) {
+      roleByKey.set(`${pendingOpen.tokenIndex}:${pendingOpen.pos}`, "open");
+      roleByKey.set(`${candidate.tokenIndex}:${candidate.pos}`, "close");
+      pendingOpen = null;
+      matched = true;
+      continue;
+    }
+    if (!pendingOpen && candidate.canOpen) {
+      pendingOpen = candidate;
+    }
+  }
+
+  if (!matched) {
+    return tokens;
+  }
+
+  const result: MarkdownToken[] = [];
+  tokens.forEach((token, tokenIndex) => {
+    if (token.type !== "text") {
+      result.push(token);
+      return;
+    }
+    const content = token.content ?? "";
+    const pieces: MarkdownToken[] = [];
+    let last = 0;
+    let index = 0;
+    let tokenMatched = false;
+    while (index < content.length) {
+      const next = content.indexOf(UNDERLINE_DELIM, index);
+      if (next === -1) {
+        break;
+      }
+      const role = roleByKey.get(`${tokenIndex}:${next}`);
+      if (role) {
+        tokenMatched = true;
+        if (next > last) {
+          pieces.push(createTextToken(token, content.slice(last, next)));
+        }
+        pieces.push({ type: role === "open" ? "underline_open" : "underline_close" });
+        last = next + 2;
+      }
+      index = next + 2;
+    }
+    if (!tokenMatched) {
+      result.push(token);
+      return;
+    }
+    if (last < content.length) {
+      pieces.push(createTextToken(token, content.slice(last)));
+    }
+    result.push(...pieces);
+  });
+
+  return result;
+}
+
 function initRenderTarget(): RenderTarget {
   return {
     text: "",
@@ -284,7 +430,7 @@ function renderInlineCode(state: RenderState, content: string) {
   target.styles.push({ start, end: start + content.length, style: "code" });
 }
 
-function renderCodeBlock(state: RenderState, content: string) {
+function renderCodeBlock(state: RenderState, content: string, lang?: string) {
   let code = content ?? "";
   if (!code.endsWith("\n")) {
     code = `${code}\n`;
@@ -292,7 +438,12 @@ function renderCodeBlock(state: RenderState, content: string) {
   const target = resolveRenderTarget(state);
   const start = target.text.length;
   target.text += code;
-  target.styles.push({ start, end: start + code.length, style: "code_block" });
+  target.styles.push({
+    start,
+    end: start + code.length,
+    style: "code_block",
+    ...(lang ? { lang } : {}),
+  });
   if (state.env.listStack.length === 0) {
     target.text += "\n";
   }
@@ -598,6 +749,16 @@ function renderTokens(tokens: MarkdownToken[], state: RenderState): void {
           closeStyle(state, "spoiler");
         }
         break;
+      case "underline_open":
+        if (state.enableUnderline) {
+          openStyle(state, "underline");
+        }
+        break;
+      case "underline_close":
+        if (state.enableUnderline) {
+          closeStyle(state, "underline");
+        }
+        break;
       case "link_open": {
         const href = getAttr(token, "href") ?? "";
         const target = resolveRenderTarget(state);
@@ -675,9 +836,15 @@ function renderTokens(tokens: MarkdownToken[], state: RenderState): void {
         }
         break;
       case "code_block":
-      case "fence":
+        // Indented code block — markdown has no language for these.
         renderCodeBlock(state, token.content ?? "");
         break;
+      case "fence": {
+        // Fenced code block — the first word of the info string is the language.
+        const fenceLang = (token.info ?? "").trim().split(/\s+/)[0] || undefined;
+        renderCodeBlock(state, token.content ?? "", fenceLang);
+        break;
+      }
       case "html_block":
       case "html_inline":
         appendText(state, token.content ?? "");
@@ -776,7 +943,7 @@ function clampStyleSpans(spans: MarkdownStyleSpan[], maxLength: number): Markdow
     const start = Math.max(0, Math.min(span.start, maxLength));
     const end = Math.max(start, Math.min(span.end, maxLength));
     if (end > start) {
-      clamped.push({ start, end, style: span.style });
+      clamped.push({ start, end, style: span.style, ...(span.lang ? { lang: span.lang } : {}) });
     }
   }
   return clamped;
@@ -854,6 +1021,7 @@ function sliceStyleSpans(
       start: bounds.start - start,
       end: bounds.end - start,
       style: span.style,
+      ...(span.lang ? { lang: span.lang } : {}),
     });
   }
   return mergeStyleSpans(sliced);
@@ -892,6 +1060,9 @@ export function markdownToIRWithMeta(
   if (options.enableSpoilers) {
     applySpoilerTokens(tokens as MarkdownToken[]);
   }
+  if (options.enableUnderline) {
+    applyUnderlineTokens(tokens as MarkdownToken[]);
+  }
 
   const tableMode = options.tableMode ?? "off";
 
@@ -905,6 +1076,7 @@ export function markdownToIRWithMeta(
     headingStyle: options.headingStyle ?? "none",
     blockquotePrefix: options.blockquotePrefix ?? "",
     enableSpoilers: options.enableSpoilers ?? false,
+    enableUnderline: options.enableUnderline ?? false,
     tableMode,
     table: null,
     hasTables: false,

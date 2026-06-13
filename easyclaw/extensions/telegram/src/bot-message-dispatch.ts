@@ -52,6 +52,7 @@ import {
 } from "./lane-delivery.js";
 import {
   createTelegramReasoningStepState,
+  quoteTelegramReasoning,
   splitTelegramReasoningText,
 } from "./reasoning-lane-coordinator.js";
 import { editMessageTelegram } from "./send.js";
@@ -187,7 +188,10 @@ export const dispatchTelegramMessage = async ({
     accountId: route.accountId,
   });
   const renderDraftPreview = (text: string) => ({
-    text: renderTelegramHtmlText(text, { tableMode }),
+    // Streaming previews keep blockquotes fully shown: the quote grows as the
+    // stream arrives, and we only want it to collapse once, on the finalised
+    // message (rendered via the default auto-expand path), to avoid flicker.
+    text: renderTelegramHtmlText(text, { tableMode, autoExpandBlockquotes: false }),
     parseMode: "HTML" as const,
   });
   const accountBlockStreamingEnabled =
@@ -291,7 +295,8 @@ export const dispatchTelegramMessage = async ({
     const segments: SplitLaneSegment[] = [];
     const suppressReasoning = resolvedReasoningLevel === "off";
     if (split.reasoningText && !suppressReasoning) {
-      segments.push({ lane: "reasoning", text: split.reasoningText });
+      // Render reasoning as a (collapsible, on finalised messages) blockquote.
+      segments.push({ lane: "reasoning", text: quoteTelegramReasoning(split.reasoningText) });
     }
     if (split.answerText) {
       segments.push({ lane: "answer", text: split.answerText });

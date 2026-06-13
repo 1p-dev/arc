@@ -14,6 +14,14 @@ describe("markdownToSignalText", () => {
     ]);
   });
 
+  it("leaves Telegram-only ++underline++ markup as plain text (no Signal change)", () => {
+    // Signal does not opt into underline parsing, so the union gaining an
+    // "underline" member must not alter Signal output: the delimiters stay literal.
+    const res = markdownToSignalText("an ++under++ word");
+    expect(res.text).toBe("an ++under++ word");
+    expect(res.styles).toEqual([]);
+  });
+
   it("renders links as label plus url when needed", () => {
     const res = markdownToSignalText("see [docs](https://example.com) and https://example.com");
 

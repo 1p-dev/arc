@@ -490,7 +490,7 @@ describe("dispatchTelegramMessage draft streaming", () => {
     expect(loadSessionStore).toHaveBeenCalledWith("/tmp/sessions.json", { skipCache: true });
     expect(deliverReplies).toHaveBeenCalledWith(
       expect.objectContaining({
-        replies: [expect.objectContaining({ text: "Reasoning:\n_step_" })],
+        replies: [expect.objectContaining({ text: "Reasoning:\n> _step_" })],
       }),
     );
   });
@@ -518,7 +518,7 @@ describe("dispatchTelegramMessage draft streaming", () => {
     });
 
     expect(createTelegramDraftStream).toHaveBeenCalledTimes(1);
-    expect(reasoningDraftStream.update).toHaveBeenCalledWith("Reasoning:\n_step_");
+    expect(reasoningDraftStream.update).toHaveBeenCalledWith("Reasoning:\n> _step_");
     expect(loadSessionStore).toHaveBeenCalledWith("/tmp/sessions.json", { skipCache: true });
   });
 
@@ -1691,7 +1691,7 @@ describe("dispatchTelegramMessage draft streaming", () => {
 
     await dispatchWithContext({ context: createReasoningStreamContext(), streamMode: "partial" });
 
-    expect(reasoningDraftStream.update).toHaveBeenCalledWith("Reasoning:\n_Working on it..._");
+    expect(reasoningDraftStream.update).toHaveBeenCalledWith("Reasoning:\n> _Working on it..._");
     expect(answerDraftStream.update).toHaveBeenCalledWith("Checking the directory...");
     expect(answerDraftStream.forceNewMessage).not.toHaveBeenCalled();
     expect(reasoningDraftStream.forceNewMessage).not.toHaveBeenCalled();
@@ -1757,7 +1757,7 @@ describe("dispatchTelegramMessage draft streaming", () => {
       expect(editMessageTelegram).toHaveBeenCalledWith(
         123,
         111,
-        "Reasoning:\n_step one expanded_",
+        "Reasoning:\n> _step one expanded_",
         expect.any(Object),
       );
       expect(deliverReplies).not.toHaveBeenCalled();
@@ -1793,14 +1793,14 @@ describe("dispatchTelegramMessage draft streaming", () => {
       2,
       123,
       111,
-      "Reasoning:\nIf I count r in strawberry, I see positions 3, 8, and 9. So the total is 3.",
+      "Reasoning:\n> If I count r in strawberry, I see positions 3, 8, and 9. So the total is 3.",
       expect.any(Object),
     );
     expect(deliverReplies).not.toHaveBeenCalledWith(
       expect.objectContaining({
         replies: [
           expect.objectContaining({
-            text: expect.stringContaining("Reasoning:\nIf I count r in strawberry"),
+            text: expect.stringContaining("Reasoning:\n> If I count r in strawberry"),
           }),
         ],
       }),
@@ -1850,12 +1850,14 @@ describe("dispatchTelegramMessage draft streaming", () => {
 
     expect(editMessageTelegram).toHaveBeenCalledWith(123, 999, "3", expect.any(Object));
     expect(reasoningDraftStream.update).toHaveBeenCalledWith(
-      "Reasoning:\nI am counting letters. The total is 3.",
+      "Reasoning:\n> I am counting letters. The total is 3.",
     );
     expect(reasoningDraftStream.flush).toHaveBeenCalled();
     expect(deliverReplies).not.toHaveBeenCalledWith(
       expect.objectContaining({
-        replies: [expect.objectContaining({ text: expect.stringContaining("Reasoning:\nI am") })],
+        replies: [
+          expect.objectContaining({ text: expect.stringContaining("Reasoning:\n> I am") }),
+        ],
       }),
     );
   });
@@ -1894,7 +1896,7 @@ describe("dispatchTelegramMessage draft streaming", () => {
     expect(reasoningDraftStream.flush).toHaveBeenCalled();
     expect(deliverReplies).toHaveBeenCalledWith(
       expect.objectContaining({
-        replies: [expect.objectContaining({ text: "Reasoning:\n_step one expanded_" })],
+        replies: [expect.objectContaining({ text: "Reasoning:\n> _step one expanded_" })],
       }),
     );
   });
@@ -1919,7 +1921,7 @@ describe("dispatchTelegramMessage draft streaming", () => {
     await dispatchWithContext({ context: createReasoningStreamContext(), streamMode: "partial" });
 
     expect(reasoningDraftStream.update).toHaveBeenCalledWith(
-      "Reasoning:\n_Counting letters in strawberry_",
+      "Reasoning:\n> _Counting letters in strawberry_",
     );
     expect(answerDraftStream.update).toHaveBeenCalledWith("3");
     expect(
@@ -1951,7 +1953,7 @@ describe("dispatchTelegramMessage draft streaming", () => {
     await dispatchWithContext({ context: createReasoningStreamContext(), streamMode: "partial" });
 
     expect(reasoningDraftStream.update).toHaveBeenCalledWith(
-      "Reasoning:\n_Counting letters in strawberry_",
+      "Reasoning:\n> _Counting letters in strawberry_",
     );
     expect(
       answerDraftStream.update.mock.calls.some((call) => String(call[0] ?? "").includes("<")),
@@ -1987,7 +1989,7 @@ describe("dispatchTelegramMessage draft streaming", () => {
     await dispatchWithContext({ context: createReasoningStreamContext(), streamMode: "partial" });
 
     expect(reasoningDraftStream.update).toHaveBeenCalledWith(
-      "Reasoning:\n_Word: strawberry. r appears at 3, 8, 9._",
+      "Reasoning:\n> _Word: strawberry. r appears at 3, 8, 9._",
     );
     expect(reasoningDraftStream.clear).not.toHaveBeenCalled();
     expect(editMessageTelegram).toHaveBeenCalledWith(
@@ -2021,7 +2023,7 @@ describe("dispatchTelegramMessage draft streaming", () => {
       1,
       123,
       111,
-      "Reasoning:\n_Word: strawberry. r appears at 3, 8, 9._",
+      "Reasoning:\n> _Word: strawberry. r appears at 3, 8, 9._",
       expect.any(Object),
     );
     expect(editMessageTelegram).toHaveBeenNthCalledWith(
