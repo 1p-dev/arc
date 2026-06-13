@@ -252,7 +252,7 @@ const ANTHROPIC: CuratedModel[] = [
     tokenUsage: "average",
     tagline: "Flagship Claude: top reasoning and agentic coding at half Fable's price",
     description:
-      "Anthropic's flagship and the recommended default (28 May 2026). Adds effort controls (defaults to high), a dynamic-workflow tool, and a fast mode up to 2.5x faster output at premium pricing, with better honesty and substantially lower misaligned behaviour. 1M-token context. Best value for complex reasoning and agentic coding — Fable 5 is stronger but costs twice as much.",
+      "Anthropic's flagship and the recommended default (28 May 2026). Adds effort controls (defaults to high), a dynamic-workflow tool, and a fast mode up to 2.5x faster output at premium pricing, with better honesty and substantially lower misaligned behaviour. 1M-token context. Best value for complex reasoning and agentic coding.",
   },
   // Claude Fable 5 is currently in DISABLED (see below) -- temporarily pulled
   // from the lists; its full definition is preserved there for a clean
