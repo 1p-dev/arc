@@ -15,6 +15,17 @@ import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 
 const log = createSubsystemLogger("commands/agent");
+
+// G1 patch: prepare-phase timing — the dark span BEFORE the embedded-run
+// turn-timing window (turn-timing.ts only measures lane-wait onward). Gated by
+// the same EASY_TURN_TIMING flag. Attributes the per-turn whole-store reads
+// (resolveSession) and read-modify-writes (persistSessionEntry) that scale with
+// session count and dominate first-turn latency on big tenants.
+function ttTag(key: string | undefined): string {
+  const s = key ?? "";
+  return s.length > 28 ? `…${s.slice(-28)}` : s;
+}
+
 import {
   listAgentIds,
   resolveAgentDir,
@@ -50,6 +61,7 @@ import {
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute } from "../agents/routing/router.js";
 import { prepareSessionManagerForRun } from "../agents/pi-embedded-runner/session-manager-init.js";
+import { turnTimingEnabled } from "../agents/pi-embedded-runner/turn-timing.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
@@ -83,9 +95,9 @@ import {
 } from "../config/config.js";
 import {
   mergeSessionEntry,
+  mutateSessionStoreEntry,
   resolveAgentIdFromSessionKey,
   type SessionEntry,
-  updateSessionStore,
 } from "../config/sessions.js";
 import { resolveSessionTranscriptFile } from "../config/sessions/transcript.js";
 import {
@@ -139,18 +151,34 @@ const OVERRIDE_FIELDS_CLEARED_BY_DELETE: OverrideFieldClearedByDelete[] = [
 ];
 
 async function persistSessionEntry(params: PersistSessionEntryParams): Promise<void> {
-  const persisted = await updateSessionStore(params.storePath, (store) => {
-    const merged = mergeSessionEntry(store[params.sessionKey], params.entry);
-    // Preserve explicit `delete` clears done by session override helpers.
-    for (const field of OVERRIDE_FIELDS_CLEARED_BY_DELETE) {
-      if (!Object.hasOwn(params.entry, field)) {
-        Reflect.deleteProperty(merged, field);
+  const ttAt = turnTimingEnabled() ? Date.now() : 0;
+  // Point write (O(1)): read-merge-write only this session's row, under the store
+  // lock. Replaces the whole-store read-modify-write (updateSessionStore), which
+  // parsed + reserialised EVERY row of the agent's store on every turn -- ~600ms
+  // on a 22k-session tenant, on the critical pre-run path. Safe to point-convert
+  // because this only ever writes the single `sessionKey`, never the whole map.
+  const persisted = await mutateSessionStoreEntry({
+    storePath: params.storePath,
+    sessionKey: params.sessionKey,
+    mutate: (existing) => {
+      const merged = mergeSessionEntry(existing, params.entry);
+      // Preserve explicit `delete` clears done by session override helpers.
+      for (const field of OVERRIDE_FIELDS_CLEARED_BY_DELETE) {
+        if (!Object.hasOwn(params.entry, field)) {
+          Reflect.deleteProperty(merged, field);
+        }
       }
-    }
-    store[params.sessionKey] = merged;
-    return merged;
+      return merged;
+    },
   });
-  params.sessionStore[params.sessionKey] = persisted;
+  if (persisted) {
+    params.sessionStore[params.sessionKey] = persisted;
+  }
+  if (ttAt) {
+    log.info(
+      `[turn-timing] persist-session-entry session=${ttTag(params.sessionKey)} ms=${Date.now() - ttAt}`,
+    );
+  }
 }
 
 function resolveFallbackRetryPrompt(params: { body: string; isFallbackRetry: boolean }): string {
@@ -547,6 +575,8 @@ async function prepareAgentCommandExecution(
     throw new Error("Pass --to <E.164>, --session-id, or --agent to choose a session");
   }
 
+  const ttPrep = turnTimingEnabled();
+  const ttT0 = ttPrep ? Date.now() : 0;
   const loadedRaw = loadConfig();
   const sourceConfig = await (async () => {
     try {
@@ -559,12 +589,14 @@ async function prepareAgentCommandExecution(
     }
     return loadedRaw;
   })();
+  const ttAfterConfig = ttPrep ? Date.now() : 0;
   const { resolvedConfig: cfg, diagnostics } = await resolveCommandSecretRefsViaGateway({
     config: loadedRaw,
     commandName: "agent",
     targetIds: getAgentRuntimeCommandSecretTargetIds(),
   });
   setRuntimeConfigSnapshot(cfg, sourceConfig);
+  const ttAfterSecrets = ttPrep ? Date.now() : 0;
   const normalizedSpawned = normalizeSpawnedRunMetadata({
     spawnedBy: opts.spawnedBy,
     groupId: opts.groupId,
@@ -634,6 +666,7 @@ async function prepareAgentCommandExecution(
     overrideSeconds: timeoutSecondsRaw,
   });
 
+  const ttBeforeResolve = ttPrep ? Date.now() : 0;
   const sessionResolution = resolveSession({
     cfg,
     to: opts.to,
@@ -641,6 +674,7 @@ async function prepareAgentCommandExecution(
     sessionKey: opts.sessionKey,
     agentId: agentIdOverride,
   });
+  const ttAfterResolve = ttPrep ? Date.now() : 0;
 
   const {
     sessionId,
@@ -680,6 +714,15 @@ async function prepareAgentCommandExecution(
         sessionKey,
       })
     : null;
+
+  if (ttPrep) {
+    const ttEnd = Date.now();
+    log.info(
+      `[turn-timing] prepare session=${ttTag(sessionKey)} config=${ttAfterConfig - ttT0}ms ` +
+        `secrets=${ttAfterSecrets - ttAfterConfig}ms session-resolve=${ttAfterResolve - ttBeforeResolve}ms ` +
+        `workspace+rest=${ttEnd - ttAfterResolve}ms prepare-total=${ttEnd - ttT0}ms isNew=${isNewSession}`,
+    );
+  }
 
   return {
     body,

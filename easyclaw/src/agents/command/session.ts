@@ -9,6 +9,7 @@ import {
 import type { OpenClawConfig } from "../../config/config.js";
 import {
   evaluateSessionFreshness,
+  getSessionEntry,
   loadSessionStore,
   resolveAgentIdFromSessionKey,
   resolveChannelResetConfig,
@@ -60,18 +61,39 @@ export function resolveSessionKeyForRequest(opts: {
   const storePath = resolveStorePath(sessionCfg?.store, {
     agentId: storeAgentId,
   });
-  const sessionStore = loadSessionStore(storePath);
 
   const ctx: MsgContext | undefined = opts.to?.trim() ? { From: opts.to } : undefined;
   let sessionKey: string | undefined =
     explicitSessionKey ?? (ctx ? resolveSessionKey(scope, ctx, mainKey) : undefined);
 
-  // If a session id was provided, prefer to re-use its entry (by id) even when no key was derived.
-  if (
+  // Fast path: when a concrete key is known (explicit from the caller, or derived
+  // from --to), point-query just that entry instead of reading + JSON-parsing the
+  // ENTIRE agent store. The whole-store read below is only needed for the sessionId
+  // reverse-lookup, which has no key to point at. On a heavily-used tenant that
+  // whole-store read was ~280ms PER TURN (22k sessions, on the critical pre-run
+  // path); the point query is O(1). The returned store is intentionally minimal --
+  // every consumer of this result reads `store[sessionKey]` only (audited), never
+  // iterating the map.
+  const entryForKey = sessionKey ? getSessionEntry(storePath, sessionKey) : undefined;
+  const needsSessionIdReverseLookup =
     !explicitSessionKey &&
-    opts.sessionId &&
-    (!sessionKey || sessionStore[sessionKey]?.sessionId !== opts.sessionId)
-  ) {
+    !!opts.sessionId &&
+    (!sessionKey || entryForKey?.sessionId !== opts.sessionId);
+
+  if (!needsSessionIdReverseLookup) {
+    const sessionStore: Record<string, SessionEntry> =
+      sessionKey && entryForKey ? { [sessionKey]: entryForKey } : {};
+    return { sessionKey, sessionStore, storePath };
+  }
+
+  // Reverse-lookup path: a sessionId was provided but no matching key, so we must
+  // search by sessionId. This still reads whole stores (a sessionId index is left
+  // to the session-store migration); it is rare on webchat, where the UI always
+  // sends a sessionKey, and only runs for channel/CLI ingress that knows only the id.
+  const sessionStore = loadSessionStore(storePath);
+
+  // Prefer to re-use the entry whose id matches, even when no key was derived.
+  if (!sessionKey || sessionStore[sessionKey]?.sessionId !== opts.sessionId) {
     const foundKey = Object.keys(sessionStore).find(
       (key) => sessionStore[key]?.sessionId === opts.sessionId,
     );
@@ -84,11 +106,7 @@ export function resolveSessionKeyForRequest(opts: {
   // Sessions created under a specific agent live in that agent's store file; the primary
   // store (derived from the default agent) won't contain them.
   // Also covers the case where --to derived a sessionKey that doesn't match the requested sessionId.
-  if (
-    opts.sessionId &&
-    !explicitSessionKey &&
-    (!sessionKey || sessionStore[sessionKey]?.sessionId !== opts.sessionId)
-  ) {
+  if (!sessionKey || sessionStore[sessionKey]?.sessionId !== opts.sessionId) {
     const allAgentIds = listAgentIds(opts.cfg);
     for (const agentId of allAgentIds) {
       if (agentId === storeAgentId) {

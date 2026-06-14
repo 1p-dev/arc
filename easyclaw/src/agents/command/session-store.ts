@@ -1,9 +1,9 @@
 import type { OpenClawConfig } from "../../config/config.js";
 import {
   mergeSessionEntry,
+  mutateSessionStoreEntry,
   setSessionRuntimeModel,
   type SessionEntry,
-  updateSessionStore,
 } from "../../config/sessions.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
 import { setCliSessionId } from "../cli-session.js";
@@ -119,10 +119,16 @@ export async function updateSessionStoreAfterAgentRun(params: {
   if (compactionsThisRun > 0) {
     next.compactionCount = (entry.compactionCount ?? 0) + compactionsThisRun;
   }
-  const persisted = await updateSessionStore(storePath, (store) => {
-    const merged = mergeSessionEntry(store[sessionKey], next);
-    store[sessionKey] = merged;
-    return merged;
+  // Point write (O(1)): the post-run persist only ever touches this one session's
+  // row. Previously a whole-store read-modify-write (updateSessionStore) that
+  // parsed + reserialised every row on every turn -- ~300ms post-run on a
+  // 22k-session tenant.
+  const persisted = await mutateSessionStoreEntry({
+    storePath,
+    sessionKey,
+    mutate: (existing) => mergeSessionEntry(existing, next),
   });
-  sessionStore[sessionKey] = persisted;
+  if (persisted) {
+    sessionStore[sessionKey] = persisted;
+  }
 }
