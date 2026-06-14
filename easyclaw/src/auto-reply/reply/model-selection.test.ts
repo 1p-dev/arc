@@ -1,7 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
+import { SessionStore } from "../../config/sessions/session-store.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
 import { createModelSelectionState } from "./model-selection.js";
 
 vi.mock("../../agents/model-catalog.js", () => ({
@@ -136,6 +141,29 @@ describe("createModelSelectionState parent inheritance", () => {
   const defaultProvider = "openai";
   const defaultModel = "gpt-4o-mini";
 
+  let root: string;
+  let storePath: string;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "model-selection-parent-"));
+    setSessionsDbPathForTests(path.join(root, "sessions.db"));
+    const dir = path.join(root, "agents", "main", "sessions");
+    fs.mkdirSync(dir, { recursive: true });
+    storePath = path.join(dir, "sessions.json");
+  });
+
+  afterEach(() => {
+    closeSessionsDb();
+    setSessionsDbPathForTests(null);
+    try {
+      fs.rmSync(root, { recursive: true, force: true });
+    } catch {
+      // best effort
+    }
+  });
+
+  // The parent-override fallback now point-queries the store DB, so seed the
+  // entries the run will read rather than handing it an in-memory map.
   async function resolveState(params: {
     cfg: OpenClawConfig;
     sessionEntry: ReturnType<typeof makeEntry>;
@@ -143,11 +171,15 @@ describe("createModelSelectionState parent inheritance", () => {
     sessionKey: string;
     parentSessionKey?: string;
   }) {
+    for (const [key, entry] of Object.entries(params.sessionStore)) {
+      await SessionStore.upsert(storePath, key, entry);
+    }
     return createModelSelectionState({
       cfg: params.cfg,
       agentCfg: params.cfg.agents?.defaults,
       sessionEntry: params.sessionEntry,
       sessionStore: params.sessionStore,
+      storePath,
       sessionKey: params.sessionKey,
       parentSessionKey: params.parentSessionKey,
       defaultProvider,

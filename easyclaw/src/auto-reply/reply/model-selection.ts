@@ -15,6 +15,7 @@ import {
   resolveThinkingDefault,
 } from "../../agents/model-selection.js";
 import type { OpenClawConfig } from "../../config/config.js";
+import { SessionStore } from "../../config/sessions/session-store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
 import { resolveThreadParentSessionKey } from "../../sessions/session-key-utils.js";
@@ -155,7 +156,7 @@ function resolveParentSessionKeyCandidate(params: {
 
 export function resolveStoredModelOverride(params: {
   sessionEntry?: SessionEntry;
-  sessionStore?: Record<string, SessionEntry>;
+  storePath?: string;
   sessionKey?: string;
   parentSessionKey?: string;
 }): StoredModelOverride | null {
@@ -167,10 +168,11 @@ export function resolveStoredModelOverride(params: {
     sessionKey: params.sessionKey,
     parentSessionKey: params.parentSessionKey,
   });
-  if (!parentKey || !params.sessionStore) {
+  if (!parentKey || !params.storePath) {
     return null;
   }
-  const parentEntry = params.sessionStore[parentKey];
+  // Point-query the parent entry (O(1)) rather than materialising the whole store.
+  const parentEntry = SessionStore.get(params.storePath, parentKey);
   const parentOverride = resolveModelOverrideFromEntry(parentEntry);
   if (!parentOverride) {
     return null;
@@ -332,7 +334,7 @@ export async function createModelSelectionState(params: {
   const hasAllowlist = agentCfg?.models && Object.keys(agentCfg.models).length > 0;
   const initialStoredOverride = resolveStoredModelOverride({
     sessionEntry,
-    sessionStore,
+    storePath,
     sessionKey,
     parentSessionKey,
   });
@@ -408,7 +410,7 @@ export async function createModelSelectionState(params: {
 
   const storedOverride = resolveStoredModelOverride({
     sessionEntry,
-    sessionStore,
+    storePath,
     sessionKey,
     parentSessionKey,
   });

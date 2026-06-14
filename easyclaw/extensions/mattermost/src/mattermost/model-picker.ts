@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import {
-  loadSessionStore,
   normalizeProviderId,
   resolveStorePath,
   resolveStoredModelOverride,
+  SessionStore,
   type ModelsProviderData,
   type OpenClawConfig,
 } from "../runtime-api.js";
@@ -223,13 +223,11 @@ export function resolveMattermostModelPickerCurrentModel(params: {
     const storePath = resolveStorePath(params.cfg.session?.store, {
       agentId: params.route.agentId,
     });
-    const sessionStore = params.skipCache
-      ? loadSessionStore(storePath, { skipCache: true })
-      : loadSessionStore(storePath);
-    const sessionEntry = sessionStore[params.route.sessionKey];
+    // Point-read the entry (always fresh from the store DB, so `skipCache` is moot).
+    const sessionEntry = SessionStore.get(storePath, params.route.sessionKey);
     const override = resolveStoredModelOverride({
       sessionEntry,
-      sessionStore,
+      storePath,
       sessionKey: params.route.sessionKey,
     });
     if (!override?.model) {

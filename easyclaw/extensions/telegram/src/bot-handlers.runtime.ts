@@ -16,7 +16,7 @@ import {
 import { writeConfigFile } from "openclaw/plugin-sdk/config-runtime";
 import {
   loadSessionStore,
-  resolveSessionStoreEntry,
+  SessionStore,
   updateSessionStore,
 } from "openclaw/plugin-sdk/config-runtime";
 import type { DmPolicy } from "openclaw/plugin-sdk/config-runtime";
@@ -328,11 +328,10 @@ export const registerTelegramHandlers = ({
     const storePath = telegramDeps.resolveStorePath(runtimeCfg.session?.store, {
       agentId: route.agentId,
     });
-    const store = loadSessionStore(storePath);
-    const entry = resolveSessionStoreEntry({ store, sessionKey }).existing;
+    const entry = SessionStore.get(storePath, sessionKey);
     const storedOverride = resolveStoredModelOverride({
       sessionEntry: entry,
-      sessionStore: store,
+      storePath,
       sessionKey,
     });
     if (storedOverride) {
