@@ -79,6 +79,12 @@ export function createPluginRuntimeMock(overrides: DeepPartial<PluginRuntime> = 
           .mockResolvedValue(
             undefined,
           ) as unknown as PluginRuntime["agent"]["session"]["saveSessionStore"],
+        getSessionEntry: vi.fn(
+          () => undefined,
+        ) as unknown as PluginRuntime["agent"]["session"]["getSessionEntry"],
+        upsertSessionStoreEntry: vi.fn(
+          async (params: { entry: unknown }) => params.entry,
+        ) as unknown as PluginRuntime["agent"]["session"]["upsertSessionStoreEntry"],
         resolveSessionFilePath: vi.fn(
           (sessionId: string) => `/tmp/${sessionId}.json`,
         ) as unknown as PluginRuntime["agent"]["session"]["resolveSessionFilePath"],

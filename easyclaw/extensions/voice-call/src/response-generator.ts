@@ -196,18 +196,23 @@ export async function generateVoiceResponse(
   // Ensure workspace exists
   await agentRuntime.ensureAgentWorkspace({ dir: workspaceDir });
 
-  // Load or create session entry
-  const sessionStore = agentRuntime.session.loadSessionStore(storePath);
+  // Load or create the session entry as point ops -- no whole-map load/save.
   const now = Date.now();
-  let sessionEntry = sessionStore[sessionKey] as SessionEntry | undefined;
+  let sessionEntry: SessionEntry | undefined = agentRuntime.session.getSessionEntry(
+    storePath,
+    sessionKey,
+  );
 
   if (!sessionEntry) {
     sessionEntry = {
       sessionId: crypto.randomUUID(),
       updatedAt: now,
     };
-    sessionStore[sessionKey] = sessionEntry;
-    await agentRuntime.session.saveSessionStore(storePath, sessionStore);
+    await agentRuntime.session.upsertSessionStoreEntry({
+      storePath,
+      sessionKey,
+      entry: sessionEntry,
+    });
   }
 
   const sessionId = sessionEntry.sessionId;

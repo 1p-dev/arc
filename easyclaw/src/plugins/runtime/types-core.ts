@@ -31,6 +31,8 @@ export type PluginRuntimeCore = {
       resolveStorePath: typeof import("../../config/sessions.js").resolveStorePath;
       loadSessionStore: typeof import("../../config/sessions.js").loadSessionStore;
       saveSessionStore: typeof import("../../config/sessions.js").saveSessionStore;
+      getSessionEntry: typeof import("../../config/sessions.js").getSessionEntry;
+      upsertSessionStoreEntry: typeof import("../../config/sessions.js").upsertSessionStoreEntry;
       resolveSessionFilePath: typeof import("../../config/sessions.js").resolveSessionFilePath;
     };
   };

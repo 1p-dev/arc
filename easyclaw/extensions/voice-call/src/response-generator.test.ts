@@ -25,6 +25,8 @@ function createAgentRuntime(payloads: Array<Record<string, unknown>>) {
       resolveStorePath: () => "/tmp/openclaw/sessions.json",
       loadSessionStore: () => ({}),
       saveSessionStore: async () => {},
+      getSessionEntry: () => undefined,
+      upsertSessionStoreEntry: async ({ entry }: { entry: unknown }) => entry,
       resolveSessionFilePath: () => "/tmp/openclaw/sessions/session.jsonl",
     },
   } as unknown as CoreAgentDeps;

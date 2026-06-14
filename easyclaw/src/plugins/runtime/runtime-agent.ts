@@ -5,7 +5,12 @@ import { resolveThinkingDefault } from "../../agents/model-selection.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { ensureAgentWorkspace } from "../../agents/workspace.js";
 import { resolveSessionFilePath, resolveStorePath } from "../../config/sessions/paths.js";
-import { loadSessionStore, saveSessionStore } from "../../config/sessions/store.js";
+import {
+  getSessionEntry,
+  loadSessionStore,
+  saveSessionStore,
+  upsertSessionStoreEntry,
+} from "../../config/sessions/store.js";
 import { createLazyRuntimeMethod, createLazyRuntimeModule } from "../../shared/lazy-runtime.js";
 import type { PluginRuntime } from "./types.js";
 
@@ -55,6 +60,8 @@ export function createRuntimeAgent(): PluginRuntime["agent"] {
     resolveStorePath,
     loadSessionStore,
     saveSessionStore,
+    getSessionEntry,
+    upsertSessionStoreEntry,
     resolveSessionFilePath,
   }));
 
