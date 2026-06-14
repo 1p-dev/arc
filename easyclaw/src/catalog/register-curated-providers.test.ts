@@ -44,7 +44,7 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
   it("registers the curated set as a full replacement (registry == curated for the provider)", () => {
     const registry = discoverModels(discoverAuthStorage(dir), dir);
     const expectedAnthropic = CURATED.anthropic.filter((m) => m.api && m.cost).length;
-    const inRegistry = registry.models.filter((m) => m.provider === "anthropic").length;
+    const inRegistry = registry.getAll().filter((m) => m.provider === "anthropic").length;
     expect(inRegistry).toBe(expectedAnthropic);
   });
 });
