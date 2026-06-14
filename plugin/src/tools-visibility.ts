@@ -22,11 +22,7 @@
  */
 
 import * as path from "path";
-import {
-  loadSessionStore,
-  resolveSessionStoreEntry,
-  updateSessionStore,
-} from "openclaw/plugin-sdk/config-runtime";
+import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 import { getEffectiveToolsConfig } from "./prompt-config.js";
 import type { PromptConfig } from "./prompt-config.js";
 import { getTool, listTools } from "./tool-registry.js";
@@ -69,17 +65,10 @@ function storePathForAgent(agentId: string): string {
 export function getLoadedTools(agentId: string, sessionKey: string): string[] {
   if (!agentId || !sessionKey) return [];
   try {
-    // Cast: the G1 dist supports readonlyView but the installed openclaw type
-    // package lags. Older gateways ignore the option and fall back to the
-    // cached clone read, which is still correct, just slower.
-    const store = loadSessionStore(
-      storePathForAgent(agentId),
-      { readonlyView: true } as { skipCache?: boolean },
-    );
-    const resolved = resolveSessionStoreEntry({ store, sessionKey });
-    return [...(resolved.existing?.loadedTools ?? [])];
+    const entry = SessionStore.get(storePathForAgent(agentId), sessionKey);
+    return [...(entry?.loadedTools ?? [])];
   } catch {
-    // Missing file, invalid JSON, transient race -- treat as "no extras".
+    // Missing entry, transient race -- treat as "no extras".
     return [];
   }
 }
@@ -103,10 +92,9 @@ export async function loadTools(
   }
   const added: string[] = [];
   const alreadyPresent: string[] = [];
-  await updateSessionStore(storePathForAgent(agentId), (store) => {
-    const resolved = resolveSessionStoreEntry({ store, sessionKey });
-    const existing = resolved.existing;
-    if (!existing) return; // no entry to patch; tools_load is a no-op
+  // No existing entry -> update() no-ops without invoking the updater, so
+  // added/alreadyPresent stay empty (tools_load is a no-op), as before.
+  await SessionStore.update(storePathForAgent(agentId), sessionKey, async (existing) => {
     const current = new Set(existing.loadedTools ?? []);
     const next = [...(existing.loadedTools ?? [])];
     for (const name of toolNames) {
@@ -118,8 +106,8 @@ export async function loadTools(
         added.push(name);
       }
     }
-    if (added.length === 0) return;
-    store[resolved.normalizedKey] = { ...existing, loadedTools: next, updatedAt: Date.now() };
+    if (added.length === 0) return null;
+    return { loadedTools: next, updatedAt: Date.now() };
   });
   return { added, alreadyPresent };
 }
@@ -138,10 +126,8 @@ export async function unloadTools(
     return { removed: [] };
   }
   const removed: string[] = [];
-  await updateSessionStore(storePathForAgent(agentId), (store) => {
-    const resolved = resolveSessionStoreEntry({ store, sessionKey });
-    const existing = resolved.existing;
-    if (!existing?.loadedTools || existing.loadedTools.length === 0) return;
+  await SessionStore.update(storePathForAgent(agentId), sessionKey, async (existing) => {
+    if (!existing.loadedTools || existing.loadedTools.length === 0) return null;
     const drop = new Set(toolNames);
     const next = existing.loadedTools.filter((n) => {
       if (drop.has(n)) {
@@ -150,8 +136,8 @@ export async function unloadTools(
       }
       return true;
     });
-    if (removed.length === 0) return;
-    store[resolved.normalizedKey] = { ...existing, loadedTools: next, updatedAt: Date.now() };
+    if (removed.length === 0) return null;
+    return { loadedTools: next, updatedAt: Date.now() };
   });
   return { removed };
 }
@@ -159,11 +145,9 @@ export async function unloadTools(
 /** Clear all loaded tools for a session (for `tools_manage action=reset`). */
 export async function clearLoadedTools(agentId: string, sessionKey: string): Promise<void> {
   if (!agentId || !sessionKey) return;
-  await updateSessionStore(storePathForAgent(agentId), (store) => {
-    const resolved = resolveSessionStoreEntry({ store, sessionKey });
-    const existing = resolved.existing;
-    if (!existing?.loadedTools || existing.loadedTools.length === 0) return;
-    store[resolved.normalizedKey] = { ...existing, loadedTools: [], updatedAt: Date.now() };
+  await SessionStore.update(storePathForAgent(agentId), sessionKey, async (existing) => {
+    if (!existing.loadedTools || existing.loadedTools.length === 0) return null;
+    return { loadedTools: [], updatedAt: Date.now() };
   });
 }
 

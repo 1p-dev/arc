@@ -1,9 +1,6 @@
 import * as path from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import {
-  loadSessionStore,
-  resolveSessionStoreEntry,
-} from "openclaw/plugin-sdk/config-runtime";
+import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 
 import { getVoiceModelOverride } from "../voice-sessions.js";
 import { getStateDir } from "../tools/debug-utils.js";
@@ -40,9 +37,8 @@ export function installPassthroughHook(api: OpenClawPluginApi): void {
     if (!agentId || !sessionKey) return false;
     try {
       const storePath = path.join(getStateDir(), "agents", agentId, "sessions", "sessions.json");
-      const store = loadSessionStore(storePath, { readonlyView: true } as { skipCache?: boolean });
-      const resolved = resolveSessionStoreEntry({ store, sessionKey });
-      return Boolean((resolved.existing?.modelOverride as string | undefined)?.trim());
+      const entry = SessionStore.get(storePath, sessionKey);
+      return Boolean((entry?.modelOverride as string | undefined)?.trim());
     } catch {
       return false;
     }

@@ -11,11 +11,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
-import {
-  loadSessionStore,
-  resolveSessionStoreEntry,
-  updateSessionStore,
-} from "openclaw/plugin-sdk/config-runtime";
+import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 import type { PromptConfig } from "./prompt-config.js";
 import { getEffectiveSkillsConfig } from "./prompt-config.js";
 import { getSearchIndex, type SearchableSkill } from "./skills-sync.js";
@@ -57,14 +53,8 @@ function storePathForAgent(agentId: string): string {
 export function getLoadedSkills(agentId: string, sessionKey: string): string[] {
   if (!agentId || !sessionKey) return [];
   try {
-    // Cast: see getLoadedTools -- G1 dist supports readonlyView, installed
-    // openclaw type package lags; older gateways ignore the option safely.
-    const store = loadSessionStore(
-      storePathForAgent(agentId),
-      { readonlyView: true } as { skipCache?: boolean },
-    );
-    const resolved = resolveSessionStoreEntry({ store, sessionKey });
-    return [...(resolved.existing?.loadedSkills ?? [])];
+    const entry = SessionStore.get(storePathForAgent(agentId), sessionKey);
+    return [...(entry?.loadedSkills ?? [])];
   } catch {
     return [];
   }
@@ -85,18 +75,14 @@ export async function loadSkill(
 ): Promise<"added" | "present" | "no-entry"> {
   if (!agentId || !sessionKey || !skillName) return "no-entry";
   let result: "added" | "present" | "no-entry" = "no-entry";
-  await updateSessionStore(storePathForAgent(agentId), (store) => {
-    const resolved = resolveSessionStoreEntry({ store, sessionKey });
-    const existing = resolved.existing;
-    if (!existing) return;
+  await SessionStore.update(storePathForAgent(agentId), sessionKey, async (existing) => {
     const current = new Set(existing.loadedSkills ?? []);
     if (current.has(skillName)) {
       result = "present";
-      return;
+      return null;
     }
-    const next = [...(existing.loadedSkills ?? []), skillName];
     result = "added";
-    store[resolved.normalizedKey] = { ...existing, loadedSkills: next, updatedAt: Date.now() };
+    return { loadedSkills: [...(existing.loadedSkills ?? []), skillName], updatedAt: Date.now() };
   });
   return result;
 }
@@ -114,14 +100,15 @@ export async function unloadSkill(
 ): Promise<boolean> {
   if (!agentId || !sessionKey || !skillName) return false;
   let removed = false;
-  await updateSessionStore(storePathForAgent(agentId), (store) => {
-    const resolved = resolveSessionStoreEntry({ store, sessionKey });
-    const existing = resolved.existing;
-    if (!existing?.loadedSkills?.length) return;
-    if (!existing.loadedSkills.includes(skillName)) return;
-    const next = existing.loadedSkills.filter((n) => n !== skillName);
+  await SessionStore.update(storePathForAgent(agentId), sessionKey, async (existing) => {
+    if (!existing.loadedSkills?.length || !existing.loadedSkills.includes(skillName)) {
+      return null;
+    }
     removed = true;
-    store[resolved.normalizedKey] = { ...existing, loadedSkills: next, updatedAt: Date.now() };
+    return {
+      loadedSkills: existing.loadedSkills.filter((n) => n !== skillName),
+      updatedAt: Date.now(),
+    };
   });
   return removed;
 }
