@@ -76,6 +76,7 @@ export type {
   TtsConfig,
 } from "../config/types.js";
 export {
+  getSessionEntry,
   loadSessionStore,
   readSessionUpdatedAt,
   recordSessionMetaFromInbound,

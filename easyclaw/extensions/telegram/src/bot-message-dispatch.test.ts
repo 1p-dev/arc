@@ -36,7 +36,7 @@ const buildModelsProviderData = vi.hoisted(() =>
 );
 const listSkillCommandsForAgents = vi.hoisted(() => vi.fn(() => []));
 const wasSentByBot = vi.hoisted(() => vi.fn(() => false));
-const loadSessionStore = vi.hoisted(() => vi.fn());
+const getSessionEntry = vi.hoisted(() => vi.fn());
 const resolveStorePath = vi.hoisted(() => vi.fn(() => "/tmp/sessions.json"));
 const generateTopicLabel = vi.hoisted(() => vi.fn());
 
@@ -78,7 +78,7 @@ vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => {
   return {
     ...actual,
     loadConfig,
-    loadSessionStore,
+    getSessionEntry,
     resolveStorePath,
   };
 });
@@ -97,7 +97,7 @@ let dispatchTelegramMessage: typeof import("./bot-message-dispatch.js").dispatch
 const telegramDepsForTest: TelegramBotDeps = {
   loadConfig: loadConfig as TelegramBotDeps["loadConfig"],
   resolveStorePath: resolveStorePath as TelegramBotDeps["resolveStorePath"],
-  loadSessionStore: loadSessionStore as TelegramBotDeps["loadSessionStore"],
+  getSessionEntry: getSessionEntry as TelegramBotDeps["getSessionEntry"],
   readChannelAllowFromStore:
     readChannelAllowFromStore as TelegramBotDeps["readChannelAllowFromStore"],
   upsertChannelPairingRequest:
@@ -142,7 +142,7 @@ describe("dispatchTelegramMessage draft streaming", () => {
     buildModelsProviderData.mockClear();
     listSkillCommandsForAgents.mockClear();
     wasSentByBot.mockClear();
-    loadSessionStore.mockClear();
+    getSessionEntry.mockClear();
     resolveStorePath.mockClear();
     generateTopicLabel.mockClear();
     loadConfig.mockReturnValue({});
@@ -151,7 +151,7 @@ describe("dispatchTelegramMessage draft streaming", () => {
       counts: { block: 0, final: 0, tool: 0 },
     });
     resolveStorePath.mockReturnValue("/tmp/sessions.json");
-    loadSessionStore.mockReturnValue({});
+    getSessionEntry.mockReturnValue(undefined);
     generateTopicLabel.mockResolvedValue("Topic label");
   });
 
@@ -262,9 +262,7 @@ describe("dispatchTelegramMessage draft streaming", () => {
   }
 
   function createReasoningStreamContext(): TelegramMessageContext {
-    loadSessionStore.mockReturnValue({
-      s1: { reasoningLevel: "stream" },
-    });
+    getSessionEntry.mockReturnValue({ reasoningLevel: "stream" });
     return createContext({
       ctxPayload: { SessionKey: "s1" } as unknown as TelegramMessageContext["ctxPayload"],
     });
@@ -463,9 +461,7 @@ describe("dispatchTelegramMessage draft streaming", () => {
   });
 
   it("keeps block streaming enabled when session reasoning level is on", async () => {
-    loadSessionStore.mockReturnValue({
-      s1: { reasoningLevel: "on" },
-    });
+    getSessionEntry.mockReturnValue({ reasoningLevel: "on" });
     dispatchReplyWithBufferedBlockDispatcher.mockImplementation(async ({ dispatcherOptions }) => {
       await dispatcherOptions.deliver({ text: "Reasoning:\n_step_" }, { kind: "block" });
       await dispatcherOptions.deliver({ text: "Hello" }, { kind: "final" });
@@ -487,7 +483,7 @@ describe("dispatchTelegramMessage draft streaming", () => {
         }),
       }),
     );
-    expect(loadSessionStore).toHaveBeenCalledWith("/tmp/sessions.json", { skipCache: true });
+    expect(getSessionEntry).toHaveBeenCalledWith("/tmp/sessions.json", "s1");
     expect(deliverReplies).toHaveBeenCalledWith(
       expect.objectContaining({
         replies: [expect.objectContaining({ text: "Reasoning:\n> _step_" })],
@@ -496,9 +492,7 @@ describe("dispatchTelegramMessage draft streaming", () => {
   });
 
   it("streams reasoning draft updates even when answer stream mode is off", async () => {
-    loadSessionStore.mockReturnValue({
-      s1: { reasoningLevel: "stream" },
-    });
+    getSessionEntry.mockReturnValue({ reasoningLevel: "stream" });
     const reasoningDraftStream = createDraftStream(111);
     createTelegramDraftStream.mockImplementationOnce(() => reasoningDraftStream);
     dispatchReplyWithBufferedBlockDispatcher.mockImplementation(
@@ -519,7 +513,7 @@ describe("dispatchTelegramMessage draft streaming", () => {
 
     expect(createTelegramDraftStream).toHaveBeenCalledTimes(1);
     expect(reasoningDraftStream.update).toHaveBeenCalledWith("Reasoning:\n> _step_");
-    expect(loadSessionStore).toHaveBeenCalledWith("/tmp/sessions.json", { skipCache: true });
+    expect(getSessionEntry).toHaveBeenCalledWith("/tmp/sessions.json", "s1");
   });
 
   it("does not overwrite finalized preview when additional final payloads are sent", async () => {
@@ -2420,7 +2414,7 @@ describe("dispatchTelegramMessage draft streaming", () => {
 
   it("uses resolved DM config for auto-topic-label overrides", async () => {
     dispatchReplyWithBufferedBlockDispatcher.mockResolvedValue({ queuedFinal: true });
-    loadSessionStore.mockReturnValue({ s1: {} });
+    getSessionEntry.mockReturnValue({});
     const bot = createBot();
 
     await dispatchWithContext({

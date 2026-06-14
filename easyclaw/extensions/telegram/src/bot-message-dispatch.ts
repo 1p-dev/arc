@@ -13,11 +13,7 @@ import {
 } from "openclaw/plugin-sdk/channel-feedback";
 import { createChannelReplyPipeline } from "openclaw/plugin-sdk/channel-reply-pipeline";
 import { resolveMarkdownTableMode } from "openclaw/plugin-sdk/config-runtime";
-import {
-  loadSessionStore,
-  resolveSessionStoreEntry,
-  resolveStorePath,
-} from "openclaw/plugin-sdk/config-runtime";
+import { getSessionEntry, resolveStorePath } from "openclaw/plugin-sdk/config-runtime";
 import type {
   OpenClawConfig,
   ReplyToMode,
@@ -135,10 +131,7 @@ function resolveTelegramReasoningLevel(params: {
   }
   try {
     const storePath = telegramDeps.resolveStorePath(cfg.session?.store, { agentId });
-    const store = (telegramDeps.loadSessionStore ?? loadSessionStore)(storePath, {
-      skipCache: true,
-    });
-    const entry = resolveSessionStoreEntry({ store, sessionKey }).existing;
+    const entry = (telegramDeps.getSessionEntry ?? getSessionEntry)(storePath, sessionKey);
     const level = entry?.reasoningLevel;
     if (level === "on" || level === "stream") {
       return level;
@@ -554,12 +547,9 @@ export const dispatchTelegramMessage = async ({
       const storePath = telegramDeps.resolveStorePath(cfg.session?.store, {
         agentId: route.agentId,
       });
-      const store = (telegramDeps.loadSessionStore ?? loadSessionStore)(storePath, {
-        skipCache: true,
-      });
       const sessionKey = ctxPayload.SessionKey;
       if (sessionKey) {
-        const entry = resolveSessionStoreEntry({ store, sessionKey }).existing;
+        const entry = (telegramDeps.getSessionEntry ?? getSessionEntry)(storePath, sessionKey);
         isFirstTurnInSession = !entry?.systemSent;
       } else {
         logVerbose("auto-topic-label: SessionKey is absent, skipping first-turn detection");

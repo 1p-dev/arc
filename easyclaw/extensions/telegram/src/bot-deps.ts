@@ -3,7 +3,7 @@ import {
   listSkillCommandsForAgents,
 } from "openclaw/plugin-sdk/command-auth";
 import { loadConfig, resolveStorePath } from "openclaw/plugin-sdk/config-runtime";
-import { loadSessionStore } from "openclaw/plugin-sdk/config-runtime";
+import { getSessionEntry } from "openclaw/plugin-sdk/config-runtime";
 import { readChannelAllowFromStore } from "openclaw/plugin-sdk/conversation-runtime";
 import { upsertChannelPairingRequest } from "openclaw/plugin-sdk/conversation-runtime";
 import { enqueueSystemEvent } from "openclaw/plugin-sdk/infra-runtime";
@@ -17,7 +17,7 @@ import { wasSentByBot } from "./sent-message-cache.js";
 export type TelegramBotDeps = {
   loadConfig: typeof loadConfig;
   resolveStorePath: typeof resolveStorePath;
-  loadSessionStore?: typeof loadSessionStore;
+  getSessionEntry?: typeof getSessionEntry;
   readChannelAllowFromStore: typeof readChannelAllowFromStore;
   upsertChannelPairingRequest: typeof upsertChannelPairingRequest;
   enqueueSystemEvent: typeof enqueueSystemEvent;
@@ -42,8 +42,8 @@ export const defaultTelegramBotDeps: TelegramBotDeps = {
   get readChannelAllowFromStore() {
     return readChannelAllowFromStore;
   },
-  get loadSessionStore() {
-    return loadSessionStore;
+  get getSessionEntry() {
+    return getSessionEntry;
   },
   get upsertChannelPairingRequest() {
     return upsertChannelPairingRequest;
