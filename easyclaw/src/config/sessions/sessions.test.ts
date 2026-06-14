@@ -31,6 +31,10 @@ function useTempSessionsFixture(prefix: string) {
   let sessionsDir = "";
 
   beforeEach(() => {
+    // Reset the shared in-memory session DB + migration markers so each test's
+    // freshly written sessions.json is re-imported (all fixtures share agent
+    // namespace "main" under one :memory: DB).
+    clearSessionStoreCacheForTest();
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
     sessionsDir = path.join(tempDir, "agents", "main", "sessions");
     fs.mkdirSync(sessionsDir, { recursive: true });
@@ -38,6 +42,7 @@ function useTempSessionsFixture(prefix: string) {
   });
 
   afterEach(() => {
+    clearSessionStoreCacheForTest();
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 

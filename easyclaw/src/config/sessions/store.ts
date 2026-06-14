@@ -15,18 +15,20 @@ import {
   normalizeSessionDeliveryFields,
   type DeliveryContext,
 } from "../../utils/delivery-context.js";
-import { getFileStatSnapshot } from "../cache-utils.js";
 import { enforceSessionDiskBudget, type SessionDiskBudgetSweepResult } from "./disk-budget.js";
 import { deriveSessionMetaPatch } from "./metadata.js";
 import {
-  clearSessionStoreCaches,
-  dropSessionStoreObjectCache,
-  getSerializedSessionStore,
-  isSessionStoreCacheEnabled,
-  readSessionStoreCache,
-  setSerializedSessionStore,
-  writeSessionStoreCache,
-} from "./store-cache.js";
+  closeSessionsDb,
+  dbDeleteKeys,
+  dbGetMeta,
+  dbReadAllEntries,
+  dbReadEntry,
+  dbReplaceAllEntries,
+  dbSetMeta,
+  dbUpsertEntry,
+  migrationMarkerKey,
+  sessionsDbReady,
+} from "./sessions-db.js";
 import {
   capEntryCount,
   getActiveSessionMaintenanceWarning,
@@ -150,7 +152,9 @@ function normalizeSessionStore(store: Record<string, SessionEntry>): void {
 }
 
 export function clearSessionStoreCacheForTest(): void {
-  clearSessionStoreCaches();
+  closeSessionsDb();
+  sessionStoreMigrationChecked.clear();
+  sessionStoreFileFallback.clear();
   for (const queue of LOCK_QUEUES.values()) {
     for (const task of queue.pending) {
       task.reject(new Error("session store queue cleared for test"));
@@ -178,54 +182,30 @@ type LoadSessionStoreOptions = {
   readonlyView?: boolean;
 };
 
-export function loadSessionStore(
-  storePath: string,
-  opts: LoadSessionStoreOptions = {},
-): Record<string, SessionEntry> {
-  // Check cache first if enabled
-  if (!opts.skipCache && isSessionStoreCacheEnabled()) {
-    const currentFileStat = getFileStatSnapshot(storePath);
-    const cached = readSessionStoreCache({
-      storePath,
-      mtimeMs: currentFileStat?.mtimeMs,
-      sizeBytes: currentFileStat?.sizeBytes,
-      readonlyView: opts.readonlyView,
-    });
-    if (cached) {
-      return cached;
-    }
-  }
-
-  // Cache miss or disabled - load from disk.
-  // Retry up to 3 times when the file is empty or unparseable.  On Windows the
-  // temp-file + rename write is not fully atomic: a concurrent reader can briefly
-  // observe a 0-byte file (between truncate and write) or a stale/locked state.
-  // A short synchronous backoff (50 ms via `Atomics.wait`) is enough for the
-  // writer to finish.
+/**
+ * Read the legacy JSON file store. Used as the fail-open fallback when the
+ * SQLite store cannot open, and by the one-time JSON->DB import. Retries up to 3
+ * times on Windows where the temp-file + rename write is not fully atomic (a
+ * reader can briefly see a 0-byte or locked file); a short synchronous backoff
+ * lets the writer finish.
+ */
+export function loadSessionStoreFromFile(storePath: string): Record<string, SessionEntry> {
   let store: Record<string, SessionEntry> = {};
-  let fileStat = getFileStatSnapshot(storePath);
-  let mtimeMs = fileStat?.mtimeMs;
-  let serializedFromDisk: string | undefined;
   const maxReadAttempts = process.platform === "win32" ? 3 : 1;
   const retryBuf = maxReadAttempts > 1 ? new Int32Array(new SharedArrayBuffer(4)) : undefined;
   for (let attempt = 0; attempt < maxReadAttempts; attempt++) {
     try {
       const raw = fs.readFileSync(storePath, "utf-8");
       if (raw.length === 0 && attempt < maxReadAttempts - 1) {
-        // File is empty — likely caught mid-write; retry after a brief pause.
         Atomics.wait(retryBuf!, 0, 0, 50);
         continue;
       }
       const parsed = JSON.parse(raw);
       if (isSessionStoreRecord(parsed)) {
         store = parsed;
-        serializedFromDisk = raw;
       }
-      fileStat = getFileStatSnapshot(storePath) ?? fileStat;
-      mtimeMs = fileStat?.mtimeMs;
       break;
     } catch {
-      // File missing, locked, or transiently corrupt — retry on Windows.
       if (attempt < maxReadAttempts - 1) {
         Atomics.wait(retryBuf!, 0, 0, 50);
         continue;
@@ -233,26 +213,150 @@ export function loadSessionStore(
       // Final attempt failed; proceed with an empty store.
     }
   }
-  if (serializedFromDisk !== undefined) {
-    setSerializedSessionStore(storePath, serializedFromDisk);
-  } else {
-    setSerializedSessionStore(storePath, undefined);
-  }
+  return store;
+}
 
+/**
+ * Read the whole session store as a map. SURVIVES only for genuine needs-all
+ * callers (listing, sweeps, maintenance) -- at 100k+ sessions this is paginated
+ * via the provider's `list`. Hot paths must use the point-query helpers
+ * (`resolveEntryFromDb` / `updateSessionStoreEntry`), never this. The DB returns
+ * a fresh object per row, so no defensive clone is needed; `skipCache` /
+ * `readonlyView` are obsolete no-ops (the DB is the cache).
+ */
+export function loadSessionStore(
+  storePath: string,
+  opts: LoadSessionStoreOptions = {},
+): Record<string, SessionEntry> {
+  void opts;
+  const store = dbActiveFor(storePath)
+    ? dbReadAllEntries(storePath)
+    : loadSessionStoreFromFile(storePath);
   applySessionStoreMigrations(store);
+  return store;
+}
 
-  // Cache the result if caching is enabled
-  if (!opts.skipCache && isSessionStoreCacheEnabled()) {
-    writeSessionStoreCache({
-      storePath,
-      store,
-      mtimeMs,
-      sizeBytes: fileStat?.sizeBytes,
-      serialized: serializedFromDisk,
-    });
+/**
+ * Resolve a single entry by key via a point query (O(1)) -- the scale-safe
+ * replacement for `loadSessionStore` + `resolveSessionStoreEntry` on the hot
+ * path. Post-migration every key is normalised, so the normalised lookup hits;
+ * the trimmed-key fallback covers any pre-normalisation straggler.
+ */
+function resolveEntryFromDb(
+  storePath: string,
+  sessionKey: string,
+): { normalizedKey: string; existing: SessionEntry | undefined; legacyKeys: string[] } {
+  if (!dbActiveFor(storePath)) {
+    // File backend (SQLite down / migration fell back): resolve against the file.
+    const store = loadSessionStore(storePath);
+    const r = resolveSessionStoreEntry({ store, sessionKey });
+    return { normalizedKey: r.normalizedKey, existing: r.existing, legacyKeys: r.legacyKeys };
   }
+  const trimmed = sessionKey.trim();
+  const normalizedKey = normalizeStoreSessionKey(trimmed);
+  let existing = dbReadEntry(storePath, normalizedKey);
+  const legacyKeys: string[] = [];
+  if (!existing && trimmed !== normalizedKey) {
+    const alt = dbReadEntry(storePath, trimmed);
+    if (alt) {
+      existing = alt;
+      legacyKeys.push(trimmed);
+    }
+  }
+  return { normalizedKey, existing, legacyKeys };
+}
 
-  return structuredClone(store);
+/**
+ * Rebuild a store map keyed strictly by normalised session keys, collapsing any
+ * case-variant duplicates (newest `updatedAt` wins). The DB must only ever hold
+ * normalised keys so the point-query path (`resolveEntryFromDb`) is an exact O(1)
+ * lookup -- the old whole-map read scanned case-insensitively; we move that work
+ * to write time instead.
+ */
+function collapseToNormalizedKeys(
+  store: Record<string, SessionEntry>,
+): Record<string, SessionEntry> {
+  const out: Record<string, SessionEntry> = {};
+  for (const [key, entry] of Object.entries(store)) {
+    if (!entry) {
+      continue;
+    }
+    const nk = normalizeStoreSessionKey(key);
+    const prev = out[nk];
+    if (!prev || (entry.updatedAt ?? 0) >= (prev.updatedAt ?? 0)) {
+      out[nk] = entry;
+    }
+  }
+  return out;
+}
+
+// ── One-time, gated JSON -> SQLite migration (per agent store path) ──────────
+
+const sessionStoreMigrationChecked = new Set<string>();
+const sessionStoreFileFallback = new Set<string>();
+
+/**
+ * Import a legacy `sessions.json` into SQLite exactly once per store path, gated
+ * by a marker row so it never re-runs (same discipline as the auth single-store
+ * migration). Synchronous, so it cannot interleave on the event loop; atomic
+ * (one reconcile transaction); and fail-open -- any failure drops this path to
+ * the file backend and leaves `sessions.json` untouched, so no data is lost and
+ * the gateway never crash-loops. On success the JSON is renamed to
+ * `.premigration.bak` (kept, never deleted).
+ */
+function ensureSessionStoreMigrated(storePath: string): void {
+  if (sessionStoreMigrationChecked.has(storePath) || sessionStoreFileFallback.has(storePath)) {
+    return;
+  }
+  sessionStoreMigrationChecked.add(storePath);
+  try {
+    if (dbGetMeta(migrationMarkerKey(storePath))) {
+      return; // already migrated in a prior boot
+    }
+    let fileStore: Record<string, SessionEntry> | undefined;
+    try {
+      if (fs.statSync(storePath).isFile()) {
+        fileStore = loadSessionStoreFromFile(storePath);
+      }
+    } catch {
+      // no legacy file -- nothing to import (fresh install)
+    }
+    const hasEntries = !!fileStore && Object.keys(fileStore).length > 0;
+    if (fileStore && hasEntries) {
+      applySessionStoreMigrations(fileStore);
+      normalizeSessionStore(fileStore);
+      dbReplaceAllEntries(storePath, collapseToNormalizedKeys(fileStore));
+    }
+    dbSetMeta(migrationMarkerKey(storePath), new Date().toISOString());
+    if (hasEntries) {
+      try {
+        fs.renameSync(storePath, `${storePath}.premigration.bak`);
+      } catch {
+        // rename failure is harmless: the marker means we will not re-import.
+      }
+    }
+  } catch (err) {
+    sessionStoreMigrationChecked.delete(storePath);
+    sessionStoreFileFallback.add(storePath);
+    log.warn(
+      `session store migration failed for ${storePath}; using file fallback: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    );
+  }
+}
+
+/**
+ * Whether the SQLite backend is active for this store path. Triggers the
+ * one-time migration on first access; returns false (file backend) when SQLite
+ * is unavailable or the migration failed for this path.
+ */
+function dbActiveFor(storePath: string): boolean {
+  if (!sessionsDbReady()) {
+    return false;
+  }
+  ensureSessionStoreMigrated(storePath);
+  return !sessionStoreFileFallback.has(storePath);
 }
 
 export function readSessionUpdatedAt(params: {
@@ -260,9 +364,7 @@ export function readSessionUpdatedAt(params: {
   sessionKey: string;
 }): number | undefined {
   try {
-    const store = loadSessionStore(params.storePath);
-    const resolved = resolveSessionStoreEntry({ store, sessionKey: params.sessionKey });
-    return resolved.existing?.updatedAt;
+    return resolveEntryFromDb(params.storePath, params.sessionKey).existing?.updatedAt;
   } catch {
     return undefined;
   }
@@ -308,26 +410,6 @@ type SaveSessionStoreOptions = {
   /** Optional overrides used by maintenance commands. */
   maintenanceOverride?: Partial<ResolvedSessionMaintenanceConfig>;
 };
-
-function updateSessionStoreWriteCaches(params: {
-  storePath: string;
-  store: Record<string, SessionEntry>;
-  serialized: string;
-}): void {
-  const fileStat = getFileStatSnapshot(params.storePath);
-  setSerializedSessionStore(params.storePath, params.serialized);
-  if (!isSessionStoreCacheEnabled()) {
-    dropSessionStoreObjectCache(params.storePath);
-    return;
-  }
-  writeSessionStoreCache({
-    storePath: params.storePath,
-    store: params.store,
-    mtimeMs: fileStat?.mtimeMs,
-    sizeBytes: fileStat?.sizeBytes,
-    serialized: params.serialized,
-  });
-}
 
 function resolveMutableSessionStoreKey(
   store: Record<string, SessionEntry>,
@@ -504,56 +586,23 @@ async function saveSessionStoreUnlocked(
     }
   }
 
-  await fs.promises.mkdir(path.dirname(storePath), { recursive: true });
-  const json = JSON.stringify(store, null, 2);
-  if (getSerializedSessionStore(storePath) === json) {
-    updateSessionStoreWriteCaches({ storePath, store, serialized: json });
+  const normalizedStore = collapseToNormalizedKeys(store);
+  if (dbActiveFor(storePath)) {
+    // Reconcile the (rare) whole-store write: upsert present rows, delete absent.
+    // The hot single-entry path never reaches here -- it uses dbUpsertEntry.
+    dbReplaceAllEntries(storePath, normalizedStore);
     return;
   }
 
-  // Windows: keep retry semantics because rename can fail while readers hold locks.
-  if (process.platform === "win32") {
-    for (let i = 0; i < 5; i++) {
-      try {
-        await writeSessionStoreAtomic({ storePath, store, serialized: json });
-        return;
-      } catch (err) {
-        const code = getErrorCode(err);
-        if (code === "ENOENT") {
-          return;
-        }
-        if (i < 4) {
-          await new Promise((r) => setTimeout(r, 50 * (i + 1)));
-          continue;
-        }
-        // Final attempt failed — skip this save. The write lock ensures
-        // the next save will retry with fresh data. Log for diagnostics.
-        log.warn(`atomic write failed after 5 attempts: ${storePath}`);
-      }
-    }
-    return;
-  }
-
+  // Fail-open: SQLite unavailable -> persist to the legacy JSON file so a
+  // degraded boot does not lose data. The write lock serialises this.
   try {
-    await writeSessionStoreAtomic({ storePath, store, serialized: json });
+    await fs.promises.mkdir(path.dirname(storePath), { recursive: true });
+    await writeTextAtomic(storePath, JSON.stringify(normalizedStore), { mode: 0o600 });
   } catch (err) {
-    const code = getErrorCode(err);
-
-    if (code === "ENOENT") {
-      // In tests the temp session-store directory may be deleted while writes are in-flight.
-      // Best-effort: try a direct write (recreating the parent dir), otherwise ignore.
-      try {
-        await writeSessionStoreAtomic({ storePath, store, serialized: json });
-      } catch (err2) {
-        const code2 = getErrorCode(err2);
-        if (code2 === "ENOENT") {
-          return;
-        }
-        throw err2;
-      }
+    if (getErrorCode(err) === "ENOENT") {
       return;
     }
-
     throw err;
   }
 }
@@ -574,8 +623,10 @@ export async function updateSessionStore<T>(
   opts?: SaveSessionStoreOptions,
 ): Promise<T> {
   return await withSessionStoreLock(storePath, async () => {
-    // Always re-read inside the lock to avoid clobbering concurrent writers.
-    const store = loadSessionStore(storePath, { skipCache: true });
+    // Re-read inside the lock to avoid clobbering concurrent writers. Backed by
+    // the DB; the generic whole-map mutator is the rare/Phase-2 path -- single-
+    // entry callers go through updateSessionStoreEntry (one-row point write).
+    const store = loadSessionStore(storePath);
     const previousAcpByKey = collectAcpMetadataSnapshot(store);
     const result = await mutator(store);
     preserveExistingAcpMetadata({
@@ -651,33 +702,30 @@ export function archiveRemovedSessionTranscripts(params: {
   return archivedDirs;
 }
 
-async function writeSessionStoreAtomic(params: {
-  storePath: string;
-  store: Record<string, SessionEntry>;
-  serialized: string;
-}): Promise<void> {
-  await writeTextAtomic(params.storePath, params.serialized, { mode: 0o600 });
-  updateSessionStoreWriteCaches({
-    storePath: params.storePath,
-    store: params.store,
-    serialized: params.serialized,
-  });
-}
-
 async function persistResolvedSessionEntry(params: {
   storePath: string;
-  store: Record<string, SessionEntry>;
-  resolved: ReturnType<typeof resolveSessionStoreEntry>;
+  resolved: { normalizedKey: string; legacyKeys: string[] };
   next: SessionEntry;
 }): Promise<SessionEntry> {
-  params.store[params.resolved.normalizedKey] = params.next;
-  for (const legacyKey of params.resolved.legacyKeys) {
-    delete params.store[legacyKey];
+  const normalized = normalizeSessionEntryDelivery(normalizeSessionRuntimeModelFields(params.next));
+  if (dbActiveFor(params.storePath)) {
+    // O(1) hot-path write: one row, plus collapse any legacy-cased key.
+    dbUpsertEntry(params.storePath, params.resolved.normalizedKey, normalized);
+    if (params.resolved.legacyKeys.length > 0) {
+      dbDeleteKeys(params.storePath, params.resolved.legacyKeys);
+    }
+    return normalized;
   }
-  await saveSessionStoreUnlocked(params.storePath, params.store, {
+  // Fail-open: degraded whole-store file write when SQLite is unavailable.
+  const store = loadSessionStore(params.storePath);
+  store[params.resolved.normalizedKey] = normalized;
+  for (const legacyKey of params.resolved.legacyKeys) {
+    delete store[legacyKey];
+  }
+  await saveSessionStoreUnlocked(params.storePath, store, {
     activeSessionKey: params.resolved.normalizedKey,
   });
-  return params.next;
+  return normalized;
 }
 
 function lockTimeoutError(storePath: string): Error {
@@ -789,8 +837,7 @@ export async function updateSessionStoreEntry(params: {
 }): Promise<SessionEntry | null> {
   const { storePath, sessionKey, update } = params;
   return await withSessionStoreLock(storePath, async () => {
-    const store = loadSessionStore(storePath, { skipCache: true });
-    const resolved = resolveSessionStoreEntry({ store, sessionKey });
+    const resolved = resolveEntryFromDb(storePath, sessionKey);
     const existing = resolved.existing;
     if (!existing) {
       return null;
@@ -800,12 +847,7 @@ export async function updateSessionStoreEntry(params: {
       return existing;
     }
     const next = mergeSessionEntry(existing, patch);
-    return await persistResolvedSessionEntry({
-      storePath,
-      store,
-      resolved,
-      next,
-    });
+    return await persistResolvedSessionEntry({ storePath, resolved, next });
   });
 }
 
@@ -818,42 +860,32 @@ export async function recordSessionMetaFromInbound(params: {
 }): Promise<SessionEntry | null> {
   const { storePath, sessionKey, ctx } = params;
   const createIfMissing = params.createIfMissing ?? true;
-  return await updateSessionStore(
-    storePath,
-    (store) => {
-      const resolved = resolveSessionStoreEntry({ store, sessionKey });
-      const existing = resolved.existing;
-      const patch = deriveSessionMetaPatch({
-        ctx,
-        sessionKey: resolved.normalizedKey,
-        existing,
-        groupResolution: params.groupResolution,
-      });
-      if (!patch) {
-        if (existing && resolved.legacyKeys.length > 0) {
-          store[resolved.normalizedKey] = existing;
-          for (const legacyKey of resolved.legacyKeys) {
-            delete store[legacyKey];
-          }
-        }
-        return existing ?? null;
+  return await withSessionStoreLock(storePath, async () => {
+    const resolved = resolveEntryFromDb(storePath, sessionKey);
+    const existing = resolved.existing;
+    const patch = deriveSessionMetaPatch({
+      ctx,
+      sessionKey: resolved.normalizedKey,
+      existing,
+      groupResolution: params.groupResolution,
+    });
+    if (!patch) {
+      // Nothing to merge, but still collapse any legacy-cased key onto normalised.
+      if (existing && resolved.legacyKeys.length > 0) {
+        return await persistResolvedSessionEntry({ storePath, resolved, next: existing });
       }
-      if (!existing && !createIfMissing) {
-        return null;
-      }
-      const next = existing
-        ? // Inbound metadata updates must not refresh activity timestamps;
-          // idle reset evaluation relies on updatedAt from actual session turns.
-          mergeSessionEntryPreserveActivity(existing, patch)
-        : mergeSessionEntry(existing, patch);
-      store[resolved.normalizedKey] = next;
-      for (const legacyKey of resolved.legacyKeys) {
-        delete store[legacyKey];
-      }
-      return next;
-    },
-    { activeSessionKey: normalizeStoreSessionKey(sessionKey) },
-  );
+      return existing ?? null;
+    }
+    if (!existing && !createIfMissing) {
+      return null;
+    }
+    const next = existing
+      ? // Inbound metadata updates must not refresh activity timestamps;
+        // idle reset evaluation relies on updatedAt from actual session turns.
+        mergeSessionEntryPreserveActivity(existing, patch)
+      : mergeSessionEntry(existing, patch);
+    return await persistResolvedSessionEntry({ storePath, resolved, next });
+  });
 }
 
 export async function updateLastRoute(params: {
@@ -869,8 +901,7 @@ export async function updateLastRoute(params: {
 }) {
   const { storePath, sessionKey, channel, to, accountId, threadId, ctx } = params;
   return await withSessionStoreLock(storePath, async () => {
-    const store = loadSessionStore(storePath);
-    const resolved = resolveSessionStoreEntry({ store, sessionKey });
+    const resolved = resolveEntryFromDb(storePath, sessionKey);
     const existing = resolved.existing;
     const now = Date.now();
     const explicitContext = normalizeDeliveryContext(params.deliveryContext);
@@ -929,11 +960,6 @@ export async function updateLastRoute(params: {
       existing,
       metaPatch ? { ...basePatch, ...metaPatch } : basePatch,
     );
-    return await persistResolvedSessionEntry({
-      storePath,
-      store,
-      resolved,
-      next,
-    });
+    return await persistResolvedSessionEntry({ storePath, resolved, next });
   });
 }
