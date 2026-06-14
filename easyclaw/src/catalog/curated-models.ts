@@ -1,16 +1,20 @@
-// THE curated model catalogue -- single source of truth for both surfaces:
+// THE curated model catalogue -- the gateway-owned single source of truth.
 //
-//   display  -- this extension's provider catalog hooks feed the picker via
-//               `toModelEntry` (same package, plain relative import),
-//   dispatch -- plugin/src/inject-curated-models.ts writes complete provider
-//               model definitions into openclaw.json via `toModelDefinition`
-//               (the plugin is an esbuild bundle, so that import is inlined at
-//               build time -- no runtime cross-package resolution).
+// This lives in the gateway (easyclaw) and is exposed to plugins via the
+// plugin-SDK subpath `openclaw/plugin-sdk/curated-models`. Every consumer reads
+// THIS file (directly inside the gateway, or through that subpath):
 //
-// Historically these were two hand-synced copies ("keep in sync" comments);
-// any edit here now propagates to both. Ordering matters: the FIRST row of a
-// provider is its flagship (stale-pin rewrites and the router's implicit
-// default both rely on it). The picker itself re-sorts by release date.
+//   dispatch -- the boot injector (plugin/src/inject-curated-models.ts) writes
+//               complete provider model definitions into openclaw.json via
+//               `toModelDefinition`; the gateway's per-run registry construction
+//               registers the same curated providers (model-system v2).
+//   display  -- the easy-models provider plugin's catalog hooks feed the picker
+//               via `toModelEntry`.
+//
+// There is ONE copy: any edit here propagates to every surface. Ordering
+// matters: the FIRST row of a provider is its flagship (stale-pin rewrites and
+// the router's implicit default both rely on it). The picker re-sorts by
+// release date.
 //
 // Every row is FULLY fleshed out: real context windows, cost, capability
 // grades, release date, tagline (one-liner under the model in the chat
@@ -906,12 +910,20 @@ const DISABLED: CuratedModel[] = [
   },
 ];
 
-export const DISABLED_MODEL_IDS: readonly string[] = DISABLED.map(
-  (m) => `${m.provider}/${m.id}`,
-);
+export const DISABLED_MODEL_IDS: readonly string[] = DISABLED.map((m) => `${m.provider}/${m.id}`);
 
 /** True if `modelRef` (a `<provider>/<id>` ref or bare id) names a disabled model. */
 export function isDisabledModel(modelRef: string): boolean {
   const ref = modelRef.trim();
   return DISABLED.some((m) => ref === `${m.provider}/${m.id}` || ref === m.id);
 }
+
+// ── Curated id lists (flagship-first) ───────────────────────────────────────
+// Provider model-id lists in flagship-first order, derived from CURATED. The
+// stale-pin rewrite / flagship pick (model-routing-check.ts) and the per-run
+// registry construction (curated providers) read these. Defined on the
+// catalogue itself so they survive the eventual removal of the boot injector.
+export const CURATED_ANTHROPIC_MODELS: readonly string[] = CURATED.anthropic.map((m) => m.id);
+export const CURATED_OPENAI_MODELS: readonly string[] = CURATED.openai.map((m) => m.id);
+export const CURATED_CODEX_MODELS: readonly string[] = CURATED.codex.map((m) => m.id);
+export const CURATED_CLOUD_OLLAMA_MODELS: readonly string[] = CURATED.cloudOllama.map((m) => m.id);

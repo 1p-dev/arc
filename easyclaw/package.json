@@ -87,6 +87,10 @@
       "types": "./dist/plugin-sdk/config-runtime.d.ts",
       "default": "./dist/plugin-sdk/config-runtime.js"
     },
+    "./plugin-sdk/curated-models": {
+      "types": "./dist/plugin-sdk/curated-models.d.ts",
+      "default": "./dist/plugin-sdk/curated-models.js"
+    },
     "./plugin-sdk/session-transcript": {
       "types": "./dist/plugin-sdk/session-transcript.d.ts",
       "default": "./dist/plugin-sdk/session-transcript.js"

@@ -29,6 +29,10 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/conversation-runtime.js"),
       },
       {
+        find: /^openclaw\/plugin-sdk\/curated-models$/,
+        replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/curated-models.js"),
+      },
+      {
         find: /^openclaw\/plugin-sdk$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/index.js"),
       },

@@ -22,7 +22,7 @@ import {
   type CuratedModel,
   type CuratedModelEntry,
   toModelEntry,
-} from "./catalog.js";
+} from "openclaw/plugin-sdk/curated-models";
 
 
 // ── Curated allowlists (derived from catalog.ts; FIRST entry = flagship) ──
