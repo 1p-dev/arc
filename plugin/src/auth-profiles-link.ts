@@ -22,6 +22,22 @@ import { getCanonicalAuthDir, statePath } from "./openclaw-paths.js";
 
 const AUTH_PROFILE_FILENAME = "auth-profiles.json";
 
+/** Marker (under the agents root) that the one-time single-store migration ran.
+ * Bump the version suffix to force a fleet-wide re-run. */
+const SINGLE_STORE_MARKER = ".auth-single-store-migrated-v1";
+
+/**
+ * The single canonical auth store is the SYSTEM DEFAULT. Opt out only with an
+ * explicit `OPENCLAW_AUTH_SINGLE_STORE=0|false|off` (a safety kill-switch).
+ * Mirrors the gateway's `authSingleStoreEnabled` gate
+ * (`easyclaw/src/agents/auth-profiles/paths.ts`) so the plugin's symlink/
+ * migration behaviour agrees with the gateway's path resolution.
+ */
+export function isAuthSingleStore(): boolean {
+  const raw = process.env.OPENCLAW_AUTH_SINGLE_STORE?.trim().toLowerCase();
+  return raw !== "0" && raw !== "false" && raw !== "off";
+}
+
 /** Canonical auth-profiles.json -- the single source of truth. HOME-relative
  * by openclaw's design (see getCanonicalAuthDir docs). */
 function canonicalPath(): string {
@@ -124,6 +140,86 @@ export function ensureAuthProfileSymlinks(log?: { info(msg: string): void; warn(
   if (linked > 0 || log) {
     log?.info(`[auth-profiles-link] ${linked} file(s) symlinked, ${skipped} already linked (canonical: ${target})`);
   }
+}
+
+/**
+ * ONE-TIME migration of an old (symlink-centralised) install to the single
+ * canonical auth store. Folds every per-agent `auth-profiles.json`'s credentials
+ * into the canonical (so single-store, which reads ONLY the canonical, loses
+ * nothing), then writes a marker so this never re-runs on subsequent boots --
+ * the old per-boot symlink sweep is replaced by this one-shot. Idempotent and
+ * best-effort: a partial run simply retries next boot (no marker written).
+ *
+ * Per-agent files/symlinks are intentionally LEFT in place here (single-store
+ * ignores them); a later step removes them once the plugin write paths no longer
+ * target per-agent locations.
+ */
+export function migrateAuthProfilesToSingleStore(log?: {
+  info(msg: string): void;
+  warn(msg: string): void;
+}): void {
+  const agentsRoot = statePath("agents");
+  const marker = path.join(agentsRoot, SINGLE_STORE_MARKER);
+  try {
+    if (fs.existsSync(marker)) return; // already migrated -- never sweep every boot
+  } catch {
+    // fall through and attempt the migration
+  }
+
+  const target = canonicalPath();
+  if (!fs.existsSync(target)) {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, JSON.stringify({ version: 1, profiles: {} }, null, 2) + "\n", "utf-8");
+  }
+
+  let canonicalRealPath: string;
+  try {
+    canonicalRealPath = fs.realpathSync(target);
+  } catch {
+    canonicalRealPath = target;
+  }
+
+  let mergedStores = 0;
+  try {
+    const agents = fs.readdirSync(agentsRoot, { withFileTypes: true });
+    for (const entry of agents) {
+      if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+      for (const sub of ["", "agent"]) {
+        const dir = sub
+          ? path.join(agentsRoot, entry.name, sub)
+          : path.join(agentsRoot, entry.name);
+        const filePath = path.join(dir, AUTH_PROFILE_FILENAME);
+        try {
+          const stat = fs.lstatSync(filePath);
+          if (stat.isSymbolicLink()) continue; // a symlink already reaches the canonical
+          if (!stat.isFile()) continue;
+          if (fs.realpathSync(filePath) === canonicalRealPath) continue; // this IS the canonical
+          // A real per-agent store: fold its credentials into the canonical so
+          // single-store doesn't lose them, then leave the file (ignored).
+          mergeIntoCanonical(filePath, target);
+          mergedStores++;
+        } catch (err: any) {
+          if (err?.code !== "ENOENT") {
+            log?.warn(`[auth-single-store] could not merge ${filePath}: ${err}`);
+          }
+        }
+      }
+    }
+  } catch {
+    // agentsRoot missing (fresh install) -- nothing to merge.
+  }
+
+  try {
+    fs.writeFileSync(marker, `migrated ${new Date().toISOString()}\n`, "utf-8");
+  } catch (err) {
+    log?.warn(
+      `[auth-single-store] migration done but marker write failed (will retry next boot): ${err}`,
+    );
+    return;
+  }
+  log?.info(
+    `[auth-single-store] migrated to canonical store: merged ${mergedStores} per-agent store(s); marker written (won't re-run)`,
+  );
 }
 
 // ---------------------------------------------------------------------------

@@ -30,7 +30,7 @@ import {
 } from "./prompt-config.js";
 import { ensureDefaultGroup, ensureSecureDirectory, getAgentSecurityGroup, assignAgentToGroup, linkCredentials } from "./security-groups.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "./voice-config.js";
-import { ensureAuthProfileSymlink } from "./auth-profiles-link.js";
+import { ensureAuthProfileSymlink, isAuthSingleStore } from "./auth-profiles-link.js";
 import { applyDynamicTools, resolveTools, sameResolvedConfig, type ResolvedToolConfig, type ToolGroup } from "./agent-groups.js";
 import { getAgentToolConfig } from "./agent-tool-config.js";
 import { listToolsForAgent } from "./dynamic-tools/catalogue.js";
@@ -540,12 +540,16 @@ export async function ensureCoreAgents(
       log.warn(`agent-provision: failed to bootstrap workspace for '${def.id}': ${err}`);
     }
 
-    // Symlink auth-profiles.json to canonical file.
-    try {
-      ensureAuthProfileSymlink(agDir);
-      ensureAuthProfileSymlink(path.join(agDir, "agent"));
-    } catch (err) {
-      log.warn(`agent-provision: failed to symlink auth-profiles for '${def.id}': ${err}`);
+    // Symlink auth-profiles.json to the canonical file -- ONLY when single-store
+    // is opted out. With single-store (the default) every agent resolves the
+    // canonical directly, so a new agent needs no per-agent symlink.
+    if (!isAuthSingleStore()) {
+      try {
+        ensureAuthProfileSymlink(agDir);
+        ensureAuthProfileSymlink(path.join(agDir, "agent"));
+      } catch (err) {
+        log.warn(`agent-provision: failed to symlink auth-profiles for '${def.id}': ${err}`);
+      }
     }
 
     // Copy avatar into workspace
