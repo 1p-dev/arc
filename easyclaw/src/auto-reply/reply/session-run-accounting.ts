@@ -1,4 +1,5 @@
 import { deriveSessionTotalTokens, type NormalizedUsage } from "../../agents/usage.js";
+import type { SessionEntry } from "../../config/sessions.js";
 import { incrementCompactionCount } from "./session-updates.js";
 import { persistSessionUsageUpdate } from "./session-usage.js";
 
@@ -20,7 +21,7 @@ export async function persistRunSessionUsage(params: PersistRunSessionUsageParam
 
 export async function incrementRunCompactionCount(
   params: IncrementRunCompactionCountParams,
-): Promise<number | undefined> {
+): Promise<{ count: number; entry: SessionEntry } | undefined> {
   const tokensAfterCompaction = params.lastCallUsage
     ? deriveSessionTotalTokens({
         usage: params.lastCallUsage,

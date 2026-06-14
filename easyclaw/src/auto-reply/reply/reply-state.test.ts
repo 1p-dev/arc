@@ -407,13 +407,13 @@ describe("incrementCompactionCount", () => {
     const entry = { sessionId: "s1", updatedAt: Date.now(), compactionCount: 2 } as SessionEntry;
     const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
 
-    const count = await incrementCompactionCount({
+    const result = await incrementCompactionCount({
       sessionEntry: entry,
       sessionStore,
       sessionKey,
       storePath,
     });
-    expect(count).toBe(3);
+    expect(result?.count).toBe(3);
 
     const stored = loadSessionStore(storePath);
     expect(stored[sessionKey].compactionCount).toBe(3);
@@ -537,14 +537,14 @@ describe("incrementCompactionCount", () => {
     const entry = { sessionId: "s1", updatedAt: Date.now(), compactionCount: 2 } as SessionEntry;
     const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
 
-    const count = await incrementCompactionCount({
+    const result = await incrementCompactionCount({
       sessionEntry: entry,
       sessionStore,
       sessionKey,
       storePath,
       amount: 2,
     });
-    expect(count).toBe(4);
+    expect(result?.count).toBe(4);
 
     const stored = loadSessionStore(storePath);
     expect(stored[sessionKey].compactionCount).toBe(4);

@@ -346,7 +346,7 @@ export function createFollowupRunner(params: {
 
       if (autoCompactionCount > 0) {
         const previousSessionId = queued.run.sessionId;
-        const count = await incrementRunCompactionCount({
+        const compactionResult = await incrementRunCompactionCount({
           sessionEntry,
           sessionStore,
           sessionKey,
@@ -356,8 +356,9 @@ export function createFollowupRunner(params: {
           contextTokensUsed,
           newSessionId: runResult.meta?.agentMeta?.sessionId,
         });
-        const refreshedSessionEntry =
-          sessionKey && sessionStore ? sessionStore[sessionKey] : undefined;
+        const count = compactionResult?.count;
+        // B3: consume the returned entry rather than re-reading the shared map.
+        const refreshedSessionEntry = compactionResult?.entry;
         if (refreshedSessionEntry) {
           const queueKey = queued.run.sessionKey ?? sessionKey;
           if (queueKey) {

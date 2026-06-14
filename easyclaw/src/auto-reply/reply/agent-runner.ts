@@ -765,7 +765,7 @@ export async function runReplyAgent(params: {
 
     if (autoCompactionCount > 0) {
       const previousSessionId = activeSessionEntry?.sessionId ?? followupRun.run.sessionId;
-      const count = await incrementRunCompactionCount({
+      const compactionResult = await incrementRunCompactionCount({
         sessionEntry: activeSessionEntry,
         sessionStore: activeSessionStore,
         sessionKey,
@@ -775,8 +775,9 @@ export async function runReplyAgent(params: {
         contextTokensUsed,
         newSessionId: runResult.meta?.agentMeta?.sessionId,
       });
-      const refreshedSessionEntry =
-        sessionKey && activeSessionStore ? activeSessionStore[sessionKey] : undefined;
+      const count = compactionResult?.count;
+      // B3: consume the returned entry rather than re-reading the shared map.
+      const refreshedSessionEntry = compactionResult?.entry;
       if (refreshedSessionEntry) {
         activeSessionEntry = refreshedSessionEntry;
         refreshQueuedFollowupSession({

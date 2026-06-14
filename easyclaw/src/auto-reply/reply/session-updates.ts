@@ -268,7 +268,7 @@ export async function incrementCompactionCount(params: {
   tokensAfter?: number;
   /** Session id after compaction, when the runtime rotated transcripts. */
   newSessionId?: string;
-}): Promise<number | undefined> {
+}): Promise<{ count: number; entry: SessionEntry } | undefined> {
   const {
     sessionEntry,
     sessionStore,
@@ -312,10 +312,13 @@ export async function incrementCompactionCount(params: {
     updates.cacheRead = undefined;
     updates.cacheWrite = undefined;
   }
-  sessionStore[sessionKey] = {
+  const merged: SessionEntry = {
     ...entry,
     ...updates,
   };
+  // Keep the in-memory map consistent for any same-turn reader still on the map.
+  // (This map write is removed in Phase 1 once every reader consumes the return.)
+  sessionStore[sessionKey] = merged;
   if (storePath) {
     await updateSessionStore(storePath, (store) => {
       store[sessionKey] = {
@@ -324,7 +327,10 @@ export async function incrementCompactionCount(params: {
       };
     });
   }
-  return nextCount;
+  // B3: return the merged entry so the three callers consume it directly instead of
+  // re-reading the shared map (sessionStore[sessionKey]) -- the highest-risk
+  // same-turn read-after-write coupling in the turn pipeline.
+  return { count: nextCount, entry: merged };
 }
 
 function resolveCompactionSessionFile(params: {
