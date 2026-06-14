@@ -11,7 +11,6 @@ import {
 import { ensureOpenClawModelsJson } from "../agents/models-config.js";
 import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
 import { startProviderDiscovery } from "../agents/providers/discovery-cache.js";
-import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { initModelRouter, resolveRoute } from "../agents/routing/router.js";
 import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
 import { cleanStaleLockFiles } from "../agents/session-write-lock.js";
@@ -100,15 +99,11 @@ export async function startGatewaySidecars(params: {
     params.log.warn(`model router init failed (continuing on implicit default): ${String(err)}`);
   }
 
-  // Providers store boot: seed provider CONNECTION from config into providers.db
-  // (one-shot, fail-open, behaviour-neutral -- the overlay does config-wins).
-  // Stamps a marker the plugin's connection scrub gates on. Mirrors the routing
-  // migration above; gateway-only so it never writes a synthetic-config store.
-  migrateProvidersStore(params.cfg);
-
-  // Warm the custom-URL discovery cache in the background (step 6): discovery=true
-  // providers (ollama/vllm/etc.) get their models fetched so they resolve via the
-  // per-run registry. No-op when there are none; never blocks boot.
+  // Providers store seeding runs earlier (server.impl.ts, before plugins boot) so
+  // the plugin connection scrub gated on its marker runs the same boot. Here we
+  // only warm the custom-URL discovery cache in the background (step 6):
+  // discovery=true providers (ollama/vllm/etc.) get their models fetched so they
+  // resolve via the per-run registry. No-op when there are none; never blocks boot.
   startProviderDiscovery();
 
   // Start OpenClaw browser control server (unless disabled via config).
