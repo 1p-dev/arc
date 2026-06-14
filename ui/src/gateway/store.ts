@@ -7,7 +7,7 @@ import { loadConfig, saveConfig, isConfigured, getSidecarUrl, resolveGatewayUrl,
 import { createSidecarApi } from "./sidecarApi";
 import { invalidateServerConfig } from "./serverConfigCache";
 import { invalidateWorkspaceList } from "./workspaceCache";
-import { agentsMonitor, memorySystemsMonitor } from "../monitors/instances";
+import { agentsMonitor } from "../monitors/instances";
 import { checkUiBuildStale, uiBuildKnownStale } from "../lib/ui-build-check";
 
 declare global {
@@ -210,18 +210,17 @@ export function GatewayProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     agentsMonitor.start(gatewayClient);
-    // skillsMonitor is started lazily on first use (useSkillsMonitor) -- it is
-    // only needed on the Skills / AgentDetail / PromptTab surfaces, so starting
-    // it here pulled ~205 KB skills.status on every route (incl. new-chat) for
-    // nothing. See useSkillsMonitor in monitors/hooks.ts.
-    memorySystemsMonitor.start(gatewayClient);
+    // skillsMonitor AND memorySystemsMonitor are started lazily on first use
+    // (useSkillsMonitor / useMemorySystemsMonitor) -- skills is only needed on
+    // the Skills / AgentDetail / PromptTab surfaces and memory-systems only on
+    // the Memories page, so starting them here pulled ~205 KB skills.status and
+    // ~13 KB memory_systems.list on every route (incl. new-chat) for nothing.
 
     // Wait for initial connect (started at module load) to finish.
     initialConnectPromise.finally(() => setReady(true));
 
     return () => {
       agentsMonitor.stop();
-      memorySystemsMonitor.stop();
     };
   }, []);
 

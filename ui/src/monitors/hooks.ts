@@ -93,7 +93,19 @@ export function useSkillList(): SkillEntry[] {
 // Memory systems convenience hooks
 // ---------------------------------------------------------------------------
 
+// memory_systems.list is consumed only by the Memories page, so -- like the
+// skills monitor -- start it LAZILY on first use rather than at app boot, which
+// keeps its ~13 KB response off every other route's initial load.
+let memorySystemsMonitorStarted = false;
+
 export function useMemorySystemsMonitor(): MonitorSnapshot<MemorySystemsState> {
+  const gw = useContext(GatewayContext);
+  useEffect(() => {
+    if (!memorySystemsMonitorStarted) {
+      memorySystemsMonitorStarted = true;
+      memorySystemsMonitor.start(gw);
+    }
+  }, [gw]);
   return useMonitor(memorySystemsMonitor);
 }
 
