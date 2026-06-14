@@ -21,8 +21,8 @@ import { resolveStateDir } from "../config/paths.js";
 import {
   buildGroupDisplayName,
   canonicalizeMainSessionAlias,
-  getSessionEntry,
   loadSessionStore,
+  resolveSessionEntryByKey,
   resolveAllAgentSessionStoreTargetsSync,
   resolveAgentMainSessionKey,
   resolveFreshSessionTotalTokens,
@@ -742,15 +742,19 @@ function resolveGatewaySessionStoreLookup(params: {
     storePath: resolveStorePath(params.cfg.session?.store, { agentId: params.agentId }),
   };
 
-  // Fast path: resolve the entry with O(1) point queries on the exact scan-target
-  // keys instead of reading + JSON-parsing the whole store. This is the per-turn
-  // hot path -- loadSessionEntry fires on every agent event (transcript append,
-  // lifecycle start/end, snapshot), so a full read here cost ~250ms+ per call on a
-  // tenant with tens of thousands of sessions and stacked up to seconds of
-  // event-loop blocking per turn. Opt-in via `pointQuery` (loadSessionEntry only)
-  // because it returns a minimal one-entry store; the legacy-cleanup caller needs
-  // the full map. Falls through to the full scan below when no exact key hits.
-  // Mirrors findStoreMatch's exact-first, newest-across-candidates semantics.
+  // Fast path: resolve the entry with point/case-insensitive queries instead of
+  // reading + JSON-parsing the whole store. This is the per-turn hot path --
+  // loadSessionEntry fires on every agent event (transcript append, lifecycle
+  // start/end, snapshot) plus chat.history/chat.activity, so a full read here cost
+  // ~250ms+ per call on a tenant with tens of thousands of sessions and stacked up
+  // to seconds of event-loop blocking per turn. `resolveSessionEntryByKey` does an
+  // exact point query and, only on a miss, ONE case-insensitive SQLite lookup (key
+  // scan, one row deserialised) -- so it covers everything findStoreMatch did
+  // (exact + case-variant) without materialising the whole map. A miss is therefore
+  // authoritative: return no match rather than falling through to a whole-store read.
+  // Opt-in via `pointQuery` (loadSessionEntry only) because it returns a minimal
+  // one-entry store; the legacy-cleanup caller needs the full map. Mirrors
+  // findStoreMatch's exact-first, newest-across-candidates semantics.
   if (params.pointQuery && !params.initialStore && scanTargets.length > 0) {
     let best:
       | { storePath: string; key: string; entry: SessionEntry; updatedAt: number }
@@ -760,23 +764,21 @@ function resolveGatewaySessionStoreLookup(params: {
         if (!target) {
           continue;
         }
-        const entry = getSessionEntry(candidate.storePath, target);
-        if (entry) {
-          const updatedAt = entry.updatedAt ?? 0;
+        const hit = resolveSessionEntryByKey(candidate.storePath, target);
+        if (hit) {
+          const updatedAt = hit.entry.updatedAt ?? 0;
           if (!best || updatedAt >= best.updatedAt) {
-            best = { storePath: candidate.storePath, key: target, entry, updatedAt };
+            best = { storePath: candidate.storePath, key: hit.key, entry: hit.entry, updatedAt };
           }
           break; // exact-first within a candidate, like findStoreMatch
         }
       }
     }
-    if (best) {
-      return {
-        storePath: best.storePath,
-        store: { [best.key]: best.entry },
-        match: { entry: best.entry, key: best.key },
-      };
-    }
+    return {
+      storePath: best?.storePath ?? fallback.storePath,
+      store: best ? { [best.key]: best.entry } : {},
+      match: best ? { entry: best.entry, key: best.key } : undefined,
+    };
   }
 
   let selectedStorePath = fallback.storePath;
