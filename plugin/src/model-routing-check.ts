@@ -48,7 +48,7 @@ import {
   CURATED_ANTHROPIC_MODELS,
   CURATED_CODEX_MODELS,
   CURATED_OPENAI_MODELS,
-} from "./inject-curated-models.js";
+} from "openclaw/plugin-sdk/curated-models";
 import { getConfigPath } from "./openclaw-paths.js";
 import { isRemovedModel } from "./removed-models.js";
 

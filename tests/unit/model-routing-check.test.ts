@@ -4,14 +4,13 @@ import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 
 import { checkAndFixModelRouting } from "../../plugin/src/model-routing-check.js";
-// The per-provider catalog modules (anthropic-catalog, openai-catalog,
-// openai-codex-catalog) were consolidated into inject-curated-models.ts;
-// the CURATED_* constants are now re-exported from there.
+// Curated id lists now live on the gateway-owned catalogue, read through the
+// plugin-SDK subpath (aliased to ../easyclaw/dist/plugin-sdk in vitest.config).
 import {
   CURATED_ANTHROPIC_MODELS,
   CURATED_OPENAI_MODELS,
   CURATED_CODEX_MODELS,
-} from "../../plugin/src/inject-curated-models.js";
+} from "openclaw/plugin-sdk/curated-models";
 
 // Flagships are the first entry of each curated list, by convention.
 const ANTHROPIC_FLAGSHIP = [...CURATED_ANTHROPIC_MODELS][0];
