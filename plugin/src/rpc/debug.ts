@@ -6,7 +6,7 @@ import {
   estimateTokens,
   findDeletedTranscriptById,
   listSessionKeys,
-  loadSessionStore,
+  loadSessionMeta,
   mapTranscriptEntryForDebug,
   parseAgentIdFromKey,
   readSystemPrompt,
@@ -265,8 +265,7 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
       }
 
       if (!filePath && sessionKey) {
-        const store = await loadSessionStore();
-        const storeMeta = store[sessionKey];
+        const storeMeta = await loadSessionMeta(sessionKey);
         if (storeMeta) {
           meta = storeMeta as any;
           resolvedSessionId = (storeMeta as any).sessionId;

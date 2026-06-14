@@ -1,6 +1,6 @@
 import { DebugSessionReadInput } from "../tool-schemas.js";
 import {
-  loadSessionStore,
+  loadSessionMeta,
   resolveSessionFile,
   readTranscript,
   readSystemPrompt,
@@ -73,8 +73,7 @@ export function createDebugSessionReadTool() {
 
       // Strategy 2: look up by sessionKey in the store
       if (!filePath && sessionKey) {
-        const store = await loadSessionStore();
-        const storeMeta = store[sessionKey];
+        const storeMeta = await loadSessionMeta(sessionKey);
 
         if (storeMeta) {
           meta = storeMeta as any;

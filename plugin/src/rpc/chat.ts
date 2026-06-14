@@ -32,7 +32,7 @@ import {
 import { emitSessionIndexUpdated } from "../events/publishers.js";
 import {
   getStateDir,
-  loadSessionStore,
+  loadSessionMeta,
   parseAgentIdFromKey,
   resolveSessionFile,
 } from "../tools/debug-utils.js";
@@ -169,8 +169,7 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
 
     try {
       // 1. Resolve source transcript
-      const store = await loadSessionStore();
-      const storeMeta = store[sourceSessionKey];
+      const storeMeta = await loadSessionMeta(sourceSessionKey);
       let sourceFile: string | null = null;
       if (storeMeta) {
         sourceFile = await resolveSessionFile(storeMeta, sourceSessionKey);
@@ -322,8 +321,7 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
 
     try {
       // 1. Resolve transcript file
-      const store = await loadSessionStore();
-      const storeMeta = store[sessionKey];
+      const storeMeta = await loadSessionMeta(sessionKey);
       let filePath: string | null = null;
       if (storeMeta) {
         filePath = await resolveSessionFile(storeMeta, sessionKey);
@@ -389,8 +387,7 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
     }
 
     try {
-      const store = await loadSessionStore();
-      const storeMeta = store[sessionKey];
+      const storeMeta = await loadSessionMeta(sessionKey);
       let filePath: string | null = null;
       if (storeMeta) {
         filePath = await resolveSessionFile(storeMeta, sessionKey);

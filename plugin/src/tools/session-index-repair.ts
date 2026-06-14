@@ -11,10 +11,10 @@
  *   primitives + a `loadSessionStore()` read are all that's needed.
  *
  * What this tool does (and does NOT do):
- * - Reads `sessions.json` (per-agent, via `loadSessionStore()`)
- *   and the live `session_index` rows directly.
+ * - Reads the gateway session store (per-agent, via `loadSessionStore()`,
+ *   which is now SQLite-backed) and the live `session_index` rows directly.
  * - Compares: rows where `session_index.sessionId` is empty/null BUT
- *   `sessions.json` has a non-empty sessionId AND the JSONL exists on
+ *   the gateway session store has a non-empty sessionId AND the JSONL exists on
  *   disk -- these are Class 3 drift entries that the lifecycle hook
  *   failed to populate. Sets `sessionId` on those rows.
  * - **Never** touches `sessions.json` or the transcript JSONLs.

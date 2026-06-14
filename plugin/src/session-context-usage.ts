@@ -28,7 +28,7 @@
  */
 
 import { sessionIndexGet } from "./session-index.js";
-import { loadSessionStore } from "./tools/debug-utils.js";
+import { loadSessionMeta } from "./tools/debug-utils.js";
 
 export interface SessionContextUsage {
   sessionKey: string;
@@ -92,8 +92,7 @@ export async function getSessionContextUsage(
   let contextWindow: number | null = null;
   let hasSessionEntry = false;
   try {
-    const store = await loadSessionStore();
-    const meta = store[sessionKey];
+    const meta = await loadSessionMeta(sessionKey);
     if (meta) {
       hasSessionEntry = true;
       model = typeof meta.model === "string" ? meta.model : null;

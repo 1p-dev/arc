@@ -10,7 +10,7 @@ import * as fs from "fs/promises";
 import * as nodePath from "path";
 import {
   getStateDir,
-  loadSessionStore,
+  loadSessionMeta,
   parseAgentIdFromKey,
   resolveSessionFile,
 } from "./tools/debug-utils.js";
@@ -49,8 +49,7 @@ export async function ensureAppendableSession(sessionKey: string): Promise<{
   filePath: string;
   created: boolean;
 }> {
-  const store = await loadSessionStore();
-  const meta = store[sessionKey];
+  const meta = await loadSessionMeta(sessionKey);
   const agentId =
     (meta as { __agentDir?: string } | undefined)?.__agentDir
     ?? parseAgentIdFromKey(sessionKey)

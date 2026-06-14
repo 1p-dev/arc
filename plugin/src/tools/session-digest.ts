@@ -11,7 +11,7 @@
 
 import { SessionDigestInput } from "../tool-schemas.js";
 import {
-  loadSessionStore,
+  loadSessionMeta,
   resolveSessionFile,
   readTranscript,
   parseAgentIdFromKey,
@@ -168,8 +168,7 @@ export function createSessionDigestTool(callerSessionKey?: string) {
 
       // Strategy 2: look up by sessionKey in the store
       if (!filePath && sessionKey) {
-        const store = await loadSessionStore();
-        const storeMeta = store[sessionKey];
+        const storeMeta = await loadSessionMeta(sessionKey);
 
         if (storeMeta) {
           filePath = await resolveSessionFile(storeMeta, sessionKey);
