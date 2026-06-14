@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { discoverAuthStorage, discoverModels } from "../agents/pi-model-discovery.js";
 import { CURATED } from "./curated-models.js";
+import { registerCuratedProviders } from "./register-curated-providers.js";
 
 // Stage 2 acceptance: curated model ids resolve via the per-run ModelRegistry
 // with NO openclaw.json / models.json row (an empty tmp agent dir => pi-ai
@@ -46,5 +47,43 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
     const expectedAnthropic = CURATED.anthropic.filter((m) => m.api && m.cost).length;
     const inRegistry = registry.getAll().filter((m) => m.provider === "anthropic").length;
     expect(inRegistry).toBe(expectedAnthropic);
+  });
+
+  it("does not register the auth-gated providers when no credential is present", () => {
+    // Empty temp dir => no google/cloud-ollama credential => gates are off.
+    const registry = discoverModels(discoverAuthStorage(dir), dir);
+    expect(registry.find("cloud-ollama", CURATED.cloudOllama[0].id)).toBeFalsy();
+  });
+});
+
+describe("registerCuratedProviders auth-gated providers", () => {
+  function fakeRegistry() {
+    const registered: string[] = [];
+    return {
+      registered,
+      registerProvider(name: string) {
+        registered.push(name);
+      },
+    };
+  }
+
+  it("registers only the fixed-connection providers by default", () => {
+    const registry = fakeRegistry();
+    registerCuratedProviders(registry);
+    expect(registry.registered).toEqual(["anthropic", "openai", "openai-codex"]);
+  });
+
+  it("adds google only when gated on", () => {
+    const registry = fakeRegistry();
+    registerCuratedProviders(registry, { registerGoogle: true });
+    expect(registry.registered).toContain("google");
+    expect(registry.registered).not.toContain("cloud-ollama");
+  });
+
+  it("adds cloud-ollama only when gated on", () => {
+    const registry = fakeRegistry();
+    registerCuratedProviders(registry, { registerCloudOllama: true });
+    expect(registry.registered).toContain("cloud-ollama");
+    expect(registry.registered).not.toContain("google");
   });
 });

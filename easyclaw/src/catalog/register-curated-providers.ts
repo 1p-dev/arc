@@ -41,11 +41,8 @@ interface CuratedRegistryProvider {
 }
 
 // The fixed-connection curated providers the boot injector also writes
-// unconditionally (mirror of inject-curated-models PROVIDER_SPECS). cloud-ollama
-// (operator-owned baseUrl/apiKey) and the auth-gated google provider register
-// later, with the providers-store / discovery wiring (stage 5). xai and the
-// display-only google rows carry no `api` and dispatch through their bundled
-// providers, so they are not registered here.
+// unconditionally (mirror of inject-curated-models PROVIDER_SPECS). xai carries
+// no `api` and dispatches through its bundled provider, so it is not registered.
 const CURATED_REGISTRY_PROVIDERS: readonly CuratedRegistryProvider[] = [
   {
     id: "anthropic",
@@ -66,6 +63,41 @@ const CURATED_REGISTRY_PROVIDERS: readonly CuratedRegistryProvider[] = [
     rows: CURATED.codex,
   },
 ];
+
+// Auth-gated curated providers: registered ONLY when a real credential exists
+// (caller decides -- see resolveCuratedProviderGates in pi-model-discovery.ts).
+// Registering these unconditionally would not be behaviour-neutral: with no
+// credential, a google / cloud-ollama model id would resolve via registry.find()
+// and then fail auth, where today it falls through to the dynamic/fallback path.
+// The boot injector matches this -- it only writes google rows when a credential
+// is present, and only reconciles cloud-ollama when the operator added it.
+//
+// cloud-ollama: its operator key lives in openclaw.json today; the scrub
+// migrates it into the `cloud-ollama:default` auth-profile, so authStorage
+// resolves it at dispatch exactly like the fixed providers (the registered
+// apiKey here stays the inert sentinel; the real key never comes from config).
+// google: a pi-ai bundled provider; auth resolves via auth-profiles / env.
+// toRegistryModels filters to api+cost rows, so google's display-only
+// specialists (image / live-translate) are dropped automatically.
+const GOOGLE_REGISTRY_PROVIDER: CuratedRegistryProvider = {
+  id: "google",
+  baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+  api: "google-generative-ai",
+  rows: CURATED.google,
+};
+const CLOUD_OLLAMA_REGISTRY_PROVIDER: CuratedRegistryProvider = {
+  id: "cloud-ollama",
+  baseUrl: "https://ollama.com",
+  api: "ollama",
+  rows: CURATED.cloudOllama,
+};
+
+export interface CuratedProviderRegistrationOptions {
+  /** Register the curated google models. Gate on a real google credential. */
+  registerGoogle?: boolean;
+  /** Register the curated cloud-ollama models. Gate on the cloud-ollama credential. */
+  registerCloudOllama?: boolean;
+}
 
 function toRegistryModels(
   rows: readonly CuratedModel[],
@@ -99,8 +131,16 @@ function toRegistryModels(
  */
 export function registerCuratedProviders(
   registry: Pick<PiModelRegistry, "registerProvider">,
+  options?: CuratedProviderRegistrationOptions,
 ): void {
-  for (const provider of CURATED_REGISTRY_PROVIDERS) {
+  const providers: CuratedRegistryProvider[] = [...CURATED_REGISTRY_PROVIDERS];
+  if (options?.registerGoogle) {
+    providers.push(GOOGLE_REGISTRY_PROVIDER);
+  }
+  if (options?.registerCloudOllama) {
+    providers.push(CLOUD_OLLAMA_REGISTRY_PROVIDER);
+  }
+  for (const provider of providers) {
     try {
       const models = toRegistryModels(provider.rows);
       if (models.length === 0) {

@@ -140,6 +140,33 @@ function resolvePiCredentials(agentDir: string): PiCredentialMap {
   return resolvePiCredentialMapFromStore(store);
 }
 
+// Decide which auth-gated curated providers to register (google, cloud-ollama).
+// They are registered only when a real credential exists, so resolution is
+// behaviour-neutral on instances that never configured them (matching the boot
+// injector). The auth-profile store read is mtime-cached, so this is cheap on
+// the per-run dispatch path. Fail-open: any error => register neither.
+function resolveCuratedProviderGates(agentDir: string): {
+  registerGoogle: boolean;
+  registerCloudOllama: boolean;
+} {
+  let registerGoogle = false;
+  for (const envVar of ["GEMINI_API_KEY", "GOOGLE_API_KEY"]) {
+    if ((process.env[envVar] ?? "").trim().length > 0) {
+      registerGoogle = true;
+      break;
+    }
+  }
+  try {
+    const credentials = resolvePiCredentials(agentDir);
+    if (!registerGoogle && credentials.google) {
+      registerGoogle = true;
+    }
+    return { registerGoogle, registerCloudOllama: Boolean(credentials["cloud-ollama"]) };
+  } catch {
+    return { registerGoogle, registerCloudOllama: false };
+  }
+}
+
 // Compatibility helpers for pi-coding-agent 0.50+ (discover* helpers removed).
 export function discoverAuthStorage(agentDir: string): PiAuthStorage {
   const credentials = resolvePiCredentials(agentDir);
@@ -153,7 +180,8 @@ export function discoverModels(authStorage: PiAuthStorage, agentDir: string): Pi
   // Register the curated providers from the gateway catalogue so curated model
   // ids resolve via registry.find() with no openclaw.json row (model-system v2
   // stage 2). Behaviour-neutral while the boot injector still runs -- inline
-  // config rows win resolution first. Fail-open inside the helper.
-  registerCuratedProviders(registry);
+  // config rows win resolution first. Fail-open inside the helper. google and
+  // cloud-ollama register only when a real credential exists (stage 5 gate).
+  registerCuratedProviders(registry, resolveCuratedProviderGates(agentDir));
   return registry;
 }
