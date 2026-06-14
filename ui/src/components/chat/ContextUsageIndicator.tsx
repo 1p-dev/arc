@@ -37,9 +37,9 @@
  *     reactive fallback that covers everything else.
  */
 
-import { useCallback, useMemo, useState } from "react";
-import type { ModelChoice, SessionRow } from "@/monitors/hooks";
-import { useConnectedModels } from "@/monitors/hooks";
+import { useCallback, useState } from "react";
+import type { SessionRow } from "@/monitors/hooks";
+import { useSingleModel, splitModelRef } from "@/monitors/hooks";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
 // Plain Dialog, not AlertDialog: AlertDialog deliberately suppresses
 // outside-click dismissal (its semantic is "you must consciously
@@ -141,18 +141,12 @@ export function ContextUsageIndicator({
   // optional `useChatModelOptional` returns null when the indicator is
   // rendered outside one and we render nothing.
   const chatModel = useChatModelOptional();
-  const { models } = useConnectedModels();
   const activeModelId = chatModel?.activeModel ?? chatModel?.effectiveModel ?? null;
 
-  const activeModel = useMemo(() => {
-    if (!activeModelId) return null;
-    return (
-      models.find(
-        (m: ModelChoice) =>
-          `${m.provider}/${m.id}` === activeModelId || m.id === activeModelId,
-      ) ?? null
-    );
-  }, [activeModelId, models]);
+  // Single-model lookup for just the active model's contextWindow -- avoids
+  // pulling the whole catalogue on the home/new-chat route.
+  const [activeProvider, activeModelKey] = splitModelRef(activeModelId);
+  const activeModel = useSingleModel(activeProvider, activeModelKey);
 
   const contextWindow = activeModel?.contextWindow;
   const picked = pickEffectiveTokens(sessionRow, contextWindow);

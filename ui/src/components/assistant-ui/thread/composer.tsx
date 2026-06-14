@@ -30,7 +30,7 @@ import { useVoiceEnabled } from "@/gateway/voiceGatewayApi";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
 import { takePendingChatPrompt } from "@/lib/pendingChatPrompt";
 import { useChatComposer, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { useAgentSessions, useConnectedModels } from "@/monitors/hooks";
+import { useAgentSessions, useSingleModel, splitModelRef } from "@/monitors/hooks";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
 import { CompactLayoutContext } from "./contexts";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
@@ -425,16 +425,11 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   // llm_output, the column refreshes and we're back to honest data.
   const currentSessionRow = agentSessions.find((s) => s.key === composerSessionKey);
   const chatModel = useChatModelOptional();
-  const { models: connectedModels } = useConnectedModels();
-  const activeModelForFit = useMemo(() => {
-    const id = chatModel?.activeModel ?? chatModel?.effectiveModel ?? null;
-    if (!id) return null;
-    return (
-      connectedModels.find(
-        (m) => `${m.provider}/${m.id}` === id || m.id === id,
-      ) ?? null
-    );
-  }, [chatModel, connectedModels]);
+  // Resolve just the active model (for its contextWindow) via the single-model
+  // lookup -- the composer doesn't need the whole catalogue, only the current
+  // model's window for the token-fit hint.
+  const [fitProvider, fitModelId] = splitModelRef(chatModel?.activeModel ?? chatModel?.effectiveModel ?? null);
+  const activeModelForFit = useSingleModel(fitProvider, fitModelId);
   const currentSessionTokens = useMemo(() => {
     if (!currentSessionRow) return undefined;
     const lastTurn = currentSessionRow.lastTurnPromptTokens ?? 0;

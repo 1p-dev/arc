@@ -507,35 +507,113 @@ export function refreshConnectedModels(gw: GatewayClient): void {
   void fetchConnectedModels(gw);
 }
 
+/** Kick the shared connected-models fetch IF it hasn't run yet (no force; joins
+ *  the in-flight request if one exists). Used by surfaces that DEFER the
+ *  catalogue until needed -- e.g. the model picker on first open -- so the
+ *  ~120 KB models.list isn't pulled at home-route mount. */
+export function ensureConnectedModelsFetched(gw: GatewayClient): void {
+  if (!connectedInflight && connectedState.loading && gw.status === "connected") {
+    void fetchConnectedModels(gw);
+  }
+}
+
 /**
  * Fetches `onboard.status` + `models.list` (+ config) ONCE, shared across all
  * callers, and returns only models whose provider matches a connected
  * credential. Every consumer renders the identical list.
+ *
+ * `autoFetch` (default true) controls whether mounting kicks the fetch. The
+ * composer model chip passes `false`: it subscribes to the shared list (so it
+ * upgrades instantly once any other surface loads the catalogue) but defers the
+ * heavy fetch to picker-open via ensureConnectedModelsFetched -- keeping the
+ * 120 KB catalogue off the home/new-chat load.
  */
-export function useConnectedModels(): ConnectedModelsResult {
+export function useConnectedModels(opts: { autoFetch?: boolean } = {}): ConnectedModelsResult {
+  const autoFetch = opts.autoFetch ?? true;
   const gw = useContext(GatewayContext);
   const [, setTick] = useState(0);
   useEffect(() => {
     const cb = () => setTick((t) => t + 1);
     connectedSubscribers.add(cb);
-    // First consumer to mount kicks the shared fetch.
-    if (!connectedInflight && connectedState.loading && gw.status === "connected") {
+    // First consumer to mount kicks the shared fetch -- unless it opted out.
+    if (autoFetch && !connectedInflight && connectedState.loading && gw.status === "connected") {
       void fetchConnectedModels(gw);
     }
     const unsub = gw.onStatus((status) => {
-      if (status === "connected") refreshConnectedModels(gw);
+      // Only refresh on reconnect if the catalogue was ALREADY loaded; otherwise
+      // a reconnect would force the deferred (autoFetch:false) fetch we are
+      // trying to avoid. `loading` stays true until the first fetch completes.
+      if (status === "connected" && !connectedState.loading) refreshConnectedModels(gw);
     });
     // Refetch when the gateway hot-applies a config change (provider add/remove,
     // model order/fallbacks, auth) -- a hot change has no reconnect, so without
-    // this the model/provider lists go stale until a manual page reload.
-    const unsubConfig = gw.on("config.changed", () => refreshConnectedModels(gw));
+    // this the model/provider lists go stale until a manual page reload. Gated on
+    // already-loaded for the same reason as the reconnect handler.
+    const unsubConfig = gw.on("config.changed", () => {
+      if (!connectedState.loading) refreshConnectedModels(gw);
+    });
     return () => {
       connectedSubscribers.delete(cb);
       unsub();
       unsubConfig();
     };
-  }, [gw]);
+  }, [gw, autoFetch]);
   return connectedState;
+}
+
+// --- Single-model lookup (for the current-model chip, no full catalogue) ------
+
+/** Split a "provider/model" ref on the FIRST slash (model ids may contain
+ *  slashes). Returns [null, null] when empty, [null, id] for a bare id. */
+export function splitModelRef(ref: string | null | undefined): [string | null, string | null] {
+  if (!ref) return [null, null];
+  const i = ref.indexOf("/");
+  return i < 0 ? [null, ref] : [ref.slice(0, i), ref.slice(i + 1)];
+}
+
+const singleModelCache = new Map<string, ModelChoice | null>();
+const singleModelInflight = new Map<string, Promise<ModelChoice | null>>();
+
+function fetchSingleModel(gw: GatewayClient, provider: string, id: string): Promise<ModelChoice | null> {
+  const key = `${provider}/${id}`;
+  if (singleModelCache.has(key)) return Promise.resolve(singleModelCache.get(key) ?? null);
+  const existing = singleModelInflight.get(key);
+  if (existing) return existing;
+  const p = gw.request("models.get", { provider, id }).then(
+    (res) => {
+      singleModelInflight.delete(key);
+      const m = res.ok ? ((res.payload as { model: ModelChoice | null }).model ?? null) : null;
+      singleModelCache.set(key, m);
+      return m;
+    },
+    () => {
+      singleModelInflight.delete(key);
+      return null;
+    },
+  );
+  singleModelInflight.set(key, p);
+  return p;
+}
+
+/**
+ * Resolve ONE model's display metadata via the lightweight models.get RPC,
+ * instead of pulling the full ~120 KB catalogue. For surfaces that only need the
+ * current/selected model (composer model chip, context gauge). Deduped + cached
+ * by provider/id. Returns null until resolved, on an unknown id, or on an older
+ * gateway without models.get -- callers then fall back to the raw id for display.
+ */
+export function useSingleModel(provider: string | null, modelId: string | null): ModelChoice | null {
+  const gw = useContext(GatewayContext);
+  const [model, setModel] = useState<ModelChoice | null>(
+    provider && modelId ? (singleModelCache.get(`${provider}/${modelId}`) ?? null) : null,
+  );
+  useEffect(() => {
+    if (!provider || !modelId || gw.status !== "connected") return;
+    let cancelled = false;
+    fetchSingleModel(gw, provider, modelId).then((m) => { if (!cancelled) setModel(m); });
+    return () => { cancelled = true; };
+  }, [gw, provider, modelId]);
+  return model;
 }
 
 // ---------------------------------------------------------------------------

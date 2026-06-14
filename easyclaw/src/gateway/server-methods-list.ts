@@ -38,6 +38,7 @@ const BASE_METHODS = [
   "talk.speak",
   "talk.mode",
   "models.list",
+  "models.get",
   "routing.get",
   "routing.set",
   "routing.test",
