@@ -1476,6 +1476,13 @@ export function setRuntimeConfigSnapshot(
   runtimeConfigSnapshot = composeAgentsListFromFiles(config, { logger: console });
   runtimeConfigSourceSnapshot = sourceConfig ?? null;
   clearConfigCache();
+  // [EASY_REGISTER_DEBUG] temporary probe: a per-turn re-pin produces a fresh
+  // config object identity, which churns the provider-hook WeakMap and re-fires
+  // plugin register(). Capture who re-pins.
+  if (process.env.EASY_REGISTER_DEBUG) {
+    const stack = (new Error().stack ?? "").split("\n").slice(2, 12).join("\n");
+    console.error(`[setRuntimeConfigSnapshot]\n${stack}`);
+  }
 }
 
 export function clearRuntimeConfigSnapshot(): void {

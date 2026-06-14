@@ -1273,6 +1273,13 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
     const previousMemoryPromptBuilder = getMemoryPromptSectionBuilder();
 
     try {
+      // [EASY_REGISTER_DEBUG] temporary probe: who re-fires plugin register() per turn?
+      if (process.env.EASY_REGISTER_DEBUG) {
+        const stack = (new Error().stack ?? "").split("\n").slice(2, 14).join("\n");
+        console.error(
+          `[register-fire] plugin=${record.id} shouldActivate=${shouldActivate} cache=${options.cache}\n${stack}`,
+        );
+      }
       const registerStartHr = process.hrtime.bigint();
       const result = register(api);
       const registerMs = Number(process.hrtime.bigint() - registerStartHr) / 1e6;

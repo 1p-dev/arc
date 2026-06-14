@@ -83,6 +83,11 @@ function buildHookProviderCacheKey(params: {
 }
 
 export function clearProviderRuntimeHookCache(): void {
+  // [EASY_REGISTER_DEBUG] temporary probe: who wipes the hook cache per turn?
+  if (process.env.EASY_REGISTER_DEBUG) {
+    const stack = (new Error().stack ?? "").split("\n").slice(2, 12).join("\n");
+    console.error(`[hook-cache-clear]\n${stack}`);
+  }
   cachedHookProvidersWithoutConfig = new WeakMap<
     NodeJS.ProcessEnv,
     Map<string, ProviderPlugin[]>
@@ -116,6 +121,25 @@ function resolveProviderPluginsForHooks(params: {
   const cached = cacheBucket.get(cacheKey);
   if (cached) {
     return cached;
+  }
+  // [EASY_REGISTER_DEBUG] temporary probe: does the config OBJECT IDENTITY churn
+  // per turn (=> WeakMap miss => cache:false snapshot load => register() re-fire)?
+  // Stamp each distinct config object with a stable sequence id.
+  if (process.env.EASY_REGISTER_DEBUG) {
+    const g = globalThis as unknown as { __cfgIds?: WeakMap<object, number>; __cfgSeq?: number };
+    g.__cfgIds ??= new WeakMap<object, number>();
+    let cfgId: number | undefined;
+    if (params.config) {
+      cfgId = g.__cfgIds.get(params.config as object);
+      if (cfgId === undefined) {
+        cfgId = (g.__cfgSeq = (g.__cfgSeq ?? 0) + 1);
+        g.__cfgIds.set(params.config as object, cfgId);
+      }
+    }
+    const stack = (new Error().stack ?? "").split("\n").slice(2, 12).join("\n");
+    console.error(
+      `[provider-hook-miss] cfgId=${cfgId ?? "no-config"} onlyPluginIds=${JSON.stringify(params.onlyPluginIds ?? null)} cacheKey=${cacheKey}\n${stack}`,
+    );
   }
   const resolved = resolvePluginProviders({
     ...params,
