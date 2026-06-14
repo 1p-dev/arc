@@ -139,7 +139,9 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | n
         limit: 150, // fetch a 1.5x window (was 2x = 200) to absorb passthrough/subagent drops, then slice to SIDEBAR_SESSIONS_LIMIT
         orderBy: "lastTextAt",
         order: "desc",
-        slim: true,
+        // micro: the recent list renders only the title + pin marker (no message
+        // preview), so drop lastText/model/createdAt -- a much smaller per-row payload.
+        micro: true,
         minMessages: 1,
         includeTotal: false,
         excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
@@ -151,7 +153,7 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | n
         limit: PINNED_FETCH_LIMIT,
         orderBy: "updatedAt",
         order: "desc",
-        slim: true,
+        micro: true,
         includeTotal: false,
         excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
         excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,

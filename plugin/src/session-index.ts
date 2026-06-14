@@ -46,11 +46,26 @@ export type SessionIndexListOptions = {
   minMessages?: number;
   /** When true, return only the columns the sidebar needs (omits firstText, token counts, etc.). */
   slim?: boolean;
+  /** Tighter than `slim`: only the fields the recent-chats sidebar actually
+   *  renders (title + pin + ordering). Drops the message preview (`lastText`,
+   *  up to 200 chars/row -- the heaviest field), `model`, `createdAt`, and
+   *  `sessionId`. The sidebar shows only the title, so it never reads these.
+   *  `slim` is retained for surfaces that DO render a preview (e.g. AgentDetail).
+   *  Takes precedence over `slim` when both are set. */
+  micro?: boolean;
 };
 
 const SLIM_COLUMNS = [
   "sessionKey", "sessionId", "agentId", "title", "isPinned", "pinLabel",
   "kind", "model", "lastText", "lastTextAt", "updatedAt", "createdAt",
+] as const;
+
+// The recent-chats sidebar renders only the title (sessionTitle uses
+// title/pinLabel/key -- never the preview) plus the pin marker, and groups by
+// lastTextAt/updatedAt. So it needs none of lastText/model/createdAt/sessionId.
+export const MICRO_COLUMNS = [
+  "sessionKey", "agentId", "title", "isPinned", "pinLabel",
+  "kind", "lastTextAt", "updatedAt",
 ] as const;
 
 // ---------------------------------------------------------------------------
@@ -636,7 +651,11 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
   const limit = Math.min(Math.max(1, opts?.limit ?? 100), 500);
   const offset = Math.max(0, opts?.offset ?? 0);
 
-  const cols = opts?.slim ? SLIM_COLUMNS.join(", ") : "*";
+  const cols = opts?.micro
+    ? MICRO_COLUMNS.join(", ")
+    : opts?.slim
+      ? SLIM_COLUMNS.join(", ")
+      : "*";
   const rows = db.prepare(
     `SELECT ${cols} FROM session_index ${where} ORDER BY ${orderCol} ${orderDir} LIMIT ? OFFSET ?`,
   ).all(...sqlParams(...bindings, limit, offset)) as Record<string, unknown>[];
