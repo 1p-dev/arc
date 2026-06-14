@@ -8,8 +8,8 @@ import type { OpenClawConfig } from "../../config/config.js";
 import {
   resolveSessionFilePath,
   resolveSessionFilePathOptions,
+  SessionStore,
   type SessionEntry,
-  updateSessionStore,
 } from "../../config/sessions.js";
 import { buildChannelSummary } from "../../infra/channel-summary.js";
 import {
@@ -141,9 +141,11 @@ async function persistSessionEntryUpdate(params: {
   if (!params.storePath) {
     return;
   }
-  await updateSessionStore(params.storePath, (store) => {
-    store[params.sessionKey!] = { ...store[params.sessionKey!], ...params.nextEntry };
-  });
+  // Point write (merge-aware, O(1)) instead of a whole-store read-modify-write.
+  await SessionStore.mutate(params.storePath, params.sessionKey, (existing) => ({
+    ...existing,
+    ...params.nextEntry,
+  }));
 }
 
 export async function ensureSkillSnapshot(params: {
@@ -317,15 +319,13 @@ export async function incrementCompactionCount(params: {
     ...updates,
   };
   // Keep the in-memory map consistent for any same-turn reader still on the map.
-  // (This map write is removed in Phase 1 once every reader consumes the return.)
   sessionStore[sessionKey] = merged;
   if (storePath) {
-    await updateSessionStore(storePath, (store) => {
-      store[sessionKey] = {
-        ...store[sessionKey],
-        ...updates,
-      };
-    });
+    // Point write (merge-aware, O(1)) instead of a whole-store read-modify-write.
+    await SessionStore.mutate(storePath, sessionKey, (existing) => ({
+      ...(existing ?? entry),
+      ...updates,
+    }));
   }
   // B3: return the merged entry so the three callers consume it directly instead of
   // re-reading the shared map (sessionStore[sessionKey]) -- the highest-risk
