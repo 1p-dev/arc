@@ -40,8 +40,11 @@ function loadSharp(): Promise<SharpFactory> {
   sharpPromise = (async () => {
     try {
       // Plugin dir is under the gateway's node_modules (docker/k8s image) — a
-      // plain resolution finds sharp.
-      return pickDefault(await import("sharp"));
+      // plain resolution finds sharp. The `as string` keeps tsc from trying to
+      // resolve a module that is deliberately not a plugin dependency (it is
+      // provided by the gateway at runtime); the cast erases at build time, so
+      // the bundler still sees a plain `import("sharp")`.
+      return pickDefault(await import("sharp" as string));
     } catch {
       // Bare-metal: the plugin dir isn't under the gateway's node_modules, so
       // "sharp" doesn't resolve directly. But the plugin can always resolve the
