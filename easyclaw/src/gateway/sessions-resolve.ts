@@ -1,5 +1,5 @@
 import type { OpenClawConfig } from "../config/config.js";
-import { loadSessionStore, updateSessionStore } from "../config/sessions.js";
+import { SessionStore, updateSessionStore } from "../config/sessions.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
 import {
   ErrorCodes,
@@ -46,11 +46,12 @@ export async function resolveSessionKeyFromResolveParams(params: {
 
   if (hasKey) {
     const target = resolveGatewaySessionStoreTarget({ cfg, key });
-    const store = loadSessionStore(target.storePath);
-    if (store[target.canonicalKey]) {
+    if (SessionStore.get(target.storePath, target.canonicalKey)) {
       return { ok: true, key: target.canonicalKey };
     }
-    const legacyKey = target.storeKeys.find((candidate) => store[candidate]);
+    const legacyKey = target.storeKeys.find((candidate) =>
+      SessionStore.get(target.storePath, candidate),
+    );
     if (!legacyKey) {
       return {
         ok: false,

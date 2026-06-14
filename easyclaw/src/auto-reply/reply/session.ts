@@ -21,7 +21,12 @@ import {
 } from "../../config/sessions/reset.js";
 import { resolveAndPersistSessionFile } from "../../config/sessions/session-file.js";
 import { resolveSessionKey } from "../../config/sessions/session-key.js";
-import { loadSessionStore, updateSessionStore } from "../../config/sessions/store.js";
+import { SessionStore } from "../../config/sessions/session-store.js";
+import {
+  getActiveSessionMaintenanceWarning,
+  loadSessionStore,
+  resolveMaintenanceConfig,
+} from "../../config/sessions/store.js";
 import {
   DEFAULT_RESET_TRIGGERS,
   type GroupKeyResolution,
@@ -195,14 +200,14 @@ export async function initSessionState(params: {
   const storePath = resolveStorePath(sessionCfg?.store, { agentId });
   const ingressTimingEnabled = process.env.OPENCLAW_DEBUG_INGRESS_TIMING === "1";
 
-  // CRITICAL: Skip cache to ensure fresh data when resolving session identity.
-  // Stale cache (especially with multiple gateway processes or on Windows where
-  // mtime granularity may miss rapid writes) can cause incorrect sessionId
-  // generation, leading to orphaned transcript files. See #17971.
+  // Whole-map read: this resolver threads the session map into helpers
+  // (resolveAndPersistSessionFile, the parent-fork check) and returns it, so it
+  // is the one remaining whole-store materialisation on the per-message path. It
+  // is a fast indexed DB read at current scale; paginating it away is a follow-up
+  // for 100k+ sessions per agent. (The DB is the cache now, so reads are always
+  // fresh -- the old skipCache flag is an obsolete no-op. See #17971.)
   const sessionStoreLoadStartMs = ingressTimingEnabled ? Date.now() : 0;
-  const sessionStore: Record<string, SessionEntry> = loadSessionStore(storePath, {
-    skipCache: true,
-  });
+  const sessionStore: Record<string, SessionEntry> = loadSessionStore(storePath);
   if (ingressTimingEnabled) {
     log.info(
       `session-init store-load agent=${agentId} session=${sessionCtxForState.SessionKey ?? "(no-session)"} ` +
@@ -567,26 +572,34 @@ export async function initSessionState(params: {
   }
   // Preserve per-session overrides while resetting compaction state on /new.
   sessionStore[sessionKey] = { ...sessionStore[sessionKey], ...sessionEntry };
-  await updateSessionStore(
-    storePath,
-    (store) => {
-      // Preserve per-session overrides while resetting compaction state on /new.
-      store[sessionKey] = { ...store[sessionKey], ...sessionEntry };
-      if (retiredLegacyMainDelivery) {
-        store[retiredLegacyMainDelivery.key] = retiredLegacyMainDelivery.entry;
-      }
-    },
-    {
+  // Persist as O(1) point writes rather than a whole-store reconcile -- this
+  // runs per message, so a dbReplaceAllEntries here would be O(total sessions).
+  await SessionStore.mutate(storePath, sessionKey, (existing) => ({
+    ...existing,
+    ...sessionEntry,
+  }));
+  if (retiredLegacyMainDelivery) {
+    await SessionStore.upsert(
+      storePath,
+      retiredLegacyMainDelivery.key,
+      retiredLegacyMainDelivery.entry,
+    );
+  }
+  // Maintenance is warn-only here (the operator's "do not prune" posture). Keep
+  // the active-session eviction warning, evaluated against the snapshot already
+  // in memory; the heavy prune/cap/disk work stays on the rare whole-store save.
+  const maintenance = resolveMaintenanceConfig();
+  if (maintenance.mode === "warn") {
+    const warning = getActiveSessionMaintenanceWarning({
+      store: sessionStore,
       activeSessionKey: sessionKey,
-      onWarn: (warning) =>
-        deliverSessionMaintenanceWarning({
-          cfg,
-          sessionKey,
-          entry: sessionEntry,
-          warning,
-        }),
-    },
-  );
+      pruneAfterMs: maintenance.pruneAfterMs,
+      maxEntries: maintenance.maxEntries,
+    });
+    if (warning) {
+      await deliverSessionMaintenanceWarning({ cfg, sessionKey, entry: sessionEntry, warning });
+    }
+  }
 
   // Archive old transcript so it doesn't accumulate on disk (#14869).
   if (previousSessionEntry?.sessionId) {

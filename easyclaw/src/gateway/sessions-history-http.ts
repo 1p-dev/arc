@@ -2,7 +2,7 @@ import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { loadConfig } from "../config/config.js";
-import { loadSessionStore } from "../config/sessions.js";
+import { SessionStore } from "../config/sessions.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
@@ -169,8 +169,7 @@ export async function handleSessionHistoryHttpRequest(
   }
 
   const target = resolveGatewaySessionStoreTarget({ cfg, key: sessionKey });
-  const store = loadSessionStore(target.storePath);
-  const entry = target.storeKeys.map((key) => store[key]).find(Boolean);
+  const entry = target.storeKeys.map((key) => SessionStore.get(target.storePath, key)).find(Boolean);
   if (!entry?.sessionId) {
     sendJson(res, 404, {
       ok: false,

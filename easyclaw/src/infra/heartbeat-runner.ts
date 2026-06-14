@@ -34,7 +34,7 @@ import {
   resolveSessionFilePath,
   resolveStorePath,
   saveSessionStore,
-  updateSessionStore,
+  SessionStore,
 } from "../config/sessions.js";
 import type { AgentDefaultsConfig } from "../config/types.agent-defaults.js";
 import { resolveCronSession } from "../cron/isolated-agent/session.js";
@@ -269,8 +269,7 @@ async function restoreHeartbeatUpdatedAt(params: {
   if (typeof updatedAt !== "number") {
     return;
   }
-  const store = loadSessionStore(storePath);
-  const entry = store[sessionKey];
+  const entry = SessionStore.get(storePath, sessionKey);
   if (!entry) {
     return;
   }
@@ -278,16 +277,12 @@ async function restoreHeartbeatUpdatedAt(params: {
   if (entry.updatedAt === nextUpdatedAt) {
     return;
   }
-  await updateSessionStore(storePath, (nextStore) => {
-    const nextEntry = nextStore[sessionKey] ?? entry;
-    if (!nextEntry) {
-      return;
-    }
+  await SessionStore.update(storePath, sessionKey, async (nextEntry) => {
     const resolvedUpdatedAt = Math.max(nextEntry.updatedAt ?? 0, updatedAt);
     if (nextEntry.updatedAt === resolvedUpdatedAt) {
-      return;
+      return null;
     }
-    nextStore[sessionKey] = { ...nextEntry, updatedAt: resolvedUpdatedAt };
+    return { updatedAt: resolvedUpdatedAt };
   });
 }
 
@@ -326,8 +321,7 @@ async function captureTranscriptState(params: {
 }): Promise<{ transcriptPath?: string; preHeartbeatSize?: number }> {
   const { storePath, sessionKey, agentId } = params;
   try {
-    const store = loadSessionStore(storePath);
-    const entry = store[sessionKey];
+    const entry = SessionStore.get(storePath, sessionKey);
     if (!entry?.sessionId) {
       return {};
     }
@@ -903,18 +897,13 @@ export async function runHeartbeatOnce(opts: {
       deps: opts.deps,
     });
 
-    // Record last delivered heartbeat payload for dedupe.
+    // Record last delivered heartbeat payload for dedupe (O(1) point write;
+    // update() no-ops when the session no longer exists).
     if (!shouldSkipMain && normalized.text.trim()) {
-      const store = loadSessionStore(storePath);
-      const current = store[sessionKey];
-      if (current) {
-        store[sessionKey] = {
-          ...current,
-          lastHeartbeatText: normalized.text,
-          lastHeartbeatSentAt: startedAt,
-        };
-        await saveSessionStore(storePath, store);
-      }
+      await SessionStore.update(storePath, sessionKey, async () => ({
+        lastHeartbeatText: normalized.text,
+        lastHeartbeatSentAt: startedAt,
+      }));
     }
 
     emitHeartbeatEvent({
