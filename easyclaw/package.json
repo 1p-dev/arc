@@ -841,8 +841,7 @@
       }
     },
     "patchedDependencies": {
-      "@whiskeysockets/baileys@7.0.0-rc13": "patches/@whiskeysockets__baileys@7.0.0-rc13.patch",
-      "@mariozechner/pi-coding-agent@0.61.1": "patches/@mariozechner__pi-coding-agent@0.61.1.patch"
+      "@whiskeysockets/baileys@7.0.0-rc13": "patches/@whiskeysockets__baileys@7.0.0-rc13.patch"
     }
   }
 }
