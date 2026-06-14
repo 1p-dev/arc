@@ -560,6 +560,16 @@ export const agentHandlers: GatewayRequestHandlers = {
       resolvedSessionId = sessionId;
       const canonicalSessionKey = canonicalKey;
       resolvedSessionKey = canonicalSessionKey;
+      // Mark the turn accepted-but-not-yet-started as soon as the canonical key
+      // is known -- BEFORE the updateSessionStore await below and the delivery
+      // resolution -- so chat.activity / chat.history / the lifecycle push report
+      // it as active "queued" work for the WHOLE accept->lifecycle:start window,
+      // including this server-side processing time. (The stale-run watchdog
+      // reconciles ~300ms after a send and would otherwise see the previous
+      // turn's "stopped" during this window.) Every respond(false) early-return
+      // below clears it so a rejected send leaves no marker; it is also cleared
+      // on lifecycle:start/end, with a TTL backstop. See accept-pending.ts.
+      markAcceptPending({ sessionKey: canonicalSessionKey, runId: idem });
       const agentId = resolveAgentIdFromSessionKey(canonicalSessionKey);
       const mainSessionKey = resolveAgentMainSessionKey({ cfg, agentId });
       if (storePath) {
@@ -595,6 +605,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         sessionEntry = persisted;
       }
       if (sessionOverridesError) {
+        clearAcceptPending({ sessionKey: canonicalSessionKey, runId: idem });
         respond(false, undefined, sessionOverridesError);
         return;
       }
@@ -681,6 +692,7 @@ export const agentHandlers: GatewayRequestHandlers = {
           resolvedAccountId,
         };
       } catch (err) {
+        if (resolvedSessionKey) clearAcceptPending({ sessionKey: resolvedSessionKey, runId: idem });
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
         return;
       }
@@ -700,6 +712,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     }
 
     if (wantsDelivery && resolvedChannel === INTERNAL_MESSAGE_CHANNEL) {
+      if (resolvedSessionKey) clearAcceptPending({ sessionKey: resolvedSessionKey, runId: idem });
       respond(
         false,
         undefined,
@@ -739,16 +752,6 @@ export const agentHandlers: GatewayRequestHandlers = {
         payload: accepted,
       },
     });
-    // Mark the turn accepted-but-not-yet-started so chat.activity / chat.history
-    // / the lifecycle push report it as active "queued" work during the
-    // accept->lifecycle:start spin-up window, instead of falling back to the
-    // previous turn's persisted status. Set here (after every respond(false)
-    // early-return above, before dispatch below) so a rejected send never leaves
-    // a marker. Cleared on lifecycle:start/end and in the dispatch handlers; a
-    // TTL backstops a run that never starts. See accept-pending.ts.
-    if (resolvedSessionKey) {
-      markAcceptPending({ sessionKey: resolvedSessionKey, runId });
-    }
     respond(true, accepted, undefined, { runId });
 
     if (resolvedSessionKey) {
