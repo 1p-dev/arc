@@ -8,7 +8,7 @@ import {
   resolveSessionFilePath,
   resolveSessionFilePathOptions,
 } from "../../config/sessions/paths.js";
-import { loadSessionStore } from "../../config/sessions/store.js";
+import { getSessionEntry } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { ReplyPayload } from "../types.js";
 import { resolveCommandsSystemPromptBundle } from "./commands-system-prompt.js";
@@ -119,8 +119,7 @@ export async function buildExportSessionReply(params: HandleCommandsParams): Pro
   }
 
   const storePath = resolveDefaultSessionStorePath(params.agentId);
-  const store = loadSessionStore(storePath, { skipCache: true });
-  const entry = store[params.sessionKey] as SessionEntry | undefined;
+  const entry: SessionEntry | undefined = getSessionEntry(storePath, params.sessionKey);
   if (!entry?.sessionId) {
     return { text: `❌ Session not found: ${params.sessionKey}` };
   }

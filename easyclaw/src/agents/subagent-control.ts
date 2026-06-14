@@ -8,7 +8,7 @@ import {
 } from "../auto-reply/reply/subagents-utils.js";
 import type { OpenClawConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
-import { loadSessionStore, resolveStorePath, updateSessionStore } from "../config/sessions.js";
+import { loadSessionStore, resolveStorePath, SessionStore } from "../config/sessions.js";
 import { callGateway } from "../gateway/call.js";
 import { logVerbose } from "../globals.js";
 import {
@@ -371,14 +371,10 @@ async function killSubagentRun(params: {
     );
   }
   if (resolved.entry) {
-    await updateSessionStore(resolved.storePath, (store) => {
-      const current = store[childSessionKey];
-      if (!current) {
-        return;
-      }
+    await SessionStore.update(resolved.storePath, childSessionKey, async (current) => {
       current.abortedLastRun = true;
       current.updatedAt = Date.now();
-      store[childSessionKey] = current;
+      return current;
     });
   }
   const marked = markSubagentRunTerminated({
@@ -761,8 +757,7 @@ export async function sendControlledSubagentMessage(params: {
   const targetSessionKey = params.entry.childSessionKey;
   const parsed = parseAgentSessionKey(targetSessionKey);
   const storePath = resolveStorePath(params.cfg.session?.store, { agentId: parsed?.agentId });
-  const store = loadSessionStore(storePath);
-  const targetSessionEntry = store[targetSessionKey];
+  const targetSessionEntry = SessionStore.get(storePath, targetSessionKey);
   const targetSessionId =
     typeof targetSessionEntry?.sessionId === "string" && targetSessionEntry.sessionId.trim()
       ? targetSessionEntry.sessionId.trim()

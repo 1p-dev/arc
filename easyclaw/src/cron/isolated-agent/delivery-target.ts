@@ -2,9 +2,9 @@ import { resolveWhatsAppAccount } from "../../../extensions/whatsapp/api.js";
 import type { ChannelId } from "../../channels/plugins/types.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
-  loadSessionStore,
   resolveAgentMainSessionKey,
   resolveStorePath,
+  SessionStore,
 } from "../../config/sessions.js";
 import { resolveMessageChannelSelection } from "../../infra/outbound/channel-selection.js";
 import { maybeResolveIdLikeTarget } from "../../infra/outbound/target-resolver.js";
@@ -55,13 +55,12 @@ export async function resolveDeliveryTarget(
   const sessionCfg = cfg.session;
   const mainSessionKey = resolveAgentMainSessionKey({ cfg, agentId });
   const storePath = resolveStorePath(sessionCfg?.store, { agentId });
-  const store = loadSessionStore(storePath);
 
   // Look up thread-specific session first (e.g. agent:main:main:thread:1234),
-  // then fall back to the main session entry.
+  // then fall back to the main session entry. Point reads -- no whole-map load.
   const threadSessionKey = jobPayload.sessionKey?.trim();
-  const threadEntry = threadSessionKey ? store[threadSessionKey] : undefined;
-  const main = threadEntry ?? store[mainSessionKey];
+  const threadEntry = threadSessionKey ? SessionStore.get(storePath, threadSessionKey) : undefined;
+  const main = threadEntry ?? SessionStore.get(storePath, mainSessionKey);
 
   const preliminary = resolveSessionDeliveryTarget({
     entry: main,

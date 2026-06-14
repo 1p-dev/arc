@@ -17,6 +17,7 @@ import {
   resolveSessionFilePath,
   resolveSessionFilePathOptions,
   type SessionEntry,
+  SessionStore,
   updateSessionStore,
 } from "../../config/sessions.js";
 import {
@@ -715,9 +716,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       agentId: targetAgentId,
     });
     if (!ensured.ok) {
-      await updateSessionStore(target.storePath, (store) => {
-        delete store[target.canonicalKey];
-      });
+      await SessionStore.delete(target.storePath, [target.canonicalKey]);
       respond(
         false,
         undefined,
@@ -1210,8 +1209,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         : 200;
 
     const { target, storePath } = resolveGatewaySessionTargetFromKey(key);
-    const store = loadSessionStore(storePath);
-    const entry = target.storeKeys.map((k) => store[k]).find(Boolean);
+    const entry = target.storeKeys.map((k) => SessionStore.get(storePath, k)).find(Boolean);
     if (!entry?.sessionId) {
       respond(true, { messages: [] }, undefined);
       return;

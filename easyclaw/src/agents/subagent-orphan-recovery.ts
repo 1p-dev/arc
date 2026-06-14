@@ -12,11 +12,9 @@
 import crypto from "node:crypto";
 import { loadConfig } from "../config/config.js";
 import {
-  loadSessionStore,
   resolveAgentIdFromSessionKey,
   resolveStorePath,
-  updateSessionStore,
-  type SessionEntry,
+  SessionStore,
 } from "../config/sessions.js";
 import { callGateway } from "../gateway/call.js";
 import { readSessionMessages } from "../gateway/session-utils.fs.js";
@@ -147,7 +145,6 @@ export async function recoverOrphanedSubagentSessions(params: {
     }
 
     const cfg = loadConfig();
-    const storeCache = new Map<string, Record<string, SessionEntry>>();
 
     for (const [runId, runRecord] of activeRuns.entries()) {
       // Only consider runs that haven't ended yet
@@ -168,13 +165,7 @@ export async function recoverOrphanedSubagentSessions(params: {
         const agentId = resolveAgentIdFromSessionKey(childSessionKey);
         const storePath = resolveStorePath(cfg.session?.store, { agentId });
 
-        let store = storeCache.get(storePath);
-        if (!store) {
-          store = loadSessionStore(storePath);
-          storeCache.set(storePath, store);
-        }
-
-        const entry = store[childSessionKey];
+        const entry = SessionStore.get(storePath, childSessionKey);
         if (!entry) {
           result.skipped++;
           continue;
@@ -219,13 +210,10 @@ export async function recoverOrphanedSubagentSessions(params: {
           resumedSessionKeys.add(childSessionKey);
           // Only clear the aborted flag after confirmed successful resume.
           try {
-            await updateSessionStore(storePath, (currentStore) => {
-              const current = currentStore[childSessionKey];
-              if (current) {
-                current.abortedLastRun = false;
-                current.updatedAt = Date.now();
-                currentStore[childSessionKey] = current;
-              }
+            await SessionStore.update(storePath, childSessionKey, async (current) => {
+              current.abortedLastRun = false;
+              current.updatedAt = Date.now();
+              return current;
             });
           } catch (err) {
             log.warn(

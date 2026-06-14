@@ -2,7 +2,7 @@ import {
   hasOutboundReplyContent,
   resolveSendableOutboundReplyParts,
 } from "openclaw/plugin-sdk/reply-payload";
-import { loadSessionStore } from "../../config/sessions.js";
+import { SessionStore } from "../../config/sessions.js";
 import { isAudioFileName } from "../../media/mime.js";
 import { normalizeVerboseLevel, type VerboseLevel } from "../thinking.js";
 import type { ReplyPayload } from "../types.js";
@@ -26,8 +26,7 @@ function resolveCurrentVerboseLevel(params: VerboseGateParams): VerboseLevel | u
     return undefined;
   }
   try {
-    const store = loadSessionStore(params.storePath);
-    const entry = store[params.sessionKey];
+    const entry = SessionStore.get(params.storePath, params.sessionKey);
     return normalizeVerboseLevel(String(entry?.verboseLevel ?? ""));
   } catch {
     // ignore store read failures

@@ -11,7 +11,11 @@ import {
   resolveMainSessionKey,
 } from "../config/sessions/main-session.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
-import { loadSessionStore, updateSessionStore } from "../config/sessions/store.js";
+import {
+  deleteSessionStoreEntries,
+  getSessionEntry,
+  upsertSessionStoreEntry,
+} from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { type RuntimeEnv, defaultRuntime } from "../runtime.js";
@@ -80,8 +84,7 @@ function snapshotMainSessionMapping(params: {
   const agentId = resolveAgentIdFromSessionKey(params.sessionKey);
   const storePath = resolveStorePath(params.cfg.session?.store, { agentId });
   try {
-    const store = loadSessionStore(storePath, { skipCache: true });
-    const entry = store[params.sessionKey];
+    const entry = getSessionEntry(storePath, params.sessionKey);
     if (!entry) {
       return {
         storePath,
@@ -118,17 +121,21 @@ async function restoreMainSessionMapping(
     return undefined;
   }
   try {
-    await updateSessionStore(
-      snapshot.storePath,
-      (store) => {
-        if (snapshot.hadEntry && snapshot.entry) {
-          store[snapshot.sessionKey] = snapshot.entry;
-          return;
-        }
-        delete store[snapshot.sessionKey];
-      },
-      { activeSessionKey: snapshot.sessionKey },
-    );
+    // Point write: restore the captured entry, or drop it if there was none.
+    // Maintenance never runs on a point write, which is what we want here -- the
+    // boot restore must not let prune/cap evict the session it is restoring.
+    if (snapshot.hadEntry && snapshot.entry) {
+      await upsertSessionStoreEntry({
+        storePath: snapshot.storePath,
+        sessionKey: snapshot.sessionKey,
+        entry: snapshot.entry,
+      });
+    } else {
+      await deleteSessionStoreEntries({
+        storePath: snapshot.storePath,
+        sessionKeys: [snapshot.sessionKey],
+      });
+    }
     return undefined;
   } catch (err) {
     return err instanceof Error ? err.message : String(err);

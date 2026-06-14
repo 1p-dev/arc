@@ -1,13 +1,13 @@
 import type { loadConfig } from "openclaw/plugin-sdk/config-runtime";
 import {
   evaluateSessionFreshness,
-  loadSessionStore,
   resolveChannelResetConfig,
   resolveThreadFlag,
   resolveSessionResetPolicy,
   resolveSessionResetType,
   resolveSessionKey,
   resolveStorePath,
+  SessionStore,
 } from "openclaw/plugin-sdk/config-runtime";
 import { normalizeMainKey } from "openclaw/plugin-sdk/routing";
 
@@ -33,8 +33,7 @@ export function getSessionSnapshot(
       { From: from, To: "", Body: "" },
       normalizeMainKey(sessionCfg?.mainKey),
     );
-  const store = loadSessionStore(resolveStorePath(sessionCfg?.store));
-  const entry = store[key];
+  const entry = SessionStore.get(resolveStorePath(sessionCfg?.store), key);
 
   const isThread = resolveThreadFlag({
     sessionKey: key,
