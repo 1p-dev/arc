@@ -25,6 +25,9 @@ overrides:
 packageExtensionsChecksum: sha256-n+P/SQo4Pf+dHYpYn1Y6wL4cJEVoVzZ835N0OEp4TM8=
 
 patchedDependencies:
+  '@mariozechner/pi-coding-agent@0.61.1':
+    hash: 8ab8baceeb225d6e160f406f9dd13882275b9148a8861300c5a4305c788ffb5f
+    path: patches/@mariozechner__pi-coding-agent@0.61.1.patch
   '@whiskeysockets/baileys@7.0.0-rc13':
     hash: 506f51adcc3e78ec7d4f344a1d1437fee2f18117f2b855128f3bf7aaffc6d9aa
     path: patches/@whiskeysockets__baileys@7.0.0-rc13.patch
@@ -62,7 +65,7 @@ importers:
         version: 0.61.1(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
       '@mariozechner/pi-coding-agent':
         specifier: 0.61.1
-        version: 0.61.1(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
+        version: 0.61.1(patch_hash=8ab8baceeb225d6e160f406f9dd13882275b9148a8861300c5a4305c788ffb5f)(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
       '@mariozechner/pi-tui':
         specifier: 0.61.1
         version: 0.61.1
@@ -8408,7 +8411,7 @@ snapshots:
       - ws
       - zod
 
-  '@mariozechner/pi-coding-agent@0.61.1(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)':
+  '@mariozechner/pi-coding-agent@0.61.1(patch_hash=8ab8baceeb225d6e160f406f9dd13882275b9148a8861300c5a4305c788ffb5f)(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)':
     dependencies:
       '@mariozechner/jiti': 2.6.5
       '@mariozechner/pi-agent-core': 0.61.1(@modelcontextprotocol/sdk@1.27.1(zod@4.4.3))(ws@8.21.0)(zod@4.4.3)
