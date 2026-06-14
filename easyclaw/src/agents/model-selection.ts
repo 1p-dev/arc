@@ -1,8 +1,8 @@
 import { resolveThinkingDefaultForModel } from "../auto-reply/thinking.shared.js";
+import { CURATED, type CuratedModel } from "../catalog/curated-models.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { resolveAgentConfig } from "./agent-scope.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "./defaults.js";
-import { resolveRoute } from "./routing/router.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
 import { normalizeGoogleModelId, normalizeXaiModelId } from "./model-id-normalization.js";
 import { splitTrailingAuthProfile } from "./model-ref-profile.js";
@@ -12,6 +12,7 @@ import {
   normalizeProviderId,
   normalizeProviderIdForAuth,
 } from "./provider-id.js";
+import { resolveRoute } from "./routing/router.js";
 
 export type ModelRef = {
   provider: string;
@@ -426,8 +427,30 @@ export function buildAllowedModelSet(params: {
   return { allowAny: false, allowedCatalog, allowedKeys };
 }
 
+// Curated models the gateway owns unconditionally for dispatch (anthropic /
+// openai / openai-codex). This is exactly what the boot injector writes to
+// EVERY config today (inject-curated-models.ts PROVIDER_SPECS), so merging it
+// below is behaviour-neutral while inject runs -- the config rows dedup it
+// straight back out. Once the scrub stops writing those rows, this snapshot is
+// what keeps the configured catalogue (and the non-directive allowlist path in
+// auto-reply/reply/model-selection.ts) populated with curated models. Google
+// and cloud-ollama are deliberately excluded: inject only writes them
+// conditionally (credential / operator-added provider), so merging them
+// unconditionally would NOT be neutral; their dispatch comes from the per-run
+// registry instead.
+const CURATED_CONFIGURED_SNAPSHOT: readonly CuratedModel[] = [
+  ...CURATED.anthropic,
+  ...CURATED.openai,
+  ...CURATED.codex,
+];
+
 export function buildConfiguredModelCatalog(params: { cfg: OpenClawConfig }): ModelCatalogEntry[] {
   const providers = params.cfg.models?.providers;
+  // No providers block at all => no configured catalogue. Return empty so the
+  // callers' "configured catalogue is empty" signal still fires and they fall
+  // through to the full pi-ai catalogue (loadModelCatalog). The scrub keeps the
+  // provider CONNECTION entries, so post-scrub `providers` is present (with
+  // scrubbed/empty models[]) and the curated snapshot below still applies.
   if (!providers || typeof providers !== "object") {
     return [];
   }
@@ -461,6 +484,36 @@ export function buildConfiguredModelCatalog(params: { cfg: OpenClawConfig }): Mo
     }
   }
 
+  return mergeCuratedSnapshot(catalog);
+}
+
+/**
+ * Merge the curated dispatch snapshot into a configured catalogue, deduped by
+ * modelKey. Existing (config-derived) entries WIN -- so while the boot injector
+ * still writes curated rows into the config the merge is a no-op, and after the
+ * scrub removes them the snapshot supplies the curated models instead.
+ */
+function mergeCuratedSnapshot(catalog: ModelCatalogEntry[]): ModelCatalogEntry[] {
+  const seen = new Set(catalog.map((entry) => modelKey(entry.provider, entry.id)));
+  for (const model of CURATED_CONFIGURED_SNAPSHOT) {
+    const provider = normalizeProviderId(model.provider);
+    if (!provider) {
+      continue;
+    }
+    const key = modelKey(provider, model.id);
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    catalog.push({
+      provider,
+      id: model.id,
+      name: model.name,
+      contextWindow: model.contextWindow,
+      reasoning: model.reasoning,
+      input: model.input,
+    });
+  }
   return catalog;
 }
 

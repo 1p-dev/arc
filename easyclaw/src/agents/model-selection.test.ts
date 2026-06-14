@@ -2,11 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, it, expect, vi } from "vitest";
+import { CURATED } from "../catalog/curated-models.js";
 import type { OpenClawConfig } from "../config/config.js";
 import type { ModelRoutingConfig } from "../config/types.model-routing.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import {
   buildAllowedModelSet,
+  buildConfiguredModelCatalog,
   inferUniqueProviderFromConfiguredModels,
   parseModelRef,
   buildModelAliasIndex,
@@ -622,7 +624,6 @@ describe("model-selection", () => {
       expect(result).toEqual({ provider: "anthropic", model: "claude-3-5-sonnet" });
     });
 
-
     it("should use default provider/model if config is empty", () => {
       const cfg: Partial<OpenClawConfig> = {};
       const result = resolveConfiguredModelRef({
@@ -838,5 +839,71 @@ describe("normalizeModelSelection", () => {
     expect(normalizeModelSelection(undefined)).toBeUndefined();
     expect(normalizeModelSelection(null)).toBeUndefined();
     expect(normalizeModelSelection(42)).toBeUndefined();
+  });
+});
+
+describe("buildConfiguredModelCatalog curated snapshot", () => {
+  const INJECTED_CURATED = [...CURATED.anthropic, ...CURATED.openai, ...CURATED.codex];
+
+  it("supplies the curated dispatch snapshot when provider models are scrubbed (post-scrub)", () => {
+    // Post-scrub the provider CONNECTION entries remain but their model rows are
+    // gone -- the snapshot must still populate the configured catalogue.
+    const cfg = {
+      models: { providers: { anthropic: { models: [] }, openai: { models: [] } } },
+    } as unknown as OpenClawConfig;
+    const catalog = buildConfiguredModelCatalog({ cfg });
+    const keys = new Set(catalog.map((entry) => modelKey(entry.provider, entry.id)));
+    for (const model of INJECTED_CURATED) {
+      expect(keys.has(modelKey(model.provider, model.id)), `${model.provider}/${model.id}`).toBe(
+        true,
+      );
+    }
+    // Conditional providers (auth-gated google, operator-added cloud-ollama) are
+    // NOT merged here -- they would not be behaviour-neutral while inject runs.
+    expect(catalog.some((entry) => normalizeProviderId(entry.provider) === "google")).toBe(false);
+    expect(catalog.some((entry) => normalizeProviderId(entry.provider) === "cloud-ollama")).toBe(
+      false,
+    );
+  });
+
+  it("returns empty when no providers block is configured (preserves catalogue fallthrough)", () => {
+    // A totally-absent providers block must stay empty so callers fall through
+    // to the full pi-ai catalogue rather than being pinned to the snapshot.
+    expect(buildConfiguredModelCatalog({ cfg: {} as OpenClawConfig })).toEqual([]);
+  });
+
+  it("lets a configured row win over the snapshot (neutral while inject runs, no duplicate)", () => {
+    const curatedId = CURATED.anthropic[0].id;
+    const cfg = {
+      models: {
+        providers: {
+          anthropic: { models: [{ id: curatedId, name: "Operator Override" }] },
+        },
+      },
+    } as unknown as OpenClawConfig;
+
+    const catalog = buildConfiguredModelCatalog({ cfg });
+    const matches = catalog.filter(
+      (entry) => modelKey(entry.provider, entry.id) === modelKey("anthropic", curatedId),
+    );
+    expect(matches).toHaveLength(1);
+    expect(matches[0]?.name).toBe("Operator Override");
+  });
+
+  it("preserves custom-provider rows alongside the merged snapshot", () => {
+    const cfg = {
+      models: { providers: { "my-proxy": { models: [{ id: "house-model", name: "House" }] } } },
+    } as unknown as OpenClawConfig;
+
+    const catalog = buildConfiguredModelCatalog({ cfg });
+    expect(
+      catalog.some((entry) => entry.provider === "my-proxy" && entry.id === "house-model"),
+    ).toBe(true);
+    const flagship = CURATED.anthropic[0];
+    expect(
+      catalog.some(
+        (entry) => modelKey(entry.provider, entry.id) === modelKey(flagship.provider, flagship.id),
+      ),
+    ).toBe(true);
   });
 });
