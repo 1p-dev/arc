@@ -29,6 +29,8 @@ vi.mock("../../agents/sandbox.js", () => ({
 
 vi.mock("../../config/sessions.js", () => ({
   updateSessionStore: vi.fn(async () => {}),
+  upsertSessionStoreEntry: vi.fn(async () => {}),
+  mutateSessionStoreEntry: vi.fn(async () => {}),
 }));
 
 vi.mock("../../infra/system-events.js", () => ({

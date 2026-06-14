@@ -23,6 +23,7 @@ vi.mock("../../config/sessions/paths.js", () => ({
 
 vi.mock("../../config/sessions/store.js", () => ({
   updateSessionStore: vi.fn(),
+  upsertSessionStoreEntry: vi.fn(async () => {}),
 }));
 
 vi.mock("../../globals.js", () => ({

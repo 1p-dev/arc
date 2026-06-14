@@ -31,17 +31,18 @@ export async function applySessionHints(params: {
       params.sessionStore[params.sessionKey] = params.sessionEntry;
       if (params.storePath) {
         const sessionKey = params.sessionKey;
-        const { updateSessionStore } = await loadSessionStoreRuntime();
-        await updateSessionStore(params.storePath, (store) => {
-          const entry = store[sessionKey] ?? params.sessionEntry;
-          if (!entry) {
-            return;
-          }
-          store[sessionKey] = {
-            ...entry,
+        const sessionEntry = params.sessionEntry;
+        // Point write (merge-aware) via the runtime seam (dynamic import avoids a
+        // static cycle) instead of a whole-store read-modify-write.
+        const { mutateSessionStoreEntry } = await loadSessionStoreRuntime();
+        await mutateSessionStoreEntry({
+          storePath: params.storePath,
+          sessionKey,
+          mutate: (existing) => ({
+            ...(existing ?? sessionEntry),
             abortedLastRun: false,
             updatedAt: Date.now(),
-          };
+          }),
         });
       }
     } else if (params.abortKey) {

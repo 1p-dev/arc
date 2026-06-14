@@ -1,4 +1,4 @@
-import { updateSessionStore } from "../../config/sessions/store.js";
+import { mutateSessionStoreEntry } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { applyAbortCutoffToSessionEntry, hasAbortCutoff } from "./abort-cutoff.js";
 
@@ -18,14 +18,16 @@ export async function clearAbortCutoffInSessionRuntime(params: {
   sessionStore[sessionKey] = sessionEntry;
 
   if (storePath) {
-    await updateSessionStore(storePath, (store) => {
-      const existing = store[sessionKey] ?? sessionEntry;
-      if (!existing) {
-        return;
-      }
-      applyAbortCutoffToSessionEntry(existing, undefined);
-      existing.updatedAt = Date.now();
-      store[sessionKey] = existing;
+    // Point write (merge-aware) instead of a whole-store read-modify-write.
+    await mutateSessionStoreEntry({
+      storePath,
+      sessionKey,
+      mutate: (existing) => {
+        const next = existing ?? sessionEntry;
+        applyAbortCutoffToSessionEntry(next, undefined);
+        next.updatedAt = Date.now();
+        return next;
+      },
     });
   }
 

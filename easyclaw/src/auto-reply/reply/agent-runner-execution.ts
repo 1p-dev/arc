@@ -17,10 +17,10 @@ import {
 } from "../../agents/pi-embedded-helpers.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import {
+  deleteSessionStoreEntries,
   resolveGroupSessionKey,
   resolveSessionTranscriptPath,
   type SessionEntry,
-  updateSessionStore,
 } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
 import { emitAgentEvent, registerAgentRunContext } from "../../infra/agent-events.js";
@@ -622,9 +622,10 @@ export async function runAgentTurnWithFallback(params: {
           // Keep the in-memory snapshot consistent with the on-disk store reset.
           delete params.activeSessionStore[sessionKey];
 
-          // Remove session entry from store using a fresh, locked snapshot.
-          await updateSessionStore(params.storePath, (store) => {
-            delete store[sessionKey];
+          // Remove the session entry via an O(1) point delete (was a whole-store RMW).
+          await deleteSessionStoreEntries({
+            storePath: params.storePath,
+            sessionKeys: [sessionKey],
           });
         } catch (cleanupErr) {
           defaultRuntime.error(

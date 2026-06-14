@@ -11,8 +11,8 @@ import {
   resolveSessionFilePathOptions,
   resolveSessionTranscriptPath,
   type SessionEntry,
-  updateSessionStore,
   updateSessionStoreEntry,
+  upsertSessionStoreEntry,
 } from "../../config/sessions.js";
 import type { TypingMode } from "../../config/types.js";
 import { emitAgentEvent } from "../../infra/agent-events.js";
@@ -335,9 +335,7 @@ export async function runReplyAgent(params: {
     nextEntry.sessionFile = nextSessionFile;
     activeSessionStore[sessionKey] = nextEntry;
     try {
-      await updateSessionStore(storePath, (store) => {
-        store[sessionKey] = nextEntry;
-      });
+      await upsertSessionStoreEntry({ storePath, sessionKey, entry: nextEntry });
     } catch (err) {
       defaultRuntime.error(
         `Failed to persist session reset after ${failureLabel} (${sessionKey}): ${String(err)}`,
