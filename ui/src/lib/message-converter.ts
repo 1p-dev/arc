@@ -639,6 +639,14 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
 function stableMessageId(msg: RawChatMessage, index: number): string {
   const seqs = msg.transcriptSeqs;
   if (seqs && seqs.length > 0) return `msg-seq-${seqs.join("-")}`;
+  // Optimistic/client sends and injected error messages have no transcript seq
+  // yet but DO carry a stable, unique messageId (`client:<uuid>`, `error:<runId>`).
+  // Key on it so the message keeps a chat-independent identity instead of a
+  // positional `msg-<index>`. A positional id is reused by assistant-ui across
+  // chat switches, which leaked the previous chat's last-message createdAt onto a
+  // freshly typed first message (it rendered the wrong "Nm ago"). Persisted
+  // messages still use their seq id above, so this only affects pre-persist ones.
+  if (msg.messageId) return `msg-id-${msg.messageId}`;
   return `msg-${index}`;
 }
 
