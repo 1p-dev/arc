@@ -23,10 +23,13 @@ import {
   dbDeleteKeys,
   dbForEachEntry,
   dbGetMeta,
+  dbIsLabelTaken,
   dbListEntries,
   dbListKeys,
   dbReadAllEntries,
+  dbReadEntriesByKeys,
   dbReadEntry,
+  dbReadEntryCaseInsensitive,
   dbReadUpdatedAt,
   dbReplaceAllEntries,
   dbSetMeta,
@@ -399,6 +402,117 @@ export function getSessionEntry(storePath: string, sessionKey: string): SessionE
     return resolveEntryFromDb(storePath, sessionKey).existing;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * Authoritatively resolve one entry by key, exact-first then case-insensitive,
+ * returning the actual stored key. The scale-safe replacement for
+ * `loadSessionStore` + `resolveSessionStoreEntry`: in DB mode it is an exact point
+ * query (O(1)) and, only on a miss, a single case-insensitive SQLite lookup (key
+ * scan, one row deserialised) -- never a whole-store read + JSON.parse of every row.
+ * A miss is authoritative (the session genuinely has no row), so gateway callers no
+ * longer fall back to a whole-store scan on lookups for absent/legacy-cased keys.
+ * Falls back to the degraded whole-file read only when SQLite is unavailable.
+ */
+export function resolveSessionEntryByKey(
+  storePath: string,
+  sessionKey: string,
+): { key: string; entry: SessionEntry } | undefined {
+  try {
+    if (dbActiveFor(storePath)) {
+      const exact = resolveEntryFromDb(storePath, sessionKey);
+      if (exact.existing) {
+        return { key: exact.legacyKeys[0] ?? exact.normalizedKey, entry: exact.existing };
+      }
+      return dbReadEntryCaseInsensitive(storePath, exact.normalizedKey);
+    }
+    const store = loadSessionStore(storePath);
+    const m = resolveSessionStoreEntry({ store, sessionKey });
+    return m.existing ? { key: m.legacyKeys[0] ?? m.normalizedKey, entry: m.existing } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Point-query a SMALL fixed set of keys in one round-trip (O(k)). Mirrors
+ * `getSessionEntry`'s per-key resolution (normalised first, trimmed fallback) but
+ * batched, so callers that probe a bounded candidate set of key spellings (gateway
+ * alias/legacy variants, `sessions.preview`) never materialise the whole map.
+ * Returns a Map keyed by the ORIGINAL requested key. Only existing keys appear.
+ */
+export function getManySessionEntries(
+  storePath: string,
+  sessionKeys: readonly string[],
+): Map<string, SessionEntry> {
+  const out = new Map<string, SessionEntry>();
+  try {
+    if (sessionKeys.length === 0) {
+      return out;
+    }
+    if (!dbActiveFor(storePath)) {
+      // File backend (degraded fail-open; removed in the no-degraded-mode phase).
+      const store = loadSessionStore(storePath);
+      for (const key of sessionKeys) {
+        const r = resolveSessionStoreEntry({ store, sessionKey: key });
+        if (r.existing) {
+          out.set(key, r.existing);
+        }
+      }
+      return out;
+    }
+    const candidates = new Set<string>();
+    const perKey = sessionKeys.map((requested) => {
+      const trimmed = requested.trim();
+      const normalized = normalizeStoreSessionKey(trimmed);
+      candidates.add(normalized);
+      if (trimmed !== normalized) {
+        candidates.add(trimmed);
+      }
+      return { requested, normalized, trimmed };
+    });
+    const found = dbReadEntriesByKeys(storePath, [...candidates]);
+    for (const { requested, normalized, trimmed } of perKey) {
+      const entry = found.get(normalized) ?? found.get(trimmed);
+      if (entry) {
+        out.set(requested, entry);
+      }
+    }
+    return out;
+  } catch {
+    return out;
+  }
+}
+
+/**
+ * Whether any OTHER entry already holds `label` (existence check, no whole-map
+ * materialise). The single-row uniqueness primitive that replaces
+ * `applySessionsPatchToStore`'s `Object.entries(store)` label scan. MUST be called
+ * from inside a write-locked section (e.g. the patch updater) for the check to be
+ * race-free against a concurrent claim of the same label.
+ */
+export function isSessionLabelTaken(
+  storePath: string,
+  label: string,
+  exceptKey?: string,
+): boolean {
+  try {
+    if (dbActiveFor(storePath)) {
+      const normalizedExcept = exceptKey !== undefined ? normalizeStoreSessionKey(exceptKey.trim()) : undefined;
+      return dbIsLabelTaken(storePath, label, normalizedExcept);
+    }
+    // File backend (degraded fail-open): scan the map once.
+    const store = loadSessionStore(storePath);
+    const exceptNorm = exceptKey !== undefined ? normalizeStoreSessionKey(exceptKey.trim()) : undefined;
+    for (const [key, entry] of Object.entries(store)) {
+      if (entry?.label === label && normalizeStoreSessionKey(key) !== exceptNorm) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
   }
 }
 

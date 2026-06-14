@@ -5,7 +5,9 @@ import {
   countSessionEntries,
   deleteSessionStoreEntries,
   forEachSessionEntry,
+  getManySessionEntries,
   getSessionEntry,
+  isSessionLabelTaken,
   listSessionEntries,
   listSessionKeys,
   loadSessionStore,
@@ -40,6 +42,24 @@ export const SessionStore = {
   /** Point-query one entry by key (O(1)). */
   get(storePath: string, sessionKey: string): SessionEntry | undefined {
     return getSessionEntry(storePath, sessionKey);
+  },
+
+  /**
+   * Point-query a SMALL fixed set of keys in one round-trip (O(k)). For callers
+   * that probe a bounded candidate set of key spellings instead of scanning the
+   * whole map. Returns a Map keyed by the requested key; only existing keys appear.
+   */
+  getMany(storePath: string, sessionKeys: readonly string[]): Map<string, SessionEntry> {
+    return getManySessionEntries(storePath, sessionKeys);
+  },
+
+  /**
+   * Whether any OTHER entry already holds `label` (no whole-map materialise). Call
+   * from inside a write-locked section so the check is race-free against a
+   * concurrent claim of the same label.
+   */
+  isLabelTaken(storePath: string, label: string, exceptKey?: string): boolean {
+    return isSessionLabelTaken(storePath, label, exceptKey);
   },
 
   /** Read just `updatedAt` for one key (indexed column, no full deserialise). */

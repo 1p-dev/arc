@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { resolveStateDir } from "../paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { migrateSessionEntryInPlace } from "./store-migrations.js";
 import type { SessionEntry } from "./types.js";
 
 /**
@@ -220,7 +221,13 @@ function deserializeEntry(raw: string): SessionEntry | undefined {
   try {
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as SessionEntry;
+      const entry = parsed as SessionEntry;
+      // B1: migrate legacy field names on read so a point query returns the same
+      // shape the whole-map read (`loadSessionStore`) always did. This is the one
+      // deserialize choke point for every read primitive (dbReadEntry,
+      // dbReadAllEntries, dbListEntries/dbForEachEntry, dbReadEntriesByKeys).
+      migrateSessionEntryInPlace(entry);
+      return entry;
     }
   } catch {
     // corrupt row -- skip it; the session is recreated on demand
@@ -280,6 +287,34 @@ export function dbReadEntry(storePath: string, sessionKey: string): SessionEntry
   return row ? deserializeEntry(row.data_json) : undefined;
 }
 
+/**
+ * Resolve one entry by a case-insensitive key match, in SQLite. The scale-safe
+ * replacement for `loadSessionStore` + a JS case-insensitive scan: SQLite scans the
+ * key column (no per-row JSON.parse) and we deserialise only the single matched row.
+ * Returns the actual stored key so callers can clean up legacy mixed-case aliases.
+ * Used only after an exact point query misses, so the cost is paid on rare lookups
+ * (genuinely-absent or legacy-cased sessions), never on the normal hot path.
+ */
+export function dbReadEntryCaseInsensitive(
+  storePath: string,
+  sessionKey: string,
+): { key: string; entry: SessionEntry } | undefined {
+  const s = open();
+  if (!s) {
+    return undefined;
+  }
+  const ns = sessionStoreNamespace(storePath);
+  const row = stmt(
+    s,
+    `SELECT session_key, data_json FROM sessions WHERE agent_id = ? AND session_key = ? COLLATE NOCASE LIMIT 1`,
+  ).get(ns, sessionKey) as { session_key: string; data_json: string } | undefined;
+  if (!row) {
+    return undefined;
+  }
+  const entry = deserializeEntry(row.data_json);
+  return entry ? { key: row.session_key, entry } : undefined;
+}
+
 /** Read just `updatedAt` for one key without deserialising the whole entry. */
 export function dbReadUpdatedAt(storePath: string, sessionKey: string): number | undefined {
   const s = open();
@@ -304,6 +339,64 @@ export function dbCountEntries(storePath: string): number {
     | { n: number }
     | undefined;
   return row ? Number(row.n) : 0;
+}
+
+/**
+ * Read multiple entries by key in one query (bounded multi-point). Returns only
+ * the keys that exist, keyed by the `session_key` as stored. O(k), never O(N) --
+ * the scale-safe primitive for callers that resolve a SMALL fixed candidate set
+ * of keys (e.g. gateway alias/legacy-key candidates) instead of materialising the
+ * whole map. Keys are deduped to keep the `IN` list (and the prepared-statement
+ * cache) bounded.
+ */
+export function dbReadEntriesByKeys(
+  storePath: string,
+  sessionKeys: readonly string[],
+): Map<string, SessionEntry> {
+  const out = new Map<string, SessionEntry>();
+  const s = open();
+  if (!s || sessionKeys.length === 0) {
+    return out;
+  }
+  const ns = sessionStoreNamespace(storePath);
+  const keys = [...new Set(sessionKeys)];
+  const placeholders = keys.map(() => "?").join(", ");
+  for (const row of stmt(
+    s,
+    `SELECT session_key, data_json FROM sessions WHERE agent_id = ? AND session_key IN (${placeholders})`,
+  ).all(ns, ...keys) as Array<{ session_key: string; data_json: string }>) {
+    const entry = deserializeEntry(row.data_json);
+    if (entry) {
+      out.set(row.session_key, entry);
+    }
+  }
+  return out;
+}
+
+/**
+ * Whether any OTHER entry for this agent already carries `label` (an indexed-ish
+ * existence check, never a whole-map materialise). `exceptKey` excludes the row
+ * being patched so a no-op rename of an entry to its own label is not flagged.
+ * Backed by `json_extract` on the rare label-patch path; promote to a generated
+ * `label` column + index only if that path proves hot.
+ */
+export function dbIsLabelTaken(storePath: string, label: string, exceptKey?: string): boolean {
+  const s = open();
+  if (!s) {
+    return false;
+  }
+  const ns = sessionStoreNamespace(storePath);
+  const row =
+    exceptKey !== undefined
+      ? stmt(
+          s,
+          `SELECT 1 AS hit FROM sessions WHERE agent_id = ? AND json_extract(data_json, '$.label') = ? AND session_key <> ? LIMIT 1`,
+        ).get(ns, label, exceptKey)
+      : stmt(
+          s,
+          `SELECT 1 AS hit FROM sessions WHERE agent_id = ? AND json_extract(data_json, '$.label') = ? LIMIT 1`,
+        ).get(ns, label);
+  return !!row;
 }
 
 // ── Writes ──────────────────────────────────────────────────────────────────

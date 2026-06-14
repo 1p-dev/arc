@@ -100,4 +100,56 @@ describe("SessionStore provider", () => {
     expect(SessionStore.get(storePath, "agent:main:a")).toBeUndefined();
     expect(SessionStore.get(storePath, "agent:main:b")?.sessionId).toBe("b");
   });
+
+  // B1: a point read must return the same migrated shape the whole-map read did.
+  it("migrates legacy field names on a point read", async () => {
+    const legacy = {
+      ...entry("s1", 1),
+      provider: "telegram",
+      lastProvider: "slack",
+      room: "group:1",
+    } as unknown as SessionEntry;
+    await SessionStore.upsert(storePath, "agent:main:legacy", legacy);
+
+    const got = SessionStore.get(storePath, "agent:main:legacy") as
+      | (SessionEntry & Record<string, unknown>)
+      | undefined;
+    expect(got?.channel).toBe("telegram");
+    expect(got?.lastChannel).toBe("slack");
+    expect(got?.groupChannel).toBe("group:1");
+    expect(got?.provider).toBeUndefined();
+    expect(got?.lastProvider).toBeUndefined();
+    expect(got?.room).toBeUndefined();
+  });
+
+  it("getMany point-reads a bounded set, normalises case, and omits misses", async () => {
+    await SessionStore.upsert(storePath, "agent:main:abc", entry("a", 1));
+    await SessionStore.upsert(storePath, "agent:main:def", entry("d", 2));
+
+    const found = SessionStore.getMany(storePath, [
+      "agent:main:ABC", // mixed case -> normalises to the stored row
+      "agent:main:def",
+      "agent:main:missing",
+    ]);
+    expect(found.size).toBe(2);
+    // Keyed by the ORIGINAL requested key.
+    expect(found.get("agent:main:ABC")?.sessionId).toBe("a");
+    expect(found.get("agent:main:def")?.sessionId).toBe("d");
+    expect(found.has("agent:main:missing")).toBe(false);
+
+    expect(SessionStore.getMany(storePath, []).size).toBe(0);
+  });
+
+  it("isLabelTaken detects a label on another entry and excludes self", async () => {
+    await SessionStore.upsert(storePath, "agent:main:w1", entry("w1", 1, { label: "Work" }));
+
+    expect(SessionStore.isLabelTaken(storePath, "Work")).toBe(true);
+    expect(SessionStore.isLabelTaken(storePath, "Other")).toBe(false);
+    // The only holder is excluded -> not taken by anyone else.
+    expect(SessionStore.isLabelTaken(storePath, "Work", "agent:main:w1")).toBe(false);
+
+    await SessionStore.upsert(storePath, "agent:main:w2", entry("w2", 2, { label: "Work" }));
+    // Now a second entry holds it -> taken even excluding the first.
+    expect(SessionStore.isLabelTaken(storePath, "Work", "agent:main:w1")).toBe(true);
+  });
 });
