@@ -19,8 +19,11 @@ import { enforceSessionDiskBudget, type SessionDiskBudgetSweepResult } from "./d
 import { deriveSessionMetaPatch } from "./metadata.js";
 import {
   closeSessionsDb,
+  dbCountEntries,
   dbDeleteKeys,
+  dbForEachEntry,
   dbGetMeta,
+  dbListEntries,
   dbReadAllEntries,
   dbReadEntry,
   dbReadUpdatedAt,
@@ -28,6 +31,8 @@ import {
   dbSetMeta,
   dbUpsertEntry,
   migrationMarkerKey,
+  type SessionDbRow,
+  type SessionListOptions,
   sessionsDbReady,
 } from "./sessions-db.js";
 import {
@@ -381,6 +386,74 @@ export function readSessionUpdatedAt(params: {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Point-query a single entry by key (O(1)). The scale-safe replacement for
+ * `loadSessionStore(storePath)[key]` on every "needs-one" caller -- never
+ * materialise the whole agent's session map just to read one row.
+ */
+export function getSessionEntry(storePath: string, sessionKey: string): SessionEntry | undefined {
+  try {
+    return resolveEntryFromDb(storePath, sessionKey).existing;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Read one page of entries (key + entry), newest-first by default, indexed on
+ * `updated_at`. The scale-safe replacement for `loadSessionStore` on listing
+ * paths. Falls back to a (sorted, sliced) whole-map read only when SQLite is
+ * unavailable -- the same degraded path everything else uses.
+ */
+export function listSessionEntries(
+  storePath: string,
+  opts: SessionListOptions = {},
+): SessionDbRow[] {
+  if (dbActiveFor(storePath)) {
+    return dbListEntries(storePath, opts);
+  }
+  const store = loadSessionStore(storePath);
+  const rows = Object.entries(store)
+    .map(([sessionKey, entry]) => ({ sessionKey, entry }))
+    .sort((a, b) =>
+      opts.order === "oldest"
+        ? (a.entry.updatedAt ?? 0) - (b.entry.updatedAt ?? 0)
+        : (b.entry.updatedAt ?? 0) - (a.entry.updatedAt ?? 0),
+    );
+  const offset = opts.offset != null && opts.offset > 0 ? opts.offset : 0;
+  const end = opts.limit != null && opts.limit >= 0 ? offset + opts.limit : undefined;
+  return rows.slice(offset, end);
+}
+
+/**
+ * Stream every entry through `fn` one bounded page at a time so a genuine
+ * whole-store sweep stays memory-bounded at any session count. Return `false`
+ * from `fn` to stop early.
+ */
+export function forEachSessionEntry(
+  storePath: string,
+  fn: (row: SessionDbRow) => void | boolean,
+  opts: { batchSize?: number; order?: SessionListOptions["order"] } = {},
+): void {
+  if (dbActiveFor(storePath)) {
+    dbForEachEntry(storePath, fn, opts);
+    return;
+  }
+  for (const row of listSessionEntries(storePath, { order: opts.order })) {
+    if (fn(row) === false) {
+      return;
+    }
+  }
+}
+
+/** Count entries for an agent without materialising any of them. */
+export function countSessionEntries(storePath: string): number {
+  if (dbActiveFor(storePath)) {
+    return dbCountEntries(storePath);
+  }
+  return Object.keys(loadSessionStore(storePath)).length;
 }
 
 // ============================================================================
@@ -861,6 +934,68 @@ export async function updateSessionStoreEntry(params: {
     }
     const next = mergeSessionEntry(existing, patch);
     return await persistResolvedSessionEntry({ storePath, resolved, next });
+  });
+}
+
+/**
+ * Create or replace a single entry as a point write (O(1)). Use when the caller
+ * already holds the complete next entry; for a read-modify-write use
+ * `updateSessionStoreEntry`.
+ */
+export async function upsertSessionStoreEntry(params: {
+  storePath: string;
+  sessionKey: string;
+  entry: SessionEntry;
+}): Promise<SessionEntry> {
+  const { storePath, sessionKey, entry } = params;
+  return await withSessionStoreLock(storePath, async () => {
+    const resolved = resolveEntryFromDb(storePath, sessionKey);
+    return await persistResolvedSessionEntry({ storePath, resolved, next: entry });
+  });
+}
+
+/**
+ * Delete one or more entries by key (normalised, collapsing any legacy-cased
+ * duplicate). O(affected rows); never scans the whole store.
+ */
+export async function deleteSessionStoreEntries(params: {
+  storePath: string;
+  sessionKeys: readonly string[];
+}): Promise<number> {
+  const { storePath, sessionKeys } = params;
+  if (sessionKeys.length === 0) {
+    return 0;
+  }
+  return await withSessionStoreLock(storePath, async () => {
+    if (dbActiveFor(storePath)) {
+      const keys: string[] = [];
+      for (const raw of sessionKeys) {
+        const trimmed = raw.trim();
+        const normalized = normalizeStoreSessionKey(trimmed);
+        keys.push(normalized);
+        if (trimmed !== normalized) {
+          keys.push(trimmed);
+        }
+      }
+      return dbDeleteKeys(storePath, keys);
+    }
+    // Fail-open: degraded whole-store file delete when SQLite is unavailable.
+    const store = loadSessionStore(storePath);
+    let removed = 0;
+    for (const raw of sessionKeys) {
+      const resolved = resolveSessionStoreEntry({ store, sessionKey: raw });
+      if (resolved.existing && store[resolved.normalizedKey]) {
+        delete store[resolved.normalizedKey];
+        removed += 1;
+      }
+      for (const legacyKey of resolved.legacyKeys) {
+        delete store[legacyKey];
+      }
+    }
+    if (removed > 0) {
+      await saveSessionStoreUnlocked(storePath, store, { skipMaintenance: true });
+    }
+    return removed;
   });
 }
 

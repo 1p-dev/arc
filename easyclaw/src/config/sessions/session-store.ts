@@ -1,0 +1,121 @@
+import type { MsgContext } from "../../auto-reply/templating.js";
+import type { DeliveryContext } from "../../utils/delivery-context.js";
+import type { SessionDbRow, SessionListOptions } from "./sessions-db.js";
+import {
+  countSessionEntries,
+  deleteSessionStoreEntries,
+  forEachSessionEntry,
+  getSessionEntry,
+  listSessionEntries,
+  loadSessionStore,
+  readSessionUpdatedAt,
+  recordSessionMetaFromInbound,
+  updateLastRoute,
+  updateSessionStoreEntry,
+  upsertSessionStoreEntry,
+} from "./store.js";
+import type { GroupKeyResolution, SessionEntry } from "./types.js";
+
+/**
+ * The session-store provider: the single façade every caller goes through to
+ * reach the gateway's authoritative session-metadata store (SQLite, see
+ * `sessions-db.ts`). Phase 1 made the hot per-turn write O(1); this provider is
+ * the Phase 2 access layer that makes the "load the whole map to touch one row"
+ * anti-pattern impossible by construction, so the store scales to 100k+
+ * sessions per agent without ever materialising them all in memory.
+ *
+ * Reads:  `get` (point query, O(1)), `getUpdatedAt`, `list`/`forEach`
+ *         (paginated / streaming), `count`.
+ * Writes: `update` (read-modify-write one row), `upsert` (replace one row),
+ *         `delete` (drop keys), plus the higher-level inbound ops
+ *         (`recordInboundMeta`, `updateLastRoute`).
+ *
+ * `loadAll` is the deliberate escape hatch for the few genuine whole-map needers
+ * that cannot page yet -- it is NOT for hot paths and is documented as such at
+ * each remaining call site.
+ */
+export const SessionStore = {
+  /** Point-query one entry by key (O(1)). */
+  get(storePath: string, sessionKey: string): SessionEntry | undefined {
+    return getSessionEntry(storePath, sessionKey);
+  },
+
+  /** Read just `updatedAt` for one key (indexed column, no full deserialise). */
+  getUpdatedAt(storePath: string, sessionKey: string): number | undefined {
+    return readSessionUpdatedAt({ storePath, sessionKey });
+  },
+
+  /** Read-modify-write one entry; returns the merged entry, or null if absent. */
+  update(
+    storePath: string,
+    sessionKey: string,
+    update: (entry: SessionEntry) => Promise<Partial<SessionEntry> | null>,
+  ): Promise<SessionEntry | null> {
+    return updateSessionStoreEntry({ storePath, sessionKey, update });
+  },
+
+  /** Create or replace one entry with a complete next value (O(1)). */
+  upsert(storePath: string, sessionKey: string, entry: SessionEntry): Promise<SessionEntry> {
+    return upsertSessionStoreEntry({ storePath, sessionKey, entry });
+  },
+
+  /** Delete one or more entries by key. Returns the number removed. */
+  delete(storePath: string, sessionKeys: readonly string[]): Promise<number> {
+    return deleteSessionStoreEntries({ storePath, sessionKeys });
+  },
+
+  /** One page of entries (key + entry), newest-first by default. */
+  list(storePath: string, opts: SessionListOptions = {}): SessionDbRow[] {
+    return listSessionEntries(storePath, opts);
+  },
+
+  /** Stream every entry in bounded pages; return `false` from `fn` to stop. */
+  forEach(
+    storePath: string,
+    fn: (row: SessionDbRow) => void | boolean,
+    opts: { batchSize?: number; order?: SessionListOptions["order"] } = {},
+  ): void {
+    forEachSessionEntry(storePath, fn, opts);
+  },
+
+  /** Count entries for an agent without materialising any. */
+  count(storePath: string): number {
+    return countSessionEntries(storePath);
+  },
+
+  /** Record/refresh delivery + identity metadata from an inbound message. */
+  recordInboundMeta(params: {
+    storePath: string;
+    sessionKey: string;
+    ctx: MsgContext;
+    groupResolution?: GroupKeyResolution | null;
+    createIfMissing?: boolean;
+  }): Promise<SessionEntry | null> {
+    return recordSessionMetaFromInbound(params);
+  },
+
+  /** Update the last-known delivery route for a session. */
+  updateLastRoute(params: {
+    storePath: string;
+    sessionKey: string;
+    channel?: SessionEntry["lastChannel"];
+    to?: string;
+    accountId?: string;
+    threadId?: string | number;
+    deliveryContext?: DeliveryContext;
+    ctx?: MsgContext;
+    groupResolution?: GroupKeyResolution | null;
+  }): Promise<SessionEntry | null> {
+    return updateLastRoute(params);
+  },
+
+  /**
+   * Escape hatch: read the whole agent map. NOT for hot paths -- at 100k+
+   * sessions this materialises every entry. Prefer `get` / `list` / `forEach`.
+   */
+  loadAll(storePath: string): Record<string, SessionEntry> {
+    return loadSessionStore(storePath);
+  },
+} as const;
+
+export type SessionStoreProvider = typeof SessionStore;
