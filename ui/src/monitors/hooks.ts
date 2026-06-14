@@ -64,7 +64,23 @@ export function useAgentList(): AgentEntry[] {
 // Skills convenience hooks
 // ---------------------------------------------------------------------------
 
+// The skills list is consumed only by the Skills page, AgentDetail, and
+// PromptTab -- never the home/new-chat route. So the SkillsMonitor is started
+// LAZILY on first use rather than at app boot, which keeps its ~205 KB
+// skills.status response off every other route's initial load. Once a skill
+// surface mounts it stays live for the session (the monitor handles its own
+// reconnect refresh); start() is guarded so concurrent/repeat mounts don't
+// re-trigger it (start() resets + refetches).
+let skillsMonitorStarted = false;
+
 export function useSkillsMonitor(): MonitorSnapshot<SkillsState> {
+  const gw = useContext(GatewayContext);
+  useEffect(() => {
+    if (!skillsMonitorStarted) {
+      skillsMonitorStarted = true;
+      skillsMonitor.start(gw);
+    }
+  }, [gw]);
   return useMonitor(skillsMonitor);
 }
 
