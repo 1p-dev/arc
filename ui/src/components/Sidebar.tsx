@@ -95,11 +95,19 @@ function rowToSidebarSession(r: SessionIndexListRow): SidebarSession {
   };
 }
 
+const SIDEBAR_PAGE = 40;
+
 function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | null) {
   const gw = useContext(GatewayContext);
   const [sessions, setSessions] = useState<SidebarSession[]>([]);
   const [pinned, setPinned] = useState<SidebarSession[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasMore, setHasMore] = useState(false);
+  // The recent list is paged: it starts at one page and grows on scroll
+  // (loadMore). The fetch always re-runs at the CURRENT limit, so polls /
+  // session_index.updated refreshes preserve the loaded window rather than
+  // collapsing it back to the first page.
+  const [recentLimit, setRecentLimit] = useState(SIDEBAR_PAGE);
   const fetchRef = useRef(0);
   // Collapse coincident triggers (mount + a session_index.updated event + the
   // poll arriving together) into a single round-trip — this is what produced
@@ -136,7 +144,7 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | n
     Promise.all([
       gw.request("session_index.list", {
         ...agentScope,
-        limit: 150, // fetch a 1.5x window (was 2x = 200) to absorb passthrough/subagent drops, then slice to SIDEBAR_SESSIONS_LIMIT
+        limit: recentLimit, // paged: one page on load, grows on scroll (loadMore)
         orderBy: "lastTextAt",
         order: "desc",
         // micro: the recent list renders only the title + pin marker (no message
@@ -185,8 +193,10 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | n
             if (hasHiddenKeyFragment(r.sessionKey)) return false;
             return true;
           });
-        setSessions(visible(recentRows).slice(0, SIDEBAR_SESSIONS_LIMIT).map(rowToSidebarSession));
+        setSessions(visible(recentRows).map(rowToSidebarSession));
         setPinned(visible(pinnedRows).map(rowToSidebarSession));
+        // A full page of raw rows (pre-filter) means more are likely available.
+        setHasMore(recentRows.length >= recentLimit);
         setLoading(false);
       },
       () => {
@@ -200,7 +210,18 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | n
       // Run the single queued trailing refresh, if one was coalesced.
       if (pendingRef.current) { pendingRef.current = false; doFetch(); }
     });
-  }, [gw, hasAgents, filterAgentId]);
+  }, [gw, hasAgents, filterAgentId, recentLimit]);
+
+  // Grow the recent window by one page (the recentLimit change re-runs doFetch).
+  const loadMore = useCallback(() => {
+    setRecentLimit((l) => l + SIDEBAR_PAGE);
+  }, []);
+
+  // Reset the recent window to one page whenever the agent scope changes, so a
+  // scope switch doesn't carry a deep scroll position into a different list.
+  useEffect(() => {
+    setRecentLimit(SIDEBAR_PAGE);
+  }, [filterAgentId]);
 
   // Initial fetch + refetch on gateway reconnect
   useEffect(() => {
@@ -222,7 +243,7 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | n
     if (event.type === "session_index.updated") doFetch();
   }, [doFetch]));
 
-  return { sessions, pinned, loading, refetch: doFetch };
+  return { sessions, pinned, loading, hasMore, loadMore, refetch: doFetch };
 }
 // Sidebar recent chats -- native scroll with sticky day headers + pin toggle
 
@@ -265,7 +286,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
   const { continueSession, forkSession, selectedAgentId } = useSession();
   const gw = useContext(GatewayContext);
 
-  const { sessions, pinned, loading, refetch } = useSidebarSessions(agents, selectedAgentId);
+  const { sessions, pinned, loading, hasMore, loadMore, refetch } = useSidebarSessions(agents, selectedAgentId);
   // When the chat surface has scoped us to one agent, label the recent group
   // with that agent's name so it's clear why the list is filtered. Off the
   // chat surface (selectedAgentId null) we drop the suffix entirely.
@@ -426,6 +447,13 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
     <div
       className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pl-2 mt-2 transition-opacity duration-150 ease-out"
       style={{ opacity: scopeFading ? 0 : 1 }}
+      onScroll={(e) => {
+        // Paged recents: load the next page as the operator nears the bottom.
+        const el = e.currentTarget;
+        if (hasMore && !loading && el.scrollHeight - el.scrollTop - el.clientHeight < 280) {
+          loadMore();
+        }
+      }}
     >
       {/* Pinned section */}
       {pinnedSessions.length > 0 && (
