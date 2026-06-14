@@ -80,10 +80,15 @@ describe("registerCuratedProviders auth-gated providers", () => {
     expect(registry.registered).not.toContain("cloud-ollama");
   });
 
-  it("adds cloud-ollama only when gated on", () => {
-    const registry = fakeRegistry();
-    registerCuratedProviders(registry, { registerCloudOllama: true });
-    expect(registry.registered).toContain("cloud-ollama");
-    expect(registry.registered).not.toContain("google");
+  it("adds cloud-ollama only when a key is provided", () => {
+    const withKey = fakeRegistry();
+    registerCuratedProviders(withKey, { cloudOllamaApiKey: "ollama-key" }); // pragma: allowlist secret
+    expect(withKey.registered).toContain("cloud-ollama");
+    expect(withKey.registered).not.toContain("google");
+
+    // Empty / whitespace key => not registered.
+    const blank = fakeRegistry();
+    registerCuratedProviders(blank, { cloudOllamaApiKey: "  " });
+    expect(blank.registered).not.toContain("cloud-ollama");
   });
 });

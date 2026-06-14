@@ -6,6 +6,7 @@ import type {
   ModelRegistry as PiModelRegistry,
 } from "@mariozechner/pi-coding-agent";
 import { registerCuratedProviders } from "../catalog/register-curated-providers.js";
+import { resolveStateDir } from "../config/paths.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth-credentials.js";
 
@@ -140,14 +141,32 @@ function resolvePiCredentials(agentDir: string): PiCredentialMap {
   return resolvePiCredentialMapFromStore(store);
 }
 
+const CLOUD_OLLAMA_API_KEY_FILE = "cloud-ollama-api-key";
+
+// The operator's cloud-ollama key, read from the credentials file the scrub
+// migrates it into (<state>/credentials/cloud-ollama-api-key) -- NOT from
+// openclaw.json. Returns the trimmed key, or undefined when absent (the common
+// case: most instances never configured cloud-ollama). Fail-open.
+function readCloudOllamaApiKey(): string | undefined {
+  try {
+    const file = path.join(resolveStateDir(), "credentials", CLOUD_OLLAMA_API_KEY_FILE);
+    const raw = fs.readFileSync(file, "utf8").trim();
+    return raw.length > 0 ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // Decide which auth-gated curated providers to register (google, cloud-ollama).
 // They are registered only when a real credential exists, so resolution is
 // behaviour-neutral on instances that never configured them (matching the boot
-// injector). The auth-profile store read is mtime-cached, so this is cheap on
-// the per-run dispatch path. Fail-open: any error => register neither.
+// injector). google: env key or a google/gemini auth-profile (the store read is
+// mtime-cached, so cheap on the per-run dispatch path). cloud-ollama: the key
+// from the credentials file (resolved through the authStorage fallback at
+// dispatch). Fail-open: any error => fixed providers only.
 function resolveCuratedProviderGates(agentDir: string): {
   registerGoogle: boolean;
-  registerCloudOllama: boolean;
+  cloudOllamaApiKey?: string;
 } {
   let registerGoogle = false;
   for (const envVar of ["GEMINI_API_KEY", "GOOGLE_API_KEY"]) {
@@ -161,10 +180,10 @@ function resolveCuratedProviderGates(agentDir: string): {
     if (!registerGoogle && credentials.google) {
       registerGoogle = true;
     }
-    return { registerGoogle, registerCloudOllama: Boolean(credentials["cloud-ollama"]) };
   } catch {
-    return { registerGoogle, registerCloudOllama: false };
+    // fail-open: fall back to the env-only google gate
   }
+  return { registerGoogle, cloudOllamaApiKey: readCloudOllamaApiKey() };
 }
 
 // Compatibility helpers for pi-coding-agent 0.50+ (discover* helpers removed).

@@ -38,6 +38,9 @@ interface CuratedRegistryProvider {
   baseUrl: string;
   api: string;
   rows: readonly CuratedModel[];
+  /** Per-provider auth key. Defaults to the inert sentinel (auth via
+   *  auth-profiles); cloud-ollama overrides it with its real operator key. */
+  apiKey?: string;
 }
 
 // The fixed-connection curated providers the boot injector also writes
@@ -73,12 +76,14 @@ const CURATED_REGISTRY_PROVIDERS: readonly CuratedRegistryProvider[] = [
 // is present, and only reconciles cloud-ollama when the operator added it.
 //
 // cloud-ollama: its operator key lives in openclaw.json today; the scrub
-// migrates it into the `cloud-ollama:default` auth-profile, so authStorage
-// resolves it at dispatch exactly like the fixed providers (the registered
-// apiKey here stays the inert sentinel; the real key never comes from config).
-// google: a pi-ai bundled provider; auth resolves via auth-profiles / env.
-// toRegistryModels filters to api+cost rows, so google's display-only
-// specialists (image / live-translate) are dropped automatically.
+// migrates it into a credentials file (<state>/credentials/cloud-ollama-api-key)
+// and the caller passes it here as cloudOllamaApiKey. It is registered as the
+// provider's real apiKey, so the authStorage fallback resolver uses it for
+// dispatch -- the key comes from the file, never from config.
+// google: a pi-ai bundled provider; auth resolves via auth-profiles / env, so
+// its registered apiKey stays the inert sentinel. toRegistryModels filters to
+// api+cost rows, so google's display-only specialists (image / live-translate)
+// are dropped automatically.
 const GOOGLE_REGISTRY_PROVIDER: CuratedRegistryProvider = {
   id: "google",
   baseUrl: "https://generativelanguage.googleapis.com/v1beta",
@@ -95,8 +100,14 @@ const CLOUD_OLLAMA_REGISTRY_PROVIDER: CuratedRegistryProvider = {
 export interface CuratedProviderRegistrationOptions {
   /** Register the curated google models. Gate on a real google credential. */
   registerGoogle?: boolean;
-  /** Register the curated cloud-ollama models. Gate on the cloud-ollama credential. */
-  registerCloudOllama?: boolean;
+  /**
+   * The operator's cloud-ollama API key, read from the credentials file (the
+   * scrub migrates it out of openclaw.json). When non-empty, the curated
+   * cloud-ollama models are registered with this real key so the authStorage
+   * fallback resolver uses it for dispatch; absent => cloud-ollama not
+   * registered (behaviour-neutral on instances that never configured it).
+   */
+  cloudOllamaApiKey?: string;
 }
 
 function toRegistryModels(
@@ -137,8 +148,9 @@ export function registerCuratedProviders(
   if (options?.registerGoogle) {
     providers.push(GOOGLE_REGISTRY_PROVIDER);
   }
-  if (options?.registerCloudOllama) {
-    providers.push(CLOUD_OLLAMA_REGISTRY_PROVIDER);
+  const cloudOllamaApiKey = options?.cloudOllamaApiKey?.trim();
+  if (cloudOllamaApiKey) {
+    providers.push({ ...CLOUD_OLLAMA_REGISTRY_PROVIDER, apiKey: cloudOllamaApiKey });
   }
   for (const provider of providers) {
     try {
@@ -149,7 +161,7 @@ export function registerCuratedProviders(
       registry.registerProvider(provider.id, {
         baseUrl: provider.baseUrl,
         api: provider.api as ProviderConfigInput["api"],
-        apiKey: INERT_REGISTRATION_API_KEY,
+        apiKey: provider.apiKey ?? INERT_REGISTRATION_API_KEY,
         models,
       });
     } catch (err) {
