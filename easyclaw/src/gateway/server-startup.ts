@@ -10,6 +10,7 @@ import {
 } from "../agents/model-selection.js";
 import { ensureOpenClawModelsJson } from "../agents/models-config.js";
 import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
+import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { initModelRouter, resolveRoute } from "../agents/routing/router.js";
 import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
 import { cleanStaleLockFiles } from "../agents/session-write-lock.js";
@@ -97,6 +98,12 @@ export async function startGatewaySidecars(params: {
   } catch (err) {
     params.log.warn(`model router init failed (continuing on implicit default): ${String(err)}`);
   }
+
+  // Providers store boot: seed provider CONNECTION from config into providers.db
+  // (one-shot, fail-open, behaviour-neutral -- the overlay does config-wins).
+  // Stamps a marker the plugin's connection scrub gates on. Mirrors the routing
+  // migration above; gateway-only so it never writes a synthetic-config store.
+  migrateProvidersStore(params.cfg);
 
   // Start OpenClaw browser control server (unless disabled via config).
   let browserControl: Awaited<ReturnType<typeof startBrowserControlServerIfEnabled>> = null;

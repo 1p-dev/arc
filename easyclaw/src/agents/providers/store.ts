@@ -321,3 +321,41 @@ export function countProviders(): number {
   }
   return (s.db.prepare(`SELECT COUNT(*) AS n FROM providers`).get() as { n: number }).n;
 }
+
+/**
+ * The seeding-migration marker: the value the store was seeded from
+ * (`models.providers`), or undefined if it has never been migrated. The plugin's
+ * connection scrub gates on this (read directly from providers.db, mirroring how
+ * cleanup-legacy-model-keys gates on routing.db) so it only ever removes a
+ * connection block AFTER the store holds it. Fail-open: undefined on any error.
+ */
+export function providersStoreMigratedFrom(): string | undefined {
+  const s = open();
+  if (!s) {
+    return undefined;
+  }
+  try {
+    const row = stmt(
+      s,
+      `SELECT value_json FROM providers_settings WHERE key = 'migratedFrom'`,
+    ).get() as { value_json: string } | undefined;
+    return row ? (JSON.parse(row.value_json) as string) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Stamp the seeding-migration marker (run-once gate for the connection scrub). */
+export function markProvidersStoreMigrated(from: string): void {
+  const s = open();
+  if (!s) {
+    throw new Error("providers store unavailable");
+  }
+  s.db
+    .prepare(
+      `INSERT INTO providers_settings (key, value_json) VALUES ('migratedFrom', ?)
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+    )
+    .run(JSON.stringify(from));
+  bump(s);
+}
