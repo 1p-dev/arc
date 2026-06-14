@@ -128,4 +128,78 @@ describe("session activity resolver", () => {
       source: "idle",
     });
   });
+
+  it("reports an accepted-but-not-yet-started turn as active over the previous turn's done status", () => {
+    // The accept->lifecycle:start spin-up window: no in-memory run, nothing
+    // queued, and the persisted status is the PREVIOUS turn's "done". Without
+    // the accept marker this resolved to "stopped" and the UI dropped the run
+    // indicator for several seconds.
+    expect(
+      resolveSessionActivity({
+        sessionKey,
+        acceptPending: "run-9",
+        status: "done",
+      }),
+    ).toMatchObject({
+      state: "queued",
+      active: true,
+      awaitingUser: false,
+      source: "queue",
+      queuedRunPending: true,
+      activeRunId: "run-9",
+    });
+  });
+
+  it("lets a real in-memory run win over an accept-pending marker", () => {
+    expect(
+      resolveSessionActivity({
+        sessionKey,
+        activeRunId: "run-real",
+        acceptPending: "run-9",
+        status: "running",
+      }),
+    ).toMatchObject({
+      state: "running",
+      source: "active_run",
+      activeRunId: "run-real",
+    });
+  });
+
+  it("lets lane-queued work win over an accept-pending marker", () => {
+    const activity = resolveSessionActivity({
+      sessionKey,
+      queuedRunPending: true,
+      acceptPending: "run-9",
+      status: null,
+    });
+    expect(activity).toMatchObject({ state: "queued", source: "queue" });
+    // The lane-queued branch wins outright; it does not carry the marker runId.
+    expect(activity.activeRunId).toBeUndefined();
+  });
+
+  it("treats a fresh accept as a starting turn rather than a stale waiting prompt", () => {
+    // The user just answered a waiting user_prompt; the answer may not be in the
+    // transcript tail yet. The accept marker means a new turn is starting, so we
+    // must report active and NOT resolve back to waiting_for_user (which would
+    // clear the optimistic run indicator -> the same flicker).
+    expect(
+      resolveSessionActivity({
+        sessionKey,
+        acceptPending: "run-9",
+        status: "done",
+        messages: [
+          {
+            role: "toolResult",
+            toolName: "user_prompt",
+            content: [{ type: "text", text: JSON.stringify({ status: "waiting", promptId: "p1" }) }],
+          },
+        ],
+      }),
+    ).toMatchObject({
+      state: "queued",
+      active: true,
+      source: "queue",
+      activeRunId: "run-9",
+    });
+  });
 });

@@ -47,6 +47,7 @@ import {
   validateAgentParams,
   validateAgentWaitParams,
 } from "../protocol/index.js";
+import { markAcceptPending, clearAcceptPending } from "../accept-pending.js";
 import { applySessionsPatchToStore } from "../sessions-patch.js";
 import { performGatewaySessionReset } from "../session-reset-service.js";
 import { reactivateCompletedSubagentSession } from "../session-subagent-reactivation.js";
@@ -167,6 +168,9 @@ function dispatchAgentRunFromGateway(params: {
   void agentCommandFromIngress(params.ingressOpts, defaultRuntime, params.context.deps)
     .then((result) => {
       params.context.chatAbortControllers.delete(params.runId);
+      // Belt-and-braces: lifecycle:start/end already clears the accept marker;
+      // this covers a run that resolves without ever emitting a lifecycle event.
+      clearAcceptPending({ sessionKey: params.ingressOpts.sessionKey || "", runId: params.runId });
       const payload = {
         runId: params.runId,
         status: "ok" as const,
@@ -188,6 +192,9 @@ function dispatchAgentRunFromGateway(params: {
     })
     .catch((err) => {
       params.context.chatAbortControllers.delete(params.runId);
+      // Failed before (or without) any lifecycle event -- drop the accept marker
+      // now so the indicator does not linger active until the TTL backstop.
+      clearAcceptPending({ sessionKey: params.ingressOpts.sessionKey || "", runId: params.runId });
       const error = errorShape(ErrorCodes.UNAVAILABLE, String(err));
       const payload = {
         runId: params.runId,
@@ -732,6 +739,16 @@ export const agentHandlers: GatewayRequestHandlers = {
         payload: accepted,
       },
     });
+    // Mark the turn accepted-but-not-yet-started so chat.activity / chat.history
+    // / the lifecycle push report it as active "queued" work during the
+    // accept->lifecycle:start spin-up window, instead of falling back to the
+    // previous turn's persisted status. Set here (after every respond(false)
+    // early-return above, before dispatch below) so a rejected send never leaves
+    // a marker. Cleared on lifecycle:start/end and in the dispatch handlers; a
+    // TTL backstops a run that never starts. See accept-pending.ts.
+    if (resolvedSessionKey) {
+      markAcceptPending({ sessionKey: resolvedSessionKey, runId });
+    }
     respond(true, accepted, undefined, { runId });
 
     if (resolvedSessionKey) {

@@ -45,6 +45,7 @@ import {
 } from "../../utils/message-channel.js";
 import { markRunEnded, surfaceInterruptedRun } from "../active-runs.js";
 import { clearAutoContinuationPending, peekAutoContinuationPending } from "../auto-continuation.js";
+import { peekAcceptPending } from "../accept-pending.js";
 import {
   abortChatRunById,
   type ChatAbortControllerEntry,
@@ -1353,14 +1354,22 @@ export const chatHandlers: GatewayRequestHandlers = {
       return;
     }
     const { sessionKey } = params as { sessionKey: string };
-    const { storePath, entry } = loadSessionEntry(sessionKey);
+    const { storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
     const sessionId = entry?.sessionId;
     const rawMessages = readSessionActivityTailMessages(sessionId, storePath, entry?.sessionFile);
     const activeRunId = findActiveChatRunId(context, sessionKey);
     const queuedRunPending = resolveQueuedRunPending(sessionKey);
+    // A turn accepted but not yet registered (accept->lifecycle:start spin-up).
+    // Peek on the canonical key -- the key the marker is set under -- so it is
+    // found regardless of which alias the client queried with. Only consult it
+    // when no real run is active/queued.
+    const acceptPending =
+      activeRunId || queuedRunPending
+        ? null
+        : (peekAcceptPending(canonicalKey ?? sessionKey)?.runId ?? null);
     const persistedStatus = entry?.status ?? null;
     const status =
-      activeRunId || queuedRunPending
+      activeRunId || queuedRunPending || acceptPending
         ? "running"
         : persistedStatus === "running"
           ? null
@@ -1369,11 +1378,14 @@ export const chatHandlers: GatewayRequestHandlers = {
       clearAutoContinuationPending(sessionKey);
     }
     const autoContinuationPending =
-      activeRunId || queuedRunPending ? null : peekAutoContinuationPending(sessionKey);
+      activeRunId || queuedRunPending || acceptPending
+        ? null
+        : peekAutoContinuationPending(sessionKey);
     const sessionActivity = resolveSessionActivity({
       sessionKey,
       activeRunId,
       queuedRunPending,
+      acceptPending,
       autoContinuationPending,
       status,
       messages: rawMessages.slice(-100),
@@ -1386,6 +1398,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       status,
       activeRunId,
       queuedRunPending,
+      acceptPending,
       autoContinuationPending,
     });
   },
@@ -1407,7 +1420,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     };
     const perfLog = process.env.OPENCLAW_CHAT_HISTORY_PERF === "1";
     const perfStart = perfLog ? Date.now() : 0;
-    const { cfg, storePath, entry } = loadSessionEntry(sessionKey);
+    const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
     const sessionId = entry?.sessionId;
     const readStart = perfLog ? Date.now() : 0;
     const rawMessages =
@@ -1471,12 +1484,20 @@ export const chatHandlers: GatewayRequestHandlers = {
     // know immediately whether the session is mid-run (activity detection).
     const activeRunId = findActiveChatRunId(context, sessionKey);
     const queuedRunPending = resolveQueuedRunPending(sessionKey);
+    // A turn accepted but not yet registered (accept->lifecycle:start spin-up).
+    // Peeked on the canonical key (the key the marker is set under) and only
+    // when no real run is active/queued.
+    const acceptPending =
+      activeRunId || queuedRunPending
+        ? null
+        : (peekAcceptPending(canonicalKey ?? sessionKey)?.runId ?? null);
     // "running" is only valid from in-memory runtime state. The persisted
     // entry.status can be stale after a gateway restart, but queued same-session
-    // work is still active user-visible work even before its next run starts.
+    // work -- and a just-accepted turn still spinning up -- is still active
+    // user-visible work even before its next run starts.
     const persistedStatus = entry?.status ?? null;
     const status =
-      activeRunId || queuedRunPending
+      activeRunId || queuedRunPending || acceptPending
         ? "running"
         : persistedStatus === "running"
           ? null
@@ -1485,11 +1506,14 @@ export const chatHandlers: GatewayRequestHandlers = {
       clearAutoContinuationPending(sessionKey);
     }
     const autoContinuationPending =
-      activeRunId || queuedRunPending ? null : peekAutoContinuationPending(sessionKey);
+      activeRunId || queuedRunPending || acceptPending
+        ? null
+        : peekAutoContinuationPending(sessionKey);
     const sessionActivity = resolveSessionActivity({
       sessionKey,
       activeRunId,
       queuedRunPending,
+      acceptPending,
       autoContinuationPending,
       status,
       messages: rawMessages.slice(-100),
@@ -1505,6 +1529,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       status,
       activeRunId,
       queuedRunPending,
+      acceptPending,
       autoContinuationPending,
       sessionActivity,
       providerOverride: entry?.providerOverride ?? null,

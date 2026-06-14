@@ -12,6 +12,7 @@ import { clearAutoContinuationPending, peekAutoContinuationPending } from "./aut
 import { appendSystemEntry } from "./system-entry.js";
 import { classifyErrorToSystemEntry } from "./system-entry-classify.js";
 import { markRunActive, markRunEnded } from "./active-runs.js";
+import { clearAcceptPending, peekAcceptPending } from "./accept-pending.js";
 
 const chatLifecycleLog = createSubsystemLogger("chat-lifecycle");
 import {
@@ -498,10 +499,19 @@ export function createAgentEventHandler({
         : undefined;
     const activeRunId = phase === "start" ? evt?.runId : undefined;
     const queuedRunPending = getQueuedCommandCount(resolveSessionLane(sessionKey)) > 0;
+    // Force null on end/error so an end snapshot can never be re-activated by a
+    // still-present accept marker (the marker is also cleared below before the
+    // broadcast; this is a second guard against future reordering).
+    const acceptPending =
+      activeRunId || queuedRunPending || phase === "end" || phase === "error"
+        ? null
+        : (peekAcceptPending(sessionKey)?.runId ?? null);
     const autoContinuationPending =
-      activeRunId || queuedRunPending ? null : peekAutoContinuationPending(sessionKey);
+      activeRunId || queuedRunPending || acceptPending
+        ? null
+        : peekAutoContinuationPending(sessionKey);
     const status =
-      activeRunId || queuedRunPending
+      activeRunId || queuedRunPending || acceptPending
         ? "running"
         : snapshotSource.status === "running"
           ? null
@@ -510,6 +520,7 @@ export function createAgentEventHandler({
       sessionKey,
       activeRunId,
       queuedRunPending,
+      acceptPending,
       autoContinuationPending,
       status,
     });
@@ -832,6 +843,9 @@ export function createAgentEventHandler({
       // Record this run as in-flight (for gateway-restart detection) and lazily
       // surface any restart that interrupted a previous run on this session.
       markRunActive({ sessionKey, runId: clientRunId });
+      // The real run has registered; the accept marker has done its job and must
+      // not double-count -- activeRunId takes over from here.
+      clearAcceptPending({ sessionKey, runId: clientRunId });
     }
 
     // Model fallback: the run fell back off the selected model to another one.
@@ -918,6 +932,12 @@ export function createAgentEventHandler({
       // Run finished cleanly -> drop it from the in-flight set so a restart
       // afterward doesn't mistake it for an interrupted run.
       markRunEnded({ runId: clientRunId });
+      // Drop any accept marker so it can never re-assert "active" after a clean
+      // end (runs before the sessions.changed broadcast below, in this same
+      // synchronous pass).
+      if (sessionKey) {
+        clearAcceptPending({ sessionKey, runId: clientRunId });
+      }
     }
 
     if (

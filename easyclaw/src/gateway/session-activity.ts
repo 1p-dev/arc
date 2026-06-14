@@ -42,6 +42,13 @@ export interface ResolveSessionActivityParams {
   sessionKey: string;
   activeRunId?: string | null;
   queuedRunPending?: boolean;
+  /**
+   * Run id of a turn that has been ACCEPTED but whose run has not yet
+   * registered (the accept->lifecycle:start spin-up window). Treated as active
+   * "queued" work so the indicator stays up during spin-up instead of briefly
+   * resolving to the previous turn's persisted status. See accept-pending.ts.
+   */
+  acceptPending?: string | null;
   autoContinuationPending?: AutoContinuationPending | null;
   status?: string | null;
   messages?: readonly unknown[];
@@ -184,6 +191,26 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
       awaitingUser: false,
       source: "queue",
       queuedRunPending: true,
+    };
+  }
+
+  // A turn was accepted but its run has not registered yet. Report it as active
+  // "queued" work -- the same state a lane-queued run uses, which the UI already
+  // treats as active -- so the run indicator stays up across the spin-up window
+  // instead of dropping to the previous turn's persisted "stopped". Ordered
+  // below a real active/queued run (those always win) and above the persisted
+  // status checks. The runId is carried through so the UI can adopt it early and
+  // recognise the matching lifecycle:start as the same run.
+  const acceptPending = asString(params.acceptPending);
+  if (acceptPending) {
+    return {
+      ...base,
+      state: "queued",
+      active: true,
+      awaitingUser: false,
+      source: "queue",
+      queuedRunPending: true,
+      activeRunId: acceptPending,
     };
   }
 

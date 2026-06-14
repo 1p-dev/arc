@@ -1622,9 +1622,20 @@ export function useChatSync(
   const reconcileSessionActivity = useCallback(async (reason: string) => {
     const key = sessionKeyRef.current;
     if (!key || gateway.status !== "connected") return;
+    // Snapshot the run generation before the async fetch. If a new send fires
+    // while this reconcile is in flight, the snapshot we are about to apply is
+    // stale and must not clobber the fresh optimistic run state (mirrors the
+    // stale-gen guard in doFetch). Without this, a reconcile started just before
+    // a send could apply the previous turn's "stopped" over the new run.
+    const genBefore = streamGenRef.current;
     try {
       const activity = await fetchSessionActivity(gateway, key);
       if (!isMountedRef.current || sessionKeyRef.current !== key) return;
+      if (streamGenRef.current !== genBefore) {
+        chatDebug.log("state", "activity-reconcile-stale-gen", { sessionKey: key, data: { reason } },
+          `gen was ${genBefore}, now ${streamGenRef.current} -- skipping`);
+        return;
+      }
       if (!activity) {
         await doFetch();
         return;
