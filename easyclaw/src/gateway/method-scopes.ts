@@ -67,6 +67,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "routing.providers",
     "routing.flagships",
     "routing.session.get",
+    "providers.list",
+    "providers.get",
+    "providers.test",
     "tools.catalog",
     "agents.list",
     "agent.identity.get",
@@ -135,6 +138,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "routing.session.set",
     "routing.activate",
     "routing.deactivate",
+    // Providers store mutations gate like routing.set (provider connection is
+    // owner/admin territory). Reads + the connectivity probe are READ-scoped.
+    "providers.set",
+    "providers.delete",
+    "providers.setEnabled",
+    "providers.setOrder",
     "skills.install",
     "skills.update",
     "secrets.reload",

@@ -159,6 +159,20 @@ import {
   RoutingSetParamsSchema,
   type RoutingTestParams,
   RoutingTestParamsSchema,
+  type ProvidersListParams,
+  ProvidersListParamsSchema,
+  type ProvidersGetParams,
+  ProvidersGetParamsSchema,
+  type ProvidersSetParams,
+  ProvidersSetParamsSchema,
+  type ProvidersDeleteParams,
+  ProvidersDeleteParamsSchema,
+  type ProvidersSetEnabledParams,
+  ProvidersSetEnabledParamsSchema,
+  type ProvidersSetOrderParams,
+  ProvidersSetOrderParamsSchema,
+  type ProvidersTestParams,
+  ProvidersTestParamsSchema,
   type NodeDescribeParams,
   NodeDescribeParamsSchema,
   type NodeEventParams,
@@ -443,6 +457,21 @@ export const validateRoutingActivateParams = ajv.compile<RoutingActivateParams>(
 export const validateRoutingDeactivateParams = ajv.compile<RoutingDeactivateParams>(
   RoutingDeactivateParamsSchema,
 );
+export const validateProvidersListParams =
+  ajv.compile<ProvidersListParams>(ProvidersListParamsSchema);
+export const validateProvidersGetParams = ajv.compile<ProvidersGetParams>(ProvidersGetParamsSchema);
+export const validateProvidersSetParams = ajv.compile<ProvidersSetParams>(ProvidersSetParamsSchema);
+export const validateProvidersDeleteParams = ajv.compile<ProvidersDeleteParams>(
+  ProvidersDeleteParamsSchema,
+);
+export const validateProvidersSetEnabledParams = ajv.compile<ProvidersSetEnabledParams>(
+  ProvidersSetEnabledParamsSchema,
+);
+export const validateProvidersSetOrderParams = ajv.compile<ProvidersSetOrderParams>(
+  ProvidersSetOrderParamsSchema,
+);
+export const validateProvidersTestParams =
+  ajv.compile<ProvidersTestParams>(ProvidersTestParamsSchema);
 export const validateSkillsStatusParams = ajv.compile<SkillsStatusParams>(SkillsStatusParamsSchema);
 export const validateToolsCatalogParams = ajv.compile<ToolsCatalogParams>(ToolsCatalogParamsSchema);
 export const validateSkillsBinsParams = ajv.compile<SkillsBinsParams>(SkillsBinsParamsSchema);

@@ -1,0 +1,165 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  closeProvidersStore,
+  getProvider,
+  readProviders,
+  setProvidersDbPathForTests,
+} from "../../agents/providers/store.js";
+import { ErrorCodes } from "../protocol/index.js";
+import { providersHandlers } from "./providers.js";
+
+type RespondCall = [boolean, unknown?, { code: number; message: string }?];
+
+function call(method: string, params: Record<string, unknown>) {
+  const respond = vi.fn();
+  const handler = providersHandlers[method];
+  return {
+    respond,
+    run: async () =>
+      await handler({
+        params,
+        respond: respond as never,
+        context: {} as never,
+        client: null,
+        req: { type: "req", id: "req-1", method },
+        isWebchatConnect: () => false,
+      }),
+  };
+}
+
+const ok = (respond: ReturnType<typeof vi.fn>) => respond.mock.calls[0] as RespondCall | undefined;
+
+describe("providers.* handlers", () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "providers-rpc-"));
+    setProvidersDbPathForTests(path.join(root, "providers.db"));
+  });
+
+  afterEach(() => {
+    closeProvidersStore();
+    setProvidersDbPathForTests(null);
+    vi.unstubAllGlobals();
+    try {
+      fs.rmSync(root, { recursive: true, force: true });
+    } catch {
+      // best effort
+    }
+  });
+
+  it("rejects invalid params", async () => {
+    const { respond, run } = call("providers.list", { extra: true });
+    await run();
+    expect(ok(respond)?.[0]).toBe(false);
+    expect(ok(respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+  });
+
+  it("set rejects a credential field in the payload", async () => {
+    const { respond, run } = call("providers.set", {
+      provider: { id: "m5", type: "openai_compat", baseUrl: "http://h/v1", apiKey: "sk-secret" },
+    });
+    await run();
+    expect(ok(respond)?.[0]).toBe(false);
+    expect(ok(respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+    expect(readProviders()).toHaveLength(0); // nothing persisted
+  });
+
+  it("set persists a connection (enabled defaults to true)", async () => {
+    const { respond, run } = call("providers.set", {
+      provider: { id: "m5", type: "openai_compat", baseUrl: "http://h/v1", discovery: true },
+    });
+    await run();
+    expect(ok(respond)?.[0]).toBe(true);
+    const stored = getProvider("m5");
+    expect(stored).toMatchObject({
+      id: "m5",
+      type: "openai_compat",
+      baseUrl: "http://h/v1",
+      enabled: true,
+      discovery: true,
+    });
+  });
+
+  it("get returns the stored provider, null for unknown", async () => {
+    await call("providers.set", {
+      provider: { id: "m5", type: "openai_compat", baseUrl: "http://h/v1" },
+    }).run();
+
+    const got = call("providers.get", { id: "m5" });
+    await got.run();
+    expect((ok(got.respond)?.[1] as { provider?: { id: string } })?.provider?.id).toBe("m5");
+
+    const missing = call("providers.get", { id: "nope" });
+    await missing.run();
+    expect((ok(missing.respond)?.[1] as { provider: unknown })?.provider).toBeNull();
+  });
+
+  it("list, delete, setEnabled and setOrder mutate the store", async () => {
+    await call("providers.set", {
+      provider: { id: "a", type: "openai_compat", baseUrl: "http://a/v1" },
+    }).run();
+    await call("providers.set", {
+      provider: { id: "b", type: "ollama", baseUrl: "http://b" },
+    }).run();
+
+    const list = call("providers.list", {});
+    await list.run();
+    expect((ok(list.respond)?.[1] as { providers: unknown[] })?.providers).toHaveLength(2);
+
+    await call("providers.setEnabled", { id: "a", enabled: false }).run();
+    expect(getProvider("a")?.enabled).toBe(false);
+
+    await call("providers.setOrder", { ids: ["b", "a"] }).run();
+    expect(readProviders().map((p) => p.id)).toEqual(["b", "a"]);
+
+    const del = call("providers.delete", { id: "a" });
+    await del.run();
+    expect(ok(del.respond)?.[0]).toBe(true);
+    expect(getProvider("a")).toBeUndefined();
+  });
+
+  it("test errors when given neither id nor provider", async () => {
+    const { respond, run } = call("providers.test", {});
+    await run();
+    expect(ok(respond)?.[0]).toBe(false);
+    expect(ok(respond)?.[2]?.message).toMatch(/needs an id or a provider/);
+  });
+
+  it("test errors for an unknown stored id", async () => {
+    const { respond, run } = call("providers.test", { id: "ghost" });
+    await run();
+    expect(ok(respond)?.[0]).toBe(false);
+    expect(ok(respond)?.[2]?.message).toMatch(/unknown provider/);
+  });
+
+  it("test probes an inline connection (curated -> nothing to probe)", async () => {
+    const { respond, run } = call("providers.test", { provider: { id: "x", type: "anthropic" } });
+    await run();
+    expect(ok(respond)?.[0]).toBe(true);
+    const payload = ok(respond)?.[1] as
+      | { result?: { reachable: boolean; error?: string } }
+      | undefined;
+    expect(payload?.result?.reachable).toBe(false);
+    expect(payload?.result?.error).toMatch(/no operator endpoint/);
+  });
+
+  it("test probes a stored connection over the network", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ data: [{ id: "x" }] }), { status: 200 })),
+    );
+    await call("providers.set", {
+      provider: { id: "m5", type: "openai_compat", baseUrl: "http://h/v1" },
+    }).run();
+    const probe = call("providers.test", { id: "m5" });
+    await probe.run();
+    const payload = ok(probe.respond)?.[1] as
+      | { result?: { reachable: boolean; modelCount?: number } }
+      | undefined;
+    expect(payload?.result).toMatchObject({ reachable: true, modelCount: 1 });
+  });
+});

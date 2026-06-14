@@ -14,11 +14,7 @@ export const ModelChoiceSchema = Type.Object(
     capabilities: Type.Optional(
       Type.Record(
         Type.String(),
-        Type.Union([
-          Type.Literal("native"),
-          Type.Literal("limited"),
-          Type.Literal("unsupported"),
-        ]),
+        Type.Union([Type.Literal("native"), Type.Literal("limited"), Type.Literal("unsupported")]),
       ),
     ),
     /** Display metadata from the curated catalogue (single source of truth). */
@@ -247,6 +243,61 @@ export const RoutingDeactivateParamsSchema = Type.Object(
   {
     sessionKey: NonEmptyString,
     owner: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
+
+// ── Providers store (providers.*) ──────────────────────────────────────────
+// Connection-only provider records live in the gateway SQLite store
+// (src/agents/providers/store.ts), never in config and never with credentials.
+// The record payload stays permissive (Type.Unknown) on the wire; the handler
+// validates it precisely with the Zod write-boundary schema
+// (agents/providers/schema.ts) and rejects any credential-ish field before any
+// store write.
+
+export const ProvidersListParamsSchema = Type.Object({}, { additionalProperties: false });
+
+export const ProvidersGetParamsSchema = Type.Object(
+  {
+    id: NonEmptyString,
+  },
+  { additionalProperties: false },
+);
+
+export const ProvidersSetParamsSchema = Type.Object(
+  {
+    provider: Type.Unknown(),
+  },
+  { additionalProperties: false },
+);
+
+export const ProvidersDeleteParamsSchema = Type.Object(
+  {
+    id: NonEmptyString,
+  },
+  { additionalProperties: false },
+);
+
+export const ProvidersSetEnabledParamsSchema = Type.Object(
+  {
+    id: NonEmptyString,
+    enabled: Type.Boolean(),
+  },
+  { additionalProperties: false },
+);
+
+export const ProvidersSetOrderParamsSchema = Type.Object(
+  {
+    ids: Type.Array(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
+
+export const ProvidersTestParamsSchema = Type.Object(
+  {
+    /** Probe a stored provider by id, or pass an unsaved `provider` to test. */
+    id: Type.Optional(NonEmptyString),
+    provider: Type.Optional(Type.Unknown()),
   },
   { additionalProperties: false },
 );
