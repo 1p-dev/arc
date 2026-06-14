@@ -1,0 +1,50 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { discoverAuthStorage, discoverModels } from "../agents/pi-model-discovery.js";
+import { CURATED } from "./curated-models.js";
+
+// Stage 2 acceptance: curated model ids resolve via the per-run ModelRegistry
+// with NO openclaw.json / models.json row (an empty tmp agent dir => pi-ai
+// built-ins only + our curated registration). This is the dispatch path that
+// takes over once the boot injector is removed.
+describe("registerCuratedProviders (wired through discoverModels)", () => {
+  let dir: string;
+
+  beforeAll(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "curated-registry-"));
+  });
+  afterAll(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("resolves the curated flagship of every fixed-connection provider with no config row", () => {
+    const registry = discoverModels(discoverAuthStorage(dir), dir);
+    const cases: Array<{ provider: string; rows: readonly { id: string }[] }> = [
+      { provider: "anthropic", rows: CURATED.anthropic },
+      { provider: "openai", rows: CURATED.openai },
+      { provider: "openai-codex", rows: CURATED.codex },
+    ];
+    for (const { provider, rows } of cases) {
+      const flagship = rows[0].id;
+      const model = registry.find(provider, flagship);
+      expect(model, `${provider}/${flagship} should resolve`).toBeTruthy();
+    }
+  });
+
+  it("resolves claude-opus-4-8 with a calculateCost-safe cost", () => {
+    const registry = discoverModels(discoverAuthStorage(dir), dir);
+    const model = registry.find("anthropic", "claude-opus-4-8");
+    expect(model).toBeTruthy();
+    // pi-ai's calculateCost reads model.cost.input with no null guard.
+    expect(model?.cost?.input).toBeTypeOf("number");
+  });
+
+  it("registers the curated set as a full replacement (registry == curated for the provider)", () => {
+    const registry = discoverModels(discoverAuthStorage(dir), dir);
+    const expectedAnthropic = CURATED.anthropic.filter((m) => m.api && m.cost).length;
+    const inRegistry = registry.models.filter((m) => m.provider === "anthropic").length;
+    expect(inRegistry).toBe(expectedAnthropic);
+  });
+});

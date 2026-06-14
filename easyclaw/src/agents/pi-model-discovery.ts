@@ -5,6 +5,7 @@ import type {
   AuthStorage as PiAuthStorage,
   ModelRegistry as PiModelRegistry,
 } from "@mariozechner/pi-coding-agent";
+import { registerCuratedProviders } from "../catalog/register-curated-providers.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth-credentials.js";
 
@@ -148,5 +149,11 @@ export function discoverAuthStorage(agentDir: string): PiAuthStorage {
 }
 
 export function discoverModels(authStorage: PiAuthStorage, agentDir: string): PiModelRegistry {
-  return new PiModelRegistryClass(authStorage, path.join(agentDir, "models.json"));
+  const registry = new PiModelRegistryClass(authStorage, path.join(agentDir, "models.json"));
+  // Register the curated providers from the gateway catalogue so curated model
+  // ids resolve via registry.find() with no openclaw.json row (model-system v2
+  // stage 2). Behaviour-neutral while the boot injector still runs -- inline
+  // config rows win resolution first. Fail-open inside the helper.
+  registerCuratedProviders(registry);
+  return registry;
 }
