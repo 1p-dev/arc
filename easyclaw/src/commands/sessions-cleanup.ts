@@ -8,6 +8,7 @@ import {
   loadSessionStore,
   pruneStaleEntries,
   resolveMaintenanceConfig,
+  SessionStore,
   updateSessionStore,
   type SessionEntry,
   type SessionMaintenanceApplyReport,
@@ -380,7 +381,7 @@ export async function sessionsCleanupCommand(opts: SessionsCleanupOptions, runti
         },
       },
     );
-    const afterStore = loadSessionStore(target.storePath, { skipCache: true });
+    const appliedCount = SessionStore.count(target.storePath);
     const preview = previewResults.find((result) => result.summary.storePath === target.storePath);
     const appliedReport = appliedReportRef.current;
     const summary: SessionCleanupSummary =
@@ -401,7 +402,7 @@ export async function sessionsCleanupCommand(opts: SessionsCleanupOptions, runti
             }),
             dryRun: false,
             applied: true,
-            appliedCount: Object.keys(afterStore).length,
+            appliedCount,
           }
         : {
             agentId: target.agentId,
@@ -423,7 +424,7 @@ export async function sessionsCleanupCommand(opts: SessionsCleanupOptions, runti
                 (appliedReport.diskBudget?.removedFiles ?? 0) > 0,
               ),
             applied: true,
-            appliedCount: Object.keys(afterStore).length,
+            appliedCount,
           };
     appliedSummaries.push(summary);
   }

@@ -6,7 +6,7 @@ import { inspectReadOnlyChannelAccount } from "../channels/read-only-account-ins
 import { withProgress } from "../cli/progress.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { loadConfig, readBestEffortConfig } from "../config/config.js";
-import { loadSessionStore, resolveStorePath } from "../config/sessions.js";
+import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { buildGatewayConnectionDetails, callGateway } from "../gateway/call.js";
 import { info } from "../globals.js";
 import { isTruthyEnvValue } from "../infra/env.js";
@@ -208,22 +208,33 @@ const resolveAgentOrder = (cfg: ReturnType<typeof loadConfig>) => {
 };
 
 const buildSessionSummary = (storePath: string) => {
-  // readonlyView: this summary only reads keys + updatedAt, and the default
-  // clone-on-read of a multi-MB store dominated a gateway CPU profile (the
-  // health snapshot refreshes on a timer).
-  const store = loadSessionStore(storePath, { readonlyView: true });
-  const sessions = Object.entries(store)
-    .filter(([key]) => key !== "global" && key !== "unknown")
-    .map(([key, entry]) => ({ key, updatedAt: entry?.updatedAt ?? 0 }))
-    .toSorted((a, b) => b.updatedAt - a.updatedAt);
-  const recent = sessions.slice(0, 5).map((s) => ({
-    key: s.key,
-    updatedAt: s.updatedAt || null,
-    age: s.updatedAt ? Date.now() - s.updatedAt : null,
-  }));
+  // Stream key+updatedAt instead of materialising (and cloning) the whole store:
+  // the health snapshot refreshes on a timer and a multi-MB clone dominated a
+  // gateway CPU profile. forEach is updated_at-DESC, so the first non-global/
+  // unknown rows are already the most-recent five.
+  let count = 0;
+  const recent: Array<{ key: string; updatedAt: number | null; age: number | null }> = [];
+  SessionStore.forEach(
+    storePath,
+    ({ sessionKey, entry }) => {
+      if (sessionKey === "global" || sessionKey === "unknown") {
+        return;
+      }
+      count += 1;
+      if (recent.length < 5) {
+        const updatedAt = entry?.updatedAt ?? 0;
+        recent.push({
+          key: sessionKey,
+          updatedAt: updatedAt || null,
+          age: updatedAt ? Date.now() - updatedAt : null,
+        });
+      }
+    },
+    { order: "recent" },
+  );
   return {
     path: storePath,
-    count: sessions.length,
+    count,
     recent,
   } satisfies HealthSummary["sessions"];
 };

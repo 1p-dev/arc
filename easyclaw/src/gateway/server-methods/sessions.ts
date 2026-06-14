@@ -1295,17 +1295,18 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const keptLines = lines.slice(-maxLines);
     fs.writeFileSync(filePath, `${keptLines.join("\n")}\n`, "utf-8");
 
-    await updateSessionStore(storePath, (store) => {
-      const entryKey = compactTarget.primaryKey;
-      const entryToUpdate = store[entryKey];
-      if (!entryToUpdate) {
-        return;
+    // Point write that DROPS the token fields. mutate replaces the row with the
+    // returned entry (no merge), so the omitted fields are genuinely cleared.
+    await SessionStore.mutate(storePath, compactTarget.primaryKey, (entry) => {
+      if (!entry) {
+        return undefined;
       }
-      delete entryToUpdate.inputTokens;
-      delete entryToUpdate.outputTokens;
-      delete entryToUpdate.totalTokens;
-      delete entryToUpdate.totalTokensFresh;
-      entryToUpdate.updatedAt = Date.now();
+      const { inputTokens, outputTokens, totalTokens, totalTokensFresh, ...rest } = entry;
+      void inputTokens;
+      void outputTokens;
+      void totalTokens;
+      void totalTokensFresh;
+      return { ...rest, updatedAt: Date.now() };
     });
 
     respond(

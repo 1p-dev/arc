@@ -3,10 +3,9 @@ import path from "node:path";
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { loadConfig } from "../config/config.js";
 import {
-  loadSessionStore,
   resolveAgentIdFromSessionKey,
   resolveStorePath,
-  updateSessionStore,
+  SessionStore,
   type SessionEntry,
 } from "../config/sessions.js";
 import { ensureContextEnginesInitialized } from "../context-engine/init.js";
@@ -138,20 +137,6 @@ function persistSubagentRuns() {
   persistSubagentRunsToDisk(subagentRuns);
 }
 
-function findSessionEntryByKey(store: Record<string, SessionEntry>, sessionKey: string) {
-  const direct = store[sessionKey];
-  if (direct) {
-    return direct;
-  }
-  const normalized = sessionKey.toLowerCase();
-  for (const [key, entry] of Object.entries(store)) {
-    if (key.toLowerCase() === normalized) {
-      return entry;
-    }
-  }
-  return undefined;
-}
-
 export function resolveSubagentSessionStatus(
   entry: Pick<SubagentRunRecord, "endedAt" | "endedReason" | "outcome"> | null | undefined,
 ): SessionEntry["status"] {
@@ -192,35 +177,38 @@ async function persistSubagentSessionTiming(entry: SubagentRunRecord) {
       : getSubagentSessionRuntimeMs(entry);
   const status = resolveSubagentSessionStatus(entry);
 
-  await updateSessionStore(storePath, (store) => {
-    const sessionEntry = findSessionEntryByKey(store, childSessionKey);
+  // mutate replaces the row with the returned entry, so the conditional field
+  // deletions below actually clear (a merge-based update would keep them).
+  await SessionStore.mutate(storePath, childSessionKey, (sessionEntry) => {
     if (!sessionEntry) {
-      return;
+      return undefined;
     }
+    const next = { ...sessionEntry };
 
     if (typeof startedAt === "number" && Number.isFinite(startedAt)) {
-      sessionEntry.startedAt = startedAt;
+      next.startedAt = startedAt;
     } else {
-      delete sessionEntry.startedAt;
+      delete next.startedAt;
     }
 
     if (typeof endedAt === "number" && Number.isFinite(endedAt)) {
-      sessionEntry.endedAt = endedAt;
+      next.endedAt = endedAt;
     } else {
-      delete sessionEntry.endedAt;
+      delete next.endedAt;
     }
 
     if (typeof runtimeMs === "number" && Number.isFinite(runtimeMs)) {
-      sessionEntry.runtimeMs = runtimeMs;
+      next.runtimeMs = runtimeMs;
     } else {
-      delete sessionEntry.runtimeMs;
+      delete next.runtimeMs;
     }
 
     if (status) {
-      sessionEntry.status = status;
+      next.status = status;
     } else {
-      delete sessionEntry.status;
+      delete next.status;
     }
+    return next;
   });
 }
 
@@ -236,12 +224,7 @@ function resolveSubagentRunOrphanReason(params: {
     const cfg = loadConfig();
     const agentId = resolveAgentIdFromSessionKey(childSessionKey);
     const storePath = resolveStorePath(cfg.session?.store, { agentId });
-    let store = params.storeCache?.get(storePath);
-    if (!store) {
-      store = loadSessionStore(storePath);
-      params.storeCache?.set(storePath, store);
-    }
-    const sessionEntry = findSessionEntryByKey(store, childSessionKey);
+    const sessionEntry = SessionStore.get(storePath, childSessionKey);
     if (!sessionEntry) {
       return "missing-session-entry";
     }

@@ -1,5 +1,5 @@
 import { resolveSessionFilePath } from "./paths.js";
-import { updateSessionStore } from "./store.js";
+import { mutateSessionStoreEntry } from "./store.js";
 import type { SessionEntry } from "./types.js";
 
 export async function resolveAndPersistSessionFile(params: {
@@ -32,17 +32,16 @@ export async function resolveAndPersistSessionFile(params: {
     sessionFile,
   };
   if (baseEntry.sessionId !== sessionId || baseEntry.sessionFile !== sessionFile) {
+    // Keep the caller's in-memory map consistent, then persist this one key as an
+    // O(1) point write instead of reconciling the whole store on the per-message
+    // path. (Maintenance does not run on a point write, which is the intended
+    // behaviour here -- this is not a maintenance pass.)
     sessionStore[sessionKey] = persistedEntry;
-    await updateSessionStore(
+    await mutateSessionStoreEntry({
       storePath,
-      (store) => {
-        store[sessionKey] = {
-          ...store[sessionKey],
-          ...persistedEntry,
-        };
-      },
-      params.activeSessionKey ? { activeSessionKey: params.activeSessionKey } : undefined,
-    );
+      sessionKey,
+      mutate: (existing) => ({ ...existing, ...persistedEntry }),
+    });
     return { sessionFile, sessionEntry: persistedEntry };
   }
   sessionStore[sessionKey] = persistedEntry;
