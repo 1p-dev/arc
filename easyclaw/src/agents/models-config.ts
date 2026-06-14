@@ -149,31 +149,6 @@ export async function ensureOpenClawModelsJson(
     agentDir,
   });
   const cached = MODELS_JSON_READY_CACHE.get(targetPath);
-  // [EASY_REGISTER_DEBUG] temporary probe: why does the fingerprint cache miss
-  // per turn (=> planOpenClawModelsJson => discovery => cache:false register storm)?
-  // Hash each fingerprint component so we can see which one churns between turns.
-  if (process.env.EASY_REGISTER_DEBUG) {
-    // authProfilesMtimeMs / modelsFileMtimeMs are part of the fingerprint but
-    // are computed inside buildModelsJsonFingerprint, so they are not in scope
-    // here -- referencing them directly threw ReferenceError and aborted every
-    // model-catalog load (and therefore every agent run) whenever the probe was
-    // enabled. Recompute them locally on the debug path (cheap stat reads).
-    const authProfilesMtimeMs = await readFileMtimeMs(path.join(agentDir, "auth-profiles.json"));
-    const modelsFileMtimeMs = await readFileMtimeMs(path.join(agentDir, "models.json"));
-    const h = (v: unknown) => {
-      const s = stableStringify(v);
-      let x = 5381;
-      for (let i = 0; i < s.length; i++) x = ((x * 33) ^ s.charCodeAt(i)) >>> 0;
-      return `${x.toString(36)}:${s.length}`;
-    };
-    let cachedFp = "none";
-    if (cached) { try { cachedFp = (await cached).fingerprint === fingerprint ? "MATCH" : "DIFFER"; } catch { cachedFp = "rejected"; } }
-    console.error(
-      `[models-json-fp] targetPath=${path.basename(path.dirname(targetPath))}/models.json cacheState=${cachedFp} ` +
-      `config=${h(cfg)} src=${h(resolved.sourceConfigForSecrets)} env=${h(createConfigRuntimeEnv(cfg, {}))} ` +
-      `authMtime=${authProfilesMtimeMs} modelsMtime=${modelsFileMtimeMs}`,
-    );
-  }
   if (cached) {
     const settled = await cached;
     if (settled.fingerprint === fingerprint) {
