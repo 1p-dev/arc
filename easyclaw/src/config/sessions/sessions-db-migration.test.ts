@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { requireNodeSqlite } from "../../memory/sqlite.js";
 import {
   closeSessionsDb,
   dbCountEntries,
@@ -115,6 +116,59 @@ describe("sessions sqlite store", () => {
     expect(dbGetMeta(migrationMarkerKey(storePath))).toBeTruthy();
     await saveSessionStore(storePath, { "agent:main:new": entry("n", 1) });
     expect(loadSessionStore(storePath)["agent:main:new"]?.sessionId).toBe("n");
+  });
+
+  it("upgrades a legacy v1 store to v2 by dropping the unused session_id column + index", () => {
+    const dbFile = path.join(root, "legacy-v1.db");
+    closeSessionsDb();
+    setSessionsDbPathForTests(null);
+    const { DatabaseSync } = requireNodeSqlite();
+
+    // Seed a v1-schema DB directly: the old layout carried a `session_id` column
+    // and an index on it that no query ever read (transcript resolution +
+    // reconcile read sessionId from data_json instead).
+    const seed = new DatabaseSync(dbFile);
+    seed.exec(`
+      CREATE TABLE sessions (
+        agent_id     TEXT NOT NULL,
+        session_key  TEXT NOT NULL,
+        session_id   TEXT,
+        updated_at   INTEGER NOT NULL DEFAULT 0,
+        data_json    TEXT NOT NULL,
+        PRIMARY KEY (agent_id, session_key)
+      );
+      CREATE INDEX idx_sessions_updated_at ON sessions(agent_id, updated_at);
+      CREATE INDEX idx_sessions_session_id ON sessions(agent_id, session_id);
+      CREATE TABLE sessions_meta (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+      INSERT INTO sessions_meta (key, value_json) VALUES ('schema_version', '1');
+      INSERT INTO sessions_meta (key, value_json) VALUES ('migrated_from_json:main', '"x"');
+    `);
+    seed
+      .prepare(
+        `INSERT INTO sessions (agent_id, session_key, session_id, updated_at, data_json) VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run("main", "agent:main:abc", "s1", 100, JSON.stringify({ sessionId: "s1", updatedAt: 100 }));
+    seed.close();
+
+    // Open through the store: migrate() runs the v1->v2 upgrade.
+    setSessionsDbPathForTests(dbFile);
+    const storePath = agentStorePath(root, "main");
+    expect(dbReadEntry(storePath, "agent:main:abc")?.sessionId).toBe("s1");
+
+    // The column + index are gone and the row data survived.
+    closeSessionsDb();
+    const check = new DatabaseSync(dbFile);
+    const cols = check.prepare(`PRAGMA table_info(sessions)`).all() as Array<{ name: string }>;
+    expect(cols.some((c) => c.name === "session_id")).toBe(false);
+    const idx = check
+      .prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`)
+      .all("idx_sessions_session_id");
+    expect(idx.length).toBe(0);
+    const ver = check
+      .prepare(`SELECT value_json FROM sessions_meta WHERE key = 'schema_version'`)
+      .get() as { value_json: string };
+    expect(Number(JSON.parse(ver.value_json))).toBe(2);
+    check.close();
   });
 
   it("self-heals a stale 0-byte sessions.db (the k8s root-placeholder case)", async () => {

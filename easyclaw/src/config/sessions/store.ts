@@ -23,6 +23,7 @@ import {
   dbGetMeta,
   dbReadAllEntries,
   dbReadEntry,
+  dbReadUpdatedAt,
   dbReplaceAllEntries,
   dbSetMeta,
   dbUpsertEntry,
@@ -363,8 +364,20 @@ export function readSessionUpdatedAt(params: {
   storePath: string;
   sessionKey: string;
 }): number | undefined {
+  const { storePath, sessionKey } = params;
   try {
-    return resolveEntryFromDb(params.storePath, params.sessionKey).existing?.updatedAt;
+    if (dbActiveFor(storePath)) {
+      // Hot per-inbound path (idle-reset detection): read only the indexed
+      // `updated_at` column, never deserialise the whole entry.
+      const trimmed = sessionKey.trim();
+      const normalizedKey = normalizeStoreSessionKey(trimmed);
+      const ts = dbReadUpdatedAt(storePath, normalizedKey);
+      if (ts !== undefined) {
+        return ts;
+      }
+      return trimmed !== normalizedKey ? dbReadUpdatedAt(storePath, trimmed) : undefined;
+    }
+    return resolveEntryFromDb(storePath, sessionKey).existing?.updatedAt;
   } catch {
     return undefined;
   }

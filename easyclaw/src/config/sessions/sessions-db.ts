@@ -20,8 +20,8 @@ import type { SessionEntry } from "./types.js";
  * is unavailable the gateway must keep booting (callers fall back to the legacy
  * file path). See planning/session-store-db-migration.md.
  *
- * Schema is hybrid: a few indexed columns for what maintenance/queries filter or
- * sort on (`updated_at`, `session_id`), plus the full `SessionEntry` as a
+ * Schema is hybrid: the one indexed column that queries sort on (`updated_at`,
+ * for paginated listing + maintenance) plus the full `SessionEntry` as a
  * `data_json` blob. A write serialises ONE small entry, never the whole store.
  *
  * Rows are namespaced by `agent_id` so one DB holds every agent's sessions; the
@@ -30,7 +30,7 @@ import type { SessionEntry } from "./types.js";
 
 const log = createSubsystemLogger("sessions/db");
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 export type SessionDbRow = { sessionKey: string; entry: SessionEntry };
 
@@ -59,11 +59,6 @@ export function closeSessionsDb(): void {
   state = null;
 }
 
-/** Allow a retry after a failed open (called from the cache-flush path). */
-export function resetSessionsDbFailure(): void {
-  openFailed = false;
-}
-
 function sessionsDbPath(): string {
   if (dbPathOverride) {
     return dbPathOverride;
@@ -80,13 +75,11 @@ function migrate(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS sessions (
       agent_id     TEXT NOT NULL,
       session_key  TEXT NOT NULL,
-      session_id   TEXT,
       updated_at   INTEGER NOT NULL DEFAULT 0,
       data_json    TEXT NOT NULL,
       PRIMARY KEY (agent_id, session_key)
     );
     CREATE INDEX IF NOT EXISTS idx_sessions_updated_at ON sessions(agent_id, updated_at);
-    CREATE INDEX IF NOT EXISTS idx_sessions_session_id ON sessions(agent_id, session_id);
     CREATE TABLE IF NOT EXISTS sessions_meta (
       key TEXT PRIMARY KEY,
       value_json TEXT NOT NULL
@@ -96,6 +89,24 @@ function migrate(db: DatabaseSync): void {
     .prepare(`SELECT value_json FROM sessions_meta WHERE key = 'schema_version'`)
     .get() as { value_json: string } | undefined;
   const current = row ? Number(JSON.parse(row.value_json)) : 0;
+  if (current < 2) {
+    // v2: the `session_id` column and its index were write-only -- nothing ever
+    // queried by them (transcript resolution + reconcile both read `sessionId`
+    // from the `data_json` blob). Drop them so the schema only carries columns
+    // that are actually read. Guarded: a drop failure must degrade to "column
+    // stays, unused", never crash-loop the gateway into the file fallback.
+    try {
+      const cols = db.prepare(`PRAGMA table_info(sessions)`).all() as Array<{ name: string }>;
+      if (cols.some((c) => c.name === "session_id")) {
+        db.exec(`DROP INDEX IF EXISTS idx_sessions_session_id;`);
+        db.exec(`ALTER TABLE sessions DROP COLUMN session_id;`);
+      }
+    } catch (err) {
+      log.warn(
+        `session_id column cleanup skipped: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
   if (current < SCHEMA_VERSION) {
     db.prepare(
       `INSERT INTO sessions_meta (key, value_json) VALUES ('schema_version', ?)
@@ -282,10 +293,9 @@ export function dbCountEntries(storePath: string): number {
 // ── Writes ──────────────────────────────────────────────────────────────────
 
 const UPSERT_SQL = `
-  INSERT INTO sessions (agent_id, session_key, session_id, updated_at, data_json)
-  VALUES (?, ?, ?, ?, ?)
+  INSERT INTO sessions (agent_id, session_key, updated_at, data_json)
+  VALUES (?, ?, ?, ?)
   ON CONFLICT(agent_id, session_key) DO UPDATE SET
-    session_id = excluded.session_id,
     updated_at = excluded.updated_at,
     data_json  = excluded.data_json`;
 
@@ -296,13 +306,7 @@ export function dbUpsertEntry(storePath: string, sessionKey: string, entry: Sess
     return false;
   }
   const ns = sessionStoreNamespace(storePath);
-  stmt(s, UPSERT_SQL).run(
-    ns,
-    sessionKey,
-    entry.sessionId ?? null,
-    Number(entry.updatedAt ?? 0),
-    serializeEntry(entry),
-  );
+  stmt(s, UPSERT_SQL).run(ns, sessionKey, Number(entry.updatedAt ?? 0), serializeEntry(entry));
   return true;
 }
 
@@ -355,13 +359,7 @@ export function dbReplaceAllEntries(
       if (!entry) {
         continue;
       }
-      upsert.run(
-        ns,
-        sessionKey,
-        entry.sessionId ?? null,
-        Number(entry.updatedAt ?? 0),
-        serializeEntry(entry),
-      );
+      upsert.run(ns, sessionKey, Number(entry.updatedAt ?? 0), serializeEntry(entry));
     }
     // Delete rows that are no longer present in the map (handles maintenance
     // deletions + key renames performed by whole-map mutators).
@@ -385,66 +383,70 @@ export function dbReplaceAllEntries(
   }
 }
 
-// ── Maintenance (run off the per-write hot path, on a timer) ─────────────────
+// ── Paginated / streaming reads (the scale-safe "needs-all" path) ────────────
 
-/** Candidate rows for prune/cap: enough to archive transcripts before delete. */
-export function dbListMaintenanceRows(
-  storePath: string,
-): Array<{ sessionKey: string; sessionId?: string; updatedAt: number; sessionFile?: string }> {
+export type SessionListOrder = "recent" | "oldest";
+
+export type SessionListOptions = {
+  limit?: number;
+  offset?: number;
+  /** Sort by `updated_at`: newest-first (default) or oldest-first (sweeps). */
+  order?: SessionListOrder;
+};
+
+/**
+ * Read one page of entries ordered by `updated_at` (indexed). The scale-safe
+ * replacement for `loadSessionStore` on listing paths: a caller pages through
+ * 100k+ sessions without ever materialising the whole map in memory.
+ */
+export function dbListEntries(storePath: string, opts: SessionListOptions = {}): SessionDbRow[] {
   const s = open();
   if (!s) {
     return [];
   }
   const ns = sessionStoreNamespace(storePath);
-  const out: Array<{
-    sessionKey: string;
-    sessionId?: string;
-    updatedAt: number;
-    sessionFile?: string;
-  }> = [];
+  const dir = opts.order === "oldest" ? "ASC" : "DESC";
+  const limit = opts.limit != null && opts.limit >= 0 ? opts.limit : -1; // -1 = no limit
+  const offset = opts.offset != null && opts.offset > 0 ? opts.offset : 0;
+  const out: SessionDbRow[] = [];
   for (const row of stmt(
     s,
-    `SELECT session_key, session_id, updated_at, data_json FROM sessions WHERE agent_id = ? ORDER BY updated_at ASC`,
-  ).all(ns) as Array<{
-    session_key: string;
-    session_id: string | null;
-    updated_at: number;
-    data_json: string;
-  }>) {
+    `SELECT session_key, data_json FROM sessions WHERE agent_id = ?
+     ORDER BY updated_at ${dir}, session_key ${dir} LIMIT ? OFFSET ?`,
+  ).all(ns, limit, offset) as Array<{ session_key: string; data_json: string }>) {
     const entry = deserializeEntry(row.data_json);
-    out.push({
-      sessionKey: row.session_key,
-      sessionId: row.session_id ?? entry?.sessionId,
-      updatedAt: Number(row.updated_at),
-      sessionFile: entry?.sessionFile,
-    });
+    if (entry) {
+      out.push({ sessionKey: row.session_key, entry });
+    }
   }
   return out;
 }
 
-/** Compact the WAL so the db file cannot creep on a long-uptime gateway. */
-export function dbCompact(): void {
-  const s = open();
-  if (!s) {
-    return;
+/**
+ * Stream every entry for an agent through `fn`, one bounded page at a time, so a
+ * genuine whole-store sweep (reaper, maintenance count, native-command listing)
+ * stays memory-bounded at any session count. Return `false` from `fn` to stop
+ * early.
+ */
+export function dbForEachEntry(
+  storePath: string,
+  fn: (row: SessionDbRow) => void | boolean,
+  opts: { batchSize?: number; order?: SessionListOrder } = {},
+): void {
+  const batchSize = Math.max(1, opts.batchSize ?? 500);
+  let offset = 0;
+  for (;;) {
+    const page = dbListEntries(storePath, { limit: batchSize, offset, order: opts.order });
+    for (const row of page) {
+      if (fn(row) === false) {
+        return;
+      }
+    }
+    if (page.length < batchSize) {
+      return;
+    }
+    offset += batchSize;
   }
-  try {
-    s.db.exec("PRAGMA optimize;");
-    s.db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
-  } catch {
-    // checkpoint contention is harmless; the next pass retries
-  }
-}
-
-/** Distinct namespaces (agents) that currently have rows -- for maintenance sweeps. */
-export function dbListNamespaces(): string[] {
-  const s = open();
-  if (!s) {
-    return [];
-  }
-  return (s.db.prepare(`SELECT DISTINCT agent_id FROM sessions`).all() as Array<{
-    agent_id: string;
-  }>).map((r) => r.agent_id);
 }
 
 // ── Meta / migration markers ─────────────────────────────────────────────────
