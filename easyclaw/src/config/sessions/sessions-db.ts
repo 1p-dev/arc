@@ -104,6 +104,14 @@ function migrate(db: DatabaseSync): void {
   }
 }
 
+function isZeroByteFile(file: string): boolean {
+  try {
+    return fs.statSync(file).size === 0;
+  } catch {
+    return false;
+  }
+}
+
 function open(): StoreState | null {
   if (state) {
     return state;
@@ -111,25 +119,56 @@ function open(): StoreState | null {
   if (openFailed) {
     return null;
   }
-  try {
-    const sqlite = requireNodeSqlite();
-    const file = sessionsDbPath();
-    if (file !== ":memory:") {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
+  const file = sessionsDbPath();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let db: DatabaseSync | undefined;
+    try {
+      const sqlite = requireNodeSqlite();
+      if (file !== ":memory:") {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+      }
+      db = new sqlite.DatabaseSync(file);
+      db.exec("PRAGMA journal_mode = WAL;");
+      db.exec("PRAGMA busy_timeout = 5000;");
+      migrate(db);
+      state = { db, statements: new Map() };
+      return state;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      // Close the half-open handle first so the file can be removed below
+      // (Windows locks open files; harmless on Linux).
+      try {
+        db?.close();
+      } catch {
+        // already closed / never opened
+      }
+      // Self-heal once: a 0-byte sessions.db -- e.g. a root-owned placeholder
+      // created during k8s volume/permission setup before the gateway's own
+      // user could -- makes node:sqlite throw "attempt to write a readonly
+      // database" / EACCES on the first write, which would otherwise fail-open
+      // permanently (no migration). A 0-byte file is never a real store (a real
+      // one carries the schema), so remove it and recreate fresh; the gateway
+      // owns the state dir. NEVER delete a non-empty DB -- that would lose data;
+      // for that case we fail-open to the legacy sessions.json instead.
+      if (attempt === 0 && file !== ":memory:" && isZeroByteFile(file)) {
+        try {
+          for (const ext of ["", "-wal", "-shm"]) {
+            fs.rmSync(file + ext, { force: true });
+          }
+          log.warn(`removed stale 0-byte sessions.db (${msg}); recreating`);
+          continue;
+        } catch {
+          // fall through to fail-open
+        }
+      }
+      // Fail-open: the gateway must keep booting even if SQLite is unavailable.
+      // Callers fall back to the legacy sessions.json path.
+      openFailed = true;
+      log.warn(`sessions store unavailable: ${msg}`);
+      return null;
     }
-    const db = new sqlite.DatabaseSync(file);
-    db.exec("PRAGMA journal_mode = WAL;");
-    db.exec("PRAGMA busy_timeout = 5000;");
-    migrate(db);
-    state = { db, statements: new Map() };
-    return state;
-  } catch (err) {
-    // Fail-open: the gateway must keep booting even if SQLite is unavailable.
-    // Callers fall back to the legacy sessions.json path.
-    openFailed = true;
-    log.warn(`sessions store unavailable: ${err instanceof Error ? err.message : String(err)}`);
-    return null;
   }
+  return null;
 }
 
 /** Whether the SQLite store opened successfully (false = use legacy file). */

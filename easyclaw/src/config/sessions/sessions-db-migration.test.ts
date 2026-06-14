@@ -116,4 +116,22 @@ describe("sessions sqlite store", () => {
     await saveSessionStore(storePath, { "agent:main:new": entry("n", 1) });
     expect(loadSessionStore(storePath)["agent:main:new"]?.sessionId).toBe("n");
   });
+
+  it("self-heals a stale 0-byte sessions.db (the k8s root-placeholder case)", async () => {
+    const storePath = agentStorePath(root, "main");
+    const dbFile = path.join(root, "sessions.db");
+    closeSessionsDb();
+    // Simulate the placeholder seen on a fresh k8s deploy: a 0-byte, unwritable
+    // sessions.db created by a root process before the gateway's user could.
+    fs.writeFileSync(dbFile, "");
+    try {
+      fs.chmodSync(dbFile, 0o444);
+    } catch {
+      // chmod is a no-op on some platforms; the 0-byte case is still exercised
+    }
+    // The store must recreate it and work, not fail-open permanently.
+    await saveSessionStore(storePath, { "agent:main:x": entry("s", 1) });
+    expect(loadSessionStore(storePath)["agent:main:x"]?.sessionId).toBe("s");
+    expect(fs.statSync(dbFile).size).toBeGreaterThan(0);
+  });
 });
