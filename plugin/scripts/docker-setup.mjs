@@ -1037,6 +1037,75 @@ function mergeStateTreesOnce() {
   console.log("[state-merge] complete (marker written)");
 }
 
+// One-time relocation of the plugin's orchestration.db (jobs, session_index,
+// the chat-history byte-offset index, pinned sessions, nudge state) from the
+// legacy $HOME/.openclaw/jobs tree into the state dir the plugin now resolves
+// via statePath(). Hosts where $HOME/.openclaw != OPENCLAW_STATE_DIR (every k8s
+// tenant) otherwise kept this DB in a different tree from everything else the
+// gateway persists -- the divergence behind the chat.history.page misfires.
+// Runs at pre-flight (gateway not started), so the DB is closed and safe to
+// move with its WAL/SHM sidecars. Marker-gated so it runs exactly once,
+// independent of first-run; bump the -vN suffix if a revised move must re-run.
+const ORCH_DB_MIGRATE_MARKER = path.join(STATE_DIR, ".orchestration-db-migrate-v1.done");
+
+function migrateOrchestrationDbOnce() {
+  try {
+    if (fs.existsSync(ORCH_DB_MIGRATE_MARKER)) return;
+    const legacyDb = path.join(HOME, ".openclaw", "jobs", "orchestration.db");
+    const stateDb = path.join(STATE_DIR, "jobs", "orchestration.db");
+    // Same target (bare-metal: $HOME/.openclaw IS the state dir) -> nothing to move.
+    if (path.resolve(legacyDb) !== path.resolve(stateDb)) {
+      const legacyIsSymlink = (() => {
+        try {
+          return fs.lstatSync(legacyDb).isSymbolicLink();
+        } catch {
+          return false;
+        }
+      })();
+      const legacyExists = fs.existsSync(legacyDb);
+      const stateExists = fs.existsSync(stateDb);
+      if (legacyExists && !legacyIsSymlink && !stateExists) {
+        fs.mkdirSync(path.dirname(stateDb), { recursive: true });
+        let moved = false;
+        // Move the DB + its WAL/SHM sidecars together. rename within the same
+        // volume; copy+unlink fallback if the trees are on different filesystems.
+        for (const suffix of ["", "-wal", "-shm"]) {
+          const src = legacyDb + suffix;
+          if (!fs.existsSync(src)) continue;
+          const dst = stateDb + suffix;
+          try {
+            fs.renameSync(src, dst);
+          } catch {
+            fs.copyFileSync(src, dst);
+            fs.rmSync(src, { force: true });
+          }
+          if (suffix === "") moved = true;
+        }
+        if (moved) {
+          console.log(`[orch-db-migrate] moved orchestration.db ${legacyDb} -> ${stateDb}`);
+          // Leave a symlink at the legacy path so any straggler that still
+          // resolves $HOME/.openclaw opens the same DB (mirrors state-merge).
+          try {
+            fs.symlinkSync(stateDb, legacyDb);
+          } catch (err) {
+            console.log(`[orch-db-migrate] could not symlink legacy db: ${err}`);
+          }
+        }
+      } else if (legacyExists && !legacyIsSymlink && stateExists) {
+        // Both are real files: never clobber. The gateway uses the state-dir DB;
+        // the legacy file is left intact for manual recovery rather than risk
+        // destroying data we cannot safely merge.
+        console.log(
+          `[orch-db-migrate] both legacy and state orchestration.db exist; leaving legacy ${legacyDb} untouched (state db wins)`,
+        );
+      }
+    }
+    fs.writeFileSync(ORCH_DB_MIGRATE_MARKER, new Date().toISOString());
+  } catch (err) {
+    console.log(`[orch-db-migrate] skipped (continuing): ${err}`);
+  }
+}
+
 // ── Main ───────────────────────────────────────────────────────────
 
 function main() {
@@ -1047,6 +1116,9 @@ function main() {
   // state-dir tree the gateway reads. Runs before seed/migrate, gated by its own
   // marker, regardless of first-run status.
   mergeStateTreesOnce();
+  // Relocate the plugin DB out of the legacy $HOME/.openclaw/jobs tree into the
+  // state dir (once). Must run before the gateway/plugin opens the DB.
+  migrateOrchestrationDbOnce();
 
   if (isFirstRun) {
     console.log("Running pre-flight setup...");
