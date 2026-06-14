@@ -36,9 +36,36 @@ function normaliseKey(key: string): string {
   return key.toLowerCase().replace(/[-_\s]/g, "");
 }
 
-function isCredentialKey(key: string): boolean {
+/**
+ * True when a key names a credential (matched as a normalised substring, so
+ * `apiKey` / `api_key` / `X-Api-Key` / `Authorization` all hit, `author` does
+ * not). Shared with the seeding migration + connection scrub so every code path
+ * that touches provider connection uses ONE definition of "this is a secret".
+ */
+export function isCredentialKey(key: string): boolean {
   const normalised = normaliseKey(key);
   return CREDENTIAL_KEY_FRAGMENTS.some((fragment) => normalised.includes(fragment));
+}
+
+/**
+ * Non-throwing sibling of `assertNoCredentialFields`: true when a value carries
+ * a credential-ish key anywhere within it. The connection scrub uses this to
+ * refuse to remove a provider block that still holds an inline secret (removing
+ * it would silently drop the key), so credentials are migrated to auth-profiles
+ * first rather than lost.
+ */
+export function hasCredentialField(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    return value.some((item) => hasCredentialField(item));
+  }
+  if (value && typeof value === "object") {
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      if (isCredentialKey(key) || hasCredentialField(child)) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /**
