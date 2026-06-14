@@ -7,10 +7,10 @@ import { normalizeAnyChannelId } from "../channels/registry.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
 import {
-  loadSessionStore,
   resolveAgentMainSessionKey,
   resolveMainSessionKey,
   resolveStorePath,
+  SessionStore,
 } from "../config/sessions.js";
 import {
   buildAgentMainSessionKey,
@@ -94,8 +94,7 @@ function resolveActiveChannel(params: {
   const storePath = resolveStorePath(params.cfg.session?.store, {
     agentId: params.agentId,
   });
-  const store = loadSessionStore(storePath);
-  const entry = store[params.sessionKey] as
+  const entry = SessionStore.get(storePath, params.sessionKey) as
     | {
         lastChannel?: string;
         channel?: string;

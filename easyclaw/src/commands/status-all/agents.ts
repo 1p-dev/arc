@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
 import type { OpenClawConfig } from "../../config/config.js";
-import { loadSessionStore, resolveStorePath } from "../../config/sessions.js";
+import { resolveStorePath, SessionStore } from "../../config/sessions.js";
 import { listGatewayAgentsBasic } from "../../gateway/agent-list.js";
 
 async function fileExists(p: string): Promise<boolean> {
@@ -32,22 +32,16 @@ export async function getAgentLocalStatuses(cfg: OpenClawConfig) {
       const sessionsPath = resolveStorePath(cfg.session?.store, {
         agentId: agent.id,
       });
-      const store = (() => {
-        try {
-          return loadSessionStore(sessionsPath);
-        } catch {
-          return {};
-        }
-      })();
-      const updatedAt = Object.values(store).reduce(
-        (max, entry) => Math.max(max, entry?.updatedAt ?? 0),
-        0,
-      );
-      const lastUpdatedAt = updatedAt > 0 ? updatedAt : null;
+      // Point queries instead of materialising every session: the newest entry
+      // (list is ordered by updated_at DESC) gives last-active, and count minus
+      // the two structural keys gives the session total.
+      const newestUpdatedAt = SessionStore.list(sessionsPath, { limit: 1 })[0]?.entry.updatedAt ?? 0;
+      const lastUpdatedAt = newestUpdatedAt > 0 ? newestUpdatedAt : null;
       const lastActiveAgeMs = lastUpdatedAt ? now - lastUpdatedAt : null;
-      const sessionsCount = Object.keys(store).filter(
-        (k) => k !== "global" && k !== "unknown",
-      ).length;
+      const sessionsCount =
+        SessionStore.count(sessionsPath) -
+        (SessionStore.get(sessionsPath, "global") ? 1 : 0) -
+        (SessionStore.get(sessionsPath, "unknown") ? 1 : 0);
       return {
         id: agent.id,
         name: agent.name,
