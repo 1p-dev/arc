@@ -3,6 +3,7 @@ import path from "node:path";
 import { resolveOpenClawAgentDir } from "../agents/agent-paths.js";
 import { modelKey, normalizeModelRef, normalizeProviderId } from "../agents/model-selection.js";
 import type { NormalizedUsage } from "../agents/usage.js";
+import { CURATED } from "../catalog/curated-models.js";
 import type { OpenClawConfig } from "../config/config.js";
 import type { ModelProviderConfig } from "../config/types.models.js";
 import { getCachedGatewayModelPricing } from "../gateway/model-pricing-cache.js";
@@ -29,6 +30,31 @@ type ModelsJsonCostCache = {
 };
 
 let modelsJsonCostCache: ModelsJsonCostCache | null = null;
+
+// Cost index from the gateway-owned curated catalogue, keyed by modelKey. This
+// is the fallback that keeps usage cost display correct for curated models once
+// the model-system v2 scrub removes their rows from openclaw.json / models.json
+// (those rows carry the catalogue cost today, written by the boot injector).
+// Built once; the catalogue is static within a process.
+let curatedCostIndex: Map<string, ModelCostConfig> | null = null;
+
+function getCuratedCostIndex(): Map<string, ModelCostConfig> {
+  if (curatedCostIndex) {
+    return curatedCostIndex;
+  }
+  const entries = new Map<string, ModelCostConfig>();
+  for (const rows of Object.values(CURATED)) {
+    for (const model of rows) {
+      if (!model.cost) {
+        continue;
+      }
+      const normalized = normalizeModelRef(model.provider, model.id);
+      entries.set(modelKey(normalized.provider, normalized.model), model.cost);
+    }
+  }
+  curatedCostIndex = entries;
+  return curatedCostIndex;
+}
 
 export function formatTokenCount(value?: number): string {
   if (value === undefined || !Number.isFinite(value)) {
@@ -154,6 +180,15 @@ export function resolveModelCostConfig(params: {
     return configuredCost;
   }
 
+  // Curated-catalogue cost: authoritative for our curated models and the value
+  // their config rows carry today, so this preserves display cost after the
+  // scrub. Checked before gateway (OpenRouter) pricing, which may not know a
+  // curated id or would price it differently.
+  const curatedCost = getCuratedCostIndex().get(key);
+  if (curatedCost) {
+    return curatedCost;
+  }
+
   return getCachedGatewayModelPricing(params);
 }
 
@@ -186,4 +221,5 @@ export function estimateUsageCost(params: {
 
 export function __resetUsageFormatCachesForTest(): void {
   modelsJsonCostCache = null;
+  curatedCostIndex = null;
 }

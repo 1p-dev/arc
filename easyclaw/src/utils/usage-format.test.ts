@@ -89,18 +89,21 @@ describe("usage-format", () => {
     expect(total).toBeCloseTo(0.003);
   });
 
-  it("returns undefined when model pricing is not configured", () => {
+  it("returns undefined when model pricing is not configured (and not curated)", () => {
+    // Non-curated ids: no models.json, no config, no curated-catalogue cost and
+    // no gateway pricing => undefined. (Curated ids now resolve from the
+    // catalogue -- see the curated-fallback test below.)
     expect(
       resolveModelCostConfig({
         provider: "anthropic",
-        model: "claude-sonnet-4-6",
+        model: "claude-2.1",
       }),
     ).toBeUndefined();
 
     expect(
       resolveModelCostConfig({
-        provider: "openai-codex",
-        model: "gpt-5.4",
+        provider: "openai",
+        model: "gpt-3.5-turbo",
       }),
     ).toBeUndefined();
   });
@@ -202,19 +205,21 @@ describe("usage-format", () => {
     });
   });
 
-  it("falls back to cached gateway pricing when no configured cost exists", () => {
+  it("falls back to cached gateway pricing when no configured or curated cost exists", () => {
+    // Non-curated id so the curated-catalogue fallback misses and gateway
+    // pricing is reached.
     __setGatewayModelPricingForTest([
       {
-        provider: "openai-codex",
-        model: "gpt-5.4",
+        provider: "openai",
+        model: "gpt-3.5-turbo",
         pricing: { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 0 },
       },
     ]);
 
     expect(
       resolveModelCostConfig({
-        provider: "openai-codex",
-        model: "gpt-5.4",
+        provider: "openai",
+        model: "gpt-3.5-turbo",
       }),
     ).toEqual({
       input: 2.5,
@@ -222,5 +227,26 @@ describe("usage-format", () => {
       cacheRead: 0.25,
       cacheWrite: 0,
     });
+  });
+
+  it("resolves curated-catalogue cost when no models.json / config row exists", () => {
+    // The model-system v2 fallback: after the scrub removes curated rows from
+    // openclaw.json / models.json, usage cost display still resolves from the
+    // gateway catalogue, and it wins over gateway (OpenRouter) pricing for a
+    // curated model.
+    expect(
+      resolveModelCostConfig({ provider: "anthropic", model: "claude-opus-4-8" }),
+    ).toEqual({ input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 });
+
+    __setGatewayModelPricingForTest([
+      {
+        provider: "anthropic",
+        model: "claude-opus-4-8",
+        pricing: { input: 999, output: 999, cacheRead: 999, cacheWrite: 999 },
+      },
+    ]);
+    expect(
+      resolveModelCostConfig({ provider: "anthropic", model: "claude-opus-4-8" }),
+    ).toEqual({ input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 });
   });
 });
