@@ -1,0 +1,323 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { resolveStateDir } from "../../config/paths.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { requireNodeSqlite } from "../../memory/sqlite.js";
+
+const log = createSubsystemLogger("providers-store");
+
+/**
+ * The providers store -- ALL provider CONNECTION lives here as rows, none of it
+ * in openclaw.json (model-system v2; see planning/providers-store-design.md):
+ * endpoint, api type, enabled, the discovery flag (custom-URL providers only),
+ * ordering, and non-secret display metadata. SQLite via node:sqlite (sync, fast
+ * point queries), file `<state>/providers.db`, gateway process the single
+ * writer. Mirrors the Model Router store (agents/routing/store.ts).
+ *
+ * CREDENTIALS NEVER LIVE HERE. Keys stay in auth-profiles / the credentials-file
+ * pattern; this store holds connection only.
+ *
+ * Every mutation bumps `revision`; the config-resolution overlay's cache keys on
+ * it. Deliberately fail-open: if SQLite is unavailable or the file is corrupt,
+ * reads behave as empty (no overlaid connections -> openclaw.json behaves as it
+ * does today) and writes throw -- the gateway must never crash-loop over
+ * provider connection data.
+ */
+
+const SCHEMA_VERSION = 1;
+
+export interface ProviderRecord {
+  id: string;
+  /** Provider type: anthropic / openai / openai-codex / google / cloud-ollama /
+   *  xai / bedrock / openrouter / ollama / openai_compat / vllm / sglang / ... */
+  type: string;
+  /** Endpoint; undefined = use the type's default. */
+  baseUrl?: string;
+  /** Dispatch api; undefined = type default. */
+  api?: string;
+  enabled: boolean;
+  /** Live-discover models from baseUrl (custom-URL providers only). */
+  discovery: boolean;
+  /** Non-secret display/connection metadata (labels, default ctx, headers). */
+  meta?: Record<string, unknown>;
+  position: number;
+}
+
+type StoreState = {
+  db: DatabaseSync;
+  revision: number;
+  statements: Map<string, ReturnType<DatabaseSync["prepare"]>>;
+};
+
+let state: StoreState | null = null;
+let openFailed = false;
+let dbPathOverride: string | null = null;
+
+/** Test hook: point the store at a temp file (null = default state dir). */
+export function setProvidersDbPathForTests(p: string | null): void {
+  closeProvidersStore();
+  dbPathOverride = p;
+  openFailed = false;
+}
+
+export function closeProvidersStore(): void {
+  try {
+    state?.db.close();
+  } catch {
+    // already closed
+  }
+  state = null;
+}
+
+function providersDbPath(): string {
+  if (dbPathOverride) {
+    return dbPathOverride;
+  }
+  // Hermetic tests that don't seed a store get an empty in-memory db, never a
+  // developer's real providers.db.
+  if (process.env.VITEST || process.env.OPENCLAW_TEST_FAST === "1") {
+    return ":memory:";
+  }
+  return path.join(resolveStateDir(), "providers.db");
+}
+
+function migrate(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS providers (
+      id        TEXT PRIMARY KEY,
+      type      TEXT NOT NULL,
+      base_url  TEXT,
+      api       TEXT,
+      enabled   INTEGER NOT NULL DEFAULT 1,
+      discovery INTEGER NOT NULL DEFAULT 0,
+      meta_json TEXT,
+      position  INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_providers_position ON providers(position);
+    CREATE TABLE IF NOT EXISTS providers_settings (
+      key TEXT PRIMARY KEY,
+      value_json TEXT NOT NULL
+    );
+  `);
+  const row = db
+    .prepare(`SELECT value_json FROM providers_settings WHERE key = 'schema_version'`)
+    .get() as { value_json: string } | undefined;
+  const current = row ? Number(JSON.parse(row.value_json)) : 0;
+  if (current < SCHEMA_VERSION) {
+    // Forward-only migrations land here as `if (current < N) { ... }` blocks.
+    db.prepare(
+      `INSERT INTO providers_settings (key, value_json) VALUES ('schema_version', ?)
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+    ).run(JSON.stringify(SCHEMA_VERSION));
+  }
+}
+
+function open(): StoreState | null {
+  if (state) {
+    return state;
+  }
+  if (openFailed) {
+    return null;
+  }
+  try {
+    const sqlite = requireNodeSqlite();
+    const file = providersDbPath();
+    if (file !== ":memory:") {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+    }
+    const db = new sqlite.DatabaseSync(file);
+    db.exec("PRAGMA journal_mode = WAL;");
+    migrate(db);
+    state = { db, revision: 1, statements: new Map() };
+    return state;
+  } catch (err) {
+    // Fail-open: provider connection degrades to whatever openclaw.json carries;
+    // the gateway must keep booting. A later flush retries.
+    openFailed = true;
+    log.warn(`providers store unavailable: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
+
+/** Allow a retry after a failed open (called from the cache-flush path). */
+export function resetProvidersStoreFailure(): void {
+  openFailed = false;
+}
+
+/** Prepared-statement cache: point queries run per message for weeks. */
+function stmt(s: StoreState, sql: string): ReturnType<DatabaseSync["prepare"]> {
+  let prepared = s.statements.get(sql);
+  if (!prepared) {
+    prepared = s.db.prepare(sql);
+    s.statements.set(sql, prepared);
+  }
+  return prepared;
+}
+
+/** Monotonic in-process revision; the overlay's compiled cache keys on it. */
+export function providersStoreRevision(): number {
+  return state?.revision ?? 0;
+}
+
+function bump(s: StoreState): void {
+  s.revision += 1;
+}
+
+function parseMeta(raw: string | null | undefined): Record<string, unknown> | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+type ProviderRow = {
+  id: string;
+  type: string;
+  base_url: string | null;
+  api: string | null;
+  enabled: number;
+  discovery: number;
+  meta_json: string | null;
+  position: number;
+};
+
+function rowToRecord(row: ProviderRow): ProviderRecord {
+  return {
+    id: row.id,
+    type: row.type,
+    baseUrl: row.base_url ?? undefined,
+    api: row.api ?? undefined,
+    enabled: row.enabled !== 0,
+    discovery: row.discovery !== 0,
+    meta: parseMeta(row.meta_json),
+    position: row.position,
+  };
+}
+
+/** Read every provider, ordered (overlay reads this once per revision). */
+export function readProviders(): ProviderRecord[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  const rows = s.db
+    .prepare(
+      `SELECT id, type, base_url, api, enabled, discovery, meta_json, position
+         FROM providers ORDER BY position, id`,
+    )
+    .all() as ProviderRow[];
+  return rows.map(rowToRecord);
+}
+
+/** Point lookup by id (cached prepared SELECT). */
+export function getProvider(id: string): ProviderRecord | undefined {
+  const s = open();
+  if (!s) {
+    return undefined;
+  }
+  const row = stmt(
+    s,
+    `SELECT id, type, base_url, api, enabled, discovery, meta_json, position
+       FROM providers WHERE id = ?`,
+  ).get(id) as ProviderRow | undefined;
+  return row ? rowToRecord(row) : undefined;
+}
+
+/**
+ * Create or replace one provider. Throws on store failure -- writes must never
+ * silently no-op. A new provider with no explicit position is appended last.
+ */
+export function upsertProvider(
+  rec: Omit<ProviderRecord, "position"> & { position?: number },
+): void {
+  const s = open();
+  if (!s) {
+    throw new Error("providers store unavailable");
+  }
+  const position =
+    typeof rec.position === "number" && Number.isFinite(rec.position)
+      ? rec.position
+      : nextPosition(s);
+  s.db
+    .prepare(
+      `INSERT INTO providers (id, type, base_url, api, enabled, discovery, meta_json, position)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         type = excluded.type, base_url = excluded.base_url, api = excluded.api,
+         enabled = excluded.enabled, discovery = excluded.discovery,
+         meta_json = excluded.meta_json, position = excluded.position`,
+    )
+    .run(
+      rec.id,
+      rec.type,
+      rec.baseUrl ?? null,
+      rec.api ?? null,
+      rec.enabled ? 1 : 0,
+      rec.discovery ? 1 : 0,
+      rec.meta ? JSON.stringify(rec.meta) : null,
+      position,
+    );
+  bump(s);
+}
+
+function nextPosition(s: StoreState): number {
+  const row = s.db
+    .prepare(`SELECT COALESCE(MAX(position), -1) + 1 AS pos FROM providers`)
+    .get() as {
+    pos: number;
+  };
+  return row.pos;
+}
+
+export function deleteProvider(id: string): void {
+  const s = open();
+  if (!s) {
+    throw new Error("providers store unavailable");
+  }
+  s.db.prepare(`DELETE FROM providers WHERE id = ?`).run(id);
+  bump(s);
+}
+
+export function setProviderEnabled(id: string, enabled: boolean): void {
+  const s = open();
+  if (!s) {
+    throw new Error("providers store unavailable");
+  }
+  s.db.prepare(`UPDATE providers SET enabled = ? WHERE id = ?`).run(enabled ? 1 : 0, id);
+  bump(s);
+}
+
+/** Set the display/iteration order; ids not listed keep their relative order after. */
+export function setProviderOrder(ids: string[]): void {
+  const s = open();
+  if (!s) {
+    throw new Error("providers store unavailable");
+  }
+  const tx = s.db;
+  tx.exec("BEGIN");
+  try {
+    const update = tx.prepare(`UPDATE providers SET position = ? WHERE id = ?`);
+    ids.forEach((id, index) => update.run(index, id));
+    tx.exec("COMMIT");
+  } catch (err) {
+    tx.exec("ROLLBACK");
+    throw err;
+  }
+  bump(s);
+}
+
+export function countProviders(): number {
+  const s = open();
+  if (!s) {
+    return 0;
+  }
+  return (s.db.prepare(`SELECT COUNT(*) AS n FROM providers`).get() as { n: number }).n;
+}
