@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
-import { loadSessionStore } from "../config/sessions.js";
+import { loadSessionStore, saveSessionStore } from "../config/sessions.js";
 import { runHeartbeatOnce, type HeartbeatDeps } from "./heartbeat-runner.js";
 import { installHeartbeatRunnerTestRuntime } from "./heartbeat-runner.test-harness.js";
 import {
@@ -304,14 +304,14 @@ describe("runHeartbeatOnce ack handling", () => {
       });
 
       replySpy.mockImplementationOnce(async () => {
-        const parsed = loadSessionStore(storePath) as Record<string, { updatedAt?: number } | undefined>;
-        if (parsed[sessionKey]) {
-          parsed[sessionKey] = {
-            ...parsed[sessionKey],
-            updatedAt: bumpedUpdatedAt,
-          };
+        // Simulate a real user turn bumping updatedAt mid-heartbeat. Write through
+        // the store (SQLite-backed); a raw sessions.json write is no longer seen.
+        const parsed = loadSessionStore(storePath);
+        const entry = parsed[sessionKey];
+        if (entry) {
+          parsed[sessionKey] = { ...entry, updatedAt: bumpedUpdatedAt };
+          await saveSessionStore(storePath, parsed);
         }
-        await fs.writeFile(storePath, JSON.stringify(parsed, null, 2));
         return { text: "" };
       });
 

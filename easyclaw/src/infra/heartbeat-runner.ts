@@ -28,7 +28,6 @@ import type { OpenClawConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
 import {
   canonicalizeMainSessionAlias,
-  loadSessionStore,
   resolveAgentIdFromSessionKey,
   resolveAgentMainSessionKey,
   resolveSessionFilePath,
@@ -183,11 +182,10 @@ function resolveHeartbeatSession(
   const storePath = resolveStorePath(sessionCfg?.store, {
     agentId: storeAgentId,
   });
-  const store = loadSessionStore(storePath);
-  const mainEntry = store[mainSessionKey];
+  const mainEntry = SessionStore.get(storePath, mainSessionKey);
 
   if (scope === "global") {
-    return { sessionKey: mainSessionKey, storePath, store, entry: mainEntry };
+    return { sessionKey: mainSessionKey, storePath, entry: mainEntry };
   }
 
   const forced = forcedSessionKey?.trim();
@@ -208,8 +206,7 @@ function resolveHeartbeatSession(
         return {
           sessionKey: forcedCanonical,
           storePath,
-          store,
-          entry: store[forcedCanonical],
+          entry: SessionStore.get(storePath, forcedCanonical),
         };
       }
     }
@@ -217,12 +214,12 @@ function resolveHeartbeatSession(
 
   const trimmed = heartbeat?.session?.trim() ?? "";
   if (!trimmed) {
-    return { sessionKey: mainSessionKey, storePath, store, entry: mainEntry };
+    return { sessionKey: mainSessionKey, storePath, entry: mainEntry };
   }
 
   const normalized = trimmed.toLowerCase();
   if (normalized === "main" || normalized === "global") {
-    return { sessionKey: mainSessionKey, storePath, store, entry: mainEntry };
+    return { sessionKey: mainSessionKey, storePath, entry: mainEntry };
   }
 
   const candidate = toAgentStoreSessionKey({
@@ -241,13 +238,12 @@ function resolveHeartbeatSession(
       return {
         sessionKey: canonical,
         storePath,
-        store,
-        entry: store[canonical],
+        entry: SessionStore.get(storePath, canonical),
       };
     }
   }
 
-  return { sessionKey: mainSessionKey, storePath, store, entry: mainEntry };
+  return { sessionKey: mainSessionKey, storePath, entry: mainEntry };
 }
 
 function resolveHeartbeatReasoningPayloads(
