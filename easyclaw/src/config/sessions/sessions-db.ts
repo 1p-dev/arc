@@ -423,6 +423,23 @@ export function dbListEntries(storePath: string, opts: SessionListOptions = {}):
 }
 
 /**
+ * All session keys for an agent, no blob deserialise -- the cheap key-only scan
+ * for callers that just need the live key set (e.g. routing maintenance).
+ */
+export function dbListKeys(storePath: string): string[] {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  const ns = sessionStoreNamespace(storePath);
+  return (
+    stmt(s, `SELECT session_key FROM sessions WHERE agent_id = ?`).all(ns) as Array<{
+      session_key: string;
+    }>
+  ).map((r) => r.session_key);
+}
+
+/**
  * Stream every entry for an agent through `fn`, one bounded page at a time, so a
  * genuine whole-store sweep (reaper, maintenance count, native-command listing)
  * stays memory-bounded at any session count. Return `false` from `fn` to stop

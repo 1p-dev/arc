@@ -9,7 +9,7 @@
 import { parseDurationMs } from "../cli/parse-duration.js";
 import {
   archiveRemovedSessionTranscripts,
-  loadSessionStore,
+  SessionStore,
   updateSessionStore,
 } from "../config/sessions.js";
 import type { CronConfig } from "../config/types.cron.js";
@@ -110,12 +110,14 @@ export async function sweepCronRunSessions(params: {
 
   if (prunedSessions.size > 0) {
     try {
-      const store = loadSessionStore(storePath, { skipCache: true });
-      const referencedSessionIds = new Set(
-        Object.values(store)
-          .map((entry) => entry?.sessionId)
-          .filter((id): id is string => Boolean(id)),
-      );
+      // Stream the live key set one bounded page at a time so collecting the
+      // still-referenced sessionIds never materialises the whole store.
+      const referencedSessionIds = new Set<string>();
+      SessionStore.forEach(storePath, ({ entry }) => {
+        if (entry?.sessionId) {
+          referencedSessionIds.add(entry.sessionId);
+        }
+      });
       const archivedDirs = archiveRemovedSessionTranscripts({
         removedSessionFiles: prunedSessions,
         referencedSessionIds,

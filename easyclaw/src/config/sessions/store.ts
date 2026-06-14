@@ -24,6 +24,7 @@ import {
   dbForEachEntry,
   dbGetMeta,
   dbListEntries,
+  dbListKeys,
   dbReadAllEntries,
   dbReadEntry,
   dbReadUpdatedAt,
@@ -454,6 +455,17 @@ export function countSessionEntries(storePath: string): number {
     return dbCountEntries(storePath);
   }
   return Object.keys(loadSessionStore(storePath)).length;
+}
+
+/**
+ * All session keys for an agent, without deserialising any entry blob. For
+ * callers that only need the live key set (e.g. routing-store maintenance).
+ */
+export function listSessionKeys(storePath: string): string[] {
+  if (dbActiveFor(storePath)) {
+    return dbListKeys(storePath);
+  }
+  return Object.keys(loadSessionStore(storePath));
 }
 
 // ============================================================================

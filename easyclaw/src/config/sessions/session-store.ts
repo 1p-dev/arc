@@ -7,6 +7,7 @@ import {
   forEachSessionEntry,
   getSessionEntry,
   listSessionEntries,
+  listSessionKeys,
   loadSessionStore,
   mutateSessionStoreEntry,
   readSessionUpdatedAt,
@@ -94,6 +95,11 @@ export const SessionStore = {
   /** Count entries for an agent without materialising any. */
   count(storePath: string): number {
     return countSessionEntries(storePath);
+  },
+
+  /** All session keys for an agent, without deserialising any entry blob. */
+  keys(storePath: string): string[] {
+    return listSessionKeys(storePath);
   },
 
   /** Record/refresh delivery + identity metadata from an inbound message. */

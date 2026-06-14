@@ -3,7 +3,7 @@ import { maintainRoutingStore } from "../agents/routing/store.js";
 import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
 import type { HealthSummary, SlimHealthSummary } from "../commands/health.js";
 import { resolveStateDir } from "../config/paths.js";
-import { loadSessionStore } from "../config/sessions/store.js";
+import { SessionStore } from "../config/sessions/session-store.js";
 import { cleanOldMedia } from "../media/store.js";
 import { abortChatRunById, type ChatAbortControllerEntry } from "./chat-abort.js";
 import type { ChatRunEntry } from "./server-chat.js";
@@ -171,8 +171,8 @@ export function startGatewayMaintenanceTimers(params: {
       const keys = new Set<string>();
       const sessionDirs = await resolveAgentSessionDirs(resolveStateDir(process.env));
       for (const sessionsDir of sessionDirs) {
-        const store = loadSessionStore(path.join(sessionsDir, "sessions.json"));
-        for (const key of Object.keys(store)) {
+        // Key-only scan -- no entry blob is deserialised for the live key set.
+        for (const key of SessionStore.keys(path.join(sessionsDir, "sessions.json"))) {
           keys.add(key);
         }
       }
