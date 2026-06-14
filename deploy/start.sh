@@ -76,8 +76,16 @@ if ! su -s /bin/sh node -c "node /app/team-orchestration/scripts/docker-setup.mj
 fi
 log "Pre-flight setup finished."
 
-# Ensure all workspace files are owned by node (setup may have created new files)
-chown -R node:node /home/node/.openclaw /data/state
+# Ensure files created by pre-flight setup are node-owned. docker-setup.mjs runs
+# AS node (su above), so it cannot create root-owned files -- this is
+# belt-and-braces. Gate it behind the same one-time marker as the boot-time
+# chown so it does not re-walk the whole volume (~11s) on every restart. On a
+# fresh PVC the boot-time chown writes the marker before this point, and
+# pre-flight's node-owned files need no fix; if that chown FAILED (no marker),
+# this still runs as the backup.
+if [ ! -f "$OWNERSHIP_MARKER" ]; then
+    chown -R node:node /home/node/.openclaw /data/state
+fi
 
 # ── Jiti cache: symlink /tmp/jiti to the image-layer cache ─────────
 # The build-time warm-up bakes compiled TypeScript into
