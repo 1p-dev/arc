@@ -238,6 +238,12 @@ export function dbReadAllEntries(storePath: string): Record<string, SessionEntry
   }
   const ns = sessionStoreNamespace(storePath);
   const out: Record<string, SessionEntry> = {};
+  // [EASY_SESSION_READALL_DEBUG] temporary probe: this is the read+parse-ALL-rows
+  // path. It scales with conversation count and blocks the event loop on big
+  // tenants. Log who calls it (and how big/slow) so the per-turn callers can be
+  // converted to point queries. Off unless the env var is set; never throws.
+  const dbg = process.env.EASY_SESSION_READALL_DEBUG ? process.hrtime.bigint() : null;
+  let count = 0;
   for (const row of stmt(
     s,
     `SELECT session_key, data_json FROM sessions WHERE agent_id = ?`,
@@ -245,7 +251,17 @@ export function dbReadAllEntries(storePath: string): Record<string, SessionEntry
     const entry = deserializeEntry(row.data_json);
     if (entry) {
       out[row.session_key] = entry;
+      count++;
     }
+  }
+  if (dbg !== null) {
+    const ms = Number(process.hrtime.bigint() - dbg) / 1e6;
+    const stack = (new Error().stack ?? "")
+      .split("\n")
+      .slice(2, 13)
+      .map((l) => l.trim())
+      .join(" <- ");
+    console.error(`[session-readall] ns=${ns} rows=${count} ms=${ms.toFixed(1)} stack=${stack}`);
   }
   return out;
 }
