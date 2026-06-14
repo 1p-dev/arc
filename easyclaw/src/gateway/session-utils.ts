@@ -21,6 +21,7 @@ import { resolveStateDir } from "../config/paths.js";
 import {
   buildGroupDisplayName,
   canonicalizeMainSessionAlias,
+  getSessionEntry,
   loadSessionStore,
   resolveAllAgentSessionStoreTargetsSync,
   resolveAgentMainSessionKey,
@@ -342,6 +343,7 @@ export function loadSessionEntry(sessionKey: string) {
     key: sessionKey.trim(),
     canonicalKey,
     agentId,
+    pointQuery: true,
   });
   const legacyKey = match?.key !== canonicalKey ? match?.key : undefined;
   return { cfg, storePath, store, entry: match?.entry, canonicalKey, legacyKey };
@@ -721,6 +723,13 @@ function resolveGatewaySessionStoreLookup(params: {
   canonicalKey: string;
   agentId: string;
   initialStore?: Record<string, SessionEntry>;
+  /**
+   * Opt in to the O(1) point-query fast path that returns a minimal one-entry
+   * store. Only safe for callers that read `match`/`entry` and never the full
+   * `store` map. `resolveGatewaySessionStoreTarget` must NOT set this -- it scans
+   * the whole store for legacy case-variant keys to clean up.
+   */
+  pointQuery?: boolean;
 }): {
   storePath: string;
   store: Record<string, SessionEntry>;
@@ -732,6 +741,44 @@ function resolveGatewaySessionStoreLookup(params: {
     agentId: params.agentId,
     storePath: resolveStorePath(params.cfg.session?.store, { agentId: params.agentId }),
   };
+
+  // Fast path: resolve the entry with O(1) point queries on the exact scan-target
+  // keys instead of reading + JSON-parsing the whole store. This is the per-turn
+  // hot path -- loadSessionEntry fires on every agent event (transcript append,
+  // lifecycle start/end, snapshot), so a full read here cost ~250ms+ per call on a
+  // tenant with tens of thousands of sessions and stacked up to seconds of
+  // event-loop blocking per turn. Opt-in via `pointQuery` (loadSessionEntry only)
+  // because it returns a minimal one-entry store; the legacy-cleanup caller needs
+  // the full map. Falls through to the full scan below when no exact key hits.
+  // Mirrors findStoreMatch's exact-first, newest-across-candidates semantics.
+  if (params.pointQuery && !params.initialStore && scanTargets.length > 0) {
+    let best:
+      | { storePath: string; key: string; entry: SessionEntry; updatedAt: number }
+      | undefined;
+    for (const candidate of candidates) {
+      for (const target of scanTargets) {
+        if (!target) {
+          continue;
+        }
+        const entry = getSessionEntry(candidate.storePath, target);
+        if (entry) {
+          const updatedAt = entry.updatedAt ?? 0;
+          if (!best || updatedAt >= best.updatedAt) {
+            best = { storePath: candidate.storePath, key: target, entry, updatedAt };
+          }
+          break; // exact-first within a candidate, like findStoreMatch
+        }
+      }
+    }
+    if (best) {
+      return {
+        storePath: best.storePath,
+        store: { [best.key]: best.entry },
+        match: { entry: best.entry, key: best.key },
+      };
+    }
+  }
+
   let selectedStorePath = fallback.storePath;
   let selectedStore = params.initialStore ?? loadSessionStore(fallback.storePath);
   let selectedMatch = findStoreMatch(selectedStore, ...scanTargets);
