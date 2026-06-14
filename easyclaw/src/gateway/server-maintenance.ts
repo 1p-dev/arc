@@ -1,9 +1,9 @@
 import path from "node:path";
-import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
 import { maintainRoutingStore } from "../agents/routing/store.js";
-import type { HealthSummary } from "../commands/health.js";
-import { loadSessionStore } from "../config/sessions/store.js";
+import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
+import type { HealthSummary, SlimHealthSummary } from "../commands/health.js";
 import { resolveStateDir } from "../config/paths.js";
+import { loadSessionStore } from "../config/sessions/store.js";
 import { cleanOldMedia } from "../media/store.js";
 import { abortChatRunById, type ChatAbortControllerEntry } from "./chat-abort.js";
 import type { ChatRunEntry } from "./server-chat.js";
@@ -52,7 +52,7 @@ export function startGatewayMaintenanceTimers(params: {
   mediaCleanup: ReturnType<typeof setInterval> | null;
   routingMaintenance: ReturnType<typeof setInterval>;
 } {
-  setBroadcastHealthUpdate((snap: HealthSummary) => {
+  setBroadcastHealthUpdate((snap: SlimHealthSummary) => {
     params.broadcast("health", snap, {
       stateVersion: {
         presence: params.getPresenceVersion(),

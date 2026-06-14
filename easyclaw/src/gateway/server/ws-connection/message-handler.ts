@@ -72,8 +72,8 @@ import { formatForLog, logWs } from "../../ws-log.js";
 import { truncateCloseReason } from "../close-reason.js";
 import {
   buildGatewaySnapshot,
-  getHealthCache,
   getHealthVersion,
+  getSlimHealthCache,
   incrementPresenceVersion,
   refreshGatewayHealthSnapshot,
 } from "../health-state.js";
@@ -1016,7 +1016,10 @@ export function attachGatewayWsMessageHandler(params: {
         }
 
         const snapshot = buildGatewaySnapshot();
-        const cachedHealth = getHealthCache();
+        // Embed the slim health snapshot in hello: the UI reads only the agent
+        // roster, and the full snapshot (channels/probes/session detail) stays
+        // behind the `health` RPC for the CLI.
+        const cachedHealth = getSlimHealthCache();
         if (cachedHealth) {
           snapshot.health = cachedHealth;
           snapshot.stateVersion.health = getHealthVersion();

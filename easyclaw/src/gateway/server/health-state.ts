@@ -1,5 +1,10 @@
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
-import { getHealthSnapshot, type HealthSummary } from "../../commands/health.js";
+import {
+  getHealthSnapshot,
+  toSlimHealth,
+  type HealthSummary,
+  type SlimHealthSummary,
+} from "../../commands/health.js";
 import { STATE_DIR, createConfigIO, loadConfig } from "../../config/config.js";
 import { resolveMainSessionKey } from "../../config/sessions.js";
 import { listSystemPresence } from "../../infra/system-presence.js";
@@ -11,8 +16,12 @@ import type { Snapshot } from "../protocol/index.js";
 let presenceVersion = 1;
 let healthVersion = 1;
 let healthCache: HealthSummary | null = null;
+// The slim projection of healthCache, served to the broadcast + hello paths
+// (the UI only reads the agent roster). The full healthCache is kept for the
+// CLI `health` RPC.
+let slimHealthCache: SlimHealthSummary | null = null;
 let healthRefresh: Promise<HealthSummary> | null = null;
-let broadcastHealthUpdate: ((snap: HealthSummary) => void) | null = null;
+let broadcastHealthUpdate: ((snap: SlimHealthSummary) => void) | null = null;
 
 export function buildGatewaySnapshot(): Snapshot {
   const cfg = loadConfig();
@@ -50,6 +59,14 @@ export function getHealthCache(): HealthSummary | null {
   return healthCache;
 }
 
+/**
+ * The slim health snapshot for the broadcast + connect/hello paths. Null until
+ * the first refresh primes it (same lifecycle as getHealthCache).
+ */
+export function getSlimHealthCache(): SlimHealthSummary | null {
+  return slimHealthCache;
+}
+
 export function getHealthVersion(): number {
   return healthVersion;
 }
@@ -63,7 +80,7 @@ export function getPresenceVersion(): number {
   return presenceVersion;
 }
 
-export function setBroadcastHealthUpdate(fn: ((snap: HealthSummary) => void) | null) {
+export function setBroadcastHealthUpdate(fn: ((snap: SlimHealthSummary) => void) | null) {
   broadcastHealthUpdate = fn;
 }
 
@@ -72,9 +89,12 @@ export async function refreshGatewayHealthSnapshot(opts?: { probe?: boolean }) {
     healthRefresh = (async () => {
       const snap = await getHealthSnapshot({ probe: opts?.probe });
       healthCache = snap;
+      // Recompute the slim projection alongside the full cache so the broadcast
+      // + hello paths can serve it without re-projecting per send.
+      slimHealthCache = toSlimHealth(snap);
       healthVersion += 1;
       if (broadcastHealthUpdate) {
-        broadcastHealthUpdate(snap);
+        broadcastHealthUpdate(slimHealthCache);
       }
       return snap;
     })().finally(() => {

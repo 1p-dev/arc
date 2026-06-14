@@ -72,6 +72,69 @@ export type HealthSummary = {
   };
 };
 
+/**
+ * The subset of the health snapshot the Control UI actually consumes. The full
+ * snapshot is sent on connect (hello) AND re-broadcast every ~30s, so this slim
+ * shape is what those two paths carry instead. The UI reads only the agent
+ * roster (AgentsMonitor / useAgents read `health.agents`) plus the binary
+ * reachability flag, so everything the CLI `health` command needs is dropped:
+ * `channels` (no UI consumer -- the channel indicator uses the separate
+ * `channels.status` RPC), `channelOrder`/`channelLabels`, `heartbeatSeconds`,
+ * `durationMs`, the duplicated top-level `sessions`, and per-agent
+ * `heartbeat.prompt`/`everyMs`/`target`/`ackMaxChars` + `sessions.path`/`recent`.
+ *
+ * This is a strict subset of the UI's HealthSnapshot type
+ * (ui/src/gateway/types.ts), so no UI change is needed to consume it.
+ *
+ * IMPORTANT: this is for the broadcast/hello path only. Any future consumer that
+ * needs channels or per-agent session/heartbeat detail must read the full
+ * `health` RPC, NOT the slim event/hello payload.
+ */
+export type SlimHealthSummary = {
+  ok: true;
+  ts: number;
+  defaultAgentId: string;
+  agents: Array<{
+    agentId: string;
+    name?: string;
+    isDefault: boolean;
+    heartbeat: { enabled: boolean; every: string; model?: string };
+    sessions: { count: number };
+  }>;
+};
+
+/**
+ * Project the full health snapshot down to the slim wire shape. Pure and
+ * allocation-light: it never touches `channels` (the dominant region), so the
+ * broadcast/hello payload no longer scales with channel x account x probe size.
+ */
+export function toSlimHealth(full: HealthSummary): SlimHealthSummary {
+  return {
+    ok: true,
+    ts: full.ts,
+    defaultAgentId: full.defaultAgentId,
+    agents: full.agents.map((agent) => {
+      const heartbeat: SlimHealthSummary["agents"][number]["heartbeat"] = {
+        enabled: agent.heartbeat.enabled,
+        every: agent.heartbeat.every,
+      };
+      if (agent.heartbeat.model !== undefined) {
+        heartbeat.model = agent.heartbeat.model;
+      }
+      const slim: SlimHealthSummary["agents"][number] = {
+        agentId: agent.agentId,
+        isDefault: agent.isDefault,
+        heartbeat,
+        sessions: { count: agent.sessions.count },
+      };
+      if (agent.name !== undefined) {
+        slim.name = agent.name;
+      }
+      return slim;
+    }),
+  };
+}
+
 const DEFAULT_TIMEOUT_MS = 10_000;
 
 const debugHealth = (...args: unknown[]) => {
