@@ -11,7 +11,7 @@ import {
 } from "@buape/carbon";
 import { ButtonStyle, Routes } from "discord-api-types/v10";
 import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
-import { loadSessionStore, resolveStorePath } from "openclaw/plugin-sdk/config-runtime";
+import { resolveStorePath, SessionStore } from "openclaw/plugin-sdk/config-runtime";
 import type { DiscordExecApprovalConfig } from "openclaw/plugin-sdk/config-runtime";
 import { GatewayClient } from "openclaw/plugin-sdk/gateway-runtime";
 import { createOperatorApprovalsGatewayClient } from "openclaw/plugin-sdk/gateway-runtime";
@@ -204,8 +204,7 @@ function resolveExecApprovalAccountId(params: {
   try {
     const agentId = resolveAgentIdFromSessionKey(sessionKey);
     const storePath = resolveStorePath(params.cfg.session?.store, { agentId });
-    const store = loadSessionStore(storePath);
-    const entry = store[sessionKey];
+    const entry = SessionStore.get(storePath, sessionKey);
     const channel = normalizeMessageChannel(entry?.origin?.provider ?? entry?.lastChannel);
     if (channel && channel !== "discord") {
       return null;

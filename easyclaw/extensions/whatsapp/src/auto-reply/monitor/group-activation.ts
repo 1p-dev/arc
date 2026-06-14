@@ -4,9 +4,9 @@ import {
   resolveChannelGroupRequireMention,
 } from "openclaw/plugin-sdk/config-runtime";
 import {
-  loadSessionStore,
   resolveGroupSessionKey,
   resolveStorePath,
+  SessionStore,
 } from "openclaw/plugin-sdk/config-runtime";
 import { normalizeGroupActivation } from "openclaw/plugin-sdk/reply-runtime";
 
@@ -55,8 +55,7 @@ export function resolveGroupActivationFor(params: {
   const storePath = resolveStorePath(params.cfg.session?.store, {
     agentId: params.agentId,
   });
-  const store = loadSessionStore(storePath);
-  const entry = store[params.sessionKey];
+  const entry = SessionStore.get(storePath, params.sessionKey);
   const requireMention = resolveGroupRequireMentionFor(params.cfg, params.conversationId);
   const defaultActivation = !requireMention ? "always" : "mention";
   return normalizeGroupActivation(entry?.groupActivation) ?? defaultActivation;

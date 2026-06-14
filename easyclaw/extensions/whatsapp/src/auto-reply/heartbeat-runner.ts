@@ -1,10 +1,9 @@
 import { appendCronStyleCurrentTimeLine } from "openclaw/plugin-sdk/agent-runtime";
 import { loadConfig } from "openclaw/plugin-sdk/config-runtime";
 import {
-  loadSessionStore,
   resolveSessionKey,
   resolveStorePath,
-  updateSessionStore,
+  SessionStore,
 } from "openclaw/plugin-sdk/config-runtime";
 import { emitHeartbeatEvent, resolveIndicatorType } from "openclaw/plugin-sdk/infra-runtime";
 import { resolveHeartbeatVisibility } from "openclaw/plugin-sdk/infra-runtime";
@@ -85,21 +84,11 @@ export async function runWebHeartbeatOnce(opts: {
   const sessionKey = resolveSessionKey(sessionScope, { From: to }, mainKey);
   if (sessionId) {
     const storePath = resolveStorePath(cfg.session?.store);
-    const store = loadSessionStore(storePath);
-    const current = store[sessionKey] ?? {};
-    store[sessionKey] = {
+    await SessionStore.mutate(storePath, sessionKey, (current) => ({
       ...current,
       sessionId,
       updatedAt: Date.now(),
-    };
-    await updateSessionStore(storePath, (nextStore) => {
-      const nextCurrent = nextStore[sessionKey] ?? current;
-      nextStore[sessionKey] = {
-        ...nextCurrent,
-        sessionId,
-        updatedAt: Date.now(),
-      };
-    });
+    }));
   }
   const sessionSnapshot = getSessionSnapshot(cfg, to, true);
   if (verbose) {
@@ -215,19 +204,11 @@ export async function runWebHeartbeatOnce(opts: {
     if (stripped.shouldSkip && !hasMedia) {
       // Don't let heartbeats keep sessions alive: restore previous updatedAt so idle expiry still works.
       const storePath = resolveStorePath(cfg.session?.store);
-      const store = loadSessionStore(storePath);
-      if (sessionSnapshot.entry && store[sessionSnapshot.key]) {
-        store[sessionSnapshot.key].updatedAt = sessionSnapshot.entry.updatedAt;
-        await updateSessionStore(storePath, (nextStore) => {
-          const nextEntry = nextStore[sessionSnapshot.key];
-          if (!nextEntry) {
-            return;
-          }
-          nextStore[sessionSnapshot.key] = {
-            ...nextEntry,
-            updatedAt: sessionSnapshot.entry.updatedAt,
-          };
-        });
+      if (sessionSnapshot.entry) {
+        const restoredUpdatedAt = sessionSnapshot.entry.updatedAt;
+        await SessionStore.update(storePath, sessionSnapshot.key, async () => ({
+          updatedAt: restoredUpdatedAt,
+        }));
       }
 
       heartbeatLogger.info(

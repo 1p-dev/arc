@@ -81,6 +81,7 @@ export {
   recordSessionMetaFromInbound,
   resolveSessionKey,
   resolveStorePath,
+  SessionStore,
   updateLastRoute,
   updateSessionStore,
   type SessionResetMode,
