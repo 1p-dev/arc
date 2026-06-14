@@ -153,6 +153,13 @@ export async function ensureOpenClawModelsJson(
   // per turn (=> planOpenClawModelsJson => discovery => cache:false register storm)?
   // Hash each fingerprint component so we can see which one churns between turns.
   if (process.env.EASY_REGISTER_DEBUG) {
+    // authProfilesMtimeMs / modelsFileMtimeMs are part of the fingerprint but
+    // are computed inside buildModelsJsonFingerprint, so they are not in scope
+    // here -- referencing them directly threw ReferenceError and aborted every
+    // model-catalog load (and therefore every agent run) whenever the probe was
+    // enabled. Recompute them locally on the debug path (cheap stat reads).
+    const authProfilesMtimeMs = await readFileMtimeMs(path.join(agentDir, "auth-profiles.json"));
+    const modelsFileMtimeMs = await readFileMtimeMs(path.join(agentDir, "models.json"));
     const h = (v: unknown) => {
       const s = stableStringify(v);
       let x = 5381;
