@@ -51,7 +51,9 @@ describe("applyProvidersOverlay", () => {
       api: "openai-completions",
       label: "vLLM",
     });
-    expect(vllm?.models).toBeUndefined();
+    // Empty models[] is added for reader shape-compatibility (readers do
+    // provider.models.map(...)); the real models come from the catalogue.
+    expect(vllm?.models).toEqual([]);
     // The original config object is not mutated.
     expect(cfg.models?.providers?.["vllm-local"]).toBeUndefined();
   });

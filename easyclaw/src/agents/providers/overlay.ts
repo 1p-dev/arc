@@ -11,8 +11,9 @@ import { providersStoreRevision, readProviders } from "./store.js";
  * already defines is left untouched; the overlay only ADDS providers the config
  * lacks. Pre-scrub every provider is still in openclaw.json, so the overlay is a
  * no-op; post-scrub (connection removed from config) the overlay supplies it.
- * Only CONNECTION is added (baseUrl / api / non-secret meta) -- never models[]
- * (those come from the gateway registry/catalogue) and never credentials.
+ * Only CONNECTION is added (baseUrl / api / non-secret meta), plus an empty
+ * models[] for reader shape-compatibility (curated/discovered MODELS come from
+ * the gateway registry/catalogue, never persisted here); never credentials.
  *
  * Memoised by (config object identity + store revision): the config cache hands
  * back the same object, so a cache hit is a WeakMap lookup; a store mutation
@@ -50,6 +51,14 @@ export function applyProvidersOverlay(cfg: OpenClawConfig): OpenClawConfig {
         ...provider.meta,
         ...(provider.baseUrl ? { baseUrl: provider.baseUrl } : {}),
         ...(provider.api ? { api: provider.api } : {}),
+        // Empty models[] is REQUIRED for reader shape-compatibility: every
+        // config provider block has always carried a models array (the curated
+        // scrub leaves `models: []`), and readers like models-config.providers.ts
+        // do `provider.models.map(...)` unguarded. The actual curated/discovered
+        // models come from the catalogue/registry, never persisted here -- but
+        // the array must exist or those readers throw on a connection-scrubbed
+        // provider.
+        models: [],
       } as ProviderConfig;
       changed = true;
     }
