@@ -32,7 +32,6 @@ import {
   resolveAgentMainSessionKey,
   resolveSessionFilePath,
   resolveStorePath,
-  saveSessionStore,
   SessionStore,
 } from "../config/sessions.js";
 import type { AgentDefaultsConfig } from "../config/types.agent-defaults.js";
@@ -582,8 +581,12 @@ export async function runHeartbeatOnce(opts: {
       nowMs: startedAt,
       forceNew: true,
     });
-    cronSession.store[isolatedKey] = cronSession.sessionEntry;
-    await saveSessionStore(cronSession.storePath, cronSession.store);
+    // Point-write the isolated heartbeat entry instead of saving the whole
+    // store back: the prior saveSessionStore(store) rewrote every session row
+    // each heartbeat and only survived data loss because resolveCronSession
+    // had read the entire map first -- both are the per-turn read-all we are
+    // removing. upsert touches only this key, leaving sibling sessions intact.
+    await SessionStore.upsert(cronSession.storePath, isolatedKey, cronSession.sessionEntry);
     runSessionKey = isolatedKey;
     runStorePath = cronSession.storePath;
   }

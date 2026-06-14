@@ -3,7 +3,7 @@ import { clearBootstrapSnapshotOnSessionRollover } from "../../agents/bootstrap-
 import type { OpenClawConfig } from "../../config/config.js";
 import {
   evaluateSessionFreshness,
-  loadSessionStore,
+  getSessionEntry,
   resolveSessionResetPolicy,
   resolveStorePath,
   type SessionEntry,
@@ -20,8 +20,10 @@ export function resolveCronSession(params: {
   const storePath = resolveStorePath(sessionCfg?.store, {
     agentId: params.agentId,
   });
-  const store = loadSessionStore(storePath);
-  const entry = store[params.sessionKey];
+  // Point-query the one entry instead of materialising the whole agent's
+  // session map (loadSessionStore) just to read a single row -- the latter
+  // blocks the event loop on tenants with many sessions.
+  const entry = getSessionEntry(storePath, params.sessionKey);
 
   // Check if we can reuse an existing session
   let sessionId: string;
@@ -85,5 +87,5 @@ export function resolveCronSession(params: {
       deliveryContext: undefined,
     }),
   };
-  return { storePath, store, sessionEntry, systemSent, isNewSession };
+  return { storePath, sessionEntry, systemSent, isNewSession };
 }

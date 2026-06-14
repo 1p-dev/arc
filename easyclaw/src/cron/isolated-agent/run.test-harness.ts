@@ -12,7 +12,6 @@ type CronSessionEntry = {
 
 type CronSession = {
   storePath: string;
-  store: Record<string, unknown>;
   sessionEntry: CronSessionEntry;
   systemSent: boolean;
   isNewSession: boolean;
@@ -38,6 +37,7 @@ export const runEmbeddedPiAgentMock = createMock();
 export const runCliAgentMock = createMock();
 export const getCliSessionIdMock = createMock();
 export const updateSessionStoreMock = createMock();
+export const upsertSessionStoreEntryMock = createMock();
 export const resolveCronSessionMock = createMock();
 export const logWarnMock = createMock();
 export const countActiveDescendantRunsMock = createMock();
@@ -217,6 +217,7 @@ vi.mock("../../config/sessions.js", async (importOriginal) => {
     resolveSessionTranscriptPath: vi.fn().mockReturnValue("/tmp/transcript.jsonl"),
     setSessionRuntimeModel: vi.fn(),
     updateSessionStore: updateSessionStoreMock,
+    upsertSessionStoreEntry: upsertSessionStoreEntryMock,
   };
 });
 
@@ -317,7 +318,6 @@ export function makeCronSessionEntry(overrides?: Record<string, unknown>): CronS
 export function makeCronSession(overrides?: Record<string, unknown>): CronSession {
   return {
     storePath: "/tmp/store.json",
-    store: {},
     sessionEntry: makeCronSessionEntry(),
     systemSent: false,
     isNewSession: true,
@@ -379,6 +379,8 @@ export function resetRunCronIsolatedAgentTurnHarness(): void {
 
   updateSessionStoreMock.mockReset();
   updateSessionStoreMock.mockResolvedValue(undefined);
+  upsertSessionStoreEntryMock.mockReset();
+  upsertSessionStoreEntryMock.mockResolvedValue(undefined);
 
   resolveCronSessionMock.mockReset();
   resolveCronSessionMock.mockReturnValue(makeCronSession());

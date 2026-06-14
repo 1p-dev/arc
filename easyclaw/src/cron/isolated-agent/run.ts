@@ -35,7 +35,7 @@ import type { OpenClawConfig } from "../../config/config.js";
 import {
   resolveSessionTranscriptPath,
   setSessionRuntimeModel,
-  updateSessionStore,
+  upsertSessionStoreEntry,
 } from "../../config/sessions.js";
 import { registerAgentRunContext } from "../../infra/agent-events.js";
 import { logWarn } from "../../logger.js";
@@ -255,16 +255,22 @@ export async function runCronIsolatedAgentTurn(params: {
     if (isFastTestEnv) {
       return;
     }
-    cronSession.store[agentSessionKey] = cronSession.sessionEntry;
-    if (runSessionKey !== agentSessionKey) {
-      cronSession.store[runSessionKey] = cronSession.sessionEntry;
-    }
-    await updateSessionStore(cronSession.storePath, (store) => {
-      store[agentSessionKey] = cronSession.sessionEntry;
-      if (runSessionKey !== agentSessionKey) {
-        store[runSessionKey] = cronSession.sessionEntry;
-      }
+    // Point-write each key instead of a whole-store read-modify-write: the old
+    // updateSessionStore() parsed every session row just to set one or two
+    // entries and rewrote the entire map back (a latent data-loss footgun on a
+    // store mutated concurrently by other turns). Both keys carry the same entry.
+    await upsertSessionStoreEntry({
+      storePath: cronSession.storePath,
+      sessionKey: agentSessionKey,
+      entry: cronSession.sessionEntry,
     });
+    if (runSessionKey !== agentSessionKey) {
+      await upsertSessionStoreEntry({
+        storePath: cronSession.storePath,
+        sessionKey: runSessionKey,
+        entry: cronSession.sessionEntry,
+      });
+    }
   };
   const withRunSession = (
     result: Omit<RunCronAgentTurnResult, "sessionId" | "sessionKey">,
@@ -416,7 +422,10 @@ export async function runCronIsolatedAgentTurn(params: {
     provider,
     agentDir,
     sessionEntry: cronSession.sessionEntry,
-    sessionStore: cronSession.store,
+    // resolveCronSession no longer carries the whole store; this resolver only
+    // needs the one entry for `sessionKey` (it persists any auth-profile clear
+    // via its own point write to storePath, not by saving this map back).
+    sessionStore: { [agentSessionKey]: cronSession.sessionEntry },
     sessionKey: agentSessionKey,
     storePath: cronSession.storePath,
     isNewSession: cronSession.isNewSession,

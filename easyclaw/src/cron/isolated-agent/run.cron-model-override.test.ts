@@ -12,7 +12,7 @@ import {
   resetRunCronIsolatedAgentTurnHarness,
   restoreFastTestEnv,
   runWithModelFallbackMock,
-  updateSessionStoreMock,
+  upsertSessionStoreEntryMock,
 } from "./run.test-harness.js";
 
 const runCronIsolatedAgentTurn = await loadRunCronIsolatedAgentTurn();
@@ -99,7 +99,7 @@ describe("runCronIsolatedAgentTurn — cron model override (#21057)", () => {
     });
 
     resolveAgentConfigMock.mockReturnValue(undefined);
-    updateSessionStoreMock.mockResolvedValue(undefined);
+    upsertSessionStoreEntryMock.mockResolvedValue(undefined);
 
     cronSession = makeCronSession({
       sessionEntry: makeFreshSessionEntry(),
@@ -139,15 +139,17 @@ describe("runCronIsolatedAgentTurn — cron model override (#21057)", () => {
       modelProvider?: string;
       systemSent?: boolean;
     }> = [];
-    updateSessionStoreMock.mockImplementation(
-      async (_path: string, cb: (s: Record<string, unknown>) => void) => {
-        const store: Record<string, unknown> = {};
-        cb(store);
-        const entry = Object.values(store)[0] as
-          | { model?: string; modelProvider?: string; systemSent?: boolean }
-          | undefined;
-        if (entry) {
-          persistedSnapshots.push(JSON.parse(JSON.stringify(entry)));
+    upsertSessionStoreEntryMock.mockImplementation(
+      async (params: {
+        sessionKey: string;
+        entry: { model?: string; modelProvider?: string; systemSent?: boolean };
+      }) => {
+        // Each persistSessionEntry() now point-writes the agent key then the run
+        // key with the same entry. Capture once per persist (the agent-key write,
+        // which has no ":run:" segment) so snapshot indices stay 1:1 with the
+        // [skills, pre-run, post-run] persist sequence.
+        if (!params.sessionKey.includes(":run:")) {
+          persistedSnapshots.push(JSON.parse(JSON.stringify(params.entry)));
         }
       },
     );
@@ -215,10 +217,15 @@ describe("runCronIsolatedAgentTurn — cron model override (#21057)", () => {
     // Persist ordering: [1] skills snapshot, [2] pre-run, [3] post-run.
     // Only the pre-run persist (call 2) should fail — the skills snapshot
     // persist is pre-existing code without a try-catch guard.
-    let callCount = 0;
-    updateSessionStoreMock.mockImplementation(async () => {
-      callCount++;
-      if (callCount === 2) {
+    let persistCount = 0;
+    upsertSessionStoreEntryMock.mockImplementation(async (params: { sessionKey: string }) => {
+      // Count one per persist (the agent-key write) and fail the pre-run persist
+      // (call 2): [1] skills snapshot, [2] pre-run, [3] post-run.
+      if (params.sessionKey.includes(":run:")) {
+        return;
+      }
+      persistCount++;
+      if (persistCount === 2) {
         throw new Error("ENOSPC: no space left on device");
       }
     });
