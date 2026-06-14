@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_PI_COMPACTION_RESERVE_TOKENS_FLOOR } from "../../agents/pi-settings.js";
 import type { SessionEntry } from "../../config/sessions.js";
+import { loadSessionStore } from "../../config/sessions.js";
 import {
   appendHistoryEntry,
   buildHistoryContext,
@@ -414,7 +415,7 @@ describe("incrementCompactionCount", () => {
     });
     expect(count).toBe(3);
 
-    const stored = JSON.parse(await fs.readFile(storePath, "utf-8"));
+    const stored = loadSessionStore(storePath);
     expect(stored[sessionKey].compactionCount).toBe(3);
   });
 
@@ -437,7 +438,7 @@ describe("incrementCompactionCount", () => {
       tokensAfter: 12_000,
     });
 
-    const stored = JSON.parse(await fs.readFile(storePath, "utf-8"));
+    const stored = loadSessionStore(storePath);
     expect(stored[sessionKey].compactionCount).toBe(1);
     expect(stored[sessionKey].totalTokens).toBe(12_000);
     // input/output cleared since we only have the total estimate
@@ -467,7 +468,7 @@ describe("incrementCompactionCount", () => {
       newSessionId: "s2",
     });
 
-    const stored = JSON.parse(await fs.readFile(storePath, "utf-8"));
+    const stored = loadSessionStore(storePath);
     const expectedDir = await fs.realpath(tmp);
     expect(stored[sessionKey].sessionId).toBe("s2");
     expect(stored[sessionKey].sessionFile).toBe(path.join(expectedDir, "s2-topic-456.jsonl"));
@@ -495,7 +496,7 @@ describe("incrementCompactionCount", () => {
       newSessionId: "s2",
     });
 
-    const stored = JSON.parse(await fs.readFile(storePath, "utf-8"));
+    const stored = loadSessionStore(storePath);
     const expectedDir = await fs.realpath(tmp);
     expect(stored[sessionKey].sessionId).toBe("s2");
     expect(stored[sessionKey].sessionFile).toBe(
@@ -526,7 +527,7 @@ describe("incrementCompactionCount", () => {
       newSessionId: "s2",
     });
 
-    const stored = JSON.parse(await fs.readFile(storePath, "utf-8"));
+    const stored = loadSessionStore(storePath);
     const expectedDir = await fs.realpath(tmp);
     expect(stored[sessionKey].sessionId).toBe("s2");
     expect(stored[sessionKey].sessionFile).toBe(path.join(expectedDir, "s2.jsonl"));
@@ -545,7 +546,7 @@ describe("incrementCompactionCount", () => {
     });
     expect(count).toBe(4);
 
-    const stored = JSON.parse(await fs.readFile(storePath, "utf-8"));
+    const stored = loadSessionStore(storePath);
     expect(stored[sessionKey].compactionCount).toBe(4);
   });
 
@@ -566,7 +567,7 @@ describe("incrementCompactionCount", () => {
       newSessionId: "new-session-id",
     });
 
-    const stored = JSON.parse(await fs.readFile(storePath, "utf-8"));
+    const stored = loadSessionStore(storePath);
     const expectedSessionDir = await fs.realpath(path.dirname(storePath));
     expect(stored[sessionKey].sessionId).toBe("new-session-id");
     expect(stored[sessionKey].sessionFile).toBe(
@@ -592,7 +593,7 @@ describe("incrementCompactionCount", () => {
       newSessionId: "same-id",
     });
 
-    const stored = JSON.parse(await fs.readFile(storePath, "utf-8"));
+    const stored = loadSessionStore(storePath);
     expect(stored[sessionKey].sessionId).toBe("same-id");
     expect(stored[sessionKey].sessionFile).toBe("same-id.jsonl");
     expect(stored[sessionKey].compactionCount).toBe(1);
@@ -614,7 +615,7 @@ describe("incrementCompactionCount", () => {
       storePath,
     });
 
-    const stored = JSON.parse(await fs.readFile(storePath, "utf-8"));
+    const stored = loadSessionStore(storePath);
     expect(stored[sessionKey].compactionCount).toBe(1);
     // totalTokens unchanged
     expect(stored[sessionKey].totalTokens).toBe(180_000);

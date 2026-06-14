@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { WebSocket } from "ws";
 import { DEFAULT_PROVIDER } from "../agents/defaults.js";
+import { loadSessionStore } from "../config/sessions.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
 import { startGatewayServerHarness, type GatewayServerHarness } from "./server.e2e-ws-harness.js";
 import { createToolSummaryPreviewTranscriptLines } from "./session-preview.test-helpers.js";
@@ -299,7 +300,7 @@ describe("gateway server sessions", () => {
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     );
 
-    const rawStore = JSON.parse(await fs.readFile(storePath, "utf-8")) as Record<
+    const rawStore = loadSessionStore(storePath) as Record<
       string,
       {
         sessionId?: string;
@@ -899,7 +900,7 @@ describe("gateway server sessions", () => {
     expect(reset.payload?.entry.model).toBe("gpt-test-a");
     expect(reset.payload?.entry.lastAccountId).toBe("work");
     expect(reset.payload?.entry.lastThreadId).toBe("1737500000.123456");
-    const storeAfterReset = JSON.parse(await fs.readFile(storePath, "utf-8")) as Record<
+    const storeAfterReset = loadSessionStore(storePath) as Record<
       string,
       { lastAccountId?: string; lastThreadId?: string | number }
     >;
@@ -1032,7 +1033,7 @@ describe("gateway server sessions", () => {
       await fs.writeFile(storePath, `${JSON.stringify(store, null, 2)}\n`, "utf-8");
     };
     const readStore = async () =>
-      JSON.parse(await fs.readFile(storePath, "utf-8")) as Record<string, Record<string, unknown>>;
+      loadSessionStore(storePath) as Record<string, Record<string, unknown>>;
 
     await writeRawStore({
       "agent:ops:MAIN": { sessionId, updatedAt: Date.now() - 2_000 },
@@ -1574,7 +1575,7 @@ describe("gateway server sessions", () => {
     expect(waitCallCountAtSnapshotClear).toEqual([1]);
     expect(browserSessionTabMocks.closeTrackedBrowserTabsForSessions).not.toHaveBeenCalled();
 
-    const store = JSON.parse(await fs.readFile(storePath, "utf-8")) as Record<
+    const store = loadSessionStore(storePath) as Record<
       string,
       { sessionId?: string }
     >;
@@ -1616,7 +1617,7 @@ describe("gateway server sessions", () => {
     );
     expect(browserSessionTabMocks.closeTrackedBrowserTabsForSessions).not.toHaveBeenCalled();
 
-    const store = JSON.parse(await fs.readFile(storePath, "utf-8")) as Record<
+    const store = loadSessionStore(storePath) as Record<
       string,
       { sessionId?: string }
     >;
@@ -1715,7 +1716,7 @@ describe("gateway server sessions", () => {
     expect(deleted.ok).toBe(true);
     expect(deleted.payload?.deleted).toBe(true);
 
-    const store = JSON.parse(await fs.readFile(storePath, "utf-8")) as Record<
+    const store = loadSessionStore(storePath) as Record<
       string,
       { sessionId?: string }
     >;

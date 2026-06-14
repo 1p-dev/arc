@@ -25,6 +25,7 @@ if (process.getMaxListeners() > 0 && process.getMaxListeners() < TEST_PROCESS_MA
 import { resetContextWindowCacheForTest } from "../src/agents/context.js";
 import { resetModelsJsonReadyCacheForTest } from "../src/agents/models-config.js";
 import { resetSessionWriteLockStateForTest } from "../src/agents/session-write-lock.js";
+import { clearSessionStoreCacheForTest } from "../src/config/sessions/store.js";
 import { createTopLevelChannelReplyToModeResolver } from "../src/channels/plugins/threading-helpers.js";
 import type {
   ChannelId,
@@ -338,6 +339,10 @@ afterEach(() => {
   resetFileLockStateForTest();
   resetModelsJsonReadyCacheForTest();
   resetSessionWriteLockStateForTest();
+  // Reset the SQLite session store + migration markers between tests. The test
+  // DB is a shared :memory: instance and every fixture shares the "main" agent
+  // namespace, so without this a prior test's migration marker + rows leak.
+  clearSessionStoreCacheForTest();
   if (globalRegistryState.registry !== DEFAULT_PLUGIN_REGISTRY) {
     installDefaultPluginRegistry();
     globalRegistryState.key = null;

@@ -54,7 +54,7 @@ describe("sessions sqlite store", () => {
     const updated = await updateSessionStoreEntry({
       storePath,
       sessionKey: "agent:main:abc",
-      update: () => ({ inputTokens: 42 }),
+      update: async () => ({ inputTokens: 42 }),
     });
     expect(updated?.inputTokens).toBe(42);
     expect(loadSessionStore(storePath)["agent:main:abc"]?.inputTokens).toBe(42);
@@ -65,7 +65,7 @@ describe("sessions sqlite store", () => {
     const result = await updateSessionStoreEntry({
       storePath,
       sessionKey: "agent:main:nope",
-      update: () => ({ inputTokens: 1 }),
+      update: async () => ({ inputTokens: 1 }),
     });
     expect(result).toBeNull();
   });

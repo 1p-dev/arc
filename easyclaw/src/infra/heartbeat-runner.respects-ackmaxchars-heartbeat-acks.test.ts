@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
+import { loadSessionStore } from "../config/sessions.js";
 import { runHeartbeatOnce, type HeartbeatDeps } from "./heartbeat-runner.js";
 import { installHeartbeatRunnerTestRuntime } from "./heartbeat-runner.test-harness.js";
 import {
@@ -303,8 +304,7 @@ describe("runHeartbeatOnce ack handling", () => {
       });
 
       replySpy.mockImplementationOnce(async () => {
-        const raw = await fs.readFile(storePath, "utf-8");
-        const parsed = JSON.parse(raw) as Record<string, { updatedAt?: number } | undefined>;
+        const parsed = loadSessionStore(storePath) as Record<string, { updatedAt?: number } | undefined>;
         if (parsed[sessionKey]) {
           parsed[sessionKey] = {
             ...parsed[sessionKey],
@@ -320,7 +320,7 @@ describe("runHeartbeatOnce ack handling", () => {
         deps: makeWhatsAppDeps(),
       });
 
-      const finalStore = JSON.parse(await fs.readFile(storePath, "utf-8")) as Record<
+      const finalStore = loadSessionStore(storePath) as Record<
         string,
         { updatedAt?: number } | undefined
       >;

@@ -15,7 +15,7 @@ import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import * as commandSecretGatewayModule from "../cli/command-secret-gateway.js";
 import type { OpenClawConfig } from "../config/config.js";
 import * as configModule from "../config/config.js";
-import { clearSessionStoreCacheForTest } from "../config/sessions.js";
+import { clearSessionStoreCacheForTest, loadSessionStore } from "../config/sessions.js";
 import * as sessionPathsModule from "../config/sessions/paths.js";
 import {
   emitAgentEvent,
@@ -182,7 +182,7 @@ function expectLastRunProviderModel(provider: string, model: string): void {
 }
 
 function readSessionStore<T>(storePath: string): Record<string, T> {
-  return JSON.parse(fs.readFileSync(storePath, "utf-8")) as Record<string, T>;
+  return loadSessionStore(storePath) as unknown as Record<string, T>;
 }
 
 async function withCrossAgentResumeFixture(
@@ -387,7 +387,7 @@ describe("agentCommand", () => {
 
       await agentCommand({ message: "hello", to: "+1555" }, runtime);
 
-      const saved = JSON.parse(fs.readFileSync(store, "utf-8")) as Record<
+      const saved = loadSessionStore(store) as unknown as Record<
         string,
         { sessionId: string }
       >;
@@ -403,7 +403,7 @@ describe("agentCommand", () => {
 
       await agentCommand({ message: "hi", to: "+1222", thinking: "high", verbose: "on" }, runtime);
 
-      const saved = JSON.parse(fs.readFileSync(store, "utf-8")) as Record<
+      const saved = loadSessionStore(store) as unknown as Record<
         string,
         { thinkingLevel?: string; verboseLevel?: string }
       >;
@@ -689,7 +689,7 @@ describe("agentCommand", () => {
       expect(callArgs?.provider).toBe("openai");
       expect(callArgs?.model).toBe("gpt-custom-foo");
 
-      const saved = JSON.parse(fs.readFileSync(store, "utf-8")) as Record<
+      const saved = loadSessionStore(store) as unknown as Record<
         string,
         { providerOverride?: string; modelOverride?: string }
       >;
@@ -732,7 +732,7 @@ describe("agentCommand", () => {
 
       expectLastRunProviderModel("openai", "gpt-4.1-mini");
 
-      const saved = JSON.parse(fs.readFileSync(store, "utf-8")) as Record<
+      const saved = loadSessionStore(store) as unknown as Record<
         string,
         {
           providerOverride?: string;
@@ -923,7 +923,7 @@ describe("agentCommand", () => {
       const callArgs = vi.mocked(runEmbeddedPiAgent).mock.calls.at(-1)?.[0];
       expect(callArgs?.sessionKey).toBe("agent:main:subagent:abc");
 
-      const saved = JSON.parse(fs.readFileSync(store, "utf-8")) as Record<
+      const saved = loadSessionStore(store) as unknown as Record<
         string,
         { sessionId?: string }
       >;
@@ -1006,7 +1006,7 @@ describe("agentCommand", () => {
         expect(firstCall?.cliSessionId).toBe("stale-cli-session");
         expect(secondCall?.cliSessionId).toBeUndefined();
 
-        const saved = JSON.parse(fs.readFileSync(store, "utf-8")) as Record<
+        const saved = loadSessionStore(store) as unknown as Record<
           string,
           { cliSessionIds?: Record<string, string>; claudeCliSessionId?: string }
         >;

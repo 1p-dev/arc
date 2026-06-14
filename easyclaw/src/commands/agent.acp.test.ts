@@ -7,6 +7,7 @@ import { AcpRuntimeError } from "../acp/runtime/errors.js";
 import * as embeddedModule from "../agents/pi-embedded.js";
 import type { OpenClawConfig } from "../config/config.js";
 import * as configModule from "../config/config.js";
+import { loadSessionStore } from "../config/sessions.js";
 import { readSessionMessages } from "../gateway/session-utils.fs.js";
 import { onAgentEvent } from "../infra/agent-events.js";
 import type { RuntimeEnv } from "../runtime.js";
@@ -209,7 +210,7 @@ function expectPersistedAcpTranscript(params: {
   userContent: string;
   assistantText: string;
 }) {
-  const persistedStore = JSON.parse(fs.readFileSync(params.storePath, "utf-8")) as Record<
+  const persistedStore = loadSessionStore(params.storePath) as Record<
     string,
     { sessionFile?: string }
   >;
