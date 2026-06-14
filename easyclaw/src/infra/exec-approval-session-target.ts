@@ -1,5 +1,5 @@
 import type { OpenClawConfig } from "../config/config.js";
-import { loadSessionStore, resolveStorePath } from "../config/sessions.js";
+import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { parseAgentSessionKey } from "../routing/session-key.js";
 import type { ExecApprovalRequest } from "./exec-approvals.js";
 import { resolveSessionDeliveryTarget } from "./outbound/targets.js";
@@ -42,8 +42,7 @@ export function resolveExecApprovalSessionTarget(params: {
   const parsed = parseAgentSessionKey(sessionKey);
   const agentId = parsed?.agentId ?? params.request.request.agentId ?? "main";
   const storePath = resolveStorePath(params.cfg.session?.store, { agentId });
-  const store = loadSessionStore(storePath);
-  const entry = store[sessionKey];
+  const entry = SessionStore.get(storePath, sessionKey);
   if (!entry) {
     return null;
   }

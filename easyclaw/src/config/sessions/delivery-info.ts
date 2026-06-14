@@ -1,6 +1,6 @@
 import { loadConfig } from "../io.js";
 import { resolveStorePath } from "./paths.js";
-import { loadSessionStore } from "./store.js";
+import { getSessionEntry } from "./store.js";
 
 /**
  * Extract deliveryContext and threadId from a sessionKey.
@@ -38,10 +38,9 @@ export function extractDeliveryInfo(sessionKey: string | undefined): {
   try {
     const cfg = loadConfig();
     const storePath = resolveStorePath(cfg.session?.store);
-    const store = loadSessionStore(storePath);
-    let entry = store[sessionKey];
+    let entry = getSessionEntry(storePath, sessionKey);
     if (!entry?.deliveryContext && baseSessionKey !== sessionKey) {
-      entry = store[baseSessionKey];
+      entry = getSessionEntry(storePath, baseSessionKey);
     }
     if (entry?.deliveryContext) {
       deliveryContext = {

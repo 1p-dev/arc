@@ -11,11 +11,11 @@ import {
 } from "../../agents/tools/sessions-helpers.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
-  loadSessionStore,
+  normalizeStoreSessionKey,
   resolveSessionStoreEntry,
   resolveStorePath,
   type SessionEntry,
-  updateSessionStore,
+  SessionStore,
 } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
@@ -141,7 +141,6 @@ export function stopSubagentsForRequester(params: {
     return { stopped: 0 };
   }
 
-  const storeCache = new Map<string, Record<string, SessionEntry>>();
   const seenChildKeys = new Set<string>();
   let stopped = 0;
 
@@ -156,13 +155,7 @@ export function stopSubagentsForRequester(params: {
       const cleared = clearSessionQueues([childKey]);
       const parsed = parseAgentSessionKey(childKey);
       const storePath = resolveStorePath(params.cfg.session?.store, { agentId: parsed?.agentId });
-      let store = storeCache.get(storePath);
-      if (!store) {
-        store = loadSessionStore(storePath);
-        storeCache.set(storePath, store);
-      }
-      const entry = store[childKey];
-      const sessionId = entry?.sessionId;
+      const sessionId = SessionStore.get(storePath, childKey)?.sessionId;
       const aborted = sessionId ? abortDeps.abortEmbeddedPiRun(sessionId) : false;
       const markedTerminated =
         abortDeps.markSubagentRunTerminated({
@@ -224,9 +217,8 @@ export async function tryFastAbortFromMessage(params: {
 
   if (targetKey) {
     const storePath = resolveStorePath(cfg.session?.store, { agentId });
-    const store = loadSessionStore(storePath);
-    const { entry, key, legacyKeys } = resolveSessionEntryForKey(store, targetKey);
-    const resolvedTargetKey = key ?? targetKey;
+    const existing = SessionStore.get(storePath, targetKey);
+    const resolvedTargetKey = existing ? normalizeStoreSessionKey(targetKey) : targetKey;
     const acpManager = abortDeps.getAcpSessionManager();
     const acpResolution = acpManager.resolveSession({
       cfg,
@@ -245,7 +237,7 @@ export async function tryFastAbortFromMessage(params: {
         );
       }
     }
-    const sessionId = entry?.sessionId;
+    const sessionId = existing?.sessionId;
     const aborted = sessionId ? abortDeps.abortEmbeddedPiRun(sessionId) : false;
     const cleared = clearSessionQueues([resolvedTargetKey, sessionId]);
     if (cleared.followupCleared > 0 || cleared.laneCleared > 0) {
@@ -259,30 +251,13 @@ export async function tryFastAbortFromMessage(params: {
     })
       ? resolveAbortCutoffFromContext(ctx)
       : undefined;
-    if (entry && key) {
-      entry.abortedLastRun = true;
-      applyAbortCutoffToSessionEntry(entry, abortCutoff);
-      entry.updatedAt = Date.now();
-      store[key] = entry;
-      for (const legacyKey of legacyKeys ?? []) {
-        if (legacyKey !== key) {
-          delete store[legacyKey];
-        }
-      }
-      await updateSessionStore(storePath, (nextStore) => {
-        const nextEntry = nextStore[key] ?? entry;
-        if (!nextEntry) {
-          return;
-        }
-        nextEntry.abortedLastRun = true;
-        applyAbortCutoffToSessionEntry(nextEntry, abortCutoff);
-        nextEntry.updatedAt = Date.now();
-        nextStore[key] = nextEntry;
-        for (const legacyKey of legacyKeys ?? []) {
-          if (legacyKey !== key) {
-            delete nextStore[legacyKey];
-          }
-        }
+    if (existing) {
+      // O(1) point write: collapse onto the normalised key and stamp the abort
+      // cutoff. The provider resolves + reconciles any legacy-cased duplicate.
+      await SessionStore.update(storePath, resolvedTargetKey, async (e) => {
+        const updated: SessionEntry = { ...e, abortedLastRun: true, updatedAt: Date.now() };
+        applyAbortCutoffToSessionEntry(updated, abortCutoff);
+        return updated;
       });
     } else if (abortKey) {
       setAbortMemory(abortKey, true);

@@ -8,6 +8,7 @@ import {
   getSessionEntry,
   listSessionEntries,
   loadSessionStore,
+  mutateSessionStoreEntry,
   readSessionUpdatedAt,
   recordSessionMetaFromInbound,
   updateLastRoute,
@@ -57,6 +58,18 @@ export const SessionStore = {
   /** Create or replace one entry with a complete next value (O(1)). */
   upsert(storePath: string, sessionKey: string, entry: SessionEntry): Promise<SessionEntry> {
     return upsertSessionStoreEntry({ storePath, sessionKey, entry });
+  },
+
+  /**
+   * Locked create-or-update by full value: the mutator gets the current entry
+   * (or undefined) and returns the next entry, or undefined for no change.
+   */
+  mutate(
+    storePath: string,
+    sessionKey: string,
+    mutate: (existing: SessionEntry | undefined) => SessionEntry | undefined,
+  ): Promise<SessionEntry | null> {
+    return mutateSessionStoreEntry({ storePath, sessionKey, mutate });
   },
 
   /** Delete one or more entries by key. Returns the number removed. */

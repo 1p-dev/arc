@@ -938,6 +938,31 @@ export async function updateSessionStoreEntry(params: {
 }
 
 /**
+ * Locked create-or-update of one entry by full value (O(1) point write). The
+ * mutator receives the current entry (or `undefined` when absent) and returns
+ * the complete next entry to persist, or `undefined` to leave it unchanged.
+ * Unlike `updateSessionStoreEntry` this creates the entry when missing; unlike
+ * the whole-map `updateSessionStore` it never materialises the store and runs no
+ * maintenance. ACP-meta drops are honoured directly here -- there is no
+ * whole-store preserve pass to re-add a removed `acp` block.
+ */
+export async function mutateSessionStoreEntry(params: {
+  storePath: string;
+  sessionKey: string;
+  mutate: (existing: SessionEntry | undefined) => SessionEntry | undefined;
+}): Promise<SessionEntry | null> {
+  const { storePath, sessionKey, mutate } = params;
+  return await withSessionStoreLock(storePath, async () => {
+    const resolved = resolveEntryFromDb(storePath, sessionKey);
+    const next = mutate(resolved.existing);
+    if (!next) {
+      return resolved.existing ?? null;
+    }
+    return await persistResolvedSessionEntry({ storePath, resolved, next });
+  });
+}
+
+/**
  * Create or replace a single entry as a point write (O(1)). Use when the caller
  * already holds the complete next entry; for a read-modify-write use
  * `updateSessionStoreEntry`.

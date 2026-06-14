@@ -1,11 +1,12 @@
 import type { OpenClawConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import {
-  loadSessionStore,
+  normalizeStoreSessionKey,
   resolveAllAgentSessionStoreTargets,
   resolveStorePath,
-  updateSessionStore,
+  SessionStore,
 } from "../../config/sessions.js";
+import { sessionsDbReady } from "../../config/sessions/sessions-db.js";
 import {
   mergeSessionEntry,
   type SessionAcpMeta,
@@ -22,26 +23,6 @@ export type AcpSessionStoreEntry = {
   acp?: SessionAcpMeta;
   storeReadFailed?: boolean;
 };
-
-function resolveStoreSessionKey(store: Record<string, SessionEntry>, sessionKey: string): string {
-  const normalized = sessionKey.trim();
-  if (!normalized) {
-    return "";
-  }
-  if (store[normalized]) {
-    return normalized;
-  }
-  const lower = normalized.toLowerCase();
-  if (store[lower]) {
-    return lower;
-  }
-  for (const key of Object.keys(store)) {
-    if (key.toLowerCase() === lower) {
-      return key;
-    }
-  }
-  return lower;
-}
 
 export function resolveSessionStorePathForAcp(params: {
   sessionKey: string;
@@ -67,21 +48,16 @@ export function readAcpSessionEntry(params: {
     sessionKey,
     cfg: params.cfg,
   });
-  let store: Record<string, SessionEntry>;
-  let storeReadFailed = false;
-  try {
-    store = loadSessionStore(storePath);
-  } catch {
-    storeReadFailed = true;
-    store = {};
-  }
-  const storeSessionKey = resolveStoreSessionKey(store, sessionKey);
-  const entry = store[storeSessionKey];
+  const entry = SessionStore.get(storePath, sessionKey);
+  // In the degraded file-fallback mode (SQLite unavailable) a missing entry may
+  // be an uncertain read rather than a real absence; flag it so transient-read
+  // consumers (e.g. ACP auto-unbind) never act on it.
+  const storeReadFailed = !sessionsDbReady() && !entry;
   return {
     cfg,
     storePath,
     sessionKey,
-    storeSessionKey,
+    storeSessionKey: normalizeStoreSessionKey(sessionKey),
     entry,
     acp: entry?.acp,
     storeReadFailed,
@@ -101,15 +77,9 @@ export async function listAcpSessionEntries(params: {
 
   for (const target of storeTargets) {
     const storePath = target.storePath;
-    let store: Record<string, SessionEntry>;
-    try {
-      store = loadSessionStore(storePath);
-    } catch {
-      continue;
-    }
-    for (const [sessionKey, entry] of Object.entries(store)) {
+    SessionStore.forEach(storePath, ({ sessionKey, entry }) => {
       if (!entry?.acp) {
-        continue;
+        return;
       }
       entries.push({
         cfg,
@@ -119,7 +89,7 @@ export async function listAcpSessionEntries(params: {
         entry,
         acp: entry.acp,
       });
-    }
+    });
   }
 
   return entries;
@@ -141,31 +111,22 @@ export async function upsertAcpSessionMeta(params: {
     sessionKey,
     cfg: params.cfg,
   });
-  return await updateSessionStore(
-    storePath,
-    (store) => {
-      const storeSessionKey = resolveStoreSessionKey(store, sessionKey);
-      const currentEntry = store[storeSessionKey];
-      const nextMeta = params.mutate(currentEntry?.acp, currentEntry);
-      if (nextMeta === undefined) {
-        return currentEntry ?? null;
-      }
-      if (nextMeta === null && !currentEntry) {
-        return null;
-      }
-
-      const nextEntry = mergeSessionEntry(currentEntry, {
-        acp: nextMeta ?? undefined,
-      });
-      if (nextMeta === null) {
-        delete nextEntry.acp;
-      }
-      store[storeSessionKey] = nextEntry;
-      return nextEntry;
-    },
-    {
-      activeSessionKey: sessionKey.toLowerCase(),
-      allowDropAcpMetaSessionKeys: [sessionKey],
-    },
-  );
+  return await SessionStore.mutate(storePath, sessionKey, (currentEntry) => {
+    const nextMeta = params.mutate(currentEntry?.acp, currentEntry);
+    if (nextMeta === undefined) {
+      return undefined; // no change
+    }
+    if (nextMeta === null && !currentEntry) {
+      return undefined; // nothing to drop
+    }
+    const nextEntry = mergeSessionEntry(currentEntry, {
+      acp: nextMeta ?? undefined,
+    });
+    if (nextMeta === null) {
+      // Point write persists the entry as-is -- no whole-store preserve pass to
+      // re-add the dropped acp block (that machinery only guarded whole-map saves).
+      delete nextEntry.acp;
+    }
+    return nextEntry;
+  });
 }
