@@ -153,8 +153,10 @@ export async function primeRouterCatalog(cfg?: OpenClawConfig): Promise<void> {
     // Flagship pick per provider, best tier wins: recommended (0) beats
     // generalist (1) beats specialist (2); ties keep the earlier entry.
     const pickTier = new Map<string, number>();
-    const tierOf = (entry: { recommended?: boolean; capabilities?: Record<string, ModelCapabilityGrade> }) =>
-      entry.recommended === true ? 0 : isNonAgentic(entry.capabilities) ? 2 : 1;
+    const tierOf = (entry: {
+      recommended?: boolean;
+      capabilities?: Record<string, ModelCapabilityGrade>;
+    }) => (entry.recommended === true ? 0 : isNonAgentic(entry.capabilities) ? 2 : 1);
     for (const entry of catalog) {
       const key = modelKey(entry.provider, entry.id);
       known.add(key);
@@ -460,7 +462,14 @@ function implicitDefaultChain(cfg: OpenClawConfig, providerOrder?: string[]): Co
   const remaining = (id: string) => !operatorOrder.includes(id);
   const orderedIds = [
     ...operatorOrder,
-    ...IMPLICIT_DEFAULT_PREFERRED_PROVIDERS.filter((id) => id in providers && remaining(id)),
+    // `id in providers || catalogFirst?.has(id)`: a curated provider whose
+    // connection row has left openclaw.json (after the model-system v2 scrub)
+    // is still a first-class implicit default -- its flagship resolves from the
+    // primed catalogue (flagshipForProvider falls back to firstModelByProvider).
+    // While the boot injector still writes the rows this is a no-op.
+    ...IMPLICIT_DEFAULT_PREFERRED_PROVIDERS.filter(
+      (id) => (id in providers || Boolean(catalogFirst?.has(id))) && remaining(id),
+    ),
     ...Object.keys(providers).filter(
       (id) =>
         remaining(id) && !(IMPLICIT_DEFAULT_PREFERRED_PROVIDERS as readonly string[]).includes(id),
