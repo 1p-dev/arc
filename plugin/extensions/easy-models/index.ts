@@ -23,6 +23,7 @@ import {
   type CuratedModelEntry,
   toModelEntry,
 } from "openclaw/plugin-sdk/curated-models";
+import { resolveStateDir } from "openclaw/plugin-sdk/state-paths";
 
 
 // ── Curated allowlists (derived from catalog.ts; FIRST entry = flagship) ──
@@ -35,6 +36,7 @@ const CURATED_OPENAI: readonly string[] = CURATED.openai.map((m) => m.id);
 const CURATED_CODEX: readonly string[] = CURATED.codex.map((m) => m.id);
 const CURATED_XAI: readonly string[] = CURATED.xai.map((m) => m.id);
 const CURATED_GOOGLE: readonly string[] = CURATED_GOOGLE_IDS;
+const CURATED_CLOUD_OLLAMA: readonly string[] = CURATED.cloudOllama.map((m) => m.id);
 
 const OPENAI_XHIGH: readonly string[] = [
   "gpt-5.5",
@@ -73,6 +75,7 @@ const OPENAI_FALLBACK: Record<string, ModelEntry> = fallbackById(CURATED.openai)
 const CODEX_FALLBACK: Record<string, ModelEntry> = fallbackById(CURATED.codex);
 const XAI_FALLBACK: Record<string, ModelEntry> = fallbackById(CURATED.xai);
 const GOOGLE_FALLBACK: Record<string, ModelEntry> = fallbackById(CURATED.google);
+const CLOUD_OLLAMA_FALLBACK: Record<string, ModelEntry> = fallbackById(CURATED.cloudOllama);
 
 // ── Anthropic API fetch (uses OAuth token from auth-profiles) ───────────
 
@@ -175,6 +178,17 @@ function googleAuth(): AuthState {
   const direct = providerAuthState("google:default", ["GOOGLE_API_KEY", "GEMINI_API_KEY"]);
   if (direct !== "absent") return direct;
   return providerAuthState("gemini:default", []);
+}
+// Cloud Ollama's key is operator-set and lives in a credentials file under the
+// STATE dir (the scrub mirrors it there). Resolve it state-dir-aware -- NOT via
+// homedir -- so the picker gate is correct on k8s (/data/state) too.
+function hasCloudOllamaCredential(): boolean {
+  try {
+    const file = nodePath.join(resolveStateDir(), "credentials", "cloud-ollama-api-key");
+    return fs.readFileSync(file, "utf8").trim().length > 0;
+  } catch {
+    return false;
+  }
 }
 
 interface CacheFile {
@@ -403,6 +417,12 @@ async function getGoogleCatalog(): Promise<ModelEntry[]> {
   return entries;
 }
 
+// Cloud Ollama is a STATIC curated subset (no live API discovery), so this
+// returns the curated entries directly -- no cache needed.
+function getCloudOllamaCatalog(): ModelEntry[] {
+  return CURATED_CLOUD_OLLAMA.map((id) => CLOUD_OLLAMA_FALLBACK[id]).filter(Boolean);
+}
+
 // ── Matching helpers ─────────────────────────────────────────────────────
 
 function matchesPrefix(modelId: string, ids: readonly string[]): boolean {
@@ -576,14 +596,34 @@ export default definePluginEntry({
       },
     });
 
-    // Cloud Ollama is NOT curated here. It is a config opt-in provider whose
-    // curated STATIC subset is injected into models.providers.cloud-ollama.models
-    // by plugin/src/inject-curated-models.ts (CLOUD_OLLAMA_MODELS) -- that config
-    // entry IS the catalogue row (config opt-in models show directly) AND the
-    // dispatch definition, so no augment/suppress hook is needed here. One static
-    // source for display + dispatch, no live /api discovery.
+    // Cloud Ollama — curated STATIC subset. Its picker rows used to come from
+    // the config rows the boot injector wrote; the scrub removes those, so
+    // surface the curated set here, gated on the operator's cloud-ollama
+    // credential (the key file the scrub mirrors, read state-dir-aware).
+    // suppress drops any non-curated id should the gateway ever discover
+    // cloud-ollama models live.
+    (api as any).registerProvider({
+      id: "easy-curated-cloud-ollama",
+      label: "Cloud Ollama (curated)",
+      augmentModelCatalog: async () => {
+        try {
+          if (!hasCloudOllamaCredential()) {
+            return [];
+          }
+          return getCloudOllamaCatalog();
+        } catch (err) {
+          api.logger.warn(`[easy-models] cloud-ollama augment failed: ${String(err)}`);
+          return [];
+        }
+      },
+      suppressBuiltInModel: (ctx: { provider: string; modelId: string }) => {
+        if (ctx.provider !== "cloud-ollama") return undefined;
+        if (CURATED_CLOUD_OLLAMA.includes(ctx.modelId.trim())) return undefined;
+        return { suppress: true };
+      },
+    });
 
-    api.logger.info("[easy-models] all 5 provider hooks registered");
+    api.logger.info("[easy-models] all 6 provider hooks registered");
 
     // Unified cache flush: the gateway clears its in-memory model/provider
     // caches on SIGUSR2; we clear our on-disk curated-catalogue cache on the
