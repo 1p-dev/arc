@@ -1096,6 +1096,85 @@ module.exports = { id: "skipped-scoped-only", register() { throw new Error("skip
     );
   });
 
+  it("serves cacheProviderSnapshot loads from a snapshot cache instead of re-running register()", () => {
+    useNoBundledPlugins();
+    // Placeholder body; rewritten below once we know the counter-file path (which lives in
+    // the plugin dir created by writePlugin). register() appends one byte per invocation.
+    const plugin = writePlugin({
+      id: "snapshot-provider",
+      filename: "snapshot-provider.cjs",
+      body: `module.exports = { id: "snapshot-provider", register() {} };`,
+    });
+    const counterFile = path.join(plugin.dir, "register-count.txt");
+    fs.writeFileSync(
+      plugin.file,
+      `const fs = require("node:fs");
+module.exports = {
+  id: "snapshot-provider",
+  register() {
+    fs.appendFileSync(${JSON.stringify(counterFile)}, "x", "utf-8");
+  },
+};`,
+      "utf-8",
+    );
+
+    const snapshotOptions = {
+      cache: false as const,
+      activate: false as const,
+      cacheProviderSnapshot: true,
+      workspaceDir: plugin.dir,
+      config: {
+        plugins: {
+          load: { paths: [plugin.file] },
+          allow: ["snapshot-provider"],
+        },
+      } satisfies PluginLoadConfig,
+      onlyPluginIds: ["snapshot-provider"],
+    };
+
+    const countRegisters = () =>
+      fs.existsSync(counterFile) ? fs.readFileSync(counterFile, "utf-8").length : 0;
+
+    const first = loadOpenClawPlugins(snapshotOptions);
+    const second = loadOpenClawPlugins(snapshotOptions);
+    // Cache hit: same registry instance, register() ran exactly once.
+    expect(second).toBe(first);
+    expect(countRegisters()).toBe(1);
+
+    // Invalidation re-runs register() on the next load.
+    clearPluginLoaderCache();
+    const third = loadOpenClawPlugins(snapshotOptions);
+    expect(third).not.toBe(first);
+    expect(countRegisters()).toBe(2);
+  });
+
+  it("does not snapshot-cache when cacheProviderSnapshot is unset", () => {
+    useNoBundledPlugins();
+    const plugin = writePlugin({
+      id: "uncached-snapshot-provider",
+      filename: "uncached-snapshot-provider.cjs",
+      body: `module.exports = { id: "uncached-snapshot-provider", register() {} };`,
+    });
+
+    const options = {
+      cache: false as const,
+      activate: false as const,
+      workspaceDir: plugin.dir,
+      config: {
+        plugins: {
+          load: { paths: [plugin.file] },
+          allow: ["uncached-snapshot-provider"],
+        },
+      } satisfies PluginLoadConfig,
+      onlyPluginIds: ["uncached-snapshot-provider"],
+    };
+
+    const first = loadOpenClawPlugins(options);
+    const second = loadOpenClawPlugins(options);
+    // No snapshot opt-in: each non-activating load rebuilds a fresh registry.
+    expect(second).not.toBe(first);
+  });
+
   it("re-initializes global hook runner when serving registry from cache", () => {
     process.env.OPENCLAW_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
     const plugin = writePlugin({

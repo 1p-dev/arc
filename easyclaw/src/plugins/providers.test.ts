@@ -51,6 +51,9 @@ describe("resolvePluginProviders", () => {
         env,
         cache: false,
         activate: false,
+        // Read-only provider enumeration opts into the loader's snapshot cache so the
+        // per-turn suppression/discovery path stops re-running the register() loop.
+        cacheProviderSnapshot: true,
       }),
     );
   });

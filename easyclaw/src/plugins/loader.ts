@@ -78,6 +78,17 @@ export type PluginLoadOptions = {
   preferSetupRuntimeForChannelPlugins?: boolean;
   activate?: boolean;
   throwOnLoadError?: boolean;
+  /**
+   * Read-only snapshot loads (`activate: false`) that only enumerate providers may
+   * opt into a dedicated registry cache keyed by the plugin-set cache key. This keeps
+   * the per-turn model-resolution hot path (suppression + discovery) from re-running
+   * the full per-plugin register() loop — which blocks the event loop for ~180ms with
+   * ~45 plugins — every call. Safe because the provider list is a pure function of the
+   * plugin set (captured by the cache key), and the snapshot cache is kept separate
+   * from the activating registry cache so it can never feed a load that needs commands
+   * globally registered. Implies `activate: false`.
+   */
+  cacheProviderSnapshot?: boolean;
 };
 
 export class PluginLoadFailureError extends Error {
@@ -104,6 +115,10 @@ type CachedPluginState = {
 const MAX_PLUGIN_REGISTRY_CACHE_ENTRIES = 128;
 let pluginRegistryCacheEntryCap = MAX_PLUGIN_REGISTRY_CACHE_ENTRIES;
 const registryCache = new Map<string, CachedPluginState>();
+// Read-only provider-enumeration snapshots, keyed by the same plugin-set cache key as
+// `registryCache`. Kept separate so a non-activating snapshot can never be returned to
+// an activating caller (which would leave commands unregistered). See `cacheProviderSnapshot`.
+const providerSnapshotCache = new Map<string, PluginRegistry>();
 const openAllowlistWarningCache = new Set<string>();
 const LAZY_RUNTIME_REFLECTION_KEYS = [
   "version",
@@ -124,6 +139,7 @@ const LAZY_RUNTIME_REFLECTION_KEYS = [
 
 export function clearPluginLoaderCache(): void {
   registryCache.clear();
+  providerSnapshotCache.clear();
   openAllowlistWarningCache.clear();
   clearMemoryPromptSection();
 }
@@ -181,6 +197,31 @@ function setCachedPluginRegistry(cacheKey: string, state: CachedPluginState): vo
       break;
     }
     registryCache.delete(oldestKey);
+  }
+}
+
+function getCachedProviderSnapshot(cacheKey: string): PluginRegistry | undefined {
+  const cached = providerSnapshotCache.get(cacheKey);
+  if (!cached) {
+    return undefined;
+  }
+  // Refresh insertion order so frequently reused snapshots survive eviction.
+  providerSnapshotCache.delete(cacheKey);
+  providerSnapshotCache.set(cacheKey, cached);
+  return cached;
+}
+
+function setCachedProviderSnapshot(cacheKey: string, registry: PluginRegistry): void {
+  if (providerSnapshotCache.has(cacheKey)) {
+    providerSnapshotCache.delete(cacheKey);
+  }
+  providerSnapshotCache.set(cacheKey, registry);
+  while (providerSnapshotCache.size > pluginRegistryCacheEntryCap) {
+    const oldestKey = providerSnapshotCache.keys().next().value;
+    if (!oldestKey) {
+      break;
+    }
+    providerSnapshotCache.delete(oldestKey);
   }
 }
 
@@ -718,6 +759,20 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
         activatePluginRegistry(cached.registry, cacheKey);
       }
       return cached.registry;
+    }
+  }
+
+  // Read-only provider-enumeration snapshots (suppression + model discovery) run on the
+  // per-turn hot path. They are non-activating, so they cannot use `registryCache`; without
+  // a cache they re-run the full register() loop every call (~180ms for ~45 plugins, which
+  // blocks the event loop). Serve them from a dedicated snapshot cache instead. Snapshot
+  // loads do not mutate process-global prompt state (per-plugin save/restore below), so a
+  // cache hit that skips the loop is behaviourally equivalent.
+  const useProviderSnapshotCache = options.cacheProviderSnapshot === true && !shouldActivate;
+  if (useProviderSnapshotCache) {
+    const cachedSnapshot = getCachedProviderSnapshot(cacheKey);
+    if (cachedSnapshot) {
+      return cachedSnapshot;
     }
   }
 
@@ -1337,6 +1392,9 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
       registry,
       memoryPromptBuilder: getMemoryPromptSectionBuilder(),
     });
+  }
+  if (useProviderSnapshotCache) {
+    setCachedProviderSnapshot(cacheKey, registry);
   }
   if (shouldActivate) {
     activatePluginRegistry(registry, cacheKey);

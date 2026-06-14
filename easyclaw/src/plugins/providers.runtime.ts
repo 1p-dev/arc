@@ -54,13 +54,18 @@ export function resolvePluginProviders(params: {
           pluginIds: bundledProviderCompatPluginIds,
         })
       : maybeVitestCompat;
+  const activate = params.activate ?? false;
   const registry = loadOpenClawPlugins({
     config,
     workspaceDir: params.workspaceDir,
     env,
     onlyPluginIds: params.onlyPluginIds,
     cache: params.cache ?? false,
-    activate: params.activate ?? false,
+    activate,
+    // Provider enumeration is read-only and runs on the per-turn model-resolution hot
+    // path (built-in-model suppression + discovery). Serve non-activating loads from the
+    // provider-snapshot cache so they stop re-running the full per-plugin register() loop.
+    cacheProviderSnapshot: activate === false,
     logger: createPluginLoaderLogger(log),
   });
 
