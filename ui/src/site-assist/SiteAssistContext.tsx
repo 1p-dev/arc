@@ -309,12 +309,18 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
   const autoOpenDefinitionRef = useRef(autoOpenDefinition);
   autoOpenDefinitionRef.current = autoOpenDefinition;
   const autoOpenSuppressedRef = useRef(false);
+  // True while the panel is showing because a surface auto-opened it and the
+  // operator has not yet taken it over (by opening it themselves or sending a
+  // prompt). An auto-opened panel closes when its surface goes away; an
+  // operator-owned one follows them across the app.
+  const autoOpenedRef = useRef(false);
   const isOpenRef = useRef(isOpen);
   isOpenRef.current = isOpen;
   const panelModeRef = useRef(panelMode);
   panelModeRef.current = panelMode;
 
   const open = useCallback(() => {
+    autoOpenedRef.current = false;
     setPanelMode("chat");
     setIsOpen(true);
   }, []);
@@ -330,9 +336,14 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!autoOpenDefinition) {
       autoOpenSuppressedRef.current = false;
-      // The greeter follows its surface: leaving the area closes it. An
-      // engaged chat (mode "chat") stays open wherever the operator goes.
-      if (panelModeRef.current === "greeter" && isOpenRef.current) setIsOpen(false);
+      // An auto-opened panel follows its surface: leaving the area closes it,
+      // whether it landed on the greeter or resumed a chat. A panel the
+      // operator opened or engaged (open/openWithPrompt clear the flag) stays
+      // open wherever they go.
+      if (autoOpenedRef.current && isOpenRef.current) {
+        autoOpenedRef.current = false;
+        setIsOpen(false);
+      }
       return;
     }
     if (isOpenRef.current || autoOpenSuppressedRef.current) return;
@@ -341,6 +352,7 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
     // so there is no work to defer. The greeter is only for a first visit
     // with no chat yet (where it avoids minting an empty session on a
     // passive page open).
+    autoOpenedRef.current = true;
     setPanelMode(sessionKeyRef.current ? "chat" : "greeter");
     setIsOpen(true);
   }, [autoOpenDefinition]);
@@ -379,6 +391,7 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
           lastAutoPrompt.defId === defId &&
           lastAutoPrompt.path === path
         ) {
+          autoOpenedRef.current = false;
           setPanelMode("chat");
           setIsOpen(true);
           return;
@@ -388,7 +401,9 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
       const prompt: PendingPrompt = { text, mode: resolvedMode, seq: nextPromptSeq++ };
       pendingPromptRef.current = prompt;
       setPendingPrompt(prompt);
-      // Prompts always engage the full chat -- a greeter panel upgrades.
+      // Firing a prompt is the operator taking the panel over -- it engages the
+      // full chat and no longer auto-closes when they leave the surface.
+      autoOpenedRef.current = false;
       setPanelMode("chat");
       setIsOpen(true);
     },
