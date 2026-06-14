@@ -40,7 +40,7 @@ type OpenAICompatModelsResponse = {
   }>;
 };
 
-async function discoverOllamaModels(
+export async function discoverOllamaModels(
   baseUrl?: string,
   opts?: { quiet?: boolean },
 ): Promise<ModelDefinitionConfig[]> {
@@ -89,7 +89,7 @@ async function discoverOllamaModels(
   }
 }
 
-async function discoverOpenAICompatibleLocalModels(params: {
+export async function discoverOpenAICompatibleLocalModels(params: {
   baseUrl: string;
   apiKey?: string;
   label: string;

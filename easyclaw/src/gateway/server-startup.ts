@@ -10,6 +10,7 @@ import {
 } from "../agents/model-selection.js";
 import { ensureOpenClawModelsJson } from "../agents/models-config.js";
 import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
+import { startProviderDiscovery } from "../agents/providers/discovery-cache.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { initModelRouter, resolveRoute } from "../agents/routing/router.js";
 import { resolveAgentSessionDirs } from "../agents/session-dirs.js";
@@ -104,6 +105,11 @@ export async function startGatewaySidecars(params: {
   // Stamps a marker the plugin's connection scrub gates on. Mirrors the routing
   // migration above; gateway-only so it never writes a synthetic-config store.
   migrateProvidersStore(params.cfg);
+
+  // Warm the custom-URL discovery cache in the background (step 6): discovery=true
+  // providers (ollama/vllm/etc.) get their models fetched so they resolve via the
+  // per-run registry. No-op when there are none; never blocks boot.
+  startProviderDiscovery();
 
   // Start OpenClaw browser control server (unless disabled via config).
   let browserControl: Awaited<ReturnType<typeof startBrowserControlServerIfEnabled>> = null;

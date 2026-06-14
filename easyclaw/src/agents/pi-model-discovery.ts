@@ -9,6 +9,8 @@ import { registerCuratedProviders } from "../catalog/register-curated-providers.
 import { resolveStateDir } from "../config/paths.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth-credentials.js";
+import { getDiscoveredModels, maybeRefreshProviderDiscovery } from "./providers/discovery-cache.js";
+import { readProviders } from "./providers/store.js";
 
 const PiAuthStorageClass = PiCodingAgent.AuthStorage;
 const PiModelRegistryClass = PiCodingAgent.ModelRegistry;
@@ -194,6 +196,62 @@ export function discoverAuthStorage(agentDir: string): PiAuthStorage {
   return createAuthStorage(PiAuthStorageClass, authPath, credentials);
 }
 
+// Inert per-provider key for discovered custom-URL providers (model-system v2
+// step 6). Like the curated registration, real dispatch auth flows through
+// auth-profiles; this only satisfies validateProviderConfig (which requires a
+// key for a non-empty models[]). authHeader is never set, so it is not sent.
+const DISCOVERED_REGISTRATION_API_KEY = "easy-discovered-registration"; // pragma: allowlist secret
+
+type DiscoveredProviderConfigInput = Parameters<PiModelRegistry["registerProvider"]>[1];
+
+/**
+ * Register custom-URL providers' DISCOVERED models into the per-run registry from
+ * the stale-while-revalidate cache (model-system v2 step 6). After the connection
+ * scrub, a discovery=true provider's models live only in the discovery cache, not
+ * the config -- this is how they resolve via registry.find(). Sync (reads the
+ * cache + store, no network); a background refresh is kicked separately. Fail-open.
+ */
+function registerDiscoveredProviders(registry: Pick<PiModelRegistry, "registerProvider">): void {
+  let providers: ReturnType<typeof readProviders>;
+  try {
+    providers = readProviders();
+  } catch {
+    return;
+  }
+  for (const rec of providers) {
+    if (!rec.discovery || !rec.enabled || !rec.baseUrl) {
+      continue;
+    }
+    const discovered = getDiscoveredModels(rec.id);
+    if (discovered.length === 0) {
+      continue;
+    }
+    try {
+      registry.registerProvider(rec.id, {
+        baseUrl: rec.baseUrl,
+        api: (rec.api ?? "openai-completions") as DiscoveredProviderConfigInput["api"],
+        apiKey: DISCOVERED_REGISTRATION_API_KEY,
+        models: discovered.map((model) => ({
+          id: model.id,
+          name: model.name,
+          api: rec.api as DiscoveredProviderConfigInput["api"],
+          reasoning: model.reasoning,
+          input: model.input,
+          cost: model.cost,
+          contextWindow: model.contextWindow,
+          maxTokens: model.maxTokens,
+        })) as NonNullable<DiscoveredProviderConfigInput["models"]>,
+      });
+    } catch (err) {
+      console.error(
+        `[discovered-registry] failed to register ${rec.id}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+  }
+}
+
 export function discoverModels(authStorage: PiAuthStorage, agentDir: string): PiModelRegistry {
   const registry = new PiModelRegistryClass(authStorage, path.join(agentDir, "models.json"));
   // Register the curated providers from the gateway catalogue so curated model
@@ -202,5 +260,10 @@ export function discoverModels(authStorage: PiAuthStorage, agentDir: string): Pi
   // config rows win resolution first. Fail-open inside the helper. google and
   // cloud-ollama register only when a real credential exists (stage 5 gate).
   registerCuratedProviders(registry, resolveCuratedProviderGates(agentDir));
+  // Register custom-URL providers' discovered models from the cache (step 6), so
+  // their models resolve after the connection scrub removes them from config.
+  registerDiscoveredProviders(registry);
+  // Top up the discovery cache in the background when stale -- never blocks here.
+  maybeRefreshProviderDiscovery();
   return registry;
 }
