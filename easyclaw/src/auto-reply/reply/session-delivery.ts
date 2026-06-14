@@ -1,3 +1,4 @@
+import { SessionStore } from "../../config/sessions.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { buildAgentMainSessionKey } from "../../routing/session-key.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
@@ -157,7 +158,8 @@ export function resolveLastToRaw(params: {
 export function maybeRetireLegacyMainDeliveryRoute(params: {
   sessionCfg: { dmScope?: string } | undefined;
   sessionKey: string;
-  sessionStore: Record<string, SessionEntry>;
+  /** Store path for an O(1) point read of the canonical-main key (not a map). */
+  storePath: string;
   agentId: string;
   mainKey: string;
   isGroup: boolean;
@@ -174,7 +176,7 @@ export function maybeRetireLegacyMainDeliveryRoute(params: {
   if (params.sessionKey === canonicalMainSessionKey) {
     return undefined;
   }
-  const legacyMain = params.sessionStore[canonicalMainSessionKey];
+  const legacyMain = SessionStore.get(params.storePath, canonicalMainSessionKey);
   if (!legacyMain) {
     return undefined;
   }

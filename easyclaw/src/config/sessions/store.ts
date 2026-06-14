@@ -20,6 +20,7 @@ import { deriveSessionMetaPatch } from "./metadata.js";
 import {
   closeSessionsDb,
   dbCountEntries,
+  dbCountEntriesNewerThan,
   dbDeleteKeys,
   dbForEachEntry,
   dbGetMeta,
@@ -572,6 +573,24 @@ export function countSessionEntries(storePath: string): number {
 }
 
 /**
+ * Count entries strictly newer than `updatedAt` (indexed). Bounded replacement
+ * for the maintenance-warning recency-rank scan -- never materialises the map.
+ */
+export function countSessionEntriesNewerThan(storePath: string, updatedAt: number): number {
+  if (dbActiveFor(storePath)) {
+    return dbCountEntriesNewerThan(storePath, updatedAt);
+  }
+  const store = loadSessionStore(storePath);
+  let n = 0;
+  for (const entry of Object.values(store)) {
+    if ((entry?.updatedAt ?? Number.NEGATIVE_INFINITY) > updatedAt) {
+      n += 1;
+    }
+  }
+  return n;
+}
+
+/**
  * All session keys for an agent, without deserialising any entry blob. For
  * callers that only need the live key set (e.g. routing-store maintenance).
  */
@@ -697,9 +716,22 @@ async function saveSessionStoreUnlocked(
     if (shouldWarnOnly) {
       const activeSessionKey = opts?.activeSessionKey?.trim();
       if (activeSessionKey) {
+        // This is the whole-store save path, so the full map is already in memory:
+        // derive the bounded inputs the (now map-free) warning evaluator needs.
+        const activeUpdatedAt = store[activeSessionKey]?.updatedAt;
+        let newerThanActiveCount = 0;
+        if (activeUpdatedAt !== undefined) {
+          for (const e of Object.values(store)) {
+            if ((e?.updatedAt ?? Number.NEGATIVE_INFINITY) > activeUpdatedAt) {
+              newerThanActiveCount += 1;
+            }
+          }
+        }
         const warning = getActiveSessionMaintenanceWarning({
-          store,
           activeSessionKey,
+          activeUpdatedAt,
+          totalEntries: Object.keys(store).length,
+          newerThanActiveCount,
           pruneAfterMs: maintenance.pruneAfterMs,
           maxEntries: maintenance.maxEntries,
         });

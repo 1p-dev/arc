@@ -4,6 +4,8 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SessionStore } from "./session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "./sessions-db.js";
+import { getActiveSessionMaintenanceWarning } from "./store-maintenance.js";
+import { countSessionEntriesNewerThan } from "./store.js";
 import type { SessionEntry } from "./types.js";
 
 function agentStorePath(root: string, agentId: string): string {
@@ -151,5 +153,57 @@ describe("SessionStore provider", () => {
     await SessionStore.upsert(storePath, "agent:main:w2", entry("w2", 2, { label: "Work" }));
     // Now a second entry holds it -> taken even excluding the first.
     expect(SessionStore.isLabelTaken(storePath, "Work", "agent:main:w1")).toBe(true);
+  });
+
+  // Phase 1: the per-turn maintenance warning is evaluated from bounded indexed
+  // queries instead of scanning the whole map.
+  it("countSessionEntriesNewerThan counts strictly-newer entries", async () => {
+    await SessionStore.upsert(storePath, "agent:main:a", entry("a", 100));
+    await SessionStore.upsert(storePath, "agent:main:b", entry("b", 200));
+    await SessionStore.upsert(storePath, "agent:main:c", entry("c", 300));
+    expect(countSessionEntriesNewerThan(storePath, 150)).toBe(2); // b, c
+    expect(countSessionEntriesNewerThan(storePath, 300)).toBe(0); // strictly newer
+    expect(countSessionEntriesNewerThan(storePath, 0)).toBe(3);
+  });
+
+  it("getActiveSessionMaintenanceWarning evaluates from bounded inputs (no map)", () => {
+    // wouldPrune: the active entry is older than the prune cutoff.
+    const prune = getActiveSessionMaintenanceWarning({
+      activeSessionKey: "k",
+      activeUpdatedAt: 1000,
+      totalEntries: 5,
+      newerThanActiveCount: 0,
+      pruneAfterMs: 100,
+      maxEntries: 500,
+      nowMs: 2000, // cutoff 1900 > 1000 => would prune
+    });
+    expect(prune?.wouldPrune).toBe(true);
+
+    // wouldCap: over the cap AND the active entry is beyond the newest maxEntries
+    // (its recency rank == newerThanActiveCount >= maxEntries).
+    const cap = getActiveSessionMaintenanceWarning({
+      activeSessionKey: "k",
+      activeUpdatedAt: 5000,
+      totalEntries: 10,
+      newerThanActiveCount: 3,
+      pruneAfterMs: 1_000_000,
+      maxEntries: 3,
+      nowMs: 5000, // cutoff far in the past => no prune
+    });
+    expect(cap?.wouldPrune).toBe(false);
+    expect(cap?.wouldCap).toBe(true);
+
+    // Absent active entry (no updatedAt) => no warning.
+    expect(
+      getActiveSessionMaintenanceWarning({
+        activeSessionKey: "k",
+        activeUpdatedAt: undefined,
+        totalEntries: 10,
+        newerThanActiveCount: 5,
+        pruneAfterMs: 100,
+        maxEntries: 1,
+        nowMs: 2000,
+      }),
+    ).toBeNull();
   });
 });

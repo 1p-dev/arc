@@ -6,6 +6,7 @@ import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
 import { isAcpSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { shouldHandleTextCommands } from "../commands-registry.js";
+import { SessionStore } from "../../config/sessions.js";
 import { resolveBoundAcpThreadSessionKey } from "./commands-acp/targets.js";
 import type {
   CommandHandler,
@@ -135,24 +136,20 @@ function applyAcpResetTailContext(ctx: HandleCommandsParams["ctx"], resetTail: s
 function resolveSessionEntryForHookSessionKey(
   sessionStore: HandleCommandsParams["sessionStore"] | undefined,
   sessionKey: string,
+  storePath: string | undefined,
 ): HandleCommandsParams["sessionEntry"] | undefined {
-  if (!sessionStore) {
-    return undefined;
-  }
-  const directEntry = sessionStore[sessionKey];
+  // Current-key fast path: the threaded (minimal) store carries the in-turn entry.
+  const directEntry = sessionStore?.[sessionKey];
   if (directEntry) {
     return directEntry;
   }
-  const normalizedTarget = sessionKey.trim().toLowerCase();
-  if (!normalizedTarget) {
+  if (!sessionKey.trim()) {
     return undefined;
   }
-  for (const [candidateKey, candidateEntry] of Object.entries(sessionStore)) {
-    if (candidateKey.trim().toLowerCase() === normalizedTarget) {
-      return candidateEntry;
-    }
-  }
-  return undefined;
+  // Other-session (or case-variant) lookup: point query the store instead of
+  // scanning the whole map. SessionStore.get normalises the key (trim+lowercase)
+  // and reads the committed row, covering the old case-insensitive scan.
+  return storePath ? SessionStore.get(storePath, sessionKey) : undefined;
 }
 
 export async function handleCommands(params: HandleCommandsParams): Promise<CommandHandlerResult> {
@@ -195,11 +192,19 @@ export async function handleCommands(params: HandleCommandsParams): Promise<Comm
         const hookSessionEntry =
           boundAcpKey === params.sessionKey
             ? params.sessionEntry
-            : resolveSessionEntryForHookSessionKey(params.sessionStore, boundAcpKey);
+            : resolveSessionEntryForHookSessionKey(
+                params.sessionStore,
+                boundAcpKey,
+                params.storePath,
+              );
         const hookPreviousSessionEntry =
           boundAcpKey === params.sessionKey
             ? params.previousSessionEntry
-            : resolveSessionEntryForHookSessionKey(params.sessionStore, boundAcpKey);
+            : resolveSessionEntryForHookSessionKey(
+                params.sessionStore,
+                boundAcpKey,
+                params.storePath,
+              );
         await emitResetCommandHooks({
           action: commandAction,
           ctx: params.ctx,

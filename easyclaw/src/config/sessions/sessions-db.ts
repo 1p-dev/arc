@@ -342,6 +342,25 @@ export function dbCountEntries(storePath: string): number {
 }
 
 /**
+ * Count entries strictly newer than `updatedAt` (indexed on `updated_at`). The
+ * bounded replacement for the maintenance-warning's whole-map recency-rank scan:
+ * an active entry's cap-eviction rank is the number of more-recently-updated
+ * entries, so it is over the cap iff that count >= maxEntries.
+ */
+export function dbCountEntriesNewerThan(storePath: string, updatedAt: number): number {
+  const s = open();
+  if (!s) {
+    return 0;
+  }
+  const ns = sessionStoreNamespace(storePath);
+  const row = stmt(
+    s,
+    `SELECT COUNT(*) AS n FROM sessions WHERE agent_id = ? AND updated_at > ?`,
+  ).get(ns, Number(updatedAt)) as { n: number } | undefined;
+  return row ? Number(row.n) : 0;
+}
+
+/**
  * Read multiple entries by key in one query (bounded multi-point). Returns only
  * the keys that exist, keyed by the `session_key` as stored. O(k), never O(N) --
  * the scale-safe primitive for callers that resolve a SMALL fixed candidate set

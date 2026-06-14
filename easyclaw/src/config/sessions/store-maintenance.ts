@@ -177,31 +177,36 @@ function getEntryUpdatedAt(entry?: SessionEntry): number {
   return entry?.updatedAt ?? Number.NEGATIVE_INFINITY;
 }
 
+/**
+ * Pure evaluation of the active-session eviction warning from BOUNDED inputs --
+ * no whole-map scan. The caller supplies the active entry's `updatedAt` (a point
+ * read), the total entry count, and how many entries are strictly newer than the
+ * active one (an indexed count). The active entry's cap-eviction rank by recency
+ * is exactly `newerThanActiveCount`, so it is over the cap iff that is
+ * `>= maxEntries` (and there are more than `maxEntries` entries at all). This
+ * replaces the previous `Object.keys(store).toSorted(...).slice(...)` scan so the
+ * per-turn maintenance warning never materialises the session map.
+ */
 export function getActiveSessionMaintenanceWarning(params: {
-  store: Record<string, SessionEntry>;
   activeSessionKey: string;
+  /** Active entry's updated_at (indexed point read); undefined => entry absent. */
+  activeUpdatedAt?: number;
+  totalEntries: number;
+  /** Count of entries strictly newer than the active entry (indexed). */
+  newerThanActiveCount: number;
   pruneAfterMs: number;
   maxEntries: number;
   nowMs?: number;
 }): SessionMaintenanceWarning | null {
   const activeSessionKey = params.activeSessionKey.trim();
-  if (!activeSessionKey) {
-    return null;
-  }
-  const activeEntry = params.store[activeSessionKey];
-  if (!activeEntry) {
+  if (!activeSessionKey || params.activeUpdatedAt === undefined) {
     return null;
   }
   const now = params.nowMs ?? Date.now();
   const cutoffMs = now - params.pruneAfterMs;
-  const wouldPrune = activeEntry.updatedAt != null ? activeEntry.updatedAt < cutoffMs : false;
-  const keys = Object.keys(params.store);
+  const wouldPrune = params.activeUpdatedAt < cutoffMs;
   const wouldCap =
-    keys.length > params.maxEntries &&
-    keys
-      .toSorted((a, b) => getEntryUpdatedAt(params.store[b]) - getEntryUpdatedAt(params.store[a]))
-      .slice(params.maxEntries)
-      .includes(activeSessionKey);
+    params.totalEntries > params.maxEntries && params.newerThanActiveCount >= params.maxEntries;
 
   if (!wouldPrune && !wouldCap) {
     return null;
@@ -209,8 +214,8 @@ export function getActiveSessionMaintenanceWarning(params: {
 
   return {
     activeSessionKey,
-    activeUpdatedAt: activeEntry.updatedAt,
-    totalEntries: keys.length,
+    activeUpdatedAt: params.activeUpdatedAt,
+    totalEntries: params.totalEntries,
     pruneAfterMs: params.pruneAfterMs,
     maxEntries: params.maxEntries,
     wouldPrune,

@@ -23,8 +23,8 @@ import { resolveAndPersistSessionFile } from "../../config/sessions/session-file
 import { resolveSessionKey } from "../../config/sessions/session-key.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import {
+  countSessionEntriesNewerThan,
   getActiveSessionMaintenanceWarning,
-  loadSessionStore,
   resolveMaintenanceConfig,
 } from "../../config/sessions/store.js";
 import {
@@ -198,22 +198,6 @@ export async function initSessionState(params: {
   const parentForkMaxTokens = resolveParentForkMaxTokens(cfg);
   const sessionScope = sessionCfg?.scope ?? "per-sender";
   const storePath = resolveStorePath(sessionCfg?.store, { agentId });
-  const ingressTimingEnabled = process.env.OPENCLAW_DEBUG_INGRESS_TIMING === "1";
-
-  // Whole-map read: this resolver threads the session map into helpers
-  // (resolveAndPersistSessionFile, the parent-fork check) and returns it, so it
-  // is the one remaining whole-store materialisation on the per-message path. It
-  // is a fast indexed DB read at current scale; paginating it away is a follow-up
-  // for 100k+ sessions per agent. (The DB is the cache now, so reads are always
-  // fresh -- the old skipCache flag is an obsolete no-op. See #17971.)
-  const sessionStoreLoadStartMs = ingressTimingEnabled ? Date.now() : 0;
-  const sessionStore: Record<string, SessionEntry> = loadSessionStore(storePath);
-  if (ingressTimingEnabled) {
-    log.info(
-      `session-init store-load agent=${agentId} session=${sessionCtxForState.SessionKey ?? "(no-session)"} ` +
-        `elapsedMs=${Date.now() - sessionStoreLoadStartMs} path=${storePath}`,
-    );
-  }
   let sessionKey: string | undefined;
   let sessionEntry: SessionEntry;
 
@@ -311,10 +295,19 @@ export async function initSessionState(params: {
   }
 
   sessionKey = resolveSessionKey(sessionScope, sessionCtxForState, mainKey);
+  // Point-read the current session entry (O(1)) and thread it as a MINIMAL
+  // one-entry store -- this replaces the per-message whole-store read. Every
+  // downstream consumer reads sessionStore[sessionKey]; the few other-session
+  // lookups (parent fork below, legacy-main retire, bound-ACP hooks) are explicit
+  // point queries, so the map never materialises all of an agent's sessions.
+  const currentEntry = SessionStore.get(storePath, sessionKey);
+  const sessionStore: Record<string, SessionEntry> = currentEntry
+    ? { [sessionKey]: currentEntry }
+    : {};
   const retiredLegacyMainDelivery = maybeRetireLegacyMainDeliveryRoute({
     sessionCfg,
     sessionKey,
-    sessionStore,
+    storePath,
     agentId,
     mainKey,
     isGroup,
@@ -505,13 +498,14 @@ export async function initSessionState(params: {
   }
   const parentSessionKey = ctx.ParentSessionKey?.trim();
   const alreadyForked = sessionEntry.forkedFromParent === true;
-  if (
-    parentSessionKey &&
-    parentSessionKey !== sessionKey &&
-    sessionStore[parentSessionKey] &&
-    !alreadyForked
-  ) {
-    const parentTokens = sessionStore[parentSessionKey].totalTokens ?? 0;
+  // Point-read the parent (a different session this turn does not mutate) rather
+  // than indexing the whole map.
+  const parentEntry =
+    parentSessionKey && parentSessionKey !== sessionKey && !alreadyForked
+      ? SessionStore.get(storePath, parentSessionKey)
+      : undefined;
+  if (parentEntry) {
+    const parentTokens = parentEntry.totalTokens ?? 0;
     if (parentForkMaxTokens > 0 && parentTokens > parentForkMaxTokens) {
       // Parent context is too large — forking would create a thread session
       // that immediately overflows the model's context window. Start fresh
@@ -527,7 +521,7 @@ export async function initSessionState(params: {
           `parentTokens=${parentTokens}`,
       );
       const forked = await forkSessionFromParent({
-        parentEntry: sessionStore[parentSessionKey],
+        parentEntry,
         agentId,
         sessionsDir: path.dirname(storePath),
       });
@@ -585,14 +579,22 @@ export async function initSessionState(params: {
       retiredLegacyMainDelivery.entry,
     );
   }
-  // Maintenance is warn-only here (the operator's "do not prune" posture). Keep
-  // the active-session eviction warning, evaluated against the snapshot already
-  // in memory; the heavy prune/cap/disk work stays on the rare whole-store save.
+  // Maintenance is warn-only here (the operator's "do not prune" posture). The
+  // active-session eviction warning is evaluated from BOUNDED indexed queries (the
+  // active entry's updatedAt was just point-persisted above, the total count, and
+  // the count of newer entries) instead of scanning the whole map; the heavy
+  // prune/cap/disk work stays on the rare whole-store save.
   const maintenance = resolveMaintenanceConfig();
   if (maintenance.mode === "warn") {
+    const activeUpdatedAt = SessionStore.getUpdatedAt(storePath, sessionKey);
     const warning = getActiveSessionMaintenanceWarning({
-      store: sessionStore,
       activeSessionKey: sessionKey,
+      activeUpdatedAt,
+      totalEntries: SessionStore.count(storePath),
+      newerThanActiveCount:
+        activeUpdatedAt !== undefined
+          ? countSessionEntriesNewerThan(storePath, activeUpdatedAt)
+          : 0,
       pruneAfterMs: maintenance.pruneAfterMs,
       maxEntries: maintenance.maxEntries,
     });
