@@ -5,6 +5,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import JSON5 from "json5";
 import { ensureOwnerDisplaySecret } from "../agents/owner-display.js";
+import { applyProvidersOverlay } from "../agents/providers/overlay.js";
 import { loadDotEnv } from "../infra/dotenv.js";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
 import {
@@ -22,13 +23,6 @@ import {
   syncAgentEntryFilesBestEffort,
 } from "./agent-files.js";
 import { maintainConfigBackups } from "./backup-rotation.js";
-import {
-  clearConfigRecoveryAttempted,
-  describeRecoveryReason,
-  isConfigRecoveryEnabled,
-  isRecoveryEligibleError,
-  recoverConfigFromBackupRing,
-} from "./io-recovery.js";
 import {
   applyCompactionDefaults,
   applyContextPruningDefaults,
@@ -53,6 +47,13 @@ import {
   readConfigIncludeFileWithGuards,
   resolveConfigIncludes,
 } from "./includes.js";
+import {
+  clearConfigRecoveryAttempted,
+  describeRecoveryReason,
+  isConfigRecoveryEnabled,
+  isRecoveryEligibleError,
+  recoverConfigFromBackupRing,
+} from "./io-recovery.js";
 import { findLegacyConfigIssues } from "./legacy.js";
 import { applyMergePatch } from "./merge-patch.js";
 import { normalizeExecSafeBinProfilesInConfig } from "./normalize-exec-safe-bin.js";
@@ -1550,8 +1551,13 @@ export function setRuntimeConfigSnapshotRefreshHandler(
 }
 
 export function loadConfig(): OpenClawConfig {
+  // applyProvidersOverlay merges the providers-store connections into
+  // models.providers (config wins in transition; memoised by config identity +
+  // store revision; fail-open). Applied at every return path -- the raw config
+  // is what gets cached, so a store change is picked up via the overlay memo
+  // without invalidating the config cache.
   if (runtimeConfigSnapshot) {
-    return runtimeConfigSnapshot;
+    return applyProvidersOverlay(runtimeConfigSnapshot);
   }
   const io = createConfigIO();
   const configPath = io.configPath;
@@ -1559,7 +1565,7 @@ export function loadConfig(): OpenClawConfig {
   if (shouldUseConfigCache(process.env)) {
     const cached = configCache;
     if (cached && cached.configPath === configPath && cached.expiresAt > now) {
-      return cached.config;
+      return applyProvidersOverlay(cached.config);
     }
   }
   const config = io.loadConfig();
@@ -1573,7 +1579,7 @@ export function loadConfig(): OpenClawConfig {
       };
     }
   }
-  return config;
+  return applyProvidersOverlay(config);
 }
 
 export async function readBestEffortConfig(): Promise<OpenClawConfig> {
