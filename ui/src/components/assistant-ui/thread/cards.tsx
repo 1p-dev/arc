@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  ShieldCheck,
   Square,
   Terminal,
 } from "lucide-react";
@@ -567,9 +568,40 @@ const SystemNoticeStrip = ({
   );
 };
 
+/** A tool-failure guard stepped in (loop STOP / circuit-breaker abort / auto-load
+ *  cap). Rendered as a calm, protective notice — a shield icon and a neutral/blue
+ *  accent, deliberately NOT the amber error/abort styling — because the platform
+ *  protected the run rather than something failing. */
+const GuardedNoticeCard = ({
+  text,
+  data,
+}: {
+  text: string;
+  data?: Record<string, unknown>;
+}) => {
+  const toolName = typeof data?.toolName === "string" ? (data.toolName as string) : undefined;
+  return (
+    <div className="my-2 rounded-lg border border-border bg-card px-3 py-2 text-xs flex items-start gap-2.5 border-l-4 border-l-blue-400 dark:border-l-blue-500">
+      <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-blue-500 dark:text-blue-400" />
+      <div className="min-w-0">
+        <div className="font-medium text-foreground/90">Platform stepped in</div>
+        <div className="min-w-0 break-words whitespace-pre-wrap text-foreground/70 mt-0.5">
+          {stripLeadingWarningEmoji(text)}
+        </div>
+        {toolName && (
+          <div className="mt-1 text-[11px] text-muted-foreground">
+            Tool: <span className="font-mono">{toolName}</span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
 /** Render a structured system entry (gateway `__openclaw.kind:"system"`). Error
- *  families reuse ErrorBubbleCard; aborts reuse AbortNoticeBadge; other notices
- *  render a muted strip. */
+ *  families reuse ErrorBubbleCard; aborts reuse AbortNoticeBadge; guard
+ *  interventions get the protective GuardedNoticeCard; other notices render a
+ *  muted strip. */
 export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; text: string }) {
   if (SYSTEM_ERROR_TYPES.has(system.type)) {
     const raw = typeof system.data?.rawError === "string" ? (system.data.rawError as string) : text;
@@ -580,6 +612,10 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
   // notice text (same text the legacy text-matched path uses).
   if (system.type === "abort") {
     return <AbortNoticeBadge reason={parseAbortNoticeReason(text)} />;
+  }
+  // A tool-failure guard stepped in: a distinct, protective card (not an error).
+  if (system.type === "tool-guard") {
+    return <GuardedNoticeCard text={text} data={system.data} />;
   }
   return <SystemNoticeStrip severity={system.severity} text={text} />;
 }
