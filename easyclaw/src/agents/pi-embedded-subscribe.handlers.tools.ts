@@ -1,4 +1,5 @@
 import type { AgentEvent } from "@mariozechner/pi-agent-core";
+import { appendSystemEntry } from "../gateway/system-entry.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import {
   buildExecApprovalPendingReplyPayload,
@@ -9,7 +10,6 @@ import type { PluginHookAfterToolCallEvent } from "../plugins/types.js";
 import { normalizeTextForComparison } from "./pi-embedded-helpers.js";
 import { isMessagingTool, isMessagingToolSendAction } from "./pi-embedded-messaging.js";
 import { abortEmbeddedPiRun } from "./pi-embedded-runner/runs.js";
-import { appendSystemEntry } from "../gateway/system-entry.js";
 import type {
   ToolCallSummary,
   ToolHandlerContext,
@@ -534,24 +534,34 @@ export async function handleToolExecutionEnd(
       // if the durable write can't land, so the operator is never left with
       // silence and we never double-notify.
       let durable = false;
-      try {
-        const entry = appendSystemEntry({
-          sessionKey: ctx.params.sessionKey,
-          type: "tool-guard",
-          severity: "warn",
-          text:
-            `The platform detected a runaway tool-failure loop and stepped in. The agent was ` +
-            `${decision.reason}. The run was halted so it couldn't keep retrying and burning ` +
-            `time/tokens; nothing else was changed.`,
-          idempotencyKey: `tool-guard:${runId}`,
-          data: { guard: "circuit-breaker", kind: decision.kind, toolName, reason: decision.reason },
-        });
-        durable = entry.ok;
-        if (!entry.ok) {
-          ctx.log.warn(`circuit breaker system entry not written: ${entry.error ?? "unknown"}`);
+      // The durable write needs a sessionKey to target; without one we fall
+      // through to the transient block reply below (operator never left silent).
+      const sessionKey = ctx.params.sessionKey;
+      if (sessionKey) {
+        try {
+          const entry = appendSystemEntry({
+            sessionKey,
+            type: "tool-guard",
+            severity: "warn",
+            text:
+              `The platform detected a runaway tool-failure loop and stepped in. The agent was ` +
+              `${decision.reason}. The run was halted so it couldn't keep retrying and burning ` +
+              `time/tokens; nothing else was changed.`,
+            idempotencyKey: `tool-guard:${runId}`,
+            data: {
+              guard: "circuit-breaker",
+              kind: decision.kind,
+              toolName,
+              reason: decision.reason,
+            },
+          });
+          durable = entry.ok;
+          if (!entry.ok) {
+            ctx.log.warn(`circuit breaker system entry not written: ${entry.error ?? "unknown"}`);
+          }
+        } catch (entryErr) {
+          ctx.log.warn(`circuit breaker system entry failed: ${String(entryErr)}`);
         }
-      } catch (entryErr) {
-        ctx.log.warn(`circuit breaker system entry failed: ${String(entryErr)}`);
       }
       if (!durable) {
         // Emitted before the abort so it flushes to the chat.
