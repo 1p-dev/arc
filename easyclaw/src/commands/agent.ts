@@ -578,6 +578,7 @@ async function prepareAgentCommandExecution(
   const ttPrep = turnTimingEnabled();
   const ttT0 = ttPrep ? Date.now() : 0;
   const loadedRaw = loadConfig();
+  const ttAfterLoadConfig = ttPrep ? Date.now() : 0;
   const sourceConfig = await (async () => {
     try {
       const { snapshot } = await readConfigFileSnapshotForWrite();
@@ -718,9 +719,10 @@ async function prepareAgentCommandExecution(
   if (ttPrep) {
     const ttEnd = Date.now();
     log.info(
-      `[turn-timing] prepare session=${ttTag(sessionKey)} config=${ttAfterConfig - ttT0}ms ` +
-        `secrets=${ttAfterSecrets - ttAfterConfig}ms session-resolve=${ttAfterResolve - ttBeforeResolve}ms ` +
-        `workspace+rest=${ttEnd - ttAfterResolve}ms prepare-total=${ttEnd - ttT0}ms isNew=${isNewSession}`,
+      `[turn-timing] prepare session=${ttTag(sessionKey)} loadConfig=${ttAfterLoadConfig - ttT0}ms ` +
+        `snapshot=${ttAfterConfig - ttAfterLoadConfig}ms secrets=${ttAfterSecrets - ttAfterConfig}ms ` +
+        `session-resolve=${ttAfterResolve - ttBeforeResolve}ms workspace+rest=${ttEnd - ttAfterResolve}ms ` +
+        `prepare-total=${ttEnd - ttT0}ms isNew=${isNewSession}`,
     );
   }
 

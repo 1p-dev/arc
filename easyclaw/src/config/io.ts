@@ -927,6 +927,34 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
 
   async function readConfigFileSnapshotInternal(): Promise<ReadConfigFileSnapshotInternalResult> {
     maybeLoadDotEnvForConfig(deps.env);
+    // Stat-validated snapshot cache (see configSnapshotCache). An unchanged config
+    // file (same path+mtime+size) skips the whole read+parse+validate pipeline.
+    // Disabled for test fakes without statSync and via OPENCLAW_DISABLE_CONFIG_CACHE.
+    const snapshotCacheEnabled =
+      !deps.env.OPENCLAW_DISABLE_CONFIG_CACHE?.trim() &&
+      typeof deps.fs.statSync === "function";
+    let statForCache: { mtimeMs: number; size: number } | null = null;
+    if (snapshotCacheEnabled) {
+      try {
+        const st = deps.fs.statSync(configPath);
+        statForCache = { mtimeMs: st.mtimeMs, size: st.size };
+        const cached = configSnapshotCache;
+        if (
+          cached &&
+          cached.configPath === configPath &&
+          cached.mtimeMs === st.mtimeMs &&
+          cached.size === st.size
+        ) {
+          const clone = cloneSnapshotResult(cached.result);
+          if (clone) {
+            return clone;
+          }
+        }
+      } catch {
+        // stat failed (missing/racy) -> fall through to the normal read path.
+        statForCache = null;
+      }
+    }
     const exists = deps.fs.existsSync(configPath);
     if (!exists) {
       const hash = hashConfigRaw(null);
@@ -1091,7 +1119,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       // a later corruption (hot-reload, mid-process file replace) can recover
       // again rather than being permanently locked out.
       clearConfigRecoveryAttempted();
-      return {
+      const result: ReadConfigFileSnapshotInternalResult = {
         snapshot: {
           path: configPath,
           exists: true,
@@ -1109,6 +1137,19 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
         },
         envSnapshotForRestore: readResolution.envSnapshotForRestore,
       };
+      // Memoise only the VALID result, keyed by the stat taken before the read.
+      if (snapshotCacheEnabled && statForCache) {
+        const stored = cloneSnapshotResult(result);
+        if (stored) {
+          configSnapshotCache = {
+            configPath,
+            mtimeMs: statForCache.mtimeMs,
+            size: statForCache.size,
+            result: stored,
+          };
+        }
+      }
+      return result;
     } catch (err) {
       const nodeErr = err as NodeJS.ErrnoException;
       let message: string;
@@ -1165,6 +1206,9 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
 
   async function writeConfigFile(cfg: OpenClawConfig, options: ConfigWriteOptions = {}) {
     clearConfigCache();
+    // In-process write: drop the snapshot memo so the post-write read re-parses the
+    // new file even on coarse-mtime filesystems (mtime+size keying covers the rest).
+    clearConfigSnapshotCache();
     let persistCandidate: unknown = cfg;
     const { snapshot } = await readConfigFileSnapshotInternal();
     let envRefMap: Map<string, string> | null = null;
@@ -1433,6 +1477,36 @@ let configCache: {
   expiresAt: number;
   config: OpenClawConfig;
 } | null = null;
+// Stat-validated source-snapshot cache. readConfigFileSnapshot[ForWrite] runs the
+// full read+parse+include+envsub+validate+defaults pipeline on every call, and the
+// gateway calls it once PER TURN (prepareAgentCommandExecution); on a network PVC
+// that is tens of ms of uncached I/O+CPU on an UNCHANGING file. This memoises the
+// last VALID result keyed on configPath+mtime+size, so a byte-stable config collapses
+// the call to a single fs.stat + a structured clone. Invalidated automatically by any
+// write that advances mtime/size (external edits, hot reload, other processes) and
+// explicitly by clearConfigSnapshotCache() on in-process writeConfigFile. Deliberately
+// NOT cleared by clearConfigCache(), which runs every turn via setRuntimeConfigSnapshot
+// without the file changing. Mirrors the commit-1959adc stat-cache (plugin/src/file-cache.ts).
+let configSnapshotCache: {
+  configPath: string;
+  mtimeMs: number;
+  size: number;
+  result: ReadConfigFileSnapshotInternalResult;
+} | null = null;
+
+function cloneSnapshotResult(
+  result: ReadConfigFileSnapshotInternalResult,
+): ReadConfigFileSnapshotInternalResult | null {
+  try {
+    // Decouple the cached copy from every returned value so no consumer can
+    // mutate the cache (and vice-versa). Cheap (~1-2ms) next to the ~50ms read.
+    return structuredClone(result);
+  } catch {
+    // Non-cloneable payload (should not happen for plain config data) -> skip caching.
+    return null;
+  }
+}
+
 let runtimeConfigSnapshot: OpenClawConfig | null = null;
 let runtimeConfigSourceSnapshot: OpenClawConfig | null = null;
 let runtimeConfigSnapshotRefreshHandler: RuntimeConfigSnapshotRefreshHandler | null = null;
@@ -1461,6 +1535,15 @@ function shouldUseConfigCache(env: NodeJS.ProcessEnv): boolean {
 
 export function clearConfigCache(): void {
   configCache = null;
+}
+
+// The snapshot cache is validated on EVERY read by mtime+size, so external edits
+// invalidate it automatically. This explicit reset is for in-process writes
+// (writeConfigFile) and test isolation; it is deliberately NOT wired into
+// clearConfigCache()/setRuntimeConfigSnapshot(), which run every turn WITHOUT the
+// file changing -- clearing there would defeat the cache entirely.
+export function clearConfigSnapshotCache(): void {
+  configSnapshotCache = null;
 }
 
 export function setRuntimeConfigSnapshot(

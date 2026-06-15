@@ -328,6 +328,14 @@ async function ensureGitRepo(dir: string, isBrandNewWorkspace: boolean) {
   }
 }
 
+// Process-lifetime memo of agent workspaces whose bootstrap has fully completed
+// (setupCompletedAt). Lets ensureAgentWorkspace skip the ~16 per-turn PVC syscalls
+// (9x fs.access + 6x writeFileIfMissing + state read + ensureGitRepo) for an
+// established workspace. Process-lifetime only: a restart re-verifies from disk, and
+// any workspace that has NOT reached its terminal setup state stays un-memoised so
+// the bootstrap->seeded->completed state machine keeps advancing each turn.
+const workspaceBootstrapEnsured = new Set<string>();
+
 export async function ensureAgentWorkspace(params?: {
   dir?: string;
   ensureBootstrapFiles?: boolean;
@@ -357,6 +365,21 @@ export async function ensureAgentWorkspace(params?: {
   const heartbeatPath = path.join(dir, DEFAULT_HEARTBEAT_FILENAME);
   const bootstrapPath = path.join(dir, DEFAULT_BOOTSTRAP_FILENAME);
   const statePath = resolveWorkspaceStatePath(dir);
+
+  // Established (setup-complete) workspace already verified this process: skip the
+  // ~16 stat/write/git syscalls and return the (pure path.join) result directly.
+  if (workspaceBootstrapEnsured.has(dir)) {
+    return {
+      dir,
+      agentsPath,
+      soulPath,
+      toolsPath,
+      identityPath,
+      userPath,
+      heartbeatPath,
+      bootstrapPath,
+    };
+  }
 
   const isBrandNewWorkspace = await (async () => {
     const templatePaths = [agentsPath, soulPath, toolsPath, identityPath, userPath, heartbeatPath];
@@ -453,6 +476,13 @@ export async function ensureAgentWorkspace(params?: {
     await writeWorkspaceSetupState(statePath, state);
   }
   await ensureGitRepo(dir, isBrandNewWorkspace);
+
+  // Memoise only terminal-state workspaces: once setup is complete the ensure block
+  // is pure waste on every subsequent turn. Pre-terminal workspaces stay un-memoised
+  // so bootstrap recreation + state transitions keep running until setup completes.
+  if (state.setupCompletedAt) {
+    workspaceBootstrapEnsured.add(dir);
+  }
 
   return {
     dir,
