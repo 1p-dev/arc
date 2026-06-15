@@ -16,7 +16,18 @@
 export function coreBootMark(phase: string): void {
   try {
     const ms = Math.round(process.uptime() * 1000);
-    console.log(`[core-boot] +${ms}ms ${phase}`);
+    const m = process.memoryUsage();
+    const mb = (n: number) => Math.round(n / (1024 * 1024));
+    // Log rss AND heapUsed/external, not rss alone. The gap (rss minus
+    // heapUsed+external) is native / glibc-arena memory invisible to V8 -- the
+    // discriminator for boot-RSS regressions. The +100MB 0.3.10->0.3.11 step was
+    // misattributed to "providers-store data structures" precisely because the
+    // boot trace was RSS-only; an adversarial pass proved the retained heap there
+    // is <~12MB, so the step is allocator high-water (see MALLOC_ARENA_MAX in the
+    // Dockerfile). Keep this split so the next such regression is attributable.
+    console.log(
+      `[core-boot] +${ms}ms ${phase} rss=${mb(m.rss)}M heapUsed=${mb(m.heapUsed)}M external=${mb(m.external)}M`,
+    );
   } catch {
     /* never throw from a trace */
   }

@@ -429,6 +429,28 @@ export function sessionIndexDelete(sessionKey: string): void {
   ).run(...sqlParams(ts, ts, sessionKey));
 }
 
+/**
+ * Hard-delete a session_index row -- removes it outright instead of leaving a
+ * soft `deletedAt` tombstone (the difference from `sessionIndexDelete`). Use for
+ * permanent removal where a tombstone would only be a phantom row in the
+ * sidebar/search (e.g. reaped passthrough sessions, which have no value once
+ * deleted).
+ *
+ * When `agentId` is supplied the DELETE is additionally scoped with
+ * `AND agentId = ?`, so a single-agent caller (the passthrough reaper) can never
+ * remove another agent's row even if handed an unexpected key.
+ */
+export function sessionIndexHardDelete(sessionKey: string, agentId?: string): void {
+  const db = getDb();
+  if (agentId != null) {
+    db.prepare(
+      "DELETE FROM session_index WHERE sessionKey = ? AND agentId = ?",
+    ).run(...sqlParams(sessionKey, agentId));
+  } else {
+    db.prepare("DELETE FROM session_index WHERE sessionKey = ?").run(...sqlParams(sessionKey));
+  }
+}
+
 /** Update model on a session. */
 export function sessionIndexSetModel(sessionKey: string, model: string): void {
   const db = getDb();
@@ -1036,6 +1058,49 @@ export function sessionIndexReconcile(agentId: string, liveKeys: Set<string>): n
       stmt.run(...sqlParams(ts, ts, row.sessionKey));
       deleted++;
     }
+  }
+  return deleted;
+}
+
+/**
+ * Hard-reconcile: permanently DELETE session_index rows for a SINGLE agent whose
+ * sessionKey is not in `liveKeys`. Unlike `sessionIndexReconcile` (which sets a
+ * soft `deletedAt` tombstone), this removes the rows outright -- including rows
+ * already soft-deleted -- so no phantom passthrough rows linger in the
+ * sidebar/search. Always scoped to one agent via `WHERE agentId = ?`; a
+ * single-agent caller cannot touch another agent's rows.
+ *
+ * When `olderThanMs` is provided, only orphan rows whose own `updatedAt` predates
+ * that cutoff are removed, so a freshly-created session whose row this hourly
+ * sweep has not yet observed as live is protected (rows with a missing or
+ * unparseable timestamp are kept, fail-safe). Returns the number removed.
+ */
+export function sessionIndexReconcileHard(
+  agentId: string,
+  liveKeys: Set<string>,
+  olderThanMs?: number,
+): number {
+  const db = getDb();
+
+  // All rows for this agent, including already-tombstoned ones (so they're purged).
+  const rows = db.prepare(
+    "SELECT sessionKey, updatedAt FROM session_index WHERE agentId = ?",
+  ).all(...sqlParams(agentId)) as Array<{ sessionKey: string; updatedAt: string | null }>;
+
+  const del = db.prepare(
+    "DELETE FROM session_index WHERE sessionKey = ? AND agentId = ?",
+  );
+
+  let deleted = 0;
+  for (const row of rows) {
+    if (liveKeys.has(row.sessionKey)) continue;
+    if (olderThanMs != null) {
+      const ts = row.updatedAt ? Date.parse(row.updatedAt) : NaN;
+      // Keep anything newer than the cutoff, or with a missing/unparseable ts.
+      if (!(ts > 0 && ts < olderThanMs)) continue;
+    }
+    del.run(...sqlParams(row.sessionKey, agentId));
+    deleted++;
   }
   return deleted;
 }

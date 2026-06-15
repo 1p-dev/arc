@@ -361,11 +361,16 @@ const BOOTSTRAP_FILES = [
   ...DEPRECATED_CORE_FILES,
 ];
 
-/** Heuristic threshold for "this file contains real user content". The
- *  freshly-seeded templates are tiny (a header + placeholder paragraph).
- *  Anything noticeably larger is treated as user-authored and protected
- *  from cleanup. */
-const USER_CONTENT_BYTES = 400;
+/** Heuristic threshold (bytes) for "USER.md / engram/memory.md holds real user
+ *  content". Used ONLY to refuse a passthrough-workspace wipe that would destroy
+ *  a misclassified agent's data, so it must clear the freshly-seeded templates
+ *  while still catching genuine onboarding. The templates have grown since this
+ *  guard was written: measured Jun 2026, EasyClaw's seeded USER.md is 405-573
+ *  bytes across roles (passthrough's is 477), so the old 400-byte bar sat BELOW
+ *  the empty template -- every fresh passthrough workspace tripped the guard and
+ *  never got swept. 1024 clears the seeds with margin and stays well under real
+ *  onboarded content, which runs to multiple KB. */
+const USER_CONTENT_BYTES = 1024;
 
 /**
  * Returns true if the workspace looks like it has been populated by an
