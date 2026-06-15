@@ -8,6 +8,7 @@ import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useAgentList } from "@/monitors/hooks";
+import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { BrandMark } from "@/components/BrandMark";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
@@ -283,7 +284,7 @@ const PINS_EXPANDED = 50;
 export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } = {}) {
   const agents = useAgentList();
   const navigate = useNavigate();
-  const { continueSession, forkSession, selectedAgentId } = useSession();
+  const { continueSession, forkSession, selectedAgentId, setSelectedAgentId } = useSession();
   const gw = useContext(GatewayContext);
 
   const { sessions, pinned, loading, hasMore, loadMore, refetch } = useSidebarSessions(agents, selectedAgentId);
@@ -294,6 +295,15 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
   const filterAgentName = selectedAgentId
     ? filterAgent?.name || filterAgent?.identity?.name || selectedAgentId
     : null;
+
+  // Picking reuses the selectedAgentId scope (no new fetch path) and the
+  // in-memory agent roster, so switching adds no websocket traffic.
+  const [pickingAgent, setPickingAgent] = useState(false);
+  const scopeLabel = selectedAgentId ? filterAgentName : "All agents";
+  const pickAgent = useCallback((id: string | null) => {
+    setSelectedAgentId(id);
+    setPickingAgent(false);
+  }, [setSelectedAgentId]);
 
   // Crossfade on scope change: fade the list OUT the moment the agent scope
   // changes, then back IN only once the new scope's data has loaded -- so we
@@ -443,6 +453,26 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
     return <div className="flex-1 min-h-0" />;
   }
 
+  // Scope switcher: a small avatar that sits inline with the first day header.
+  // Rendered in the empty state too, so a chat-less agent can still switch back.
+  const agentSwitcher = (
+    <button
+      type="button"
+      onClick={() => setPickingAgent((v) => !v)}
+      className={`shrink-0 w-6 h-6 rounded-full overflow-hidden border transition-opacity hover:opacity-80 ${pickingAgent ? "border-primary ring-2 ring-primary/40" : "border-sidebar-border"}`}
+      title={`Agent: ${scopeLabel} — tap to switch`}
+      aria-label={`Switch agent (current: ${scopeLabel})`}
+    >
+      {filterAgent ? (
+        <img src={getAgentAvatarUrl(filterAgent)} onError={handleAvatarError(filterAgent)} alt="" className="w-full h-full object-cover" draggable={false} />
+      ) : (
+        <span className="w-full h-full flex items-center justify-center bg-sidebar-accent">
+          <LayoutGrid className="w-3.5 h-3.5 text-brand-icon" strokeWidth={2} />
+        </span>
+      )}
+    </button>
+  );
+
   return (
     <div
       className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pl-2 mt-2 transition-opacity duration-150 ease-out"
@@ -455,6 +485,39 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
         }
       }}
     >
+      {pickingAgent ? (
+        <div className="space-y-0.5 pr-1">
+          <button
+            type="button"
+            onClick={() => pickAgent(null)}
+            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-sidebar-accent transition-colors min-h-[44px]"
+          >
+            <span className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${!selectedAgentId ? "ring-2 ring-primary" : ""}`}>
+              <LayoutGrid className="w-4 h-4 text-brand-icon" strokeWidth={2} />
+            </span>
+            <span className="flex-1 text-left text-sm truncate text-sidebar-foreground">All agents</span>
+            {!selectedAgentId && <span className="w-2 h-2 rounded-full bg-primary shrink-0" />}
+          </button>
+          {agents.map((a) => {
+            const active = a.id === selectedAgentId;
+            const name = a.name || a.identity?.name || a.id;
+            return (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() => pickAgent(a.id)}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-sidebar-accent transition-colors min-h-[44px]"
+                title={name}
+              >
+                <img src={getAgentAvatarUrl(a)} onError={handleAvatarError(a)} alt="" className={`w-6 h-6 rounded-full object-cover shrink-0 ${active ? "ring-2 ring-primary" : ""}`} draggable={false} />
+                <span className="flex-1 text-left text-sm truncate text-sidebar-foreground">{name}</span>
+                {active && <span className="w-2 h-2 rounded-full bg-primary shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+      <>
       {/* Pinned section */}
       {pinnedSessions.length > 0 && (
         <>
@@ -529,18 +592,20 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
       )}
       {/* Recent chats grouped by day */}
       {groups.length === 0 ? (
-        <div className="px-3 py-4 text-[13px] text-muted-foreground">No chats yet</div>
+        <div className="flex items-center gap-2 px-2 py-4 text-[13px] text-muted-foreground">
+          {agentSwitcher}
+          <span>No chats yet</span>
+        </div>
       ) : (
         groups.map((group, gi) => (
           <div key={group.label}>
             <div className="sticky top-0 z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar">
+              {gi === 0 && agentSwitcher}
               <button
                 onClick={() => navigate("/search?scope=sessions")}
                 className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
               >
-                {gi === 0 && filterAgentName && pinnedSessions.length === 0 ? (
-                  <>{group.label} <span className="ml-0.5 rounded border border-primary/40 px-1 py-px leading-none text-primary">{filterAgentName}</span></>
-                ) : group.label}
+                {group.label}
               </button>
               <div className="h-px flex-1 bg-sidebar-border" />
             </div>
@@ -617,6 +682,8 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
         <Search className="w-3.5 h-3.5 shrink-0" />
         <span>Search all chats</span>
       </button>
+      </>
+      )}
 
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
         <AlertDialogContent>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Mic, MicOff } from "lucide-react";
+import { Mic, MicOff, PhoneOff } from "lucide-react";
 import { WebSocketVoiceClient } from "./wsClient";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
@@ -1102,7 +1102,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   return (
     <div
       className={`flex flex-col items-center ${statusRight ? "relative" : ""} ${className ?? ""}`}
-      style={{ userSelect: "none", gap: statusRight ? 0 : size * 0.12 }}
+      style={{ userSelect: "none", gap: statusRight ? 0 : size * 0.05 }}
     >
       {/* Orb */}
       <div
@@ -1250,81 +1250,30 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           </div>
         ) : (
           <>
-            {/* Mic icon -- centred when idle/connecting, slides to bottom as mute squircle when connected */}
+            {/* Centred mic -- the "tap to speak" affordance for idle/connecting.
+                Once connected, mute moves to the control row below the orb. */}
             {(() => {
-              const isActive = phase === "connected";
-              const isVisible = phase === "idle" || phase === "connecting" || phase === "connected";
-              const iconSize = isActive ? size * 0.18 : size * 0.38;
-              const btnSize = size * 0.24;
-              const squircleRadius = btnSize * 0.32; // Apple-style superellipse feel
-              const yShift = isActive ? size * 0.28 : 0;
-
+              const isVisible = phase === "idle" || phase === "connecting";
+              const iconSize = size * 0.38;
               return (
                 <div
                   className="absolute inset-0 flex items-center justify-center pointer-events-none"
                   style={{
-                    transform: isVisible
-                      ? `translateY(${yShift}px) scale(1)`
-                      : "translateY(30px) scale(0.5)",
+                    transform: isVisible ? "scale(1)" : "scale(0.5)",
                     opacity: isVisible ? 1 : 0,
                     transition: "all 0.45s cubic-bezier(0.4, 0, 0.2, 1)",
                     zIndex: 20,
                   }}
                 >
-                  {/* Squircle mute button -- only this element is clickable */}
-                  <div
-                    className="flex items-center justify-center"
-                    onClick={isActive ? toggleMute : undefined}
-                    role={isActive ? "button" : undefined}
-                    aria-label={isActive ? (muted ? "Unmute microphone" : "Mute microphone") : undefined}
+                  <Mic
+                    strokeWidth={1.5}
                     style={{
-                      width: isActive ? btnSize : "auto",
-                      height: isActive ? btnSize : "auto",
-                      borderRadius: squircleRadius,
-                      background: isActive
-                        ? muted ? "rgba(200, 60, 60, 0.2)" : "rgba(255, 255, 255, 0.06)"
-                        : "transparent",
-                      border: isActive
-                        ? muted ? "1px solid rgba(220, 80, 80, 0.35)" : "1px solid rgba(255, 255, 255, 0.1)"
-                        : "1px solid transparent",
-                      backdropFilter: isActive ? "blur(8px)" : "none",
-                      WebkitBackdropFilter: isActive ? "blur(8px)" : "none",
-                      boxShadow: isActive
-                        ? muted
-                          ? "0 0 12px rgba(200, 60, 60, 0.15), inset 0 1px 1px rgba(255,255,255,0.04)"
-                          : "0 2px 8px rgba(0,0,0,0.3), inset 0 1px 1px rgba(255,255,255,0.06)"
-                        : "none",
-                      transition: "all 0.35s cubic-bezier(0.4, 0, 0.2, 1) 0.1s",
-                      pointerEvents: isActive ? "auto" : "none",
-                      cursor: isActive ? "pointer" : "default",
-                      position: "relative",
+                      width: iconSize,
+                      height: iconSize,
+                      color: "rgba(255,255,255,0.45)",
+                      filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.5))",
                     }}
-                  >
-                    {/* Mic / MicOff icon */}
-                    {muted && isActive ? (
-                      <MicOff
-                        strokeWidth={1.5}
-                        style={{
-                          width: iconSize,
-                          height: iconSize,
-                          color: "rgba(220, 100, 100, 0.85)",
-                          filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.5))",
-                          transition: "all 0.3s ease",
-                        }}
-                      />
-                    ) : (
-                      <Mic
-                        strokeWidth={1.5}
-                        style={{
-                          width: iconSize,
-                          height: iconSize,
-                          color: isActive ? "rgba(255,255,255,0.55)" : "rgba(255,255,255,0.45)",
-                          filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.5))",
-                          transition: "all 0.3s ease",
-                        }}
-                      />
-                    )}
-                  </div>
+                  />
                 </div>
               );
             })()}
@@ -1438,12 +1387,67 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           } : {
             textAlign: "center" as const,
             maxWidth: size * 1.5,
-            height: Math.round(size * 0.055) + 8,
+            height: statusText ? Math.round(size * 0.055) + 8 : 0,
           }),
         }}
       >
         {statusText || "\u00A0"}
       </p>
+
+      {/* Call-control row below the orb (ChatGPT/Gemini pattern): mute + end.
+          Clicking the orb also ends the call; this row makes both actions
+          discoverable. Mute appears once connected; end allows cancel while
+          connecting too. */}
+      {(phase === "connected" || phase === "connecting") && (() => {
+        const ctrl = Math.max(52, size * 0.26);
+        const icon = Math.max(20, size * 0.11);
+        const radius = size * 0.18;
+        return (
+          <div className="flex items-center justify-center" style={{ gap: size * 0.07, marginTop: size * 0.06 }}>
+            {phase === "connected" && (
+              <button
+                type="button"
+                onClick={toggleMute}
+                aria-label={muted ? "Unmute microphone" : "Mute microphone"}
+                title={muted ? "Unmute" : "Mute"}
+                className="flex items-center justify-center transition-transform duration-150 hover:scale-105 active:scale-95"
+                style={{
+                  width: ctrl,
+                  height: ctrl,
+                  borderRadius: radius,
+                  background: muted ? "rgba(214,45,40,0.16)" : "rgba(255,255,255,0.10)",
+                  border: muted ? "1px solid rgba(220,80,75,0.40)" : "1px solid rgba(255,255,255,0.16)",
+                  backdropFilter: "blur(10px)",
+                  WebkitBackdropFilter: "blur(10px)",
+                  boxShadow: "0 2px 8px rgba(0,0,0,0.22), inset 0 1px 1px rgba(255,255,255,0.10)",
+                  color: muted ? "rgba(235,120,115,0.95)" : "rgba(255,255,255,0.80)",
+                }}
+              >
+                {muted
+                  ? <MicOff strokeWidth={2} style={{ width: icon, height: icon }} />
+                  : <Mic strokeWidth={2} style={{ width: icon, height: icon }} />}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void stopCall()}
+              aria-label="End voice call"
+              title="End voice call"
+              className="flex items-center justify-center text-white transition-transform duration-150 hover:scale-105 active:scale-95"
+              style={{
+                width: ctrl,
+                height: ctrl,
+                borderRadius: radius,
+                background: "linear-gradient(180deg, #ff5f57 0%, #e23b32 100%)",
+                boxShadow:
+                  "0 6px 16px rgba(190,38,33,0.30), 0 1px 3px rgba(0,0,0,0.22), inset 0 1px 1px rgba(255,255,255,0.30), inset 0 -3px 6px rgba(150,22,17,0.30)",
+              }}
+            >
+              <PhoneOff strokeWidth={2.25} style={{ width: icon, height: icon }} />
+            </button>
+          </div>
+        );
+      })()}
     </div>
   );
 }
