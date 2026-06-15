@@ -64,7 +64,39 @@ describe("provider discovery cache", () => {
       now: 1,
     });
     expect(ollama).toHaveBeenCalledWith("http://10.0.0.5:11434", { quiet: true });
-    expect(openaiCompat).toHaveBeenCalledWith({ baseUrl: "http://127.0.0.1:8000", label: "vl" });
+    expect(openaiCompat).toHaveBeenCalledWith({
+      baseUrl: "http://127.0.0.1:8000",
+      label: "vl",
+      apiKey: undefined,
+    });
+  });
+
+  it("passes the resolved auth-profile key to openai-compatible discovery", async () => {
+    const ollama = vi.fn(async () => []);
+    const openaiCompat = vi.fn(async () => [model("m")]);
+    await refreshProviderDiscovery({
+      discover: { ollama, openaiCompat },
+      providers: [rec({ id: "vllm" })],
+      resolveApiKeys: () => ({ vllm: "sk-vllm-secret" }), // pragma: allowlist secret
+      now: 1,
+    });
+    expect(openaiCompat).toHaveBeenCalledWith({
+      baseUrl: "http://127.0.0.1:8000",
+      label: "vllm",
+      apiKey: "sk-vllm-secret", // pragma: allowlist secret
+    });
+  });
+
+  it("does not pass a key to ollama discovery (local, keyless)", async () => {
+    const ollama = vi.fn(async () => [model("o")]);
+    const openaiCompat = vi.fn(async () => []);
+    await refreshProviderDiscovery({
+      discover: { ollama, openaiCompat },
+      providers: [rec({ id: "ollama", type: "ollama", api: "ollama", baseUrl: "http://h:11434" })],
+      resolveApiKeys: () => ({ ollama: "should-be-ignored" }),
+      now: 1,
+    });
+    expect(ollama).toHaveBeenCalledWith("http://h:11434", { quiet: true });
   });
 
   it("keeps the prior snapshot when a later fetch returns nothing (fail-open)", async () => {
