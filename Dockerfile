@@ -43,7 +43,14 @@ FROM ghcr.io/agency-agent/claw-bin:${CLAW_SHA} AS claw-bin
 # ============================================
 # Stage 1: Build Sidecar
 # ============================================
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS sidecar-builder
+# .NET SDK is pulled from our GHCR mirror rather than mcr.microsoft.com
+# directly: MCR rate-limits anonymous dotnet/sdk pulls from GitHub's shared
+# runner IPs (HTTP 429, surfaced by buildx as a 401), which intermittently
+# broke this build with no change on our side. The gateway-build workflow is
+# already authenticated to GHCR, so pulling the mirror is unthrottled.
+# Refresh after a .NET SDK bump via the "Mirror Base Image to GHCR" workflow.
+# Upstream: mcr.microsoft.com/dotnet/sdk:10.0
+FROM ghcr.io/agency-agent/dotnet-sdk:10.0 AS sidecar-builder
 
 WORKDIR /build/sidecar
 
