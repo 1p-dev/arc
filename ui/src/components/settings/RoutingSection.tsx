@@ -207,8 +207,10 @@ function RuleEditModal(props: {
   agents: { id: string }[];
   onSave: (next: RoutingRule) => void;
   onClose: () => void;
+  /** Header label — "Add Rule" for a brand-new rule, "Edit Rule" otherwise. */
+  title?: string;
 }) {
-  const { table, providers, roles, agents, onSave, onClose } = props;
+  const { table, providers, roles, agents, onSave, onClose, title = "Edit Rule" } = props;
   const [draft, setDraft] = useState<RoutingRule>(() => clone(props.rule));
   const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
   const chain = listRefModels(table, draft.use);
@@ -258,7 +260,7 @@ function RuleEditModal(props: {
           <span className="inline-flex w-7 h-7 rounded-full bg-brand-icon/12 items-center justify-center">
             <Route className="w-4 h-4 text-brand-icon" strokeWidth={2.25} />
           </span>
-          <span className="text-[15px] font-bold text-foreground flex-1">Edit Rule</span>
+          <span className="text-[15px] font-bold text-foreground flex-1">{title}</span>
           <button
             onClick={onClose}
             className="p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
@@ -714,6 +716,10 @@ export function RoutingSection() {
   const [roles, setRoles] = useState<readonly string[]>([]);
   const [editingRuleIdx, setEditingRuleIdx] = useState<number | null>(null);
   const [confirmDeleteIdx, setConfirmDeleteIdx] = useState<number | null>(null);
+  // A brand-new rule being composed in the modal. It is NOT in `draft` until
+  // the operator clicks Done -- so cancelling adds nothing (the modal's Cancel
+  // only closes; pre-committing here let a cancelled rule auto-save).
+  const [newRule, setNewRule] = useState<RoutingRule | null>(null);
 
   // Rule drag state (mirrors ModelRoutingEditor's row drag behaviour).
   const [dragging, setDragging] = useState<number | null>(null);
@@ -784,7 +790,7 @@ export function RoutingSection() {
   externalRefetchGuard.current = {
     dirty: isDirty,
     saving,
-    modalOpen: editingRuleIdx !== null || confirmDeleteIdx !== null,
+    modalOpen: editingRuleIdx !== null || confirmDeleteIdx !== null || newRule !== null,
   };
   useEffect(() => {
     if (status !== "connected") return;
@@ -1091,15 +1097,15 @@ export function RoutingSection() {
             )}
 
             <button
-              onClick={() => {
-                const next: RoutingRule = {
+              // Compose the new rule in the modal; it is only appended to the
+              // draft on Done. Cancel discards it -- nothing is saved.
+              onClick={() =>
+                setNewRule({
                   id: newRuleId(rules),
                   when: [{ provider: "agent", value: agents[0]?.id ?? "" }],
                   use: { models: defaultChain.slice(0, 1) },
-                };
-                setDraft((prev) => ({ ...prev, rules: [...(prev.rules ?? []), next] }));
-                setEditingRuleIdx(rules.length);
-              }}
+                })
+              }
               disabled={saving}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
             >
@@ -1199,6 +1205,22 @@ export function RoutingSection() {
           agents={agents}
           onSave={(next) => updateRule(editingRuleIdx, next)}
           onClose={() => setEditingRuleIdx(null)}
+        />
+      )}
+
+      {newRule && (
+        <RuleEditModal
+          rule={newRule}
+          table={draft}
+          providers={providersInfo}
+          roles={roles}
+          agents={agents}
+          title="Add Rule"
+          // Commit only on Done; closing (Cancel or X) discards the rule.
+          onSave={(next) =>
+            setDraft((prev) => ({ ...prev, rules: [...(prev.rules ?? []), next] }))
+          }
+          onClose={() => setNewRule(null)}
         />
       )}
 
