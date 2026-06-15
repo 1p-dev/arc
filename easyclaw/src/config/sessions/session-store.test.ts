@@ -103,6 +103,39 @@ describe("SessionStore provider", () => {
     expect(SessionStore.get(storePath, "agent:main:b")?.sessionId).toBe("b");
   });
 
+  // SAFETY GATE for the passthrough reaper: deletes are namespaced by the
+  // agent derived from `storePath` (DELETE ... WHERE agent_id = ? AND
+  // session_key = ?), so deleting on one agent's store can NEVER remove
+  // another agent's row -- even when both agents hold the identical key. The
+  // reaper relies on this to reap ONLY `passthrough` and never a real chat.
+  it("delete is agent-scoped: never crosses into another agent's rows", async () => {
+    const passthroughPath = agentStorePath(root, "passthrough");
+    const mainPath = agentStorePath(root, "main");
+    const otherPath = agentStorePath(root, "support");
+
+    // Identical key spelling in all three agent namespaces, all old enough to
+    // be "expired" by any retention window.
+    const sharedKey = "agent:x:shared";
+    await SessionStore.upsert(passthroughPath, sharedKey, entry("pt", 1));
+    await SessionStore.upsert(mainPath, sharedKey, entry("mn", 1));
+    await SessionStore.upsert(otherPath, sharedKey, entry("ot", 1));
+    // A second, also-old main row to stand in for a real conversation.
+    await SessionStore.upsert(mainPath, "agent:main:realchat", entry("real", 1));
+
+    // Reap on the PASSTHROUGH store only.
+    const removed = await SessionStore.delete(passthroughPath, [sharedKey]);
+
+    expect(removed).toBe(1);
+    // Passthrough row is gone...
+    expect(SessionStore.get(passthroughPath, sharedKey)).toBeUndefined();
+    // ...but the same-keyed main and support rows survive untouched.
+    expect(SessionStore.get(mainPath, sharedKey)?.sessionId).toBe("mn");
+    expect(SessionStore.get(otherPath, sharedKey)?.sessionId).toBe("ot");
+    expect(SessionStore.get(mainPath, "agent:main:realchat")?.sessionId).toBe("real");
+    expect(SessionStore.count(mainPath)).toBe(2);
+    expect(SessionStore.count(otherPath)).toBe(1);
+  });
+
   // B1: a point read must return the same migrated shape the whole-map read did.
   it("migrates legacy field names on a point read", async () => {
     const legacy = {
