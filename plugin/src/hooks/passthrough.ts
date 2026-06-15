@@ -67,10 +67,22 @@ export function installPassthroughHook(api: OpenClawPluginApi): void {
     if (!voiceOverride) {
       return undefined;
     }
-    // An explicit session-level model switch (the models tool, the composer
-    // picker) wins over the voice settings default: a caller who says
-    // "switch to Opus" mid-call must actually get Opus. The voice override
-    // is the no-choice default for the call, not a clamp.
+    // The voice settings model is the per-call DEFAULT, not a clamp. Two things
+    // outrank it, and when either applies the voice model yields:
+    //   1. An operator-configured route for this voice context -- a voice=on
+    //      rule, a per-chat route, or a scoped activation. The gateway resolves
+    //      the route and passes its source on the hook ctx; any source other
+    //      than the bare default/platform fallback means voice was routed
+    //      deliberately, so the route wins (the operator's intent).
+    //   2. An explicit mid-call model switch (the models tool / composer picker
+    //      writes sessionEntry.modelOverride) -- "switch to Opus" must stick.
+    const routeSource = typeof ctx.routeSource === "string" ? ctx.routeSource : "";
+    if (routeSource === "rule" || routeSource === "session" || routeSource === "activation") {
+      api.logger.info(
+        `voice: model route (${routeSource}) governs this call -- voice settings model yields (${sessionKey})`,
+      );
+      return undefined;
+    }
     const agentId = typeof ctx.agentId === "string" ? ctx.agentId : "";
     if (sessionHasModelOverride(agentId, sessionKey)) {
       api.logger.info(
