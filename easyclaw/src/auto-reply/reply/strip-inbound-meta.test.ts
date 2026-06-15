@@ -121,7 +121,21 @@ Hello from user`;
 });
 
 describe("timestamp prefix stripping", () => {
-  it("strips a leading injected timestamp prefix", () => {
+  it("strips a trailing injected timestamp comment", () => {
+    expect(stripInboundMetadata("hello <!-- [Wed 2026-03-11 23:51 PDT] -->")).toBe("hello");
+  });
+
+  it("strips a trailing timestamp comment with UTC timezone", () => {
+    expect(stripInboundMetadata("what time is it? <!-- [Thu 2026-03-12 07:00 UTC] -->")).toBe(
+      "what time is it?",
+    );
+  });
+
+  it("leaves a non-timestamp trailing comment alone", () => {
+    expect(stripInboundMetadata("hello <!-- keep me -->")).toBe("hello <!-- keep me -->");
+  });
+
+  it("strips a leading injected timestamp prefix (legacy form)", () => {
     expect(stripInboundMetadata("[Wed 2026-03-11 23:51 PDT] hello")).toBe("hello");
   });
 
