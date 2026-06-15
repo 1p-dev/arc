@@ -4,10 +4,11 @@
 // plugin-SDK subpath `openclaw/plugin-sdk/curated-models`. Every consumer reads
 // THIS file (directly inside the gateway, or through that subpath):
 //
-//   dispatch -- the boot injector (plugin/src/inject-curated-models.ts) writes
-//               complete provider model definitions into openclaw.json via
-//               `toModelDefinition`; the gateway's per-run registry construction
-//               registers the same curated providers (model-system v2).
+//   dispatch -- the gateway's per-run ModelRegistry construction registers the
+//               curated providers (src/catalog/register-curated-providers.ts,
+//               model-system v2) from this file via `toModelDefinition`, so a
+//               curated id resolves with no openclaw.json row. (The old boot
+//               injector that wrote openclaw.json is removed.)
 //   display  -- the easy-models provider plugin's catalog hooks feed the picker
 //               via `toModelEntry`.
 //
@@ -737,6 +738,23 @@ const CLOUD_OLLAMA: CuratedModel[] = [
     // Coding-focused agentic model (full thinking mode -- info, not warning).
     { coding: "native" },
   ),
+  ollamaRow(
+    "kimi-k2.7-code",
+    "Kimi K2.7 Code",
+    262_144,
+    32_768,
+    true,
+    TI,
+    {
+      releasedAt: "2026-06-12",
+      tokenUsage: "average",
+      tagline: "Moonshot's token-efficient 1T coding agent",
+      description:
+        "Kimi K2.7 Code (12 Jun 2026): Moonshot AI's coding-focused 1.04T-parameter open MoE with a 256k-token context and vision, tuned for end-to-end software engineering across 10+ languages and production tech stacks. Uses ~30% fewer thinking tokens than K2.6 while scoring markedly higher on coding -- +21.8% on Kimi Code Bench v2 and +11.0% on Program Bench.",
+    },
+    // Coding-focused agentic driver (full thinking mode -- info, not warning).
+    { coding: "native" },
+  ),
   ollamaRow("kimi-k2.6", "Kimi K2.6", 262_144, 32_768, true, TI, {
     releasedAt: "2026-03-31",
     tokenUsage: "high",
@@ -845,6 +863,21 @@ const CLOUD_OLLAMA: CuratedModel[] = [
       coding: "native",
     },
   ),
+  ollamaRow(
+    "nemotron-3-ultra",
+    "Nemotron 3 Ultra",
+    262_144,
+    32_768,
+    true,
+    T,
+    {
+      releasedAt: "2026-06-04",
+      tokenUsage: "high",
+      tagline: "NVIDIA's 550B open flagship for long-horizon agents",
+      description:
+        "NVIDIA Nemotron 3 Ultra (4 Jun 2026): a fully open 550B-parameter Mixture-of-Experts reasoning model (55B active) built for long-running agentic workflows -- agent orchestration, coding agents and deep research across hundreds of tool calls. NVFP4 4-bit optimisation delivers leading throughput at up to 30% lower cost than other open models, while leading on agent-productivity, instruction-following and long-context accuracy. 1M-token capable; served on Ollama Cloud at a 256k context.",
+    },
+  ),
   ollamaRow("nemotron-3-super", "Nemotron 3 Super", 262_144, 32_768, true, T, {
     releasedAt: "2026-03-11",
     tokenUsage: "low",
@@ -852,6 +885,23 @@ const CLOUD_OLLAMA: CuratedModel[] = [
     description:
       "NVIDIA Nemotron 3 Super (11 Mar 2026): a 120B open Mixture-of-Experts model activating just 12B parameters, with a 256k-token context. Tuned for reasoning, tool use and multi-agent workflows at high computational efficiency.",
   }),
+  ollamaRow(
+    "gemma4:31b",
+    "Gemma 4 31B",
+    262_144,
+    16_384,
+    true,
+    TI,
+    {
+      releasedAt: "2026-06-03",
+      tokenUsage: "low",
+      tagline: "Google's open multimodal model, 31B dense",
+      description:
+        "Gemma 4 31B (3 Jun 2026): the largest dense tier of Google's Apache-2.0 Gemma 4 family -- a 256k-token context with configurable thinking and native text+image input (the smaller E2B/E4B tiers add audio). Strong for its size: 85.2% MMLU-Pro, 89.2% AIME 2026, 80.0% LiveCodeBench v6, 2150 Codeforces ELO. A capable generalist and vision model, not a frontier agentic driver.",
+    },
+    // Small generalist + vision: capable, but not a frontier agentic driver.
+    { agentic: "limited", vision: "native" },
+  ),
   ollamaRow(
     "glm-5.1",
     "GLM 5.1",
