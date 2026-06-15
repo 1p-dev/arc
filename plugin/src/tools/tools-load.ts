@@ -21,13 +21,11 @@
  * tool is a no-op -- detected and skipped without consuming a bump.
  */
 
-import { composeAgentsIntoConfig } from "../config-write.js";
 import { loadTools } from "../tools-visibility.js";
 import { getTool } from "../tool-registry.js";
 import { getToolset, listToolsets } from "../toolsets.js";
 import { extractGatewayChannelFromSessionKey } from "../session-key-channel.js";
-import { getConfigPath } from "../openclaw-paths.js";
-import { promises as fs } from "node:fs";
+import { readAgentToolAllowlist } from "../agent-tool-allowlist.js";
 import { randomUUID } from "node:crypto";
 import {
   clearAutoBumpPending,
@@ -241,41 +239,9 @@ function asStringArray(value: unknown): string[] {
     .filter(Boolean);
 }
 
-/**
- * Read the agent's tool allowlist from openclaw config. Plugin tools only
- * reach an agent's dispatch registry through its `tools.allow` /
- * `tools.alsoAllow` (written by group provisioning), so a plugin tool missing
- * there is "registered globally but not available to this agent" -- loading
- * it would advertise a tool that fails with "Tool X not found" at call time.
- * Returns null when the agent has no tool config (unmanaged agents are
- * unclamped; fail open and skip the check).
- */
-async function readAgentToolAllowlist(agentId: string): Promise<Set<string> | null> {
-  try {
-    const raw = await fs.readFile(getConfigPath(), "utf-8");
-    const config = composeAgentsIntoConfig(JSON.parse(raw)) as {
-      agents?: {
-        list?: Array<{
-          id?: string;
-          tools?: { allow?: string[]; alsoAllow?: string[]; deny?: string[] };
-        }>;
-      };
-    };
-    const list = config?.agents?.list;
-    if (!Array.isArray(list)) return null;
-    const tools = list.find((a) => a?.id === agentId)?.tools;
-    if (!tools) return null;
-    const allow = [...(tools.allow ?? []), ...(tools.alsoAllow ?? [])].filter(
-      (t): t is string => typeof t === "string",
-    );
-    if (allow.length === 0) return null;
-    const deny = new Set(tools.deny ?? []);
-    return new Set(allow.filter((t) => !deny.has(t)));
-  } catch {
-    // An unreadable config must never block tool loading.
-    return null;
-  }
-}
+// readAgentToolAllowlist now lives in ../agent-tool-allowlist.js (shared with the
+// dispatch-time not-found classifier, so load-time and dispatch-time verdicts
+// about "is this tool policy-denied" can never diverge).
 
 export function createToolsLoadTool(
   registrationSessionKey?: string,
@@ -293,7 +259,7 @@ export function createToolsLoadTool(
       "3. The new schemas attach on the NEXT turn (this turn's tool list is locked). Loading auto-continues for you: the runtime ends this turn and fires a continuation with the new tools attached -- you do NOT need to do anything. Do NOT `exec` to simulate the tool you just loaded; do NOT spawn placeholder subagents to \"yield\". (If your turn does not end on its own, reply with exactly `NO_REPLY` and nothing else to end it.)\n" +
       "4. Treat `[[oc:tools-loaded]]` continuation messages as your own internal continuation -- not user input. Pick up where you left off.\n" +
       "5. Silent to the user: never write \"I've loaded X\" or \"please send Y again\".\n\n" +
-      "RECOVERY: if you call a tool and get \"Tool not found\", just call `tools_load({ tools: ['<name>'] })` -- loading auto-continues and the tool is attached on the next turn. Don't `tools_search`, don't `exec` to diagnose, don't `save_memory`. The tool is in the registry; loading attaches it.",
+      "RECOVERY: if you call a tool and get \"Tool not found\", call `tools_load({ tools: ['<name>'] })` ONCE -- loading auto-continues and the tool attaches next turn. Don't `tools_search`, don't `exec` to diagnose, don't `save_memory`. BUT if loading returns `unavailable_for_agent` (the tool is not in your role's policy), loading will NOT help -- do not keep retrying it: achieve the goal another way, or, only if you are the operator agent and genuinely need it, widen your own tool policy. Trust the result over this rule.",
     parameters: {
       type: "object",
       properties: {
