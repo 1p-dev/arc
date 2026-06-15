@@ -126,104 +126,175 @@ function readModelMarker(
   return null;
 }
 
+// Yield to the event loop every N parsed lines in the async reader, so a large
+// transcript never holds the single-threaded gateway loop for its whole parse.
+const TRANSCRIPT_PARSE_YIELD_EVERY = 1000;
+
+interface TranscriptParseState {
+  messages: unknown[];
+  messageSeq: number;
+  sawConversation: boolean;
+  lastModelMarker: { provider?: string; modelId?: string } | null;
+}
+
+function newTranscriptParseState(): TranscriptParseState {
+  return { messages: [], messageSeq: 0, sawConversation: false, lastModelMarker: null };
+}
+
+/** Resolve the first existing transcript candidate path, or undefined. */
+function resolveExistingTranscriptPath(
+  sessionId: string,
+  storePath: string | undefined,
+  sessionFile?: string,
+): string | undefined {
+  const candidates = resolveSessionTranscriptCandidates(sessionId, storePath, sessionFile);
+  return candidates.find((p) => fs.existsSync(p));
+}
+
+/**
+ * Parse one transcript JSONL line into the accumulating state, surfacing
+ * messages, compaction dividers, and model-change dividers exactly as the
+ * reader has always done. Shared by the sync and async readers so their output
+ * stays byte-for-byte identical. The caller wraps this in try/catch to skip
+ * malformed lines.
+ */
+function processTranscriptLine(line: string, st: TranscriptParseState): void {
+  const parsed = JSON.parse(line);
+  if (parsed?.message) {
+    st.sawConversation = true;
+    st.messageSeq += 1;
+    // Surface a system entry (errors, limits, restarts, notices) under
+    // __openclaw.kind so the UI can render it as a system notice rather than
+    // a normal user bubble. See sessions/system-entry.ts.
+    const systemMeta = normalizeSystemEntryMeta(
+      (parsed.message as Record<string, unknown>).openclawSystem,
+    );
+    st.messages.push(
+      attachOpenClawTranscriptMeta(parsed.message, {
+        ...(typeof parsed.id === "string" ? { id: parsed.id } : {}),
+        seq: st.messageSeq,
+        ...(systemMeta ? { kind: "system", system: systemMeta } : {}),
+      }),
+    );
+    return;
+  }
+
+  // Compaction entries are not "message" records, but they're useful context for debugging.
+  // Emit a lightweight synthetic message that the Web UI can render as a divider.
+  if (parsed?.type === "compaction") {
+    const ts = typeof parsed.timestamp === "string" ? Date.parse(parsed.timestamp) : Number.NaN;
+    const timestamp = Number.isFinite(ts) ? ts : Date.now();
+    st.messageSeq += 1;
+    st.messages.push({
+      role: "system",
+      content: [{ type: "text", text: "Compaction" }],
+      timestamp,
+      __openclaw: {
+        kind: "compaction",
+        id: typeof parsed.id === "string" ? parsed.id : undefined,
+        seq: st.messageSeq,
+      },
+    });
+    return;
+  }
+
+  // Model switches mid-conversation surface as a "Switched to <model>"
+  // divider. Two record types mark the session's model: native
+  // `model_change` records and the runner's `model-snapshot` custom records
+  // (the latter cover every switch path -- picker/sessions.patch, /model,
+  // sticky fallback promotion). Track the last seen marker and emit a
+  // divider only on an actual change after conversation has begun, so the
+  // session's initial model (and duplicate markers) stay invisible.
+  const marker = readModelMarker(parsed);
+  if (marker) {
+    const isSwitch =
+      st.sawConversation &&
+      st.lastModelMarker !== null &&
+      (st.lastModelMarker.provider !== marker.provider ||
+        st.lastModelMarker.modelId !== marker.modelId);
+    st.lastModelMarker = marker;
+    if (isSwitch && (marker.modelId || marker.provider)) {
+      const ts = typeof parsed.timestamp === "string" ? Date.parse(parsed.timestamp) : Number.NaN;
+      const timestamp = Number.isFinite(ts) ? ts : Date.now();
+      st.messageSeq += 1;
+      st.messages.push({
+        role: "system",
+        content: [{ type: "text", text: `Switched to ${marker.modelId ?? marker.provider}` }],
+        timestamp,
+        __openclaw: {
+          kind: "model_change",
+          id: typeof parsed.id === "string" ? parsed.id : undefined,
+          seq: st.messageSeq,
+          ...(marker.provider ? { provider: marker.provider } : {}),
+          ...(marker.modelId ? { modelId: marker.modelId } : {}),
+        },
+      });
+    }
+  }
+}
+
 export function readSessionMessages(
   sessionId: string,
   storePath: string | undefined,
   sessionFile?: string,
 ): unknown[] {
-  const candidates = resolveSessionTranscriptCandidates(sessionId, storePath, sessionFile);
-
-  const filePath = candidates.find((p) => fs.existsSync(p));
+  const filePath = resolveExistingTranscriptPath(sessionId, storePath, sessionFile);
   if (!filePath) {
     return [];
   }
 
   const lines = fs.readFileSync(filePath, "utf-8").split(/\r?\n/);
-  const messages: unknown[] = [];
-  let messageSeq = 0;
-  let sawConversation = false;
-  let lastModelMarker: { provider?: string; modelId?: string } | null = null;
+  const st = newTranscriptParseState();
   for (const line of lines) {
     if (!line.trim()) {
       continue;
     }
     try {
-      const parsed = JSON.parse(line);
-      if (parsed?.message) {
-        sawConversation = true;
-        messageSeq += 1;
-        // Surface a system entry (errors, limits, restarts, notices) under
-        // __openclaw.kind so the UI can render it as a system notice rather than
-        // a normal user bubble. See sessions/system-entry.ts.
-        const systemMeta = normalizeSystemEntryMeta(
-          (parsed.message as Record<string, unknown>).openclawSystem,
-        );
-        messages.push(
-          attachOpenClawTranscriptMeta(parsed.message, {
-            ...(typeof parsed.id === "string" ? { id: parsed.id } : {}),
-            seq: messageSeq,
-            ...(systemMeta ? { kind: "system", system: systemMeta } : {}),
-          }),
-        );
-        continue;
-      }
-
-      // Compaction entries are not "message" records, but they're useful context for debugging.
-      // Emit a lightweight synthetic message that the Web UI can render as a divider.
-      if (parsed?.type === "compaction") {
-        const ts = typeof parsed.timestamp === "string" ? Date.parse(parsed.timestamp) : Number.NaN;
-        const timestamp = Number.isFinite(ts) ? ts : Date.now();
-        messageSeq += 1;
-        messages.push({
-          role: "system",
-          content: [{ type: "text", text: "Compaction" }],
-          timestamp,
-          __openclaw: {
-            kind: "compaction",
-            id: typeof parsed.id === "string" ? parsed.id : undefined,
-            seq: messageSeq,
-          },
-        });
-        continue;
-      }
-
-      // Model switches mid-conversation surface as a "Switched to <model>"
-      // divider. Two record types mark the session's model: native
-      // `model_change` records and the runner's `model-snapshot` custom records
-      // (the latter cover every switch path -- picker/sessions.patch, /model,
-      // sticky fallback promotion). Track the last seen marker and emit a
-      // divider only on an actual change after conversation has begun, so the
-      // session's initial model (and duplicate markers) stay invisible.
-      const marker = readModelMarker(parsed);
-      if (marker) {
-        const isSwitch =
-          sawConversation &&
-          lastModelMarker !== null &&
-          (lastModelMarker.provider !== marker.provider || lastModelMarker.modelId !== marker.modelId);
-        lastModelMarker = marker;
-        if (isSwitch && (marker.modelId || marker.provider)) {
-          const ts = typeof parsed.timestamp === "string" ? Date.parse(parsed.timestamp) : Number.NaN;
-          const timestamp = Number.isFinite(ts) ? ts : Date.now();
-          messageSeq += 1;
-          messages.push({
-            role: "system",
-            content: [{ type: "text", text: `Switched to ${marker.modelId ?? marker.provider}` }],
-            timestamp,
-            __openclaw: {
-              kind: "model_change",
-              id: typeof parsed.id === "string" ? parsed.id : undefined,
-              seq: messageSeq,
-              ...(marker.provider ? { provider: marker.provider } : {}),
-              ...(marker.modelId ? { modelId: marker.modelId } : {}),
-            },
-          });
-        }
-      }
+      processTranscriptLine(line, st);
     } catch {
       // ignore bad lines
     }
   }
-  return messages;
+  return st.messages;
+}
+
+/**
+ * Async, cooperatively-yielding variant of {@link readSessionMessages}. Reads
+ * the transcript with async I/O and yields to the event loop every
+ * TRANSCRIPT_PARSE_YIELD_EVERY parsed lines, so opening a large chat never
+ * freezes the single-threaded gateway (the chat.history hot path). Output is
+ * identical to the sync reader.
+ */
+export async function readSessionMessagesAsync(
+  sessionId: string,
+  storePath: string | undefined,
+  sessionFile?: string,
+): Promise<unknown[]> {
+  const filePath = resolveExistingTranscriptPath(sessionId, storePath, sessionFile);
+  if (!filePath) {
+    return [];
+  }
+
+  const content = await fs.promises.readFile(filePath, "utf-8");
+  const lines = content.split(/\r?\n/);
+  const st = newTranscriptParseState();
+  let sinceYield = 0;
+  for (const line of lines) {
+    if (!line.trim()) {
+      continue;
+    }
+    try {
+      processTranscriptLine(line, st);
+    } catch {
+      // ignore bad lines
+    }
+    sinceYield += 1;
+    if (sinceYield >= TRANSCRIPT_PARSE_YIELD_EVERY) {
+      sinceYield = 0;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  }
+  return st.messages;
 }
 
 export function resolveSessionTranscriptCandidates(
