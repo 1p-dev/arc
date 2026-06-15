@@ -1297,6 +1297,18 @@ class SpeedCommandProcessor(FrameProcessor):
 _SAY_OPEN = "[[e:say]]"
 _SAY_CLOSE = "[[/e:say]]"
 
+# The sentence is TTS's natural unit and sounds smoothest, so the say-filter
+# emits per sentence by default. This is only a SAFETY VALVE: a single sentence
+# longer than this many words gets split at a word boundary so a pathological
+# run-on still streams instead of stalling. Set high enough that normal speech
+# (sentences well under this) is never chopped mid-sentence -- which would make
+# ElevenLabs reset prosody at the cut and sound choppy.
+SAY_MAX_CHUNK_WORDS = 24
+
+from pipecat.frames.frames import AggregatedTextFrame as _AggregatedTextFrame
+from pipecat.utils.string import match_endofsentence as _match_endofsentence
+from pipecat.utils.text.base_text_aggregator import AggregationType as _AggregationType
+
 
 def _held_partial_len(buf: str, marker: str) -> int:
     """Length of the longest suffix of buf that is a non-empty proper prefix
@@ -1322,16 +1334,69 @@ class SayFilterProcessor(FrameProcessor):
     sees the full LLM output and never mistakes a no-say reply for an empty
     response. Markers can split across streamed TextFrames, so a partial
     marker tail is held back until the next frame disambiguates it.
+
+    Spoken text is emitted as AggregatedTextFrames split on sentence
+    boundaries, NOT as plain TextFrames. Plain TextFrames go through the TTS
+    service's own sentence aggregator, which holds each finished sentence
+    pending a lookahead character (to disambiguate "$29." from "$29. Next").
+    Because we drop everything after [[/e:say]], that lookahead never arrives,
+    so a block's final sentence would sit unspoken until the next block's text
+    (seconds later, across a tool call) or the end-of-response flush -- the
+    "voice reads it all only at the end" bug. Emitting AggregatedTextFrames
+    bypasses that aggregator (synthesised immediately), and we flush a block's
+    tail the moment it closes.
     """
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self._inside = False
-        self._buf = ""
+        self._buf = ""        # marker-detection buffer
+        self._spoken = ""     # confirmed spoken text pending sentence emission
 
     def _reset(self) -> None:
         self._inside = False
         self._buf = ""
+        self._spoken = ""
+
+    async def _emit_spoken(self, direction: FrameDirection, flush_tail: bool) -> None:
+        """Stream the spoken buffer to TTS as AggregatedTextFrames, fast.
+
+        Prefer a sentence boundary (most natural), but never wait long: inside a
+        long sentence, emit a word-bounded chunk once ~SAY_MAX_CHUNK_WORDS words
+        have buffered, so a long block starts speaking almost immediately rather
+        than holding for the full stop. Mid-stream a sentence is only taken once
+        non-whitespace text follows its boundary (the lookahead NLTK needs so it
+        does not split on an abbreviation or decimal); `flush_tail` (a block just
+        closed, or the response ended) emits the remainder without that wait.
+        """
+        async def _push(text: str) -> None:
+            t = text.strip()
+            if t:
+                await self.push_frame(
+                    _AggregatedTextFrame(t, _AggregationType.SENTENCE), direction
+                )
+
+        while self._spoken:
+            # 1. A complete sentence: cleanest break.
+            idx = _match_endofsentence(self._spoken)
+            if idx > 0 and (flush_tail or self._spoken[idx:].strip()):
+                await _push(self._spoken[:idx])
+                self._spoken = self._spoken[idx:].lstrip()
+                continue
+            # 2. No sentence yet -- inside a long run, emit ~N words at a word
+            #    boundary so we keep streaming. Keep a trailing word buffered
+            #    (it may be partial, and gives the next sentence check context).
+            spaces = list(_re.finditer(r"\s+", self._spoken))
+            if len(spaces) > SAY_MAX_CHUNK_WORDS:
+                cut = spaces[SAY_MAX_CHUNK_WORDS - 1].end()
+                await _push(self._spoken[:cut])
+                self._spoken = self._spoken[cut:]
+                continue
+            break
+        if flush_tail:
+            tail = self._spoken
+            self._spoken = ""
+            await _push(tail)
 
     def _consume(self, text: str) -> str:
         """Feed streamed text; return the spoken (inner) text to forward now."""
@@ -1375,16 +1440,22 @@ class SayFilterProcessor(FrameProcessor):
             return
 
         if isinstance(frame, TextFrame) and direction == FrameDirection.DOWNSTREAM:
-            spoken = self._consume(frame.text)
-            if spoken:
-                await self.push_frame(TextFrame(text=spoken), direction)
+            was_inside = self._inside
+            self._spoken += self._consume(frame.text)
+            # Flush the tail the moment a say block closes (inside -> outside),
+            # so its final sentence speaks immediately instead of waiting for a
+            # lookahead char that never comes (the markers/outside text are
+            # dropped). Mid-block, stream completed sentences / word chunks.
+            await self._emit_spoken(direction, flush_tail=(was_inside and not self._inside))
             return  # original frame suppressed; only spoken text is forwarded
 
         if isinstance(frame, LLMFullResponseEndFrame):
-            # Unclosed block -> closes at end of response: flush the remaining
-            # inner text. Outside text (or a partial-open tail) is dropped.
+            # Unclosed block -> closes at end of response: fold the remaining
+            # inner text in, then flush everything. Outside text (or a
+            # partial-open tail) is dropped.
             if self._inside and self._buf:
-                await self.push_frame(TextFrame(text=self._buf), direction)
+                self._spoken += self._buf
+            await self._emit_spoken(direction, flush_tail=True)
             self._reset()
             await self.push_frame(frame, direction)
             return
