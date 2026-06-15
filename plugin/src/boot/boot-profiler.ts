@@ -239,9 +239,14 @@ function commitSpan(st: ProfilerState, span: BootSpan): void {
 
 function logDone(st: ProfilerState, span: BootSpan): void {
   const sign = span.rssDeltaMb >= 0 ? "+" : "";
+  // Log heapΔ alongside rssΔ: a span that grows RSS but NOT heapUsed is doing
+  // native / transient-reservation work (the +100MB-RSS class), not retaining
+  // live JS. heapDeltaMb was captured but never surfaced -- without it the boot
+  // trace cannot tell which span grew the transient that V8/glibc then reserves.
+  const heapSign = span.heapDeltaMb >= 0 ? "+" : "";
   st.logger.info?.(
     `[boot] done name=${span.name} wall=${span.wallMs}ms cpu=${span.cpuMs}ms ` +
-      `rssΔ=${sign}${span.rssDeltaMb}MB rss=${span.rssAfterMb}MB` +
+      `rssΔ=${sign}${span.rssDeltaMb}MB heapΔ=${heapSign}${span.heapDeltaMb}MB rss=${span.rssAfterMb}MB` +
       (span.status === "fail" ? ` status=fail` : ""),
   );
 }
@@ -472,11 +477,21 @@ function logSummary(st: ProfilerState, reason: string): void {
   const totalCpu = st.spans.reduce((a, s) => a + s.cpuMs, 0);
   const lastEnd = Math.max(...st.spans.map((s) => s.startOffsetMs + s.wallMs));
 
+  // heapUsed/external at the summary point (this fires again "when gateway-warmup
+  // reports ready") is the discriminator for a peakRss regression: if peakRss
+  // stepped up but heapUsed/external did NOT, the extra RSS is reserved pages
+  // (V8 freed-but-retained heap and/or glibc-arena native), not live data. The
+  // +100MB 0.3.10->0.3.11 step had no matching retained heap (adversarially
+  // verified), so this is the line that proves where it actually lives.
+  const memNow = process.memoryUsage();
+  const heapNowMb = Math.round((memNow.heapUsed / MB) * 10) / 10;
+  const extNowMb = Math.round((memNow.external / MB) * 10) / 10;
   const lines: string[] = [];
   lines.push(
     `[boot] ===== boot timing summary (reason=${reason}) ===== ` +
       `core-before-plugin=${st.anchorOffsetMs}ms spans=${st.spans.length} ` +
-      `peakRss=${st.peakRssMb}MB nowRss=${rssMb()}MB cpuTotal=${totalCpu}ms lastEnd=+${lastEnd}ms`,
+      `peakRss=${st.peakRssMb}MB nowRss=${rssMb()}MB heapUsed=${heapNowMb}MB external=${extNowMb}MB ` +
+      `cpuTotal=${totalCpu}ms lastEnd=+${lastEnd}ms`,
   );
 
   const header =

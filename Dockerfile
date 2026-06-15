@@ -387,6 +387,19 @@ RUN chmod +x /app/deploy/start.sh
 ENV OPENCLAW_STATE_DIR=/data/state
 ENV HOME=/home/node
 ENV NODE_ENV=production
+# Cap glibc malloc arenas. On glibc (this base is node:24-bookworm) the default
+# arena count is ~8 x CPU cores; Node's libuv/V8/GC threads each acquire their
+# own arena, and every arena retains its own high-water mark that glibc does not
+# return to the OS. Boot allocates transiently across many arenas, so peak RSS
+# tracks the SUM of per-arena high-waters rather than live heap. The v2 model-
+# catalogue / providers-store lane added more boot-time native + transient work
+# (providers-store seeding, the curated-models scrub, the config overlay, a 4th
+# SQLite connection), which stepped peak-RSS-at-ready +~100MB (920MB -> ~1016MB,
+# 0.3.10 -> 0.3.11) with NO matching retained heap (adversarially verified: every
+# providers-store data structure sums to <~12MB). Collapsing to 2 arenas removes
+# that per-arena spread; it is reversible and has negligible impact on this
+# I/O-bound gateway. Pair with the boot heapUsed-vs-RSS trace to confirm.
+ENV MALLOC_ARENA_MAX=2
 # OPENCLAW_PUBLIC_URL is intentionally NOT set image-side. It must be
 # supplied at runtime (compose env, systemd drop-in, or `docker run -e`)
 # pointing at this gateway's public base URL (no trailing slash). Required
