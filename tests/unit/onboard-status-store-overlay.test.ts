@@ -120,4 +120,29 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
     expect(status.hasCredentials).toBe(true);
     expect(status.sources).toContain("config:openrouter");
   });
+
+  it("still folds the store in when the config is unreadable (the regression-fix branch)", () => {
+    // The headline restructure: a config-read failure must NOT skip the store
+    // fold. Write a malformed openclaw.json so JSON.parse throws; the enabled
+    // store provider must still be counted.
+    fs.writeFileSync(path.join(dir, "openclaw.json"), "{ this is not valid json");
+    makeProvidersDb(dir, [{ id: "ollama" }]);
+
+    const status = checkOnboardStatus(dir);
+    expect(status.hasCredentials).toBe(true);
+    expect(status.sources).toContain("config:ollama");
+  });
+
+  it("fails open when providers.db exists but has no providers table", () => {
+    // open succeeds, the SELECT throws (no such table) -- the inner finally
+    // closes the handle and the catch returns [], reverting to the config view.
+    writeConfig({ models: {} });
+    const sqlite = require("node:sqlite") as typeof import("node:sqlite");
+    const db = new sqlite.DatabaseSync(path.join(dir, "providers.db"));
+    db.exec(`CREATE TABLE unrelated (k TEXT);`);
+    db.close();
+
+    const status = checkOnboardStatus(dir);
+    expect(status.hasCredentials).toBe(false);
+  });
 });
