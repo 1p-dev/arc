@@ -324,10 +324,9 @@ COPY --chown=node:node flowdown/runtime /app/team-orchestration/flowdown/runtime
 COPY --chown=node:node updates /app/team-orchestration/version-updates
 
 # Build minified plugin bundle and remove source files. Keep prod-only
-# node_modules: externalised deps (node-red, bcryptjs, ...) are NOT in the
-# bundle and must be resolvable at runtime — the lifecycle manager uses
-# `require.resolve("node-red/red.js")`. Mirrors the email-plugin pattern
-# below.
+# node_modules: externalised deps (sharp, ws, ...) are NOT in the bundle and
+# must be resolvable at runtime from the image's node_modules. Mirrors the
+# email-plugin pattern below.
 RUN cd /app/team-orchestration \
     && node scripts/build.mjs \
     && rm -rf src/ index.ts index.js prompts/ tsconfig.json \

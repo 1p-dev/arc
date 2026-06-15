@@ -64,22 +64,10 @@ const Messaging = lazyWithRetry(() => import("./pages/Messaging"));
 const LogViewer = lazyWithRetry(() => import("./pages/LogViewer"));
 const Backups = lazyWithRetry(() => import("./pages/Backups"));
 const Devices = lazyWithRetry(() => import("./pages/Devices"));
-const Automations = lazyWithRetry(() => import("./pages/Automations"));
 const AutomationsHub = lazyWithRetry(() => import("./pages/AutomationsHub"));
 const Observe = lazyWithRetry(() => import("./pages/Observe"));
-import { useAutomationsBrandSync } from "./hooks/useAutomationsBrandSync";
 
 const queryClient = new QueryClient();
-
-/**
- * Headless component — runs the brand-sync effect (Phase 46). Lives inside
- * both GatewayProvider + SiteSettingsProvider so the hook can pull from
- * both contexts. Renders nothing.
- */
-function AutomationsBrandSync(): null {
-  useAutomationsBrandSync();
-  return null;
-}
 
 const App = () => (
   <ThemeProvider attribute="class" defaultTheme="light" storageKey="aa-theme">
@@ -90,8 +78,6 @@ const App = () => (
     <TooltipProvider>
       <GatewayProvider>
         <SiteSettingsProvider>
-        {/* Phase 46: keep Node-RED's editor brand in sync with siteSettings */}
-        <AutomationsBrandSync />
         <PageSubtitleProvider>
         <ReadinessProvider>
         <ConnectionManager />
@@ -159,7 +145,6 @@ const App = () => (
                     <Route path="/debug/logs" element={<LogViewer />} />
                     <Route path="/backups" element={<Backups />} />
                     <Route path="/devices" element={<Devices />} />
-                    <Route path="/manage/automations" element={<Automations />} />
                     <Route path="/automations" element={<AutomationsHub />} />
                     <Route path="/manage/observe" element={<Observe />} />
                     <Route path="/settings/*" element={<Settings />} />

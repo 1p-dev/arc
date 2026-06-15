@@ -126,20 +126,6 @@ export default defineConfig(({ mode }) => ({
         changeOrigin: true,
         secure: true,
       },
-      // Node-RED editor + runtime — Phase 47 ships Node-RED on port 18811.
-      // Proxy /red/* through vite so the iframe in /manage/automations can
-      // embed it same-origin (avoids cross-origin iframe failures + WS
-      // handshake issues for /red/comms). Without this, the editor loads
-      // about:blank in the iframe even though Node-RED itself is healthy.
-      "/red": {
-        target: "http://127.0.0.1:18811",
-        changeOrigin: true,
-      },
-      "/comms": {
-        target: "ws://127.0.0.1:18811",
-        ws: true,
-        changeOrigin: true,
-      },
       "/api": {
         target: "http://127.0.0.1:18080",
         changeOrigin: true,
