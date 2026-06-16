@@ -25,10 +25,28 @@ import {
 
 const SessionsListToolSchema = Type.Object({
   kinds: Type.Optional(Type.Array(Type.String())),
+  agentId: Type.Optional(Type.String()),
   limit: Type.Optional(Type.Number({ minimum: 1 })),
   activeMinutes: Type.Optional(Type.Number({ minimum: 1 })),
+  updatedAfter: Type.Optional(Type.Union([Type.Number(), Type.String()])),
+  updatedBefore: Type.Optional(Type.Union([Type.Number(), Type.String()])),
+  search: Type.Optional(Type.String()),
+  regex: Type.Optional(Type.Boolean()),
+  includeDerivedTitles: Type.Optional(Type.Boolean()),
   messageLimit: Type.Optional(Type.Number({ minimum: 0 })),
 });
+
+/** Coerce an epoch-ms number or an ISO date string to epoch ms; undefined if unusable. */
+function toEpochMs(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Date.parse(value.trim());
+    return Number.isNaN(parsed) ? undefined : parsed;
+  }
+  return undefined;
+}
 
 type GatewayCaller = typeof callGateway;
 
@@ -41,7 +59,15 @@ export function createSessionsListTool(opts?: {
   return {
     label: "Sessions",
     name: "sessions_list",
-    description: "List sessions with optional filters and last messages.",
+    description:
+      "List sessions with optional filters (all AND-combined): `agentId` (restrict to one " +
+      "agent), `kinds`, `activeMinutes` (updated within the last N minutes), " +
+      "`updatedAfter`/`updatedBefore` (absolute time range -- epoch ms or an ISO date " +
+      "string), and `search` (matches the session key, label, displayName, subject, " +
+      "sessionId, and -- when `includeDerivedTitles` is set -- the chat title). Set " +
+      "`regex: true` to treat `search` as a case-insensitive regular expression. " +
+      "`messageLimit` attaches the last N messages per session; `limit` bounds the result " +
+      "set on large stores.",
     parameters: SessionsListToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -79,6 +105,16 @@ export function createSessionsListTool(opts?: {
           ? Math.max(0, Math.floor(params.messageLimit))
           : 0;
       const messageLimit = Math.min(messageLimitRaw, 20);
+      const filterAgentId =
+        typeof params.agentId === "string" && params.agentId.trim()
+          ? params.agentId.trim()
+          : undefined;
+      const search =
+        typeof params.search === "string" && params.search.trim() ? params.search.trim() : undefined;
+      const regex = params.regex === true ? true : undefined;
+      const updatedAfter = toEpochMs(params.updatedAfter);
+      const updatedBefore = toEpochMs(params.updatedBefore);
+      const includeDerivedTitles = params.includeDerivedTitles === true ? true : undefined;
       const gatewayCall = opts?.callGateway ?? callGateway;
 
       const list = await gatewayCall<{ sessions: Array<SessionListRow>; path: string }>({
@@ -89,6 +125,12 @@ export function createSessionsListTool(opts?: {
           includeGlobal: !restrictToSpawned,
           includeUnknown: !restrictToSpawned,
           spawnedBy: restrictToSpawned ? effectiveRequesterKey : undefined,
+          agentId: filterAgentId,
+          search,
+          regex,
+          updatedAfter,
+          updatedBefore,
+          includeDerivedTitles,
         },
       });
 

@@ -18,8 +18,11 @@ Use this skill when the user asks about prior chats, parent conversations, or hi
 
 Session logs live at: `~/.openclaw/agents/<agentId>/sessions/` (use the `agent=<id>` value from the system prompt Runtime line).
 
-- **`sessions.json`** - Index mapping session keys to session IDs
 - **`<session-id>.jsonl`** - Full conversation transcript per session
+- The session **list + metadata** (keys, titles, models, timestamps) now lives in
+  the gateway's SQLite store, not a `sessions.json` file. Enumerate and filter
+  sessions with the `oc_sessions_list` tool (below); read the `.jsonl` transcripts
+  for the actual conversation content.
 
 ## Structure
 
@@ -30,6 +33,34 @@ Each `.jsonl` file contains messages with:
 - `message.role`: "user", "assistant", or "toolResult"
 - `message.content[]`: Text, thinking, or tool calls (filter `type=="text"` for human-readable content)
 - `message.usage.cost.total`: Cost per response
+
+## Finding sessions with `oc_sessions_list`
+
+To pick which sessions to inspect, call the `oc_sessions_list` tool instead of
+globbing the directory -- it reads the gateway session store and filters
+server-side. Filters (all AND-combined):
+
+- `agentId` - restrict to one agent (e.g. `main`).
+- `updatedAfter` / `updatedBefore` - absolute time range; epoch ms or an ISO date
+  string (e.g. `"2026-06-14"`).
+- `activeMinutes` - sessions updated within the last N minutes.
+- `search` - matches the session key, label, displayName, subject, sessionId and
+  -- when `includeDerivedTitles: true` -- the chat title.
+- `regex: true` - treat `search` as a case-insensitive regular expression.
+- `kinds` - filter by kind (`main`/`group`/`cron`/`hook`/`node`/`other`).
+- `limit` bounds the result set on large stores; `messageLimit` attaches the last
+  N messages per session.
+
+Examples:
+
+- Chats whose title starts with "Summarise":
+  `{ "search": "^summari[sz]e", "regex": true, "includeDerivedTitles": true }`
+- Main-agent chats from one day:
+  `{ "agentId": "main", "updatedAfter": "2026-06-14", "updatedBefore": "2026-06-15" }`
+
+Each row carries `key`, `sessionId`, `transcriptPath`, `updatedAt`, plus model and
+token info. Use `transcriptPath` (or `<sessionId>.jsonl` under the agent's sessions
+dir) with the jq/rg patterns below to read content.
 
 ## Common Queries
 
@@ -107,7 +138,7 @@ rg -l "phrase" ~/.openclaw/agents/<agentId>/sessions/*.jsonl
 
 - Sessions are append-only JSONL (one JSON object per line)
 - Large sessions can be several MB - use `head`/`tail` for sampling
-- The `sessions.json` index maps chat providers (discord, whatsapp, etc.) to session IDs
+- Use `oc_sessions_list` (above) to enumerate/filter sessions; the legacy `sessions.json` index is gone (the store is SQLite now)
 - Deleted sessions have `.deleted.<timestamp>` suffix
 
 ## Fast text-only hint (low noise)

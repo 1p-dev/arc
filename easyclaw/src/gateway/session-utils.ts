@@ -1268,7 +1268,16 @@ export function listSessionsFromStore(params: {
   const spawnedBy = typeof opts.spawnedBy === "string" ? opts.spawnedBy : "";
   const label = typeof opts.label === "string" ? opts.label.trim() : "";
   const agentId = typeof opts.agentId === "string" ? normalizeAgentId(opts.agentId) : "";
-  const search = typeof opts.search === "string" ? opts.search.trim().toLowerCase() : "";
+  const searchRaw = typeof opts.search === "string" ? opts.search.trim() : "";
+  const useRegex = opts.regex === true;
+  const updatedAfter =
+    typeof opts.updatedAfter === "number" && Number.isFinite(opts.updatedAfter)
+      ? opts.updatedAfter
+      : undefined;
+  const updatedBefore =
+    typeof opts.updatedBefore === "number" && Number.isFinite(opts.updatedBefore)
+      ? opts.updatedBefore
+      : undefined;
   const activeMinutes =
     typeof opts.activeMinutes === "number" && Number.isFinite(opts.activeMinutes)
       ? Math.max(1, Math.floor(opts.activeMinutes))
@@ -1326,11 +1335,34 @@ export function listSessionsFromStore(params: {
     )
     .toSorted((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
 
-  if (search) {
+  if (searchRaw) {
+    let matcher: (text: string) => boolean;
+    if (useRegex) {
+      let re: RegExp | null = null;
+      try {
+        re = new RegExp(searchRaw, "i");
+      } catch {
+        re = null; // invalid pattern -> fall back to a substring match below
+      }
+      const needle = searchRaw.toLowerCase();
+      matcher = re ? (text) => re.test(text) : (text) => text.toLowerCase().includes(needle);
+    } else {
+      const needle = searchRaw.toLowerCase();
+      matcher = (text) => text.toLowerCase().includes(needle);
+    }
     sessions = sessions.filter((s) => {
-      const fields = [s.displayName, s.label, s.subject, s.sessionId, s.key];
-      return fields.some((f) => typeof f === "string" && f.toLowerCase().includes(search));
+      // derivedTitle is only populated when includeDerivedTitles is set (it reads
+      // the transcript); pass includeDerivedTitles to match on the chat title.
+      const fields = [s.displayName, s.label, s.subject, s.sessionId, s.key, s.derivedTitle];
+      return fields.some((f) => typeof f === "string" && matcher(f));
     });
+  }
+
+  if (updatedAfter !== undefined) {
+    sessions = sessions.filter((s) => (s.updatedAt ?? 0) >= updatedAfter);
+  }
+  if (updatedBefore !== undefined) {
+    sessions = sessions.filter((s) => (s.updatedAt ?? 0) <= updatedBefore);
   }
 
   if (activeMinutes !== undefined) {

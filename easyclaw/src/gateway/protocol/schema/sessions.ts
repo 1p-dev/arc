@@ -21,6 +21,12 @@ export const SessionsListParamsSchema = Type.Object(
     spawnedBy: Type.Optional(NonEmptyString),
     agentId: Type.Optional(NonEmptyString),
     search: Type.Optional(Type.String()),
+    /** Treat `search` as a case-insensitive JS regular expression instead of a substring. */
+    regex: Type.Optional(Type.Boolean()),
+    /** Keep only sessions whose updatedAt is >= this epoch-ms timestamp. */
+    updatedAfter: Type.Optional(Type.Integer({ minimum: 0 })),
+    /** Keep only sessions whose updatedAt is <= this epoch-ms timestamp. */
+    updatedBefore: Type.Optional(Type.Integer({ minimum: 0 })),
   },
   { additionalProperties: false },
 );
