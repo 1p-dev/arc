@@ -57,10 +57,13 @@ describe("operator scope authorization", () => {
     });
   });
 
-  it("requires admin for unknown methods", () => {
+  it("defaults unknown (plugin-registered) methods to write, not admin", () => {
+    // Unclassified methods (e.g. plugin-registered) resolve to WRITE_SCOPE so any
+    // authenticated operator connection can call them; explicitly classified admin
+    // methods stay admin. So a read-only scope is short of write, not admin.
     expect(authorizeOperatorScopesForMethod("unknown.method", ["operator.read"])).toEqual({
       allowed: false,
-      missingScope: "operator.admin",
+      missingScope: "operator.write",
     });
   });
 });
