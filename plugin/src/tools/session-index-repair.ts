@@ -17,7 +17,7 @@
  *   the gateway session store has a non-empty sessionId AND the JSONL exists on
  *   disk -- these are Class 3 drift entries that the lifecycle hook
  *   failed to populate. Sets `sessionId` on those rows.
- * - **Never** touches `sessions.json` or the transcript JSONLs.
+ * - **Never** writes the gateway session store or the transcript JSONLs.
  * - **Never** creates a row in `session_index`. Only updates the
  *   sessionId of rows that already exist.
  * - **Never** writes anything unless `apply: true`. Dry-run is the
@@ -28,7 +28,7 @@
  * This tool replaces the WS-based `oc_sessions_recover_all` for the
  * specific case it was originally written to solve (Class 3 + Class 4c
  * matched orphans where session_index has lost the sessionId). For
- * orphan adoption (sessions.json entry missing entirely), or
+ * orphan adoption (session store entry missing entirely), or
  * archive-restoration, the existing `oc_sessions_adopt` /
  * `oc_sessions_restore_from_archive` tools still apply -- once the
  * loopback URL bug in their `withGateway()` is fixed.
@@ -87,7 +87,7 @@ export function createSessionIndexRepairTool() {
         agentId: {
           type: "string",
           description:
-            "Agent whose session_index rows to scan. Default 'main'. Pass 'all' to sweep every agent (uses a separate pass per agent). Sessions are matched to sessions.json entries strictly by `agent:<agentId>:` key prefix when the row's agentId column matches.",
+            "Agent whose session_index rows to scan. Default 'main'. Pass 'all' to sweep every agent (uses a separate pass per agent). Sessions are matched to session store entries strictly by `agent:<agentId>:` key prefix when the row's agentId column matches.",
         },
         apply: {
           type: "boolean",
@@ -126,13 +126,13 @@ export function createSessionIndexRepairTool() {
       } catch (e) {
         return err(
           "load_sessions_failed",
-          `Could not read sessions.json: ${e instanceof Error ? e.message : String(e)}`,
+          `Could not read the session store: ${e instanceof Error ? e.message : String(e)}`,
         );
       }
 
       const stateDir = getStateDir();
 
-      // GUARD #1: global "sessions.json appears empty" abort.
+      // GUARD #1: global "session store appears empty" abort.
       // If the state dir resolved wrong (e.g. on k8s where the path bug fell
       // back to ~/.openclaw instead of /data/state), loadSessionStore reads
       // an empty/missing tree and returns {}. Without this guard the rest of
@@ -143,7 +143,7 @@ export function createSessionIndexRepairTool() {
       if (totalStoreEntries === 0) {
         return err(
           "sessions_store_empty",
-          `loadSessionStore() returned 0 entries scanning ${stateDir}/agents/*/sessions/sessions.json. Refusing to proceed -- this is the smell of a misconfigured state dir (e.g. on k8s the stateDir should be /data/state, not ~/.openclaw). Run again only after confirming the directory actually has sessions.json files with content.`,
+          `loadSessionStore() returned 0 entries for ${stateDir}/agents/*. Refusing to proceed -- this is the smell of a misconfigured state dir (e.g. on k8s the stateDir should be /data/state, not ~/.openclaw). Run again only after confirming the state dir actually holds session data.`,
         );
       }
 
@@ -152,7 +152,7 @@ export function createSessionIndexRepairTool() {
           ? Array.from(new Set(Object.keys(store).map((k) => parseAgentIdFromKey(k)).filter(Boolean) as string[]))
           : [agentId];
 
-      // GUARD #2: per-agent "sessions.json says zero entries but session_index
+      // GUARD #2: per-agent "the session store says zero entries but session_index
       // disagrees" abort. This is the targeted version of #1: even if some
       // other agent has entries, the agent we're being asked to repair has
       // none -- so the only thing the tool could do is propose nothing and
@@ -183,7 +183,7 @@ export function createSessionIndexRepairTool() {
         if (suspiciousAgents.length > 0) {
           return err(
             "agent_sessions_store_empty",
-            `Agents [${suspiciousAgents.join(", ")}] have rows in session_index but ZERO entries in sessions.json at ${stateDir}/agents/<id>/sessions/sessions.json. Refusing to proceed -- this is the May-2026 hardcoded-homedir bug shape: code resolved the state dir to the wrong path. Confirm getStateDir() is returning /data/state on k8s (or wherever the live sessions live) before retrying.`,
+            `Agents [${suspiciousAgents.join(", ")}] have rows in session_index but ZERO entries in the session store for ${stateDir}/agents/<id>. Refusing to proceed -- this is the May-2026 hardcoded-homedir bug shape: code resolved the state dir to the wrong path. Confirm getStateDir() is returning /data/state on k8s (or wherever the live sessions live) before retrying.`,
           );
         }
         // Otherwise the agent legitimately has no chats yet -- not suspicious,
@@ -304,7 +304,7 @@ export function createSessionIndexRepairTool() {
           skipped: responseSkipped,
           note:
             proposed.length === 0
-              ? "No fixable rows. Either no session_index drift, or every candidate failed the JSONL/sessions.json safety checks."
+              ? "No fixable rows. Either no session_index drift, or every candidate failed the JSONL/session-store safety checks."
               : `Dry run -- nothing written. Review the ${proposed.length} proposed fix(es), then re-call with apply:true to repair. Cap was ${maxFixes}; remainder will need a second call.`,
         });
       }
@@ -345,7 +345,7 @@ export function createSessionIndexRepairTool() {
         },
         applied: proposed,
         skipped: responseSkipped,
-        note: `Repaired ${result.updated} session_index sessionId field(s) in-process. No sessions.json or JSONL changes were made. UI sidebar entries for these chats will resolve on the next refresh.`,
+        note: `Repaired ${result.updated} session_index sessionId field(s) in-process. No session store or JSONL changes were made. UI sidebar entries for these chats will resolve on the next refresh.`,
       });
     },
   };

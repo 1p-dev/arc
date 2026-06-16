@@ -5,7 +5,7 @@
  * window from in-process state (no WebSocket, no API call). Throttled to
  * one real read per 60s per session: subsequent calls inside that window
  * return the cached value with `cached:true` so an agent calling it on
- * every turn doesn't thrash the SQLite + sessions.json reads.
+ * every turn doesn't thrash the SQLite reads.
  *
  * Schema kept minimal so the tool registers tiny in the system prompt --
  * empty `properties`, no descriptive bloat beyond the short name + one

@@ -4,9 +4,9 @@
  * Reads:
  *   - `session_index` row for the per-turn + cumulative token figures
  *     (lastTurnPromptTokens, inputTokens).
- *   - `sessions.json` for the active model id, provider, and the model's
- *     `contextTokens` (the window EasyClaw resolved when the session ran
- *     last). Using the session's own copy of the window keeps us in sync
+ *   - the session store entry for the active model id, provider, and the
+ *     model's `contextTokens` (the window EasyClaw resolved when the session
+ *     ran last). Using the session's own copy of the window keeps us in sync
  *     with whatever the gateway actually decided to use, including any
  *     per-tenant overrides, without re-walking the model catalogues.
  *
@@ -32,9 +32,9 @@ import { loadSessionMeta } from "./tools/debug-utils.js";
 
 export interface SessionContextUsage {
   sessionKey: string;
-  /** Model id reported by `sessions.json` (e.g. `claude-opus-4-8`, `grok-4-1-fast`). */
+  /** Model id reported by the session store entry (e.g. `claude-opus-4-8`, `grok-4-1-fast`). */
   model: string | null;
-  /** Provider reported by `sessions.json` (e.g. `anthropic`, `xai`, `openai-codex`). */
+  /** Provider reported by the session store entry (e.g. `anthropic`, `xai`, `openai-codex`). */
   modelProvider: string | null;
   /**
    * Per-session model override (bare model id). Set the instant the operator
@@ -111,7 +111,7 @@ export async function getSessionContextUsage(
     // Best-effort -- the index row is still useful without the model info.
   }
 
-  // A session that exists in sessions.json but has no index row yet (brand-new
+  // A session that exists in the session store but has no index row yet (brand-new
   // chat, or the first turn after a model switch hasn't completed) still has
   // useful model/override info -- return it with zeroed token figures rather
   // than nothing.

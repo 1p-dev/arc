@@ -141,7 +141,7 @@ export function createSessionsReloadTool() {
     name: "oc_sessions_reload",
     label: "Reload Session Cache",
     description:
-      "Clear the in-process binding cache that maps transcript paths to session keys. Use after a manual edit to sessions.json or when a chat appears to be reading the wrong transcript file. SIGUSR1 does not clear this cache; this tool is what does. Returns the post-clear cache shape so you can confirm size dropped to zero.",
+      "Clear the in-process binding cache that maps transcript paths to session keys. Use after a manual edit to the session store or when a chat appears to be reading the wrong transcript file. SIGUSR1 does not clear this cache; this tool is what does. Returns the post-clear cache shape so you can confirm size dropped to zero.",
     parameters: {
       type: "object",
       properties: {},
@@ -490,7 +490,7 @@ export function createSessionsAdoptTool() {
     name: "oc_sessions_adopt",
     label: "Adopt Session (orphan recovery)",
     description:
-      "Create or restore the sessions.json entry for a sessionKey that has no live entry but has a usable JSONL on disk. Use this for the 'broken chat URL' case where a previous bad bulk edit clobbered the sessions.json entry but the transcript file is still there. Also undeletes the entry if it had a stale deletedAt marker. The tool atomically: creates the entry (or clears deletedAt), drops any stale sessionFile, clears the in-process binding cache, and broadcasts sessions.changed so the UI re-renders. Refuses if the target JSONL is not on disk (pass skipExistenceCheck: true only when you've just renamed an archive into place).",
+      "Create or restore the session store entry for a sessionKey that has no live entry but has a usable JSONL on disk. Use this for the 'broken chat URL' case where a previous bad bulk edit clobbered the session store entry but the transcript file is still there. Also undeletes the entry if it had a stale deletedAt marker. The tool atomically: creates the entry (or clears deletedAt), drops any stale sessionFile, clears the in-process binding cache, and broadcasts sessions.changed so the UI re-renders. Refuses if the target JSONL is not on disk (pass skipExistenceCheck: true only when you've just renamed an archive into place).",
     parameters: {
       type: "object",
       properties: {
@@ -549,7 +549,7 @@ export function createSessionsRestoreFromArchiveTool() {
     name: "oc_sessions_restore_from_archive",
     label: "Restore Session From Archive",
     description:
-      "Restore a chat whose JSONL got archived to .reset.<ts> or .deleted.<ts>. Reads the archive's header to confirm its `id` matches the requested sessionId, refuses if it doesn't. Renames the archive into place at <sessionsDir>/<sessionId>.jsonl, then calls sessions.repoint with create:true so the sessionKey wires up. Refuses if the archive doesn't exist, the derived path already has a file (would clobber), or the header.id doesn't match. Use for Class 2a (sessions.json points at a missing JSONL but a matching archive exists).",
+      "Restore a chat whose JSONL got archived to .reset.<ts> or .deleted.<ts>. Reads the archive's header to confirm its `id` matches the requested sessionId, refuses if it doesn't. Renames the archive into place at <sessionsDir>/<sessionId>.jsonl, then calls sessions.repoint with create:true so the sessionKey wires up. Refuses if the archive doesn't exist, the derived path already has a file (would clobber), or the header.id doesn't match. Use for Class 2a (the session store points at a missing JSONL but a matching archive exists).",
     parameters: {
       type: "object",
       properties: {
@@ -644,7 +644,7 @@ export function createSessionsRestoreFromArchiveTool() {
         });
       } catch (e) {
         // Roll back the rename so we don't leave the FS in an unexpected
-        // state (archive gone, sessions.json unchanged).
+        // state (archive gone, session store unchanged).
         try {
           fs.renameSync(derivedPath, archive);
         } catch {
@@ -666,7 +666,7 @@ export function createSessionsDeleteTool() {
     name: "oc_sessions_delete",
     label: "Delete Session (atomic)",
     description:
-      "Atomically mark a session as deleted across both sessions.json and session_index. Sets `deletedAt`, hides the chat from the UI sidebar, and leaves the transcript JSONL untouched on disk. Use for Class 2 cleanup (chats whose transcript is missing) when the operator has said to tidy them out of the sidebar. NEVER edit sessions.json or session_index by hand for this purpose -- raw edits race the gateway's live writes and corrupt unrelated active sessions. Pass `deleteTranscript: true` to also archive the JSONL (rare; not for Class 2 cleanup).",
+      "Atomically mark a session as deleted across both the session store and session_index. Sets `deletedAt`, hides the chat from the UI sidebar, and leaves the transcript JSONL untouched on disk. Use for Class 2 cleanup (chats whose transcript is missing) when the operator has said to tidy them out of the sidebar. NEVER edit the session store or session_index by hand for this purpose -- raw edits race the gateway's live writes and corrupt unrelated active sessions. Pass `deleteTranscript: true` to also archive the JSONL (rare; not for Class 2 cleanup).",
     parameters: {
       type: "object",
       properties: {

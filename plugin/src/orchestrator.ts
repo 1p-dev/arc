@@ -504,7 +504,7 @@ async function reapZombieRuns(
     if (ageMs < STALE_RUN_GRACE_MS) continue;
     if (tasks.some((t) => t.runId === run.id)) continue;
     // Final gate: a real (even if briefly idle) coordinator would have a
-    // session file on disk. transcriptAgeMs returns null when sessions.json
+    // session entry. transcriptAgeMs returns null when the session store
     // has no entry for the key -- i.e. the spawn never produced a session.
     if (transcriptAgeMs(run.coordinatorSessionKey) !== null) continue;
 

@@ -5,7 +5,7 @@
  * Deliberately thin wrappers over the same in-process functions the gateway
  * already uses -- no reimplementation of model resolution or auth parsing:
  *   - getSessionContextUsage(sessionKey): the model + provider for this session
- *     (read from sessions.json -- the session's modelOverride when the operator
+ *     (read from the session store -- the session's modelOverride when the operator
  *     has switched models, else the model the session last ran with), plus
  *     context-window fullness. Same source that backs oc_context_usage.
  *   - checkOnboardStatus(stateDir) + backfillAccountProfiles(): the configured
