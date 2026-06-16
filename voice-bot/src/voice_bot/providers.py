@@ -305,13 +305,20 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
             # cut-off (2026-06-10). The turn-stop timeout in bot.py was
             # reduced by the same factor (0.8 -> 0.68).
             vad_silence_threshold_secs=1.02,
-            vad_threshold=0.7,
-            # 500ms swallowed short commands: a quick "hang up" or "stop" sits
-            # right at the gate, never commits, and only surfaces when later
-            # speech pushes the segment over the threshold (operator-reported:
-            # the call "just waits there" until you say more). 300ms keeps the
-            # noise filter meaningful while letting two-word commands land.
-            min_speech_duration_ms=300,
+            # Per-frame speech-probability gate (Silero). Raised 0.7 -> 0.85 after
+            # the operator reported the mic always tripping on background noise:
+            # ambient/borderline audio (fan, TV, distant chatter) scores below the
+            # bar and is ignored, while clear speech still clears it. min_speech
+            # was dropped to 200ms so short commands still commit at this gate.
+            vad_threshold=0.85,
+            # Min contiguous speech for a segment to commit. Lowered 300 -> 200:
+            # with vad_threshold raised to 0.8 fewer frames of a quick utterance
+            # clear the bar, so a fast "hang up" no longer accumulated 300ms and
+            # sat as an interim transcript until later speech (operator: "if I say
+            # it slowly it works"). 200ms lets a quick two-word command commit;
+            # the 0.8 threshold still gates ambient noise (it never clears the
+            # bar, regardless of how long it lasts).
+            min_speech_duration_ms=200,
             min_silence_duration_ms=425,
         )
         logger.info(
