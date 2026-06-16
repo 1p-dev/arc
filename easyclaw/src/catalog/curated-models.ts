@@ -1053,21 +1053,6 @@ const ZAI: CuratedModel[] = [
     ZAI_OLDER,
     { input: 0.6, output: 2.2, cacheRead: 0.11, cacheWrite: 0 },
   ),
-  zaiRow(
-    "glm-4.5-air",
-    "GLM-4.5 Air",
-    131_072,
-    98_304,
-    {
-      releasedAt: "2025-07-28",
-      tokenUsage: "low",
-      tagline: "Lightweight, low-cost GLM-4.5 tier",
-      description:
-        "GLM-4.5 Air: the lightweight, low-cost GLM-4.5 tier for high-volume chat. Non-agentic.",
-    },
-    ZAI_OLDER,
-    { input: 0.2, output: 1.1, cacheRead: 0.03, cacheWrite: 0 },
-  ),
 ];
 
 /** Flagship-first curated rows, keyed by catalogue group. */

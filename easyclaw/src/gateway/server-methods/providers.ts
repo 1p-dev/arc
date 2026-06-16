@@ -2,7 +2,10 @@ import { resolveOpenClawAgentDir } from "../../agents/agent-paths.js";
 import { upsertAuthProfile } from "../../agents/auth-profiles.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
 import { discoverProviderModels } from "../../agents/providers/discover.js";
-import { resolveProviderApiKeyFromAuthStore } from "../../agents/providers/discovery-cache.js";
+import {
+  refreshProviderDiscovery,
+  resolveProviderApiKeyFromAuthStore,
+} from "../../agents/providers/discovery-cache.js";
 import { getKnownProvider } from "../../agents/providers/known-providers.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
@@ -157,16 +160,25 @@ export const providersHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
+      const discovery = parsed.value.discovery ?? false;
       upsertProvider({
         id: parsed.value.id,
         type: parsed.value.type,
         baseUrl: parsed.value.baseUrl,
         api: parsed.value.api,
         enabled: parsed.value.enabled ?? true,
-        discovery: parsed.value.discovery ?? false,
+        discovery,
         meta: parsed.value.meta,
         position: parsed.value.position,
       });
+      // A newly enabled discovery provider has no models in the cache yet, and
+      // the background refresh is TTL-gated (up to 5 min), so the picker would
+      // show it empty until the TTL lapsed. Kick an immediate refresh (bypasses
+      // the TTL); discovery-cache then invalidates the model catalogue when it
+      // lands, so the new provider's models appear within seconds.
+      if (discovery) {
+        void refreshProviderDiscovery().catch(() => {});
+      }
       respond(true, { ok: true }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -371,6 +383,12 @@ export const providersHandlers: GatewayRequestHandlers = {
         meta: parsed.value.meta,
         position: parsed.value.position,
       });
+      // Discovery providers: kick an immediate refresh so the connected
+      // provider's models populate the picker within seconds rather than after
+      // the background refresh's TTL (see providers.set for the rationale).
+      if (discovery) {
+        void refreshProviderDiscovery().catch(() => {});
+      }
       respond(true, { ok: true }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
