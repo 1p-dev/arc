@@ -282,8 +282,19 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
 
     // System entry (error / limit / restart / notice) -- carry the typed meta so
     // the converter routes it to the SystemNoticeCard instead of a user bubble.
+    //
+    // Source of truth is the typed `openclawSystem` field on the stored message.
+    // The gateway *core* reader lifts it onto `__openclaw.kind:"system"`, but the
+    // paged history reader (chat.history.page / offset-index reconstruct) and the
+    // live broadcasters only attach {id,seq} and never lift kind:"system" -- they
+    // do preserve the raw `openclawSystem` field, though. So prefer the surfaced
+    // envelope, and fall back to the raw field, so a system notice lands in the
+    // system slot on every wire path rather than rendering as a user bubble.
     if (ocMeta?.kind === "system") {
       const systemMeta = readSystemEntryMeta(ocMeta.system);
+      if (systemMeta) entry.system = systemMeta;
+    } else {
+      const systemMeta = readSystemEntryMeta((msg as Record<string, unknown>).openclawSystem);
       if (systemMeta) entry.system = systemMeta;
     }
 

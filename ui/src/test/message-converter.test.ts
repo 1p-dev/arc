@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { convertToThreadMessages, type RawChatMessage } from "@/lib/message-converter";
+import { convertToThreadMessages, mapRawChatMessages, type RawChatMessage } from "@/lib/message-converter";
 
 describe("message-converter compaction handling", () => {
   it("routes a compaction marker to a system divider item carrying the entry id", () => {
@@ -49,6 +49,62 @@ describe("message-converter compaction handling", () => {
       .filter((m) => m.role === "system")
       .map((m) => (m.metadata?.custom as { compaction?: { id?: string } } | undefined)?.compaction?.id);
     expect(ids).toEqual(["c1", "c2"]);
+  });
+});
+
+describe("message-converter system entries", () => {
+  it("routes a system-notice to the system slot from the raw openclawSystem field (no __openclaw.kind)", () => {
+    // The paged history reader (chat.history.page) and the live broadcasters
+    // attach only {id,seq} and never lift kind:"system" -- but they preserve the
+    // raw openclawSystem field. The UI must still route the notice to the system
+    // slot from that typed field, not render it as a user bubble.
+    const raw = [
+      {
+        role: "user",
+        content: "[system] Voice call started: replies on this session are now spoken aloud.",
+        openclawSystem: {
+          type: "system-notice",
+          severity: "info",
+          forwardToModel: true,
+          rollupKey: "voice:call-started",
+          data: { source: "voice", event: "call-started" },
+        },
+        __openclaw: { seq: 7 },
+      },
+    ];
+    const mapped = mapRawChatMessages(raw);
+    expect(mapped[0].system?.type).toBe("system-notice");
+    expect(mapped[0].system?.severity).toBe("info");
+
+    const out = convertToThreadMessages(mapped);
+    expect(out).toHaveLength(1);
+    expect(out[0].role).toBe("system");
+    // The [system] prefix is stripped for display; the model still reads it.
+    expect(out[0].content).toBe(
+      "Voice call started: replies on this session are now spoken aloud.",
+    );
+    const custom = out[0].metadata?.custom as { system?: { type?: string } } | undefined;
+    expect(custom?.system?.type).toBe("system-notice");
+  });
+
+  it("routes via the surfaced __openclaw.kind:'system' envelope when present", () => {
+    const raw = [
+      {
+        role: "user",
+        content: "[system] Surface attached: site-assist panel.",
+        __openclaw: { seq: 9, kind: "system", system: { type: "system-notice", severity: "info" } },
+      },
+    ];
+    const out = convertToThreadMessages(mapRawChatMessages(raw));
+    expect(out[0].role).toBe("system");
+    expect(out[0].content).toBe("Surface attached: site-assist panel.");
+  });
+
+  it("leaves an ordinary user message untouched (no openclawSystem)", () => {
+    const out = convertToThreadMessages(
+      mapRawChatMessages([{ role: "user", content: "just a normal message", __openclaw: { seq: 3 } }]),
+    );
+    expect(out[0].role).toBe("user");
   });
 });
 
