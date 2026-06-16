@@ -681,7 +681,15 @@ export async function handleOpenAiHttpRequest(
 
   const payload = coerceRequest(handled.body);
   const stream = Boolean(payload.stream);
-  const model = typeof payload.model === "string" ? payload.model : "openclaw";
+  // A blank/omitted model means "defer to the gateway" -- it is NOT a request
+  // for the main agent. openai_compat callers like Fold send no model, and those
+  // must route to the passthrough agent (cheap, tool-less, no system prompt),
+  // never main. Default to passthrough here instead of a bogus "openclaw" model
+  // id, which parses to no agent and falls through to the main fallback.
+  const model =
+    typeof payload.model === "string" && payload.model.trim()
+      ? payload.model
+      : "agent:passthrough";
   const user = typeof payload.user === "string" ? payload.user : undefined;
   // Tag for per-client usage attribution (Fold's memory indexer, claw CLI, etc).
   const clientTag = resolveClientUsageTag(req);
