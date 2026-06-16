@@ -1,3 +1,5 @@
+import { discoverProviderModels } from "../../agents/providers/discover.js";
+import { resolveProviderApiKeyFromAuthStore } from "../../agents/providers/discovery-cache.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
 import {
@@ -19,6 +21,7 @@ import {
   validateProvidersSetOrderParams,
   validateProvidersSetParams,
   validateProvidersTestParams,
+  validateProvidersDiscoverParams,
 } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -52,6 +55,44 @@ function parseProviderPayload(raw: unknown):
     return { ok: false, message: `invalid provider: ${parsed.error.message}` };
   }
   return { ok: true, value: parsed.data };
+}
+
+/**
+ * Resolve the connection to probe/discover from an `{ id }` (a stored provider)
+ * or an `{ provider }` (an unsaved, credential-gated payload). Shared by
+ * `providers.test` and `providers.discover` so the id/inline resolution lives in
+ * one place. Returns the provider id too (the discover path needs it to look up
+ * the stored credential).
+ */
+function resolveProviderTarget(p: {
+  id?: string;
+  provider?: unknown;
+}):
+  | { ok: true; providerId: string; target: { type: string; api?: string; baseUrl?: string } }
+  | { ok: false; message: string } {
+  if (p.provider !== undefined) {
+    const parsed = parseProviderPayload(p.provider);
+    if (!parsed.ok) {
+      return { ok: false, message: parsed.message };
+    }
+    return {
+      ok: true,
+      providerId: parsed.value.id,
+      target: { type: parsed.value.type, api: parsed.value.api, baseUrl: parsed.value.baseUrl },
+    };
+  }
+  if (p.id) {
+    const stored = getProvider(p.id);
+    if (!stored) {
+      return { ok: false, message: `unknown provider: ${p.id}` };
+    }
+    return {
+      ok: true,
+      providerId: stored.id,
+      target: { type: stored.type, api: stored.api, baseUrl: stored.baseUrl },
+    };
+  }
+  return { ok: false, message: "needs an id or a provider" };
 }
 
 export const providersHandlers: GatewayRequestHandlers = {
@@ -209,37 +250,52 @@ export const providersHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const p = params as { id?: string; provider?: unknown };
     // Probe an unsaved connection (UI "Test" before save) or a stored one by id.
-    let target: { type: string; api?: string; baseUrl?: string } | undefined;
-    if (p.provider !== undefined) {
-      const parsed = parseProviderPayload(p.provider);
-      if (!parsed.ok) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, parsed.message));
-        return;
-      }
-      target = { type: parsed.value.type, api: parsed.value.api, baseUrl: parsed.value.baseUrl };
-    } else if (p.id) {
-      const stored = getProvider(p.id);
-      if (!stored) {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider: ${p.id}`),
-        );
-        return;
-      }
-      target = { type: stored.type, api: stored.api, baseUrl: stored.baseUrl };
-    } else {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "providers.test needs an id or a provider"),
-      );
+    const resolved = resolveProviderTarget(params as { id?: string; provider?: unknown });
+    if (!resolved.ok) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, resolved.message));
       return;
     }
     try {
-      respond(true, { result: await probeProviderConnection(target) }, undefined);
+      respond(true, { result: await probeProviderConnection(resolved.target) }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  "providers.discover": async ({ params, respond }) => {
+    if (!validateProvidersDiscoverParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid providers.discover params: ${formatValidationErrors(
+            validateProvidersDiscoverParams.errors,
+          )}`,
+        ),
+      );
+      return;
+    }
+    const p = params as { id?: string; provider?: unknown; apiKey?: string };
+    const resolved = resolveProviderTarget(p);
+    if (!resolved.ok) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, resolved.message));
+      return;
+    }
+    // A just-entered key (pre-save UI confirm step) wins; otherwise resolve the
+    // stored key from auth-profiles. Either way the key is used only for this
+    // discovery fetch and is never persisted.
+    const apiKey =
+      typeof p.apiKey === "string" && p.apiKey.trim()
+        ? p.apiKey.trim()
+        : resolveProviderApiKeyFromAuthStore(resolved.providerId);
+    try {
+      respond(
+        true,
+        { result: await discoverProviderModels(resolved.target, { apiKey }) },
+        undefined,
+      );
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

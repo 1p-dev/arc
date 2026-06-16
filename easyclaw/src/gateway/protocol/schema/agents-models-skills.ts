@@ -302,6 +302,22 @@ export const ProvidersTestParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+export const ProvidersDiscoverParamsSchema = Type.Object(
+  {
+    /** Discover a stored provider's models by id, or pass an unsaved `provider`. */
+    id: Type.Optional(NonEmptyString),
+    provider: Type.Optional(Type.Unknown()),
+    /**
+     * A just-entered key for the pre-save confirm step. Used ONLY for this
+     * discovery fetch and NEVER persisted -- the store credential-gate still
+     * rejects any key inside `provider`. Omit it to discover a stored provider
+     * with its auth-profiles key.
+     */
+    apiKey: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
+
 export const ModelsListResultSchema = Type.Object(
   {
     models: Type.Array(ModelChoiceSchema),

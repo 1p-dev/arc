@@ -70,6 +70,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "providers.list",
     "providers.get",
     "providers.test",
+    // Side-effect-free model discovery for the add-provider confirm step. READ
+    // like providers.test: it persists nothing, and the key it sends only ever
+    // goes to the operator-supplied/stored endpoint (no privilege escalation).
+    "providers.discover",
     "tools.catalog",
     "agents.list",
     "agent.identity.get",

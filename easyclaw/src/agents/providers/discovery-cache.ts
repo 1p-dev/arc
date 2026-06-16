@@ -87,6 +87,17 @@ export function getDiscoveredModels(providerId: string): ModelDefinitionConfig[]
   return cache.get(providerId)?.models ?? [];
 }
 
+/**
+ * Resolve ONE provider's api key from the canonical auth-profiles store, for the
+ * synchronous `providers.discover` RPC (the Settings -> Providers confirm step).
+ * Same source + fail-open semantics as the background refresh (`realResolveApiKeys`):
+ * `undefined` when the provider has no stored api_key, on any error, or under
+ * VITEST (where `realResolveApiKeys` short-circuits to `{}`).
+ */
+export function resolveProviderApiKeyFromAuthStore(providerId: string): string | undefined {
+  return realResolveApiKeys()[normalizeProviderId(providerId)];
+}
+
 /** discovery=true, enabled providers worth discovering (fail-open to []). */
 function discoverableProviders(): ProviderRecord[] {
   try {

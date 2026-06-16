@@ -115,6 +115,7 @@ export type ProvidersDeleteParams = SchemaType<"ProvidersDeleteParams">;
 export type ProvidersSetEnabledParams = SchemaType<"ProvidersSetEnabledParams">;
 export type ProvidersSetOrderParams = SchemaType<"ProvidersSetOrderParams">;
 export type ProvidersTestParams = SchemaType<"ProvidersTestParams">;
+export type ProvidersDiscoverParams = SchemaType<"ProvidersDiscoverParams">;
 export type SkillsStatusParams = SchemaType<"SkillsStatusParams">;
 export type ToolsCatalogParams = SchemaType<"ToolsCatalogParams">;
 export type ToolCatalogProfile = SchemaType<"ToolCatalogProfile">;

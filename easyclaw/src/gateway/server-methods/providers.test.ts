@@ -162,4 +162,62 @@ describe("providers.* handlers", () => {
       | undefined;
     expect(payload?.result).toMatchObject({ reachable: true, modelCount: 1 });
   });
+
+  it("discover errors when given neither id nor provider", async () => {
+    const { respond, run } = call("providers.discover", {});
+    await run();
+    expect(ok(respond)?.[0]).toBe(false);
+    expect(ok(respond)?.[2]?.message).toMatch(/needs an id or a provider/);
+  });
+
+  it("discover errors for an unknown stored id", async () => {
+    const { respond, run } = call("providers.discover", { id: "ghost" });
+    await run();
+    expect(ok(respond)?.[0]).toBe(false);
+    expect(ok(respond)?.[2]?.message).toMatch(/unknown provider/);
+  });
+
+  it("discover rejects a credential field inside the provider payload", async () => {
+    const { respond, run } = call("providers.discover", {
+      provider: { id: "x", type: "openai_compat", baseUrl: "http://h/v1", apiKey: "sk-secret" },
+    });
+    await run();
+    expect(ok(respond)?.[0]).toBe(false);
+    expect(ok(respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+  });
+
+  it("discover returns the live model ids for a stored connection", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ data: [{ id: "alpha" }, { id: "beta" }] }), {
+            status: 200,
+          }),
+      ),
+    );
+    await call("providers.set", {
+      provider: { id: "m5", type: "openai_compat", baseUrl: "http://h/v1", discovery: true },
+    }).run();
+    const disc = call("providers.discover", { id: "m5" });
+    await disc.run();
+    const payload = ok(disc.respond)?.[1] as { result?: { models?: string[] } } | undefined;
+    expect(payload?.result?.models).toEqual(["alpha", "beta"]);
+  });
+
+  it("discover sends a just-entered apiKey for an unsaved provider (pre-save confirm)", async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ data: [{ id: "gpt-x" }] }), { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const disc = call("providers.discover", {
+      provider: { id: "new", type: "openai_compat", baseUrl: "http://h/v1" },
+      apiKey: "sk-just-typed",
+    });
+    await disc.run();
+    const payload = ok(disc.respond)?.[1] as { result?: { models?: string[] } } | undefined;
+    expect(payload?.result?.models).toEqual(["gpt-x"]);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer sk-just-typed");
+  });
 });

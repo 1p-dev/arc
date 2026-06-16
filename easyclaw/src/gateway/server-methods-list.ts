@@ -55,6 +55,7 @@ const BASE_METHODS = [
   "providers.setEnabled",
   "providers.setOrder",
   "providers.test",
+  "providers.discover",
   "tools.catalog",
   "agents.list",
   "agents.create",

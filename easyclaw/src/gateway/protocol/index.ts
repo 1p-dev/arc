@@ -173,6 +173,8 @@ import {
   ProvidersSetOrderParamsSchema,
   type ProvidersTestParams,
   ProvidersTestParamsSchema,
+  type ProvidersDiscoverParams,
+  ProvidersDiscoverParamsSchema,
   type NodeDescribeParams,
   NodeDescribeParamsSchema,
   type NodeEventParams,
@@ -472,6 +474,9 @@ export const validateProvidersSetOrderParams = ajv.compile<ProvidersSetOrderPara
 );
 export const validateProvidersTestParams =
   ajv.compile<ProvidersTestParams>(ProvidersTestParamsSchema);
+export const validateProvidersDiscoverParams = ajv.compile<ProvidersDiscoverParams>(
+  ProvidersDiscoverParamsSchema,
+);
 export const validateSkillsStatusParams = ajv.compile<SkillsStatusParams>(SkillsStatusParamsSchema);
 export const validateToolsCatalogParams = ajv.compile<ToolsCatalogParams>(ToolsCatalogParamsSchema);
 export const validateSkillsBinsParams = ajv.compile<SkillsBinsParams>(SkillsBinsParamsSchema);

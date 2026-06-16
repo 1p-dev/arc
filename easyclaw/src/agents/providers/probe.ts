@@ -31,7 +31,7 @@ export interface ProbeResult {
   error?: string;
 }
 
-type ProbeInput = { type: string; api?: string; baseUrl?: string };
+export type ProbeInput = { type: string; api?: string; baseUrl?: string };
 
 /**
  * Resolve the endpoint to probe, or null when there is nothing operator-set to
