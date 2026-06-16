@@ -428,15 +428,13 @@ export function buildAllowedModelSet(params: {
 }
 
 // Curated models the gateway owns unconditionally for dispatch (anthropic /
-// openai / openai-codex). This is exactly what the boot injector writes to
-// EVERY config today (inject-curated-models.ts PROVIDER_SPECS), so merging it
-// below is behaviour-neutral while inject runs -- the config rows dedup it
-// straight back out. Once the scrub stops writing those rows, this snapshot is
-// what keeps the configured catalogue (and the non-directive allowlist path in
-// auto-reply/reply/model-selection.ts) populated with curated models. Google
-// and cloud-ollama are deliberately excluded: inject only writes them
-// conditionally (credential / operator-added provider), so merging them
-// unconditionally would NOT be neutral; their dispatch comes from the per-run
+// openai / openai-codex), sourced from curated-models.ts (THE one catalogue).
+// The boot injector that used to write these rows into every config is REMOVED;
+// this snapshot is what keeps the configured catalogue (and the non-directive
+// allowlist path in auto-reply/reply/model-selection.ts) populated with curated
+// models. Google and cloud-ollama are deliberately excluded: they are only
+// useful with a credential, so merging them unconditionally would advertise
+// dead ids; their dispatch comes from the per-run
 // registry instead.
 const CURATED_CONFIGURED_SNAPSHOT: readonly CuratedModel[] = [
   ...CURATED.anthropic,

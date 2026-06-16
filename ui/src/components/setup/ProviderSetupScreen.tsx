@@ -54,6 +54,15 @@ interface ProviderDef {
     baseUrl: string;
     api: string;
   };
+  /**
+   * Connect through the CENTRALISED providers store (providers.connect) instead
+   * of an env var: the key goes to auth-profiles and the connection to the
+   * providers store. The gateway fills base URL / api / discovery mode from its
+   * KNOWN_PROVIDERS registry, so the UI only passes the id + store `type`. A
+   * curated built-in (e.g. zai) connects discovery:false and shows its CURATED
+   * model list; see easyclaw/src/agents/providers/known-providers.ts.
+   */
+  connect?: { type: string };
 }
 
 /** Provider IDs that use subsidised subscription pricing (not per-token API billing). */
@@ -197,6 +206,21 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     placeholder: "xai-...",
     defaultModel: "xai/grok-4.3",
   },
+  {
+    // Built-in Z.AI provider. Connects through the centralised providers store
+    // (providers.connect), so the gateway registers the CURATED GLM catalogue
+    // (glm-5 + the graded older tiers) rather than the operator hand-typing a
+    // base URL. To get the FULL live model list instead, add z.ai as a custom
+    // "Other" OpenAI-compatible provider (that path discovers all of /models).
+    id: "zai",
+    name: "Z.AI (GLM)",
+    description: "Built-in Z.AI — curated GLM models (GLM-5, GLM-4.x)",
+    color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]",
+    auth: "api-key",
+    placeholder: "Z.AI API key",
+    defaultModel: "zai/glm-5",
+    connect: { type: "openai_compat" },
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -319,7 +343,9 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
 
   const isOther = selected?.id === "__other";
   const envVarName = isOther ? customEnvVar.trim() : selected?.envVar ?? "";
-  const canSaveKey = (envVarName.length > 0 || !!selected?.providerConfig) && apiKey.trim().length > 0;
+  const canSaveKey =
+    (envVarName.length > 0 || !!selected?.providerConfig || !!selected?.connect) &&
+    apiKey.trim().length > 0;
   const canSaveToken = tokenValue.trim().length > 0;
 
   // Auto-select provider on mount when initialProviderId is set.
@@ -401,6 +427,46 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       }
       const configPayload = configRes.payload as { config?: Record<string, unknown>; hash?: string };
       const baseHash = configPayload.hash;
+
+      // Centralised connection path (providers.connect): key -> auth-profiles +
+      // connection -> providers store, in one admin-gated call. The gateway
+      // fills base URL / api and picks the discovery mode (curated built-ins =>
+      // discovery:false, curated catalogue) from KNOWN_PROVIDERS, so the UI
+      // passes only the id + store type. Used by the built-in Z.AI card; the
+      // env-var path below stays for the legacy direct-API cards.
+      if (selected?.connect) {
+        const connectRes = await gw.request("providers.connect", {
+          provider: { id: selected.id, type: selected.connect.type },
+          apiKey: apiKey.trim(),
+        });
+        if (!connectRes.ok) {
+          throw new Error(connectRes.error?.message ?? "Failed to connect provider");
+        }
+        // Point the default model at the just-connected provider under the same
+        // rule as the env-var path below.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const currentPrimary = (configPayload.config as any)?.agents?.defaults?.model?.primary;
+        if (selected.defaultModel && (!currentPrimary || !embedded || forceDefaultOnConnect)) {
+          const patchParams: Record<string, unknown> = {
+            raw: JSON.stringify({
+              agents: { defaults: { model: { primary: selected.defaultModel } } },
+            }),
+            acknowledged_skills_loaded: true,
+          };
+          if (baseHash) {
+            patchParams.baseHash = baseHash;
+          }
+          const patchRes = await gw.request("config.patch", patchParams);
+          if (!patchRes.ok) {
+            throw new Error(patchRes.error?.message ?? "Failed to set default model");
+          }
+        }
+        // Flush so discovery/catalogue rebuilds and models.list exposes the
+        // newly connected provider without a restart.
+        await gw.request("models.flushCaches", {}).catch(() => {});
+        setPhase("restarting");
+        return;
+      }
 
       const patch: Record<string, unknown> = {};
 

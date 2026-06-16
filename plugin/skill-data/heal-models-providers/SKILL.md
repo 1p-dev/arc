@@ -1,6 +1,6 @@
 ---
 name: heal-models-providers
-description: "What the model/provider catalogue actually is on this platform — where the truth lives (config + auth-profiles + plugin-curated provider hooks), the in-memory and on-disk caches that sit in front of it, and the one tool that flushes every one of them without a restart. Load when a model or provider looks wrong in the picker, the agent, or a run: a retired/removed model still listed, 'Unknown model: <provider>/<id>', a just-refreshed or just-connected credential not taking effect, a catalogue or config edit not showing, or a removed provider that won't disappear. Also covers 'is the LLM/provider down?' — a per-provider status-page list to tell an upstream outage apart from a local cache/config fault when a whole provider's models start failing. Includes a common-problems table."
+description: "What the model/provider catalogue actually is on this platform — where the truth lives (the gateway's baked-in curated catalogue + auth-profiles + config/providers-store connections), the in-memory caches that sit in front of it, and the one tool that flushes every one of them without a restart. Load when a model or provider looks wrong in the picker, the agent, or a run: a retired/removed model still listed, 'Unknown model: <provider>/<id>', a just-refreshed or just-connected credential not taking effect, a catalogue or config edit not showing, or a removed provider that won't disappear. Also covers 'is the LLM/provider down?' — a per-provider status-page list to tell an upstream outage apart from a local cache/config fault when a whole provider's models start failing. Includes a common-problems table."
 color: amber
 emoji: "♻️"
 vibe: Models and providers are config + auth on disk, wrapped in caches. When a cache disagrees with disk, the operator sees a stale or phantom model. Flush the caches; don't invent models that aren't there.
@@ -17,19 +17,55 @@ disable-model-invocation: true
 
 A model the operator can pick or an agent can run is the product of three on-disk sources, read through several caches. A "wrong model" report is almost always a cache disagreeing with disk, OR disk itself being wrong. Decide which before acting.
 
-## The three sources of truth (on disk)
+## The sources of truth
 
-1. **`openclaw.json` → `models.providers.<provider>.models[]`** — config-declared models. The plugin injects curated rows here for `anthropic`, `openai`, `openai-codex`, `cloud-ollama` so their default models stay dispatchable (see `inject-curated-models`; the row data is authored once in the plugin's `easy-models/catalog.ts`). A model present here is dispatchable; a model *referenced* (a session pin, or a Model Router chain — routing rules/lists live in the gateway's routing store, not config; see the `routing` tool) but not present anywhere resolves to `Unknown model: <provider>/<id>`.
-2. **`auth-profiles.json`** (canonical: `agents/default/agent/auth-profiles.json`, symlinked from every agent) — the credentials. A provider with no usable profile is "not connected"; its models should not be offered.
-3. **Plugin-curated provider hooks** (`easy-models` extension, `registerProvider`) — these own `xai` and `google` entirely at runtime (not in config) and curate `anthropic`/`openai`/`openai-codex` on top of config. `augmentModelCatalog` adds the curated set; `suppressBuiltInModel` hides everything outside it. This is why a provider's raw `/v1/models` list (full of dated snapshots and retired aliases) is NOT what the picker shows — the curated set is.
+1. **The curated catalogue — baked into the deployed gateway.** The curated models
+   (anthropic / openai / openai-codex / google / xai / cloud-ollama / **zai**) are
+   defined inside the gateway build, NOT in any file on this instance. A curated id
+   resolves with NO config row, and the picker (`models` tool / `models.list`) shows
+   it with its grades + metadata. **You cannot add, remove, or re-grade a curated
+   model on the instance** — that is a gateway code change + redeploy, not a heal
+   action; escalate it. (Curated rows used to be written into `openclaw.json`; that
+   is gone — don't go looking for them there.) A model *referenced* (a session pin, a
+   Model Router chain — routing lives in the gateway's routing store, see the `routing`
+   tool) but not in the curated catalogue or any connected provider resolves to
+   `Unknown model: <provider>/<id>`.
+2. **`auth-profiles.json`** (canonical: `agents/default/agent/auth-profiles.json`,
+   symlinked from every agent) — the credentials. A provider with no usable profile is
+   "not connected"; its models should not be offered. A built-in provider can be
+   connected from a KEY ALONE — the Settings → Providers card, or the `providers.connect`
+   RPC — and the gateway fills its endpoint and chooses curated vs live-discovery, so
+   no base URL is hand-typed.
+3. **`openclaw.json` → `models.providers.<provider>.models[]`** — config-declared
+   connection + models. For curated brands this is mostly EMPTY now (their models come
+   from the gateway, source #1); a leftover `models.providers.<curated-provider>` block
+   is legacy cruft that leaks retired ids into the picker — remove it. Operator-pointed
+   CUSTOM providers live in the gateway providers store (connection only).
 
-**Custom (operator-pointed) providers are a fourth, live source.** A provider in the gateway providers store with `discovery: true` (ollama / openai_compat / vllm / sglang -- any endpoint the operator pointed at, not a curated brand) carries NO curated or config model list. Its models are fetched live from the endpoint (`/models`, or ollama `/api/tags`) and held in the discovery cache, so for these the source of truth is the endpoint itself and `models.providers.<id>.models[]` is empty by design -- do NOT "fix" a missing model by hand-adding it to config. The synchronous `providers.discover` RPC (what the Settings → Providers add screen's Test calls) probes that list with the credential; a flush makes the background discovery cache re-run.
+**The picker shows a CURATED SUBSET, not the raw `/v1/models`** — and it shows exactly
+what dispatch will run (display == dispatch). The gateway prunes each provider's
+bundled/live list down to the curated ids (xai's full Grok list, Google's live /models,
+z.ai's onboard-preset flash/-v rows), so a provider's noisy raw model list — full of
+dated snapshots and retired aliases — is never what you see. xai and zai are pruned only
+when that provider has a credential.
+
+**Custom (operator-pointed) providers are a live source.** A provider in the gateway
+providers store with `discovery: true` (ollama / openai_compat / vllm / sglang -- any
+endpoint the operator pointed at, not a curated brand) carries NO curated or config model
+list. Its models are fetched live from the endpoint (`/models`, or ollama `/api/tags`) and
+held in the discovery cache, so the source of truth is the endpoint itself and
+`models.providers.<id>.models[]` is empty by design -- do NOT "fix" a missing model by
+hand-adding it to config. The synchronous `providers.discover` RPC (what the Settings →
+Providers add screen's Test calls) probes that list with the credential; a flush makes the
+background discovery cache re-run. NOTE the deliberate split: a z.ai endpoint added as a
+custom "Other" OpenAI-compatible provider shows ALL its discovered models, whereas the
+BUILT-IN Z.AI provider shows only the curated GLM set.
 
 Key consequence: **the picker and the dispatch resolver can disagree.** If a stale config row or a cache lists a model that the curation suppresses from dispatch, the operator can *pick* it and then get `Unknown model` on send. The fix is to make them agree — usually by flushing caches, sometimes by removing a stale config row.
 
 ## Curated metadata on each row (capabilities, recommended, usage)
 
-Curated rows in `easy-models/catalog.ts` carry, beyond dispatch fields, the metadata that drives selection and the pickers (all flow over `models.list` to the UI and the `models` tool):
+Each curated row carries, beyond dispatch fields, the metadata that drives selection and the pickers — all of it flows over `models.list` to the UI and the `models` tool, so read it there:
 
 - **`capabilities`** — role grades, each `native|limited|unsupported`. The KEY one is **`agentic`**: `limited` means the model cannot reliably drive autonomous tool-using loops (a coding specialist, a weak/small tier, a vision model, a no-thinking model). Such a model is warned in pickers and never chosen as an implicit routing default. Other keys grade `tool-use` / `coding` / `reasoning` / `vision` / `chat` / `passthrough`. Every curated row gets an explicit `agentic` grade (`native` is defaulted in the projection; rows override to `limited`).
 - **`recommended`** — exactly one per provider; the provider's default pick, what the implicit default leads with.
@@ -37,14 +73,14 @@ Curated rows in `easy-models/catalog.ts` carry, beyond dispatch fields, the meta
 - **`releasedAt` / `tagline` / `description`** — display metadata (picker sort, the one-liner, the expanded detail).
 - **`subscription`** (DERIVED, not a row field) — whether the model is plan-billed on this instance. Computed from provider + connected credential (openai-codex and cloud-ollama always; anthropic/xai only when connected via OAuth subscription; API-key providers never). The `models` tool reports it per row; routing must strongly prefer `subscription: true` models — per-token routes need explicit operator consent.
 
-To change any of these, edit the row in `easy-models/catalog.ts` (single source) and redeploy the plugin; the boot inject reconciles existing config rows. The strict rules for the `agentic` grade live in that file's header — read them before re-grading.
+These are fixed in the gateway build (dispatch + display read the same source), so changing a grade or adding a model is a gateway code change + redeploy — NOT something to do on the instance. On the instance you can only READ them (the `models` tool) and route around them.
 
 ## The caches in front of the truth
 
 All of these are cleared in one shot by `oc_flush_model_caches` (below):
 
-- **Gateway, in-memory:** auth-profile snapshots, the model catalog, provider runtime hooks, the plugin manifest registry, model pricing, and the per-provider model caches. These reload from disk on the next request after a flush.
-- **Plugin, on disk:** the `easy-models` curated-catalogue cache (`~/.openclaw/<provider>-catalog.json`), keyed by a curated-signature + a 6-hour TTL. A live provider-side change (e.g. a new Grok model) can be masked by a same-signature cache until flushed.
+- **Gateway, in-memory:** auth-profile snapshots, the model catalogue, provider runtime hooks, the plugin manifest registry, model pricing, the per-provider model caches, and the custom-provider discovery cache. These reload from disk / re-discover on the next request after a flush. The custom-provider discovery cache also self-invalidates the model catalogue when it lands new models, so a custom provider re-appears within a few seconds of a gateway restart without a manual flush.
+- There is no plugin-side on-disk catalogue cache any more — curated display data comes straight from the gateway catalogue. If you find stale `~/.openclaw/<provider>-catalog.json` files on an older host, they are harmless leftovers (nothing reads them).
 
 ## The tool
 
@@ -108,8 +144,8 @@ A provider-wide failure is NOT a cache problem; flushing will not help. Converse
 | Retired/removed model still in the picker | Cache holds the old catalogue, OR a stale `models.providers.<provider>` row still declares it | `oc_flush_model_caches`. If it persists, check `openclaw.json` for a stale provider block / pin declaring it and remove that, then flush again. |
 | "Unknown model: `<provider>/<id>`" on send | The id is referenced (pin / fallback / default / a leaked picker row) but absent from every source, or suppressed from dispatch | Don't flush first. Find the reference (`agents.defaults.model`, per-agent model, a stale `models.providers` row) and repoint it to a real curated id; remove leaked rows. Then flush. |
 | Just refreshed/connected a credential, still failing | In-memory auth snapshot is stale | `oc_flush_model_caches` (re-auth/refresh already flush, so this is the manual catch-up). Confirm the on-disk token is valid before assuming a deeper fault. |
-| Catalogue/config edit not visible | Gateway in-memory caches or the easy-models disk cache are stale | `oc_flush_model_caches`. The easy-models disk cache can mask a same-signature change for up to its TTL; the flush deletes it. |
-| New provider-side model (e.g. a new Grok) not appearing | easy-models curated set doesn't include it yet (curation is deliberate — it filters the noisy `/v1/models` list), or its disk cache is warm | First confirm it should be curated (it may be an intentionally-excluded snapshot). If it should appear, it needs adding to the curated list (a code change), not just a flush. |
+| Config edit (e.g. removed a stale provider block) not visible | Gateway in-memory caches are stale | `oc_flush_model_caches`. Curated changes are NOT config — they need a gateway redeploy, not a flush. |
+| New provider-side model (e.g. a new Grok) not appearing | The curated set doesn't include it yet (curation is deliberate — it filters the noisy `/v1/models` list) | First confirm it should be curated (it may be an intentionally-excluded snapshot). If it should appear, it needs adding to the curated catalogue — a gateway code change + redeploy, not a flush. |
 | A custom (OpenAI-compatible / Ollama) provider the operator added shows no models, or the wrong ones | Its models come live from the endpoint, not config or curation — so the endpoint's `/models` (or ollama `/api/tags`) is unreachable, the key was rejected (401/403), or the discovery cache is stale | Confirm reachability + key via the add screen's Test (the `providers.discover` probe) or by curling the endpoint; once it returns models, `oc_flush_model_caches` so discovery re-runs. Do NOT hand-add models to `models.providers.<id>` — discovery owns that list (it is empty by design). |
 
 ## Auto-compaction availability differs by provider
@@ -139,5 +175,5 @@ The operator-facing UI gauge in the composer reads `lastTurnPromptTokens / model
 ## Guardrails
 
 - Flushing is cheap and safe — no restart, no dropped connections. Prefer it over "Restart Gateway" for any model/provider staleness.
-- Never hand-edit `openclaw.json`, `auth-profiles.json`, or a `<provider>-catalog.json` cache on a running gateway to "fix" a model — raw edits race the gateway's writers. Correct the source through the proper path, then flush.
+- Never hand-edit `openclaw.json` or `auth-profiles.json` on a running gateway to "fix" a model — raw edits race the gateway's writers. Correct the source through the proper path (a config tool, an auth action, a provider connect), then flush.
 - A flush is not a fix for a missing credential or a genuinely-absent model. If the picker is empty for a provider, that provider is not connected — that's an auth task, not a cache task.

@@ -1,14 +1,16 @@
 // Register the curated providers into a freshly built per-run ModelRegistry so
 // curated model ids resolve via registry.find() with NO openclaw.json row.
 //
-// This is model-system v2 stage 2: dispatch resolving curated models from the
-// gateway catalogue instead of from the rows the boot injector writes into
-// openclaw.json. While the injector still runs it is behaviour-neutral for
-// users -- model resolution checks inline config rows first
-// (resolveExplicitModelWithRegistry), so those still win; this registration is
-// the path that takes over once the injector is removed (stage 7). It is a
-// per-run concern because the ModelRegistry is rebuilt fresh for every
-// resolveModel(Async) (see pi-model-discovery.ts discoverModels).
+// THE ONE PATH (dispatch source for curated models). The old boot injector that
+// wrote curated rows into openclaw.json is REMOVED (replaced by the connection
+// scrub, plugin/src/scrub-curated-models.boot.ts); THIS registration is now how
+// a curated id dispatches. It reads the single source of truth, curated-
+// models.ts, via toModelDefinition. A pre-scrub inline config row still wins
+// resolution first (resolveExplicitModelWithRegistry) -- a deliberate transition
+// seam, dead once every tenant is scrubbed -- but no new curated source is
+// written anywhere. It is a per-run concern because the ModelRegistry is rebuilt
+// fresh for every resolveModel(Async) (see pi-model-discovery.ts discoverModels,
+// which the DISPLAY catalogue now also builds from).
 //
 // Side effect, by design: registerProvider FULL-REPLACES a provider's models in
 // the registry (model-registry.js applyProviderConfig), so for these providers
@@ -43,9 +45,10 @@ interface CuratedRegistryProvider {
   apiKey?: string;
 }
 
-// The fixed-connection curated providers the boot injector also writes
-// unconditionally (mirror of inject-curated-models PROVIDER_SPECS). xai carries
-// no `api` and dispatches through its bundled provider, so it is not registered.
+// The fixed-connection curated providers, registered unconditionally (their
+// auth resolves via auth-profiles, so registering them keyless is safe). The
+// credential-gated providers (google / cloud-ollama / xai / zai) are pushed
+// below only when a real credential exists -- see registerCuratedProviders.
 const CURATED_REGISTRY_PROVIDERS: readonly CuratedRegistryProvider[] = [
   {
     id: "anthropic",
@@ -96,10 +99,39 @@ const CLOUD_OLLAMA_REGISTRY_PROVIDER: CuratedRegistryProvider = {
   api: "ollama",
   rows: CURATED.cloudOllama,
 };
+// Z.AI (GLM). Gated on a zai credential like google -- with no key a GLM id
+// would resolve via registry.find() and then fail auth, where today it falls
+// through to the dynamic/fallback path. The bundled zai extension owns real
+// dispatch (endpoint selection, tool-stream, auth via the zai:default
+// auth-profile), so the registered apiKey stays the inert sentinel and the
+// baseUrl is the Global endpoint -- a registry.find() fallback connection only;
+// the extension's onboard config (with the operator's actual endpoint) wins
+// resolution first via inline-config precedence.
+const ZAI_REGISTRY_PROVIDER: CuratedRegistryProvider = {
+  id: "zai",
+  baseUrl: "https://api.z.ai/api/paas/v4",
+  api: "openai-completions",
+  rows: CURATED.zai,
+};
+// xAI (Grok). Like zai, dispatch flows through the bundled xai provider
+// extension (OAuth subscription auth); these connection facts mirror it
+// (api.x.ai/v1, openai-completions) so registering is behaviour-neutral and
+// makes the SAME registry drive both display and registry.find dispatch. Gated
+// on a xai credential (env or the xai:default auth-profile).
+const XAI_REGISTRY_PROVIDER: CuratedRegistryProvider = {
+  id: "xai",
+  baseUrl: "https://api.x.ai/v1",
+  api: "openai-completions",
+  rows: CURATED.xai,
+};
 
 export interface CuratedProviderRegistrationOptions {
   /** Register the curated google models. Gate on a real google credential. */
   registerGoogle?: boolean;
+  /** Register the curated xAI Grok models. Gate on a real xai credential. */
+  registerXai?: boolean;
+  /** Register the curated Z.AI GLM models. Gate on a real zai credential. */
+  registerZai?: boolean;
   /**
    * The operator's cloud-ollama API key, read from the credentials file (the
    * scrub migrates it out of openclaw.json). When non-empty, the curated
@@ -147,6 +179,12 @@ export function registerCuratedProviders(
   const providers: CuratedRegistryProvider[] = [...CURATED_REGISTRY_PROVIDERS];
   if (options?.registerGoogle) {
     providers.push(GOOGLE_REGISTRY_PROVIDER);
+  }
+  if (options?.registerXai) {
+    providers.push(XAI_REGISTRY_PROVIDER);
+  }
+  if (options?.registerZai) {
+    providers.push(ZAI_REGISTRY_PROVIDER);
   }
   const cloudOllamaApiKey = options?.cloudOllamaApiKey?.trim();
   if (cloudOllamaApiKey) {

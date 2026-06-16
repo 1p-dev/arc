@@ -1,0 +1,116 @@
+// KNOWN built-in providers -- THE ONE PLACE that maps a built-in provider id to
+// its connection facts (type / api / base URL / default model). It lets the UI
+// key-entry path and the agent `providers` tool mint a first-class store
+// connection from a KEY ALONE: the operator (or agent) supplies the api key and
+// picks the provider; the base URL, api adapter and store type are filled from
+// here, never hand-typed.
+//
+// `curated` is the load-bearing flag for HOW the model list is sourced:
+//   - curated:true  -- the provider's models live in curated-models.ts and
+//     dispatch via the per-run curated registration (register-curated-
+//     providers.ts). It connects with discovery:FALSE: the curated catalogue
+//     drives the picker, and a live /models scan would OVERRIDE that curated set
+//     (registerDiscoveredProviders runs after registerCuratedProviders). So a
+//     curated built-in shows its CURATED list, exactly like xai.
+//   - curated:false -- an aggregator / endpoint with no curated catalogue (e.g.
+//     OpenRouter). It connects with discovery:TRUE so its live /models populate
+//     the picker (all of them) -- the "regular OpenAI-compatible provider" path.
+//
+// This is the connection half of the model/provider centralisation: ONE source
+// for models (curated-models.ts) and ONE registry for built-in connections
+// (here). Do not scatter per-provider endpoint constants across the UI again.
+
+export interface KnownProvider {
+  /** Canonical provider id (matches the dispatch + auth-profile provider id). */
+  id: string;
+  /** Human label for the UI card. */
+  displayName: string;
+  /** Providers-store `type` (free-form connection tag). */
+  type: string;
+  /** Dispatch adapter (matches the curated catalogue / bundled provider). */
+  api: string;
+  /** Default connection base URL. */
+  baseUrl: string;
+  /** The provider's default model ref (for seeding the active model on connect). */
+  defaultModel?: string;
+  /** See the file header: true => curated list (discovery off); false => live /models. */
+  curated: boolean;
+  /** Env var(s) that also carry this provider's key (display/help only). */
+  envVars?: readonly string[];
+}
+
+export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
+  anthropic: {
+    id: "anthropic",
+    displayName: "Anthropic",
+    type: "anthropic",
+    api: "anthropic-messages",
+    baseUrl: "https://api.anthropic.com",
+    defaultModel: "claude-opus-4-8",
+    curated: true,
+    envVars: ["ANTHROPIC_API_KEY"],
+  },
+  openai: {
+    id: "openai",
+    displayName: "OpenAI",
+    type: "openai",
+    api: "openai-responses",
+    baseUrl: "https://api.openai.com/v1",
+    defaultModel: "gpt-5.5",
+    curated: true,
+    envVars: ["OPENAI_API_KEY"],
+  },
+  "openai-codex": {
+    id: "openai-codex",
+    displayName: "OpenAI Codex",
+    type: "openai-codex",
+    api: "openai-codex-responses",
+    baseUrl: "https://chatgpt.com/backend-api",
+    defaultModel: "gpt-5.5",
+    curated: true,
+  },
+  google: {
+    id: "google",
+    displayName: "Google Gemini",
+    type: "google",
+    api: "google-generative-ai",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+    defaultModel: "gemini-3.1-pro-preview",
+    curated: true,
+    envVars: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+  },
+  xai: {
+    id: "xai",
+    displayName: "xAI (Grok)",
+    type: "xai",
+    api: "openai-completions",
+    baseUrl: "https://api.x.ai/v1",
+    defaultModel: "grok-4.3",
+    curated: true,
+    envVars: ["XAI_API_KEY"],
+  },
+  zai: {
+    id: "zai",
+    displayName: "Z.AI",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://api.z.ai/api/paas/v4",
+    defaultModel: "glm-5",
+    curated: true,
+    envVars: ["ZAI_API_KEY", "Z_AI_API_KEY"],
+  },
+  openrouter: {
+    id: "openrouter",
+    displayName: "OpenRouter",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://openrouter.ai/api/v1",
+    curated: false,
+    envVars: ["OPENROUTER_API_KEY"],
+  },
+};
+
+/** Look up a known built-in provider by id (case-insensitive). */
+export function getKnownProvider(id: string): KnownProvider | undefined {
+  return KNOWN_PROVIDERS[id.toLowerCase().trim()];
+}

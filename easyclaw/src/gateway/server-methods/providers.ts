@@ -3,6 +3,7 @@ import { upsertAuthProfile } from "../../agents/auth-profiles.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
 import { discoverProviderModels } from "../../agents/providers/discover.js";
 import { resolveProviderApiKeyFromAuthStore } from "../../agents/providers/discovery-cache.js";
+import { getKnownProvider } from "../../agents/providers/known-providers.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
 import {
@@ -308,11 +309,17 @@ export const providersHandlers: GatewayRequestHandlers = {
 
   // Connect a provider in ONE admin-gated step: store the api key in
   // auth-profiles (via the fail-safe locked writer -- never inline, never in the
-  // connection) and save the connection with discovery:true so its model list
-  // stays live. This is what lets an agent connect a provider from chat with a
-  // key the operator supplied, instead of the operator hand-entering it in the
-  // browser. The `provider` payload is still credential-gated; the key rides as
-  // the separate `apiKey` param.
+  // connection) and save the connection. This is what lets an agent (or the UI
+  // key-entry card) connect a provider from a key the operator supplied, instead
+  // of the operator hand-entering base URL / api / model. The `provider` payload
+  // is still credential-gated; the key rides as the separate `apiKey` param.
+  //
+  // Connection facts + discovery mode come from the KNOWN_PROVIDERS registry
+  // when the caller omits them: a known CURATED built-in (zai, anthropic, ...)
+  // connects discovery:FALSE so the curated catalogue drives its model list (a
+  // /models scan would override the curated set); an aggregator / unknown
+  // provider defaults discovery:TRUE so its live /models populate the picker. An
+  // explicit caller value always wins.
   "providers.connect": async ({ params, respond }) => {
     if (!validateProvidersConnectParams(params)) {
       respond(
@@ -340,6 +347,11 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
     try {
       const providerId = normalizeProviderId(parsed.value.id);
+      const known = getKnownProvider(providerId);
+      // A known curated built-in drives its model list from curated-models.ts,
+      // so connect it discovery:false; everything else defaults discovery:true
+      // (live /models). Explicit caller value wins.
+      const discovery = parsed.value.discovery ?? (known ? !known.curated : true);
       // 1) Key -> auth-profiles (the fail-safe locked writer; the dispatch path
       //    resolves a custom provider's key from here first).
       upsertAuthProfile({
@@ -347,14 +359,15 @@ export const providersHandlers: GatewayRequestHandlers = {
         credential: buildApiKeyCredential(providerId, apiKey),
         agentDir: resolveOpenClawAgentDir(),
       });
-      // 2) Connection -> providers store, discovery on so the model list is live.
+      // 2) Connection -> providers store. Base URL / api fall back to the
+      //    KNOWN_PROVIDERS registry so a built-in connects from a key alone.
       upsertProvider({
         id: parsed.value.id,
         type: parsed.value.type,
-        baseUrl: parsed.value.baseUrl,
-        api: parsed.value.api,
+        baseUrl: parsed.value.baseUrl ?? known?.baseUrl,
+        api: parsed.value.api ?? known?.api,
         enabled: parsed.value.enabled ?? true,
-        discovery: parsed.value.discovery ?? true,
+        discovery,
         meta: parsed.value.meta,
         position: parsed.value.position,
       });

@@ -386,6 +386,14 @@ function resolveConfiguredFallbackModel(params: {
   });
 }
 
+// THE ONE PATH (dispatch side). Resolves a model to RUN against the per-run
+// registry built by pi-model-discovery.discoverModels (curated-models.ts +
+// custom-URL discovered). The picker/display side (model-catalog.ts
+// loadModelCatalog) builds from that SAME registry, so what you can see is what
+// you can run. Order below is a deliberate transition seam: an inline
+// cfg.models.providers row wins first (pre-scrub configs), then the registry
+// (curated/discovered), then the plugin dynamic hook, then configured fallback.
+// Don't add another model source -- register it in discoverModels instead.
 export function resolveModelWithRegistry(params: {
   provider: string;
   modelId: string;

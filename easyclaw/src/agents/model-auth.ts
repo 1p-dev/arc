@@ -273,6 +273,12 @@ export type ResolvedProviderAuth = {
   mode: "api-key" | "oauth" | "token" | "aws-sdk";
 };
 
+// THE ONE PATH (auth side). CREDENTIALS resolve here, SEPARATELY from the model
+// registry: model resolution (model.ts / pi-model-discovery.ts) decides WHAT to
+// run from curated-models.ts + the providers store; this decides HOW to
+// authenticate it (auth-profiles -> env -> inline -> synthetic/aws). The curated
+// registration uses an inert key precisely because real auth is layered here.
+// A connection's credential lives in auth-profiles, never in curated-models.ts.
 export async function resolveApiKeyForProvider(params: {
   provider: string;
   cfg?: OpenClawConfig;

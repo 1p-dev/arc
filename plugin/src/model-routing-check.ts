@@ -1,8 +1,9 @@
 // Boot-time scan that rewrites stale model-routing pins in openclaw.json
 // to the provider's current flagship.
 //
-// The curated id lists exported from inject-curated-models.ts are the source of
-// truth for what's currently "available". Anything pinned in
+// The curated id lists exported from curated-models.ts (THE single catalogue;
+// the old inject-curated-models.ts is removed) are the source of truth for
+// what's currently "available". Anything pinned in
 // agents.defaults.model.*, agents.list[*].*, channels.modelByChannel.*,
 // compaction.model, heartbeat.model, etc. that references a curated
 // provider but a model id not in that provider's CURATED_* list is

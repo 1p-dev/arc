@@ -1,3 +1,4 @@
+import { CURATED, toModelEntry } from "../catalog/curated-models.js";
 import { type OpenClawConfig, loadConfig } from "../config/config.js";
 import type { ModelCapabilityGrade } from "../config/types.models.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -281,34 +282,62 @@ export async function loadModelCatalog(params?: {
       const agentDir = resolveOpenClawAgentDir();
       const { shouldSuppressBuiltInModel } = await loadModelSuppression();
       logStage("catalog-deps-ready");
-      const { join } = await import("node:path");
       const authStorage = piSdk.discoverAuthStorage(agentDir);
       logStage("auth-storage-ready");
-      const registry = new (piSdk.ModelRegistry as unknown as {
-        new (
-          authStorage: unknown,
-          modelsFile: string,
-        ):
-          | Array<DiscoveredModel>
-          | {
-              getAll: () => Array<DiscoveredModel>;
-            };
-      })(authStorage, join(agentDir, "models.json"));
+      // THE ONE PATH -- display == dispatch. Build the SAME per-run registry the
+      // dispatch hot path resolves against (pi-model-discovery.discoverModels):
+      // curated providers from curated-models.ts (anthropic/openai/codex always,
+      // google/cloud-ollama credential-gated) PLUS custom-URL providers'
+      // discovered models from the providers store + discovery cache. Before
+      // model-system v2 this built a bare `new ModelRegistry(authStorage,
+      // models.json)` that knew ONLY pi's bundled providers + models.json rows,
+      // so (a) curated ids appeared in the picker ONLY because the easy-models
+      // augment hook re-projected them, and (b) custom-discovered providers
+      // (providers.connect / discovery:true, e.g. a z.ai endpoint) dispatched
+      // fine but were INVISIBLE in the picker. Building via discoverModels closes
+      // both gaps in one place. Do NOT add a second, display-only registry or a
+      // per-provider catalog hook -- that fragmentation is exactly what this
+      // unification removed. See easyclaw/src/catalog/curated-models.ts.
+      const registry = piSdk.discoverModels(authStorage, agentDir) as unknown as {
+        getAll: () => Array<DiscoveredModel>;
+      };
       logStage("registry-ready");
-      const entries = Array.isArray(registry) ? registry : registry.getAll();
+      const entries = registry.getAll();
       logStage("registry-read", `entries=${entries.length}`);
-      // Config rows by provider::id. A model can exist BOTH in pi's bundled
-      // registry (discovered below, no curated metadata) and as a curated
-      // config row (capabilities, display name, releasedAt/tagline/
-      // description). The discovered entry wins the slot -- the merge later
-      // drops the config row as a duplicate -- so the curated fields must be
-      // OVERLAID here or e.g. Haiku never shows its Limited Reasoning grade.
-      const configuredByKey = new Map<string, ModelCatalogEntry>();
+      // Display metadata to OVERLAY onto the registry rows, keyed provider::id.
+      // The registry projection (toModelDefinition / toRegistryModels) carries
+      // only DISPATCH fields (id/name/api/cost/context/reasoning/input), so the
+      // picker's display metadata -- tagline, capability grades, release date,
+      // recommended flag, token-usage tier -- comes from the curated catalogue
+      // here, via the SAME toModelEntry projection the picker used to receive
+      // through the (now deleted) easy-models augment hook. Two-layer overlay:
+      //   1. the curated catalogue (curated-models.ts) for every curated id, and
+      //   2. operator config rows (models.providers[].models[]) layered ON TOP,
+      //      so a hand-authored row still wins over a curated default.
+      // A discovered registry row that matches neither stays as-is (e.g. a custom
+      // z.ai endpoint's models -- shown with their discovered name + context).
+      const metaByKey = new Map<string, ModelCatalogEntry>();
+      for (const rows of Object.values(CURATED)) {
+        for (const model of rows) {
+          const projected = toModelEntry(model);
+          metaByKey.set(`${projected.provider.toLowerCase()}::${projected.id.toLowerCase()}`, {
+            id: projected.id,
+            name: projected.name,
+            provider: projected.provider,
+            contextWindow: projected.contextWindow,
+            reasoning: projected.reasoning,
+            input: projected.input,
+            capabilities: normalizeConfiguredCapabilities(projected.capabilities),
+            releasedAt: projected.releasedAt,
+            tagline: projected.tagline,
+            description: projected.description,
+            recommended: projected.recommended,
+            tokenUsage: projected.tokenUsage,
+          });
+        }
+      }
       for (const entry of readConfiguredOptInProviderModels(cfg)) {
-        configuredByKey.set(
-          `${entry.provider.toLowerCase()}::${entry.id.toLowerCase()}`,
-          entry,
-        );
+        metaByKey.set(`${entry.provider.toLowerCase()}::${entry.id.toLowerCase()}`, entry);
       }
       for (const entry of entries) {
         const id = String(entry?.id ?? "").trim();
@@ -322,7 +351,7 @@ export async function loadModelCatalog(params?: {
         if (shouldSuppressBuiltInModel({ provider, id, config: cfg })) {
           continue;
         }
-        const curated = configuredByKey.get(`${provider.toLowerCase()}::${id.toLowerCase()}`);
+        const curated = metaByKey.get(`${provider.toLowerCase()}::${id.toLowerCase()}`);
         // Display name: a REAL discovered name wins (operator-configured rows
         // like kilocode keep the registry's label); the curated config name
         // only replaces a bare id-as-name (the injected-row case, e.g.

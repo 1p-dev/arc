@@ -41,16 +41,14 @@ vi.mock("../plugins/provider-runtime.runtime.js", () => ({
 }));
 
 function mockPiDiscoveryModels(models: unknown[]) {
+  // loadModelCatalog now builds via discoverModels (the dispatch path), so the
+  // stub exposes that instead of the bare ModelRegistry constructor.
   __setModelCatalogImportForTest(
     async () =>
       ({
         discoverAuthStorage: () => ({}),
         AuthStorage: class {},
-        ModelRegistry: class {
-          getAll() {
-            return models;
-          }
-        },
+        discoverModels: () => ({ getAll: () => models }),
       }) as unknown as PiSdkModule,
   );
 }
@@ -98,20 +96,18 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
           ({
             discoverAuthStorage: () => ({}),
             AuthStorage: class {},
-            ModelRegistry: class {
-              getAll() {
-                return [
-                  { id: "gpt-4.1", name: "GPT-4.1", provider: "openai" },
-                  {
-                    get id() {
-                      throw new Error("boom");
-                    },
-                    provider: "openai",
-                    name: "bad",
+            discoverModels: () => ({
+              getAll: () => [
+                { id: "gpt-4.1", name: "GPT-4.1", provider: "openai" },
+                {
+                  get id() {
+                    throw new Error("boom");
                   },
-                ];
-              }
-            },
+                  provider: "openai",
+                  name: "bad",
+                },
+              ],
+            }),
           }) as unknown as PiSdkModule,
       );
 
@@ -229,6 +225,28 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     } finally {
       __setModelCatalogAugmentForTest();
     }
+  });
+
+  it("overlays curated catalogue metadata onto a registry row with no config row or augment hook", async () => {
+    // The keystone: display reads the SAME discoverModels registry as dispatch,
+    // which registers curated providers as bare dispatch rows (no tagline /
+    // capability grades). Those must be enriched from the curated catalogue
+    // here -- the job the easy-models augment hook used to do. augment is mocked
+    // to [] (top-of-file vi.mock) and there is NO config row, so a pass proves
+    // the curated-catalogue overlay alone carries the picker metadata.
+    mockPiDiscoveryModels([{ id: "glm-5", provider: "zai", name: "glm-5" }]);
+
+    const result = await loadModelCatalog({ config: {} as OpenClawConfig });
+
+    const glm5 = result.find((m) => m.provider === "zai" && m.id === "glm-5");
+    expect(glm5).toBeTruthy();
+    // Bare registry name ("glm-5") replaced by the curated display name.
+    expect(glm5?.name).toBe("GLM-5");
+    expect(glm5?.tagline).toBe("Z.ai's GLM-5 flagship for agentic coding");
+    expect(glm5?.recommended).toBe(true);
+    expect(glm5?.tokenUsage).toBe("average");
+    // glm-5 is an agentic driver (no override) and text-only.
+    expect(glm5?.capabilities).toEqual({ agentic: "native", vision: "unsupported" });
   });
 
   it("surfaces capabilities and display metadata from configured provider models", async () => {

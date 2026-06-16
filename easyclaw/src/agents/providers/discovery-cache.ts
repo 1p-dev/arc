@@ -147,12 +147,14 @@ export function refreshProviderDiscovery(opts?: {
   // Resolve provider keys ONCE per refresh (one auth-store read), not per fetch.
   const apiKeys = (opts?.resolveApiKeys ?? realResolveApiKeys)();
   refreshInFlight = (async () => {
+    let changed = false;
     for (const rec of providers) {
       try {
         const apiKey = apiKeys[normalizeProviderId(rec.id)];
         const models = await discoverForProvider(rec, discover, apiKey);
         if (models.length > 0) {
           cache.set(rec.id, { models, fetchedAt: stamp });
+          changed = true;
         }
       } catch (err) {
         log.warn(
@@ -161,6 +163,23 @@ export function refreshProviderDiscovery(opts?: {
       }
     }
     lastRefreshAt = stamp;
+    // Invalidate the DISPLAY catalogue when discovery lands new models. The
+    // per-run dispatch registry rebuilds every call so it picks the cache up on
+    // its own, but loadModelCatalog (models.list / the picker) memoises its
+    // result -- so a models.list that ran while this cache was still cold (the
+    // window right after a gateway restart, before the boot warm-up finishes)
+    // would otherwise pin a discovery=true provider at 0 models until the next
+    // unrelated flush. Resetting here lets the next models.list rebuild warm.
+    // Lazy import breaks the model-catalog -> pi-model-discovery -> discovery-
+    // cache require cycle. No thrash: refresh runs at most per REFRESH_TTL_MS.
+    if (changed) {
+      try {
+        const { resetModelCatalogCache } = await import("../model-catalog.js");
+        resetModelCatalogCache();
+      } catch {
+        // best-effort: a failed invalidation just defers to the next flush.
+      }
+    }
   })();
   const done = refreshInFlight;
   void done.finally(() => {

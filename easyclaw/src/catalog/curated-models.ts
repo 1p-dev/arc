@@ -17,6 +17,16 @@
 // the router's implicit default both rely on it). The picker re-sorts by
 // release date.
 //
+// ANTI-REGRESSION (model-system v2, the reason this is centralised): curated
+// model data has exactly ONE home -- this file. Dispatch registers from it
+// (register-curated-providers.ts) and the picker overlays from it
+// (model-catalog.ts loadModelCatalog). Do NOT reintroduce a parallel catalogue,
+// an `augmentModelCatalog` hook that invents rows, a boot config-injector, or a
+// hand-synced id->metadata map. Adding a model is a one-line edit HERE; it then
+// appears in dispatch AND the picker with no other change. The display/dispatch
+// split that made custom providers invisible (and curated models lose their
+// grades) was removed precisely so we never chase this across files again.
+//
 // Every row is FULLY fleshed out: real context windows, cost, capability
 // grades, release date, tagline (one-liner under the model in the chat
 // picker) and description (expandable detail in the model adder). These flow
@@ -450,14 +460,23 @@ const CODEX: CuratedModel[] = [
 // alias). grok-4.3 context per https://docs.x.ai/developers/models/grok-4.3:
 // 1,000,000 tokens, always-on reasoning. grok-build-0.1 has no published
 // window, so it stays at the conservative 256k default.
+// xAI (Grok). Dispatch flows through the bundled xai provider extension
+// (easyclaw/extensions/xai -- OAuth subscription auth, openai-completions
+// adapter at https://api.x.ai/v1). These rows ALSO register into the per-run
+// registry (register-curated-providers.ts, gated on a xai credential) so the
+// SAME registry drives both display and registry.find dispatch -- no augment
+// hook, no exception. `api` + `cost` are what make a row registerable; the
+// values mirror the extension's connection (api.x.ai/v1, openai-completions).
 const XAI: CuratedModel[] = [
   {
     id: "grok-4.3",
     name: "Grok 4.3",
     recommended: true,
     provider: "xai",
+    api: "openai-completions",
     reasoning: true,
     input: ["text", "image"],
+    cost: { input: 1.25, output: 2.5, cacheRead: 0.31, cacheWrite: 0 },
     contextWindow: 1_000_000,
     maxTokens: 64_000,
     releasedAt: "2026-05-06",
@@ -472,8 +491,10 @@ const XAI: CuratedModel[] = [
     id: "grok-build-0.1",
     name: "Grok Build 0.1",
     provider: "xai",
+    api: "openai-completions",
     reasoning: true,
     input: ["text", "image"],
+    cost: { input: 0.2, output: 1.5, cacheRead: 0.02, cacheWrite: 0 },
     contextWindow: 256_000,
     maxTokens: 64_000,
     releasedAt: "2026-05-20",
@@ -921,6 +942,164 @@ const CLOUD_OLLAMA: CuratedModel[] = [
   ),
 ];
 
+// ── Z.AI (GLM family; dispatch via the bundled zai provider extension) ──────
+// The bundled provider extension (easyclaw/extensions/zai) owns DISPATCH:
+// endpoint selection (Global / CN / Coding-Plan), API-key auth (zai:default),
+// tool-stream wrapping, and the glm-5 forward-compat resolver. These curated
+// rows are the DISPLAY + grading layer: they give the picker Z.AI's CURATED
+// model list and register the ids for registry.find() resolution -- gated on a
+// real zai credential (see register-curated-providers.ts / resolveCurated
+// ProviderGates). easy-models' zai SUPPRESS hook prunes any non-curated id
+// (e.g. the onboard preset's glm-*-flash / -v rows) down to exactly this set,
+// the same way xai/google are pruned to their curated subset.
+//
+// IMPORTANT -- two distinct ways to connect Z.AI, by design:
+//   * the BUILT-IN zai provider (this curated path)  -> shows THIS curated list.
+//   * a REGULAR OpenAI-compatible custom provider pointed at a z.ai base URL
+//     (providers.connect / discovery:true, a different provider id) -> shows
+//     ALL of that endpoint's /models live, NOT this subset (the suppress hook
+//     keys on provider==="zai" only, so a custom id is never pruned).
+//
+// Agentic grading (operator rule: restrict OLDER GLM to chat use, NON-agentic):
+// glm-5 / 5.1 / 5.2 drive agent loops (native, the default); glm-5-turbo (a
+// fast/cheap tier) and every 4.x model are chat-capable but NOT agentic
+// drivers here, so they carry agentic:"limited" + chat:"native".
+const ZAI_DEFAULT_COST = { input: 1, output: 3.2, cacheRead: 0.2, cacheWrite: 0 } as const;
+// agentic:"limited" + chat:"native": the shared grade for the older / fast GLM
+// tiers (every 4.x model and glm-5-turbo). Chat-capable, not an agentic driver.
+const ZAI_OLDER: CuratedModel["capabilities"] = { agentic: "limited", chat: "native" };
+const zaiRow = (
+  id: string,
+  name: string,
+  contextWindow: number,
+  maxTokens: number,
+  meta: CuratedModelMeta,
+  capabilities?: CuratedModel["capabilities"],
+  cost: CuratedModel["cost"] = { ...ZAI_DEFAULT_COST },
+  recommended?: boolean,
+): CuratedModel => ({
+  id,
+  name,
+  provider: "zai",
+  api: "openai-completions",
+  reasoning: true,
+  input: ["text"],
+  cost,
+  contextWindow,
+  maxTokens,
+  capabilities,
+  ...(recommended ? { recommended: true } : {}),
+  ...meta,
+});
+
+const ZAI: CuratedModel[] = [
+  zaiRow(
+    "glm-5",
+    "GLM-5",
+    202_800,
+    131_100,
+    {
+      releasedAt: "2026-02-25",
+      tokenUsage: "average",
+      tagline: "Z.ai's GLM-5 flagship for agentic coding",
+      description:
+        "GLM-5: Z.ai's flagship GLM model with a ~200k-token context, tuned for agentic software engineering and tool use. The default Z.AI pick.",
+    },
+    undefined,
+    { ...ZAI_DEFAULT_COST },
+    true,
+  ),
+  zaiRow("glm-5.2", "GLM-5.2", 202_800, 131_100, {
+    releasedAt: "2026-05-26",
+    tokenUsage: "average",
+    tagline: "Latest GLM-5-series flagship from Z.ai",
+    description:
+      "GLM-5.2: the newest GLM-5-series flagship, refining GLM-5.1's agentic coding and reasoning over the same ~200k-token context.",
+  }),
+  zaiRow("glm-5.1", "GLM-5.1", 202_800, 131_100, {
+    releasedAt: "2026-04-07",
+    tokenUsage: "average",
+    tagline: "Z.ai flagship tuned for agentic engineering",
+    description:
+      "GLM-5.1 (7 Apr 2026): Z.ai's 756B-parameter flagship with a ~200k-token context, tuned for agentic software engineering with markedly stronger coding than GLM-5. State-of-the-art 58.4% on SWE-bench Pro.",
+  }),
+  zaiRow(
+    "glm-5-turbo",
+    "GLM-5 Turbo",
+    202_800,
+    131_100,
+    {
+      releasedAt: "2026-02-25",
+      tokenUsage: "low",
+      tagline: "Faster, cheaper GLM-5 for high-volume chat",
+      description:
+        "GLM-5 Turbo: a faster, cheaper GLM-5 tier for high-volume chat and single-shot work. Not tuned to drive long agent loops.",
+    },
+    ZAI_OLDER,
+    { input: 1.2, output: 4, cacheRead: 0.24, cacheWrite: 0 },
+  ),
+  zaiRow(
+    "glm-4.7",
+    "GLM-4.7",
+    204_800,
+    131_072,
+    {
+      releasedAt: "2026-01-20",
+      tokenUsage: "low",
+      tagline: "Previous-generation GLM flagship",
+      description:
+        "GLM-4.7: the previous-generation GLM flagship with a ~200k-token context. Capable for chat and coding, but superseded by GLM-5 for agentic work.",
+    },
+    ZAI_OLDER,
+    { input: 0.6, output: 2.2, cacheRead: 0.11, cacheWrite: 0 },
+  ),
+  zaiRow(
+    "glm-4.6",
+    "GLM-4.6",
+    204_800,
+    131_072,
+    {
+      releasedAt: "2025-10-01",
+      tokenUsage: "low",
+      tagline: "Older GLM generation; capable chat model",
+      description:
+        "GLM-4.6: an older GLM generation with a ~200k-token context. Fine for chat; not an agentic driver here.",
+    },
+    ZAI_OLDER,
+    { input: 0.6, output: 2.2, cacheRead: 0.11, cacheWrite: 0 },
+  ),
+  zaiRow(
+    "glm-4.5",
+    "GLM-4.5",
+    131_072,
+    98_304,
+    {
+      releasedAt: "2025-07-28",
+      tokenUsage: "low",
+      tagline: "Earlier GLM model for everyday chat",
+      description:
+        "GLM-4.5: an earlier GLM model with a 128k-token context. Chat-capable, non-agentic.",
+    },
+    ZAI_OLDER,
+    { input: 0.6, output: 2.2, cacheRead: 0.11, cacheWrite: 0 },
+  ),
+  zaiRow(
+    "glm-4.5-air",
+    "GLM-4.5 Air",
+    131_072,
+    98_304,
+    {
+      releasedAt: "2025-07-28",
+      tokenUsage: "low",
+      tagline: "Lightweight, low-cost GLM-4.5 tier",
+      description:
+        "GLM-4.5 Air: the lightweight, low-cost GLM-4.5 tier for high-volume chat. Non-agentic.",
+    },
+    ZAI_OLDER,
+    { input: 0.2, output: 1.1, cacheRead: 0.03, cacheWrite: 0 },
+  ),
+];
+
 /** Flagship-first curated rows, keyed by catalogue group. */
 export const CURATED = {
   anthropic: ANTHROPIC,
@@ -929,6 +1108,7 @@ export const CURATED = {
   xai: XAI,
   google: GOOGLE,
   cloudOllama: CLOUD_OLLAMA,
+  zai: ZAI,
 } as const;
 
 // ── Temporarily disabled ─────────────────────────────────────────────────────
@@ -977,3 +1157,4 @@ export const CURATED_ANTHROPIC_MODELS: readonly string[] = CURATED.anthropic.map
 export const CURATED_OPENAI_MODELS: readonly string[] = CURATED.openai.map((m) => m.id);
 export const CURATED_CODEX_MODELS: readonly string[] = CURATED.codex.map((m) => m.id);
 export const CURATED_CLOUD_OLLAMA_MODELS: readonly string[] = CURATED.cloudOllama.map((m) => m.id);
+export const CURATED_ZAI_MODELS: readonly string[] = CURATED.zai.map((m) => m.id);

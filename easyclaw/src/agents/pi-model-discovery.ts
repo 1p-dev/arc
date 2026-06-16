@@ -168,6 +168,8 @@ function readCloudOllamaApiKey(): string | undefined {
 // dispatch). Fail-open: any error => fixed providers only.
 function resolveCuratedProviderGates(agentDir: string): {
   registerGoogle: boolean;
+  registerXai: boolean;
+  registerZai: boolean;
   cloudOllamaApiKey?: string;
 } {
   let registerGoogle = false;
@@ -177,15 +179,41 @@ function resolveCuratedProviderGates(agentDir: string): {
       break;
     }
   }
+  // xai gate: env key or the xai:default auth-profile (OAuth subscription OR
+  // XAI_API_KEY). With no credential, grok ids fall through to the bundled xai
+  // provider's dynamic resolution, exactly as before this registration existed.
+  let registerXai = (process.env.XAI_API_KEY ?? "").trim().length > 0;
+  // zai gate (Global / CN / Coding-Plan all share the zai:default profile):
+  // env key or a zai auth-profile (the bundled extension's auth writes
+  // zai:default; the "z-ai" alias is also accepted). Same fail-open shape as
+  // google -- with no credential, GLM ids fall through to the dynamic path.
+  let registerZai = false;
+  for (const envVar of ["ZAI_API_KEY", "Z_AI_API_KEY"]) {
+    if ((process.env[envVar] ?? "").trim().length > 0) {
+      registerZai = true;
+      break;
+    }
+  }
   try {
     const credentials = resolvePiCredentials(agentDir);
     if (!registerGoogle && credentials.google) {
       registerGoogle = true;
     }
+    if (!registerXai && credentials.xai) {
+      registerXai = true;
+    }
+    if (!registerZai && (credentials.zai || credentials["z-ai"])) {
+      registerZai = true;
+    }
   } catch {
-    // fail-open: fall back to the env-only google gate
+    // fail-open: fall back to the env-only gates
   }
-  return { registerGoogle, cloudOllamaApiKey: readCloudOllamaApiKey() };
+  return {
+    registerGoogle,
+    registerXai,
+    registerZai,
+    cloudOllamaApiKey: readCloudOllamaApiKey(),
+  };
 }
 
 // Compatibility helpers for pi-coding-agent 0.50+ (discover* helpers removed).
@@ -252,6 +280,16 @@ function registerDiscoveredProviders(registry: Pick<PiModelRegistry, "registerPr
   }
 }
 
+// THE ONE PATH. This builds the per-run model registry shared by BOTH surfaces:
+//   - DISPATCH: resolveModelWithRegistry (model.ts) resolves a model to run.
+//   - DISPLAY:  loadModelCatalog (model-catalog.ts) builds models.list / the
+//               picker via this SAME function, then overlays curated display
+//               metadata. (It used to build a bare `new ModelRegistry(...)`,
+//               which is why custom-discovered providers were invisible.)
+// Models therefore come from exactly two registrations below -- curated
+// (curated-models.ts) + custom-URL discovered (providers store + discovery
+// cache). Do NOT add a third source, a display-only registry, or a per-provider
+// catalog hook; that fragmentation is what the model-system v2 unification removed.
 export function discoverModels(authStorage: PiAuthStorage, agentDir: string): PiModelRegistry {
   const registry = new PiModelRegistryClass(authStorage, path.join(agentDir, "models.json"));
   // Register the curated providers from the gateway catalogue so curated model

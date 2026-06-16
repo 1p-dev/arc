@@ -34,11 +34,9 @@ export function mockCatalogImportFailThenRecover() {
     return {
       discoverAuthStorage: () => ({}),
       AuthStorage: class {},
-      ModelRegistry: class {
-        getAll() {
-          return [{ id: "gpt-4.1", name: "GPT-4.1", provider: "openai" }];
-        }
-      },
+      discoverModels: () => ({
+        getAll: () => [{ id: "gpt-4.1", name: "GPT-4.1", provider: "openai" }],
+      }),
     } as unknown as PiSdkModule;
   });
   return () => call;
