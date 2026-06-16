@@ -247,6 +247,25 @@ function stripApiSuffix(input: string, isOllama: boolean): string {
   return trimmed.replace(/\/v1$/i, "");
 }
 
+// Slugify a provider display name into a stable id (shared by the discover probe
+// and the save path so both reference the same provider record).
+function providerIdFromName(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+// Result shape of the providers.discover RPC (mirrors the gateway's DiscoverResult).
+type DiscoverResult = {
+  reachable: boolean;
+  status?: number;
+  authRequired?: boolean;
+  models: string[];
+  error?: string;
+};
+
 export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNameChange, initialProviderId, forceDefaultOnConnect }: Props) {
   const gw = useGateway();
 
@@ -279,6 +298,9 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   const [cpTestMessage, setCpTestMessage] = useState("");
   const [cpTestRaw, setCpTestRaw] = useState<string | null>(null);
   const [cpTestShowRaw, setCpTestShowRaw] = useState(false);
+  // Model ids discovered from the endpoint, surfaced for the operator to confirm
+  // before saving (the "discover, then confirm" step). Display-only.
+  const [cpDiscovered, setCpDiscovered] = useState<string[] | null>(null);
 
   const isOther = selected?.id === "__other";
   const envVarName = isOther ? customEnvVar.trim() : selected?.envVar ?? "";
@@ -470,21 +492,34 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       const isOllama = cpApiType === "ollama";
       const base = stripApiSuffix(cpBaseUrl.trim(), isOllama);
       const key = cpApiKey.trim() || undefined;
+      const baseUrl = isOllama ? base : `${base}/v1`;
 
-      // Auto-discover a model to test with
-      const listUrl = isOllama ? `${base}/api/tags` : `${base}/v1/models`;
-      const listRes = await gw.request("provider.test", { url: listUrl, authKey: key });
-      if (!listRes.ok) {
-        const e = listRes.payload as Record<string, unknown> | undefined;
-        const r = listRes.error as Record<string, unknown> | undefined;
-        setCpTestRaw(JSON.stringify(listRes, null, 2));
-        throw new Error(String(e?.message ?? r?.message ?? e?.error ?? r?.error ?? "Could not list models"));
+      // Discover the live model list via the purpose-built RPC (it resolves the
+      // ollama /api/tags vs OpenAI-compatible /models shape and is fail-open).
+      // This is the "discover, then confirm" list the operator sees before save.
+      const discRes = await gw.request("providers.discover", {
+        provider: {
+          id: providerIdFromName(cpName) || "custom-provider",
+          type: isOllama ? "ollama" : "openai_compat",
+          api: isOllama ? "ollama" : "openai-completions",
+          baseUrl,
+        },
+        ...(key ? { apiKey: key } : {}),
+      });
+      if (!discRes.ok) {
+        setCpTestRaw(JSON.stringify(discRes, null, 2));
+        throw new Error(discRes.error?.message ?? "Could not discover models");
       }
-      const listData = (listRes.payload as { data: Record<string, unknown> }).data;
-      const availableModels = isOllama
-        ? (listData.models as Array<{ name: string }> ?? []).map((m) => m.name)
-        : (listData.data as Array<{ id: string }> ?? []).map((m) => m.id);
-      if (availableModels.length === 0) throw new Error("No models available");
+      const disc = (discRes.payload as { result?: DiscoverResult }).result;
+      const availableModels = disc?.models ?? [];
+      setCpDiscovered(availableModels);
+      if (availableModels.length === 0) {
+        throw new Error(
+          disc?.authRequired
+            ? "Endpoint reachable but the key was rejected (401/403)."
+            : (disc?.error ?? "No models found at this endpoint."),
+        );
+      }
       const testModelId = availableModels[0];
 
       // Send a test completion
@@ -513,7 +548,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       setCpTestStatus("fail");
       setCpTestMessage(err instanceof Error ? err.message : String(err));
     }
-  }, [gw, cpBaseUrl, cpApiKey, cpApiType, canTestCustom]);
+  }, [gw, cpName, cpBaseUrl, cpApiKey, cpApiType, canTestCustom]);
 
   const handleSaveCustomProvider = useCallback(async () => {
     if (!canSaveCustom) return;
@@ -526,7 +561,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       const configPayload = configRes.payload as { config?: Record<string, unknown>; hash?: string };
       const baseHash = configPayload.hash;
 
-      const providerId = cpName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      const providerId = providerIdFromName(cpName);
       const isOllama = cpApiType === "ollama";
       const base = stripApiSuffix(cpBaseUrl.trim(), isOllama);
       const enteredKey = cpApiKey.trim();
@@ -535,35 +570,38 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       // to a non-empty placeholder so local servers work without an explicit key.
       const storedApiKey = isOllama ? enteredKey : (enteredKey || `${providerId}-local`);
       const key = enteredKey || undefined;
+      const api = isOllama ? "ollama" : "openai-completions";
+      const baseUrl = isOllama ? base : `${base}/v1`;
 
-      // Fetch available models via gateway proxy
-      let models: Array<{ id: string; name: string }> = [];
-      try {
-        const listUrl = isOllama ? `${base}/api/tags` : `${base}/v1/models`;
-        const listRes = await gw.request("provider.test", { url: listUrl, authKey: key });
-        if (listRes.ok) {
-          const listData = (listRes.payload as { data: Record<string, unknown> }).data;
-          if (isOllama && Array.isArray(listData.models)) {
-            models = (listData.models as Array<{ name: string }>).map((m) => ({ id: m.name, name: m.name }));
-          } else if (Array.isArray((listData as { data?: unknown[] }).data)) {
-            models = ((listData as { data: Array<{ id: string }> }).data).map((m) => ({ id: m.id, name: m.id }));
-          }
-        }
-      } catch { /* fall through with empty models */ }
+      // Discover the live model list (fail-open). Used only to seed the default
+      // model -- the connection stores discovery:true, so the live list comes
+      // from the discovery cache, never a frozen list pinned into config.
+      const discRes = await gw.request("providers.discover", {
+        provider: { id: providerId || "custom-provider", type: isOllama ? "ollama" : "openai_compat", api, baseUrl },
+        ...(key ? { apiKey: key } : {}),
+      });
+      const discoveredIds = discRes.ok
+        ? ((discRes.payload as { result?: DiscoverResult }).result?.models ?? [])
+        : [];
 
-      const providerCfg: Record<string, unknown> = {
-        apiKey: storedApiKey,
-        baseUrl: isOllama ? base : `${base}/v1`,
-        api: isOllama ? "ollama" : "openai-completions",
-        models,
-      };
+      // 1) Durable CONNECTION in the gateway-owned providers store. discovery:true
+      //    keeps the model list live; the store record is what survives the
+      //    credential scrub and drives the v2 UI + ordering. Connection only --
+      //    the store rejects credentials, so no key goes here.
+      const setRes = await gw.request("providers.set", {
+        provider: { id: providerId, type: isOllama ? "ollama" : "openai_compat", baseUrl, api, enabled: true, discovery: true },
+      });
+      if (!setRes.ok) throw new Error(setRes.error?.message ?? "Failed to save provider connection");
 
+      // 2) Inline key for IMMEDIATE dispatch with no restart. Dispatch resolves a
+      //    custom provider's key auth-profiles -> env -> inline config, so the
+      //    inline key works straight away; the boot credential-migration then
+      //    relocates it into auth-profiles and the scrub removes this config
+      //    entry, after which the store overlay supplies the connection. models:[]
+      //    -- discovery owns the list. (Config wins over the overlay until the
+      //    scrub, so this entry must carry baseUrl/api too, not just the key.)
       const patch: Record<string, unknown> = {
-        models: {
-          providers: {
-            [providerId]: providerCfg,
-          },
-        },
+        models: { providers: { [providerId]: { apiKey: storedApiKey, baseUrl, api, models: [] } } },
       };
 
       // Point the default at this provider in the gate (override the seeded
@@ -571,8 +609,8 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       // for the rationale.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const currentPrimary = (configPayload.config as any)?.agents?.defaults?.model?.primary;
-      if (models.length > 0 && (!currentPrimary || !embedded || forceDefaultOnConnect)) {
-        patch.agents = { defaults: { model: { primary: `${providerId}/${models[0].id}` } } };
+      if (discoveredIds.length > 0 && (!currentPrimary || !embedded || forceDefaultOnConnect)) {
+        patch.agents = { defaults: { model: { primary: `${providerId}/${discoveredIds[0]}` } } };
       }
 
       const raw = JSON.stringify(patch);
@@ -1160,7 +1198,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                 <div className="flex gap-1 p-0.5 bg-muted rounded-lg">
                   <button
                     type="button"
-                    onClick={() => { setCpApiType("openai"); setCpTestStatus("idle"); setCpTestMessage(""); }}
+                    onClick={() => { setCpApiType("openai"); setCpTestStatus("idle"); setCpTestMessage(""); setCpDiscovered(null); }}
                     className={`flex-1 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
                       cpApiType === "openai" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
                     }`}
@@ -1169,7 +1207,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                   </button>
                   <button
                     type="button"
-                    onClick={() => { setCpApiType("ollama"); setCpTestStatus("idle"); setCpTestMessage(""); }}
+                    onClick={() => { setCpApiType("ollama"); setCpTestStatus("idle"); setCpTestMessage(""); setCpDiscovered(null); }}
                     className={`flex-1 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
                       cpApiType === "ollama" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
                     }`}
@@ -1265,6 +1303,23 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                         {cpTestRaw}
                       </pre>
                     )}
+                  </div>
+                )}
+                {cpDiscovered && cpDiscovered.length > 0 && (
+                  <div className="space-y-1 px-1">
+                    <p className="text-[11px] text-muted-foreground">
+                      Discovered {cpDiscovered.length} model{cpDiscovered.length === 1 ? "" : "s"} &mdash; the live list is kept up to date automatically:
+                    </p>
+                    <div className="flex flex-wrap gap-1">
+                      {cpDiscovered.slice(0, 30).map((m) => (
+                        <span key={m} className="text-[10px] font-mono bg-muted rounded px-1.5 py-0.5">
+                          {m}
+                        </span>
+                      ))}
+                      {cpDiscovered.length > 30 && (
+                        <span className="text-[10px] text-muted-foreground">+{cpDiscovered.length - 30} more</span>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
