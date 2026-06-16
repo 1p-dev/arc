@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, FileText, FlaskConical, GitFork, HardDrive, HelpCircle, Home, LayoutGrid, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Settings, Sparkles, SquarePen, Trash2, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, FileText, FlaskConical, GitFork, HardDrive, HelpCircle, Home, LayoutGrid, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
@@ -8,6 +8,7 @@ import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useAgentList } from "@/monitors/hooks";
+import { useAgentUsage, rankAgentsByUsage } from "@/hooks/useAgentUsage";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { BrandMark } from "@/components/BrandMark";
 import type { TaggedSessionRow } from "@/monitors/hooks";
@@ -296,10 +297,13 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
     ? filterAgent?.name || filterAgent?.identity?.name || selectedAgentId
     : null;
 
-  // Picking reuses the selectedAgentId scope (no new fetch path) and the
-  // in-memory agent roster, so switching adds no websocket traffic.
   const [pickingAgent, setPickingAgent] = useState(false);
   const scopeLabel = selectedAgentId ? filterAgentName : "All agents";
+  const { usage } = useAgentUsage();
+  const rankedAgents = useMemo(
+    () => rankAgentsByUsage(agents, usage, ["main", "general", "passthrough"]),
+    [agents, usage],
+  );
   const pickAgent = useCallback((id: string | null) => {
     setSelectedAgentId(id);
     setPickingAgent(false);
@@ -453,23 +457,21 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
     return <div className="flex-1 min-h-0" />;
   }
 
-  // Scope switcher: a small avatar that sits inline with the first day header.
-  // Rendered in the empty state too, so a chat-less agent can still switch back.
   const agentSwitcher = (
     <button
       type="button"
       onClick={() => setPickingAgent((v) => !v)}
-      className={`shrink-0 w-6 h-6 rounded-full overflow-hidden border transition-opacity hover:opacity-80 ${pickingAgent ? "border-primary ring-2 ring-primary/40" : "border-sidebar-border"}`}
+      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-full text-sm transition-colors ${pickingAgent ? "bg-sidebar-accent" : "hover:bg-sidebar-accent"}`}
       title={`Agent: ${scopeLabel} — tap to switch`}
       aria-label={`Switch agent (current: ${scopeLabel})`}
     >
       {filterAgent ? (
-        <img src={getAgentAvatarUrl(filterAgent)} onError={handleAvatarError(filterAgent)} alt="" className="w-full h-full object-cover" draggable={false} />
+        <img src={getAgentAvatarUrl(filterAgent)} onError={handleAvatarError(filterAgent)} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" draggable={false} />
       ) : (
-        <span className="w-full h-full flex items-center justify-center bg-sidebar-accent">
-          <LayoutGrid className="w-3.5 h-3.5 text-brand-icon" strokeWidth={2} />
-        </span>
+        <Users className="w-5 h-5 shrink-0 text-brand-icon" strokeWidth={2} />
       )}
+      <span className="flex-1 text-left truncate text-sidebar-foreground">{scopeLabel}</span>
+      <ChevronDown className={`w-4 h-4 shrink-0 opacity-60 transition-transform ${pickingAgent ? "" : "-rotate-90"}`} strokeWidth={2} />
     </button>
   );
 
@@ -485,6 +487,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
         }
       }}
     >
+      <div className="pl-1 pr-1 mb-1">{agentSwitcher}</div>
       {pickingAgent ? (
         <div className="space-y-0.5 pr-1">
           <button
@@ -493,12 +496,12 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
             className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-sidebar-accent transition-colors min-h-[44px]"
           >
             <span className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${!selectedAgentId ? "ring-2 ring-primary" : ""}`}>
-              <LayoutGrid className="w-4 h-4 text-brand-icon" strokeWidth={2} />
+              <Users className="w-4 h-4 text-brand-icon" strokeWidth={2} />
             </span>
             <span className="flex-1 text-left text-sm truncate text-sidebar-foreground">All agents</span>
             {!selectedAgentId && <span className="w-2 h-2 rounded-full bg-primary shrink-0" />}
           </button>
-          {agents.map((a) => {
+          {rankedAgents.map((a) => {
             const active = a.id === selectedAgentId;
             const name = a.name || a.identity?.name || a.id;
             return (
@@ -592,15 +595,11 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
       )}
       {/* Recent chats grouped by day */}
       {groups.length === 0 ? (
-        <div className="flex items-center gap-2 px-2 py-4 text-[13px] text-muted-foreground">
-          {agentSwitcher}
-          <span>No chats yet</span>
-        </div>
+        <div className="px-3 py-4 text-[13px] text-muted-foreground">No chats yet</div>
       ) : (
         groups.map((group, gi) => (
           <div key={group.label}>
             <div className="sticky top-0 z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar">
-              {gi === 0 && agentSwitcher}
               <button
                 onClick={() => navigate("/search?scope=sessions")}
                 className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"

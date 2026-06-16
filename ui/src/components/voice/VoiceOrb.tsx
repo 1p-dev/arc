@@ -1250,8 +1250,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           </div>
         ) : (
           <>
-            {/* Centred mic -- the "tap to speak" affordance for idle/connecting.
-                Once connected, mute moves to the control row below the orb. */}
+            {/* Centred mic for idle/connecting; mute moves to the row when connected. */}
             {(() => {
               const isVisible = phase === "idle" || phase === "connecting";
               const iconSize = size * 0.38;
@@ -1394,10 +1393,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         {statusText || "\u00A0"}
       </p>
 
-      {/* Call-control row below the orb (ChatGPT/Gemini pattern): mute + end.
-          Clicking the orb also ends the call; this row makes both actions
-          discoverable. Mute appears once connected; end allows cancel while
-          connecting too. */}
+      {/* Call controls below the orb: mute (once connected) + end. */}
       {(phase === "connected" || phase === "connecting") && (() => {
         const ctrl = Math.max(52, size * 0.26);
         const icon = Math.max(20, size * 0.11);
