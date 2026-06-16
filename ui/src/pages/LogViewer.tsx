@@ -417,7 +417,7 @@ export default function LogViewer() {
           that hid the stream behind the toolbar on short viewports;
           using normal flex sizing instead so the stream is always
           visible and the empty-state copy renders. */}
-      <div className="flex-1 min-h-0 mt-2 sm:mt-4 min-w-0">
+      <div className="flex-1 min-h-0 mt-2 sm:mt-4 min-w-0 relative">
         <div
           ref={streamRef}
           onScroll={handleStreamScroll}

@@ -1112,7 +1112,28 @@ export default function Layout() {
       // dark icons stay design-token-consistent with the rest of the app.
       return luminance < 0.72 ? "0 0% 100%" : "232 21% 6%";
     }
-    return "0 0% 100%"; // default navy is dark → white text
+    // Fallback when neither colour is set by the operator: read the resolved
+    // `--brand-icon` CSS variable (the gradient's right-edge colour, where
+    // the icon cluster actually sits) and base contrast on its real lightness
+    // rather than guessing "default = navy = dark". This keeps the cluster
+    // readable when theme tokens push the default brand-icon lighter.
+    if (typeof window !== "undefined") {
+      try {
+        const resolved = getComputedStyle(document.documentElement)
+          .getPropertyValue("--brand-icon")
+          .trim();
+        // Triplet format: `H S% L%`. Lightness alone is a good enough
+        // contrast proxy here — luminance would need to round-trip via RGB.
+        const parts = resolved.split(/\s+/);
+        if (parts.length >= 3) {
+          const lightnessPct = parseFloat(parts[2]);
+          if (!Number.isNaN(lightnessPct)) {
+            return lightnessPct < 60 ? "0 0% 100%" : "232 21% 6%";
+          }
+        }
+      } catch { /* SSR / no CSS context — fall through */ }
+    }
+    return "0 0% 100%"; // last-resort default: white text
   }, [siteSettings.accentColor, siteSettings.topbarColor]);
 
   // `--topbar-icon-color`: operator's manual pick wins; otherwise the

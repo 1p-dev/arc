@@ -1470,7 +1470,16 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
             )}
             <button
               type="button"
-              onClick={() => void stopCall()}
+              onClick={() => {
+                // Mirror the orb body's handleClick — tear the call down AND
+                // tell the parent. Without onDisconnected the absolute
+                // voice-overlay (Thread.tsx) stays mounted whenever End is
+                // hit during the "connecting" phase, because the
+                // phase=>idle effect only fires onDisconnected if the call
+                // ever reached "connected" (wasConnectedRef gate).
+                void stopCall();
+                onDisconnected?.();
+              }}
               aria-label="End voice call"
               title="End voice call"
               className="flex items-center justify-center text-white transition-transform duration-150 hover:scale-105 active:scale-95"

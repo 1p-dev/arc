@@ -156,19 +156,48 @@ const SendOrCancel = memo(() => {
   // reachable. Cover that gap with two fallbacks: an empty-content
   // assistant message at the tail (the placeholder), or a user message at
   // the tail (sent but no placeholder yet).
-  const inflightAssistantReply = useAuiState((s) => {
+  //
+  // The user-message-tail case is bounded by a short grace window
+  // (USER_TAIL_GRACE_MS). Without that window we treated ANY chat ending
+  // on a user message as "still running" — including aborted replies,
+  // dropped WS runs, and reloaded stale sessions. The Stop button then
+  // stuck forever and the Send button morphed into the queue chip.
+  const tailIsAssistantInflight = useAuiState((s) => {
     const msgs = s.thread.messages;
     if (msgs.length === 0) return false;
     const last = msgs[msgs.length - 1];
-    if (last?.role === "user") return true;
-    if (last?.role === "assistant") {
-      if (last.status?.type === "running") return true;
-      const c = last.content as unknown;
-      if (Array.isArray(c) && c.length === 0) return true;
-      if (typeof c === "string" && c.length === 0) return true;
-    }
+    if (last?.role !== "assistant") return false;
+    if (last.status?.type === "running") return true;
+    const c = last.content as unknown;
+    if (Array.isArray(c) && c.length === 0) return true;
+    if (typeof c === "string" && c.length === 0) return true;
     return false;
   });
+  const lastUserTailAt = useAuiState((s) => {
+    const msgs = s.thread.messages;
+    if (msgs.length === 0) return null;
+    const last = msgs[msgs.length - 1];
+    if (last?.role !== "user") return null;
+    const ca = (last as { createdAt?: unknown }).createdAt;
+    if (ca instanceof Date) return ca.getTime();
+    if (typeof ca === "number") return ca;
+    if (typeof ca === "string") {
+      const t = Date.parse(ca);
+      return Number.isNaN(t) ? null : t;
+    }
+    return null;
+  });
+  const USER_TAIL_GRACE_MS = 15_000;
+  const [userTailWindowActive, setUserTailWindowActive] = useState(false);
+  useEffect(() => {
+    if (lastUserTailAt == null) { setUserTailWindowActive(false); return; }
+    const remaining = USER_TAIL_GRACE_MS - (Date.now() - lastUserTailAt);
+    if (remaining <= 0) { setUserTailWindowActive(false); return; }
+    setUserTailWindowActive(true);
+    const timer = setTimeout(() => setUserTailWindowActive(false), remaining);
+    return () => clearTimeout(timer);
+  }, [lastUserTailAt]);
+  const inflightAssistantReply = tailIsAssistantInflight || userTailWindowActive;
   const isRunning = threadIsRunning || inflightAssistantReply;
   const composerIsEmpty = useAuiState((s) => s.composer.isEmpty);
   const { isQueuePaused } = useChatComposer();
