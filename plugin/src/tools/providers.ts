@@ -106,33 +106,44 @@ export function createProvidersTool() {
     name: "providers",
     label: "Connect AI providers (discover models + connect with a key)",
     description:
-      "Connect an OpenAI-compatible or Ollama AI provider for the operator, using a key THEY supply in this chat (never invent or look up a key). action=list (default): the connected providers. action=discover: given baseUrl (+ apiKey, apiType), fetch the endpoint's live model list -- writes nothing -- so you can show it and let the operator pick or take all. action=connect: given name, baseUrl, apiKey (+ apiType), save the connection (live model discovery stays on) and store the key securely in auth-profiles (never in config). Always discover first, show the models, confirm with the operator, then connect. apiType: 'openai' (OpenAI-compatible, /v1/models -- the default) or 'ollama' (native, /api/tags). This is the proper path -- do NOT hand-write provider config. Main/owner only.",
+      "Connect an AI provider for the operator using a key THEY supply in this chat (never invent or look up a key). action=list (default): the providers already connected. action=available: the connectable provider CATALOGUE -- every installed provider type (incl. not-yet-connected) + a 'custom' OpenAI-compatible/Ollama option; check this first to choose. action=discover: given baseUrl (+ apiKey, apiType), fetch a CUSTOM endpoint's live model list (writes nothing) so you can show it. action=connect: connect a provider with the operator's key. TWO connect shapes: (a) a KNOWN provider -- pass `provider` (an id from available, e.g. 'anthropic', 'xai', 'zai'); its models come from the curated catalogue. (b) a CUSTOM endpoint -- pass `name` + `baseUrl` (+ apiType); discover first, then connect. The key is stored in auth-profiles, never in config. MULTIPLE ACCOUNTS of one provider: pass a distinct `label` per account (e.g. 'work', 'personal') -- they coexist and fail over; same label overwrites. OAuth/subscription providers (browser sign-in) can't be connected here -- tell the operator to use Settings -> Providers. Main/owner only.",
     parameters: {
       type: "object",
       properties: {
         action: {
           type: "string",
-          enum: ["list", "discover", "connect"],
+          enum: ["list", "available", "discover", "connect"],
           description: "What to do. Defaults to 'list'.",
+        },
+        provider: {
+          type: "string",
+          description:
+            "connect (known provider): the provider id from `available` (e.g. 'anthropic', 'xai', 'zai', 'openrouter'). Connects that brand with the operator's key; its models come from the curated catalogue. Omit for a custom endpoint (use name+baseUrl instead).",
+        },
+        label: {
+          type: "string",
+          description:
+            "connect (optional): account label for this credential (e.g. 'work'). A DISTINCT label adds a SECOND account for the same provider; the default is 'default'. Use this to connect more than one key for one provider.",
         },
         name: {
           type: "string",
-          description: "connect: a friendly provider name; it becomes the provider id (slugified).",
+          description:
+            "connect (custom endpoint): a friendly provider name; it becomes the provider id (slugified). Use for an endpoint that isn't a known provider.",
         },
         baseUrl: {
           type: "string",
           description:
-            "discover/connect: the provider's base URL (host, without /v1 -- a trailing /v1 is tolerated). For Ollama, the host without /api.",
+            "discover/connect (custom): the endpoint base URL (host, without /v1 -- a trailing /v1 is tolerated). For Ollama, the host without /api.",
         },
         apiKey: {
           type: "string",
           description:
-            "discover (optional) / connect (required): the operator's API key, OR the `vault:` reference a user_prompt secret field hands you (preferred -- keeps the raw key out of the chat). The tool resolves the reference itself. Used to reach the endpoint and, on connect, stored in auth-profiles -- never written into config. Only ever the key/reference the operator gave you in chat.",
+            "discover (optional) / connect (required): the operator's API key, OR the `vault:` reference a user_prompt secret field hands you (preferred -- keeps the raw key out of the chat). The tool resolves the reference itself. Stored in auth-profiles on connect -- never written into config. Only ever the key/reference the operator gave you in chat.",
         },
         apiType: {
           type: "string",
           enum: ["openai", "ollama"],
-          description: "Endpoint shape: 'openai' (OpenAI-compatible, default) or 'ollama' (native).",
+          description: "Custom endpoint shape: 'openai' (OpenAI-compatible, default) or 'ollama' (native).",
         },
       },
       required: [],
@@ -152,6 +163,21 @@ export function createProvidersTool() {
               return payload?.providers ?? [];
             });
             return ok({ providers });
+          }
+          case "available": {
+            // The connectable catalogue: every installed provider type + a
+            // "custom" endpoint option, read from the real plugin registry.
+            const providers = await withLoopbackGateway(async (client) => {
+              const payload = await client.request<{ providers?: unknown[] }>(
+                "providers.available",
+                {},
+              );
+              return payload?.providers ?? [];
+            });
+            return ok({
+              providers,
+              note: "Connectable provider types. For a known one: connect with provider=<id> + the operator's key (add a second account with a different label). connectableByAgent:false means it needs browser sign-in -- the operator must use Settings -> Providers.",
+            });
           }
           case "discover": {
             if (!String(params.baseUrl ?? "").trim()) {
@@ -189,11 +215,6 @@ export function createProvidersTool() {
             });
           }
           case "connect": {
-            const name = String(params.name ?? "").trim();
-            if (!name) return err("invalid_params", "connect needs a name.");
-            if (!String(params.baseUrl ?? "").trim()) {
-              return err("invalid_params", "connect needs baseUrl.");
-            }
             if (!(typeof params.apiKey === "string" && params.apiKey.trim())) {
               return err("invalid_params", "connect needs the operator's apiKey (or the vault: reference they gave you).");
             }
@@ -202,6 +223,58 @@ export function createProvidersTool() {
             const apiKey = resolvedKey.key;
             if (!apiKey) {
               return err("invalid_params", "the key reference resolved to empty -- ask the operator to re-enter it.");
+            }
+            const label = typeof params.label === "string" ? params.label.trim() : "";
+
+            // (a) KNOWN provider: connect the brand by id; its models come from
+            // the curated catalogue. The canonical id keeps the real extension's
+            // hooks; a distinct `label` adds a second account.
+            const knownId =
+              typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "";
+            if (knownId) {
+              const available = await withLoopbackGateway(async (client) => {
+                const payload = await client.request<{
+                  providers?: Array<Record<string, unknown>>;
+                }>("providers.available", {});
+                return payload?.providers ?? [];
+              });
+              const entry = available.find((p) => String(p.id).toLowerCase() === knownId);
+              if (!entry || entry.custom === true) {
+                return err(
+                  "unknown_provider",
+                  `"${knownId}" isn't a known provider. Use action=available to see the list, or pass name+baseUrl for a custom endpoint.`,
+                );
+              }
+              if (entry.connectableByAgent !== true) {
+                return err(
+                  "oauth_required",
+                  `${String(entry.label ?? knownId)} uses browser sign-in (OAuth) -- I can't complete that from chat. Ask the operator to connect it in Settings -> Providers.`,
+                );
+              }
+              const res = await withLoopbackGateway(async (client) =>
+                client.request<{ profileId?: string }>("providers.connect", {
+                  provider: { id: knownId, type: knownId },
+                  apiKey,
+                  ...(label ? { profileLabel: label } : {}),
+                }),
+              );
+              return ok({
+                provider: knownId,
+                profile: res?.profileId ?? `${knownId}:${label || "default"}`,
+                note: "Connected. Models come from the curated catalogue. Connect another key with a different label to add a second account.",
+              });
+            }
+
+            // (b) CUSTOM endpoint: name + baseUrl, live model discovery.
+            const name = String(params.name ?? "").trim();
+            if (!name) {
+              return err(
+                "invalid_params",
+                "connect needs `provider` (a known id from action=available) or `name`+`baseUrl` (a custom endpoint).",
+              );
+            }
+            if (!String(params.baseUrl ?? "").trim()) {
+              return err("invalid_params", "connect (custom endpoint) needs baseUrl.");
             }
             const conn = normalizeConnection(params);
             if (!conn.id) return err("invalid_params", "name did not yield a usable id.");
@@ -216,13 +289,14 @@ export function createProvidersTool() {
                   discovery: true,
                 },
                 apiKey,
+                ...(label ? { profileLabel: label } : {}),
               }),
             );
             return ok({
               id: conn.id,
               baseUrl: conn.baseUrl,
               api: conn.api,
-              note: "Connected. The model list is discovered live and appears within a short refresh (use oc_flush_model_caches to see it immediately).",
+              note: "Connected. The model list is discovered live and appears within seconds.",
             });
           }
           default:

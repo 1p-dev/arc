@@ -329,6 +329,14 @@ export const ProvidersConnectParamsSchema = Type.Object(
      * method is admin-scoped.
      */
     apiKey: NonEmptyString,
+    /**
+     * Optional account label for the auth profile id (`<provider>:<label>`,
+     * default "default"). A distinct label adds a SECOND account for the same
+     * provider rather than overwriting the first -- the multi-instance path. The
+     * provider id stays canonical, so the real provider extension's hooks apply
+     * to every account.
+     */
+    profileLabel: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );

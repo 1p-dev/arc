@@ -362,36 +362,46 @@ export const providersHandlers: GatewayRequestHandlers = {
     try {
       const providerId = normalizeProviderId(parsed.value.id);
       const known = getKnownProvider(providerId);
-      // A known curated built-in drives its model list from curated-models.ts,
-      // so connect it discovery:false; everything else defaults discovery:true
-      // (live /models). Explicit caller value wins.
-      const discovery = parsed.value.discovery ?? (known ? !known.curated : true);
-      // 1) Key -> auth-profiles (the fail-safe locked writer; the dispatch path
-      //    resolves a custom provider's key from here first).
+      // Multi-account: the credential is stored under `<provider>:<label>`
+      // (default "default"). A DISTINCT label adds a SECOND account for the same
+      // provider instead of overwriting the first -- and resolveAuthProfileOrder
+      // scans every `<provider>:*` store profile into the failover chain, so the
+      // new account is picked up automatically with no auth.order config wiring.
+      // The provider id stays CANONICAL, so the real provider extension's hooks
+      // (tool-stream, thinking policy, usage) apply to every account.
+      const labelRaw = (params as { profileLabel?: unknown }).profileLabel;
+      const label =
+        (typeof labelRaw === "string"
+          ? labelRaw.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-")
+          : "") || "default";
+      // 1) Key -> auth-profiles (the fail-safe locked writer). This is the whole
+      //    connection for a KNOWN provider.
       upsertAuthProfile({
-        profileId: `${providerId}:default`,
+        profileId: `${providerId}:${label}`,
         credential: buildApiKeyCredential(providerId, apiKey),
         agentDir: resolveOpenClawAgentDir(),
       });
-      // 2) Connection -> providers store. Base URL / api fall back to the
-      //    KNOWN_PROVIDERS registry so a built-in connects from a key alone.
-      upsertProvider({
-        id: parsed.value.id,
-        type: parsed.value.type,
-        baseUrl: parsed.value.baseUrl ?? known?.baseUrl,
-        api: parsed.value.api ?? known?.api,
-        enabled: parsed.value.enabled ?? true,
-        discovery,
-        meta: parsed.value.meta,
-        position: parsed.value.position,
-      });
-      // Discovery providers: kick an immediate refresh so the connected
-      // provider's models populate the picker within seconds rather than after
-      // the background refresh's TTL (see providers.set for the rationale).
-      if (discovery) {
-        void refreshProviderDiscovery().catch(() => {});
+      // 2) A KNOWN provider's models come from the curated catalogue / its
+      //    provider extension, so it needs NO store connection -- the credential
+      //    above is enough (and keeps the canonical id => real extension hooks).
+      //    A CUSTOM endpoint gets a store connection so its live /models are
+      //    discovered; kick an immediate refresh so they show within seconds.
+      if (!known) {
+        upsertProvider({
+          id: parsed.value.id,
+          type: parsed.value.type,
+          baseUrl: parsed.value.baseUrl,
+          api: parsed.value.api,
+          enabled: parsed.value.enabled ?? true,
+          discovery: parsed.value.discovery ?? true,
+          meta: parsed.value.meta,
+          position: parsed.value.position,
+        });
+        if (parsed.value.discovery ?? true) {
+          void refreshProviderDiscovery().catch(() => {});
+        }
       }
-      respond(true, { ok: true }, undefined);
+      respond(true, { ok: true, profileId: `${providerId}:${label}`, provider: providerId }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }
@@ -429,6 +439,12 @@ export const providersHandlers: GatewayRequestHandlers = {
       for (const plugin of plugins) {
         const id = normalizeProviderId(plugin.id);
         if (!id || seen.has(id)) {
+          continue;
+        }
+        // Skip the easy-models curation hooks (easy-curated-*): they register a
+        // suppressBuiltInModel hook for an EXISTING provider, they are not
+        // connectable provider types, so they don't belong in this catalogue.
+        if (id.startsWith("easy-curated-")) {
           continue;
         }
         seen.add(id);

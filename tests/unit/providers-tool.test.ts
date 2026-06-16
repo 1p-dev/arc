@@ -11,7 +11,25 @@ vi.mock("../../plugin/src/gateway-loopback.js", () => ({
         if (method === "providers.discover")
           return { result: { reachable: true, status: 200, models: ["glm-4.5", "glm-5"] } };
         if (method === "providers.list") return { providers: [{ id: "anthropic" }] };
-        if (method === "providers.connect") return { ok: true };
+        if (method === "providers.available")
+          return {
+            providers: [
+              { id: "anthropic", label: "Anthropic", authKinds: ["api_key"], connectableByAgent: true },
+              {
+                id: "claude-code",
+                label: "Claude Subscription",
+                authKinds: ["oauth"],
+                connectableByAgent: false,
+              },
+              { id: "custom", label: "Custom", authKinds: ["api_key"], connectableByAgent: true, custom: true },
+            ],
+          };
+        if (method === "providers.connect") {
+          const provider = (params.provider as Record<string, unknown>) ?? {};
+          const label =
+            typeof params.profileLabel === "string" ? params.profileLabel : "default";
+          return { ok: true, profileId: `${String(provider.id)}:${label}` };
+        }
         return {};
       },
     }),
@@ -51,6 +69,33 @@ describe("providers tool", () => {
     expect(disc, "must call providers.discover").toBeTruthy();
     // vault ref resolved before the call
     expect(disc?.params.apiKey).toBe("sk-resolved-123");
+  });
+
+  it("available routes to providers.available and returns the catalogue", async () => {
+    const res = await run({ action: "available" });
+    expect(res.status).toBe("ok");
+    expect(Array.isArray(res.providers)).toBe(true);
+    expect((res.providers as Array<{ id: string }>).some((p) => p.id === "anthropic")).toBe(true);
+    expect(requests.find((r) => r.method === "providers.available")).toBeTruthy();
+  });
+
+  it("connects a KNOWN provider by id under the canonical id + account label", async () => {
+    const res = await run({ action: "connect", provider: "anthropic", apiKey: "vault:good", label: "work" });
+    expect(res.status).toBe("ok");
+    const conn = requests.find((r) => r.method === "providers.connect");
+    // canonical id (not a slug), resolved key, and the account label for multi-instance
+    expect((conn?.params.provider as Record<string, unknown>)?.id).toBe("anthropic");
+    expect(conn?.params.apiKey).toBe("sk-resolved-123");
+    expect(conn?.params.profileLabel).toBe("work");
+    expect(res.profile).toBe("anthropic:work");
+  });
+
+  it("refuses to connect an OAuth-only provider and points to the UI", async () => {
+    const res = await run({ action: "connect", provider: "claude-code", apiKey: "vault:good" });
+    expect(res.status).toBe("error");
+    expect(res.error).toBe("oauth_required");
+    // never calls connect for an oauth provider
+    expect(requests.find((r) => r.method === "providers.connect")).toBeUndefined();
   });
 
   it("resolves a vault ref on connect and saves with discovery:true", async () => {
