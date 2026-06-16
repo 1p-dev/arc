@@ -22,6 +22,56 @@ const CRON_ACTIONS = ["status", "list", "add", "update", "remove", "run", "runs"
 const CRON_WAKE_MODES = ["now", "next-heartbeat"] as const;
 const CRON_RUN_MODES = ["due", "force"] as const;
 
+// Filter/pagination enums mirror the gateway cron.list / cron.runs schemas
+// (gateway/protocol/schema/cron.ts). The tool forwards only the values it
+// recognises so the gateway's additionalProperties:false validation holds.
+const CRON_JOBS_ENABLED_FILTER = ["all", "enabled", "disabled"] as const;
+const CRON_JOBS_SORT_BY = ["nextRunAtMs", "updatedAtMs", "name"] as const;
+const CRON_SORT_DIR = ["asc", "desc"] as const;
+const CRON_RUNS_SCOPE = ["job", "all"] as const;
+const CRON_RUNS_STATUS_FILTER = ["all", "ok", "error", "skipped"] as const;
+const CRON_RUN_STATUS_VALUES = ["ok", "error", "skipped"] as const;
+const CRON_DELIVERY_STATUS_VALUES = [
+  "delivered",
+  "not-delivered",
+  "unknown",
+  "not-requested",
+] as const;
+
+type CronRunStatusValue = (typeof CRON_RUN_STATUS_VALUES)[number];
+type CronDeliveryStatusValue = (typeof CRON_DELIVERY_STATUS_VALUES)[number];
+
+function readFiniteInt(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return undefined;
+  }
+  return Math.floor(value);
+}
+
+function readNonEmptyString(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function readEnumValue<T extends string>(value: unknown, allowed: readonly T[]): T | undefined {
+  return typeof value === "string" && (allowed as readonly string[]).includes(value)
+    ? (value as T)
+    : undefined;
+}
+
+function readEnumArray<T extends string>(value: unknown, allowed: readonly T[]): T[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const filtered = Array.from(
+    new Set(value.filter((entry): entry is T => readEnumValue(entry, allowed) !== undefined)),
+  );
+  return filtered.length > 0 ? filtered : undefined;
+}
+
 const REMINDER_CONTEXT_MESSAGES_MAX = 10;
 const REMINDER_CONTEXT_PER_MESSAGE_MAX = 220;
 const REMINDER_CONTEXT_TOTAL_MAX = 700;
@@ -45,6 +95,20 @@ const CronToolSchema = Type.Object(
     contextMessages: Type.Optional(
       Type.Number({ minimum: 0, maximum: REMINDER_CONTEXT_MESSAGES_MAX }),
     ),
+    // Filter + pagination for list/runs (forwarded to the matching gateway RPC).
+    limit: Type.Optional(Type.Number()),
+    offset: Type.Optional(Type.Number()),
+    query: Type.Optional(Type.String()),
+    sortDir: optionalStringEnum(CRON_SORT_DIR),
+    // list only
+    enabled: optionalStringEnum(CRON_JOBS_ENABLED_FILTER),
+    sortBy: optionalStringEnum(CRON_JOBS_SORT_BY),
+    // runs only
+    scope: optionalStringEnum(CRON_RUNS_SCOPE),
+    status: optionalStringEnum(CRON_RUNS_STATUS_FILTER),
+    statuses: Type.Optional(Type.Array(stringEnum(CRON_RUN_STATUS_VALUES))),
+    deliveryStatus: optionalStringEnum(CRON_DELIVERY_STATUS_VALUES),
+    deliveryStatuses: Type.Optional(Type.Array(stringEnum(CRON_DELIVERY_STATUS_VALUES))),
   },
   { additionalProperties: true },
 );
@@ -213,7 +277,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
     label: "Cron",
     name: "cron",
     ownerOnly: true,
-    description: `Manage Gateway cron jobs and send wake events. Actions: status, list, add, update, remove, run, runs, wake. Read the cron-scheduling skill before using add/update -- it covers the job schema (schedule, payload, delivery, sessionTarget) and common patterns. Schedule types: "at" (one-shot), "every" (interval), "cron" (expression). Session targets: "main", "isolated", "current", "session:<id>". Default: isolated agentTurn jobs unless current-session binding is needed. update merges the patch; to clear a model or thinking pin pass payload.model:null (or payload.thinking:null) -- omitting the field leaves it unchanged.`,
+    description: `Manage Gateway cron jobs and send wake events. Actions: status, list, add, update, remove, run, runs, wake. Read the cron-scheduling skill before using add/update -- it covers the job schema (schedule, payload, delivery, sessionTarget) and common patterns. Schedule types: "at" (one-shot), "every" (interval), "cron" (expression). Session targets: "main", "isolated", "current", "session:<id>". Default: isolated agentTurn jobs unless current-session binding is needed. update merges the patch; to clear a model or thinking pin pass payload.model:null (or payload.thinking:null) -- omitting the field leaves it unchanged. list accepts includeDisabled plus limit/offset/query/enabled/sortBy/sortDir. runs reads run history: pass jobId for one job, or omit it (or scope:"all") for history across every job, optionally filtered by status/deliveryStatus/query and paged with limit/offset/sortDir.`,
     parameters: CronToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -229,12 +293,36 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
       switch (action) {
         case "status":
           return jsonResult(await callGateway("cron.status", gatewayOpts, {}));
-        case "list":
-          return jsonResult(
-            await callGateway("cron.list", gatewayOpts, {
-              includeDisabled: Boolean(params.includeDisabled),
-            }),
-          );
+        case "list": {
+          const listParams: Record<string, unknown> = {
+            includeDisabled: Boolean(params.includeDisabled),
+          };
+          const limit = readFiniteInt(params.limit);
+          if (limit !== undefined) {
+            listParams.limit = limit;
+          }
+          const offset = readFiniteInt(params.offset);
+          if (offset !== undefined) {
+            listParams.offset = offset;
+          }
+          const query = readNonEmptyString(params.query);
+          if (query !== undefined) {
+            listParams.query = query;
+          }
+          const enabled = readEnumValue(params.enabled, CRON_JOBS_ENABLED_FILTER);
+          if (enabled !== undefined) {
+            listParams.enabled = enabled;
+          }
+          const sortBy = readEnumValue(params.sortBy, CRON_JOBS_SORT_BY);
+          if (sortBy !== undefined) {
+            listParams.sortBy = sortBy;
+          }
+          const sortDir = readEnumValue(params.sortDir, CRON_SORT_DIR);
+          if (sortDir !== undefined) {
+            listParams.sortDir = sortDir;
+          }
+          return jsonResult(await callGateway("cron.list", gatewayOpts, listParams));
+        }
         case "add": {
           // Flat-params recovery: non-frontier models (e.g. Grok) sometimes flatten
           // job properties to the top level alongside `action` instead of nesting
@@ -451,10 +539,58 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
         }
         case "runs": {
           const id = readStringParam(params, "jobId") ?? readStringParam(params, "id");
-          if (!id) {
-            throw new Error("jobId required (id accepted for backward compatibility)");
+          const scope = readEnumValue(params.scope, CRON_RUNS_SCOPE);
+          if (scope === "job" && !id) {
+            throw new Error('jobId required when scope is "job"');
           }
-          return jsonResult(await callGateway("cron.runs", gatewayOpts, { id }));
+          // Leave scope unset when not explicitly chosen: the gateway infers
+          // "job" when an id is present and "all" when it is not.
+          const runsParams: Record<string, unknown> = {};
+          if (id) {
+            runsParams.id = id;
+          }
+          if (scope !== undefined) {
+            runsParams.scope = scope;
+          }
+          const limit = readFiniteInt(params.limit);
+          if (limit !== undefined) {
+            runsParams.limit = limit;
+          }
+          const offset = readFiniteInt(params.offset);
+          if (offset !== undefined) {
+            runsParams.offset = offset;
+          }
+          const query = readNonEmptyString(params.query);
+          if (query !== undefined) {
+            runsParams.query = query;
+          }
+          const sortDir = readEnumValue(params.sortDir, CRON_SORT_DIR);
+          if (sortDir !== undefined) {
+            runsParams.sortDir = sortDir;
+          }
+          const status = readEnumValue(params.status, CRON_RUNS_STATUS_FILTER);
+          if (status !== undefined) {
+            runsParams.status = status;
+          }
+          const statuses: CronRunStatusValue[] | undefined = readEnumArray(
+            params.statuses,
+            CRON_RUN_STATUS_VALUES,
+          );
+          if (statuses !== undefined) {
+            runsParams.statuses = statuses;
+          }
+          const deliveryStatus = readEnumValue(params.deliveryStatus, CRON_DELIVERY_STATUS_VALUES);
+          if (deliveryStatus !== undefined) {
+            runsParams.deliveryStatus = deliveryStatus;
+          }
+          const deliveryStatuses: CronDeliveryStatusValue[] | undefined = readEnumArray(
+            params.deliveryStatuses,
+            CRON_DELIVERY_STATUS_VALUES,
+          );
+          if (deliveryStatuses !== undefined) {
+            runsParams.deliveryStatuses = deliveryStatuses;
+          }
+          return jsonResult(await callGateway("cron.runs", gatewayOpts, runsParams));
         }
         case "wake": {
           const text = readStringParam(params, "text", { required: true });

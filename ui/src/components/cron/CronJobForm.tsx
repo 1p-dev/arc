@@ -141,11 +141,11 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
   // sessionTarget changes; payloadKind is a snap-to value we want to set
   // once on that transition, not re-check on every payloadKind edit.
   useEffect(() => {
-    if (form.sessionTarget === "main" && form.payloadKind === "agentTurn") {
+    if (form.sessionTargetKind === "main" && form.payloadKind === "agentTurn") {
       patch({ payloadKind: "systemEvent" });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.sessionTarget]);
+  }, [form.sessionTargetKind]);
 
   const applyPreset = (preset: CronPreset) => {
     setForm({ ...DEFAULT_FORM, ...preset.form });
@@ -161,8 +161,8 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
     await onSubmit(payload);
   };
 
-  // Determine if the form has enough for the main session constraint
-  const canAnnounce = form.sessionTarget === "isolated" && form.payloadKind === "agentTurn";
+  // Announce delivery needs an agent turn (which every non-main target runs).
+  const canAnnounce = form.sessionTargetKind !== "main" && form.payloadKind === "agentTurn";
 
   return (
     <>
@@ -324,13 +324,13 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
                 {/* Session target */}
                 <div className="space-y-2">
                   <Label>Session target</Label>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <Button
-                          variant={form.sessionTarget === "isolated" ? "default" : "outline"}
+                          variant={form.sessionTargetKind === "isolated" ? "default" : "outline"}
                           size="sm"
-                          onClick={() => patch({ sessionTarget: "isolated" })}
+                          onClick={() => patch({ sessionTargetKind: "isolated" })}
                         >
                           Isolated
                         </Button>
@@ -342,9 +342,9 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <Button
-                          variant={form.sessionTarget === "main" ? "default" : "outline"}
+                          variant={form.sessionTargetKind === "main" ? "default" : "outline"}
                           size="sm"
-                          onClick={() => patch({ sessionTarget: "main" })}
+                          onClick={() => patch({ sessionTargetKind: "main" })}
                         >
                           Main session
                         </Button>
@@ -353,7 +353,50 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
                         <p className="max-w-[200px] text-xs">Injects a system event into the main session heartbeat. Good for nudges and internal state updates.</p>
                       </TooltipContent>
                     </Tooltip>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant={form.sessionTargetKind === "session" ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => patch({ sessionTargetKind: "session" })}
+                        >
+                          Saved session
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        <p className="max-w-[200px] text-xs">Reuses one named session across runs so context carries over. Best when each run should build on the last.</p>
+                      </TooltipContent>
+                    </Tooltip>
+                    {form.sessionTargetKind === "current" && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="default"
+                            size="sm"
+                            onClick={() => patch({ sessionTargetKind: "current" })}
+                          >
+                            Current chat
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          <p className="max-w-[200px] text-xs">Bound to the chat this task was created in. Pick another target to move it elsewhere.</p>
+                        </TooltipContent>
+                      </Tooltip>
+                    )}
                   </div>
+                  {form.sessionTargetKind === "session" && (
+                    <div className="space-y-1">
+                      <Label htmlFor="session-id" className="text-xs">Session id</Label>
+                      <Input
+                        id="session-id"
+                        value={form.sessionId}
+                        onChange={(e) => patch({ sessionId: e.target.value })}
+                        placeholder="e.g. weekly-rollup"
+                        className="text-sm"
+                      />
+                      <FieldError error={errors.sessionId} />
+                    </div>
+                  )}
                 </div>
 
                 {/* Agent */}
@@ -377,7 +420,7 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
                 {/* Payload */}
                 <div className="space-y-2">
                   <Label>Payload type</Label>
-                  {form.sessionTarget === "isolated" ? (
+                  {form.sessionTargetKind !== "main" ? (
                     <Tabs value={form.payloadKind} onValueChange={(v) => patch({ payloadKind: v as CronFormState["payloadKind"] })}>
                       <TabsList>
                         <TabsTrigger value="agentTurn">Agent message</TabsTrigger>
@@ -474,7 +517,7 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
                 )}
 
                 {/* Wake mode */}
-                {form.sessionTarget === "main" && (
+                {form.sessionTargetKind === "main" && (
                   <div className="space-y-2">
                     <Label>Wake mode</Label>
                     <Select value={form.wakeMode} onValueChange={(v) => patch({ wakeMode: v as CronWakeMode })}>

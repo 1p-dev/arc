@@ -20,6 +20,10 @@ Deleting or disabling a job stops future runs -- treat it as a change worth conf
 
 If what the operator describes is more than "run this on a timer" -- it branches, calls services, or has several steps -- it may belong as a flow rather than a scheduled job. The `flow-router` skill is where that goes; steer them there instead of forcing it into cron.
 
+## Flow triggers panel
+
+A flow can also fire on a schedule (a cron-kind trigger declared inside the flow), so this page shows a read-only **Flow triggers** panel listing the active ones -- everything that runs on a timer in one place. These rows are **not** editable here: each links into the Flows Library with that flow expanded, and enabling, disabling, or test-firing a flow trigger happens on the Flows page. If an operator asks why their flow is firing but isn't in the scheduled-tasks list, this panel is the answer -- point them at it, then send any changes to the Flows page.
+
 ## Deep material
 
 - The `cron-scheduling` skill -- schedule syntax, patterns, and the `oc_cron` tool's actions.

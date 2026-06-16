@@ -13,7 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { CronJob } from "./cron-utils";
-import { formatSchedule, formatNextRun } from "./cron-utils";
+import { formatSchedule, formatNextRun, formatSessionTarget } from "./cron-utils";
 
 type Props = {
   job: CronJob;
@@ -99,8 +99,8 @@ export default function CronJobRow({ job, onToggle, onRun, onEdit, onClone, onRe
             <Clock className="w-3 h-3" />
             {formatSchedule(job.schedule)}
           </span>
-          {job.sessionTarget === "isolated" && (
-            <Badge variant="outline" className="text-[10px] px-1 py-0">isolated</Badge>
+          {job.sessionTarget !== "main" && (
+            <Badge variant="outline" className="text-[10px] px-1 py-0">{formatSessionTarget(job.sessionTarget)}</Badge>
           )}
           {job.payload.kind === "agentTurn" && (
             <Badge variant="outline" className="text-[10px] px-1 py-0">agent</Badge>

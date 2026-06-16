@@ -9,7 +9,12 @@ export type CronSchedule =
   | { kind: "every"; everyMs: number; anchorMs?: number }
   | { kind: "cron"; expr: string; tz?: string; staggerMs?: number };
 
-export type CronSessionTarget = "main" | "isolated";
+export type CronSessionTarget = "main" | "isolated" | "current" | `session:${string}`;
+// How the form models the session target. `session` pairs with `sessionId` to
+// build `session:<id>`. `current` only appears when editing a job an agent created
+// from a chat: the form preserves it but does not offer it for brand-new jobs (there
+// is no "current chat" on the Scheduled Jobs page).
+export type CronSessionTargetKind = "isolated" | "main" | "current" | "session";
 export type CronWakeMode = "next-heartbeat" | "now";
 export type CronRunStatus = "ok" | "error" | "skipped";
 export type CronDeliveryStatus = "delivered" | "not-delivered" | "unknown" | "not-requested";
@@ -137,7 +142,8 @@ export type CronFormState = {
   everyUnit: "seconds" | "minutes" | "hours" | "days";
   cronExpr: string;
   cronTz: string;
-  sessionTarget: CronSessionTarget;
+  sessionTargetKind: CronSessionTargetKind;
+  sessionId: string;
   wakeMode: CronWakeMode;
   payloadKind: "systemEvent" | "agentTurn";
   payloadText: string;
@@ -165,7 +171,8 @@ export const DEFAULT_FORM: CronFormState = {
   everyUnit: "minutes",
   cronExpr: "0 7 * * *",
   cronTz: Intl.DateTimeFormat().resolvedOptions().timeZone,
-  sessionTarget: "isolated",
+  sessionTargetKind: "isolated",
+  sessionId: "",
   wakeMode: "now",
   payloadKind: "agentTurn",
   payloadText: "",
@@ -208,6 +215,13 @@ export function formatSchedule(schedule: CronSchedule): string {
     case "cron":
       return schedule.tz ? `${schedule.expr} (${schedule.tz})` : schedule.expr;
   }
+}
+
+export function formatSessionTarget(target: CronSessionTarget): string {
+  if (target === "main") return "main";
+  if (target === "isolated") return "isolated";
+  if (target === "current") return "current chat";
+  return "saved session"; // session:<id>
 }
 
 export function formatNextRun(ms?: number): string {
@@ -258,6 +272,9 @@ export function validateForm(form: CronFormState): CronFieldErrors {
     if (!amount || amount <= 0) errors.everyAmount = "Must be greater than 0";
   } else {
     if (!form.cronExpr.trim()) errors.cronExpr = "Cron expression is required";
+  }
+  if (form.sessionTargetKind === "session" && !form.sessionId.trim()) {
+    errors.sessionId = "Session id is required for a saved session";
   }
   if (!form.payloadText.trim()) {
     errors.payloadText = form.payloadKind === "systemEvent"
@@ -318,10 +335,15 @@ export function formToCreatePayload(form: CronFormState): CronCreatePayload {
     if (form.timeoutSeconds) payload.timeoutSeconds = Number(form.timeoutSeconds);
   }
 
+  const sessionTarget: CronSessionTarget =
+    form.sessionTargetKind === "session"
+      ? `session:${form.sessionId.trim()}`
+      : form.sessionTargetKind;
+
   const result: CronCreatePayload = {
     name: form.name.trim(),
     schedule,
-    sessionTarget: form.sessionTarget,
+    sessionTarget,
     wakeMode: form.wakeMode,
     payload,
     enabled: form.enabled,
@@ -385,7 +407,20 @@ export function jobToFormState(job: CronJob): CronFormState {
     form.cronTz = job.schedule.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   }
 
-  form.sessionTarget = job.sessionTarget;
+  if (
+    job.sessionTarget === "main" ||
+    job.sessionTarget === "isolated" ||
+    job.sessionTarget === "current"
+  ) {
+    form.sessionTargetKind = job.sessionTarget;
+    form.sessionId = "";
+  } else if (typeof job.sessionTarget === "string" && job.sessionTarget.startsWith("session:")) {
+    form.sessionTargetKind = "session";
+    form.sessionId = job.sessionTarget.slice("session:".length);
+  } else {
+    form.sessionTargetKind = "isolated";
+    form.sessionId = "";
+  }
   form.wakeMode = job.wakeMode;
 
   // Payload
@@ -442,7 +477,7 @@ export const PRESETS: CronPreset[] = [
       name: "Morning briefing",
       scheduleKind: "cron",
       cronExpr: "0 7 * * *",
-      sessionTarget: "isolated",
+      sessionTargetKind: "isolated",
       wakeMode: "now",
       payloadKind: "agentTurn",
       payloadText: "Give me a morning briefing. Summarise any overnight activity, pending tasks, and what I should focus on today.",
@@ -459,7 +494,7 @@ export const PRESETS: CronPreset[] = [
       scheduleKind: "every",
       everyAmount: "30",
       everyUnit: "minutes",
-      sessionTarget: "main",
+      sessionTargetKind: "main",
       wakeMode: "next-heartbeat",
       payloadKind: "systemEvent",
       payloadText: "Run your periodic health check. Report any anomalies.",
@@ -475,7 +510,7 @@ export const PRESETS: CronPreset[] = [
       scheduleKind: "at",
       scheduleAt: "",
       deleteAfterRun: true,
-      sessionTarget: "main",
+      sessionTargetKind: "main",
       wakeMode: "now",
       payloadKind: "systemEvent",
       payloadText: "",
@@ -490,7 +525,7 @@ export const PRESETS: CronPreset[] = [
       name: "Nightly report",
       scheduleKind: "cron",
       cronExpr: "0 22 * * *",
-      sessionTarget: "isolated",
+      sessionTargetKind: "isolated",
       wakeMode: "now",
       payloadKind: "agentTurn",
       payloadText: "Generate an end-of-day report. Summarise what was accomplished today, any blockers, and priorities for tomorrow.",
@@ -506,7 +541,7 @@ export const PRESETS: CronPreset[] = [
       name: "Weekly digest",
       scheduleKind: "cron",
       cronExpr: "0 9 * * 1",
-      sessionTarget: "isolated",
+      sessionTargetKind: "isolated",
       wakeMode: "now",
       payloadKind: "agentTurn",
       payloadText: "Generate a weekly digest. Cover key accomplishments, metrics, outstanding items, and the plan for the coming week.",
