@@ -318,6 +318,21 @@ export const ProvidersDiscoverParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+export const ProvidersConnectParamsSchema = Type.Object(
+  {
+    /** Connection to save (no credential inside -- the store rejects keys). */
+    provider: Type.Unknown(),
+    /**
+     * The API key for this provider. Stored as an `api_key` auth-profile via the
+     * fail-safe locked writer; NEVER written into the connection/config. This is
+     * the one place a credential is accepted on the providers surface, so the
+     * method is admin-scoped.
+     */
+    apiKey: NonEmptyString,
+  },
+  { additionalProperties: false },
+);
+
 export const ModelsListResultSchema = Type.Object(
   {
     models: Type.Array(ModelChoiceSchema),

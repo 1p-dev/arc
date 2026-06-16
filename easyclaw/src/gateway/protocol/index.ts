@@ -175,6 +175,8 @@ import {
   ProvidersTestParamsSchema,
   type ProvidersDiscoverParams,
   ProvidersDiscoverParamsSchema,
+  type ProvidersConnectParams,
+  ProvidersConnectParamsSchema,
   type NodeDescribeParams,
   NodeDescribeParamsSchema,
   type NodeEventParams,
@@ -476,6 +478,9 @@ export const validateProvidersTestParams =
   ajv.compile<ProvidersTestParams>(ProvidersTestParamsSchema);
 export const validateProvidersDiscoverParams = ajv.compile<ProvidersDiscoverParams>(
   ProvidersDiscoverParamsSchema,
+);
+export const validateProvidersConnectParams = ajv.compile<ProvidersConnectParams>(
+  ProvidersConnectParamsSchema,
 );
 export const validateSkillsStatusParams = ajv.compile<SkillsStatusParams>(SkillsStatusParamsSchema);
 export const validateToolsCatalogParams = ajv.compile<ToolsCatalogParams>(ToolsCatalogParamsSchema);

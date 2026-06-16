@@ -220,4 +220,27 @@ describe("providers.* handlers", () => {
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer sk-just-typed");
   });
+
+  // providers.connect's happy path writes to auth-profiles (real single-store), so
+  // it is exercised live on mai, not here. These cover the gates that short-circuit
+  // BEFORE any auth-store write.
+  it("connect requires an apiKey", async () => {
+    const { respond, run } = call("providers.connect", {
+      provider: { id: "z", type: "openai_compat", baseUrl: "http://h/v1" },
+    });
+    await run();
+    expect(ok(respond)?.[0]).toBe(false);
+    expect(ok(respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+  });
+
+  it("connect rejects a credential field inside the provider payload", async () => {
+    const { respond, run } = call("providers.connect", {
+      provider: { id: "z", type: "openai_compat", baseUrl: "http://h/v1", apiKey: "sk-inner" },
+      apiKey: "sk-outer",
+    });
+    await run();
+    expect(ok(respond)?.[0]).toBe(false);
+    expect(ok(respond)?.[2]?.code).toBe(ErrorCodes.INVALID_REQUEST);
+    expect(readProviders()).toHaveLength(0); // nothing persisted
+  });
 });

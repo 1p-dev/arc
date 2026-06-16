@@ -37,6 +37,23 @@ The natural order when the operator asks "what can we run?": `providers_info`
 (or `models` list) for the provider picture, then `models` with `provider`/
 `search` to drill into one provider's models.
 
+## Connecting a provider for the operator
+
+When the operator wants to add an OpenAI-compatible or Ollama provider and gives
+you its API key in chat, you can connect it yourself with the **`providers`** tool
+(main/owner only — `tools_load({ tools: ["providers"] })`):
+
+- `action: "discover"` with `baseUrl` (+ `apiKey`, `apiType`): fetch the endpoint's
+  live model list. Writes nothing — show the operator what came back.
+- `action: "connect"` with `name`, `baseUrl`, `apiKey` (+ `apiType`): save the
+  connection (live discovery stays on) and store the key securely in auth-profiles
+  (never in config).
+
+Discover first, show the models, let them pick or take all, then connect. The key
+is theirs: only ever use one the operator gave you here — never invent or look one
+up. OAuth / subscription providers (Claude, ChatGPT, etc.) still sign in through the
+browser; this tool is for API-key endpoints.
+
 ## Switching — the way we do it here
 
 - Switch only when the operator asks, or when the task clearly needs it (e.g.

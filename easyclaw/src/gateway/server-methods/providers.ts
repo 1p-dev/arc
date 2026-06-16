@@ -1,3 +1,6 @@
+import { resolveOpenClawAgentDir } from "../../agents/agent-paths.js";
+import { upsertAuthProfile } from "../../agents/auth-profiles.js";
+import { normalizeProviderId } from "../../agents/model-selection.js";
 import { discoverProviderModels } from "../../agents/providers/discover.js";
 import { resolveProviderApiKeyFromAuthStore } from "../../agents/providers/discovery-cache.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
@@ -10,6 +13,7 @@ import {
   setProviderOrder,
   upsertProvider,
 } from "../../agents/providers/store.js";
+import { buildApiKeyCredential } from "../../plugins/provider-auth-helpers.js";
 import {
   ErrorCodes,
   errorShape,
@@ -22,6 +26,7 @@ import {
   validateProvidersSetParams,
   validateProvidersTestParams,
   validateProvidersDiscoverParams,
+  validateProvidersConnectParams,
 } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -296,6 +301,64 @@ export const providersHandlers: GatewayRequestHandlers = {
         { result: await discoverProviderModels(resolved.target, { apiKey }) },
         undefined,
       );
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  // Connect a provider in ONE admin-gated step: store the api key in
+  // auth-profiles (via the fail-safe locked writer -- never inline, never in the
+  // connection) and save the connection with discovery:true so its model list
+  // stays live. This is what lets an agent connect a provider from chat with a
+  // key the operator supplied, instead of the operator hand-entering it in the
+  // browser. The `provider` payload is still credential-gated; the key rides as
+  // the separate `apiKey` param.
+  "providers.connect": async ({ params, respond }) => {
+    if (!validateProvidersConnectParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid providers.connect params: ${formatValidationErrors(
+            validateProvidersConnectParams.errors,
+          )}`,
+        ),
+      );
+      return;
+    }
+    const p = params as { provider: unknown; apiKey: string };
+    const parsed = parseProviderPayload(p.provider);
+    if (!parsed.ok) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, parsed.message));
+      return;
+    }
+    const apiKey = p.apiKey.trim();
+    if (!apiKey) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "apiKey is required"));
+      return;
+    }
+    try {
+      const providerId = normalizeProviderId(parsed.value.id);
+      // 1) Key -> auth-profiles (the fail-safe locked writer; the dispatch path
+      //    resolves a custom provider's key from here first).
+      upsertAuthProfile({
+        profileId: `${providerId}:default`,
+        credential: buildApiKeyCredential(providerId, apiKey),
+        agentDir: resolveOpenClawAgentDir(),
+      });
+      // 2) Connection -> providers store, discovery on so the model list is live.
+      upsertProvider({
+        id: parsed.value.id,
+        type: parsed.value.type,
+        baseUrl: parsed.value.baseUrl,
+        api: parsed.value.api,
+        enabled: parsed.value.enabled ?? true,
+        discovery: parsed.value.discovery ?? true,
+        meta: parsed.value.meta,
+        position: parsed.value.position,
+      });
+      respond(true, { ok: true }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }
