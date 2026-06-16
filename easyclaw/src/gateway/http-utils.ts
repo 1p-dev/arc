@@ -3,6 +3,16 @@ import type { IncomingMessage } from "node:http";
 import { buildAgentMainSessionKey, normalizeAgentId } from "../routing/session-key.js";
 import { normalizeMessageChannel } from "../utils/message-channel.js";
 
+/**
+ * Agent an agent-less HTTP request falls back to. NEVER the main agent: a bare
+ * completion (no `agent:<id>` / `openclaw:<id>` model and no x-easy-agent
+ * header) must not inherit main's system prompt, tools, and memory. The
+ * passthrough agent runs the gateway's default model with none of that
+ * overhead -- the correct home for, e.g., Fold's blank-model "defer to the
+ * gateway" indexing calls. main is reached only when it is explicitly named.
+ */
+const FALLBACK_AGENT_ID = "passthrough";
+
 export function getHeader(req: IncomingMessage, name: string): string | undefined {
   const raw = req.headers[name.toLowerCase()];
   if (typeof raw === "string") {
@@ -64,7 +74,7 @@ export function resolveAgentIdForRequest(params: {
   }
 
   const fromModel = resolveAgentIdFromModel(params.model);
-  return fromModel ?? "main";
+  return fromModel ?? FALLBACK_AGENT_ID;
 }
 
 export function resolveSessionKey(params: {
