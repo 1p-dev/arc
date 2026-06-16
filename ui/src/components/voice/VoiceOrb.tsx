@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Mic, MicOff, PhoneOff } from "lucide-react";
+import { Mic, MicOff, PhoneOff, Ear } from "lucide-react";
 import { WebSocketVoiceClient } from "./wsClient";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
@@ -243,6 +243,17 @@ function ensureStyles() {
     @keyframes orb-wave-bar {
       0%, 100% { transform: scaleX(0.3); opacity: 0.2; }
       50%      { transform: scaleX(1); opacity: 0.85; }
+    }
+    @keyframes orb-ear-float {
+      0%, 100% { transform: translateY(0px) scale(1);     opacity: 0.70; }
+      50%      { transform: translateY(-3px) scale(1.04); opacity: 0.95; }
+    }
+    /* Concentric ring around the ear -- expands and fades to suggest
+       sound waves being received. Two rings staggered for a soft sonar feel. */
+    @keyframes orb-ear-ring {
+      0%   { transform: scale(0.55); opacity: 0.55; }
+      70%  { opacity: 0; }
+      100% { transform: scale(1.45); opacity: 0; }
     }
     @keyframes orb-breathe {
       0%, 100% { transform: scale(1); }
@@ -1278,52 +1289,55 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
               );
             })()}
 
-            {/* Waiting indicator -- horizontal wave bars emanating sideways */}
+            {/* Waiting indicator -- a softly-floating ear with two staggered
+                sonar rings, signalling that the assistant is listening. Eases
+                in with a ~1s delay so it doesn't flick on the moment the orb
+                opens; eases out quickly when the user starts speaking. */}
             {(() => {
               const show = phase === "connected" && waiting && words.length === 0;
-              const barCount = 7;
-              const barHeight = size * 0.025;
-              const gap = size * 0.018;
-              const centre = (barCount - 1) / 2;
-
+              const iconSize = size * 0.32;
+              const ringSize = size * 0.55;
               return (
                 <div
                   className="absolute inset-0 flex items-center justify-center pointer-events-none"
                   style={{
                     opacity: show ? 1 : 0,
-                    transition: "opacity 0.4s ease",
+                    transition: show
+                      ? "opacity 0.7s ease 1s"      // gentle fade in after a 1s pause
+                      : "opacity 0.15s ease 0s",    // quick fade out the moment speech starts
+                    color: "rgba(45, 55, 95, 0.78)",
                   }}
                 >
+                  {/* Sonar rings — two staggered concentric circles fanning out */}
                   <div
                     style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap,
+                      position: "absolute",
+                      width: ringSize,
+                      height: ringSize,
+                      borderRadius: "50%",
+                      border: "1.5px solid rgba(120, 140, 200, 0.55)",
+                      animation: show ? "orb-ear-ring 2.4s ease-out infinite" : "none",
                     }}
-                  >
-                    {Array.from({ length: barCount }).map((_, i) => {
-                      const distFromCentre = Math.abs(i - centre);
-                      const t = distFromCentre / centre; // 0 at centre, 1 at edge
-                      const barWidth = size * (0.11 - t * 0.06); // centre widest, edges smallest
-                      const delay = distFromCentre * 0.12;
-
-                      return (
-                        <div
-                          key={i}
-                          style={{
-                            width: barWidth,
-                            height: barHeight,
-                            borderRadius: barHeight / 2,
-                            background: `rgba(140,170,255,${0.8 - t * 0.4})`,
-                            boxShadow: `0 0 ${4 - t * 2}px rgba(120,150,255,${0.3 - t * 0.15})`,
-                            animation: show ? `orb-wave-bar 1.4s ease-in-out ${delay}s infinite` : "none",
-                            transformOrigin: "center center",
-                            opacity: show ? undefined : 0,
-                          }}
-                        />
-                      );
-                    })}
-                  </div>
+                  />
+                  <div
+                    style={{
+                      position: "absolute",
+                      width: ringSize,
+                      height: ringSize,
+                      borderRadius: "50%",
+                      border: "1.5px solid rgba(120, 140, 200, 0.45)",
+                      animation: show ? "orb-ear-ring 2.4s ease-out 1.2s infinite" : "none",
+                    }}
+                  />
+                  <Ear
+                    strokeWidth={1.75}
+                    style={{
+                      width: iconSize,
+                      height: iconSize,
+                      animation: show ? "orb-ear-float 2.4s ease-in-out infinite" : "none",
+                      filter: "drop-shadow(0 2px 6px rgba(120, 140, 200, 0.25))",
+                    }}
+                  />
                 </div>
               );
             })()}
@@ -1331,28 +1345,26 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
             {/* User speech transcript -- stays visible during the hold period after user stops */}
             {phase === "connected" && userText && words.length === 0 && (
               <div
-                className="absolute inset-x-0 top-0 flex items-center justify-center pointer-events-none select-none"
+                className="absolute inset-0 flex items-center justify-center pointer-events-none select-none"
                 style={{
-                  bottom: "30%",
-                  opacity: userText ? 0.7 : 0,
+                  opacity: userText ? 0.85 : 0,
                   transition: "opacity 0.3s ease",
-                  maskImage: "radial-gradient(ellipse 70% 60% at center, black 30%, transparent 85%)",
-                  WebkitMaskImage: "radial-gradient(ellipse 70% 60% at center, black 30%, transparent 85%)",
+                  maskImage: "radial-gradient(ellipse 80% 80% at center, black 50%, transparent 92%)",
+                  WebkitMaskImage: "radial-gradient(ellipse 80% 80% at center, black 50%, transparent 92%)",
                 }}
               >
                 <p
                   style={{
-                    fontSize: Math.max(12, Math.round(size * 0.09)),
-                    fontWeight: 600,
-                    color: "rgba(255, 255, 255, 0.6)",
-                    textShadow: "0 1px 4px rgba(0,0,0,0.6)",
-                    letterSpacing: "-0.02em",
-                    maxWidth: size * 0.85,
+                    fontSize: Math.max(12, Math.round(size * 0.085)),
+                    fontWeight: 500,
+                    color: "rgba(45, 55, 95, 0.78)",
+                    letterSpacing: "-0.01em",
+                    maxWidth: size * 0.78,
                     textAlign: "center",
-                    lineHeight: 1.3,
+                    lineHeight: 1.35,
                     overflow: "hidden",
                     display: "-webkit-box",
-                    WebkitLineClamp: 4,
+                    WebkitLineClamp: 6,
                     WebkitBoxOrient: "vertical",
                   } as React.CSSProperties}
                 >
@@ -1420,7 +1432,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
                   backdropFilter: "blur(10px)",
                   WebkitBackdropFilter: "blur(10px)",
                   boxShadow: "0 2px 8px rgba(0,0,0,0.22), inset 0 1px 1px rgba(255,255,255,0.10)",
-                  color: muted ? "rgba(235,120,115,0.95)" : "rgba(255,255,255,0.80)",
+                  color: muted ? "rgba(235,120,115,0.95)" : "hsl(var(--foreground) / 0.80)",
                 }}
               >
                 {muted
