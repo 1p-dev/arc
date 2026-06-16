@@ -62,14 +62,16 @@ const SUBSCRIPTION_PROVIDER_IDS = new Set(["claude-code", "codex"]);
 /** Fallback models when the browser can't fetch the catalogue (CORS). */
 // Cloud Ollama is a curated STATIC subset -- we do NOT discover it live (no
 // /api/tags call). This list is what the add flow writes; the gateway's
-// inject-curated-models then reconciles it to the canonical curated set (same
-// ids, with full context/reasoning metadata) on the flush after save. Keep these
-// ids in sync with CLOUD_OLLAMA_MODELS in plugin/src/inject-curated-models.ts.
+// the gateway then reconciles it to the canonical curated set (same ids, with
+// full context/reasoning metadata) on the flush after save. Keep these ids in
+// sync with CLOUD_OLLAMA in easyclaw/src/catalog/curated-models.ts (the curated
+// source of truth -- the gateway registers those rows for dispatch + display).
 const CLOUD_OLLAMA_FALLBACK_MODELS = [
   { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro" },
   { id: "deepseek-v4-flash", name: "DeepSeek V4 Flash" },
   { id: "gemini-3-flash-preview", name: "Gemini 3 Flash" },
   { id: "minimax-m3", name: "MiniMax M3" },
+  { id: "kimi-k2.7-code", name: "Kimi K2.7 Code" },
   { id: "kimi-k2.6", name: "Kimi K2.6" },
   { id: "qwen3.5:397b", name: "Qwen 3.5 397B" },
   { id: "qwen3-vl:235b", name: "Qwen 3 VL 235B" },
@@ -77,7 +79,9 @@ const CLOUD_OLLAMA_FALLBACK_MODELS = [
   { id: "qwen3-next:80b", name: "Qwen 3 Next 80B" },
   { id: "mistral-large-3:675b", name: "Mistral Large 3 675B" },
   { id: "devstral-2:123b", name: "Devstral 2 123B" },
+  { id: "nemotron-3-ultra", name: "Nemotron 3 Ultra" },
   { id: "nemotron-3-super", name: "Nemotron 3 Super" },
+  { id: "gemma4:31b", name: "Gemma 4 31B" },
   { id: "glm-5.1", name: "GLM 5.1" },
 ];
 

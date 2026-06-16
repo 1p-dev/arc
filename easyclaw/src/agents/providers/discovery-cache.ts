@@ -1,9 +1,13 @@
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { resolveOpenClawAgentDir } from "../agent-paths.js";
+import { ensureAuthProfileStore } from "../auth-profiles.js";
+import { normalizeProviderId } from "../model-selection.js";
 import {
   discoverOllamaModels,
   discoverOpenAICompatibleLocalModels,
 } from "../models-config.providers.discovery.js";
+import { resolvePiCredentialMapFromStore } from "../pi-auth-credentials.js";
 import { type ProviderRecord, readProviders } from "./store.js";
 
 const log = createSubsystemLogger("providers-discovery");
@@ -24,10 +28,11 @@ const log = createSubsystemLogger("providers-discovery");
  * (never clears it), and the discovery functions stamp safe default costs so
  * pi-ai's guard-less calculateCost can't throw on a discovered row.
  *
- * v1 discovers WITHOUT an auth key (covers local ollama and open endpoints). A
- * follow-up can resolve each provider's key from auth-profiles and pass it to
- * the openai-compatible /models fetch so auth-required self-hosted endpoints also
- * discover; until then those return no models and the operator reconnects.
+ * Auth: each provider's api key is resolved from the canonical auth-profiles
+ * store (where the connection-scrub credential migration put it) and passed to
+ * the openai-compatible /models fetch, so auth-required self-hosted endpoints
+ * (vllm/sglang/openai_compat behind a key) discover too. Local ollama needs no
+ * key (its discovery call takes none). Keyless still works for open endpoints.
  */
 
 /** How long a snapshot stays fresh before a background refresh is triggered. */
@@ -54,6 +59,29 @@ const realDiscover: DiscoverFns = {
   openaiCompat: discoverOpenAICompatibleLocalModels,
 };
 
+/** Resolve provider -> api key from the canonical auth-profiles store (the
+ *  single store the credential migration writes to). Keyed by normalised
+ *  provider id, matching how a provider record's id maps to its credential.
+ *  Fail-open to {} (keyless discovery) on any error. */
+function realResolveApiKeys(): Record<string, string> {
+  if (process.env.VITEST || process.env.NODE_ENV === "test") {
+    return {};
+  }
+  try {
+    const store = ensureAuthProfileStore(resolveOpenClawAgentDir(), { allowKeychainPrompt: false });
+    const creds = resolvePiCredentialMapFromStore(store);
+    const keys: Record<string, string> = {};
+    for (const [provider, cred] of Object.entries(creds)) {
+      if (cred.type === "api_key" && cred.key) {
+        keys[provider] = cred.key;
+      }
+    }
+    return keys;
+  } catch {
+    return {};
+  }
+}
+
 /** The discovered models for a provider, or [] if none are cached yet. Sync. */
 export function getDiscoveredModels(providerId: string): ModelDefinitionConfig[] {
   return cache.get(providerId)?.models ?? [];
@@ -75,14 +103,16 @@ function isOllama(rec: ProviderRecord): boolean {
 async function discoverForProvider(
   rec: ProviderRecord,
   discover: DiscoverFns,
+  apiKey?: string,
 ): Promise<ModelDefinitionConfig[]> {
   if (isOllama(rec)) {
+    // Local ollama is keyless (its discovery call takes no key).
     return discover.ollama(rec.baseUrl, { quiet: true });
   }
   if (!rec.baseUrl) {
     return [];
   }
-  return discover.openaiCompat({ baseUrl: rec.baseUrl, label: rec.id });
+  return discover.openaiCompat({ baseUrl: rec.baseUrl, label: rec.id, apiKey });
 }
 
 /**
@@ -94,6 +124,7 @@ async function discoverForProvider(
 export function refreshProviderDiscovery(opts?: {
   discover?: DiscoverFns;
   providers?: ProviderRecord[];
+  resolveApiKeys?: () => Record<string, string>;
   now?: number;
 }): Promise<void> {
   if (refreshInFlight) {
@@ -102,10 +133,13 @@ export function refreshProviderDiscovery(opts?: {
   const discover = opts?.discover ?? realDiscover;
   const providers = opts?.providers ?? discoverableProviders();
   const stamp = opts?.now ?? Date.now();
+  // Resolve provider keys ONCE per refresh (one auth-store read), not per fetch.
+  const apiKeys = (opts?.resolveApiKeys ?? realResolveApiKeys)();
   refreshInFlight = (async () => {
     for (const rec of providers) {
       try {
-        const models = await discoverForProvider(rec, discover);
+        const apiKey = apiKeys[normalizeProviderId(rec.id)];
+        const models = await discoverForProvider(rec, discover, apiKey);
         if (models.length > 0) {
           cache.set(rec.id, { models, fetchedAt: stamp });
         }

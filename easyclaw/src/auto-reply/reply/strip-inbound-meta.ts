@@ -8,11 +8,15 @@
  * them. These blocks are AI-facing only and must never surface in user-visible
  * chat history.
  *
- * Also strips the timestamp prefix injected by `injectTimestamp` so UI surfaces
- * do not show AI-facing envelope metadata as user text.
+ * Also strips the timestamp injected by `injectTimestamp` so UI surfaces do
+ * not show AI-facing envelope metadata as user text. `injectTimestamp` now
+ * appends a trailing `<!-- [DOW …] -->` comment; the leading-prefix form is
+ * kept too so messages persisted before that change still strip cleanly.
  */
 
 const LEADING_TIMESTAMP_PREFIX_RE = /^\[[A-Za-z]{3} \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]]*\] */;
+const TRAILING_TIMESTAMP_COMMENT_RE =
+  /[ \t]*<!-- \[[A-Za-z]{3} \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]]*\] -->[ \t]*$/;
 
 /**
  * Sentinel strings that identify the start of an injected metadata block.
@@ -130,7 +134,9 @@ export function stripInboundMetadata(text: string): string {
     return text;
   }
 
-  const withoutTimestamp = text.replace(LEADING_TIMESTAMP_PREFIX_RE, "");
+  const withoutTimestamp = text
+    .replace(LEADING_TIMESTAMP_PREFIX_RE, "")
+    .replace(TRAILING_TIMESTAMP_COMMENT_RE, "");
   if (!SENTINEL_FAST_RE.test(withoutTimestamp)) {
     return withoutTimestamp;
   }

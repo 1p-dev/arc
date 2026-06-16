@@ -490,7 +490,76 @@ function hasToolsLoadContinuationCandidate(tools: ActiveTool[]): boolean {
   return tools.some((tool) => tool.toolName === "tools_load" && !tool.isError);
 }
 
+/**
+ * Load the recent history window + run-state for a session. Messages come from
+ * the byte-offset paged path (chat.history.page, O(page)); run-state and the
+ * model override come from the cheap chat.activity (a tail read). This avoids
+ * the whole-transcript read that core chat.history does, which froze the
+ * single-threaded gateway on large chats. Falls back to the legacy chat.history
+ * when the paged RPC is unavailable (older gateway/plugin).
+ */
 async function fetchHistory(
+  gw: GatewayClient,
+  sessionKey: string,
+): Promise<FetchHistoryResult> {
+  const t0 = Date.now();
+  const [pageRes, actRes] = await Promise.all([
+    gw.request("chat.history.page", { sessionKey, limit: HISTORY_FETCH_LIMIT }),
+    gw.request("chat.activity", { sessionKey }),
+  ]);
+  const roundTripMs = Date.now() - t0;
+
+  // Paged path unavailable (older gateway/plugin) -> legacy whole-transcript read.
+  if (!pageRes.ok || !pageRes.payload) {
+    return fetchHistoryLegacy(gw, sessionKey);
+  }
+
+  const raw = (pageRes.payload as { messages?: Record<string, unknown>[] }).messages ?? [];
+  const act = (actRes.ok ? actRes.payload : null) as {
+    status?: string;
+    activeRunId?: string;
+    queuedRunPending?: boolean;
+    providerOverride?: string;
+    modelOverride?: string;
+    autoContinuationPending?: unknown;
+    sessionActivity?: unknown;
+    activity?: unknown;
+  } | null;
+
+  if (chatDebug.enabled) {
+    let bytes = 0;
+    try { bytes = JSON.stringify(pageRes.payload).length; } catch { /* ignore */ }
+    chatDebug.log("perf", "chat.history.page:resp", { sessionKey, data: { roundTripMs, msgCount: raw.length, bytes } },
+      `${roundTripMs}ms · ${raw.length} msgs · ${Math.round(bytes / 1024)}KB (paged open)`);
+  }
+
+  const status = typeof act?.status === "string" ? act.status : null;
+  const activeRunId = typeof act?.activeRunId === "string" ? act.activeRunId : null;
+  const queuedRunPending = act?.queuedRunPending === true;
+  const prov = typeof act?.providerOverride === "string" ? act.providerOverride : null;
+  const model = typeof act?.modelOverride === "string" ? act.modelOverride : null;
+  const modelOverride = prov && model ? `${prov}/${model}` : null;
+  const autoContinuationPending = normalizeAutoContinuationPending(act?.autoContinuationPending);
+  const sessionActivity = normalizeSessionActivity(act?.sessionActivity ?? act?.activity);
+
+  return {
+    messages: mapRawChatMessages(raw),
+    status,
+    activeRunId,
+    queuedRunPending,
+    modelOverride,
+    autoContinuationPending,
+    sessionActivity,
+  };
+}
+
+/**
+ * Legacy whole-transcript history loader (chat.history). Fallback for gateways
+ * without the paged chat.history.page RPC. NOTE: core chat.history reads the
+ * whole transcript regardless of `limit`, so this is the slow path we avoid on
+ * modern gateways.
+ */
+async function fetchHistoryLegacy(
   gw: GatewayClient,
   sessionKey: string,
 ): Promise<FetchHistoryResult> {

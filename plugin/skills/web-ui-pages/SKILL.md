@@ -74,7 +74,6 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/manage/contacts` | Contacts | Contacts directory. |
 | `/manage/webhooks` | Webhooks | Inbound webhook endpoints. |
 | `/manage/messaging` | Messaging | Messaging channels (Telegram, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect / disconnect / test. |
-| `/manage/automations` | Automations | Node-RED automations editor (dev-mode build only). |
 | `/cron` | Scheduled Jobs | Cron jobs. Create, edit, run-now, delete. |
 
 ## Advanced / debug

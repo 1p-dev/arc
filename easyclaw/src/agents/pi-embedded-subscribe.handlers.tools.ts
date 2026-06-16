@@ -1,4 +1,5 @@
 import type { AgentEvent } from "@mariozechner/pi-agent-core";
+import { appendSystemEntry } from "../gateway/system-entry.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import {
   buildExecApprovalPendingReplyPayload,
@@ -341,9 +342,9 @@ export async function handleToolExecutionStart(
     await ctx.params.onBlockReplyFlush();
   }
 
-  const rawToolName = String(evt.toolName);
+  const rawToolName = evt.toolName;
   const toolName = normalizeToolName(rawToolName);
-  const toolCallId = String(evt.toolCallId);
+  const toolCallId = evt.toolCallId;
   const args = evt.args;
   const runId = ctx.params.runId;
 
@@ -431,8 +432,8 @@ export function handleToolExecutionUpdate(
     partialResult?: unknown;
   },
 ) {
-  const toolName = normalizeToolName(String(evt.toolName));
-  const toolCallId = String(evt.toolCallId);
+  const toolName = normalizeToolName(evt.toolName);
+  const toolCallId = evt.toolCallId;
   const partial = evt.partialResult;
   const sanitized = sanitizeToolResult(partial);
   emitAgentEvent({
@@ -464,10 +465,10 @@ export async function handleToolExecutionEnd(
     result?: unknown;
   },
 ) {
-  const toolName = normalizeToolName(String(evt.toolName));
-  const toolCallId = String(evt.toolCallId);
+  const toolName = normalizeToolName(evt.toolName);
+  const toolCallId = evt.toolCallId;
   const runId = ctx.params.runId;
-  const isError = Boolean(evt.isError);
+  const isError = evt.isError;
   const result = evt.result;
   const isToolError = isError || isToolResultError(result);
   const sanitizedResult = sanitizeToolResult(result);
@@ -524,17 +525,56 @@ export async function handleToolExecutionEnd(
       ctx.log.warn(
         `tool-failure circuit breaker: aborting run runId=${runId} sessionId=${ctx.params.sessionId} kind=${decision.kind} — ${decision.reason}`,
       );
-      // Alert the user — without this the abort just looks like an unexplained
-      // interrupt. Emitted before the abort so it flushes to the chat.
-      try {
-        ctx.emitBlockReply?.({
-          text:
-            `⚠️ **Stopped automatically to prevent a runaway loop.**\n\n` +
-            `The agent was ${decision.reason}. I halted the run so it couldn't keep retrying and burning time/tokens. ` +
-            `Nothing else was changed — let me know how you'd like to proceed.`,
-        });
-      } catch (emitErr) {
-        ctx.log.warn(`circuit breaker user alert failed: ${String(emitErr)}`);
+      // Surface the intervention as a first-class, PERSISTED system entry so it
+      // reads as a guard ("Platform stepped in" GuardedCard), survives a reload,
+      // and the agent sees it on its next turn (tool-guard forwards to the model
+      // by default) so it does not repeat the move. The breaker latches once
+      // (state.aborted), and the entry is idempotency-keyed on runId, so this
+      // fires exactly once per run. Fall back to the transient block reply only
+      // if the durable write can't land, so the operator is never left with
+      // silence and we never double-notify.
+      let durable = false;
+      // The durable write needs a sessionKey to target; without one we fall
+      // through to the transient block reply below (operator never left silent).
+      const sessionKey = ctx.params.sessionKey;
+      if (sessionKey) {
+        try {
+          const entry = appendSystemEntry({
+            sessionKey,
+            type: "tool-guard",
+            severity: "warn",
+            text:
+              `The platform detected a runaway tool-failure loop and stepped in. The agent was ` +
+              `${decision.reason}. The run was halted so it couldn't keep retrying and burning ` +
+              `time/tokens; nothing else was changed.`,
+            idempotencyKey: `tool-guard:${runId}`,
+            data: {
+              guard: "circuit-breaker",
+              kind: decision.kind,
+              toolName,
+              reason: decision.reason,
+            },
+          });
+          durable = entry.ok;
+          if (!entry.ok) {
+            ctx.log.warn(`circuit breaker system entry not written: ${entry.error ?? "unknown"}`);
+          }
+        } catch (entryErr) {
+          ctx.log.warn(`circuit breaker system entry failed: ${String(entryErr)}`);
+        }
+      }
+      if (!durable) {
+        // Emitted before the abort so it flushes to the chat.
+        try {
+          ctx.emitBlockReply?.({
+            text:
+              `⚠️ **Stopped automatically to prevent a runaway loop.**\n\n` +
+              `The agent was ${decision.reason}. I halted the run so it couldn't keep retrying and burning time/tokens. ` +
+              `Nothing else was changed — let me know how you'd like to proceed.`,
+          });
+        } catch (emitErr) {
+          ctx.log.warn(`circuit breaker user alert failed: ${String(emitErr)}`);
+        }
       }
       abortEmbeddedPiRun(ctx.params.sessionId);
     }

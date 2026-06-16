@@ -79,6 +79,7 @@ import {
   capArrayByJsonBytes,
   loadSessionEntry,
   readSessionMessages,
+  readSessionMessagesAsync,
   resolveSessionModelRef,
   resolveSessionTranscriptCandidates,
 } from "../session-utils.js";
@@ -1400,6 +1401,12 @@ export const chatHandlers: GatewayRequestHandlers = {
       queuedRunPending,
       acceptPending,
       autoContinuationPending,
+      // Carried so the webchat can source the session model override from the
+      // cheap chat.activity tail read instead of the whole-transcript
+      // chat.history (the open/poll path now fetches messages via the paged
+      // chat.history.page and run-state + overrides from here).
+      providerOverride: entry?.providerOverride ?? null,
+      modelOverride: entry?.modelOverride ?? null,
     });
   },
   "chat.history": async ({ params, respond, context }) => {
@@ -1423,8 +1430,12 @@ export const chatHandlers: GatewayRequestHandlers = {
     const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
     const sessionId = entry?.sessionId;
     const readStart = perfLog ? Date.now() : 0;
+    // Async + cooperatively-yielding read so a large transcript does not freeze
+    // the single-threaded gateway event loop while chat.history runs.
     const rawMessages =
-      sessionId && storePath ? readSessionMessages(sessionId, storePath, entry?.sessionFile) : [];
+      sessionId && storePath
+        ? await readSessionMessagesAsync(sessionId, storePath, entry?.sessionFile)
+        : [];
     const readMs = perfLog ? Date.now() - readStart : 0;
     const hardMax = 1000;
     const defaultLimit = 200;

@@ -43,7 +43,14 @@ FROM ghcr.io/agency-agent/claw-bin:${CLAW_SHA} AS claw-bin
 # ============================================
 # Stage 1: Build Sidecar
 # ============================================
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS sidecar-builder
+# .NET SDK is pulled from our GHCR mirror rather than mcr.microsoft.com
+# directly: MCR rate-limits anonymous dotnet/sdk pulls from GitHub's shared
+# runner IPs (HTTP 429, surfaced by buildx as a 401), which intermittently
+# broke this build with no change on our side. The gateway-build workflow is
+# already authenticated to GHCR, so pulling the mirror is unthrottled.
+# Refresh after a .NET SDK bump via the "Mirror Base Image to GHCR" workflow.
+# Upstream: mcr.microsoft.com/dotnet/sdk:10.0
+FROM ghcr.io/agency-agent/dotnet-sdk:10.0 AS sidecar-builder
 
 WORKDIR /build/sidecar
 
@@ -324,10 +331,9 @@ COPY --chown=node:node flowdown/runtime /app/team-orchestration/flowdown/runtime
 COPY --chown=node:node updates /app/team-orchestration/version-updates
 
 # Build minified plugin bundle and remove source files. Keep prod-only
-# node_modules: externalised deps (node-red, bcryptjs, ...) are NOT in the
-# bundle and must be resolvable at runtime — the lifecycle manager uses
-# `require.resolve("node-red/red.js")`. Mirrors the email-plugin pattern
-# below.
+# node_modules: externalised deps (sharp, ws, ...) are NOT in the bundle and
+# must be resolvable at runtime from the image's node_modules. Mirrors the
+# email-plugin pattern below.
 RUN cd /app/team-orchestration \
     && node scripts/build.mjs \
     && rm -rf src/ index.ts index.js prompts/ tsconfig.json \

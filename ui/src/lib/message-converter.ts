@@ -383,17 +383,21 @@ function extractPlainText(content: string | ChatContentBlock[]): string {
 
 
 /**
- * Clean an operator command turn for display. Two server/UI envelopes can wrap
- * a typed command and must not show in the bubble:
+ * Clean a user turn for display. Server/UI envelopes can wrap the message and
+ * must not show in the bubble:
  *   1. the UI's `<!-- clientId:UUID -->` dedup marker (the "regular pattern")
- *   2. a leading `[Sun 2026-05-24 00:42 GMT+2]` timestamp the gateway injects
- * The timestamp is only stripped when a `/`-command follows it, so normal prose
- * that happens to start with a bracket is left untouched. So
- * `[Sun ... GMT+2] /compact\n<!-- clientId:... -->` renders as `/compact`.
+ *   2. the trailing `<!-- [Sun 2026-05-24 00:42 GMT+2] -->` timestamp comment
+ *      the gateway injects for agent date/time awareness (issue 3658)
+ *   3. a legacy leading `[Sun 2026-05-24 00:42 GMT+2]` timestamp — only when a
+ *      `/`-command follows it, so normal prose starting with a bracket is left
+ *      alone. So `[Sun ... GMT+2] /compact\n<!-- clientId:... -->` renders as
+ *      `/compact`. (The gateway moved this to the trailing comment form above;
+ *      kept for turns persisted before that change.)
  */
 function cleanUserDisplayText(text: string): string {
   return text
     .replace(/\n?<!-- clientId:[\w-]+ -->/g, "")
+    .replace(/[ \t]*<!-- \[[A-Za-z]{3} \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]]*\] -->[ \t]*$/, "")
     .replace(/^[ \t]*\[[^\]\n]*\][ \t]*(?=\/\S)/, "");
 }
 

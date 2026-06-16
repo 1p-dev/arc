@@ -45,6 +45,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "abort", // run interrupted
   "gateway-restart", // gateway went down / came back
   "system-notice", // catch-all operator/system message
+  "tool-guard", // a tool-failure guard stepped in (loop STOP / circuit-breaker abort / auto-load cap)
 ] as const;
 
 export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];

@@ -46,7 +46,6 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/manage/contacts": { title: "Contacts", subtitle: "Lists, contacts, and how to reach them" },
   "/manage/webhooks": { title: "Webhooks", subtitle: "Inbound HTTP endpoints across one-shot, flow triggers, and consumers" },
   "/manage/messaging": { title: "Messaging", subtitle: "Connected platforms and accounts" },
-  "/manage/automations": { title: "Automations", subtitle: "Embedded Node-RED runtime + flow library" },
   "/manage/observe": { title: "Observe", subtitle: "Trace viewer over captured LLM calls" },
   "/backups": { title: "Backups", subtitle: "Export and restore platform state" },
   "/debug/sessions": { title: "Sessions", subtitle: "Session inspector" },

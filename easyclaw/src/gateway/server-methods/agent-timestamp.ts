@@ -9,12 +9,19 @@ import { formatZonedTimestamp } from "../../infra/format-time/format-datetime.ts
 const CRON_TIME_PATTERN = /Current time: /;
 
 /**
- * Matches a leading `[... YYYY-MM-DD HH:MM ...]` envelope — either from
- * channel plugins or from a previous injection. Uses the same YYYY-MM-DD
- * HH:MM format as {@link formatZonedTimestamp}, so detection stays in sync
- * with the formatting.
+ * Matches a leading `[... YYYY-MM-DD HH:MM ...]` envelope from channel plugins
+ * (Discord, Telegram, etc.). Uses the same YYYY-MM-DD HH:MM format as
+ * {@link formatZonedTimestamp}, so detection stays in sync with the formatting.
  */
 const TIMESTAMP_ENVELOPE_PATTERN = /^\[.*\d{4}-\d{2}-\d{2} \d{2}:\d{2}/;
+
+/**
+ * Matches the trailing `<!-- [DOW YYYY-MM-DD HH:MM TZ] -->` comment this
+ * function appends, so a message that round-trips back through here is not
+ * double-stamped.
+ */
+const INJECTED_TIMESTAMP_COMMENT_PATTERN =
+  /<!-- \[.*\d{4}-\d{2}-\d{2} \d{2}:\d{2}.*\] -->\s*$/;
 
 export interface TimestampInjectionOptions {
   timezone?: string;
@@ -22,10 +29,17 @@ export interface TimestampInjectionOptions {
 }
 
 /**
- * Injects a compact timestamp prefix into a message if one isn't already
- * present. Uses the same `YYYY-MM-DD HH:MM TZ` format as channel envelope
+ * Appends a compact timestamp to a message as a trailing HTML comment
+ * (`… <!-- [DOW YYYY-MM-DD HH:MM TZ] -->`) if one isn't already present. The
+ * timestamp uses the same `YYYY-MM-DD HH:MM TZ` format as channel envelope
  * timestamps ({@link formatZonedTimestamp}), keeping token cost low (~7
  * tokens) and format consistent across all agent contexts.
+ *
+ * It lives in an HTML comment at the END of the message so it never renders
+ * in UI chat surfaces (Markdown drops comment nodes) and never disrupts a
+ * leading slash command — the agent still reads it as plain text in the
+ * prompt. This replaces the old leading `[DOW …]` prefix, which leaked into
+ * the user's own message bubble as visible text.
  *
  * Used by the gateway `agent` and `chat.send` handlers to give TUI, web,
  * spawned subagents, `sessions_send`, and heartbeat wake events date/time
@@ -34,7 +48,7 @@ export interface TimestampInjectionOptions {
  * Channel messages (Discord, Telegram, etc.) already have timestamps via
  * envelope formatting and take a separate code path — they never reach
  * these handlers, so there is no double-stamping risk. The detection
- * pattern is a safety net for edge cases.
+ * patterns are a safety net for edge cases.
  *
  * @see https://github.com/moltbot/moltbot/issues/3658
  */
@@ -43,8 +57,11 @@ export function injectTimestamp(message: string, opts?: TimestampInjectionOption
     return message;
   }
 
-  // Already has an envelope or injected timestamp
-  if (TIMESTAMP_ENVELOPE_PATTERN.test(message)) {
+  // Already has a channel envelope (leading) or our injected comment (trailing)
+  if (
+    TIMESTAMP_ENVELOPE_PATTERN.test(message) ||
+    INJECTED_TIMESTAMP_COMMENT_PATTERN.test(message)
+  ) {
     return message;
   }
 
@@ -53,9 +70,9 @@ export function injectTimestamp(message: string, opts?: TimestampInjectionOption
     return message;
   }
 
-  // Slash commands must reach the command parser as a clean line: a leading
-  // [timestamp] envelope stops "/compact", "/model", etc. from being
-  // recognised as commands. Same idea as the envelope/cron skips above.
+  // Slash commands must reach the command parser as a clean line: even a
+  // trailing comment can trip "/compact", "/model", etc., so leave commands
+  // untouched. Same idea as the envelope/cron skips above.
   if (message.trimStart().startsWith("/")) {
     return message;
   }
@@ -74,7 +91,9 @@ export function injectTimestamp(message: string, opts?: TimestampInjectionOption
     now,
   );
 
-  return `[${dow} ${formatted}] ${message}`;
+  // Trailing HTML comment: invisible in UI Markdown surfaces, out of the way
+  // of a leading slash command, still plain text the agent reads.
+  return `${message} <!-- [${dow} ${formatted}] -->`;
 }
 
 /**

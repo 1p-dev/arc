@@ -10,7 +10,6 @@ import { initHostSite } from "../tools/host-site.js";
 import { readSiteSettings } from "../site-settings.js";
 import { createBrandingHttpHandler } from "../branding/index.js";
 import { handleWorkspaceOAuthCallback } from "../tools/workspace-sync.js";
-import { nodeRedHttpHandler } from "../node-red-proxy.js";
 import { avatarAssetsDir } from "../agent-provision.js";
 
 /**
@@ -62,25 +61,6 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
         settingsJson: s,
       };
     }),
-    auth: "plugin",
-    match: "prefix",
-  });
-
-  // Same-origin reverse proxy to the embedded Node-RED admin UI on port
-  // 18811. Lets the iframe at /manage/automations load through the gateway
-  // origin in production. Auth: "plugin" — the gateway's bearer-token check
-  // gates access so only authenticated operators reach Node-RED. WS upgrades
-  // for /red/comms are handled by the gateway's underlying WS upgrade
-  // handler binding to the same target.
-  api.registerHttpRoute({
-    path: "/red",
-    handler: nodeRedHttpHandler,
-    auth: "plugin",
-    match: "prefix",
-  });
-  api.registerHttpRoute({
-    path: "/comms",
-    handler: nodeRedHttpHandler,
     auth: "plugin",
     match: "prefix",
   });

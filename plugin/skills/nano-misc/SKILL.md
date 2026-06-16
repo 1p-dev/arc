@@ -18,7 +18,7 @@ disable-model-invocation: true
 
 - Check if a tool is loaded → `tools_search({name})`. Reads `loaded: true|false`. Don't probe by calling the tool with fake args — that fires the real RPC and pollutes notes with nothing.
 
-- Tool returns "not found" → just call `tools_load({ tools: ["<name>"] })`; loading auto-continues and the tool is attached next turn. Routine, not a bug.
+- Tool returns "not found" → call `tools_load({ tools: ["<name>"] })` ONCE; it attaches next turn. BUT if loading replies `unavailable_for_agent`, the tool is not in your role's policy and loading won't help — don't retry; achieve the goal another way (or, only if you're the operator agent and truly need it, widen your own policy). Trust the result over this rule.
 
 - Anything about MODELS or PROVIDERS at runtime — which model you're on, which account / plan is paying for it, what models are available, switching model → load the `models-providers` router skill.
 

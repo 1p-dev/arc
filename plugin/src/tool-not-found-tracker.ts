@@ -35,13 +35,28 @@
  * an in-flight failing run hold an entry.
  */
 
+import type { NotFoundCase } from "./agent-tool-allowlist.js";
+
 type FailureKind = "not_found" | "generic";
 
 interface FailureLoopEntry {
-  /** Stable key for the current failure: `nf:<tool>` or `err:<tool>:<errHash>`. */
+  /** Stable key for the current failure: `nf:<case>:<tool>` or `err:<tool>:<errHash>`. */
   fingerprint: string;
   toolName: string;
   kind: FailureKind;
+  /**
+   * For `not_found` failures: which of the three cases this is
+   * (unknown / not_loaded / policy_denied), supplied by the result-channel
+   * classifier. Absent on the generic path, or when no agent context was
+   * available -- then the STOP falls back to the case-agnostic "not loaded"
+   * wording (the original behaviour). Part of the fingerprint, so a
+   * re-classification resets the streak.
+   */
+  notFoundCase?: NotFoundCase;
+  /** policy_denied only: the agent can widen its own tool policy (operator agent,
+   *  holds `site_admin`). Drives whether the STOP says "grant it yourself" vs
+   *  "ask the operator". */
+  canSelfGrant?: boolean;
   /** Consecutive failures with this exact fingerprint. */
   consecutive: number;
   /** Timestamp of the most recent failure (ms epoch). Drives TTL expiry. */
@@ -86,6 +101,16 @@ export const NOT_FOUND_WARN_THRESHOLD = NOT_FOUND_THRESHOLD;
 
 const NOT_FOUND_REGEX = /Tool\s+([A-Za-z0-9_:.-]+)\s+(?:not found|is not available)/i;
 
+/**
+ * If `text` is a "Tool X not found / is not available" result, return the tool
+ * name; otherwise null. Lets the result-channel hook detect a not-found failure
+ * and recover the tool name to classify, without duplicating the regex.
+ */
+export function matchNotFoundTool(text: string): string | null {
+  const m = text.match(NOT_FOUND_REGEX);
+  return m ? (m[1] ?? null) : null;
+}
+
 /** djb2 — small, dependency-free, good enough to dedupe error strings. */
 function hashShort(s: string): string {
   let h = 5381;
@@ -122,6 +147,11 @@ export function recordToolCallOutcome(params: {
   toolName?: string;
   isError: boolean;
   resultText?: string;
+  /** Classification of a not-found failure, from the result-channel classifier
+   *  (classifyNotFound). Optional: absent -> the case-agnostic STOP wording. */
+  notFoundCase?: NotFoundCase;
+  /** policy_denied only: agent can widen its own tool policy (see entry doc). */
+  canSelfGrant?: boolean;
 }): void {
   const { sessionKey } = params;
   if (!sessionKey) return;
@@ -141,8 +171,14 @@ export function recordToolCallOutcome(params: {
     (params.toolName && params.toolName.trim()) || (notFound ? notFound[1] : "") || "tool";
 
   const kind: FailureKind = notFound ? "not_found" : "generic";
+  // The case is part of the not-found fingerprint, so a re-classification (e.g.
+  // a tool that becomes loadable mid-run) resets the streak rather than carrying
+  // a stale verdict. Unclassified not-founds use a stable `?` placeholder so the
+  // streak still builds.
   const fingerprint =
-    kind === "not_found" ? `nf:${toolName}` : `err:${toolName}:${hashShort(text.slice(0, 400))}`;
+    kind === "not_found"
+      ? `nf:${params.notFoundCase ?? "?"}:${toolName}`
+      : `err:${toolName}:${hashShort(text.slice(0, 400))}`;
 
   const existing = store.map.get(sessionKey);
   if (existing && existing.fingerprint === fingerprint) {
@@ -152,7 +188,15 @@ export function recordToolCallOutcome(params: {
     store.map.delete(sessionKey);
     store.map.set(sessionKey, existing);
   } else {
-    store.map.set(sessionKey, { fingerprint, toolName, kind, consecutive: 1, updatedAt: now });
+    store.map.set(sessionKey, {
+      fingerprint,
+      toolName,
+      kind,
+      ...(kind === "not_found" && params.notFoundCase ? { notFoundCase: params.notFoundCase } : {}),
+      ...(kind === "not_found" && params.canSelfGrant ? { canSelfGrant: true } : {}),
+      consecutive: 1,
+      updatedAt: now,
+    });
   }
 
   pruneAndCap(now);
@@ -176,6 +220,38 @@ export function getInlineLoopStop(sessionKey: string): string | null {
 
   if (entry.kind === "not_found") {
     if (entry.consecutive < NOT_FOUND_THRESHOLD) return null;
+
+    // UNKNOWN: the tool does not exist anywhere. Retrying or loading both fail.
+    if (entry.notFoundCase === "unknown") {
+      return [
+        `⚠ **STOP. Tool \`${entry.toolName}\` does not exist on this platform (failed ${entry.consecutive}x in a row).**`,
+        "",
+        `This is almost certainly a wrong or outdated tool name. Do NOT call \`${entry.toolName}\` again and do NOT \`tools_load\` it (loading will fail too). Use a different tool, or tell the user you can't find that tool.`,
+        "",
+        "---",
+      ].join("\n");
+    }
+
+    // POLICY-DENIED: registered, but not in this agent's role. tools_load refuses
+    // it, so retrying/loading is futile. The operator agent may grant it to
+    // itself; every other agent must ask the operator (never self-grant).
+    if (entry.notFoundCase === "policy_denied") {
+      const widen = entry.canSelfGrant
+        ? `  • you are the operator agent — if you genuinely need \`${entry.toolName}\`, add it to your own tool policy (e.g. via \`site_admin\`) then retry once (only grant tools you actually need), or`
+        : `  • do NOT try to self-grant it via an admin tool — ask the operator to widen your access, or`;
+      return [
+        `⚠ **STOP. Tool \`${entry.toolName}\` is not in your role's tool policy (failed ${entry.consecutive}x in a row).**`,
+        "",
+        `\`tools_load\` will refuse it (\`unavailable_for_agent\`); retrying will not help. Do NOT call \`${entry.toolName}\` again. Either:`,
+        widen,
+        "  • achieve the goal a different way with the tools you already have, or",
+        "  • stop and tell the user this needs a tool your role does not include.",
+        "",
+        "---",
+      ].join("\n");
+    }
+
+    // NOT-LOADED (or unclassified): loadable -> tools_load + retry. Unchanged.
     return [
       `⚠ **STOP. Tool \`${entry.toolName}\` is not available (failed ${entry.consecutive}x in a row).**`,
       "",
@@ -212,6 +288,31 @@ export function consumeNotFoundWarning(sessionKey: string): string | null {
     return null;
   }
   if (entry.consecutive < NOT_FOUND_THRESHOLD) return null;
+
+  if (entry.notFoundCase === "unknown") {
+    return [
+      `## ⚠️ Tool "${entry.toolName}" does not exist (${entry.consecutive}x in a row)`,
+      "",
+      "STOP retrying. This is a wrong or outdated tool name; loading it will fail too.",
+      "",
+      "Use a different tool, or tell the user you can't find that tool.",
+    ].join("\n");
+  }
+
+  if (entry.notFoundCase === "policy_denied") {
+    const recover = entry.canSelfGrant
+      ? `If you are the operator agent and genuinely need it, add \`${entry.toolName}\` to your own tool policy (e.g. via \`site_admin\`); otherwise achieve the goal another way.`
+      : `Do NOT self-grant it; ask the operator to widen your access, or achieve the goal another way.`;
+    return [
+      `## ⚠️ Tool "${entry.toolName}" is not in your role's policy (${entry.consecutive}x in a row)`,
+      "",
+      "STOP retrying. `tools_load` will refuse it (`unavailable_for_agent`); loading will not help.",
+      "",
+      recover,
+    ].join("\n");
+  }
+
+  // not_loaded (or unclassified): the original wording.
   return [
     `## ⚠️ Tool "${entry.toolName}" not found (${entry.consecutive}x in a row)`,
     "",

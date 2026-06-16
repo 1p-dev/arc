@@ -13,7 +13,7 @@ import { useJobsApi, type SearchIndexerStatus, type SearchIndexerReindexResult, 
 import { useAgentList } from "@/monitors/hooks";
 import { ConnectionStatus } from "@/components/setup/ConnectionStatus";
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
-import { ModelsSection, ModelsMovedShortcut } from "@/components/settings/ModelsSection";
+import { ModelsMovedShortcut } from "@/components/settings/ModelsSection";
 import { RoutingSection } from "@/components/settings/RoutingSection";
 import { ProviderStatusBar } from "@/components/settings/ProviderStatusBar";
 import { VoiceSettingsSection } from "@/components/settings/VoiceSettingsSection";
@@ -515,13 +515,11 @@ export default function Settings() {
         {activeTab === "Providers" ? (
           <div className="space-y-6">
             <ProviderStatusBar />
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-              <ProvidersSection />
-              <div className="space-y-4">
-                <ModelsSection />
-                <ModelsMovedShortcut />
-              </div>
-            </div>
+            {/* Provider connection + order live in the providers store (the
+                ProvidersSection card order). The old auth-profile ordering
+                section was removed -- provider/account order is set here now. */}
+            <ProvidersSection />
+            <ModelsMovedShortcut />
           </div>
         ) : null}
 

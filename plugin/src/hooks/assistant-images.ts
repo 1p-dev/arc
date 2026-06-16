@@ -16,9 +16,11 @@ import {
 } from "../turn-failures.js";
 import {
   getInlineLoopStop,
+  matchNotFoundTool,
   recordToolCallOutcome,
   resetFailureLoop,
 } from "../tool-not-found-tracker.js";
+import { classifyNotFound, type NotFoundCase } from "../agent-tool-allowlist.js";
 
 /** Flatten a tool-result message body (+ runtime error) to scannable text for
  *  the failure-loop tracker. Covers string and content-array shapes. */
@@ -161,7 +163,29 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
         const toolName =
           typeof (msg as any).toolName === "string" ? (msg as any).toolName : undefined;
         const resultText = extractToolResultText(msg.content, (msg as any).error);
-        recordToolCallOutcome({ sessionKey, toolName, isError, resultText });
+
+        // Classify a "Tool X not found" failure so the inline STOP can be
+        // case-correct (unknown / not-loaded / policy-denied) instead of the
+        // one-size "just tools_load it" that loops on policy-denied tools.
+        // Synchronous + best-effort (the hook is sync; an async read would be
+        // dropped). Any miss leaves the case undefined -> case-agnostic wording.
+        let notFoundCase: NotFoundCase | undefined;
+        let canSelfGrant: boolean | undefined;
+        if (isError) {
+          const matchedTool = matchNotFoundTool(resultText);
+          if (matchedTool) {
+            const nfTool = toolName?.trim() || matchedTool;
+            const agentId = (typeof ctx.agentId === "string" && ctx.agentId) || "main";
+            try {
+              const classified = classifyNotFound({ agentId, toolName: nfTool });
+              notFoundCase = classified.notFoundCase;
+              canSelfGrant = classified.canSelfGrant;
+            } catch {
+              /* best-effort: fall back to the case-agnostic STOP wording */
+            }
+          }
+        }
+        recordToolCallOutcome({ sessionKey, toolName, isError, resultText, notFoundCase, canSelfGrant });
 
         const failure = detectToolFailure({
           isError: (msg as any).isError,

@@ -40,7 +40,11 @@ const SIGNED_URL_WINDOW_SECONDS = 7 * 24 * 60 * 60;
 // ---------------------------------------------------------------------------
 
 const BACKOFF_BASE_MS = 1000;
-const BACKOFF_MAX_MS = 30_000;
+// Cap the gap between reconnect attempts at ~7s. The early attempts still ramp
+// (1s, 2s, 4s) so a brief blip recovers fast, but steady-state we keep probing
+// every 7s rather than letting the backoff stretch to half a minute -- a
+// dropped connection should come back promptly once the gateway is reachable.
+const BACKOFF_MAX_MS = 7_000;
 
 function backoffDelay(attempt: number): number {
   return Math.min(BACKOFF_BASE_MS * 2 ** attempt, BACKOFF_MAX_MS);
