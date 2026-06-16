@@ -2148,7 +2148,7 @@ export const chatHandlers: GatewayRequestHandlers = {
             },
           });
         })
-        .catch((err) => {
+        .catch(async (err) => {
           const error = errorShape(ErrorCodes.UNAVAILABLE, String(err));
           setGatewayDedupeEntry({
             dedupe: context.dedupe,
@@ -2164,6 +2164,24 @@ export const chatHandlers: GatewayRequestHandlers = {
               error,
             },
           });
+          // A run that throws before its user turn was persisted -- e.g. a
+          // brand-new session whose first message fails at model resolution
+          // (which throws deep in the async run) -- leaves no transcript on
+          // disk, so the typed error entry below would no-op (appendSystemEntry
+          // refuses to write into a non-existent transcript) and the UI would
+          // show only its transient floating fallback bubble. Persist the user
+          // turn first: createIfMissing seeds the transcript, and the write is
+          // deduped by run id so it is a no-op when the embedded runner already
+          // wrote the turn. The error then lands as a durable, in-line system
+          // entry. Best-effort -- a persist failure must never block the error
+          // broadcast (mirrors appendSystemEntry's own best-effort posture).
+          try {
+            await persistInboundUserTurn();
+          } catch (persistErr) {
+            context.logGateway.warn(
+              `webchat failure-turn persist failed: ${formatForLog(persistErr)}`,
+            );
+          }
           broadcastChatError({
             context,
             runId: clientRunId,
@@ -2191,13 +2209,15 @@ export const chatHandlers: GatewayRequestHandlers = {
           error,
         },
       });
-      // A synchronous dispatch-setup failure (e.g. model resolution / auth: a
-      // routed model not in the catalogue, or a provider with no API key) must
-      // also become a durable, classified system entry -- mirror the async
-      // .catch above. Without this the run ends `failed` with no typed entry,
-      // and the UI falls back to its transient "no detailed lifecycle error
-      // reached this browser" bubble that floats out of the transcript instead
-      // of rendering a proper in-line typed error card.
+      // Safety net for a genuinely SYNCHRONOUS exception during dispatch setup.
+      // (Most run/model-resolution/auth failures throw asynchronously deep in
+      // the run and are handled by the .catch above, which also seeds the user
+      // turn; this path covers the rarer case where setup throws before the
+      // dispatch promise exists.) Record a durable, classified system entry
+      // rather than ending `failed` with nothing. Note: persistInboundUserTurn
+      // is block-scoped to the try and isn't available here, so a pure
+      // first-turn sync failure (no transcript yet) still no-ops gracefully;
+      // such failures are caught by the async path once the run gets that far.
       broadcastChatError({
         context,
         runId: clientRunId,
