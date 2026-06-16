@@ -22,7 +22,12 @@ The operator already sees the cards, so lead with what they do not show: a plan 
 
 Sign-in and ordering happen in the browser, and you cannot do them for the operator:
 
-- **Connecting / signing in** -- two paths. OAuth / subscription sign-in (Claude, ChatGPT, etc.) and the built-in API-key cards run through the interactive browser screen, and that click is the operator's -- no tool does an OAuth sign-in. BUT for a custom OpenAI-compatible or Ollama provider, if the operator gives you the API key in chat you CAN connect it yourself with the `providers` tool (`tools_load({ tools: ["providers"] })`): `discover` the endpoint's models, show them, then `connect`. The add screen does exactly the same when the operator does it by hand (enter URL + key + Test -> the discovered models appear to confirm -> Save). Either way nobody hand-types model ids and the list stays live (the connection is saved with discovery on, so new models at the endpoint show up without re-adding it). Only ever use a key the operator gave you here -- never invent or fetch one.
+- **Connecting / signing in** -- only OAuth / subscription sign-in (Claude, ChatGPT, xAI subs, etc.) is the operator's: that click runs in the browser and no tool can do it. For everything ELSE -- any provider that takes a pasted API key/token -- if the operator gives you the key in chat you CAN connect it yourself with the `providers` tool (`tools_load({ tools: ["providers"] })`):
+  - `available` -- the connectable catalogue (every installed provider type, read live, plus a "custom" option). `connectableByAgent: false` marks the OAuth ones you must hand to the operator.
+  - `connect` a KNOWN provider: pass `provider`=<id from `available`> + the key. Its models come from the curated catalogue. To add a SECOND account for the same provider, pass a distinct `label` (e.g. "work") -- accounts coexist and fail over.
+  - `connect` a CUSTOM OpenAI-compatible / Ollama endpoint: pass `name` + `baseUrl` (+ `apiType`); `discover` first to show the live models, then `connect` (saved with discovery on, so the list stays live).
+
+  This is the same thing the add screen does by hand. Nobody hand-types model ids. Only ever use a key the operator gave you here -- never invent or fetch one.
 - **Re-ordering** -- the operator can drag the cards, and you can set the same order yourself with the `routing` tool's `set_provider_order` action. Either way it changes which provider's flagship becomes the implicit default; work out the order from what the operator describes, then apply it.
 
 ## Stale models, cooldowns, "Unknown model"
