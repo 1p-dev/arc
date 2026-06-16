@@ -120,7 +120,12 @@ export function GatewayModal({
   // the whole card on every check. Only the body crossfades, and only when it
   // crosses the error boundary (a change the user should actually see).
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
+    // z-[10000]: the connection overlay sits above EVERYTHING -- every modal,
+    // the site-assist chat (z-40) and its usage dropdowns (z-[600]), the dev
+    // debug bar (z-[9999]). When the gateway is unreachable nothing else is
+    // usable, so nothing may paint over it. Rendered near the App root, so it
+    // competes in the root stacking context.
+    <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
       <div className={`w-full max-w-md text-center ${PHASE_TRANSITIONS[phase].enter}`}>
         <div className="bg-card border border-border rounded-xl p-8 space-y-6 shadow-lg transition-all duration-500">
           {/* Icon */}
