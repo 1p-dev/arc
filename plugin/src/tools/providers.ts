@@ -70,21 +70,32 @@ function slugId(name: string): string {
     .replace(/^-|-$/g, "");
 }
 
-/** Strip a trailing /v1 (openai) or /api (ollama) so URL composition is stable. */
-function stripApiSuffix(input: string, isOllama: boolean): string {
-  const t = input.trim().replace(/\/+$/, "");
-  return isOllama ? t.replace(/\/api$/i, "") : t.replace(/\/v1$/i, "");
+/**
+ * Normalise an OpenAI-compatible base URL. A bare host (no path, or just "/")
+ * gets the conventional `/v1` appended; a base that ALREADY carries a path -- e.g.
+ * z.ai's `https://api.z.ai/api/paas/v4`, or an explicit `.../v1` -- is used as-is,
+ * so we never double up to `.../v4/v1` (which 404s on /models and /chat/completions).
+ */
+function openaiBaseUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  try {
+    const u = new URL(trimmed);
+    if (!u.pathname || u.pathname === "/") return `${trimmed}/v1`;
+    return trimmed;
+  } catch {
+    return trimmed;
+  }
 }
 
 function normalizeConnection(params: Record<string, unknown>) {
   const isOllama = String(params.apiType ?? "openai").toLowerCase() === "ollama";
-  const base = stripApiSuffix(String(params.baseUrl ?? ""), isOllama);
+  const raw = String(params.baseUrl ?? "").trim().replace(/\/+$/, "");
   const id = slugId(String(params.name ?? params.id ?? ""));
   return {
     isOllama,
-    base,
     id,
-    baseUrl: isOllama ? base : `${base}/v1`,
+    // Ollama: the native API lives at the host root (strip a trailing /api).
+    baseUrl: isOllama ? raw.replace(/\/api$/i, "") : openaiBaseUrl(raw),
     api: isOllama ? "ollama" : "openai-completions",
     type: isOllama ? "ollama" : "openai_compat",
   };
@@ -126,7 +137,12 @@ export function createProvidersTool() {
       },
       required: [],
     },
-    execute: async (params: Record<string, unknown>) => {
+    // The runtime invokes tools as execute(toolCallId, params, signal, onUpdate)
+    // -- params is the SECOND arg. Reading it as the first (a single-arg
+    // signature) binds `params` to the toolCallId STRING, so params.action is
+    // undefined and every call silently defaults to "list". Match the contract
+    // every other plugin tool uses.
+    execute: async (_id: string, params: Record<string, unknown>) => {
       const action = typeof params.action === "string" ? params.action : "list";
       try {
         switch (action) {
