@@ -50,6 +50,7 @@ const BASE_METHODS = [
   "routing.deactivate",
   "providers.list",
   "providers.get",
+  "providers.available",
   "providers.set",
   "providers.delete",
   "providers.setEnabled",

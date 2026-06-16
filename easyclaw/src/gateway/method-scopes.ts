@@ -69,6 +69,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "routing.session.get",
     "providers.list",
     "providers.get",
+    "providers.available",
     "providers.test",
     // Side-effect-free model discovery for the add-provider confirm step. READ
     // like providers.test: it persists nothing, and the key it sends only ever

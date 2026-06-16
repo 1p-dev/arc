@@ -1,6 +1,8 @@
 import { resolveOpenClawAgentDir } from "../../agents/agent-paths.js";
 import { upsertAuthProfile } from "../../agents/auth-profiles.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
+import { loadConfig } from "../../config/config.js";
+import { resolvePluginProviders } from "../../plugins/providers.runtime.js";
 import { discoverProviderModels } from "../../agents/providers/discover.js";
 import {
   refreshProviderDiscovery,
@@ -390,6 +392,68 @@ export const providersHandlers: GatewayRequestHandlers = {
         void refreshProviderDiscovery().catch(() => {});
       }
       respond(true, { ok: true }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  // The connectable CATALOGUE: every loaded provider plugin (incl. not-yet-
+  // connected ones) + its auth kinds, plus a synthetic "custom" entry for an
+  // arbitrary OpenAI-compatible / Ollama endpoint. This is the REAL list (read
+  // from the loaded plugin registry, never a hardcoded skill list) so an agent
+  // can see what it can connect and pick intelligently. READ-scoped, no side
+  // effects. `connectableByAgent` is true when the agent can connect it with a
+  // pasted key/token; oauth / device_code need the browser sign-in (UI only).
+  "providers.available": async ({ params, respond }) => {
+    if (!validateProvidersListParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid providers.available params: ${formatValidationErrors(
+            validateProvidersListParams.errors,
+          )}`,
+        ),
+      );
+      return;
+    }
+    try {
+      const plugins = resolvePluginProviders({
+        config: loadConfig(),
+        bundledProviderAllowlistCompat: true,
+        bundledProviderVitestCompat: true,
+      });
+      const seen = new Set<string>();
+      const available: Array<Record<string, unknown>> = [];
+      for (const plugin of plugins) {
+        const id = normalizeProviderId(plugin.id);
+        if (!id || seen.has(id)) {
+          continue;
+        }
+        seen.add(id);
+        const authKinds = Array.from(new Set((plugin.auth ?? []).map((method) => method.kind)));
+        const known = getKnownProvider(id);
+        available.push({
+          id,
+          label: plugin.label ?? id,
+          authKinds,
+          // The agent can paste a key/token; oauth + device_code need the browser.
+          connectableByAgent: authKinds.some((kind) => kind === "api_key" || kind === "token"),
+          ...(known?.baseUrl ? { baseUrl: known.baseUrl } : {}),
+          ...(known?.defaultModel ? { defaultModel: known.defaultModel } : {}),
+        });
+      }
+      available.sort((a, b) => String(a.label).localeCompare(String(b.label)));
+      // The catch-all: any OpenAI-compatible or Ollama endpoint by URL + key.
+      available.push({
+        id: "custom",
+        label: "Custom (OpenAI-compatible or Ollama endpoint)",
+        authKinds: ["api_key"],
+        connectableByAgent: true,
+        custom: true,
+      });
+      respond(true, { providers: available }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }
