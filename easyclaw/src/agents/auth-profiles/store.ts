@@ -153,6 +153,18 @@ export async function updateAuthProfileStoreWithLock(params: {
       // Otherwise a live gateway can overwrite fresher CLI/config-auth writes
       // with stale in-memory auth state during usage/cooldown updates.
       const store = loadAuthProfileStoreForAgent(params.agentDir);
+      // If the store is present-but-unreadable, loadAuthProfileStoreForAgent
+      // returns an EMPTY store and records a load error. Saving that (plus the
+      // updater's change) would clobber every existing profile. Background
+      // usage/cooldown writers must never destroy credentials over a transient
+      // read/permission/corruption error -- skip the write entirely.
+      if (getAuthStoreLoadError(params.agentDir)) {
+        log.warn(
+          "skipping auth store update: the store is currently unreadable (refusing to overwrite it)",
+          { path: authPath },
+        );
+        return store;
+      }
       const shouldSave = params.updater(store);
       if (shouldSave) {
         saveAuthProfileStore(store, params.agentDir);
@@ -407,9 +419,119 @@ function applyLegacyStore(store: AuthProfileStore, legacy: LegacyAuthStore): voi
   }
 }
 
-function loadCoercedStore(authPath: string): AuthProfileStore | null {
-  const raw = loadJsonFile(authPath);
-  return coerceAuthStore(raw);
+export type AuthStoreFileRead =
+  | { kind: "absent" }
+  | { kind: "ok"; raw: unknown }
+  | { kind: "unreadable"; code: string; message: string };
+
+/**
+ * Read the auth store file, distinguishing the three cases that the old
+ * `loadJsonFile` collapsed into a single `undefined`:
+ *   - ENOENT          -> "absent"      (genuinely no file: a fresh install)
+ *   - EACCES / EISDIR -> "unreadable"  (present but the process cannot read it)
+ *   - invalid / empty -> "unreadable"  (present but not parseable JSON)
+ *
+ * The distinction is the whole point of the fail-safe: a present-but-unreadable
+ * file must NEVER be treated as "no credentials" (that silently wipes every
+ * provider) and must NEVER be overwritten with an empty store. Only a truly
+ * absent file collapses to an empty store.
+ */
+export function readAuthStoreFileStrict(authPath: string): AuthStoreFileRead {
+  let text: string;
+  try {
+    text = fs.readFileSync(authPath, "utf8");
+  } catch (err) {
+    const e = err as NodeJS.ErrnoException;
+    if (e?.code === "ENOENT") {
+      return { kind: "absent" };
+    }
+    return { kind: "unreadable", code: e?.code ?? "EUNKNOWN", message: e?.message ?? String(err) };
+  }
+  try {
+    return { kind: "ok", raw: JSON.parse(text) };
+  } catch (err) {
+    // A present file we cannot parse (corruption, a torn write, 0 bytes) is a
+    // hard error, not an empty store. saveJsonFileAtomic never produces partial
+    // content, so this is real damage -- preserve it for repair, don't blank it.
+    return {
+      kind: "unreadable",
+      code: "EJSONPARSE",
+      message: err instanceof Error ? err.message : "invalid JSON",
+    };
+  }
+}
+
+type CanonicalStoreState =
+  | { status: "absent" }
+  | { status: "empty" }
+  | { status: "ok"; store: AuthProfileStore }
+  | { status: "unreadable"; code: string; message: string };
+
+function loadCanonicalStoreState(authPath: string): CanonicalStoreState {
+  const read = readAuthStoreFileStrict(authPath);
+  if (read.kind === "absent") {
+    return { status: "absent" };
+  }
+  if (read.kind === "unreadable") {
+    return { status: "unreadable", code: read.code, message: read.message };
+  }
+  const store = coerceAuthStore(read.raw);
+  // `empty` = present, valid JSON, but not a usable store shape (e.g. the legacy
+  // auth.json layout). It keeps the prior fall-through to the legacy/empty path;
+  // only `unreadable` triggers the fail-safe.
+  return store ? { status: "ok", store } : { status: "empty" };
+}
+
+const AUTH_STORE_ERROR_LOG_THROTTLE_MS = 60_000;
+
+type AuthStoreLoadError = { path: string; code: string; message: string; at: number };
+
+/**
+ * Most-recent unreadable-file error per auth-store path. Set whenever a load hits
+ * a present-but-unreadable file (so the load can return an empty store WITHOUT a
+ * crash) and cleared on the next successful load. The dispatch resolver reads it
+ * to surface the real (file/permission) cause instead of a misleading per-
+ * provider "No API key found".
+ */
+const authStoreLoadErrors = new Map<string, AuthStoreLoadError>();
+
+function recordAuthStoreLoadError(authPath: string, info: { code: string; message: string }): void {
+  const previous = authStoreLoadErrors.get(authPath);
+  const now = Date.now();
+  authStoreLoadErrors.set(authPath, {
+    path: authPath,
+    code: info.code,
+    message: info.message,
+    at: now,
+  });
+  // Every message dispatch loads the store, so throttle the loud log.
+  if (!previous || now - previous.at > AUTH_STORE_ERROR_LOG_THROTTLE_MS) {
+    log.error(
+      "auth store is present but UNREADABLE; refusing to serve an empty credential set (every provider would look like it has no API key). The file was left untouched -- fix it (ownership/permissions or corruption) and reload.",
+      { path: authPath, code: info.code, detail: info.message },
+    );
+  }
+}
+
+function clearAuthStoreLoadError(authPath: string): void {
+  if (authStoreLoadErrors.delete(authPath)) {
+    log.info("auth store is readable again", { path: authPath });
+  }
+}
+
+/**
+ * The current unreadable-file error for an agent's auth store, if the most recent
+ * load could not read it. Undefined when the store loaded cleanly (or is simply
+ * absent). Used by the credential resolver to report the true cause.
+ */
+export function getAuthStoreLoadError(
+  agentDir?: string,
+): { path: string; code: string; message: string } | undefined {
+  const entry = authStoreLoadErrors.get(resolveAuthStorePath(agentDir));
+  if (!entry) {
+    return undefined;
+  }
+  return { path: entry.path, code: entry.code, message: entry.message };
 }
 
 function shouldLogAuthStoreTiming(): boolean {
@@ -433,8 +555,18 @@ function syncExternalCliCredentialsTimed(
 
 export function loadAuthProfileStore(): AuthProfileStore {
   const authPath = resolveAuthStorePath();
-  const asStore = loadCoercedStore(authPath);
-  if (asStore) {
+  const state = loadCanonicalStoreState(authPath);
+  if (state.status === "unreadable") {
+    recordAuthStoreLoadError(authPath, state);
+    // Present but unreadable: do NOT serve a persisted empty store (it silently
+    // wipes every credential) and do NOT write anything back over the file.
+    // Return an empty store so non-dispatch callers don't crash; the credential
+    // resolver checks getAuthStoreLoadError() and surfaces the real cause.
+    return { version: AUTH_STORE_VERSION, profiles: {} };
+  }
+  clearAuthStoreLoadError(authPath);
+  if (state.status === "ok") {
+    const asStore = state.store;
     // Sync from external CLI tools on every load.
     const synced = syncExternalCliCredentialsTimed(asStore);
     if (synced) {
@@ -471,8 +603,17 @@ function loadAuthProfileStoreForAgent(
       return cached;
     }
   }
-  const asStore = loadCoercedStore(authPath);
-  if (asStore) {
+  const state = loadCanonicalStoreState(authPath);
+  if (state.status === "unreadable") {
+    recordAuthStoreLoadError(authPath, state);
+    // Present but unreadable: never write an empty store back over it and never
+    // cache the empty result (a transient read error must not poison the cache or
+    // destroy the file). Return empty; the resolver reports the real cause.
+    return { version: AUTH_STORE_VERSION, profiles: {} };
+  }
+  clearAuthStoreLoadError(authPath);
+  if (state.status === "ok") {
+    const asStore = state.store;
     // Runtime secret activation must remain read-only:
     // sync external CLI credentials in-memory, but never persist while readOnly.
     const synced = syncExternalCliCredentialsTimed(asStore, { log: !readOnly });

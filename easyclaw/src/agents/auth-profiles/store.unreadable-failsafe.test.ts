@@ -1,0 +1,145 @@
+// Fail-safe regression tests for the auth-store loader and writers: a PRESENT
+// but unreadable/corrupt auth-profiles.json must NEVER be coerced to an empty
+// store (which silently wipes every credential) and must NEVER be overwritten
+// with empty (which destroys it permanently). Only a genuinely absent file
+// collapses to an empty store. See store.ts readAuthStoreFileStrict.
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AUTH_STORE_VERSION } from "./constants.js";
+import type { AuthProfileStore } from "./types.js";
+
+const mocks = vi.hoisted(() => ({
+  syncExternalCliCredentials: vi.fn((_: AuthProfileStore) => false),
+}));
+
+vi.mock("./external-cli-sync.js", () => ({
+  syncExternalCliCredentials: mocks.syncExternalCliCredentials,
+}));
+
+const {
+  loadAuthProfileStore,
+  ensureAuthProfileStore,
+  getAuthStoreLoadError,
+  clearRuntimeAuthProfileStoreSnapshots,
+} = await import("./store.js");
+const { upsertAuthProfileWithLock } = await import("./upsert-with-lock.js");
+
+const CORRUPT = "{ not valid json";
+const GOOD = `${JSON.stringify({
+  version: AUTH_STORE_VERSION,
+  profiles: { "openai:default": { type: "api_key", provider: "openai", key: "sk-good" } },
+})}\n`;
+
+describe("auth store unreadable fail-safe", () => {
+  let agentDir: string;
+  let authPath: string;
+  const prevEnv: Record<string, string | undefined> = {};
+
+  // Force per-agent resolution so the loaders read our temp dir, not the HOME
+  // canonical store. Scoped to each test (set here, restored in afterEach) so it
+  // never leaks into sibling test files sharing the worker process.
+  const setEnv = (key: string, value: string) => {
+    prevEnv[key] = process.env[key];
+    process.env[key] = value;
+  };
+
+  beforeEach(() => {
+    agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-failsafe-"));
+    authPath = path.join(agentDir, "auth-profiles.json");
+    setEnv("OPENCLAW_AUTH_SINGLE_STORE", "0");
+    setEnv("OPENCLAW_AGENT_DIR", agentDir);
+    setEnv("PI_CODING_AGENT_DIR", agentDir);
+    mocks.syncExternalCliCredentials.mockClear();
+  });
+
+  afterEach(() => {
+    clearRuntimeAuthProfileStoreSnapshots();
+    for (const [key, value] of Object.entries(prevEnv)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    fs.rmSync(agentDir, { recursive: true, force: true });
+  });
+
+  it("returns an empty store and records a load error on a corrupt file, without overwriting it", () => {
+    fs.writeFileSync(authPath, CORRUPT, "utf8");
+    const before = fs.readFileSync(authPath, "utf8");
+
+    const store = loadAuthProfileStore();
+
+    expect(store.profiles).toEqual({});
+    const err = getAuthStoreLoadError();
+    expect(err?.code).toBe("EJSONPARSE");
+    // The corrupt file is preserved byte-for-byte (never blanked).
+    expect(fs.readFileSync(authPath, "utf8")).toBe(before);
+    // The unreadable path returns before any external-cli sync/write-back.
+    expect(mocks.syncExternalCliCredentials).not.toHaveBeenCalled();
+  });
+
+  it("ensureAuthProfileStore (agent loader) also returns empty + records the error, no write-back", () => {
+    fs.writeFileSync(authPath, CORRUPT, "utf8");
+    const before = fs.readFileSync(authPath, "utf8");
+
+    const store = ensureAuthProfileStore(agentDir);
+
+    expect(store.profiles).toEqual({});
+    expect(getAuthStoreLoadError(agentDir)?.code).toBe("EJSONPARSE");
+    expect(fs.readFileSync(authPath, "utf8")).toBe(before);
+  });
+
+  it("clears the recorded load error once the file is readable again", () => {
+    fs.writeFileSync(authPath, CORRUPT, "utf8");
+    loadAuthProfileStore();
+    expect(getAuthStoreLoadError()).toBeDefined();
+
+    fs.writeFileSync(authPath, GOOD, "utf8");
+    const store = loadAuthProfileStore();
+
+    expect(getAuthStoreLoadError()).toBeUndefined();
+    expect(store.profiles["openai:default"]).toMatchObject({ key: "sk-good" });
+  });
+
+  it("treats a genuinely absent file as an empty store with no load error", () => {
+    // No file written.
+    const store = loadAuthProfileStore();
+    expect(store.profiles).toEqual({});
+    expect(getAuthStoreLoadError()).toBeUndefined();
+  });
+
+  it("upsertAuthProfileWithLock refuses to overwrite a present-but-corrupt store", async () => {
+    fs.writeFileSync(authPath, CORRUPT, "utf8");
+    const before = fs.readFileSync(authPath, "utf8");
+
+    const result = await upsertAuthProfileWithLock({
+      profileId: "openai:default",
+      credential: { type: "api_key", provider: "openai", key: "sk-new" },
+      agentDir,
+    });
+
+    expect(result).toBeNull();
+    // The store is untouched -- no clobber of the unreadable file.
+    expect(fs.readFileSync(authPath, "utf8")).toBe(before);
+  });
+
+  it("upsertAuthProfileWithLock still writes into a readable store (no false positive)", async () => {
+    fs.writeFileSync(authPath, GOOD, "utf8");
+
+    const result = await upsertAuthProfileWithLock({
+      profileId: "anthropic:default",
+      credential: { type: "api_key", provider: "anthropic", key: "sk-anthropic" },
+      agentDir,
+    });
+
+    expect(result).not.toBeNull();
+    const onDisk = JSON.parse(fs.readFileSync(authPath, "utf8")) as AuthProfileStore;
+    // Existing profile preserved, new one added.
+    expect(onDisk.profiles["openai:default"]).toMatchObject({ key: "sk-good" });
+    expect(onDisk.profiles["anthropic:default"]).toMatchObject({ key: "sk-anthropic" });
+  });
+});

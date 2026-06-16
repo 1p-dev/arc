@@ -15,6 +15,7 @@ import {
 import {
   type AuthProfileStore,
   ensureAuthProfileStore,
+  getAuthStoreLoadError,
   listProfilesForProvider,
   resolveApiKeyForProfile,
   resolveAuthProfileOrder,
@@ -357,6 +358,25 @@ export async function resolveApiKeyForProvider(params: {
   const normalized = normalizeProviderId(provider);
   if (authOverride === undefined && normalized === "amazon-bedrock") {
     return resolveAwsSdkAuthInfo();
+  }
+
+  // Nothing resolved from the auth store, env, inline config, or a local synth.
+  // If the canonical auth store is present-but-unreadable, THAT -- not a missing
+  // key -- is why. Surface the real (file/permission or corruption) cause so the
+  // operator fixes the file instead of chasing a phantom per-provider "no key".
+  // Note this only fires for providers with no env/inline fallback; providers
+  // that resolve from an env var or inline config (e.g. google) are unaffected,
+  // which is the point: a broken store fails only what truly depends on it.
+  const authLoadError = getAuthStoreLoadError(params.agentDir);
+  if (authLoadError) {
+    throw new Error(
+      [
+        `Auth store unreadable at ${authLoadError.path} (${authLoadError.code}).`,
+        `Provider "${provider}" has no env or inline key to fall back on and the credential store could not be read,`,
+        `so its API key cannot be loaded. This is a file/permission or corruption problem, not a missing key --`,
+        `the file was left untouched. Fix it (e.g. restore ownership/permissions) and reload the gateway.`,
+      ].join(" "),
+    );
   }
 
   const providerConfig = resolveProviderConfig(cfg, provider);
