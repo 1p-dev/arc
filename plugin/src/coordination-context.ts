@@ -6,7 +6,8 @@
  */
 
 import * as fs from "fs/promises";
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
+import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 import * as path from "path";
 import { getStateDir, statePath } from "./openclaw-paths.js";
 import { buildSandboxConstraints } from "./sandbox.js";
@@ -92,9 +93,9 @@ export function resolveTranscriptPathForSession(sessionKey: string): string | nu
   if (!agentId) return null;
   const storePath = statePath("agents", agentId, "sessions", "sessions.json");
   try {
-    const raw = readFileSync(storePath, "utf-8");
-    const store: Record<string, { sessionFile?: string; sessionId?: string }> = JSON.parse(raw);
-    const entry = store[sessionKey];
+    const entry = SessionStore.get(storePath, sessionKey) as
+      | { sessionFile?: string; sessionId?: string }
+      | undefined;
     if (!entry) return null;
     const sessionFile = entry.sessionFile
       ?? (entry.sessionId ? statePath("agents", agentId, "sessions", `${entry.sessionId}.jsonl`) : undefined);

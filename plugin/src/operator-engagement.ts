@@ -25,6 +25,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 
 /**
  * Whitelist of prefixes that mark a user-role transcript entry as a
@@ -93,9 +94,9 @@ function resolveTranscriptPathForSession(sessionKey: string): string | null {
   if (!agentId) return null;
   const storePath = join(homedir(), ".openclaw", "agents", agentId, "sessions", "sessions.json");
   try {
-    const raw = readFileSync(storePath, "utf-8");
-    const store: Record<string, { sessionFile?: string; sessionId?: string }> = JSON.parse(raw);
-    const entry = store[sessionKey];
+    const entry = SessionStore.get(storePath, sessionKey) as
+      | { sessionFile?: string; sessionId?: string }
+      | undefined;
     if (!entry) return null;
     const sessionFile = entry.sessionFile
       ?? (entry.sessionId ? join(homedir(), ".openclaw", "agents", agentId, "sessions", `${entry.sessionId}.jsonl`) : undefined);

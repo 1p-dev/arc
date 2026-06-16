@@ -6,6 +6,7 @@ import {
 } from "openclaw/plugin-sdk/session-transcript";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 
 import {
   applyDeletePlan,
@@ -260,19 +261,15 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
       });
       const msgCount = extract.messageCount;
 
-      // 5. Register in the per-agent sessions.json
-      const sessionsJsonPath = nodePath.join(sessionsDir, "sessions.json");
-      let sessionsJson: Record<string, any> = {};
-      try {
-        sessionsJson = JSON.parse(await fs.readFile(sessionsJsonPath, "utf-8"));
-      } catch { /* new file */ }
-      sessionsJson[newSessionKey] = {
+      // 5. Register the fork in the per-agent session store (SQLite). upsert
+      //    writes a complete entry under the new key in one locked op.
+      const storePath = nodePath.join(sessionsDir, "sessions.json");
+      await SessionStore.upsert(storePath, newSessionKey, {
         sessionId: newSessionId,
         sessionFile: newFile,
         updatedAt: Date.now(),
         label: storeMeta?.label ? `Fork of ${storeMeta.label}` : undefined,
-      };
-      await fs.writeFile(sessionsJsonPath, JSON.stringify(sessionsJson, null, 2), "utf-8");
+      } as never);
 
       // 6. Register in the session index (SQLite)
       sessionIndexOnStart({ sessionKey: newSessionKey, sessionId: newSessionId, agentId: sourceAgentId });

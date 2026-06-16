@@ -15,6 +15,7 @@ import {
   resolveSessionFile,
 } from "./tools/debug-utils.js";
 import { workspaceGet } from "./tools/workspace-manager.js";
+import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 
 export type ChatAppendRole = "user" | "assistant";
 
@@ -74,32 +75,21 @@ export async function ensureAppendableSession(sessionKey: string): Promise<{
     await fs.writeFile(filePath, "", "utf-8");
   }
 
-  const sessionsJsonPath = nodePath.join(sessionsDir, "sessions.json");
-  let sessionsJson: Record<string, Record<string, unknown>> = {};
-  try {
-    const raw = await fs.readFile(sessionsJsonPath, "utf-8");
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object") {
-      sessionsJson = parsed as Record<string, Record<string, unknown>>;
-    }
-  } catch {
-    // First session for this agent or unreadable store; recreate below.
-  }
-
-  const baseEntry = {
-    ...((meta && typeof meta === "object") ? meta as Record<string, unknown> : {}),
-    ...((sessionsJson[sessionKey] && typeof sessionsJson[sessionKey] === "object")
-      ? sessionsJson[sessionKey]
-      : {}),
-  };
-  delete baseEntry.__agentDir;
-  sessionsJson[sessionKey] = {
-    ...baseEntry,
-    sessionId,
-    sessionFile: filePath,
-    updatedAt: Date.now(),
-  };
-  await fs.writeFile(sessionsJsonPath, `${JSON.stringify(sessionsJson, null, 2)}\n`, "utf-8");
+  // Upsert the entry into the shared SQLite session store (the per-agent
+  // sessions.json was migrated into the DB). mutate hands us the current entry
+  // under a write lock so we merge rather than clobber a concurrent turn's write.
+  const storePath = nodePath.join(sessionsDir, "sessions.json");
+  await SessionStore.mutate(storePath, sessionKey, (existing) => {
+    const base: Record<string, unknown> =
+      existing && typeof existing === "object"
+        ? { ...(existing as Record<string, unknown>) }
+        : (meta && typeof meta === "object" ? { ...(meta as Record<string, unknown>) } : {});
+    delete base.__agentDir;
+    base.sessionId = sessionId;
+    base.sessionFile = filePath;
+    base.updatedAt = Date.now();
+    return base as never;
+  });
 
   return { agentId, sessionId, filePath, created };
 }

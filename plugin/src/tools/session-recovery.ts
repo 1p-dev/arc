@@ -32,6 +32,7 @@
  */
 
 import { withLoopbackGateway, type LoopbackGatewayClient } from "../gateway-loopback.js";
+import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -809,16 +810,18 @@ export function createSessionsFindResetStubsTool() {
 
       const stateDir = process.env.OPENCLAW_STATE_DIR?.trim() || path.join(os.homedir(), ".openclaw");
       const sessionsDir = path.join(stateDir, "agents", agentId, "sessions");
-      const indexPath = path.join(sessionsDir, "sessions.json");
-      if (!fs.existsSync(indexPath)) {
-        return err("no_sessions_json", `no sessions.json at ${indexPath}`);
-      }
-
-      let index: Record<string, { sessionId?: unknown }>;
+      // The per-agent session entries now live in the shared SQLite store (the
+      // sessions.json file was migrated away). Read this agent's entries from
+      // the store; the archive + JSONL scanning below still works off the real
+      // files in sessionsDir. The storePath only supplies the agent namespace.
+      const storePath = path.join(sessionsDir, "sessions.json");
+      const index: Record<string, { sessionId?: unknown }> = {};
       try {
-        index = JSON.parse(fs.readFileSync(indexPath, "utf8"));
+        SessionStore.forEach(storePath, (row) => {
+          index[row.sessionKey] = row.entry as { sessionId?: unknown };
+        });
       } catch (e) {
-        return err("sessions_json_unparseable", e instanceof Error ? e.message : String(e));
+        return err("session_store_unreadable", e instanceof Error ? e.message : String(e));
       }
 
       // Index the archives once: sid -> best (largest) archive, plus a flat
