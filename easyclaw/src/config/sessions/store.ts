@@ -165,7 +165,6 @@ function normalizeSessionStore(store: Record<string, SessionEntry>): void {
 export function clearSessionStoreCacheForTest(): void {
   closeSessionsDb();
   sessionStoreMigrationChecked.clear();
-  sessionStoreFileFallback.clear();
   for (const queue of LOCK_QUEUES.values()) {
     for (const task of queue.pending) {
       task.reject(new Error("session store queue cleared for test"));
@@ -200,7 +199,13 @@ type LoadSessionStoreOptions = {
  * reader can briefly see a 0-byte or locked file); a short synchronous backoff
  * lets the writer finish.
  */
-export function loadSessionStoreFromFile(storePath: string): Record<string, SessionEntry> {
+// Read the legacy `sessions.json` JSON file. MIGRATION-ONLY: the sole legitimate
+// caller is the one-time importer `ensureSessionStoreMigrated`. SQLite is the
+// authoritative runtime backend; nothing else should read the legacy file. The
+// deliberately verbose name makes any stray caller obvious at a glance / in grep.
+export function importLegacySessionStoreJsonFile(
+  storePath: string,
+): Record<string, SessionEntry> {
   let store: Record<string, SessionEntry> = {};
   const maxReadAttempts = process.platform === "win32" ? 3 : 1;
   const retryBuf = maxReadAttempts > 1 ? new Int32Array(new SharedArrayBuffer(4)) : undefined;
@@ -240,9 +245,8 @@ export function loadSessionStore(
   opts: LoadSessionStoreOptions = {},
 ): Record<string, SessionEntry> {
   void opts;
-  const store = dbActiveFor(storePath)
-    ? dbReadAllEntries(storePath)
-    : loadSessionStoreFromFile(storePath);
+  ensureSessionStoreMigrated(storePath);
+  const store = dbReadAllEntries(storePath);
   applySessionStoreMigrations(store);
   return store;
 }
@@ -257,12 +261,7 @@ function resolveEntryFromDb(
   storePath: string,
   sessionKey: string,
 ): { normalizedKey: string; existing: SessionEntry | undefined; legacyKeys: string[] } {
-  if (!dbActiveFor(storePath)) {
-    // File backend (SQLite down / migration fell back): resolve against the file.
-    const store = loadSessionStore(storePath);
-    const r = resolveSessionStoreEntry({ store, sessionKey });
-    return { normalizedKey: r.normalizedKey, existing: r.existing, legacyKeys: r.legacyKeys };
-  }
+  ensureSessionStoreMigrated(storePath);
   const trimmed = sessionKey.trim();
   const normalizedKey = normalizeStoreSessionKey(trimmed);
   let existing = dbReadEntry(storePath, normalizedKey);
@@ -304,30 +303,40 @@ function collapseToNormalizedKeys(
 // ── One-time, gated JSON -> SQLite migration (per agent store path) ──────────
 
 const sessionStoreMigrationChecked = new Set<string>();
-const sessionStoreFileFallback = new Set<string>();
 
 /**
  * Import a legacy `sessions.json` into SQLite exactly once per store path, gated
  * by a marker row so it never re-runs (same discipline as the auth single-store
- * migration). Synchronous, so it cannot interleave on the event loop; atomic
- * (one reconcile transaction); and fail-open -- any failure drops this path to
- * the file backend and leaves `sessions.json` untouched, so no data is lost and
- * the gateway never crash-loops. On success the JSON is renamed to
- * `.premigration.bak` (kept, never deleted).
+ * migration). Synchronous (cannot interleave on the event loop) and atomic (one
+ * reconcile transaction). On success the JSON is renamed to `.premigration.bak`
+ * (kept, never deleted).
+ *
+ * SQLite is the sole authority -- there is NO runtime file fallback. This is the
+ * ONLY function that reads the legacy file (via `importLegacySessionStoreJsonFile`).
+ * On any failure we log and leave the legacy file untouched; the marker stays
+ * unset so the next access retries. If SQLite genuinely cannot open, the read /
+ * write paths return empty rather than reading the file (the operator's
+ * "no degraded mode" decision); the data is preserved in `sessions.json` until a
+ * later boot migrates it.
  */
 function ensureSessionStoreMigrated(storePath: string): void {
-  if (sessionStoreMigrationChecked.has(storePath) || sessionStoreFileFallback.has(storePath)) {
+  if (sessionStoreMigrationChecked.has(storePath)) {
+    return;
+  }
+  // sessionsDbReady() opens the DB lazily; false only on a permanent open failure,
+  // in which case we skip (and retry on the next access) rather than read the file.
+  if (!sessionsDbReady()) {
     return;
   }
   sessionStoreMigrationChecked.add(storePath);
   try {
-    if (dbGetMeta(migrationMarkerKey(storePath))) {
+    if (dbGetMeta(migrationMarkerKey(storePath)) != null) {
       return; // already migrated in a prior boot
     }
     let fileStore: Record<string, SessionEntry> | undefined;
     try {
       if (fs.statSync(storePath).isFile()) {
-        fileStore = loadSessionStoreFromFile(storePath);
+        fileStore = importLegacySessionStoreJsonFile(storePath);
       }
     } catch {
       // no legacy file -- nothing to import (fresh install)
@@ -347,10 +356,10 @@ function ensureSessionStoreMigrated(storePath: string): void {
       }
     }
   } catch (err) {
+    // Allow a retry on the next access; SQLite stays authoritative (no file fallback).
     sessionStoreMigrationChecked.delete(storePath);
-    sessionStoreFileFallback.add(storePath);
     log.warn(
-      `session store migration failed for ${storePath}; using file fallback: ${
+      `session store migration failed for ${storePath}: ${
         err instanceof Error ? err.message : String(err)
       }`,
     );
@@ -358,16 +367,14 @@ function ensureSessionStoreMigrated(storePath: string): void {
 }
 
 /**
- * Whether the SQLite backend is active for this store path. Triggers the
- * one-time migration on first access; returns false (file backend) when SQLite
- * is unavailable or the migration failed for this path.
+ * Ensures the one-time legacy-JSON import has run, then reports SQLite as the
+ * backend. SQLite is always authoritative now (no file fallback), so this is
+ * effectively `ensureSessionStoreMigrated` + `true`. Retained as a thin shim so
+ * the read/write call sites read unchanged while their dead file branches go away.
  */
 function dbActiveFor(storePath: string): boolean {
-  if (!sessionsDbReady()) {
-    return false;
-  }
   ensureSessionStoreMigrated(storePath);
-  return !sessionStoreFileFallback.has(storePath);
+  return true;
 }
 
 export function readSessionUpdatedAt(params: {
