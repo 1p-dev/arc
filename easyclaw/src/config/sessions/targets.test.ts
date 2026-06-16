@@ -264,6 +264,27 @@ describe("resolveAllAgentSessionStoreTargets", () => {
         });
       });
     });
+
+    it(`discovers agent stores whose sessions.json was migrated to SQLite -- no live file (${resolver.label})`, async () => {
+      await withTempHome(async (home) => {
+        const stateDir = path.join(home, ".openclaw");
+        const opsSessionsDir = path.join(stateDir, "agents", "ops", "sessions");
+        await fs.mkdir(opsSessionsDir, { recursive: true });
+        // Post-migration layout: transcripts + the renamed backup remain, but the
+        // live sessions.json is gone (the store now lives in the shared SQLite DB).
+        await fs.writeFile(path.join(opsSessionsDir, "abc.jsonl"), "{}", "utf8");
+        await fs.writeFile(path.join(opsSessionsDir, "sessions.json.premigration.bak"), "{}", "utf8");
+
+        const cfg: OpenClawConfig = { agents: { list: [{ id: "ops", default: true }] } };
+        const targets = await resolver.resolve(cfg, process.env);
+        const realDir = fsSync.realpathSync.native(opsSessionsDir);
+        // The logical store path is still discovered (it is the SQLite namespace key).
+        expect(targets).toContainEqual({
+          agentId: "ops",
+          storePath: path.join(realDir, "sessions.json"),
+        });
+      });
+    });
   }
 
   it("skips discovered directories that only normalize into the default main agent", async () => {

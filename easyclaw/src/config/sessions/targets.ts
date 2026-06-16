@@ -72,6 +72,33 @@ function resolveValidatedDiscoveredStorePathSync(params: {
     const realAgentsRoot = params.realAgentsRoot ?? fsSync.realpathSync.native(params.agentsRoot);
     return isWithinRoot(realStorePath, realAgentsRoot) ? realStorePath : undefined;
   } catch (err) {
+    if ((err as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      // Post-migration the sessions.json FILE no longer exists -- the store
+      // lives in the shared SQLite DB, keyed by the agent namespace derived
+      // from this path. Validate the sessions DIRECTORY is a real path within
+      // the agents root and return the logical store path so the SQLite-backed
+      // store is still discovered (symlinked dirs that escape root are rejected).
+      return resolveLogicalStorePathWithinRootSync(params);
+    }
+    if (shouldSkipDiscoveryError(err)) {
+      return undefined;
+    }
+    throw err;
+  }
+}
+
+function resolveLogicalStorePathWithinRootSync(params: {
+  sessionsDir: string;
+  agentsRoot: string;
+  realAgentsRoot?: string;
+}): string | undefined {
+  try {
+    const realSessionsDir = fsSync.realpathSync.native(params.sessionsDir);
+    const realAgentsRoot = params.realAgentsRoot ?? fsSync.realpathSync.native(params.agentsRoot);
+    return isWithinRoot(realSessionsDir, realAgentsRoot)
+      ? path.join(realSessionsDir, "sessions.json")
+      : undefined;
+  } catch (err) {
     if (shouldSkipDiscoveryError(err)) {
       return undefined;
     }
@@ -93,6 +120,30 @@ async function resolveValidatedDiscoveredStorePath(params: {
     const realStorePath = await fs.realpath(storePath);
     const realAgentsRoot = params.realAgentsRoot ?? (await fs.realpath(params.agentsRoot));
     return isWithinRoot(realStorePath, realAgentsRoot) ? realStorePath : undefined;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      // Post-migration the sessions.json file is gone (store lives in SQLite).
+      // Validate the sessions dir is within-root and return the logical path.
+      return resolveLogicalStorePathWithinRoot(params);
+    }
+    if (shouldSkipDiscoveryError(err)) {
+      return undefined;
+    }
+    throw err;
+  }
+}
+
+async function resolveLogicalStorePathWithinRoot(params: {
+  sessionsDir: string;
+  agentsRoot: string;
+  realAgentsRoot?: string;
+}): Promise<string | undefined> {
+  try {
+    const realSessionsDir = await fs.realpath(params.sessionsDir);
+    const realAgentsRoot = params.realAgentsRoot ?? (await fs.realpath(params.agentsRoot));
+    return isWithinRoot(realSessionsDir, realAgentsRoot)
+      ? path.join(realSessionsDir, "sessions.json")
+      : undefined;
   } catch (err) {
     if (shouldSkipDiscoveryError(err)) {
       return undefined;
