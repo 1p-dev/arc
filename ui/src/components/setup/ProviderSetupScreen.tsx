@@ -247,6 +247,21 @@ function stripApiSuffix(input: string, isOllama: boolean): string {
   return trimmed.replace(/\/v1$/i, "");
 }
 
+// Normalise an OpenAI-compatible base URL: append the conventional `/v1` ONLY for
+// a bare host. A base that already carries a path (e.g. z.ai's /api/paas/v4, or an
+// explicit .../v1) is used as-is, so we never double up to .../v4/v1 (which 404s
+// on /models and /chat/completions). Mirrors openaiBaseUrl in plugin/src/tools/providers.ts.
+function openaiBaseUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  try {
+    const u = new URL(trimmed);
+    if (!u.pathname || u.pathname === "/") return `${trimmed}/v1`;
+    return trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
 // Slugify a provider display name into a stable id (shared by the discover probe
 // and the save path so both reference the same provider record).
 function providerIdFromName(name: string): string {
@@ -492,7 +507,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       const isOllama = cpApiType === "ollama";
       const base = stripApiSuffix(cpBaseUrl.trim(), isOllama);
       const key = cpApiKey.trim() || undefined;
-      const baseUrl = isOllama ? base : `${base}/v1`;
+      const baseUrl = isOllama ? base : openaiBaseUrl(cpBaseUrl);
 
       // Discover the live model list via the purpose-built RPC (it resolves the
       // ollama /api/tags vs OpenAI-compatible /models shape and is fail-open).
@@ -523,7 +538,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       const testModelId = availableModels[0];
 
       // Send a test completion
-      const chatUrl = isOllama ? `${base}/api/chat` : `${base}/v1/chat/completions`;
+      const chatUrl = isOllama ? `${base}/api/chat` : `${baseUrl}/chat/completions`;
       const chatBody = isOllama
         ? { model: testModelId, messages: [{ role: "user", content: "Reply with only the word OK." }], stream: false }
         : { model: testModelId, messages: [{ role: "user", content: "Reply with only the word OK." }], max_tokens: 10, stream: false };
@@ -571,7 +586,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       const storedApiKey = isOllama ? enteredKey : (enteredKey || `${providerId}-local`);
       const key = enteredKey || undefined;
       const api = isOllama ? "ollama" : "openai-completions";
-      const baseUrl = isOllama ? base : `${base}/v1`;
+      const baseUrl = isOllama ? base : openaiBaseUrl(cpBaseUrl);
 
       // Discover the live model list (fail-open). Used only to seed the default
       // model -- the connection stores discovery:true, so the live list comes
