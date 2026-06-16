@@ -1383,9 +1383,9 @@ function CostWarning() {
       <AlertTriangle className="w-4 h-4 text-[hsl(var(--status-warn))] shrink-0 mt-0.5" />
       <p className="text-xs text-amber-900 dark:text-amber-200/80 leading-relaxed">
         <span className="font-semibold text-amber-950 dark:text-[hsl(var(--status-warn))]">Agents burn through tokens fast.</span>{" "}
-        Subscription services like Claude Code and ChatGPT are subsidised by their
-        providers and typically cost 5–10x less than direct API keys for the same
-        models.
+        Subscription services like Claude Code, ChatGPT and xAI are subsidised by
+        their providers and typically cost 5–10x less than direct API keys for the
+        same models.
       </p>
     </div>
   );
