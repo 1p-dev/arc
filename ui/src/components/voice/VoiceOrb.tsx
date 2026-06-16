@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Mic, MicOff, PhoneOff, Ear } from "lucide-react";
+import { Mic, MicOff, PhoneOff } from "lucide-react";
 import { WebSocketVoiceClient } from "./wsClient";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
@@ -244,16 +244,13 @@ function ensureStyles() {
       0%, 100% { transform: scaleX(0.3); opacity: 0.2; }
       50%      { transform: scaleX(1); opacity: 0.85; }
     }
-    @keyframes orb-ear-float {
-      0%, 100% { transform: translateY(0px) scale(1);     opacity: 0.70; }
-      50%      { transform: translateY(-3px) scale(1.04); opacity: 0.95; }
-    }
-    /* Concentric ring around the ear -- expands and fades to suggest
-       sound waves being received. Two rings staggered for a soft sonar feel. */
-    @keyframes orb-ear-ring {
-      0%   { transform: scale(0.55); opacity: 0.55; }
-      70%  { opacity: 0; }
-      100% { transform: scale(1.45); opacity: 0; }
+    /* Listening swirl -- a soft blurry mass that rotates slowly in the
+       centre. Reads as a calm, ambient "I'm listening" without being
+       literal or noisy. */
+    @keyframes orb-listen-swirl {
+      0%   { transform: rotate(0deg)   scale(1);    }
+      50%  { transform: rotate(180deg) scale(1.08); }
+      100% { transform: rotate(360deg) scale(1);    }
     }
     @keyframes orb-breathe {
       0%, 100% { transform: scale(1); }
@@ -764,6 +761,17 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       },
       onBotStoppedSpeaking: () => {
         botSpeakingRef.current = false;
+        // The bot has yielded the floor — start draining the word stream
+        // immediately (instead of waiting on the 1500ms-idle timer) and arm
+        // the listening indicator. The Ear's render gate is
+        // `phase === "connected" && waiting && words.length === 0`, so we
+        // both clear `words` (via the existing fade) and set `waiting=true`
+        // here. Without this, `waiting` only flipped true after a full
+        // user-speak / 3.5s-hold cycle, so on the natural "bot just
+        // finished, now listening" transition the indicator never showed.
+        clearTimeout(wordIdleTimerRef.current);
+        fadeOutWordsRef.current?.();
+        setWaiting(true);
       },
       onHangup: () => {
         hangupHandlerRef.current?.();
@@ -1118,7 +1126,16 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       {/* Orb */}
       <div
         className="relative"
-        style={{ width: size, height: size, cursor }}
+        style={{
+          width: size,
+          height: size,
+          cursor,
+          // Fade the orb's visual surface when muted so it reads as "paused".
+          // The Pause overlay below sits ABOVE this opacity (added after the
+          // closing tag) so it stays at full strength.
+          opacity: muted && phase === "connected" ? 0.55 : 1,
+          transition: "opacity 0.35s ease",
+        }}
         onClick={handleClick}
         role="button"
         tabIndex={0}
@@ -1289,61 +1306,76 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
               );
             })()}
 
-            {/* Waiting indicator -- a softly-floating ear with two staggered
-                sonar rings, signalling that the assistant is listening. Eases
-                in with a ~1s delay so it doesn't flick on the moment the orb
-                opens; eases out quickly when the user starts speaking. */}
+            {/* Listening indicator -- a soft blurry swirl drifting in the
+                centre. Gently fades in after a ~1s pause so it doesn't flick
+                on the moment the orb opens; fades out fast the moment the
+                user starts speaking, the bot starts replying, or the orb is
+                muted. */}
             {(() => {
-              const show = phase === "connected" && waiting && words.length === 0;
-              const iconSize = size * 0.32;
-              const ringSize = size * 0.55;
+              const show = phase === "connected" && waiting && words.length === 0 && !muted;
+              const swirlSize = size * 0.45;
               return (
                 <div
                   className="absolute inset-0 flex items-center justify-center pointer-events-none"
                   style={{
                     opacity: show ? 1 : 0,
                     transition: show
-                      ? "opacity 0.7s ease 1s"      // gentle fade in after a 1s pause
-                      : "opacity 0.15s ease 0s",    // quick fade out the moment speech starts
-                    color: "rgba(45, 55, 95, 0.78)",
+                      ? "opacity 0.9s ease 1s"      // gentle fade in after a 1s pause
+                      : "opacity 0.15s ease 0s",    // quick fade out the moment speech / mute hits
                   }}
                 >
-                  {/* Sonar rings — two staggered concentric circles fanning out */}
                   <div
                     style={{
-                      position: "absolute",
-                      width: ringSize,
-                      height: ringSize,
+                      width: swirlSize,
+                      height: swirlSize,
                       borderRadius: "50%",
-                      border: "1.5px solid rgba(120, 140, 200, 0.55)",
-                      animation: show ? "orb-ear-ring 2.4s ease-out infinite" : "none",
-                    }}
-                  />
-                  <div
-                    style={{
-                      position: "absolute",
-                      width: ringSize,
-                      height: ringSize,
-                      borderRadius: "50%",
-                      border: "1.5px solid rgba(120, 140, 200, 0.45)",
-                      animation: show ? "orb-ear-ring 2.4s ease-out 1.2s infinite" : "none",
-                    }}
-                  />
-                  <Ear
-                    strokeWidth={1.75}
-                    style={{
-                      width: iconSize,
-                      height: iconSize,
-                      animation: show ? "orb-ear-float 2.4s ease-in-out infinite" : "none",
-                      filter: "drop-shadow(0 2px 6px rgba(120, 140, 200, 0.25))",
+                      // Asymmetric conic gradient -- when rotated, reads as a
+                      // soft swirling mass rather than a uniform ring.
+                      background:
+                        "conic-gradient(from 0deg, " +
+                          "rgba(120, 140, 200, 0) 0%, " +
+                          "rgba(120, 140, 200, 0.45) 25%, " +
+                          "rgba(150, 170, 230, 0.85) 45%, " +
+                          "rgba(120, 140, 200, 0.55) 65%, " +
+                          "rgba(120, 140, 200, 0) 100%)",
+                      filter: "blur(14px)",
+                      animation: show ? "orb-listen-swirl 5s linear infinite" : "none",
                     }}
                   />
                 </div>
               );
             })()}
 
-            {/* User speech transcript -- stays visible during the hold period after user stops */}
-            {phase === "connected" && userText && words.length === 0 && (
+            {/* Muted-state Pause overlay -- chunky icon that bounces in when
+                the operator hits mute and bounces out when they unmute. */}
+            {phase === "connected" && (
+              <div
+                className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                style={{
+                  transform: muted ? "scale(1)" : "scale(0.3)",
+                  opacity: muted ? 1 : 0,
+                  transition: muted
+                    // Bounce in: ease-out-back overshoots then settles.
+                    ? "transform 0.42s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.22s ease 0.05s"
+                    // Bounce out: ease-in-back undershoots then collapses.
+                    : "transform 0.28s cubic-bezier(0.36, 0, 0.66, -0.4), opacity 0.18s ease",
+                  color: "rgba(30, 40, 80, 0.9)",
+                  filter: "drop-shadow(0 2px 6px rgba(30, 40, 80, 0.25))",
+                }}
+              >
+                <MicOff
+                  strokeWidth={1.75}
+                  style={{
+                    width: size * 0.40,
+                    height: size * 0.40,
+                  }}
+                />
+              </div>
+            )}
+
+            {/* User speech transcript -- stays visible during the hold period after user stops.
+                Hidden immediately when muted so the orb reads as "paused". */}
+            {phase === "connected" && userText && words.length === 0 && !muted && (
               <div
                 className="absolute inset-0 flex items-center justify-center pointer-events-none select-none"
                 style={{
@@ -1373,8 +1405,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
               </div>
             )}
 
-            {/* Words overlay */}
-            {words.length > 0 && (
+            {/* Words overlay -- hidden immediately when muted so the orb reads as "paused". */}
+            {words.length > 0 && !muted && (
               <WordTicker words={words} orbSize={size} fading={wordsFading} />
             )}
           </>
