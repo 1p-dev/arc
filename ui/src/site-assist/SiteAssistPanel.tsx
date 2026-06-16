@@ -232,14 +232,14 @@ export default function SiteAssistPanel() {
 
   return (
     <aside
-      // z-[500]: above every modal stratum (shadcn dialogs z-50, the
-      // settings portals z-[200]/z-[210]) so the chat stays usable while a
-      // modal is up, below the FAB (z-[9999]). No DOM relocation needed --
-      // z-index wins within the root stacking context, and the panel has no
-      // transformed/z-indexed ancestor. (If a future layout DID force a
-      // move, createPortal re-parents the DOM without unmounting the React
-      // tree, so the live chat would survive that too.)
-      className={`fixed right-0 bottom-0 z-[500] flex flex-col bg-card border-l border-border animate-in slide-in-from-right-4 fade-in duration-200 ${
+      // z-40: above page content (z-10) and the header (z-30), but BELOW every
+      // full-screen modal -- dialogs (z-50), the model picker (z-[70]), the
+      // settings rule editors (z-[200]/z-[210]) and the reconnecting overlay
+      // (GatewayModal, top of the stack) all sit over the chat. The only
+      // chrome above the chat is the topbar usage dropdowns (z-[600], they
+      // can't coexist with a modal). Stacking policy reversed 2026-06-14 per
+      // operator: modals take precedence over the assistant panel.
+      className={`fixed right-0 bottom-0 z-40 flex flex-col bg-card border-l border-border animate-in slide-in-from-right-4 fade-in duration-200 ${
         presentation === "overlay" ? "shadow-2xl" : ""
       }`}
       style={{ width: widthPx, top }}

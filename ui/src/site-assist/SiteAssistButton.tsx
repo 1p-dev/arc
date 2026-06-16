@@ -37,7 +37,10 @@ export default function SiteAssistButton() {
       // the plain `fixed` utility -- which knocked the FAB out of fixed
       // positioning and off-layout the moment a covered page applied the
       // glow. The important marker keeps the button pinned.
-      className={`!fixed right-6 w-14 h-14 rounded-full shadow-lg z-[9999] transition-transform hover:scale-105 ${
+      // z-40: matches the panel -- the launcher sits below full-screen modals,
+      // not over them (operator call 2026-06-14). It already hides when the
+      // panel is open, so the two never both paint.
+      className={`!fixed right-6 w-14 h-14 rounded-full shadow-lg z-40 transition-transform hover:scale-105 ${
         covered ? "search-border-glow" : ""
       }`}
       style={{
