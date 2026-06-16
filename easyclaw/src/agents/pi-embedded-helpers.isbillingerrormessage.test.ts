@@ -210,6 +210,20 @@ describe("isBillingErrorMessage", () => {
     expect(isBillingErrorMessage(sample)).toBe(true);
     expect(classifyFailoverReason(sample)).toBe("billing");
   });
+
+  it("matches z.ai/GLM balance-style 429 phrasings", () => {
+    expectMessageMatches(
+      isBillingErrorMessage,
+      [
+        // z.ai/GLM overload 429 for "out of credit"; "insufficient balance" matches,
+        // and the variant markers cover a body that drops it.
+        "429 Insufficient balance or no resource package. Please recharge.",
+        "No resource package. Please recharge.",
+        "Please recharge your account to continue.",
+      ],
+      true,
+    );
+  });
 });
 
 describe("isCloudCodeAssistFormatError", () => {
@@ -557,6 +571,19 @@ describe("classifyFailoverReasonFromHttpStatus", () => {
       ),
     ).toBe("overloaded");
   });
+
+  it("treats HTTP 429 with an insufficient-balance body as billing, not rate_limit", () => {
+    // z.ai/GLM overload 429 for "out of credit" -- a top-up problem, not transient.
+    expect(
+      classifyFailoverReasonFromHttpStatus(
+        429,
+        "Insufficient balance or no resource package. Please recharge.",
+      ),
+    ).toBe("billing");
+    // A genuine transient 429 (no balance signal) stays rate_limit.
+    expect(classifyFailoverReasonFromHttpStatus(429, "Too Many Requests")).toBe("rate_limit");
+    expect(classifyFailoverReasonFromHttpStatus(429, undefined)).toBe("rate_limit");
+  });
 });
 
 describe("isFailoverErrorMessage", () => {
@@ -801,6 +828,23 @@ describe("classifyFailoverReason", () => {
       ),
     ).toBeNull();
     expect(classifyFailoverReason("image exceeds 5 MB maximum")).toBeNull();
+  });
+  it("classifies z.ai/GLM 429 insufficient-balance as billing, not rate_limit (#balance-429)", () => {
+    // The bare token "429" matches the rate-limit pattern, but the body says the
+    // account is out of credit -- billing must win, so the operator sees the real
+    // actionable cause (recharge) instead of a misleading transient "try again".
+    expect(
+      classifyFailoverReason("429 Insufficient balance or no resource package. Please recharge."),
+    ).toBe("billing");
+    expect(classifyFailoverReason("429 No resource package. Please recharge.")).toBe("billing");
+    // Regression: a genuine transient 429 (Groq-style) stays rate_limit.
+    expect(
+      classifyFailoverReason(
+        "429 Too Many Requests: Too many requests were sent in a given timeframe.",
+      ),
+    ).toBe("rate_limit");
+    // Regression: Gemini RESOURCE_EXHAUSTED quota stays rate_limit (not billing).
+    expect(classifyFailoverReason(GEMINI_RESOURCE_EXHAUSTED_MESSAGE)).toBe("rate_limit");
   });
   it("classifies OpenAI usage limit errors as rate_limit", () => {
     expect(classifyFailoverReason("You have hit your ChatGPT usage limit (plus plan)")).toBe(

@@ -443,6 +443,12 @@ export function classifyFailoverReasonFromHttpStatus(
     return message ? classify402Message(message) : "billing";
   }
   if (status === 429) {
+    // Some providers (e.g. z.ai/GLM) overload HTTP 429 for "insufficient balance
+    // / please recharge" -- a billing problem, not a transient rate limit. Mirror
+    // the 400/422 branch and consult the body before defaulting to rate_limit.
+    if (message && isBillingErrorMessage(message)) {
+      return "billing";
+    }
     return "rate_limit";
   }
   if (status === 401 || status === 403) {
@@ -627,6 +633,13 @@ export function formatAssistantErrorText(
     return `LLM request rejected: ${invalidRequest[1]}`;
   }
 
+  // Billing/balance must surface the actionable top-up message, not the generic
+  // transient "rate limit" copy that a bare "429" would otherwise trigger below
+  // (providers like z.ai/GLM overload 429 for "insufficient balance / recharge").
+  if (isBillingErrorMessage(raw)) {
+    return formatBillingErrorMessage(opts?.provider, opts?.model ?? msg.model);
+  }
+
   const transientCopy = formatRateLimitOrOverloadedErrorCopy(raw);
   if (transientCopy) {
     return transientCopy;
@@ -646,10 +659,6 @@ export function formatAssistantErrorText(
 
   if (isTimeoutErrorMessage(raw)) {
     return "LLM request timed out.";
-  }
-
-  if (isBillingErrorMessage(raw)) {
-    return formatBillingErrorMessage(opts?.provider, opts?.model ?? msg.model);
   }
 
   if (isLikelyHttpErrorText(raw) || isRawApiErrorPayload(raw)) {
@@ -917,6 +926,13 @@ export function classifyFailoverReason(raw: string): FailoverReason | null {
   if (isPeriodicUsageLimitErrorMessage(raw)) {
     return isBillingErrorMessage(raw) ? "billing" : "rate_limit";
   }
+  // Billing/balance is a specific, non-transient failure and must win over the
+  // broad rate-limit match (which fires on a bare "429"): a provider that
+  // overloads HTTP 429 for "insufficient balance / please recharge" needs a
+  // top-up, not a retry. (Periodic usage limits are disambiguated just above.)
+  if (isBillingErrorMessage(raw)) {
+    return "billing";
+  }
   if (isRateLimitErrorMessage(raw)) {
     return "rate_limit";
   }
@@ -932,12 +948,10 @@ export function classifyFailoverReason(raw: string): FailoverReason | null {
     // Treat remaining transient 5xx provider failures as retryable transport issues.
     return "timeout";
   }
-  // Billing and auth classifiers run before the broad isJsonApiInternalServerError
-  // check so that provider errors like {"type":"api_error","message":"insufficient
-  // balance"} are correctly classified as "billing"/"auth" rather than "timeout".
-  if (isBillingErrorMessage(raw)) {
-    return "billing";
-  }
+  // Auth classifiers run before the broad isJsonApiInternalServerError check so
+  // that provider errors like {"type":"api_error","message":"invalid api key"}
+  // are classified as "auth" rather than "timeout". (Billing is handled earlier,
+  // above the rate-limit match.)
   if (isAuthPermanentErrorMessage(raw)) {
     return "auth_permanent";
   }

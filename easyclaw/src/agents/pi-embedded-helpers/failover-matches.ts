@@ -61,6 +61,13 @@ const ERROR_PATTERNS = {
     "insufficient balance",
     "insufficient usd or diem balance",
     /requires?\s+more\s+credits/i,
+    // z.ai / GLM overload HTTP 429 for "out of credit": "Insufficient balance or
+    // no resource package. Please recharge." -- "insufficient balance" above
+    // already matches, these cover a variant that drops it. NOT a transient rate
+    // limit. (Deliberately NOT a bare "quota": Gemini's RESOURCE_EXHAUSTED quota
+    // is a genuine rate limit.)
+    "no resource package",
+    "please recharge",
   ],
   authPermanent: [
     /api[_ ]?key[_ ]?(?:revoked|invalid|deactivated|deleted)/i,
