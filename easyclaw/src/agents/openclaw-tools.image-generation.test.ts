@@ -77,7 +77,7 @@ describe("openclaw tools image generation registration", () => {
     expect(tools.map((tool) => tool.name)).toContain("image_generate");
   });
 
-  it("omits image_generate when config is absent and no compatible provider auth exists", () => {
+  it("registers image_generate even when no provider auth exists, so it can report how to configure one (#91)", () => {
     stubImageGenerationProviders();
 
     const tools = createOpenClawTools({
@@ -85,6 +85,10 @@ describe("openclaw tools image generation registration", () => {
       agentDir: "/tmp/openclaw-agent-main",
     });
 
-    expect(tools.map((tool) => tool.name)).not.toContain("image_generate");
+    // Previously omitted -- but the plugin still advertised it as loadable via
+    // tools_load, so the model called it, hit "Tool not available" at dispatch,
+    // and looped re-loading it. It is now always attached and self-describes its
+    // unconfigured state via action="generate".
+    expect(tools.map((tool) => tool.name)).toContain("image_generate");
   });
 });

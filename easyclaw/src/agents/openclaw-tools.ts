@@ -185,7 +185,7 @@ export function createOpenClawTools(
       agentChannel: options?.agentChannel,
       config: options?.config,
     }),
-    ...(imageGenerateTool ? [imageGenerateTool] : []),
+    imageGenerateTool,
     createGatewayTool({
       agentSessionKey: options?.agentSessionKey,
       config: options?.config,

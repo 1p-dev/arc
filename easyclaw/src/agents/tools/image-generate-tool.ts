@@ -470,23 +470,64 @@ async function inferResolutionFromInputImages(
   return DEFAULT_RESOLUTION;
 }
 
+/**
+ * Result returned by action="generate" when no image-generation provider/model
+ * is configured. Lists the available providers and the auth vars to set, so the
+ * agent can tell the operator exactly how to enable image generation rather than
+ * looping on a missing tool (#91).
+ */
+function buildImageGenerationUnconfiguredResult(cfg: OpenClawConfig) {
+  const providers = listRuntimeImageGenerationProviders({ config: cfg });
+  const hints = providers
+    .map((provider) => {
+      const vars = getImageGenerationProviderAuthEnvVars(provider.id);
+      return vars.length > 0 ? `${provider.id} (set ${vars.join(" / ")})` : provider.id;
+    })
+    .join(", ");
+  const text =
+    "Image generation is not configured, so no image can be produced yet. No " +
+    "image-generation provider has credentials and agents.defaults.imageGenerationModel.primary " +
+    "is unset. " +
+    (hints
+      ? `Configure one of these providers then retry: ${hints}. `
+      : "Configure an image-generation provider (for example set OPENAI_API_KEY, GEMINI_API_KEY, or FAL_KEY) then retry. ") +
+    'Alternatively set agents.defaults.imageGenerationModel.primary to a "provider/model". ' +
+    'Run this tool with action="list" for the full provider and model details. ' +
+    "Tell the user this needs configuring; do not retry image_generate until a provider is set up.";
+  return {
+    content: [{ type: "text" as const, text }],
+    details: {
+      unconfigured: true,
+      providers: providers.map((provider) => ({
+        id: provider.id,
+        authEnvVars: getImageGenerationProviderAuthEnvVars(provider.id),
+      })),
+    },
+  };
+}
+
 export function createImageGenerateTool(options?: {
   config?: OpenClawConfig;
   agentDir?: string;
   workspaceDir?: string;
   sandbox?: ImageGenerateSandboxConfig;
   fsPolicy?: ToolFsPolicy;
-}): AnyAgentTool | null {
+}): AnyAgentTool {
   const cfg = options?.config ?? loadConfig();
   const imageGenerationModelConfig = resolveImageGenerationModelConfigForTool({
     cfg,
     agentDir: options?.agentDir,
   });
-  if (!imageGenerationModelConfig) {
-    return null;
-  }
-  const effectiveCfg =
-    applyImageGenerationModelConfigDefaults(cfg, imageGenerationModelConfig) ?? cfg;
+  // Attach image_generate UNCONDITIONALLY. Returning null when no provider/model
+  // resolved (the old behaviour) dropped the tool from the runtime set while the
+  // plugin still advertised it as loadable via tools_load: the model loaded it,
+  // called it, hit "Tool not available" at dispatch, and looped re-loading it
+  // forever (#91). Keeping it callable lets action="list" report the providers
+  // and the auth vars to set, and lets action="generate" return a clear, actionable
+  // "configure a provider" message instead of vanishing.
+  const effectiveCfg = imageGenerationModelConfig
+    ? (applyImageGenerationModelConfigDefaults(cfg, imageGenerationModelConfig) ?? cfg)
+    : cfg;
   const localRoots = resolveMediaToolLocalRoots(options?.workspaceDir, {
     workspaceOnly: options?.fsPolicy?.workspaceOnly === true,
   });
@@ -553,6 +594,14 @@ export function createImageGenerateTool(options?: {
           content: [{ type: "text", text: lines.join("\n") }],
           details: { providers },
         };
+      }
+
+      // action defaults to "generate": with no provider/model resolved this tool
+      // cannot produce an image. Return a clear, terminal, actionable result (NOT a
+      // thrown error) so the model stops and relays the fix to the user instead of
+      // looping on tools_load (#91).
+      if (!imageGenerationModelConfig) {
+        return buildImageGenerationUnconfiguredResult(effectiveCfg);
       }
 
       const prompt = readStringParam(params, "prompt", { required: true });

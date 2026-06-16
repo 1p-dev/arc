@@ -74,9 +74,19 @@ describe("createImageGenerateTool", () => {
     vi.unstubAllEnvs();
   });
 
-  it("returns null when no image-generation model can be inferred", () => {
+  it("attaches even when no image-generation model can be inferred, and reports how to configure one on generate (#91)", async () => {
     stubImageGenerationProviders();
-    expect(createImageGenerateTool({ config: {} })).toBeNull();
+    const tool = createImageGenerateTool({ config: {} });
+    expect(tool).not.toBeNull();
+
+    const result = await tool.execute("call-unconfigured", { prompt: "a cat" });
+    expect(result).toMatchObject({
+      content: [
+        { type: "text", text: expect.stringContaining("Image generation is not configured") },
+      ],
+      details: { unconfigured: true },
+    });
+    expect((result.content[0] as { text: string }).text).toContain('action="list"');
   });
 
   it("infers an OpenAI image-generation model from env-backed auth", () => {
