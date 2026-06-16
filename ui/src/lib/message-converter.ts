@@ -386,18 +386,26 @@ function extractPlainText(content: string | ChatContentBlock[]): string {
  * Clean a user turn for display. Server/UI envelopes can wrap the message and
  * must not show in the bubble:
  *   1. the UI's `<!-- clientId:UUID -->` dedup marker (the "regular pattern")
- *   2. the trailing `<!-- [Sun 2026-05-24 00:42 GMT+2] -->` timestamp comment
- *      the gateway injects for agent date/time awareness (issue 3658)
+ *   2. the trailing `<!-- [Sun 2026-05-24 00:42 GMT+2] -->` timestamp comment.
+ *      The gateway no longer injects this (timestamp injection was removed
+ *      2026-06-16), but turns persisted while it was live still carry it — and
+ *      if it survives to a card parser it breaks anchored widget matchers, so
+ *      strip it here. Tail allows trailing whitespace/newlines so a comment on
+ *      its own final line is still removed.
  *   3. a legacy leading `[Sun 2026-05-24 00:42 GMT+2]` timestamp — only when a
  *      `/`-command follows it, so normal prose starting with a bracket is left
  *      alone. So `[Sun ... GMT+2] /compact\n<!-- clientId:... -->` renders as
- *      `/compact`. (The gateway moved this to the trailing comment form above;
- *      kept for turns persisted before that change.)
+ *      `/compact`. (Older leading-prefix form; kept for turns persisted then.)
  */
 function cleanUserDisplayText(text: string): string {
   return text
     .replace(/\n?<!-- clientId:[\w-]+ -->/g, "")
-    .replace(/[ \t]*<!-- \[[A-Za-z]{3} \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]]*\] -->[ \t]*$/, "")
+    .replace(/[ \t]*<!-- \[[A-Za-z]{3} \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]]*\] -->[ \t\r\n]*$/, "")
+    // Older leading injected-timestamp form `[Fri 2026-06-12 14:56 GMT+2] `,
+    // stripped unconditionally. The 3-letter-day + ISO-date + HH:MM skeleton is
+    // injection-specific (channel envelopes like `[Discord …]` and plain
+    // `[note]` never match it), so this can't eat real prose.
+    .replace(/^[ \t]*\[[A-Za-z]{3} \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]]*\][ \t]*/, "")
     .replace(/^[ \t]*\[[^\]\n]*\][ \t]*(?=\/\S)/, "");
 }
 

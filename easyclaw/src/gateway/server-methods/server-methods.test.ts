@@ -5,7 +5,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { emitAgentEvent } from "../../infra/agent-events.js";
-import { formatZonedTimestamp } from "../../infra/format-time/format-datetime.js";
 import {
   buildSystemRunApprovalBinding,
   buildSystemRunApprovalEnvBinding,
@@ -111,122 +110,41 @@ describe("waitForAgentJob", () => {
   });
 });
 
-describe("injectTimestamp", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-01-29T01:30:00.000Z"));
+describe("injectTimestamp (removed — pass-through)", () => {
+  // Timestamp injection was removed 2026-06-16: injectTimestamp now returns the
+  // message unchanged. Putting the clock in the message text showed timestamps
+  // on every bubble (leading form) and broke chat widget parsers (trailing HTML
+  // comment). The clock now lives in the system prompt / session_status, cron's
+  // "Current time:" line, and channel envelopes. These tests guard against the
+  // injection being silently reintroduced.
+  it("returns the message unchanged", () => {
+    expect(injectTimestamp("Is it the weekend?", { timezone: "America/New_York" })).toBe(
+      "Is it the weekend?",
+    );
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("appends a compact timestamp matching formatZonedTimestamp", () => {
-    const result = injectTimestamp("Is it the weekend?", {
-      timezone: "America/New_York",
-    });
-
-    expect(result).toBe("Is it the weekend? <!-- [Wed 2026-01-28 20:30 EST] -->");
-  });
-
-  it("uses channel envelope format with DOW inside a trailing comment", () => {
-    const now = new Date();
-    const expected = formatZonedTimestamp(now, { timeZone: "America/New_York" });
-
-    const result = injectTimestamp("hello", { timezone: "America/New_York" });
-
-    expect(result).toBe(`hello <!-- [Wed ${expected}] -->`);
-  });
-
-  it("always uses 24-hour format", () => {
-    const result = injectTimestamp("hello", { timezone: "America/New_York" });
-
-    expect(result).toContain("20:30");
-    expect(result).not.toContain("PM");
-    expect(result).not.toContain("AM");
-  });
-
-  it("uses the configured timezone", () => {
+  it("appends no timestamp comment or date prefix", () => {
     const result = injectTimestamp("hello", { timezone: "America/Chicago" });
-
-    expect(result).toBe("hello <!-- [Wed 2026-01-28 19:30 CST] -->");
+    expect(result).toBe("hello");
+    expect(result).not.toMatch(/<!--/);
+    expect(result).not.toMatch(/\d{4}-\d{2}-\d{2}/);
   });
 
-  it("defaults to UTC when no timezone specified", () => {
-    const result = injectTimestamp("hello", {});
-
-    expect(result).toMatch(/^hello <!-- \[Thu 2026-01-29 01:30 /);
-  });
-
-  it("returns empty/whitespace messages unchanged", () => {
+  it("leaves empty/whitespace and already-enveloped messages untouched", () => {
     expect(injectTimestamp("", { timezone: "UTC" })).toBe("");
     expect(injectTimestamp("   ", { timezone: "UTC" })).toBe("   ");
+    expect(injectTimestamp("[Discord user1 2026-01-28 20:30 EST] hi", { timezone: "UTC" })).toBe(
+      "[Discord user1 2026-01-28 20:30 EST] hi",
+    );
   });
 
-  it("does NOT double-stamp messages with channel envelope timestamps", () => {
-    const enveloped = "[Discord user1 2026-01-28 20:30 EST] hello there";
-    const result = injectTimestamp(enveloped, { timezone: "America/New_York" });
-
-    expect(result).toBe(enveloped);
-  });
-
-  it("does NOT double-stamp messages already injected by us (trailing comment)", () => {
-    const alreadyStamped = "hello there <!-- [Wed 2026-01-28 20:30 EST] -->";
-    const result = injectTimestamp(alreadyStamped, { timezone: "America/New_York" });
-
-    expect(result).toBe(alreadyStamped);
-  });
-
-  it("does NOT double-stamp messages with the legacy leading prefix", () => {
-    const alreadyStamped = "[Wed 2026-01-28 20:30 EST] hello there";
-    const result = injectTimestamp(alreadyStamped, { timezone: "America/New_York" });
-
-    expect(result).toBe(alreadyStamped);
-  });
-
-  it("does NOT double-stamp messages with cron-injected timestamps", () => {
-    const cronMessage =
-      "[cron:abc123 my-job] do the thing\nCurrent time: Wednesday, January 28th, 2026 — 8:30 PM (America/New_York)";
-    const result = injectTimestamp(cronMessage, { timezone: "America/New_York" });
-
-    expect(result).toBe(cronMessage);
-  });
-
-  it("handles midnight correctly", () => {
-    vi.setSystemTime(new Date("2026-02-01T05:00:00.000Z"));
-
-    const result = injectTimestamp("hello", { timezone: "America/New_York" });
-
-    expect(result).toBe("hello <!-- [Sun 2026-02-01 00:00 EST] -->");
-  });
-
-  it("handles date boundaries (just before midnight)", () => {
-    vi.setSystemTime(new Date("2026-02-01T04:59:00.000Z"));
-
-    const result = injectTimestamp("hello", { timezone: "America/New_York" });
-
-    expect(result).toBe("hello <!-- [Sat 2026-01-31 23:59 EST] -->");
-  });
-
-  it("handles DST correctly (same UTC hour, different local time)", () => {
-    vi.setSystemTime(new Date("2026-01-15T05:00:00.000Z"));
-    const winter = injectTimestamp("winter", { timezone: "America/New_York" });
-    expect(winter).toBe("winter <!-- [Thu 2026-01-15 00:00 EST] -->");
-
-    vi.setSystemTime(new Date("2026-07-15T04:00:00.000Z"));
-    const summer = injectTimestamp("summer", { timezone: "America/New_York" });
-    expect(summer).toBe("summer <!-- [Wed 2026-07-15 00:00 EDT] -->");
-  });
-
-  it("accepts a custom now date", () => {
-    const customDate = new Date("2025-07-04T16:00:00.000Z");
-
-    const result = injectTimestamp("fireworks?", {
-      timezone: "America/New_York",
-      now: customDate,
-    });
-
-    expect(result).toBe("fireworks? <!-- [Fri 2025-07-04 12:00 EDT] -->");
+  it("ignores opts (timezone and now have no effect)", () => {
+    expect(
+      injectTimestamp("ping", {
+        timezone: "America/New_York",
+        now: new Date("2025-07-04T16:00:00.000Z"),
+      }),
+    ).toBe("ping");
   });
 });
 

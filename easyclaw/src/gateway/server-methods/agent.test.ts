@@ -93,6 +93,10 @@ vi.mock("../../utils/delivery-context.js", async () => {
 const makeContext = (): GatewayRequestContext =>
   ({
     dedupe: new Map(),
+    // dispatchAgentRunFromGateway registers each run's AbortController here
+    // (agent.ts ~159/635/905); without it the handler throws before any
+    // assertion runs.
+    chatAbortControllers: new Map(),
     addChatRun: vi.fn(),
     logGateway: { info: vi.fn(), error: vi.fn() },
     broadcastToConnIds: vi.fn(),
@@ -509,6 +513,7 @@ describe("gateway agent handler", () => {
         respond,
         context: {
           dedupe: new Map(),
+          chatAbortControllers: new Map(),
           addChatRun: vi.fn(),
           logGateway: { info: vi.fn(), error: vi.fn() },
           broadcastToConnIds,
@@ -546,7 +551,7 @@ describe("gateway agent handler", () => {
     );
   });
 
-  it("injects a timestamp into the message passed to agentCommand", async () => {
+  it("passes the message to agentCommand WITHOUT a timestamp (injection removed)", async () => {
     setupNewYorkTimeConfig("2026-01-29T01:30:00.000Z");
 
     primeMainAgentRun({ cfg: mocks.loadConfigReturn });
@@ -564,8 +569,10 @@ describe("gateway agent handler", () => {
     // Wait for the async agentCommand call
     await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
 
+    // Timestamp injection was removed (2026-06-16): the message reaches the
+    // agent verbatim, no leading "[DOW ...]" prefix and no trailing comment.
     const callArgs = mocks.agentCommand.mock.calls[0][0];
-    expect(callArgs.message).toBe("[Wed 2026-01-28 20:30 EST] Is it the weekend?");
+    expect(callArgs.message).toBe("Is it the weekend?");
 
     resetTimeConfig();
   });
@@ -819,7 +826,7 @@ describe("gateway agent handler", () => {
     expect(call?.sessionId).toBe("reset-session-id");
   });
 
-  it("uses /reset suffix as the post-reset message and still injects timestamp", async () => {
+  it("uses /reset suffix as the post-reset message (no timestamp injection)", async () => {
     setupNewYorkTimeConfig("2026-01-29T01:30:00.000Z");
     mockSessionResetSuccess({ reason: "reset" });
     mocks.performGatewaySessionReset.mockClear();
@@ -840,7 +847,7 @@ describe("gateway agent handler", () => {
       },
     );
 
-    const call = await expectResetCall("[Wed 2026-01-28 20:30 EST] check status");
+    const call = await expectResetCall("check status");
     expect(call?.sessionId).toBe("reset-session-id");
 
     resetTimeConfig();

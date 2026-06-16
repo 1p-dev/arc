@@ -67,11 +67,32 @@ describe("message-converter user command display cleaning", () => {
     expect(out[0].content).toBe("/compact");
   });
 
-  it("leaves a normal bracketed message's date prefix intact (no slash command)", () => {
+  it("strips the leading injected timestamp from normal prose (no slash command)", () => {
+    // Timestamp injection was removed; the leading `[DOW date time tz]` form is
+    // stripped from display so historical turns don't show it.
     const out = convertToThreadMessages([
       { role: "user", content: "[Tue 2026-05-12 21:16 GMT+2] check speed now", messageId: "cmd2", transcriptSeqs: [21] },
     ]);
-    expect(out[0].content).toBe("[Tue 2026-05-12 21:16 GMT+2] check speed now");
+    expect(out[0].content).toBe("check speed now");
+  });
+
+  it("leaves a non-timestamp leading bracket intact (narrow strip)", () => {
+    const out = convertToThreadMessages([
+      { role: "user", content: "[note] remember the milk", messageId: "cmd2b", transcriptSeqs: [23] },
+    ]);
+    expect(out[0].content).toBe("[note] remember the milk");
+  });
+
+  it("strips the trailing injected timestamp comment from a normal message", () => {
+    const out = convertToThreadMessages([
+      {
+        role: "user",
+        content: "what time is it? <!-- [Wed 2026-03-11 23:51 PDT] -->",
+        messageId: "cmd2c",
+        transcriptSeqs: [24],
+      },
+    ]);
+    expect(out[0].content).toBe("what time is it?");
   });
 
   it("strips a trailing clientId marker from a normal message", () => {

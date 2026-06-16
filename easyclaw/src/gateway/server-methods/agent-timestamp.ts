@@ -1,27 +1,5 @@
 import { resolveUserTimezone } from "../../agents/date-time.js";
 import type { OpenClawConfig } from "../../config/types.js";
-import { formatZonedTimestamp } from "../../infra/format-time/format-datetime.ts";
-
-/**
- * Cron jobs inject "Current time: ..." into their messages.
- * Skip injection for those.
- */
-const CRON_TIME_PATTERN = /Current time: /;
-
-/**
- * Matches a leading `[... YYYY-MM-DD HH:MM ...]` envelope from channel plugins
- * (Discord, Telegram, etc.). Uses the same YYYY-MM-DD HH:MM format as
- * {@link formatZonedTimestamp}, so detection stays in sync with the formatting.
- */
-const TIMESTAMP_ENVELOPE_PATTERN = /^\[.*\d{4}-\d{2}-\d{2} \d{2}:\d{2}/;
-
-/**
- * Matches the trailing `<!-- [DOW YYYY-MM-DD HH:MM TZ] -->` comment this
- * function appends, so a message that round-trips back through here is not
- * double-stamped.
- */
-const INJECTED_TIMESTAMP_COMMENT_PATTERN =
-  /<!-- \[.*\d{4}-\d{2}-\d{2} \d{2}:\d{2}.*\] -->\s*$/;
 
 export interface TimestampInjectionOptions {
   timezone?: string;
@@ -29,75 +7,39 @@ export interface TimestampInjectionOptions {
 }
 
 /**
- * Appends a compact timestamp to a message as a trailing HTML comment
- * (`… <!-- [DOW YYYY-MM-DD HH:MM TZ] -->`) if one isn't already present. The
- * timestamp uses the same `YYYY-MM-DD HH:MM TZ` format as channel envelope
- * timestamps ({@link formatZonedTimestamp}), keeping token cost low (~7
- * tokens) and format consistent across all agent contexts.
+ * Timestamp injection was REMOVED (2026-06-16, operator decision).
  *
- * It lives in an HTML comment at the END of the message so it never renders
- * in UI chat surfaces (Markdown drops comment nodes) and never disrupts a
- * leading slash command — the agent still reads it as plain text in the
- * prompt. This replaces the old leading `[DOW …]` prefix, which leaked into
- * the user's own message bubble as visible text.
+ * This used to stamp the current date/time into every agent-facing user
+ * message — first as a leading `[DOW YYYY-MM-DD HH:MM TZ]` prefix, later as a
+ * trailing `<!-- [DOW …] -->` HTML comment. Both forms polluted the message
+ * text the UI renders:
+ *   - the leading form showed a timestamp on every chat bubble, and
+ *   - the trailing comment broke the chat widget/card parsers — anchored
+ *     matchers (e.g. `HEARTBEAT_OK`, the error-bubble `_Model:_` footer) stopped
+ *     matching and content-extraction helpers leaked the raw `<!-- … -->` into
+ *     card bodies, so widgets fell through to raw text.
  *
- * Used by the gateway `agent` and `chat.send` handlers to give TUI, web,
- * spawned subagents, `sessions_send`, and heartbeat wake events date/time
- * awareness — without modifying the system prompt (which is cached).
+ * The lesson: do not put the clock in the message text at all. Agents still get
+ * the current time by other means — the system prompt carries the time zone and
+ * tells the agent to call `session_status` for the date/time/day-of-week,
+ * cron/heartbeat prompts inject their own `Current time:` line, and inbound
+ * channel messages keep their envelope timestamp. See issue 3658 and
+ * engram/inbox/2026-06-15-agent-timestamp-injection-trailing-html-comment.md.
  *
- * Channel messages (Discord, Telegram, etc.) already have timestamps via
- * envelope formatting and take a separate code path — they never reach
- * these handlers, so there is no double-stamping risk. The detection
- * patterns are a safety net for edge cases.
- *
- * @see https://github.com/moltbot/moltbot/issues/3658
+ * Kept as a pass-through (rather than deleting the two call sites in chat.ts and
+ * agent.ts) so the removal is a single, low-risk change; the call sites and the
+ * display strippers can be tidied up separately. The display strippers
+ * (strip-inbound-meta.ts, message-converter.ts cleanUserDisplayText) are
+ * deliberately RETAINED so messages persisted while injection was live still
+ * render cleanly.
  */
-export function injectTimestamp(message: string, opts?: TimestampInjectionOptions): string {
-  if (!message.trim()) {
-    return message;
-  }
-
-  // Already has a channel envelope (leading) or our injected comment (trailing)
-  if (
-    TIMESTAMP_ENVELOPE_PATTERN.test(message) ||
-    INJECTED_TIMESTAMP_COMMENT_PATTERN.test(message)
-  ) {
-    return message;
-  }
-
-  // Already has a cron-injected timestamp
-  if (CRON_TIME_PATTERN.test(message)) {
-    return message;
-  }
-
-  // Slash commands must reach the command parser as a clean line: even a
-  // trailing comment can trip "/compact", "/model", etc., so leave commands
-  // untouched. Same idea as the envelope/cron skips above.
-  if (message.trimStart().startsWith("/")) {
-    return message;
-  }
-
-  const now = opts?.now ?? new Date();
-  const timezone = opts?.timezone ?? "UTC";
-
-  const formatted = formatZonedTimestamp(now, { timeZone: timezone });
-  if (!formatted) {
-    return message;
-  }
-
-  // 3-letter DOW: small models (8B) can't reliably derive day-of-week from
-  // a date, and may treat a bare "Wed" as a typo. Costs ~1 token.
-  const dow = new Intl.DateTimeFormat("en-US", { timeZone: timezone, weekday: "short" }).format(
-    now,
-  );
-
-  // Trailing HTML comment: invisible in UI Markdown surfaces, out of the way
-  // of a leading slash command, still plain text the agent reads.
-  return `${message} <!-- [${dow} ${formatted}] -->`;
+export function injectTimestamp(message: string, _opts?: TimestampInjectionOptions): string {
+  return message;
 }
 
 /**
- * Build TimestampInjectionOptions from an OpenClawConfig.
+ * Build TimestampInjectionOptions from an OpenClawConfig. Retained so the
+ * existing call sites compile unchanged; `injectTimestamp` now ignores the opts.
  */
 export function timestampOptsFromConfig(cfg: OpenClawConfig): TimestampInjectionOptions {
   return {
