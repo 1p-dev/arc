@@ -423,6 +423,12 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
           const isConfigProvider = profileId.endsWith(":config");
 
           if (isConfigProvider && provider) {
+            // Provider CONNECTION lives in the gateway providers store now; the
+            // config-resolution overlay re-injects any store provider the config
+            // lacks. So removing it from config alone makes it "come back" on the
+            // next read -- delete it from the store FIRST so it stays gone. Then
+            // the config.patch below clears any lingering config copy (transition).
+            await gw.request("providers.delete", { id: provider.provider }).catch(() => {});
             // Config-based provider: remove from models.providers via config.patch
             const configRes = await gw.request("config.get", {});
             if (configRes.ok) {
