@@ -22,7 +22,7 @@ The operator already sees the cards, so lead with what they do not show: a plan 
 
 Sign-in and ordering happen in the browser, and you cannot do them for the operator:
 
-- **Connecting / signing in** -- OAuth and API-key entry run through an interactive screen. Walk the operator through which service to pick and what it needs, but the sign-in click is theirs. No tool signs a provider in.
+- **Connecting / signing in** -- OAuth and API-key entry run through an interactive screen. Walk the operator through which service to pick and what it needs, but the sign-in click is theirs. No tool signs a provider in. For a custom OpenAI-compatible or Ollama provider (the "Other" option), the add screen discovers the endpoint's models live once they enter the URL and key and hit Test, and they confirm that list -- nobody hand-types model ids, and the list stays current on its own afterwards (the connection is saved with live discovery on, so new models at the endpoint show up without re-adding it).
 - **Re-ordering** -- the operator can drag the cards, and you can set the same order yourself with the `routing` tool's `set_provider_order` action. Either way it changes which provider's flagship becomes the implicit default; work out the order from what the operator describes, then apply it.
 
 ## Stale models, cooldowns, "Unknown model"
