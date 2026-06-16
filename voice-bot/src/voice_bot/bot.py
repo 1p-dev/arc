@@ -1352,11 +1352,15 @@ class SayFilterProcessor(FrameProcessor):
         self._inside = False
         self._buf = ""        # marker-detection buffer
         self._spoken = ""     # confirmed spoken text pending sentence emission
+        self._raw = ""        # diagnostic: full text received this response
+        self._dropped = False  # diagnostic: a non-speech chunk was dropped
 
     def _reset(self) -> None:
         self._inside = False
         self._buf = ""
         self._spoken = ""
+        self._raw = ""
+        self._dropped = False
 
     async def _emit_spoken(self, direction: FrameDirection, flush_tail: bool) -> None:
         """Stream the spoken buffer to TTS as AggregatedTextFrames, fast.
@@ -1371,10 +1375,20 @@ class SayFilterProcessor(FrameProcessor):
         """
         async def _push(text: str) -> None:
             t = text.strip()
-            if t:
-                await self.push_frame(
-                    _AggregatedTextFrame(t, _AggregationType.SENTENCE), direction
-                )
+            if not t:
+                return
+            # Defensive: only ever voice real speech. A chunk with no letter or
+            # digit -- a stray bracket / marker fragment that slipped through the
+            # delta stream (seen live: a lone "[" spoken after replies) -- is
+            # never spoken content, so never hand it to TTS. The full received
+            # text is logged once per response when this fires, to pin the source.
+            if not any(ch.isalnum() for ch in t):
+                self._dropped = True
+                logger.info("say-filter: dropping non-speech chunk %r", t)
+                return
+            await self.push_frame(
+                _AggregatedTextFrame(t, _AggregationType.SENTENCE), direction
+            )
 
         while self._spoken:
             # 1. A complete sentence: cleanest break.
@@ -1450,6 +1464,7 @@ class SayFilterProcessor(FrameProcessor):
 
         if isinstance(frame, TextFrame) and direction == FrameDirection.DOWNSTREAM:
             was_inside = self._inside
+            self._raw += frame.text  # diagnostic: capture the exact delta stream
             self._spoken += self._consume(frame.text)
             # Flush the tail the moment a say block closes (inside -> outside),
             # so its final sentence speaks immediately instead of waiting for a
@@ -1466,6 +1481,11 @@ class SayFilterProcessor(FrameProcessor):
             # syntax, not speech, so it is dropped, never folded into _spoken.
             # (Folding it in spoke a stray "[" after every interrupted reply.)
             await self._emit_spoken(direction, flush_tail=True)
+            if self._dropped:
+                # The guard fired this response -- log the exact text the filter
+                # received so the stray fragment's origin (gateway delta stream,
+                # marker, continuation span) is visible in one line.
+                logger.info("say-filter: dropped a non-speech chunk; raw response was %r", self._raw)
             self._reset()
             await self.push_frame(frame, direction)
             return
