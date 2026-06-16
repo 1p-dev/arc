@@ -374,32 +374,33 @@ export const providersHandlers: GatewayRequestHandlers = {
         (typeof labelRaw === "string"
           ? labelRaw.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-")
           : "") || "default";
-      // 1) Key -> auth-profiles (the fail-safe locked writer). This is the whole
-      //    connection for a KNOWN provider.
+      // 1) Key -> auth-profiles (the fail-safe locked writer).
       upsertAuthProfile({
         profileId: `${providerId}:${label}`,
         credential: buildApiKeyCredential(providerId, apiKey),
         agentDir: resolveOpenClawAgentDir(),
       });
-      // 2) A KNOWN provider's models come from the curated catalogue / its
-      //    provider extension, so it needs NO store connection -- the credential
-      //    above is enough (and keeps the canonical id => real extension hooks).
-      //    A CUSTOM endpoint gets a store connection so its live /models are
-      //    discovered; kick an immediate refresh so they show within seconds.
-      if (!known) {
-        upsertProvider({
-          id: parsed.value.id,
-          type: parsed.value.type,
-          baseUrl: parsed.value.baseUrl,
-          api: parsed.value.api,
-          enabled: parsed.value.enabled ?? true,
-          discovery: parsed.value.discovery ?? true,
-          meta: parsed.value.meta,
-          position: parsed.value.position,
-        });
-        if (parsed.value.discovery ?? true) {
-          void refreshProviderDiscovery().catch(() => {});
-        }
+      // 2) Connection -> providers store. EVERY connected provider gets a store
+      //    entry so it appears in the Settings -> Providers list (the overlay
+      //    surfaces it as a config models.providers entry the UI lists). A KNOWN
+      //    curated built-in connects discovery:FALSE -- its models come from the
+      //    curated catalogue, not a live /models scan -- while still showing in
+      //    the list; a custom endpoint connects discovery:TRUE so its live
+      //    /models populate. Base URL / api fall back to KNOWN_PROVIDERS so a
+      //    built-in connects from a key alone. Explicit caller value wins.
+      const discovery = parsed.value.discovery ?? (known ? !known.curated : true);
+      upsertProvider({
+        id: parsed.value.id,
+        type: parsed.value.type,
+        baseUrl: parsed.value.baseUrl ?? known?.baseUrl,
+        api: parsed.value.api ?? known?.api,
+        enabled: parsed.value.enabled ?? true,
+        discovery,
+        meta: parsed.value.meta,
+        position: parsed.value.position,
+      });
+      if (discovery) {
+        void refreshProviderDiscovery().catch(() => {});
       }
       respond(true, { ok: true, profileId: `${providerId}:${label}`, provider: providerId }, undefined);
     } catch (err) {
