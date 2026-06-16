@@ -57,7 +57,7 @@ The natural order when the operator asks "what can we run?": `providers_info`
 | Account/plan detail behind the current model, subscription vs API-key economics | `who-am-i` |
 | Model or provider looks WRONG: retired model still listed, "Unknown model", credential not taking effect, whole provider failing (outage check) | `heal-models-providers` |
 | Edit `models.*` in `openclaw.json` (add a provider/model on disk) | `config-models` (via `config-safety` — this config section has caused crash-loops) |
-| Per-model cost / token-usage reports (CodexBar, macOS) | `model-usage` |
+| Where token spend goes: find the heavy sessions/jobs, decide if Fold, a schedule, or the model is the cause, and cut the bill | `model-usage` |
 
 Pick the one that matches and load it with `skills_load`. Each owns its own
 rules — this router does not repeat them.
