@@ -20,12 +20,37 @@
  */
 
 import { withLoopbackGateway } from "../gateway-loopback.js";
+import { vaultResolve } from "../vault.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
 }
 function err(code: string, message: string) {
   return { status: "error", error: code, message };
+}
+
+/**
+ * Resolve an apiKey input into a raw key. The operator's key reaches the agent
+ * as a `vault:` secret reference (that is what a `user_prompt` secret field
+ * hands over -- the raw key never enters the chat transcript), so resolve that
+ * to plaintext here, plugin-side (the gateway can't -- the vault is in-process).
+ * A raw key passes through unchanged. Returns `{ error }` when a vault ref can't
+ * be resolved (expired, or wiped by a gateway restart since it was entered).
+ */
+function resolveApiKeyInput(raw: unknown): { key: string } | { error: string } {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (!value) return { key: "" };
+  if (value.startsWith("vault:")) {
+    const resolved = vaultResolve(value);
+    if (!resolved) {
+      return {
+        error:
+          "That key reference has expired (or the gateway restarted since the operator entered it). Ask the operator to enter the key again, then retry -- do not fall back to editing config.",
+      };
+    }
+    return { key: resolved };
+  }
+  return { key: value };
 }
 
 interface DiscoverResult {
@@ -91,7 +116,7 @@ export function createProvidersTool() {
         apiKey: {
           type: "string",
           description:
-            "discover (optional) / connect (required): the operator's API key. Used to reach the endpoint and, on connect, stored in auth-profiles -- never written into config. Only ever the key the operator gave you in chat.",
+            "discover (optional) / connect (required): the operator's API key, OR the `vault:` reference a user_prompt secret field hands you (preferred -- keeps the raw key out of the chat). The tool resolves the reference itself. Used to reach the endpoint and, on connect, stored in auth-profiles -- never written into config. Only ever the key/reference the operator gave you in chat.",
         },
         apiType: {
           type: "string",
@@ -117,10 +142,9 @@ export function createProvidersTool() {
               return err("invalid_params", "discover needs baseUrl.");
             }
             const conn = normalizeConnection(params);
-            const apiKey =
-              typeof params.apiKey === "string" && params.apiKey.trim()
-                ? params.apiKey.trim()
-                : undefined;
+            const resolvedKey = resolveApiKeyInput(params.apiKey);
+            if ("error" in resolvedKey) return err("key_unresolved", resolvedKey.error);
+            const apiKey = resolvedKey.key || undefined;
             const payload = await withLoopbackGateway(async (client) =>
               client.request<{ result?: DiscoverResult }>("providers.discover", {
                 provider: {
@@ -150,13 +174,18 @@ export function createProvidersTool() {
           }
           case "connect": {
             const name = String(params.name ?? "").trim();
-            const apiKey = typeof params.apiKey === "string" ? params.apiKey.trim() : "";
             if (!name) return err("invalid_params", "connect needs a name.");
             if (!String(params.baseUrl ?? "").trim()) {
               return err("invalid_params", "connect needs baseUrl.");
             }
+            if (!(typeof params.apiKey === "string" && params.apiKey.trim())) {
+              return err("invalid_params", "connect needs the operator's apiKey (or the vault: reference they gave you).");
+            }
+            const resolvedKey = resolveApiKeyInput(params.apiKey);
+            if ("error" in resolvedKey) return err("key_unresolved", resolvedKey.error);
+            const apiKey = resolvedKey.key;
             if (!apiKey) {
-              return err("invalid_params", "connect needs the operator's apiKey (the one they gave you).");
+              return err("invalid_params", "the key reference resolved to empty -- ask the operator to re-enter it.");
             }
             const conn = normalizeConnection(params);
             if (!conn.id) return err("invalid_params", "name did not yield a usable id.");

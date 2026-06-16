@@ -40,19 +40,32 @@ The natural order when the operator asks "what can we run?": `providers_info`
 ## Connecting a provider for the operator
 
 When the operator wants to add an OpenAI-compatible or Ollama provider and gives
-you its API key in chat, you can connect it yourself with the **`providers`** tool
-(main/owner only — `tools_load({ tools: ["providers"] })`):
+you its API key, connect it with the **`providers`** tool (main/owner only —
+`tools_load({ tools: ["providers"] })`). This is the ONLY path: **never** hand-write
+`models.providers` via `config-models` / `site_admin` to add a provider — that
+restarts the gateway and is exactly the path this replaces.
 
-- `action: "discover"` with `baseUrl` (+ `apiKey`, `apiType`): fetch the endpoint's
-  live model list. Writes nothing — show the operator what came back.
-- `action: "connect"` with `name`, `baseUrl`, `apiKey` (+ `apiType`): save the
-  connection (live discovery stays on) and store the key securely in auth-profiles
-  (never in config).
+The recipe:
 
-Discover first, show the models, let them pick or take all, then connect. The key
-is theirs: only ever use one the operator gave you here — never invent or look one
-up. OAuth / subscription providers (Claude, ChatGPT, etc.) still sign in through the
-browser; this tool is for API-key endpoints.
+1. Collect the key with `user_prompt` (a **secret** field). It hands you a `vault:`
+   reference, not the raw key — pass that reference straight to the tool as `apiKey`.
+   The tool resolves it; the raw key never enters the chat.
+2. `action: "discover"` with `baseUrl` (+ `apiKey`, `apiType`): fetches the endpoint's
+   live model list. Writes nothing — show the operator what came back. If it returns
+   NONE, that is an auth or URL problem (wrong key / wrong base URL): fix it and retry.
+   It is NOT a reason to fall back to config.
+3. `action: "connect"` with `name`, `baseUrl`, `apiKey` (+ `apiType`): saves the
+   connection (live discovery stays on) and stores the key in auth-profiles (never in
+   config). A `status: ok` **is** success — the provider is connected.
+
+Verify with the `models` catalogue or the `providers` `action: "list"` (the store) —
+**not** `providers_info`, which reads onboarding status and will not show a freshly
+connected custom provider, so it looks falsely "missing". The model list is discovered
+live and appears within a short refresh (`oc_flush_model_caches` to see it at once).
+
+Only ever use a key the operator gave you here — never invent or look one up. OAuth /
+subscription providers (Claude, ChatGPT, etc.) still sign in through the browser; this
+tool is for API-key endpoints.
 
 ## Switching — the way we do it here
 
