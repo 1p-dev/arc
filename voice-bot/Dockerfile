@@ -19,9 +19,13 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 ARG BUILD_VERSION=0.0.0
-# CI passes the release tag; bare-metal/server builds fall back to a
-# build-time dev stamp so the version is never a bare 0.0.0.
-RUN if [ "${BUILD_VERSION}" = "0.0.0" ]; then BV="0.0.0-dev.$(date -u +%Y%m%d%H%M)"; else BV="${BUILD_VERSION}"; fi     && printf '{"version":"%s","builtAt":"%s"}' "$BV" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /app/build-info.json
+# Version stamp. CI release builds -- the images rolled to k8s -- pass the git
+# release tag (e.g. 0.3.23). Every other build leaves the bare 0.0.0 sentinel;
+# version.py renders that as a date-stamp dev build (M.D.HHMM), matching the
+# search-indexer. We do NOT bake a fabricated dev stamp into the file here, so
+# the dev-version logic lives in one place (version.py). builtAt always records
+# the real build time. See voice-bot/src/voice_bot/version.py.
+RUN printf '{"version":"%s","builtAt":"%s"}' "${BUILD_VERSION}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /app/build-info.json
 
 COPY src ./src
 COPY assets ./assets

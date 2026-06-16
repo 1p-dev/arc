@@ -12,14 +12,12 @@
  *
  * Gateway and the orchestration plugin ship from one repo and are stamped
  * from the same release tag, so there is a SINGLE "Gateway" version, not a
- * separate "Orchestrator" line. `resolvePlatformVersion()` accounts for both
- * deploy paths:
- *   - Docker/CI: BUILD_VERSION (release tag) is stamped into BOTH
- *     openclaw/package.json and plugin/build-info.json (identical).
- *   - Bare metal: plugin/build-info.json gets "<latest-tag>-dev.<utc>"; the
- *     gateway package.json may stay at the 0.0.0 sentinel.
- * build-info.json is the only source stamped on both paths, so it wins; the
- * gateway package.json and a dev timestamp are fallbacks.
+ * separate "Orchestrator" line. `resolvePlatformVersion()` renders it the same
+ * way every component does:
+ *   - Docker/CI (rolled to k8s): BUILD_VERSION (the release tag) is stamped
+ *     into plugin/build-info.json, so the tag shows.
+ *   - Bare metal / local: nothing carries a real tag, so a plain `M.D.HHMM`
+ *     date shows -- uniform with UI / Voice / Search.
  *
  * Storage is a module-level `let` — there is no disk persistence, so the
  * cache clears the moment the gateway restarts (typically how a deploy
@@ -60,10 +58,16 @@ let foldVersion: string | undefined;
 let searchVersion: string | undefined;
 let refreshTimer: NodeJS.Timeout | null = null;
 
-/** A version string that carries real build identity, i.e. not the empty
- *  string and not the bare `0.0.0` sentinel an unstamped build ships. */
-function isStampedVersion(v: unknown): v is string {
-  return typeof v === "string" && v.length > 0 && v !== "0.0.0";
+/**
+ * True only for a real CI release tag (e.g. "0.3.23" or "0.3.24-rc1"). Rejects
+ * the dev/sentinel markers a non-release build ships: the bare `0.0.0`, and the
+ * `0.0.0-dev.*` stamps that bare-metal / local-Docker builds write into the
+ * gateway package.json (and that the old bare-metal recipe wrote into
+ * build-info). Anything that isn't a release falls through to the date stamp,
+ * keeping the Gateway row uniform with UI / Voice / Search on bare metal.
+ */
+function isReleaseVersion(v: unknown): v is string {
+  return typeof v === "string" && v.length > 0 && v !== "0.0.0" && !v.startsWith("0.0.0-");
 }
 
 /** Read the running gateway's `openclaw/package.json` `.version`. */
@@ -106,20 +110,24 @@ function readOpenclawPackageVersion(): string | undefined {
 /**
  * The single platform ("Gateway") version. Gateway and the orchestration
  * plugin build from one repo and stamp from the same release tag, so we
- * surface one value -- resolved so it's correct on BOTH deploy paths:
+ * surface one value, resolved uniformly with the other components:
  *
- *   1. plugin/build-info.json -- stamped on Docker/CI (release tag) AND on
- *      bare metal ("<latest-tag>-dev.<utc>"); the only source covering both.
- *   2. openclaw/package.json -- stamped in Docker; defensive fallback if
- *      build-info is somehow missing or a bare sentinel.
- *   3. dev timestamp from getBuildInfo() -- pure local run, nothing stamped.
+ *   - CI release builds (rolled to k8s): plugin/build-info.json carries the
+ *     release tag (the main Dockerfile stamps it), so we return that.
+ *   - Bare metal / local builds: nothing carries a real tag -- build-info is
+ *     the `0.0.0` sentinel and the gateway package.json a `0.0.0-dev.*` stamp
+ *     -- so we render a plain `M.D.HHMM` date, matching UI / Voice / Search.
+ *
+ * package.json is a defensive fallback for the (rare) case where build-info is
+ * absent but the running gateway package still carries a real tag.
+ * `getBuildInfo()` already maps the `0.0.0` sentinel to the `M.D.HHMM` date.
  */
-function resolvePlatformVersion(): string | undefined {
+function resolvePlatformVersion(): string {
   const fromBuildInfo = readRawBuildInfoVersion();
-  if (isStampedVersion(fromBuildInfo)) return fromBuildInfo;
+  if (isReleaseVersion(fromBuildInfo)) return fromBuildInfo;
   const fromPackage = readOpenclawPackageVersion();
-  if (isStampedVersion(fromPackage)) return fromPackage;
-  return getBuildInfo().version || undefined;
+  if (isReleaseVersion(fromPackage)) return fromPackage;
+  return getBuildInfo().version;
 }
 
 function readVoiceVersion(): string | undefined {
