@@ -32,6 +32,7 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   { id: "openai", label: "ChatGPT", providers: ["openai", "openai-codex"], logo: "/chatgpt-logo.png" },
   { id: "google", label: "Gemini", providers: ["google", "gemini", "google-vertex"], logo: "/google-logo.png" },
   { id: "xai", label: "xAI", providers: ["xai"], logo: "/grok-logo.png" },
+  { id: "zai", label: "Z.AI", providers: ["zai", "z-ai"], logo: "/zai-logo.svg" },
   { id: "ollama", label: "Ollama", providers: ["ollama", "cloud-ollama"], logo: "/ollama-logo.png" },
   { id: "openrouter", label: "OpenRouter", providers: ["openrouter"] },
   { id: "deepseek", label: "DeepSeek", providers: ["deepseek"] },

@@ -1054,36 +1054,6 @@ const ZAI: CuratedModel[] = [
     { input: 0.6, output: 2.2, cacheRead: 0.11, cacheWrite: 0 },
   ),
   zaiRow(
-    "glm-4.6",
-    "GLM-4.6",
-    204_800,
-    131_072,
-    {
-      releasedAt: "2025-10-01",
-      tokenUsage: "low",
-      tagline: "Older GLM generation; capable chat model",
-      description:
-        "GLM-4.6: an older GLM generation with a ~200k-token context. Fine for chat; not an agentic driver here.",
-    },
-    ZAI_OLDER,
-    { input: 0.6, output: 2.2, cacheRead: 0.11, cacheWrite: 0 },
-  ),
-  zaiRow(
-    "glm-4.5",
-    "GLM-4.5",
-    131_072,
-    98_304,
-    {
-      releasedAt: "2025-07-28",
-      tokenUsage: "low",
-      tagline: "Earlier GLM model for everyday chat",
-      description:
-        "GLM-4.5: an earlier GLM model with a 128k-token context. Chat-capable, non-agentic.",
-    },
-    ZAI_OLDER,
-    { input: 0.6, output: 2.2, cacheRead: 0.11, cacheWrite: 0 },
-  ),
-  zaiRow(
     "glm-4.5-air",
     "GLM-4.5 Air",
     131_072,
