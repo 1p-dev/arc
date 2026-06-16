@@ -25,7 +25,7 @@ import { loadTools } from "../tools-visibility.js";
 import { getTool } from "../tool-registry.js";
 import { getToolset, listToolsets } from "../toolsets.js";
 import { extractGatewayChannelFromSessionKey } from "../session-key-channel.js";
-import { readAgentToolAllowlist } from "../agent-tool-allowlist.js";
+import { readAgentToolAllowlist, policyDeniedRemedy } from "../agent-tool-allowlist.js";
 import { randomUUID } from "node:crypto";
 import {
   clearAutoBumpPending,
@@ -341,6 +341,10 @@ export function createToolsLoadTool(
         // at call time with no way for the model to tell why -- filter here
         // and say so instead.
         const allowlist = await readAgentToolAllowlist(agentId);
+        // canSelfGrant: the agent holds `site_admin`, i.e. it is the operator
+        // (main) agent and can widen tool policy itself. Drives the remedy
+        // wording below (single source of truth: policyDeniedRemedy).
+        const canSelfGrant = allowlist?.has("site_admin") ?? false;
         let toLoad = Array.from(new Set([...acceptedTools, ...expandedFromToolsets]));
         let unavailableTools: string[] = [];
         if (allowlist) {
@@ -350,14 +354,22 @@ export function createToolsLoadTool(
             return err(
               "unavailable_for_agent",
               `Not available to this agent (tool policy): ${unavailableTools.join(", ")}. ` +
-                "These tools exist on the platform but this agent's role does not include them. " +
-                "Work with the tools you already have, or ask the operator to widen this agent's tool access.",
+                "These tools exist on the platform but your role's tool policy does not include them. " +
+                `To use ${unavailableTools.length === 1 ? "it" : "them"}, ${policyDeniedRemedy(unavailableTools.join(", "), canSelfGrant)}.`,
             );
           }
         }
 
         // ── Apply ────────────────────────────────────────────────────────
         const diff = await loadTools(agentId, sessionKey, toLoad);
+
+        // When a toolset expansion is clamped to the agent's policy, some
+        // requested tools are silently dropped (reported as `unavailableTools`).
+        // SHOW the agent exactly which tools were policy-denied and what to do,
+        // so it doesn't keep blindly retrying a tool its role can't load.
+        const unavailNote = unavailableTools.length
+          ? ` NOTE: ${unavailableTools.join(", ")} ${unavailableTools.length === 1 ? "is" : "are"} not in your role's tool policy and ${unavailableTools.length === 1 ? "was" : "were"} NOT loaded -- to use ${unavailableTools.length === 1 ? "it" : "them"}, ${policyDeniedRemedy(unavailableTools.join(", "), canSelfGrant)}.`
+          : "";
 
         // No-op: nothing new. Skip the auto-bump so we don't burn a bump
         // and don't render a duplicate "Tools Loaded" card.
@@ -370,7 +382,9 @@ export function createToolsLoadTool(
             ...(unknownToolsets.length ? { unknownToolsets } : {}),
             ...(unavailableTools.length ? { unavailableTools } : {}),
             autoBump: { scheduled: false, remaining: bumpsRemaining(sessionKey), batched: false, skipped: "noop" },
-            message: "Already loaded earlier in this session -- the schemas are already attached. No action needed; just continue with the user's request.",
+            message:
+              "Already loaded earlier in this session -- the schemas are already attached. No action needed; just continue with the user's request." +
+              unavailNote,
           });
         }
 
@@ -389,7 +403,7 @@ export function createToolsLoadTool(
           ...(unknownToolsets.length ? { unknownToolsets } : {}),
           ...(unavailableTools.length ? { unavailableTools } : {}),
           autoBump: bump,
-          message: bumpMessage(bump),
+          message: bumpMessage(bump) + unavailNote,
         });
       } catch (error) {
         return err("load_failed", (error as Error).message);

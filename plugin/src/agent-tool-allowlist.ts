@@ -145,3 +145,22 @@ export function classifyNotFound(params: { agentId: string; toolName: string }):
     registryHasTool: !!getTool(params.toolName),
   });
 }
+
+/**
+ * The remedy phrase for a policy-denied tool, forked on whether the agent can
+ * change tool policy itself. Single source of truth so every surface that
+ * reports a policy denial (tools_load result, the inline STOP, skills) tells
+ * the agent the SAME thing and they cannot drift:
+ *
+ *   - operator (main) agent (canSelfGrant = holds `site_admin`): add it to the
+ *     allowlist with `site_admin`, then retry. (It already knows how.)
+ *   - any other agent: ask the main agent to widen its policy; never self-grant.
+ *
+ * Lowercase phrase so it embeds in a sentence or a bullet. `toolLabel` may be a
+ * single name or a comma-joined list.
+ */
+export function policyDeniedRemedy(toolLabel: string, canSelfGrant: boolean): string {
+  return canSelfGrant
+    ? `you can add ${toolLabel} to the allowlist yourself with \`site_admin\`, then retry (grant only what you genuinely need)`
+    : `ask the main agent to add ${toolLabel} to your tool policy (it has \`site_admin\`) -- do not retry or try to self-grant`;
+}

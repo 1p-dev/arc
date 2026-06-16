@@ -109,17 +109,18 @@ describe("inline STOP is case-correct", () => {
     expect(s).toContain('load it first with `tools_load({ tools: ["edit"] })`');
   });
 
-  it("policy_denied (operator) offers self-grant via site_admin, not the tools_load bullet", () => {
+  it("policy_denied (operator) offers self-grant via site_admin, not 'ask the main agent'", () => {
     const s = drive("s-pd-op", { notFoundCase: "policy_denied", canSelfGrant: true });
     expect(s).toContain("not in your role's tool policy");
-    expect(s).toContain("site_admin");
+    expect(s).toContain("the allowlist yourself with `site_admin`");
+    expect(s).not.toContain("ask the main agent");
     expect(s).not.toContain("load it first with `tools_load");
   });
 
-  it("policy_denied (non-operator) says ask the operator and do not self-grant", () => {
+  it("policy_denied (non-operator) says ask the main agent and not to self-grant", () => {
     const s = drive("s-pd-no", { notFoundCase: "policy_denied", canSelfGrant: false });
-    expect(s).toContain("ask the operator to widen your access");
-    expect(s).toContain("do NOT try to self-grant");
+    expect(s).toContain("ask the main agent");
+    expect(s).toContain("self-grant");
     expect(s).not.toContain("load it first with `tools_load");
   });
 

@@ -35,7 +35,7 @@
  * an in-flight failing run hold an entry.
  */
 
-import type { NotFoundCase } from "./agent-tool-allowlist.js";
+import { policyDeniedRemedy, type NotFoundCase } from "./agent-tool-allowlist.js";
 
 type FailureKind = "not_found" | "generic";
 
@@ -233,17 +233,15 @@ export function getInlineLoopStop(sessionKey: string): string | null {
     }
 
     // POLICY-DENIED: registered, but not in this agent's role. tools_load refuses
-    // it, so retrying/loading is futile. The operator agent may grant it to
-    // itself; every other agent must ask the operator (never self-grant).
+    // it, so retrying/loading is futile. The operator (main) agent can grant it
+    // to itself with site_admin; every other agent asks the main agent. Shared
+    // wording via policyDeniedRemedy so this never drifts from the tools_load result.
     if (entry.notFoundCase === "policy_denied") {
-      const widen = entry.canSelfGrant
-        ? `  • you are the operator agent — if you genuinely need \`${entry.toolName}\`, add it to your own tool policy (e.g. via \`site_admin\`) then retry once (only grant tools you actually need), or`
-        : `  • do NOT try to self-grant it via an admin tool — ask the operator to widen your access, or`;
       return [
         `⚠ **STOP. Tool \`${entry.toolName}\` is not in your role's tool policy (failed ${entry.consecutive}x in a row).**`,
         "",
         `\`tools_load\` will refuse it (\`unavailable_for_agent\`); retrying will not help. Do NOT call \`${entry.toolName}\` again. Either:`,
-        widen,
+        `  • ${policyDeniedRemedy(`\`${entry.toolName}\``, !!entry.canSelfGrant)}, or`,
         "  • achieve the goal a different way with the tools you already have, or",
         "  • stop and tell the user this needs a tool your role does not include.",
         "",
@@ -300,15 +298,13 @@ export function consumeNotFoundWarning(sessionKey: string): string | null {
   }
 
   if (entry.notFoundCase === "policy_denied") {
-    const recover = entry.canSelfGrant
-      ? `If you are the operator agent and genuinely need it, add \`${entry.toolName}\` to your own tool policy (e.g. via \`site_admin\`); otherwise achieve the goal another way.`
-      : `Do NOT self-grant it; ask the operator to widen your access, or achieve the goal another way.`;
+    const remedy = policyDeniedRemedy(`\`${entry.toolName}\``, !!entry.canSelfGrant);
     return [
       `## ⚠️ Tool "${entry.toolName}" is not in your role's policy (${entry.consecutive}x in a row)`,
       "",
       "STOP retrying. `tools_load` will refuse it (`unavailable_for_agent`); loading will not help.",
       "",
-      recover,
+      `To proceed, ${remedy}; or achieve the goal another way.`,
     ].join("\n");
   }
 
