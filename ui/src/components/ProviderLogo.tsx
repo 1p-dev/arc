@@ -17,6 +17,8 @@ const PROVIDER_LOGOS: Record<string, { src: string; backgroundClassName?: string
   "cloud-ollama": { src: "/ollama-logo.png" },
   xai: { src: "/grok-logo.png", backgroundClassName: "bg-neutral-950" },
   "xai-api": { src: "/grok-logo.png", backgroundClassName: "bg-neutral-950" },
+  zai: { src: "/zai-logo.svg" },
+  "z-ai": { src: "/zai-logo.svg" },
 };
 
 function providerInitials(name: string): string {
