@@ -1439,6 +1439,15 @@ class SayFilterProcessor(FrameProcessor):
             await self.push_frame(frame, direction)
             return
 
+        if isinstance(frame, InterruptionFrame):
+            # The caller cut in. Drop whatever this reply had buffered -- pending
+            # spoken text must NOT resurface on the end-of-response flush (it
+            # would speak over / after the interruption), and a held partial
+            # close-marker must never be spoken. Reset, then forward the frame.
+            self._reset()
+            await self.push_frame(frame, direction)
+            return
+
         if isinstance(frame, TextFrame) and direction == FrameDirection.DOWNSTREAM:
             was_inside = self._inside
             self._spoken += self._consume(frame.text)
@@ -1450,11 +1459,12 @@ class SayFilterProcessor(FrameProcessor):
             return  # original frame suppressed; only spoken text is forwarded
 
         if isinstance(frame, LLMFullResponseEndFrame):
-            # Unclosed block -> closes at end of response: fold the remaining
-            # inner text in, then flush everything. Outside text (or a
-            # partial-open tail) is dropped.
-            if self._inside and self._buf:
-                self._spoken += self._buf
+            # An unclosed block closes at end of response. The inner text is
+            # already in _spoken (consume emits it as it streams); when _inside
+            # is True, _buf holds ONLY a held partial CLOSE-marker fragment
+            # ("[", "[[", "[[/e:s"...) that never completed -- that is marker
+            # syntax, not speech, so it is dropped, never folded into _spoken.
+            # (Folding it in spoke a stray "[" after every interrupted reply.)
             await self._emit_spoken(direction, flush_tail=True)
             self._reset()
             await self.push_frame(frame, direction)
