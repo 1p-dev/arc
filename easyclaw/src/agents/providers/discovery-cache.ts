@@ -38,6 +38,16 @@ const log = createSubsystemLogger("providers-discovery");
 /** How long a snapshot stays fresh before a background refresh is triggered. */
 const REFRESH_TTL_MS = 5 * 60_000;
 
+/**
+ * Shorter retry window used when a discoverable provider has NO cached models
+ * yet -- a cold cache right after a restart, or a transient boot-time discovery
+ * failure. Without this, a single failed boot refresh would set lastRefreshAt
+ * and then the 5-minute TTL would leave that provider invisible in the picker
+ * for up to REFRESH_TTL_MS (the custom-provider "connected but 0 models" bug).
+ * Once every discoverable provider is cached, the full TTL applies again.
+ */
+const UNCACHED_RETRY_MS = 30_000;
+
 interface CacheEntry {
   models: ModelDefinitionConfig[];
   fetchedAt: number;
@@ -198,7 +208,19 @@ export function maybeRefreshProviderDiscovery(now: number = Date.now()): void {
   if (refreshInFlight) {
     return;
   }
-  if (lastRefreshAt !== 0 && now - lastRefreshAt < REFRESH_TTL_MS) {
+  // If any discoverable provider has no cached models yet (cold cache after a
+  // restart, or a transient boot-time discovery failure), retry on the short
+  // window so it self-heals quickly instead of being invisible for the full
+  // TTL. Once everything is cached, the full TTL applies (no thrash). Fail-open
+  // to the full TTL.
+  let uncached = false;
+  try {
+    uncached = discoverableProviders().some((p) => getDiscoveredModels(p.id).length === 0);
+  } catch {
+    uncached = false;
+  }
+  const ttl = uncached ? UNCACHED_RETRY_MS : REFRESH_TTL_MS;
+  if (lastRefreshAt !== 0 && now - lastRefreshAt < ttl) {
     return;
   }
   void refreshProviderDiscovery({ now }).catch(() => {});
