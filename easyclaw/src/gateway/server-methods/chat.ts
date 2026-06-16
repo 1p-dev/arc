@@ -2191,6 +2191,19 @@ export const chatHandlers: GatewayRequestHandlers = {
           error,
         },
       });
+      // A synchronous dispatch-setup failure (e.g. model resolution / auth: a
+      // routed model not in the catalogue, or a provider with no API key) must
+      // also become a durable, classified system entry -- mirror the async
+      // .catch above. Without this the run ends `failed` with no typed entry,
+      // and the UI falls back to its transient "no detailed lifecycle error
+      // reached this browser" bubble that floats out of the transcript instead
+      // of rendering a proper in-line typed error card.
+      broadcastChatError({
+        context,
+        runId: clientRunId,
+        sessionKey: rawSessionKey,
+        errorMessage: String(err),
+      });
       respond(false, payload, error, {
         runId: clientRunId,
         error: formatForLog(err),
