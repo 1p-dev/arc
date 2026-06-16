@@ -652,6 +652,9 @@ const Thread = ({
               sessionKey={voiceSessionKey}
               agentId={agentName}
               onSessionCreated={onVoiceSessionCreated}
+              // Already-in-progress chat -> voice-bot greets with a short
+              // "Listening." instead of the full connection line.
+              resumed={messageCount > 0}
             />
           </div>
         </div>

@@ -54,7 +54,7 @@ from pipecat.transports.websocket.fastapi import (
 
 from voice_bot.chat.openclaw import build_llm_service
 from voice_bot.config import AppConfig
-from voice_bot.control.openclaw import OpenClawControlError, end_voice_session, update_voice_config
+from voice_bot.control.openclaw import OpenClawControlError, end_voice_session, start_voice_session, update_voice_config
 from voice_bot.models import SessionDescriptor
 from voice_bot.providers import build_stt_service, build_tts_service, build_realtime_service
 
@@ -178,6 +178,9 @@ class NonSpeechFilter(FrameProcessor):
 
 
 GREETING_TEXT = "The connection is ready, I'm listening."
+# Rejoining a chat that is already in progress: the user has context, so skip the
+# full "connection is ready" line and just confirm we are live.
+GREETING_RESUMED = "Listening."
 
 # Phrases spoken to the user when pipeline errors occur.
 ERROR_PHRASES_TRANSIENT = [
@@ -1512,6 +1515,11 @@ class HangupCommandProcessor(FrameProcessor):
         self.on_hangup: Callable[[], Any] | None = None
         self._armed = False
         self._fallback: asyncio.Task | None = None
+        # Rolling text window so a [hangup] tag streamed in pieces ("[hang" +
+        # "up]") is still detected. A per-frame regex missed the split tag, so
+        # the tag reached the transcript chip but never armed -> the call never
+        # ended. The tag is 8 chars; a 64-char window spans any split.
+        self._scan = ""
 
     def arm(self) -> None:
         """Arm a hang-up that fires once the bot finishes speaking.
@@ -1547,14 +1555,30 @@ class HangupCommandProcessor(FrameProcessor):
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
 
+        # Fresh response -> fresh scan window (don't carry a stray "[" tail).
+        if isinstance(frame, LLMFullResponseStartFrame):
+            self._scan = ""
+            await self.push_frame(frame, direction)
+            return
+
         if isinstance(frame, TextFrame) and direction == FrameDirection.DOWNSTREAM:
-            m = _HANGUP_TAG_RE.search(frame.text)
-            if m:
-                cleaned = _HANGUP_TAG_RE.sub("", frame.text).strip()
+            # Detect the tag across frame boundaries: scan a short rolling
+            # window, not just this one frame, so a split "[hang"+"up]" still
+            # arms. Cross-frame hold-back is deliberately NOT done here -- it
+            # would clash with the say-block "[[" markers this processor also
+            # forwards; a tag that lands outside a say block is dropped by the
+            # downstream say-filter, so stripping whole tags per frame is enough.
+            self._scan = (self._scan + frame.text)[-64:]
+            if not self._armed and _HANGUP_TAG_RE.search(self._scan):
                 self.arm()
-                if cleaned:
-                    await self.push_frame(TextFrame(text=cleaned), direction)
-                return
+                self._scan = ""
+            cleaned = _HANGUP_TAG_RE.sub("", frame.text)
+            if cleaned:
+                await self.push_frame(
+                    frame if cleaned == frame.text else TextFrame(text=cleaned),
+                    direction,
+                )
+            return
 
         if isinstance(frame, BotStoppedSpeakingFrame) and self._armed:
             await self.push_frame(frame, direction)
@@ -1762,8 +1786,21 @@ async def run_voice_session(
             message="Browser client connected",
             status="connected",
         )
-        logger.info("queuing audio-path test greeting: %r", GREETING_TEXT)
-        await task.queue_frame(TTSSpeakFrame(text=GREETING_TEXT))
+        greeting = GREETING_RESUMED if session.resumed else GREETING_TEXT
+        logger.info("queuing greeting: %r (resumed=%s)", greeting, session.resumed)
+        await task.queue_frame(TTSSpeakFrame(text=greeting))
+
+        # Assert this call into the gateway's live-call registry now that the
+        # pipeline is actually connected. The gateway force-loads the voice
+        # skill while a call is registered, and that registry is in-memory --
+        # a gateway restart wipes it, and a quick restart on the same session
+        # key can race the previous call's end. control.start is idempotent
+        # (re-registers, skips the duplicate call-started entry on reconnect),
+        # so re-asserting on every connect keeps voice mode reliably on.
+        try:
+            await start_voice_session(session, config)
+        except OpenClawControlError as exc:
+            logger.warning("voice live-assert failed (non-fatal): %s", exc)
 
     @transport.event_handler("on_client_disconnected")
     async def _on_client_disconnected(_transport, client):

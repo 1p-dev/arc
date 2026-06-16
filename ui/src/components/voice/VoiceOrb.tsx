@@ -413,9 +413,12 @@ export interface VoiceOrbProps {
   agentId?: string;
   /** Called when the voice session is created with the backend session key. */
   onSessionCreated?: (sessionKey: string) => void;
+  /** True when joining a chat that already has history -- the voice-bot then
+   *  greets with a short "Listening." instead of the full connection line. */
+  resumed?: boolean;
 }
 
-export default function VoiceOrb({ size = 200, className, autoStart, onDisconnected, statusRight, sessionKey, agentId: agentIdOverride, onSessionCreated }: VoiceOrbProps) {
+export default function VoiceOrb({ size = 200, className, autoStart, onDisconnected, statusRight, sessionKey, agentId: agentIdOverride, onSessionCreated, resumed }: VoiceOrbProps) {
   const waveformRef = useRef<HTMLCanvasElement>(null);
   const navigate = useNavigate();
 
@@ -484,6 +487,18 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
   // Track setup prompts so we only block once per missing item.
   const promptedCredentialsRef = useRef(false);
+
+  // Latest "joining a chat that already has history" flag, read at call-start
+  // time. A ref so establishVoiceConnection sees the current value (and is not
+  // re-created when it flips once the call adds its own messages).
+  const resumedRef = useRef(resumed);
+  resumedRef.current = resumed;
+
+  // Mute is owned here (survives a reconnect that rebuilds the client). Read
+  // via a ref so the value is re-applied to a freshly built client the moment
+  // it connects -- a gateway restart must not silently un-mute the mic.
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
 
   // Keep the screen awake while a voice call is active.
   useWakeLock(phase === "connecting" || phase === "connected");
@@ -800,6 +815,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       ...(preparedSession.runtime ?? {}),
     };
     if ((requestData as { realtimeMode?: boolean }).realtimeMode) preparedPayload.realtimeMode = true;
+    // Rejoining a chat with existing history -> short "Listening." greeting.
+    if (resumedRef.current) preparedPayload.resumed = true;
     if ((requestData as { realtimeVoice?: string }).realtimeVoice) {
       preparedPayload.realtimeVoice = (requestData as { realtimeVoice?: string }).realtimeVoice;
     }
@@ -818,6 +835,9 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       if (!wsUrl) throw new Error("No WebSocket URL in start response");
 
       const client = ensureClient();
+      // Apply the current mute BEFORE connecting so the freshly built mic
+      // starts in the right state (a reconnect while muted must stay muted).
+      client.enableMic(!mutedRef.current);
       await client.connect(buildVoiceBotWsUrl(vbUrl, wsUrl));
 
       callRef.current = startedCall;

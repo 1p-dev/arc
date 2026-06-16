@@ -38,6 +38,11 @@ class SessionDescriptor(BaseModel):
     tts_api_key: str | None = None
     tts_base_url: str | None = None
     gateway_id: str | None = None
+    # True when the call joins a chat that already has conversation history
+    # (rejoining an in-progress thread) rather than starting a fresh one. The
+    # greeting is shortened to "Listening." in that case -- the long
+    # "connection is ready" line is only for a brand-new chat.
+    resumed: bool = False
     # When True, skip the STT→LLM→TTS pipeline and route everything through
     # OpenAI's Realtime API for ChatGPT-voice-style latency (~250ms).
     realtime_mode: bool = False
@@ -144,6 +149,7 @@ class SessionDescriptor(BaseModel):
                 if gateway_id_raw
                 else None
             ),
+            resumed=bool(_pick(data, "resumed")),
             realtime_mode=bool(_pick(data, "realtime_mode", "realtimeMode")),
             realtime_model=(
                 str(_pick(data, "realtime_model", "realtimeModel")).strip()

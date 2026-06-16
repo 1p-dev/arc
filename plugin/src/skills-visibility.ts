@@ -18,6 +18,7 @@ import { getSearchIndex, type SearchableSkill } from "./skills-sync.js";
 import { resolveAgentSkillRole } from "./agent-role.js";
 import { readFileCached } from "./file-cache.js";
 import { getStateDir } from "./tools/debug-utils.js";
+import { hasActiveVoiceCall, VOICE_SKILL } from "./voice-sessions.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -152,13 +153,19 @@ export async function resolveSkillVisibility(
   // take effect immediately without paying a full read per turn.
   const loadedSessionSkills = getLoadedSkills(agentId, sessionKey);
 
-  // Build force-loaded set (config + per-session loaded). `nano-*` skills
-  // ALWAYS render first -- the operating loop, tool naming, boundaries,
+  // A live voice call force-loads the speech skill, derived from the live call
+  // registry (the single source of truth for "in voice mode") -- re-checked
+  // every turn, so it can never get stuck on or off the way a persisted pin
+  // could. The voice-bot drives the registry on connect/disconnect.
+  const voiceForced = hasActiveVoiceCall(sessionKey) ? [VOICE_SKILL] : [];
+
+  // Build force-loaded set (config + per-session loaded + live voice). `nano-*`
+  // skills ALWAYS render first -- the operating loop, tool naming, boundaries,
   // etc. set up the agent's operating model before any domain skill.
   // Within the nano block the order is whatever the config specified (role
   // defaults put identity and loop first). Per-session-loaded nano-skills
   // join the block in load order. Everything else renders after.
-  const merged = [...effective.forceLoaded, ...loadedSessionSkills];
+  const merged = [...effective.forceLoaded, ...loadedSessionSkills, ...voiceForced];
   const seen = new Set<string>();
   const deduped = merged.filter((n) => {
     if (seen.has(n)) return false;

@@ -1,42 +1,25 @@
 import { randomUUID } from "crypto";
 
 import { attachSurface, detachSurface, recordSurfaceChange } from "./surface-presence.js";
-import { loadSkill, unloadSkill } from "./skills-visibility.js";
 
-/** The skill that carries the spoken-reply rules. Pinned into the session's
- *  loadedSkills for the duration of a call so its body is force-loaded into
- *  the prompt every turn -- the model never has to skills_load it mid-call. */
-const VOICE_SKILL = "channel-voice";
-
-/**
- * Pin the voice skill into the session's loadedSkills so the prompt builder
- * force-loads its body every turn (no skills_load round-trip on the first
- * spoken turn). A fresh voice session has no store entry until the warm-up
- * run creates it, so loadSkill returns "no-entry" at call-start time; retry on
- * a short ladder until it lands (or is already present). Idempotent; reconnects
- * skip recordVoiceCallStarted entirely so this only fires for genuine new calls.
- */
-function pinVoiceSkill(agentId: string, sessionKey: string): void {
-  if (!agentId || !sessionKey) return;
-  let attempt = 0;
-  const tryPin = () => {
-    attempt += 1;
-    void loadSkill(agentId, sessionKey, VOICE_SKILL)
-      .then((result) => {
-        if (result === "no-entry" && attempt < 6) {
-          setTimeout(tryPin, 2000);
-        }
-      })
-      .catch(() => {
-        if (attempt < 6) setTimeout(tryPin, 2000);
-      });
-  };
-  tryPin();
-}
+/** The skill that carries the spoken-reply rules. While a call is live it is
+ *  force-loaded into the prompt every turn -- derived from the active-call
+ *  registry below (see hasActiveVoiceCall), not a persisted pin. The prompt
+ *  builder (resolveSkillVisibility) reads that registry so the body is present
+ *  from the first spoken turn and the model never has to skills_load it. */
+export const VOICE_SKILL = "channel-voice";
 
 export type VoiceSessionRecord = {
   agentId: string;
   callId: string;
+  // Fresh per call ATTEMPT (a new entry each time a call truly starts on this
+  // session). The callId is derived from the URL and is identical across
+  // restarts of the same chat, so it cannot distinguish attempts -- this can.
+  // It scopes the call-started/ended in-stream entries' idempotency keys so a
+  // RESTART writes a fresh "Voice call started" marker instead of being deduped
+  // against the previous call (which left the model seeing only the stale
+  // "Voice call ended ... rules no longer apply" entry -> replying as text).
+  instanceId: string;
   sessionKey: string;
   transport: string;
   startedAt: string;
@@ -106,6 +89,20 @@ _gv.__g1_voiceSessionState = voiceState;
 const sessionsBySessionKey = voiceState.sessionsBySessionKey;
 const sessionKeyByCallId = voiceState.sessionKeyByCallId;
 
+/**
+ * Is a voice call live on this session right now? The single source of truth
+ * for "in voice mode" -- the prompt builder calls this every turn to decide
+ * whether to force-load the channel-voice skill (see resolveSkillVisibility),
+ * so voice mode is derived from the live registry, never a persisted flag that
+ * can get stuck (the old loadedSkills pin wrote to a session store that no
+ * longer exists, leaving calls stuck in non-voice mode). The registry lives on
+ * globalThis so the before_prompt_build hook and the gateway RPC share it.
+ */
+export function hasActiveVoiceCall(sessionKey: string): boolean {
+  if (!sessionKey) return false;
+  return sessionsBySessionKey.has(sessionKey);
+}
+
 function cleanString(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
@@ -156,6 +153,9 @@ function buildRecord(
     callId,
     sessionKey,
     transport: cleanString(input.transport) ?? existing?.transport ?? DEFAULT_TRANSPORT,
+    // Keep the same instance across reconnects (existing record), mint a fresh
+    // one for a genuinely new call (no existing record -> a restart after end).
+    instanceId: existing?.instanceId ?? randomUUID(),
     startedAt: existing?.startedAt ?? now,
     updatedAt: now,
     llmProvider: cleanString(input.llmProvider) ?? existing?.llmProvider,
@@ -220,10 +220,10 @@ function syncVoiceSurface(session: VoiceSessionRecord): void {
     surface: "voice",
     instanceId: session.callId,
     extraLines,
-    // No skills_load instruction: the call lifecycle pins channel-voice into
-    // the session's loadedSkills (pinVoiceSkill), so the prompt builder
-    // force-loads its body every turn. The standing line below just states
-    // the surface; the speech rules arrive as the loaded skill.
+    // No skills_load instruction: while this call is in the registry the
+    // prompt builder force-loads channel-voice every turn (hasActiveVoiceCall),
+    // so its body is always present. The standing line below just states the
+    // surface; the speech rules arrive as the loaded skill.
     firstTurnInstruction: `[Your replies are spoken aloud -- follow the voice call speech rules.]`,
     persistent: true,
   });
@@ -301,10 +301,9 @@ export function endVoiceSession(input: VoiceSessionLookup): VoiceSessionRecord |
  */
 export function recordVoiceCallStarted(session: VoiceSessionRecord): void {
   syncVoiceSurface(session);
-  // Pin the voice skill into loadedSkills so its body is force-loaded into the
-  // prompt from the first spoken turn -- no skills_load round-trip, no
-  // model-facing load instruction needed.
-  pinVoiceSkill(session.agentId, session.sessionKey);
+  // The channel-voice skill is force-loaded for as long as this call is in the
+  // registry (hasActiveVoiceCall, read by the prompt builder every turn) -- no
+  // pin to write here, so nothing to get stuck.
   recordSurfaceChange({
     sessionKey: session.sessionKey,
     surface: "voice",
@@ -313,7 +312,11 @@ export function recordVoiceCallStarted(session: VoiceSessionRecord): void {
     text: "Voice call started: replies on this session are now spoken aloud.",
     rollupKey: "voice:call-started",
     data: { source: "voice", event: "call-started", callId: session.callId },
-    idempotencyKey: `voice-start:${session.callId}`,
+    // Scoped to instanceId, NOT callId: a restart on the same chat reuses the
+    // callId, so a callId-scoped key was deduped against the previous call and
+    // no fresh "started" marker was written -- the model then saw only the old
+    // "ended" entry and replied as text. A fresh instanceId writes a new marker.
+    idempotencyKey: `voice-start:${session.instanceId}`,
   });
 }
 
@@ -325,9 +328,9 @@ export function recordVoiceCallStarted(session: VoiceSessionRecord): void {
  */
 export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
   detachSurface(session.sessionKey, "voice", session.callId);
-  // Unpin the voice skill so the session returns to its normal skill set once
-  // replies are written text again (counterpart to the call-start pin).
-  void unloadSkill(session.agentId, session.sessionKey, VOICE_SKILL).catch(() => {});
+  // No skill to unpin: ending the call removes it from the registry
+  // (endVoiceSession), so hasActiveVoiceCall goes false and the prompt builder
+  // simply stops force-loading channel-voice on the next turn.
   recordSurfaceChange({
     sessionKey: session.sessionKey,
     surface: "voice",
@@ -337,7 +340,7 @@ export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
       "Voice call ended: replies are written text again. The channel-voice speech rules no longer apply.",
     rollupKey: "voice:call-ended",
     data: { source: "voice", event: "call-ended", callId: session.callId },
-    idempotencyKey: `voice-end:${session.callId}`,
+    idempotencyKey: `voice-end:${session.instanceId}`,
   });
 }
 

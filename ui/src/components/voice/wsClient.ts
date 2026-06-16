@@ -51,11 +51,27 @@ export interface VoiceCallbacks {
 // (16kHz), converts to PCM16 Int16Array, posts chunks.
 // Based on pipecat-ai wavtools (BSD-2-Clause).
 
+// Adaptive mic noise gate (runs in the AudioWorklet). A FIXED RMS threshold
+// failed because off-axis/quiet speech dips below it and gets chopped. Instead
+// we track the background noise FLOOR and open only when audio is clearly above
+// it -- so it adapts to the room and your mic distance rather than guessing one
+// level. A long hold keeps the gate open through quiet sentence-tails and
+// pauses so it never chops mid-utterance; it closes only after you've genuinely
+// stopped. Tunables: OPEN_FACTOR/OPEN_MARGIN (how far above the floor counts as
+// speech) and HOLD (how long it stays open after the last speech).
+// NB: volume gating still can't tell a background VOICE from yours -- that needs
+// Krisp speaker isolation; this only suppresses steady ambient below your speech.
+const MIC_GATE_OPEN_FACTOR = 2.5;
+const MIC_GATE_OPEN_MARGIN = 0.0025;
+const MIC_GATE_HOLD_SAMPLES = Math.round(16000 * 0.8); // 0.8s hold @ 16kHz
+
 const MIC_PROCESSOR_SRC = /* js */ `
 class MicProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     this.recording = true;
+    this.noiseFloor = 0.004; // adaptive background-RMS estimate
+    this.gateHold = 0;       // samples the gate stays open after speech
     // Batch mic audio into ~64ms chunks (1024 samples at 16kHz). The render
     // quantum is 128 samples (8ms), and posting one message per quantum put
     // 125 messages/sec on the wire all the way through to ElevenLabs
@@ -66,10 +82,28 @@ class MicProcessor extends AudioWorkletProcessor {
     this.batchLen = 0;
   }
   flushBatch() {
+    let sumSq = 0;
+    for (let i = 0; i < this.batchLen; i++) sumSq += this.batch[i] * this.batch[i];
+    const rms = this.batchLen ? Math.sqrt(sumSq / this.batchLen) : 0;
+
+    // Track the background floor: ease DOWN toward quieter audio, rise only very
+    // slowly so speech never drags the floor up. Clamped to a sane band.
+    if (rms < this.noiseFloor) this.noiseFloor = this.noiseFloor * 0.95 + rms * 0.05;
+    else this.noiseFloor = this.noiseFloor * 1.0004;
+    if (this.noiseFloor < 0.0008) this.noiseFloor = 0.0008;
+    if (this.noiseFloor > 0.02) this.noiseFloor = 0.02;
+
+    // Open when clearly above the floor; the long hold keeps it open through
+    // quiet tails / pauses so it cannot chop mid-sentence.
+    const openLevel = this.noiseFloor * ${MIC_GATE_OPEN_FACTOR} + ${MIC_GATE_OPEN_MARGIN};
+    if (rms >= openLevel) this.gateHold = ${MIC_GATE_HOLD_SAMPLES};
+    const open = this.gateHold > 0;
+    this.gateHold = Math.max(0, this.gateHold - this.batchLen);
+
     const pcm16 = new ArrayBuffer(this.batchLen * 2);
     const view = new DataView(pcm16);
     for (let i = 0; i < this.batchLen; i++) {
-      const s = Math.max(-1, Math.min(1, this.batch[i]));
+      const s = open ? Math.max(-1, Math.min(1, this.batch[i])) : 0;
       view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
     }
     this.port.postMessage({ pcm16 }, [pcm16]);
@@ -391,9 +425,20 @@ export class WebSocketVoiceClient {
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
-          autoGainControl: true,
+          // Auto-gain OFF: AGC boosts the mic toward a target level whenever
+          // input is quiet, which AMPLIFIES ambient/background up to where the
+          // STT transcribes it -- the opposite of "less sensitive". With it off
+          // the mic stays at natural gain, so distant/quiet sound stays quiet
+          // (and below the noise gate below).
+          autoGainControl: false,
         },
       });
+
+      // A mic rebuilt on reconnect must inherit the current mute, or a gateway
+      // restart silently un-mutes (the icon stays on but audio flows). The
+      // send-gate above already blocks frames; this also stops the track at the
+      // source so no silence/noise reaches the STT to flap the VAD.
+      this.micStream.getAudioTracks().forEach((t) => { t.enabled = !this._muted; });
 
       // Create AudioContext at the target sample rate; the browser
       // resamples the mic input to 16kHz automatically.
@@ -403,8 +448,14 @@ export class WebSocketVoiceClient {
       this.micSource = this.micCtx.createMediaStreamSource(this.micStream);
       this.micWorklet = new AudioWorkletNode(this.micCtx, "mic-processor");
 
-      // Receive PCM16 chunks from the worklet and send over WS
+      // Receive PCM16 chunks from the worklet and send over WS.
       this.micWorklet.port.onmessage = (ev) => {
+        // HARD MUTE GATE: when muted, no frame leaves the client at all -- not
+        // even the silence that track.enabled=false would produce. This is the
+        // single guarantee that "mic-off icon showing" == "nothing reaches the
+        // bot", and it holds across a reconnect that rebuilt the mic (the
+        // gateway restart that un-muted before this gate existed).
+        if (this._muted) return;
         if (ev.data.pcm16 && this.ws?.readyState === WebSocket.OPEN) {
           const encoded = serializeAudio(ev.data.pcm16, MIC_SAMPLE_RATE);
           this.ws.send(encoded);
