@@ -1098,6 +1098,59 @@ export async function collectStateDeepFilesystemFindings(params: {
         });
       }
     }
+
+    // sessions.json was migrated to sessions.json.premigration.bak, which still
+    // holds the old session data until cleanup -- audit it the same way.
+    const bakPath = `${storePath}.premigration.bak`;
+    // eslint-disable-next-line no-await-in-loop
+    const bakPerms = await inspectPathPermissions(bakPath, {
+      env: params.env,
+      platform: params.platform,
+      exec: params.execIcacls,
+    });
+    if (bakPerms.ok && (bakPerms.worldReadable || bakPerms.groupReadable)) {
+      findings.push({
+        checkId: "fs.sessions_store_backup.perms_readable",
+        severity: "warn",
+        title: "sessions.json.premigration.bak is readable by others",
+        detail: `${formatPermissionDetail(bakPath, bakPerms)}; the pre-migration session store still holds routing and transcript metadata.`,
+        remediation: formatPermissionRemediation({
+          targetPath: bakPath,
+          perms: bakPerms,
+          isDir: false,
+          posixMode: 0o600,
+          env: params.env,
+        }),
+      });
+    }
+  }
+
+  // The live session store is a single shared SQLite DB now (each agent's
+  // sessions.json was migrated into it). Audit the DB + its WAL sidecars; they
+  // hold routing and transcript metadata for every agent.
+  for (const dbName of ["sessions.db", "sessions.db-wal", "sessions.db-shm"]) {
+    const dbPath = path.join(params.stateDir, dbName);
+    // eslint-disable-next-line no-await-in-loop
+    const dbPerms = await inspectPathPermissions(dbPath, {
+      env: params.env,
+      platform: params.platform,
+      exec: params.execIcacls,
+    });
+    if (dbPerms.ok && (dbPerms.worldReadable || dbPerms.groupReadable)) {
+      findings.push({
+        checkId: "fs.sessions_db.perms_readable",
+        severity: "warn",
+        title: `${dbName} is readable by others`,
+        detail: `${formatPermissionDetail(dbPath, dbPerms)}; routing and transcript metadata can be sensitive.`,
+        remediation: formatPermissionRemediation({
+          targetPath: dbPath,
+          perms: dbPerms,
+          isDir: false,
+          posixMode: 0o600,
+          env: params.env,
+        }),
+      });
+    }
   }
 
   const logFile =

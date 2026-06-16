@@ -367,6 +367,14 @@ async function chmodCredentialsAndAgentState(params: {
     // eslint-disable-next-line no-await-in-loop
     params.actions.push(await params.applyPerms({ path: storePath, mode: 0o600, require: "file" }));
 
+    // The live store is the shared sessions.db (secured at the top level);
+    // sessions.json was migrated to sessions.json.premigration.bak, which still
+    // holds the old session data until cleanup -- secure it too.
+    // eslint-disable-next-line no-await-in-loop
+    params.actions.push(
+      await params.applyPerms({ path: `${storePath}.premigration.bak`, mode: 0o600, require: "file" }),
+    );
+
     // Fix permissions on session transcript files (*.jsonl)
     // eslint-disable-next-line no-await-in-loop
     const sessionEntries = await fs.readdir(sessionsDir, { withFileTypes: true }).catch(() => []);
@@ -443,6 +451,15 @@ export async function fixSecurityFootguns(opts?: {
 
   actions.push(await applyPerms({ path: stateDir, mode: 0o700, require: "dir" }));
   actions.push(await applyPerms({ path: configPath, mode: 0o600, require: "file" }));
+
+  // The session store is a single shared SQLite DB now (each agent's
+  // sessions.json was migrated into it). Secure the DB + its WAL sidecars; they
+  // hold routing and transcript metadata for every agent. Missing sidecars are
+  // skipped gracefully (require: "file").
+  for (const dbName of ["sessions.db", "sessions.db-wal", "sessions.db-shm"]) {
+    // eslint-disable-next-line no-await-in-loop
+    actions.push(await applyPerms({ path: path.join(stateDir, dbName), mode: 0o600, require: "file" }));
+  }
 
   if (snap.exists) {
     const includePaths = await collectIncludePathsRecursive({
