@@ -263,29 +263,3 @@ function extractRetryAfterMs(text: string): number | undefined {
   if (min) return Number(min[1]) * 60 * 1000;
   return undefined;
 }
-
-/**
- * Suggest fallback models when the user's current pick is rate-limited or
- * over quota. Returns model display names — the UI maps them to picker IDs.
- *
- * Keeps the list short and family-aware: if Claude is throttled, suggest
- * GPT-5.4 first (different provider), then a different Claude tier.
- */
-export function suggestFallbackModels(
-  currentProvider: string | undefined,
-  category: LLMErrorCategory["type"],
-): string[] {
-  // Different provider = different quota pool (and a way around one provider's
-  // overload), the most useful suggestion.
-  if (category === "rate_limit" || category === "quota_exhausted" || category === "overloaded") {
-    if (currentProvider === "anthropic") {
-      return ["GPT-5.4", "Claude Haiku 4.5"];
-    }
-    if (currentProvider === "openai") {
-      return ["Claude Sonnet 4.6", "Claude Haiku 4.5"];
-    }
-    // Unknown provider — give a balanced shortlist.
-    return ["Claude Sonnet 4.6", "GPT-5.4", "Claude Haiku 4.5"];
-  }
-  return [];
-}
