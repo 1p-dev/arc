@@ -10,14 +10,14 @@
  *   - Voice   ← VoiceTunnelClient.status().voiceBotVersion
  *   - Search  ← getSearchIndexerStatus() `.version`
  *
- * Gateway and the orchestration plugin ship from one repo and are stamped
- * from the same release tag, so there is a SINGLE "Gateway" version, not a
- * separate "Orchestrator" line. `resolvePlatformVersion()` renders it the same
- * way every component does:
- *   - Docker/CI (rolled to k8s): BUILD_VERSION (the release tag) is stamped
- *     into plugin/build-info.json, so the tag shows.
- *   - Bare metal / local: nothing carries a real tag, so a plain `M.D.HHMM`
- *     date shows -- uniform with UI / Voice / Search.
+ * Gateway and the orchestration plugin ship from one repo and one running
+ * instance, so there is a SINGLE "Gateway" version, not a separate
+ * "Orchestrator" line. `resolvePlatformVersion()` (below) renders it:
+ *   - Docker/CI (rolled to k8s): the release tag is stamped into the gateway
+ *     package.json + plugin build-info, so the tag shows.
+ *   - Bare metal / local: the deploy stamps the gateway build time into the
+ *     package.json dev version, which we render as a plain `M.D.HHMM` date --
+ *     the last time the gateway was built, uniform with UI / Voice / Search.
  *
  * Storage is a module-level `let` — there is no disk persistence, so the
  * cache clears the moment the gateway restarts (typically how a deploy
@@ -59,15 +59,32 @@ let searchVersion: string | undefined;
 let refreshTimer: NodeJS.Timeout | null = null;
 
 /**
- * True only for a real CI release tag (e.g. "0.3.23" or "0.3.24-rc1"). Rejects
- * the dev/sentinel markers a non-release build ships: the bare `0.0.0`, and the
- * `0.0.0-dev.*` stamps that bare-metal / local-Docker builds write into the
- * gateway package.json (and that the old bare-metal recipe wrote into
- * build-info). Anything that isn't a release falls through to the date stamp,
- * keeping the Gateway row uniform with UI / Voice / Search on bare metal.
+ * True only for a real release tag (e.g. "0.3.25" or "0.3.25-rc1"). Rejects the
+ * dev/sentinel markers a non-release build ships: the bare `0.0.0`, the
+ * `0.0.0-dev.*` package.json stamp, and any `...-dev.<timestamp>...` dev stamp
+ * the deploy scripts bake (e.g. "0.3.25-dev.202606162215.0542cc5a"). Anything
+ * that isn't a release falls through to a clean date stamp, keeping the Gateway
+ * row uniform with UI / Voice / Search on bare metal.
  */
-function isReleaseVersion(v: unknown): v is string {
-  return typeof v === "string" && v.length > 0 && v !== "0.0.0" && !v.startsWith("0.0.0-");
+function isReleaseTag(v: unknown): v is string {
+  return typeof v === "string" && v.length > 0 && v !== "0.0.0"
+    && !v.startsWith("0.0.0-") && !/-dev\.\d/.test(v);
+}
+
+/**
+ * Render the build time a dev stamp embeds as a clean `M.D.HHMM` date, matching
+ * UI / Voice / Search. Dev stamps look like
+ * `<base>-dev.<YYYYMMDDHHMM>[.<sha>|+<commit>]` -- the deploy scripts and the
+ * non-CI Docker fallback all encode the build's UTC timestamp there. Returns
+ * undefined when the string carries no such stamp.
+ */
+function devDateFromStamp(v: string): string | undefined {
+  const m = v.match(/-dev\.(\d{12})/);
+  if (!m) return undefined;
+  const ts = m[1]; // YYYYMMDDHHMM (UTC)
+  const mo = Number(ts.slice(4, 6));
+  const dd = Number(ts.slice(6, 8));
+  return `${mo}.${dd}.${ts.slice(8, 10)}${ts.slice(10, 12)}`;
 }
 
 /** Read the running gateway's `openclaw/package.json` `.version`. */
@@ -108,25 +125,31 @@ function readOpenclawPackageVersion(): string | undefined {
 }
 
 /**
- * The single platform ("Gateway") version. Gateway and the orchestration
- * plugin build from one repo and stamp from the same release tag, so we
- * surface one value, resolved uniformly with the other components:
+ * The single platform ("Gateway") version. Gateway and the orchestration plugin
+ * build from one repo and ship as one running instance, so there is ONE value:
  *
- *   - CI release builds (rolled to k8s): plugin/build-info.json carries the
- *     release tag (the main Dockerfile stamps it), so we return that.
- *   - Bare metal / local builds: nothing carries a real tag -- build-info is
- *     the `0.0.0` sentinel and the gateway package.json a `0.0.0-dev.*` stamp
- *     -- so we render a plain `M.D.HHMM` date, matching UI / Voice / Search.
+ *   - Release builds (CI image rolled to k8s, or a released-tag host sync): a
+ *     clean release tag is stamped into the gateway package.json (and the
+ *     plugin build-info on CI). Shown verbatim, e.g. "0.3.25".
+ *   - Dev / bare-metal builds: the deploy stamps the gateway build time into the
+ *     package.json version as `<base>-dev.<utc>.<sha>`. We render that build
+ *     time as a clean `M.D.HHMM` date -- "the last time the gateway was built".
  *
- * package.json is a defensive fallback for the (rare) case where build-info is
- * absent but the running gateway package still carries a real tag.
- * `getBuildInfo()` already maps the `0.0.0` sentinel to the `M.D.HHMM` date.
+ * The gateway package.json is read FIRST so a gateway-only quick deploy
+ * (`deploy-easyclaw-*.sh`, which stamps only the package.json) is reflected --
+ * the plugin no longer carries a separate version. The plugin build-info is a
+ * fallback (it shares the same stamp on a unified deploy / CI). A pure local run
+ * with nothing stamped lands on `getBuildInfo()`'s date.
  */
 function resolvePlatformVersion(): string {
-  const fromBuildInfo = readRawBuildInfoVersion();
-  if (isReleaseVersion(fromBuildInfo)) return fromBuildInfo;
-  const fromPackage = readOpenclawPackageVersion();
-  if (isReleaseVersion(fromPackage)) return fromPackage;
+  const candidates = [readOpenclawPackageVersion(), readRawBuildInfoVersion()];
+  for (const v of candidates) {
+    if (isReleaseTag(v)) return v;
+  }
+  for (const v of candidates) {
+    const date = v ? devDateFromStamp(v) : undefined;
+    if (date) return date;
+  }
   return getBuildInfo().version;
 }
 
