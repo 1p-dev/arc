@@ -948,7 +948,13 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
      ON CONFLICT(sessionKey) DO UPDATE SET
        sessionId    = COALESCE(excluded.sessionId, session_index.sessionId),
        agentId      = COALESCE(excluded.agentId, session_index.agentId),
-       title        = COALESCE(excluded.title, session_index.title),
+       -- title is DELIBERATELY NOT updated here. The chat title is owned solely
+       -- by the user (manual rename) and the auto-titler, both writing through
+       -- session_index.setTitle. A bulk reindex rebuilds index rows from the
+       -- session store, which has no notion of the LLM-generated title (it lives
+       -- only in session_index), so reindex must never touch the title of an
+       -- existing row. New rows still get a seed title via the INSERT above; the
+       -- second pass below fills firstText-derived titles for rows with none.
        kind         = COALESCE(excluded.kind, session_index.kind),
        model        = COALESCE(excluded.model, session_index.model),
        firstText    = COALESCE(session_index.firstText, excluded.firstText),
@@ -960,7 +966,9 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
   );
 
   for (const entry of entries) {
-    // Skip bad titles so they don't overwrite good ones
+    // Only used for the INSERT (new rows); existing rows never have title
+    // touched (see the ON CONFLICT clause above). Bad incoming titles are
+    // nulled so a brand-new row starts blank rather than key-shaped.
     const title = isBadTitle(entry.title) ? null : entry.title;
     const createdAt = entry.updatedAt ?? ts;
     stmt.run(...sqlParams(

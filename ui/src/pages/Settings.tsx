@@ -542,7 +542,7 @@ export default function Settings() {
             <div className="bg-card border border-border rounded-xl p-6 space-y-5">
               <SectionHeader
                 title="Session Index"
-                description="Local index of all chat sessions. Populated automatically via hooks; use re-index to backfill existing sessions."
+                description="Cache that powers the sidebar's chat list. Kept current automatically as you chat. Rebuild only if the sidebar drifts (missing or stale rows): it refreshes counts and previews but never changes your chat titles."
                 status={
                   sessionIndexLoading
                     ? { tone: "unknown", label: "Loading…" }
@@ -591,15 +591,15 @@ export default function Settings() {
                   className="px-4 py-2 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center gap-2"
                 >
                   {sessionReindexing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  Re-index All Sessions
+                  Rebuild Sidebar Cache
                 </button>
               </div>
 
               {sessionReindexResult && (
                 <div className={`rounded-lg border px-3 py-2 text-sm ${sessionReindexResult.ok ? "border-border text-foreground" : "border-destructive/40 text-destructive"}`}>
                   {sessionReindexResult.ok
-                    ? `Processed ${sessionReindexResult.processed ?? 0} sessions (${sessionReindexResult.created ?? 0} new, ${sessionReindexResult.updated ?? 0} updated).`
-                    : `Re-index failed: ${sessionReindexResult.error ?? "unknown error"}`}
+                    ? `Rebuilt ${sessionReindexResult.processed ?? 0} sidebar rows (${sessionReindexResult.created ?? 0} new, ${sessionReindexResult.updated ?? 0} refreshed).`
+                    : `Rebuild failed: ${sessionReindexResult.error ?? "unknown error"}`}
                 </div>
               )}
             </div>
