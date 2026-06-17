@@ -16,6 +16,19 @@ This is the **CRON tier** in `work-router`: one agent runs one self-contained pr
 
 **Call it a "scheduled task" when talking to users, never "cron".** "Cron" / "cron job" is fine in your own reasoning and throughout this skill, but it is internal jargon to an operator -- say "scheduled task" or "schedule".
 
+## Cost and safeguards -- read before creating any recurring task
+
+A recurring task spends tokens **every time it fires, and keeps firing until someone disables it.** Each run is a full agent turn, and the bill is run-frequency times per-run cost -- a 5-minute interval is roughly 288 runs a day, every day. That adds up silently. Treat creating a recurring task as committing the operator to an ongoing spend:
+
+- **Warn the operator about the running cost** in plain terms before you create it ("this runs about N times a day and uses tokens each run"). Confirm they want the standing commitment, not just the one-off outcome.
+- **Keep the interval as long as the goal allows.** Default to the least frequent schedule that still works: a `cron` expression at a set time (daily, weekly) beats an `every` interval; hourly beats sub-hourly. **Never default to minute-level intervals** -- only use them on an explicit, stated need. They are the quickest way to drain a token budget.
+- **One-shot for one-time needs.** "Remind me at 3pm" is a single `at` job with `deleteAfterRun`, not a schedule that fires forever.
+- **Pin down where it runs and where output goes.** Confirm the `agentId` (a missing or wrong one silently falls back to the default agent, which often lacks the task's skills and context) and the delivery target (channel + recipient). A task that runs but delivers nowhere, or to the wrong chat, is pure waste -- see the announce rule below.
+- **Cheap nudges go on `main`, not `isolated`.** A `main` + `systemEvent` rides the next heartbeat instead of spawning a fresh agent turn; reserve the costlier `isolated` + `agentTurn` for tasks that must produce output.
+- **Don't pin an expensive model on a frequent task** -- the pin multiplies every run. Leave `model` unset unless the task genuinely needs a specific one.
+- **Set a `failureAlert` on anything recurring** so a task that errors every run surfaces instead of failing silently while still spending.
+- **Disable or delete stale tasks.** An enabled task keeps spending whether or not anyone reads its output.
+
 ## Delivery modes
 
 | Mode | What happens | When to use |
@@ -115,7 +128,9 @@ Starting points -- always validate delivery before saving:
 ## Before saving
 
 1. Schedule is valid: future datetime for `at`, interval > 0 for `every`, a valid expression for `cron`.
-2. `announce`: `delivery.channel` is set (or the gateway has one channel, or `bestEffort` is on).
-3. `webhook`: `delivery.to` is a valid http(s) URL.
-4. `systemEvent` is paired with `sessionTarget: "main"`.
-5. Removing a model/thinking pin: pass an explicit `payload.model: null` (or `payload.thinking: null`) -- omitting the field leaves it unchanged.
+2. **Recurring task:** the operator has been warned about the running cost, the interval is as long as the goal allows (not minute-level without a stated reason), and a `failureAlert` is set.
+3. **Destination and runner are pinned:** which agent runs it, and which channel + recipient (or `none`) receives the output.
+4. `announce`: `delivery.channel` is set (or the gateway has one channel, or `bestEffort` is on).
+5. `webhook`: `delivery.to` is a valid http(s) URL.
+6. `systemEvent` is paired with `sessionTarget: "main"`.
+7. Removing a model/thinking pin: pass an explicit `payload.model: null` (or `payload.thinking: null`) -- omitting the field leaves it unchanged.
