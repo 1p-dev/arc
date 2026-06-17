@@ -53,6 +53,9 @@ export interface SiteSettings {
   /** The signed-in user's role / title shown under their name in the
    *  sidebar user-card (Figma: "Head of AI"). */
   userRole?: string;
+  /** Topbar logo scale (1 = default). Enlarges/shrinks the rendered logo
+   *  within the topbar so a small-looking logo can be sized up. 0.5–2. */
+  logoScale?: number;
   brandingCompletedAt?: string;
   updatedAt?: number;
 }
@@ -81,6 +84,7 @@ function normaliseSettings(raw: unknown): SiteSettings {
   if (typeof value.topbarIconColor === "string" && value.topbarIconColor.trim()) settings.topbarIconColor = value.topbarIconColor.trim();
   if (typeof value.userAvatarDataUrl === "string" && value.userAvatarDataUrl) settings.userAvatarDataUrl = value.userAvatarDataUrl;
   if (typeof value.hasUserAvatar === "boolean") settings.hasUserAvatar = value.hasUserAvatar;
+  if (typeof value.logoScale === "number" && Number.isFinite(value.logoScale)) settings.logoScale = Math.min(2, Math.max(0.5, value.logoScale));
   if (typeof value.brandingCompletedAt === "string" && value.brandingCompletedAt) settings.brandingCompletedAt = value.brandingCompletedAt;
   if (typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt)) settings.updatedAt = value.updatedAt;
   return settings;
