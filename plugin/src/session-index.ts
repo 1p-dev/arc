@@ -100,12 +100,23 @@ function isSyntheticRuntimeText(text: string): boolean {
 const RAW_SESSION_KEY_RE =
   /^(?:agent|aa|direct|global|unknown|voice|group|channel|telegram|whatsapp|discord|slack|signal|imessage|matrix|sms|msteams|mattermost):[a-zA-Z0-9_:-]+$/;
 
+// Machine run-class / trigger labels that can leak into a session's origin.label
+// (e.g. a heartbeat trigger sets `label: "heartbeat"`, which surfaces as
+// displayName -> origin.label). They are never a real chat title; older reindex
+// paths could stamp one over a good title. Treating them as bad means any row
+// left with such a title self-heals from the next real message. Matched as an
+// exact, case-insensitive whole string, so multi-word titles ("Heartbeat
+// monitoring design") are unaffected. Extend the set as new labels appear.
+const SYSTEM_ORIGIN_LABELS = new Set(["heartbeat", "cron"]);
+
 function isBadTitle(title: string | null | undefined): boolean {
   if (!title) return true;
   const t = title.trim();
   if (!t || t === "..." || t === "\u2026") return true;
   // Voice placeholder: replaceable once the caller actually says something
   if (t === VOICE_PLACEHOLDER_TITLE) return true;
+  // Machine run-class labels (heartbeat, cron) that leaked in via origin.label
+  if (SYSTEM_ORIGIN_LABELS.has(t.toLowerCase())) return true;
   // Raw session keys like "telegram:123", "agent:foo:bar", "direct:abc". The
   // prefix is restricted to known channel/structural key prefixes so legitimate
   // technical titles a user might set ("nginx:latest", "redis:pool", "bug:fix")
