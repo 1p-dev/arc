@@ -26,8 +26,18 @@ A recurring task spends tokens **every time it fires, and keeps firing until som
 - **Pin down where it runs and where output goes.** Confirm the `agentId` (a missing or wrong one silently falls back to the default agent, which often lacks the task's skills and context) and the delivery target (channel + recipient). A task that runs but delivers nowhere, or to the wrong chat, is pure waste -- see the announce rule below.
 - **Cheap nudges go on `main`, not `isolated`.** A `main` + `systemEvent` rides the next heartbeat instead of spawning a fresh agent turn; reserve the costlier `isolated` + `agentTurn` for tasks that must produce output.
 - **Don't pin an expensive model on a frequent task** -- the pin multiplies every run. Leave `model` unset unless the task genuinely needs a specific one.
-- **Set a `failureAlert` on anything recurring** so a task that errors every run surfaces instead of failing silently while still spending.
+- **Set a `failureAlert` on anything recurring -- and know it only notifies, it does not stop the task.** A one-shot `at` job disables itself when it errors out, but a recurring `every`/`cron` job that fails on *every* run is **never auto-disabled** -- it just slows via backoff (a floor of about one run an hour for sub-hourly tasks; longer intervals keep their natural cadence) and keeps spending a full agent turn on every failed attempt forever. The alert is your only signal: when it fires, fix or disable the task promptly.
+- **Bound long runs with `payload.timeoutSeconds`.** Left unset, an agent turn is capped only by a 60-minute safety ceiling -- a wedged provider call or tool loop bills for up to an hour, and since the cron lane runs one task at a time it also blocks every other due task behind it. Set a positive value sized to the task. **Never pass `0` or a negative number** -- that does not mean "default", it removes the cap entirely and lets the turn run unbounded.
+- **Don't let the prompt trigger a double run.** If an isolated task's first turn returns only a short status ack ("on it", "working on it") with no real result, the runner automatically fires a *second* full turn to force a completion -- roughly doubling the per-fire cost. Tell the task to return the final answer directly, not a status update.
 - **Disable or delete stale tasks.** An enabled task keeps spending whether or not anyone reads its output.
+
+## Schedule and timing
+
+- **Set a timezone on any wall-clock schedule.** A `cron` schedule with no `schedule.tz` runs in the *gateway's* timezone (its `TZ` env or host OS default, often UTC or a datacentre zone), not the operator's and not necessarily UTC -- so a `0 9 * * *` "9am" briefing can land hours off with nothing in the schedule to explain it, and no error. For any "9am" / "every morning" / daily-or-weekly-at-a-time job, confirm the operator's zone and set `schedule.tz` to an explicit IANA name (e.g. `"Europe/London"`).
+- **Top-of-hour expressions are auto-staggered 0-5 min.** A recurring top-of-hour expression (`0 * * * *`, `0 */2 * * *` -- minute `0` with a wildcard hour) fires at a deterministic per-job offset of 0-5 minutes past, to spread load across jobs. So a `:00` job runs at `:00`-`:05`; that is not a broken scheduler. If you need an exact on-the-hour fire, set `schedule.staggerMs: 0`. Fixed-hour expressions like `0 9 * * *` are not staggered.
+- **Catch-up after downtime is one replay, not a backfill.** A task that missed runs during an outage fires at most *once* on restart -- it does not run once per slot it missed. On startup up to 5 missed jobs run immediately (each a full turn), so a deploy or crash can cause a small one-off burst. If every individual occurrence must happen, that is a flow with its own state, not a scheduled task.
+- **Disabling clears the next-run time.** `enabled: false` does not pause-in-place: it drops the stored next-run time, and re-enabling computes a fresh next slot with no catch-up for runs missed while off. Disable/re-enable resumes cleanly forward, it does not recover the gap.
+- **A saved task is not a running task.** If the scheduler is globally off (`cron.enabled: false` or `OPENCLAW_SKIP_CRON=1`), `add`/`update` still succeed and return a normal-looking job, but nothing ever fires -- with no hint in the tool response. Before relying on a new recurring task, check `oc_cron action:"status"` shows `enabled: true`.
 
 ## Delivery modes
 
@@ -36,6 +46,8 @@ A recurring task spends tokens **every time it fires, and keeps firing until som
 | `none` | Agent runs, no output is sent anywhere | Health checks, state updates, main-session nudges |
 | `announce` | Agent output is delivered to a messaging channel | Briefings, reports, digests -- anything the user should see |
 | `webhook` | Agent output is POSTed to a URL | External integrations, pipelines |
+
+`webhook` validates only that `delivery.to` is an http(s) URL -- there is no host allowlist and no block on internal / localhost / cloud-metadata addresses, so it will POST the task's output anywhere the gateway can reach. Point webhook jobs only at endpoints you control, and never let a webhook task's prompt emit secrets.
 
 ## `announce` needs an explicit channel on multi-channel gateways
 
@@ -54,6 +66,8 @@ What to do:
 { "delivery": { "mode": "announce", "channel": "discord", "to": "general" } }
 ```
 
+**`"last"` also drifts when it does resolve.** On a multi-channel gateway it re-resolves every run to whatever channel and recipient last touched the bound session, so an unrelated inbound message on another channel between runs silently redirects the task (a Telegram job starts posting to Discord, or to a stale recipient) with no error: `status: ok`, delivered, wrong chat. For any recurring `announce` on a multi-channel gateway, pin `delivery.channel` **and** `delivery.to` explicitly; reserve `"last"` for single-channel gateways.
+
 ## Session targets
 
 | Target | Typical payload | What it does |
@@ -66,6 +80,7 @@ What to do:
 
 - `systemEvent` only pairs with `main`. Do not combine it with `isolated`/`current`/`session:<id>`.
 - For output you want delivered, use `isolated` + `agentTurn` + `announce`.
+- **`current` and `session:<id>` reuse one transcript forever.** Only `isolated` starts clean each run; named/current sessions accumulate context across every run (input-token cost grows without bound, and yesterday's state bleeds into today), and the cron reaper never resets them. Pin a named session only when carry-over is the actual goal; for recurring reports or checks, keep the default `isolated`.
 
 ## Delivery + session target combinations
 
@@ -75,6 +90,14 @@ What to do:
 | `isolated` | `none` | Runs but output goes nowhere. Useful only if the agent writes to a workspace or external system. |
 | `main` | `announce` | Runs in main session AND delivers to channel. Usually redundant. |
 | `main` | `none` | Runs in main session. Output visible only in chat. |
+
+## What an isolated run actually gets
+
+An `isolated` run is a fresh session, and that has consequences worth designing around:
+
+- **No skills are loaded.** The session starts with an empty loaded-skill list. The workspace bootstrap (AGENTS.md etc.) is injected by default, but the agent's project/domain skills are not -- a payload that just says "triage the email" runs as a generic agent with none of the behaviour rules or skill tools, and nothing flags the omission. The `agentTurn` payload has no skills field, so the only way to load one is the message text: if the task depends on a skill, open `payload.message` with an explicit load, e.g. `MANDATORY FIRST STEP: skills_load(["email-triage"])`.
+- **`lightContext` strips project identity, not just tokens.** `payload.lightContext: true` drops the entire workspace bootstrap, so the run no longer knows which project or tenant it is in and behaves like a generic agent. It is not a free token-saver -- use it only for trivial, self-contained nudges whose prompt already carries everything the turn needs. (An empty skill list and `lightContext` are the two causes of the "my scheduled task ran like a limited/passthrough agent" complaint.)
+- **It runs as the owner.** An isolated run executes with full owner privileges and the owner toolset -- it can reach owner-only tools like `cron`, `gateway`, and `nodes`. That is fine for trusted automation, but it makes any untrusted text the task ingests (webhook bodies, scraped pages, inbox content) a *privileged* injection surface -- see External content safety.
 
 ## Pinning a model (and clearing the pin)
 
@@ -102,6 +125,8 @@ These are **two independent axes**, both persisted to the job state and to each 
 
 A run whose agent succeeded but whose message did not land is `status: "ok"` + `deliveryStatus: "not-delivered"` -- a delivery miss does not fail the generation, and `deliveryError` carries the detail. The one exception is a delivery-**target** failure (the output had nowhere valid to go -- see the `announce` rule above): that is `status: "error"` with `errorKind: "delivery-target"`, because there was no destination at all. Use this distinction when reading run history (`oc_cron action:"runs"`, which filters by `status` and `deliveryStatus`) before telling a user a task "failed".
 
+One more invisible case: a run that starts **more than ~3 hours after its scheduled time** (after downtime or a backlog) still runs the agent turn and bills it, then deliberately drops the delivery as stale -- `status: "ok"`, `deliveryStatus: "not-delivered"`, only a log line and no `deliveryError`. When a message goes missing after an outage, check `deliveryStatus` in run history, not just `status`.
+
 ## Failure alerts
 
 `failureAlert` sends a notification after N consecutive run errors (`after`), throttled by `cooldownMs`. Its `channel` / `to` / `mode` / `accountId` can target an ops channel distinct from the job's normal delivery -- alerts to ops, results to the user. (`delivery.failureDestination` is the per-job equivalent for routing just the alert.) Best-effort jobs (`delivery.bestEffort: true`) do not raise failure alerts.
@@ -112,7 +137,7 @@ For a single timed action, use schedule kind `"at"` with `deleteAfterRun: true` 
 
 ## External content safety
 
-`payload.allowUnsafeExternalContent` runs the task prompt without the untrusted-content security wrapper. Leave it off for ordinary tasks -- it exists for trusted hook pipelines, not general reminders, and enabling it on a job that ingests external text opens a prompt-injection path.
+`payload.allowUnsafeExternalContent` runs the task prompt without the untrusted-content security wrapper. Leave it off for ordinary tasks -- it exists for trusted hook pipelines, not general reminders, and enabling it on a job that ingests external text opens a prompt-injection path. And because an isolated run is owner-privileged (see "What an isolated run actually gets"), that path can reach owner tools (`cron`, `gateway`, `nodes`) -- so never set this on a job that reads content you do not control, and keep the wrapper on for anything touching external text.
 
 ## Wake vs scheduled task
 
@@ -127,7 +152,7 @@ Starting points -- always validate delivery before saving:
 
 ## Before saving
 
-1. Schedule is valid: future datetime for `at`, interval > 0 for `every`, a valid expression for `cron`.
+1. Schedule is valid: future datetime for `at`, interval > 0 for `every`, a valid expression for `cron` -- and a wall-clock `cron` has `schedule.tz` set to the operator's zone (a tz-less schedule uses the gateway's zone).
 2. **Recurring task:** the operator has been warned about the running cost, the interval is as long as the goal allows (not minute-level without a stated reason), and a `failureAlert` is set.
 3. **Destination and runner are pinned:** which agent runs it, and which channel + recipient (or `none`) receives the output.
 4. `announce`: `delivery.channel` is set (or the gateway has one channel, or `bestEffort` is on).
