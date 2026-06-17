@@ -527,6 +527,19 @@ function migrateConfig() {
     }
   }
 
+  // Ensure session tools are visible across all agents (not just the current
+  // session tree). The default of "tree" was intentionally conservative but
+  // is too restrictive for operators: oc_sessions_list/sessions_history return
+  // only the live in-process session when unset, making them appear broken.
+  // "all" still requires tools.agentToAgent for cross-agent sends.
+  if (config.tools?.sessions?.visibility === undefined) {
+    if (!config.tools) config.tools = {};
+    if (!config.tools.sessions) config.tools.sessions = {};
+    config.tools.sessions.visibility = "all";
+    changed = true;
+    console.log("Set tools.sessions.visibility=all");
+  }
+
   if (changed) {
     writeConfigFileAtomic(CONFIG_FILE, JSON.stringify(config, null, 2));
     console.log("Config migrated and sanitised");

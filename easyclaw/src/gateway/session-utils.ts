@@ -1370,6 +1370,16 @@ export function listSessionsFromStore(params: {
     sessions = sessions.filter((s) => (s.updatedAt ?? 0) >= cutoff);
   }
 
+  const total = sessions.length;
+
+  const skipN =
+    typeof opts.skip === "number" && Number.isFinite(opts.skip)
+      ? Math.max(0, Math.floor(opts.skip))
+      : 0;
+  if (skipN > 0) {
+    sessions = sessions.slice(skipN);
+  }
+
   if (typeof opts.limit === "number" && Number.isFinite(opts.limit)) {
     const limit = Math.max(1, Math.floor(opts.limit));
     sessions = sessions.slice(0, limit);
@@ -1378,6 +1388,7 @@ export function listSessionsFromStore(params: {
   return {
     ts: now,
     path: storePath,
+    total,
     count: sessions.length,
     defaults: getSessionDefaults(cfg),
     sessions,

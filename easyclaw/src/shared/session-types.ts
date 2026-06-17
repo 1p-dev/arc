@@ -15,6 +15,9 @@ export type GatewayAgentRow = {
 export type SessionsListResultBase<TDefaults, TRow> = {
   ts: number;
   path: string;
+  /** Total sessions matching the filter (before skip/limit). */
+  total: number;
+  /** Sessions in this page (after skip + limit). */
   count: number;
   defaults: TDefaults;
   sessions: TRow[];

@@ -27,6 +27,7 @@ const SessionsListToolSchema = Type.Object({
   kinds: Type.Optional(Type.Array(Type.String())),
   agentId: Type.Optional(Type.String()),
   limit: Type.Optional(Type.Number({ minimum: 1 })),
+  skip: Type.Optional(Type.Number({ minimum: 0 })),
   activeMinutes: Type.Optional(Type.Number({ minimum: 1 })),
   updatedAfter: Type.Optional(Type.Union([Type.Number(), Type.String()])),
   updatedBefore: Type.Optional(Type.Union([Type.Number(), Type.String()])),
@@ -66,8 +67,10 @@ export function createSessionsListTool(opts?: {
       "string), and `search` (matches the session key, label, displayName, subject, " +
       "sessionId, and -- when `includeDerivedTitles` is set -- the chat title). Set " +
       "`regex: true` to treat `search` as a case-insensitive regular expression. " +
-      "`messageLimit` attaches the last N messages per session; `limit` bounds the result " +
-      "set on large stores.",
+      "Paginate with `limit` (default 20, any value accepted) and `skip` (offset). " +
+      "The result includes `total` (matching sessions before pagination) and `count` " +
+      "(sessions in this page) so callers can detect further pages (`skip + count < total`). " +
+      "`messageLimit` attaches the last N messages per session.",
     parameters: SessionsListToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -95,6 +98,10 @@ export function createSessionsListTool(opts?: {
       const limit =
         typeof params.limit === "number" && Number.isFinite(params.limit)
           ? Math.max(1, Math.floor(params.limit))
+          : 20;
+      const skip =
+        typeof params.skip === "number" && Number.isFinite(params.skip)
+          ? Math.max(0, Math.floor(params.skip))
           : undefined;
       const activeMinutes =
         typeof params.activeMinutes === "number" && Number.isFinite(params.activeMinutes)
@@ -117,10 +124,11 @@ export function createSessionsListTool(opts?: {
       const includeDerivedTitles = params.includeDerivedTitles === true ? true : undefined;
       const gatewayCall = opts?.callGateway ?? callGateway;
 
-      const list = await gatewayCall<{ sessions: Array<SessionListRow>; path: string }>({
+      const list = await gatewayCall<{ sessions: Array<SessionListRow>; path: string; total?: number }>({
         method: "sessions.list",
         params: {
           limit,
+          skip,
           activeMinutes,
           includeGlobal: !restrictToSpawned,
           includeUnknown: !restrictToSpawned,
@@ -313,7 +321,9 @@ export function createSessionsListTool(opts?: {
         await Promise.all(Array.from({ length: maxConcurrent }, () => worker()));
       }
 
+      const serverTotal = typeof list?.total === "number" ? list.total : undefined;
       return jsonResult({
+        total: serverTotal,
         count: rows.length,
         sessions: rows,
       });

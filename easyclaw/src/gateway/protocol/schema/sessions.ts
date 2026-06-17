@@ -4,6 +4,8 @@ import { NonEmptyString, SessionLabelString } from "./primitives.js";
 export const SessionsListParamsSchema = Type.Object(
   {
     limit: Type.Optional(Type.Integer({ minimum: 1 })),
+    /** Skip the first N matching sessions (for pagination with `limit`). */
+    skip: Type.Optional(Type.Integer({ minimum: 0 })),
     activeMinutes: Type.Optional(Type.Integer({ minimum: 1 })),
     includeGlobal: Type.Optional(Type.Boolean()),
     includeUnknown: Type.Optional(Type.Boolean()),
