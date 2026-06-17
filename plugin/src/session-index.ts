@@ -93,14 +93,35 @@ function isSyntheticRuntimeText(text: string): boolean {
 }
 
 /** Returns true if a title is missing, a raw key, or placeholder junk. */
+// A raw, never-titled session key looks like "<knownPrefix>:<id...>" where the
+// prefix is a channel or structural segment. Restricting to known prefixes (vs
+// any "[a-z]+:") is what lets a user-set title like "nginx:latest" or "bug:fix"
+// through — those prefixes aren't channels, so they aren't treated as raw keys.
+const RAW_SESSION_KEY_RE =
+  /^(?:agent|aa|direct|global|unknown|voice|group|channel|telegram|whatsapp|discord|slack|signal|imessage|matrix|sms|msteams|mattermost):[a-zA-Z0-9_:-]+$/;
+
+// Machine run-class / trigger labels that can leak into a session's origin.label
+// (e.g. a heartbeat trigger sets `label: "heartbeat"`, which surfaces as
+// displayName -> origin.label). They are never a real chat title; older reindex
+// paths could stamp one over a good title. Treating them as bad means any row
+// left with such a title self-heals from the next real message. Matched as an
+// exact, case-insensitive whole string, so multi-word titles ("Heartbeat
+// monitoring design") are unaffected. Extend the set as new labels appear.
+const SYSTEM_ORIGIN_LABELS = new Set(["heartbeat", "cron"]);
+
 function isBadTitle(title: string | null | undefined): boolean {
   if (!title) return true;
   const t = title.trim();
   if (!t || t === "..." || t === "\u2026") return true;
   // Voice placeholder: replaceable once the caller actually says something
   if (t === VOICE_PLACEHOLDER_TITLE) return true;
-  // Raw session keys like "telegram:123", "agent:foo:bar", "direct:abc"
-  if (/^[a-z_-]+:[a-zA-Z0-9_:-]+$/.test(t)) return true;
+  // Machine run-class labels (heartbeat, cron) that leaked in via origin.label
+  if (SYSTEM_ORIGIN_LABELS.has(t.toLowerCase())) return true;
+  // Raw session keys like "telegram:123", "agent:foo:bar", "direct:abc". The
+  // prefix is restricted to known channel/structural key prefixes so legitimate
+  // technical titles a user might set ("nginx:latest", "redis:pool", "bug:fix")
+  // are NOT mistaken for raw keys and wiped on reindex.
+  if (RAW_SESSION_KEY_RE.test(t)) return true;
   // Bare numeric IDs (e.g. Telegram chat IDs used as keys)
   if (/^\d+$/.test(t)) return true;
   return false;
@@ -948,7 +969,13 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
      ON CONFLICT(sessionKey) DO UPDATE SET
        sessionId    = COALESCE(excluded.sessionId, session_index.sessionId),
        agentId      = COALESCE(excluded.agentId, session_index.agentId),
-       title        = COALESCE(excluded.title, session_index.title),
+       -- title is DELIBERATELY NOT updated here. The chat title is owned solely
+       -- by the user (manual rename) and the auto-titler, both writing through
+       -- session_index.setTitle. A bulk reindex rebuilds index rows from the
+       -- session store, which has no notion of the LLM-generated title (it lives
+       -- only in session_index), so reindex must never touch the title of an
+       -- existing row. New rows still get a seed title via the INSERT above;
+       -- rows with no title are titled by the live before_message_write hook.
        kind         = COALESCE(excluded.kind, session_index.kind),
        model        = COALESCE(excluded.model, session_index.model),
        firstText    = COALESCE(session_index.firstText, excluded.firstText),
@@ -960,7 +987,9 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
   );
 
   for (const entry of entries) {
-    // Skip bad titles so they don't overwrite good ones
+    // Only used for the INSERT (new rows); existing rows never have title
+    // touched (see the ON CONFLICT clause above). Bad incoming titles are
+    // nulled so a brand-new row starts blank rather than key-shaped.
     const title = isBadTitle(entry.title) ? null : entry.title;
     const createdAt = entry.updatedAt ?? ts;
     stmt.run(...sqlParams(
@@ -981,21 +1010,12 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
     if (existingKeys.has(entry.sessionKey)) { updated++; } else { created++; }
   }
 
-  // Fix any rows that still have bad titles but have firstText we can derive from
-  const badRows = db.prepare(
-    `SELECT sessionKey, title, firstText FROM session_index
-     WHERE firstText IS NOT NULL AND firstText != ''
-       AND (title IS NULL OR title LIKE '%:%' OR title = '...' OR title = '\u2026' OR title = '${VOICE_PLACEHOLDER_TITLE}')`,
-  ).all() as Array<{ sessionKey: string; title: string | null; firstText: string }>;
-
-  for (const row of badRows) {
-    if (!isBadTitle(row.title)) continue;
-    const derived = deriveTitleFromText(row.firstText);
-    if (derived) {
-      db.prepare("UPDATE session_index SET title = ? WHERE sessionKey = ?")
-        .run(...sqlParams(derived, row.sessionKey));
-    }
-  }
+  // NOTE: there is deliberately no firstText-derived "fix bad titles" pass here.
+  // The index does not author titles. The live before_message_write hook
+  // (sessionIndexOnMessage) already derives a metadata/firstText title for any
+  // row with a bad/null title on every user message, and titles are otherwise
+  // owned by the user (rename) and the auto-titler via session_index.setTitle.
+  // A bulk rebuild just rebuilds the cache; it must not invent titles.
 
   return { processed: created + updated, created, updated };
 }

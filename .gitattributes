@@ -4,3 +4,6 @@
 # to parse a CRLF .mjs, so keep these LF on every checkout (Windows included).
 plugin/scripts/pin-bundled-plugins.mjs text eol=lf
 plugin/scripts/plugins-allow.mjs text eol=lf
+
+# added: normalise all text to LF
+* text=auto eol=lf
