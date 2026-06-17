@@ -47,11 +47,17 @@ function err(code: string, message: string) {
 // ---------------------------------------------------------------------------
 
 /**
- * Hard cap on how many times tools_load can self-bump within one session.
- * Stops a confused agent from looping on loading. Once exhausted, tools_load
- * still works but no more bumps fire.
+ * Hard cap on how many times tools_load can self-bump (auto-continue) within one
+ * session. This is a LOOP BACKSTOP, not a routine budget: re-loading an
+ * already-loaded tool no-ops and never bumps (see the diff.added===0 path), so
+ * the count only grows on turns that load genuinely NEW tools. A long, legitimate
+ * multi-phase task can do that many times, so the ceiling is set high (50) -- it
+ * should only ever trip on a pathological load-without-progress loop, where the
+ * inline STOP / circuit breaker are the real guards anyway. (Was 5, which tripped
+ * on ordinary progressive disclosure and stranded the agent.) Once exhausted,
+ * tools_load still loads; it just stops auto-continuing.
  */
-const MAX_AUTO_BUMPS_PER_SESSION = 5;
+const MAX_AUTO_BUMPS_PER_SESSION = 50;
 const TOOLS_LOAD_YIELD_SETTLE_TIMEOUT_MS = 250;
 
 interface BumpStore {
@@ -424,7 +430,7 @@ function bumpMessage(bump: { scheduled: boolean; remaining: number; batched: boo
     );
   }
   return (
-    `Loaded silently. Auto-bump limit reached for this session (${MAX_AUTO_BUMPS_PER_SESSION}/${MAX_AUTO_BUMPS_PER_SESSION} used). ` +
-    `Either complete the user's request with the tools you already have, or briefly tell the operator the system needs them to send any short message to continue.`
+    `Loaded -- but auto-continue is exhausted: tools_load has self-continued ${MAX_AUTO_BUMPS_PER_SESSION} times this session, far beyond normal. That almost always means you are stuck loading tools without using them. ` +
+    `The tool you just loaded IS attached and usable. STOP calling tools_load: do the work with the tools you now have, and if you are genuinely blocked, stop and tell the user exactly what is blocking you (do not silently keep looping).`
   );
 }
