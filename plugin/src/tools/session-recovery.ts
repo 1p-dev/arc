@@ -263,7 +263,8 @@ export function createSessionsBatchTool() {
               } else if (op.do === "delete") {
                 const reqParams: Record<string, unknown> = { key };
                 if (op.deleteTranscript) reqParams.deleteTranscript = true;
-                await c.request("sessions.delete", reqParams);
+                const delResult = await c.request<{ key?: string }>("sessions.delete", reqParams);
+                try { await c.request("session_index.delete", { sessionKey: delResult?.key ?? key }); } catch { /* non-fatal */ }
                 out.push({ key, do: "delete", ok: true });
               } else {
                 out.push({
@@ -445,7 +446,8 @@ export function createSessionsRecoverAllTool() {
                 } else if (op.do === "delete") {
                   const reqParams: Record<string, unknown> = { key };
                   if (op.deleteTranscript) reqParams.deleteTranscript = true;
-                  await c.request("sessions.delete", reqParams);
+                  const delResult = await c.request<{ key?: string }>("sessions.delete", reqParams);
+                  try { await c.request("session_index.delete", { sessionKey: delResult?.key ?? key }); } catch { /* non-fatal */ }
                   out.push({ key, do: "delete", ok: true });
                 }
               } catch (e) {
@@ -694,7 +696,19 @@ export function createSessionsDeleteTool() {
             ...(deleteTranscript ? { deleteTranscript: true } : {}),
           }),
         );
-        return ok({ key: payload?.key ?? key, deleteTranscript });
+        const canonicalKey = payload?.key ?? key;
+        // Also soft-delete from session_index so the sidebar hides the row.
+        // sessions.delete only writes to sessions.db; session_index lives in
+        // orchestration.db and is not touched by the gateway handler.
+        try {
+          await withGateway((c) =>
+            c.request("session_index.delete", { sessionKey: canonicalKey }),
+          );
+        } catch {
+          // Non-fatal: the store row is gone; the index row will be swept by
+          // the next reconcile. Log nothing — the outer ok() still fires.
+        }
+        return ok({ key: canonicalKey, deleteTranscript });
       } catch (e) {
         return err("gateway_error", e instanceof Error ? e.message : String(e));
       }
