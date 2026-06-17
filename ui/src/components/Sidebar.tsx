@@ -461,7 +461,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
     <button
       type="button"
       onClick={() => setPickingAgent((v) => !v)}
-      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-full text-sm transition-colors ${pickingAgent ? "bg-sidebar-accent" : "hover:bg-sidebar-accent"}`}
+      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-full text-sm font-normal transition-colors ${pickingAgent ? "bg-sidebar-accent" : "hover:bg-sidebar-accent"}`}
       title={`Agent: ${scopeLabel} — tap to switch`}
       aria-label={`Switch agent (current: ${scopeLabel})`}
     >
@@ -471,23 +471,27 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
         <Users className="w-5 h-5 shrink-0 text-brand-icon" strokeWidth={2} />
       )}
       <span className="flex-1 text-left truncate text-sidebar-foreground">{scopeLabel}</span>
-      <ChevronDown className={`w-4 h-4 shrink-0 opacity-60 transition-transform ${pickingAgent ? "" : "-rotate-90"}`} strokeWidth={2} />
+      <ChevronRight className={`w-4 h-4 shrink-0 text-muted-foreground transition-transform ${pickingAgent ? "rotate-90" : ""}`} />
     </button>
   );
 
   return (
     <div
-      className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pl-2 mt-2 transition-opacity duration-150 ease-out"
+      className="flex-1 min-h-0 flex flex-col transition-opacity duration-150 ease-out"
       style={{ opacity: scopeFading ? 0 : 1 }}
-      onScroll={(e) => {
-        // Paged recents: load the next page as the operator nears the bottom.
-        const el = e.currentTarget;
-        if (hasMore && !loading && el.scrollHeight - el.scrollTop - el.clientHeight < 280) {
-          loadMore();
-        }
-      }}
     >
-      <div className="pl-1 pr-1 mb-1">{agentSwitcher}</div>
+      {/* Fixed row outside the scroll area so it aligns with the nav (px-3,
+          no scrollbar) instead of shifting with the chat list. */}
+      <div className="px-3 shrink-0 mb-1">{agentSwitcher}</div>
+      <div
+        className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pl-2"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          if (hasMore && !loading && el.scrollHeight - el.scrollTop - el.clientHeight < 280) {
+            loadMore();
+          }
+        }}
+      >
       {pickingAgent ? (
         <div className="space-y-0.5 pr-1">
           <button
@@ -683,6 +687,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
       </button>
       </>
       )}
+      </div>
 
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
         <AlertDialogContent>
