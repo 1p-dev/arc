@@ -999,21 +999,12 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
     if (existingKeys.has(entry.sessionKey)) { updated++; } else { created++; }
   }
 
-  // Fix any rows that still have bad titles but have firstText we can derive from
-  const badRows = db.prepare(
-    `SELECT sessionKey, title, firstText FROM session_index
-     WHERE firstText IS NOT NULL AND firstText != ''
-       AND (title IS NULL OR title LIKE '%:%' OR title = '...' OR title = '\u2026' OR title = '${VOICE_PLACEHOLDER_TITLE}')`,
-  ).all() as Array<{ sessionKey: string; title: string | null; firstText: string }>;
-
-  for (const row of badRows) {
-    if (!isBadTitle(row.title)) continue;
-    const derived = deriveTitleFromText(row.firstText);
-    if (derived) {
-      db.prepare("UPDATE session_index SET title = ? WHERE sessionKey = ?")
-        .run(...sqlParams(derived, row.sessionKey));
-    }
-  }
+  // NOTE: there is deliberately no firstText-derived "fix bad titles" pass here.
+  // The index does not author titles. The live before_message_write hook
+  // (sessionIndexOnMessage) already derives a metadata/firstText title for any
+  // row with a bad/null title on every user message, and titles are otherwise
+  // owned by the user (rename) and the auto-titler via session_index.setTitle.
+  // A bulk rebuild just rebuilds the cache; it must not invent titles.
 
   return { processed: created + updated, created, updated };
 }
