@@ -93,14 +93,24 @@ function isSyntheticRuntimeText(text: string): boolean {
 }
 
 /** Returns true if a title is missing, a raw key, or placeholder junk. */
+// A raw, never-titled session key looks like "<knownPrefix>:<id...>" where the
+// prefix is a channel or structural segment. Restricting to known prefixes (vs
+// any "[a-z]+:") is what lets a user-set title like "nginx:latest" or "bug:fix"
+// through — those prefixes aren't channels, so they aren't treated as raw keys.
+const RAW_SESSION_KEY_RE =
+  /^(?:agent|aa|direct|global|unknown|voice|group|channel|telegram|whatsapp|discord|slack|signal|imessage|matrix|sms|msteams|mattermost):[a-zA-Z0-9_:-]+$/;
+
 function isBadTitle(title: string | null | undefined): boolean {
   if (!title) return true;
   const t = title.trim();
   if (!t || t === "..." || t === "\u2026") return true;
   // Voice placeholder: replaceable once the caller actually says something
   if (t === VOICE_PLACEHOLDER_TITLE) return true;
-  // Raw session keys like "telegram:123", "agent:foo:bar", "direct:abc"
-  if (/^[a-z_-]+:[a-zA-Z0-9_:-]+$/.test(t)) return true;
+  // Raw session keys like "telegram:123", "agent:foo:bar", "direct:abc". The
+  // prefix is restricted to known channel/structural key prefixes so legitimate
+  // technical titles a user might set ("nginx:latest", "redis:pool", "bug:fix")
+  // are NOT mistaken for raw keys and wiped on reindex.
+  if (RAW_SESSION_KEY_RE.test(t)) return true;
   // Bare numeric IDs (e.g. Telegram chat IDs used as keys)
   if (/^\d+$/.test(t)) return true;
   return false;
