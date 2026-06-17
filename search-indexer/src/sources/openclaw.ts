@@ -10,8 +10,13 @@ import {
   resolveSessionStorePath,
   type OpenClawConfigLite,
 } from "../openclaw-config.js";
+import {
+  readSessionStoreFromDb,
+  readSingleSessionFromDb,
+  sessionsDbExists,
+} from "./sessions-db.js";
 
-type SessionEntry = {
+export type SessionEntry = {
   sessionId?: string;
   updatedAt?: number;
   sessionFile?: string;
@@ -46,37 +51,67 @@ export type SessionRef = {
   rev?: string;
 };
 
+/** Per-agent transcript directory: `<stateDir>/agents/<agentId>/sessions`. */
+function sessionsDirFor(stateDir: string, agentId: string): string {
+  return path.join(stateDir, "agents", agentId.trim().toLowerCase(), "sessions");
+}
+
 /**
- * List every session as a lightweight ref (no transcript parse). Mirrors the store
- * resolution in the legacy whole-corpus reader but yields refs, so the caller can decide
- * per session whether to parse it.
+ * List every session as a lightweight ref (no transcript parse), so the caller can
+ * decide per session whether to parse it.
+ *
+ * Primary source is the gateway's SQLite session store (`<stateDir>/sessions.db`);
+ * it replaced the per-agent `sessions.json` blob, which the migration renamed away
+ * (see ./sessions-db.ts). The legacy JSON reader is kept as a fallback for
+ * pre-migration instances that still have `sessions.json`.
  */
 export function listSessionRefs(params: {
   configPath: string;
   stateDir: string;
 }): SessionRef[] {
-  const config = loadOpenClawConfig(params.configPath);
   const refs: SessionRef[] = [];
 
+  const pushRef = (
+    sessionKey: string,
+    entry: SessionEntry,
+    sessionsDir: string,
+    namespaceAgentId: string,
+  ): void => {
+    if (!entry?.sessionId) return;
+    const resolvedAgentId = deriveAgentIdFromSessionKey(sessionKey) || namespaceAgentId;
+    const transcriptPath = resolveTranscriptPath({
+      sessionsDir,
+      sessionId: entry.sessionId ?? "",
+      sessionFile: entry.sessionFile,
+    });
+    refs.push({
+      sessionKey,
+      agentId: resolvedAgentId,
+      entry,
+      sessionsDir,
+      transcriptPath,
+      rev: safeFileRev(transcriptPath),
+    });
+  };
+
+  // Primary: SQLite store. The row's `agentId` namespace is the transcript dir.
+  const dbSessions = sessionsDbExists(params.stateDir)
+    ? readSessionStoreFromDb(params.stateDir)
+    : null;
+  if (dbSessions) {
+    for (const s of dbSessions) {
+      pushRef(s.sessionKey, s.entry, sessionsDirFor(params.stateDir, s.agentId), s.agentId);
+    }
+    return dedupeBy(refs, (ref) => ref.sessionKey);
+  }
+
+  // Fallback: legacy per-agent `sessions.json` (pre-migration instances).
+  const config = loadOpenClawConfig(params.configPath);
   const addStore = (storePath: string, agentId: string): void => {
     const store = loadSessionStore(storePath);
     const sessionsDir = path.dirname(storePath);
     for (const [sessionKey, entry] of Object.entries(store)) {
-      if (!entry?.sessionId) continue;
-      const resolvedAgentId = deriveAgentIdFromSessionKey(sessionKey) || agentId;
-      const transcriptPath = resolveTranscriptPath({
-        sessionsDir,
-        sessionId: entry.sessionId ?? "",
-        sessionFile: entry.sessionFile,
-      });
-      refs.push({
-        sessionKey,
-        agentId: resolvedAgentId,
-        entry,
-        sessionsDir,
-        transcriptPath,
-        rev: safeFileRev(transcriptPath),
-      });
+      pushRef(sessionKey, entry, sessionsDir, agentId);
     }
   };
 
@@ -132,9 +167,22 @@ export function readOpenClawSingleSessionDocuments(params: {
   sessionKey: string;
   agentId?: string;
 }): SearchDocument[] {
-  const config = loadOpenClawConfig(params.configPath);
   const agentId = params.agentId || deriveAgentIdFromSessionKey(params.sessionKey) || "main";
 
+  // Primary: SQLite store. The row's `agentId` namespace is the transcript dir.
+  if (sessionsDbExists(params.stateDir)) {
+    const row = readSingleSessionFromDb(params.stateDir, params.sessionKey, agentId);
+    if (!row?.entry?.sessionId) return [];
+    return sessionEntryToDocs({
+      sessionKey: params.sessionKey,
+      entry: row.entry,
+      sessionsDir: sessionsDirFor(params.stateDir, row.agentId),
+      agentId: row.agentId,
+    });
+  }
+
+  // Fallback: legacy per-agent `sessions.json` (pre-migration instances).
+  const config = loadOpenClawConfig(params.configPath);
   const sharedStorePath = config.session?.store && !config.session.store.includes("{agentId}")
     ? path.resolve(config.session.store)
     : null;
@@ -149,11 +197,10 @@ export function readOpenClawSingleSessionDocuments(params: {
   const entry = store[params.sessionKey];
   if (!entry?.sessionId) return [];
 
-  const sessionsDir = path.dirname(storePath);
   return sessionEntryToDocs({
     sessionKey: params.sessionKey,
     entry,
-    sessionsDir,
+    sessionsDir: path.dirname(storePath),
     agentId,
   });
 }

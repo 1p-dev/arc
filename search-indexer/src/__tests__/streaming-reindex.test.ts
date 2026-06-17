@@ -322,8 +322,84 @@ type Fixture = {
   removeSession: (sessionKey: string) => void;
 };
 
-/** Build a minimal openclaw state dir with a `main` agent session store + transcripts. */
-function makeOpenClawFixture(sessions: Record<string, MsgSpec[]>): Fixture {
+// ---------------------------------------------------------------------------
+// Session store backend: read the gateway's SQLite store (post-migration)
+// ---------------------------------------------------------------------------
+
+describe("session store backend (sessions.db)", () => {
+  it("full reindex enumerates sessions from sessions.db", async () => {
+    // Regression: after the gateway moved its session store to SQLite and renamed
+    // sessions.json away, the indexer (which read sessions.json) saw 0 sessions and
+    // search went blank. It must now read the live store.
+    const env = makeOpenClawFixture(
+      { "telegram:123": ["mikrotik router setup", "all sorted"] },
+      { store: "db" },
+    );
+    const { db } = makeDb();
+    try {
+      const server = createServer({ config: env.config, db });
+      const full = await server.runFullReindex();
+      expect(full.indexed).toBeGreaterThan(0);
+      expect(sessionDocCount(db)).toBe(1);
+      expect(messageDocCount(db)).toBe(2);
+      expect(loadScopeMarkers(db, "session").get("session:telegram:123")).toBe(
+        env.rev("telegram:123"),
+      );
+    } finally {
+      db.close();
+    }
+  });
+
+  it("never writes to sessions.db (read-only): file is byte-identical after reindex", async () => {
+    const env = makeOpenClawFixture({ "telegram:9": ["hi"] }, { store: "db" });
+    const { db } = makeDb();
+    try {
+      const dbFile = path.join(env.config.openclawStateDir, "sessions.db");
+      const before = fs.statSync(dbFile);
+      const server = createServer({ config: env.config, db });
+      await server.runFullReindex();
+      await server.runDeltaReindex();
+      const after = fs.statSync(dbFile);
+      expect(after.size).toBe(before.size);
+      expect(after.mtimeMs).toBe(before.mtimeMs);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("delta orphan-sweep drops a session removed from sessions.db", async () => {
+    const env = makeOpenClawFixture(
+      { "telegram:123": ["keep me"], "telegram:456": ["delete me"] },
+      { store: "db" },
+    );
+    const { db } = makeDb();
+    try {
+      const server = createServer({ config: env.config, db });
+      await server.runFullReindex();
+      expect(sessionDocCount(db)).toBe(2);
+
+      env.removeSession("telegram:456");
+      await server.runDeltaReindex();
+      expect(sessionDocCount(db)).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+/**
+ * Build a minimal openclaw state dir with a `main` agent session store + transcripts.
+ *
+ * `opts.store` selects the store backend the indexer must read:
+ *   - "json" (default): the legacy per-agent `sessions.json` blob.
+ *   - "db": the post-migration shared SQLite store at `<stateDir>/sessions.db`,
+ *     matching the gateway schema. Use this to exercise the live store path.
+ */
+function makeOpenClawFixture(
+  sessions: Record<string, MsgSpec[]>,
+  opts?: { store?: "json" | "db" },
+): Fixture {
+  const storeKind = opts?.store ?? "json";
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "search-indexer-oc-"));
   tempDirs.add(root);
 
@@ -347,14 +423,46 @@ function makeOpenClawFixture(sessions: Record<string, MsgSpec[]>): Fixture {
     fs.writeFileSync(path.join(sessionsDir, `${sessionId}.jsonl`), msgs.map(lineFor).join("\n") + "\n");
   };
 
+  const jsonStorePath = path.join(sessionsDir, "sessions.json");
+  const sessionsDbPath = path.join(stateDir, "sessions.db");
+
+  // Persist the current `store` map into the selected backend. The SQLite branch
+  // mirrors the gateway schema (agent_id, session_key, updated_at, data_json).
+  const writeStore = (): void => {
+    if (storeKind === "db") {
+      const seed = openDatabase(sessionsDbPath);
+      try {
+        seed.exec(
+          `CREATE TABLE IF NOT EXISTS sessions (
+             agent_id    TEXT NOT NULL,
+             session_key TEXT NOT NULL,
+             updated_at  INTEGER NOT NULL DEFAULT 0,
+             data_json   TEXT NOT NULL,
+             PRIMARY KEY (agent_id, session_key)
+           );`,
+        );
+        seed.exec("DELETE FROM sessions");
+        const insert = seed.prepare(
+          "INSERT INTO sessions (agent_id, session_key, updated_at, data_json) VALUES (?, ?, ?, ?)",
+        );
+        for (const [sessionKey, entry] of Object.entries(store)) {
+          insert.run("main", sessionKey, entry.updatedAt, JSON.stringify(entry));
+        }
+      } finally {
+        seed.close();
+      }
+    } else {
+      fs.writeFileSync(jsonStorePath, JSON.stringify(store));
+    }
+  };
+
   for (const [sessionKey, msgs] of Object.entries(sessions)) {
     const sessionId = `s${sessionSeq++}`;
     sessionIdFor.set(sessionKey, sessionId);
     store[sessionKey] = { sessionId, updatedAt: 100 + sessionSeq };
     writeTranscript(sessionId, msgs);
   }
-  const storePath = path.join(sessionsDir, "sessions.json");
-  fs.writeFileSync(storePath, JSON.stringify(store));
+  writeStore();
 
   const config: SearchIndexerConfig = {
     port: 0,
@@ -385,7 +493,7 @@ function makeOpenClawFixture(sessions: Record<string, MsgSpec[]>): Fixture {
     },
     removeSession: (sessionKey) => {
       delete store[sessionKey];
-      fs.writeFileSync(storePath, JSON.stringify(store));
+      writeStore();
     },
   };
 }
