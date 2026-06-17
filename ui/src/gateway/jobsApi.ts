@@ -1615,7 +1615,7 @@ export function useJobsApi() {
 
     reindexSessions: async (): Promise<SessionIndexReindexResult> => {
       // Step 1: fetch all sessions from the gateway
-      const listRes = await gw.request("sessions.list", { includeDerivedTitles: true });
+      const listRes = await gw.request("sessions.list", {});
       const sessions = (listRes.payload as { sessions?: unknown[] })?.sessions ?? [];
       // Step 2: pass them to the session index for bulk upsert
       const res = await gw.request("session_index.reindex", { sessions });
