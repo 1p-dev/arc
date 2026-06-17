@@ -963,8 +963,8 @@ export function sessionIndexBulkUpsert(entries: SessionIndexBulkEntry[]): BulkUp
        -- session_index.setTitle. A bulk reindex rebuilds index rows from the
        -- session store, which has no notion of the LLM-generated title (it lives
        -- only in session_index), so reindex must never touch the title of an
-       -- existing row. New rows still get a seed title via the INSERT above; the
-       -- second pass below fills firstText-derived titles for rows with none.
+       -- existing row. New rows still get a seed title via the INSERT above;
+       -- rows with no title are titled by the live before_message_write hook.
        kind         = COALESCE(excluded.kind, session_index.kind),
        model        = COALESCE(excluded.model, session_index.model),
        firstText    = COALESCE(session_index.firstText, excluded.firstText),
