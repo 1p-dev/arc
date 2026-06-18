@@ -411,6 +411,25 @@ function ChatArtifactWorkspaceView({
     if (isMobile && isForgeBootstrap) setMobileTab("canvas");
   }, [forgeGallery, openForgeGallery, isMobile, gw, sessionKey, isForgeBootstrap]);
 
+  // Complement to the open effect above. The open path latches via
+  // forgeOpenedRef and NEVER closes the gallery on its own. When the operator
+  // navigates home / to a normal chat, the home buttons strip ?forge=gallery so
+  // isForgeBootstrap goes false -- but the Index-level persistedSessionKind can
+  // still read "forge" for a beat on the fresh mount (its re-fetch is async),
+  // which flips forgeGallery true just long enough to re-open the gallery that
+  // then has nothing to close it (the "close, then re-open, stuck open" report).
+  // Close the forge pane on the forgeGallery true->false edge -- and only that
+  // edge, so re-opening a forge chat (false->true) is left alone.
+  const prevForgeGalleryRef = useRef(forgeGallery);
+  useEffect(() => {
+    const wasForge = prevForgeGalleryRef.current;
+    prevForgeGalleryRef.current = forgeGallery;
+    if (wasForge && !forgeGallery) {
+      forgeOpenedRef.current = false;
+      if (state.mode === "active" && state.tool === "forge") close();
+    }
+  }, [forgeGallery, state, close]);
+
   // Open the Flowdown visualiser when the parent marks this as a flow-edit session.
   // Also activate the server-side flow-editor context so main gets the flowdown
   // skill and a directive with the flow file path in its system prompt.
