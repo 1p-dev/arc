@@ -10,6 +10,7 @@
 import { searchTools, getTool, listTools, type ToolEntry } from "../tool-registry.js";
 import { getEffectiveToolsConfig, readPromptConfig, getDefaultConfig, inferPromptConfigRoleHint, type PromptConfig } from "../prompt-config.js";
 import { getLoadedTools } from "../tools-visibility.js";
+import { readAgentToolAllowlist, policyDeniedRemedy } from "../agent-tool-allowlist.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -62,11 +63,9 @@ export function createToolsSearchTool(
     name: "tools_search",
     label: "Tools Search",
     description:
-      "Search the live tool catalogue by capability or name. Use when you suspect a tool exists for a task but cannot recall its exact name. Pass `name` to fetch the full schema for a known tool.\n\n" +
-      "Every result includes `loaded: boolean`:\n" +
-      "- `true` = declared in this session's loaded set (role default + per-agent override + tools_load). The schema attaches on every subsequent prompt build, so you can call the tool on the next turn.\n" +
-      "- `false` = exists in the registry but you need `tools_load` first.\n\n" +
-      "Edge case: if you can see a tool in your current call list, you can call it regardless of what `loaded` reports -- the API tools field for the current turn is the source of truth. The `loaded` flag is for tools you DON'T see but suspect exist. If `loaded: true` and the next turn still says Tool not found, that's a real sync bug; recovery is to call `tools_load` again (loading auto-continues and re-attaches the tool on the next turn).",
+      "Search the live tool catalogue for tools you can load. Use when you suspect a tool exists for a task but cannot recall its exact name. Pass `name` for the exact status of one known tool.\n\n" +
+      "Query/list results are scoped to tools you can ACTUALLY load: anything already attached to this session is hidden (it's callable now -- just call it, don't re-load), and tools outside your role's policy are hidden (you can't load them). So every result is safe to `tools_load`.\n\n" +
+      "`name=` never hides the tool -- it returns the honest status: already attached (call it directly, do not re-load), loadable (tools_load it), or not in your role's policy (with how to get it).",
     parameters: {
       type: "object",
       properties: {
@@ -100,45 +99,76 @@ export function createToolsSearchTool(
         const sk = ctx?.sessionKey || registrationSessionKey || "";
         const attached = await computeAttachedSet(ws, aid, sk);
 
-        // name= path: exact lookup
+        // Scope discovery to what THIS agent can actually load: tools in its
+        // policy allowlist, not already attached. allowlist === null means the
+        // agent is unmanaged (no tool policy) -> show everything, fail open.
+        // Hiding already-attached tools stops the "re-load a loaded tool" loop;
+        // hiding policy-denied tools stops the "discover -> load ->
+        // unavailable_for_agent" loop at the source (belt; the policy-denied
+        // STOP + honest tools_load result are the braces).
+        const allowlist = aid ? await readAgentToolAllowlist(aid) : null;
+        const canSelfGrant = allowlist?.has("site_admin") ?? false;
+        const isLoadable = (name: string) => !allowlist || allowlist.has(name);
+        const visible = (name: string) => isLoadable(name) && !attached.has(name);
+
+        // name= path: exact lookup. Never hide an explicitly-named tool -- the
+        // agent already believes it exists; give the honest status instead.
         const exactName = typeof params.name === "string" && params.name.trim() ? params.name.trim() : null;
         if (exactName) {
           const entry = getTool(exactName);
           if (!entry) {
-            // Surface close matches to help the agent recover
-            const fallback = searchTools(exactName, 5);
+            // Surface close matches the agent can actually load.
+            const fallback = searchTools(exactName, 20).filter((e) => visible(e.name)).slice(0, 5);
             return ok({
               found: false,
               name: exactName,
               suggestions: fallback.map((e) => trimEntry(e, false, attached)),
-              message: `No tool named "${exactName}". See suggestions for close matches.`,
+              message: `No tool named "${exactName}". See suggestions for close matches you can load.`,
+            });
+          }
+          if (attached.has(exactName)) {
+            return ok({
+              found: true,
+              tool: trimEntry(entry, true, attached),
+              message: `\`${exactName}\` is already attached -- call it directly now. Do NOT tools_load it again.`,
+            });
+          }
+          if (allowlist && !allowlist.has(exactName)) {
+            return ok({
+              found: true,
+              available: false,
+              tool: trimEntry(entry, true, attached),
+              message: `\`${exactName}\` exists but is not in your role's tool policy, so you cannot load it. To use it, ${policyDeniedRemedy(exactName, canSelfGrant)}.`,
             });
           }
           return ok({ found: true, tool: trimEntry(entry, true, attached) });
         }
 
-        // query= path: keyword search
+        // query / list paths: only surface loadable, not-yet-attached tools.
         const query = typeof params.query === "string" ? params.query.trim() : "";
         if (!query) {
-          // No query, no name -- return the full alphabetical list (limited)
-          const all = listTools().slice(0, limit);
+          const all = listTools().filter((e) => visible(e.name));
+          const shown = all.slice(0, limit);
           return ok({
-            results: all.map((e) => trimEntry(e, includeSchema, attached)),
-            total: listTools().length,
-            message: `Showing ${all.length} of ${listTools().length} tools (alphabetical). Pass query= to filter.`,
+            results: shown.map((e) => trimEntry(e, includeSchema, attached)),
+            total: all.length,
+            message: `Showing ${shown.length} of ${all.length} loadable tools (already-attached and out-of-policy tools hidden). Pass query= to filter.`,
           });
         }
 
-        const results = searchTools(query, limit);
-        if (results.length === 0) {
+        // Over-fetch then filter, so the policy/attached filter doesn't starve
+        // the result below `limit` when the top matches are hidden.
+        const matches = searchTools(query, 60).filter((e) => visible(e.name));
+        const shown = matches.slice(0, limit);
+        if (shown.length === 0) {
           return ok({
             results: [],
-            message: `No tools matched "${query}". Try rephrasing or pass query="" for the full list.`,
+            message: `No loadable tools matched "${query}" (already-attached and out-of-policy tools are hidden). Try rephrasing, or pass query="" for the full loadable list.`,
           });
         }
         return ok({
-          results: results.map((e) => trimEntry(e, includeSchema, attached)),
-          message: `Found ${results.length} tool(s) matching "${query}". Call tools_search with name= to get the full schema.`,
+          results: shown.map((e) => trimEntry(e, includeSchema, attached)),
+          message: `Found ${shown.length} loadable tool(s) matching "${query}". Use name= for the full schema, then tools_load to attach.`,
         });
       } catch (error) {
         return err("search_failed", (error as Error).message);
