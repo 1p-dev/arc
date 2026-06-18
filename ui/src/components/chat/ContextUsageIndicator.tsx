@@ -39,7 +39,7 @@
 
 import { useCallback, useState } from "react";
 import type { SessionRow } from "@/monitors/hooks";
-import { useSingleModel, splitModelRef } from "@/monitors/hooks";
+import { useSingleModel, splitModelRef, useSessionContextUsage } from "@/monitors/hooks";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
 // Plain Dialog, not AlertDialog: AlertDialog deliberately suppresses
 // outside-click dismissal (its semantic is "you must consciously
@@ -104,11 +104,22 @@ function pickEffectiveTokens(
 
 export function ContextUsageIndicator({
   sessionRow,
+  sessionKey,
   onCompactRequest,
   confirmOpen: controlledOpen,
   onConfirmOpenChange,
 }: {
   sessionRow: SessionRow | undefined;
+  /**
+   * The active session's key. When provided, the gauge reads the AUTHORITATIVE
+   * server-computed usage (`session_index.context_usage` -> getSessionContextUsage):
+   * the model-reported last-turn prompt size over the window the gateway actually
+   * resolved for this session. This is the single source of truth and never
+   * flickers with the composer's transient model selection. Without it the gauge
+   * falls back to the legacy row + active-model derivation (kept for any caller
+   * that hasn't wired a sessionKey).
+   */
+  sessionKey?: string;
   /**
    * When provided, the gauge is clickable: clicking opens a confirm
    * dialog ("Compacting is useful, but ...") and on confirm calls this
@@ -140,36 +151,38 @@ export function ContextUsageIndicator({
   // stays clean. Both providers are already mounted in every chat tree;
   // optional `useChatModelOptional` returns null when the indicator is
   // rendered outside one and we render nothing.
+  // Authoritative per-session usage (single source of truth). Populated once
+  // the `session_index.context_usage` RPC resolves; null before that.
+  const usage = useSessionContextUsage(sessionKey);
+
+  // Legacy derivation -- used ONLY when no sessionKey is wired. Reads the
+  // composer's active/effective model window, which flickers as routing
+  // re-resolves; that flicker is exactly why the authoritative path exists.
   const chatModel = useChatModelOptional();
   const activeModelId = chatModel?.activeModel ?? chatModel?.effectiveModel ?? null;
-
-  // Single-model lookup for just the active model's contextWindow -- avoids
-  // pulling the whole catalogue on the home/new-chat route.
   const [activeProvider, activeModelKey] = splitModelRef(activeModelId);
   const activeModel = useSingleModel(activeProvider, activeModelKey);
 
-  const contextWindow = activeModel?.contextWindow;
-  const picked = pickEffectiveTokens(sessionRow, contextWindow);
-
-  // Don't render at all when we have no model window AND no session row:
-  // nothing we could put on screen would be honest. Otherwise render the
-  // gauge with whatever we have, clamping % at 100% so a stale-row value
-  // that exceeds the window just shows a full ring rather than a sentinel
-  // state. The picker handles the stale case separately by treating
-  // out-of-bounds values as "unknown" (no model disabled) -- that lives in
-  // the composer's currentSessionTokens computation, not here.
-  if (!sessionRow || !contextWindow || contextWindow <= 0) return null;
-
-  // Effective = best honest number we have. Prefer last-turn, fall back to
-  // cumulative. If both exceed the window the gauge will show 100% (clamped)
-  // -- that's a true visual signal even though the underlying number is
-  // stale, because the user will compact and the column will refresh.
-  const effective =
-    picked?.tokens ??
-    sessionRow.lastTurnPromptTokens ??
-    sessionRow.inputTokens ??
-    0;
+  let contextWindow: number | undefined;
+  let effective: number;
+  if (sessionKey) {
+    // Authoritative path: window = what the GATEWAY resolved for THIS session,
+    // numerator = model-reported last-turn prompt size. Render nothing until it
+    // resolves -- a one-time settle on load, never a flicker afterwards.
+    if (!usage || !usage.contextWindow || usage.contextWindow <= 0) return null;
+    contextWindow = usage.contextWindow;
+    effective = usage.effective;
+  } else {
+    // Legacy fallback. Don't render when we have neither a window nor a row.
+    contextWindow = activeModel?.contextWindow;
+    const picked = pickEffectiveTokens(sessionRow, contextWindow);
+    if (!sessionRow || !contextWindow || contextWindow <= 0) return null;
+    effective =
+      picked?.tokens ?? sessionRow.lastTurnPromptTokens ?? sessionRow.inputTokens ?? 0;
+  }
+  // Clamp % at 100% so an over-window value just pins the ring full.
   const pct = Math.min(100, Math.max(0, (effective / contextWindow) * 100));
+  const modelName = activeModel?.name ?? usage?.model ?? null;
   const pctRounded = pct < 1 ? Math.max(1, Math.round(pct * 10) / 10) : Math.round(pct);
 
   // SVG circle math: r=7, circumference = 2πr ≈ 43.98. The stroke is
@@ -200,7 +213,7 @@ export function ContextUsageIndicator({
   // separated by literal newlines render fine in browser tooltips.
   const title = [
     `Context: ${formatTokens(effective)} / ${formatTokens(contextWindow)} (${pctRounded}%)`,
-    activeModel?.name ? `Model: ${activeModel.name}` : null,
+    modelName ? `Model: ${modelName}` : null,
     pct >= 80
       ? "Close to the compaction point. The next turn may auto-compact the thread."
       : pct >= 50

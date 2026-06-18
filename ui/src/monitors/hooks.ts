@@ -628,6 +628,86 @@ export function useSingleModel(provider: string | null, modelId: string | null):
   return model;
 }
 
+// --- Authoritative per-session context usage --------------------------------
+
+/**
+ * The single source of truth for "how full is this thread's context window".
+ * Server-computed by the plugin (`getSessionContextUsage`) and served via the
+ * `session_index.context_usage` RPC -- the SAME numbers the agent's own
+ * `oc_context_usage` tool sees.
+ *
+ * Why this exists rather than deriving it in the UI: the gauge used to divide
+ * the row's `lastTurnPromptTokens` by `useSingleModel(activeModel).contextWindow`.
+ * That denominator is the COMPOSER'S currently-selected/effective model, which
+ * flickers as `routing.test` re-resolves (the "haiku-then-real flash"), so the
+ * window jumped between e.g. 200k and 1M. When it briefly read small, the old
+ * `pickEffectiveTokens` also discarded the real last-turn size and fell back to
+ * the cumulative `inputTokens` -- a different, misleading quantity. Net effect:
+ * the dial teleported (e.g. 397k <-> 196k <-> red) on a healthy thread.
+ *
+ * This RPC instead divides the model-reported last-turn prompt size by the
+ * window the GATEWAY actually resolved for THIS session (its recorded
+ * `contextTokens` + any per-session model override), so the reading is stable
+ * and authoritative. Refreshes on the `session_index.updated` push (fires after
+ * each `llm_output` / compaction for this session), so it tracks turns live
+ * without polling.
+ */
+export interface SessionContextUsageResult {
+  sessionKey: string;
+  model: string | null;
+  modelProvider: string | null;
+  modelOverride: string | null;
+  providerOverride: string | null;
+  contextWindow: number | null;
+  lastTurnPromptTokens: number;
+  inputTokens: number;
+  effective: number;
+  pct: number | null;
+  bucket: "ok" | "filling" | "near-compact" | "very-full" | "unknown";
+  source: "last-turn" | "cumulative-capped" | "cumulative" | "none";
+}
+
+export function useSessionContextUsage(
+  sessionKey: string | null | undefined,
+): SessionContextUsageResult | null {
+  const gw = useContext(GatewayContext);
+  const [usage, setUsage] = useState<SessionContextUsageResult | null>(null);
+
+  const doFetch = useCallback(() => {
+    if (!sessionKey || gw.status !== "connected") return;
+    gw.request("session_index.context_usage", { sessionKey }).then(
+      (res) => {
+        if (res.ok) setUsage(res.payload as SessionContextUsageResult);
+      },
+      () => {},
+    );
+  }, [gw, sessionKey]);
+
+  useEffect(() => {
+    // Clear stale data when switching sessions so we never show another
+    // thread's usage for a frame, then fetch the new one.
+    setUsage(null);
+    if (!sessionKey) return;
+    doFetch();
+  }, [sessionKey, doFetch]);
+
+  // Refetch when THIS session's index row changes (post-turn / compaction).
+  // The broadcast's entityId is the sessionKey; ignore other sessions to avoid
+  // refetch storms from busy sibling agents.
+  useOrchestrationEvents(
+    useCallback(
+      (event) => {
+        if (event.type !== "session_index.updated") return;
+        if (event.entityId && event.entityId !== sessionKey) return;
+        doFetch();
+      },
+      [sessionKey, doFetch],
+    ),
+  );
+
+  return usage;
+}
+
 // ---------------------------------------------------------------------------
 // Agent sessions (on-demand fetch via gateway)
 // ---------------------------------------------------------------------------

@@ -734,6 +734,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
               <div className="flex items-center gap-1 shrink-0">
                 <ContextUsageIndicator
                   sessionRow={currentSessionRow}
+                  sessionKey={composerSessionKey}
                   confirmOpen={compactConfirmOpen}
                   onConfirmOpenChange={setCompactConfirmOpen}
                   onCompactRequest={() => {
