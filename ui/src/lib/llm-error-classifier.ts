@@ -21,7 +21,8 @@ export type LLMErrorCategory =
   | { type: "timeout"; raw: string }
   | { type: "model_error"; raw: string }
   | { type: "context_overflow"; raw: string }
-  | { type: "transcript_corrupt"; raw: string };
+  | { type: "transcript_corrupt"; raw: string }
+  | { type: "run_incomplete"; raw: string };
 
 const URL_RE = /https?:\/\/[^\s)>"']+/i;
 
@@ -139,6 +140,18 @@ export function classifyLLMError(text: string | undefined | null): LLMErrorCateg
     return { type: "transcript_corrupt", raw: text };
   }
 
+  // Detail-less run failure: the gateway marked the run/session `failed` but no
+  // real provider or lifecycle error frame reached the browser, so the UI
+  // synthesises one of the "The agent run failed ... no detailed ... error"
+  // fallbacks (see injectRunFailure in useChatSync). We can't pin this on the
+  // provider -- it's typically a transient lifecycle/event-delivery gap, and
+  // continuing the chat almost always resumes cleanly. Classify it on its own
+  // so the card offers a calm "Continue" action instead of misleading
+  // switch-model chips or a provider-blaming reassurance.
+  if (/agent run failed/.test(t) && /no detailed/.test(t)) {
+    return { type: "run_incomplete", raw: text };
+  }
+
   // Generic upstream model error: only classify if the text starts with
   // "Error:" or similar marker — otherwise we'd over-trigger on assistant
   // content discussing errors (e.g. tutorial responses).
@@ -190,8 +203,46 @@ export function describeLLMError(category: LLMErrorCategory): { title: string; h
         title: category.reason ?? "Response stopped",
         hint: undefined,
       };
+    case "run_incomplete":
+      return {
+        title: "That response didn't finish",
+        hint: "This is usually a brief, intermittent glitch. No error detail reached the browser, so there's nothing to fix on your side. Continue the chat and it almost always picks up where it left off.",
+      };
     default:
       return null;
+  }
+}
+
+/**
+ * True when the failure is unambiguously on the model/LLM-provider side while
+ * the Easy gateway itself is operational -- i.e. the gateway ran the turn and
+ * the upstream model/provider rejected or failed it. Drives the "Easy gateway
+ * is operational; this is a problem with your intelligence provider"
+ * reassurance shown on the chat error card.
+ *
+ * Deliberately conservative: only the categories we can confidently attribute
+ * to the provider qualify. Excluded:
+ * - transcript_corrupt: the stored session is internally inconsistent. That is
+ *   Easy/session-side data, not the provider.
+ * - aborted: an intentional stop (user/superseded/timeout), not a failure.
+ * - run_incomplete: a detail-less failure we cannot attribute -- often a
+ *   transient gateway/lifecycle gap, so we must not blame the provider.
+ * - context_overflow: the conversation outgrew the model's window; a usage
+ *   limit rather than a provider fault.
+ * - null (unclassified): unknown source -- don't over-claim.
+ */
+export function isProviderSideFailure(category: LLMErrorCategory | null): boolean {
+  if (!category) return false;
+  switch (category.type) {
+    case "rate_limit":
+    case "overloaded":
+    case "quota_exhausted":
+    case "auth":
+    case "timeout":
+    case "model_error":
+      return true;
+    default:
+      return false;
   }
 }
 

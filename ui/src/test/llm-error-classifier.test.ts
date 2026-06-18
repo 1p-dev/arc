@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyLLMError, describeLLMError } from "@/lib/llm-error-classifier";
+import { classifyLLMError, describeLLMError, isProviderSideFailure } from "@/lib/llm-error-classifier";
 
 // The exact string the gateway surfaced for the bug this work fixes: a
 // tool_result block with no matching tool_use. It arrives with backticks around
@@ -95,6 +95,63 @@ describe("classifyLLMError — aborts", () => {
 
   it("still classifies real timeouts as timeout", () => {
     expect(classifyLLMError("connection timed out")?.type).toBe("timeout");
+  });
+});
+
+describe("classifyLLMError — detail-less run failure (run_incomplete)", () => {
+  // The four "no detail reached the browser" fallbacks injectRunFailure
+  // synthesises when the server reports the run/session failed but no real
+  // error frame arrived (see useChatSync). `failed` arrives wrapped in
+  // backticks; the classifier strips those before matching.
+  const FALLBACKS = [
+    "The agent run failed. The server session activity is `failed`, but no detailed lifecycle error reached this browser.",
+    "The agent run failed. The server session status is `failed`, but no detailed lifecycle error reached this browser.",
+    "The agent run failed. No detailed error was included in the lifecycle event.",
+    "The agent run failed. No detailed error was included in the session event.",
+  ];
+
+  it("classifies every detail-less run-failure fallback as run_incomplete", () => {
+    for (const raw of FALLBACKS) {
+      expect(classifyLLMError(raw)?.type).toBe("run_incomplete");
+    }
+  });
+
+  it("offers calm 'continue' copy rather than blaming the provider", () => {
+    const cat = classifyLLMError(FALLBACKS[0])!;
+    const copy = describeLLMError(cat);
+    expect(copy?.title).toMatch(/didn't finish/i);
+    expect(copy?.hint).toMatch(/continue/i);
+  });
+
+  it("is NOT treated as a provider-side failure (Easy may be the transient cause)", () => {
+    expect(isProviderSideFailure(classifyLLMError(FALLBACKS[0]))).toBe(false);
+  });
+
+  it("a real provider error with detail still classifies normally, not run_incomplete", () => {
+    expect(classifyLLMError("API rate limit reached. Please try again later.")?.type).toBe("rate_limit");
+  });
+});
+
+describe("isProviderSideFailure", () => {
+  it("is true for failures we can pin on the model/provider while Easy is up", () => {
+    const providerCases = [
+      "API rate limit reached. Please try again later.", // rate_limit
+      "Anthropic is temporarily overloaded, try again shortly.", // overloaded
+      "You're out of extra usage. Add more at https://example.com", // quota_exhausted
+      "401 Unauthorized: invalid api key", // auth
+      "connection timed out", // timeout
+      "Error: the model returned an unexpected response", // model_error
+    ];
+    for (const raw of providerCases) {
+      expect(isProviderSideFailure(classifyLLMError(raw))).toBe(true);
+    }
+  });
+
+  it("is false for Easy/session-side, intentional, or unattributable failures", () => {
+    expect(isProviderSideFailure(classifyLLMError(TOOL_RESULT_MISMATCH))).toBe(false); // transcript_corrupt
+    expect(isProviderSideFailure(classifyLLMError("[Response interrupted by user]"))).toBe(false); // aborted
+    expect(isProviderSideFailure(classifyLLMError("maximum context length exceeded"))).toBe(false); // context_overflow
+    expect(isProviderSideFailure(null)).toBe(false); // unclassified
   });
 });
 

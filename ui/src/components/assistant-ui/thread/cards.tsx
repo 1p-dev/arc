@@ -6,6 +6,7 @@ import { useContext, useMemo, useState } from "react";
 import {
   Activity,
   Bell,
+  Check,
   CheckCircle,
   ChevronDown,
   ChevronRight,
@@ -19,7 +20,7 @@ import { useChatModelOptional, useChatModelSendRef } from "@/contexts/ChatModelC
 import { groupModelsByFamily, resolveProviderFamily, compareOllamaModels, compareModelsByRelease } from "@/components/modelProviders";
 import { getModelMeta } from "@/components/modelMeta";
 import { isModelFresh } from "@/components/ModelPickerModal";
-import { classifyLLMError, describeLLMError } from "@/lib/llm-error-classifier";
+import { classifyLLMError, describeLLMError, isProviderSideFailure } from "@/lib/llm-error-classifier";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { MessageCallbacksContext } from "./contexts";
 import { AnimatedCollapse, CopyablePre, useCardExpanded, useStableToggle } from "./disclosure";
@@ -407,6 +408,23 @@ function stripLeadingWarningEmoji(text: string): string {
   return text.slice(i);
 }
 
+/** Reassurance shown on provider-side failures: a filled green circle with a
+ *  white check, telling the user the Easy gateway itself is fine and the fault
+ *  is upstream at their model/LLM provider. Only rendered when
+ *  `isProviderSideFailure` is true, so it never claims "provider problem" for an
+ *  Easy/session-side fault (corrupt transcript), an intentional stop, or an
+ *  unattributable intermittent failure. */
+const GatewayOperationalNote = () => (
+  <div className="mt-2 flex items-center gap-1.5">
+    <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500">
+      <Check className="h-3 w-3 text-white" strokeWidth={3} aria-hidden="true" />
+    </span>
+    <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
+      The Easy gateway is operational. This is a problem with your intelligence provider.
+    </span>
+  </div>
+);
+
 const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }) => {
   const [dismissed, setDismissed] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -417,6 +435,13 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
   const category = useMemo(() => classifyLLMError(message), [message]);
   const copy = useMemo(() => (category ? describeLLMError(category) : null), [category]);
   const isCorrupt = category?.type === "transcript_corrupt";
+  // Detail-less, usually-intermittent run failure: switching model doesn't help
+  // (the model isn't the fault); continuing the chat almost always resumes it.
+  const isIncomplete = category?.type === "run_incomplete";
+  // Whether to reassure the user that Easy itself is fine and the fault is at
+  // their provider. Centralised in the classifier so the policy lives in one
+  // place across every error surface that reuses this card.
+  const providerSide = isProviderSideFailure(category);
 
   const failedProvider = useMemo(
     () => failedProviderOf(model, message, connectedModels),
@@ -430,13 +455,23 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
   if (dismissed) return null;
 
   const cleanMessage = stripLeadingWarningEmoji(message);
-  const canSwitch = !isCorrupt && !!chatModel && switchTargets.length > 0;
+  const canSwitch = !isCorrupt && !isIncomplete && !!chatModel && switchTargets.length > 0;
   const canReset = isCorrupt && !!chatModel;
+  const canContinue = isIncomplete && !!chatModel;
   const headline = copy?.title ?? cleanMessage;
 
   const startNewChat = () => {
     if (!sendRef.current) return;
     sendRef.current("/reset", "/reset");
+    setDismissed(true);
+  };
+
+  // Resume an intermittent, detail-less failure: send a normal "continue"
+  // turn -- the same thing operators do by hand, which reliably picks the run
+  // back up.
+  const continueRun = () => {
+    if (!sendRef.current) return;
+    sendRef.current("continue", "continue");
     setDismissed(true);
   };
 
@@ -468,6 +503,7 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
               </AnimatedCollapse>
             </div>
           )}
+          {providerSide && <GatewayOperationalNote />}
           {canReset && (
             <div className="mt-2">
               <button
@@ -476,6 +512,17 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
                 className="inline-flex items-center px-2 py-1 rounded-lg border border-info/30 bg-info/5 text-info text-[11px] font-medium hover:bg-info/10 transition-colors"
               >
                 Start a new chat
+              </button>
+            </div>
+          )}
+          {canContinue && (
+            <div className="mt-2">
+              <button
+                type="button"
+                onClick={continueRun}
+                className="inline-flex items-center px-2 py-1 rounded-lg border border-info/30 bg-info/5 text-info text-[11px] font-medium hover:bg-info/10 transition-colors"
+              >
+                Continue
               </button>
             </div>
           )}
