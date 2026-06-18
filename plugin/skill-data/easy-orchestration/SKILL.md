@@ -84,19 +84,21 @@ Tools agents invoke to participate in orchestration:
 | `job_status` | Any | Summary of a job plus task states |
 | `job_cancel` | Main / coordinator | Cancels a live job and sends cooperative stop messages to known workers |
 | `job_resume` | Main / coordinator | Requests a coordinator resume for an active job |
-| `task_add` | Coordinator | Adds a task to a job |
-| `task_spawn_worker` | Coordinator | Atomically claims a task and spawns a worker session |
+| `job_provide_input` | Main | Delivers the operator's answer to a job in `pending-review` |
+| `job_request_input` | **Coordinator only** | Coord asks the calling thread for an operator decision; parks the job in `pending-review` |
+| `task_add` | **Coordinator only** | Adds a task to a job |
+| `task_spawn_worker` | **Coordinator only** | Atomically claims a task and spawns a worker session |
 | `task_link_session` | Worker | Links its spawned session to the claimed task |
 | `task_complete` / `task_fail` | Worker | Marks the task done or failed with a reason |
-| `task_log` | Any | Appends a note to the task's activity trail |
+| `task_log` | Worker / coordinator | Appends a note to the task's activity trail |
 | `task_attach` | Worker | Attaches an artifact (file, URL) to a task |
-| `sessions_spawn` | Coordinator | Spawns a worker session with task context |
-| `worker_list` / `worker_status` | Any orchestrator/debugger | Reads the restart-safe spawned-worker ledger |
-| `worker_cancel` | Coordinator | Requests one worker to stop without deleting its session |
-| `session_digest` | Any | Reads a session transcript as clean markdown |
-| `teammate_message` | Any | Sends a direct message to another agent |
+| `sessions_spawn` | Main / coordinator | Spawns a sub-session (main spawns the coord; coord spawns workers via `task_spawn_worker`) |
+| `worker_list` / `worker_status` | Main / coordinator | Reads the restart-safe spawned-worker ledger (operator-driven debug + coord-driven oversight) |
+| `worker_cancel` | Main / coordinator | Requests one worker to stop without deleting its session |
+| `session_digest` | Any active agent | Reads a session transcript as clean markdown |
+| `teammate_message` | Any active agent | Sends a direct message to another agent |
 | `broadcast` | Coordinator | Sends a message to every agent on a job |
-| `task_approve_plan` / `task_reject_plan` | Operator (via UI) | Gates on planned tasks |
+| `task_approve_plan` / `task_reject_plan` | **Operator via UI (RPC), not main's LLM** | The UI fires the gateway RPC `job.approvePlan` / `job.rejectPlan` directly. The LLM tool exists for coordinator-side pre-approval flows only; main does NOT have it. |
 
 ## Creative compositions
 

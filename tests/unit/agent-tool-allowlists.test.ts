@@ -1,0 +1,216 @@
+/**
+ * Per-role tool allowlist invariants.
+ *
+ * The operator rule: only the coordinator role has full job-management
+ * verbs. Main (operator agent) gets read + lifecycle + worker-inspection
+ * for operator-driven debug and stop. Workers get neither orchestration
+ * nor sibling-worker introspection. Support gets a tiny exclusive
+ * allowlist with none of the above.
+ *
+ * These tests assert each role's surface contains the right tools and,
+ * critically, does NOT contain ones it shouldn't. If a future change
+ * accidentally folds `task_spawn_worker` back into main, or puts
+ * `worker_cancel` back on workers via TOOLS_SESSIONS, these tests
+ * fail before the change ships.
+ *
+ * Companion: tool discovery / tools_list / tools_search filtering is
+ * checked separately by the gateway-side scoping tests. This file
+ * locks in the SOURCE-OF-TRUTH arrays in agent-groups-access.ts +
+ * agent-tool-groups.ts.
+ */
+import { describe, it, expect } from "vitest";
+
+import {
+  TOOLS_ORCHESTRATION,
+  TOOLS_COORDINATOR_ONLY,
+  TOOLS_SESSIONS,
+  TOOLS_WORKER_TASK,
+} from "../../plugin/src/agent-tool-groups";
+
+import {
+  MAIN_EXTRA_TOOLS,
+  COORDINATOR_TOOLS,
+  WORKER_TOOLS,
+  SUPPORT_TOOLS,
+} from "../../plugin/src/agent-groups-access";
+
+// The four verbs that must live only in TOOLS_COORDINATOR_ONLY and
+// flow only into COORDINATOR_TOOLS. Listed here so the test is
+// self-contained and a regression that drops one entry from
+// TOOLS_COORDINATOR_ONLY surfaces as a failure here too.
+const COORD_ONLY_TOOLS = [
+  "task_spawn_worker",
+  "task_approve_plan",
+  "task_reject_plan",
+  "job_request_input",
+] as const;
+
+// Worker-inspection tools: ledger-read + cancel. Main + coordinator
+// have them (operator-driven debug, coord-driven worker management).
+// Workers do NOT (they shouldn't poke their siblings).
+const WORKER_INSPECTION_TOOLS = ["worker_list", "worker_status", "worker_cancel"] as const;
+
+// Read-only orchestration tools every operator-facing or coord-facing
+// role should keep.
+const READ_ONLY_ORCHESTRATION = [
+  "job_list",
+  "job_status",
+  "debug_session_list",
+  "debug_session_read",
+  "debug_job_trace",
+] as const;
+
+// Operator-driven lifecycle: create, cancel, close, resume, provide answer.
+// Main and coordinator have these.
+const OPERATOR_LIFECYCLE = [
+  "job_create",
+  "job_cancel",
+  "job_close",
+  "job_resume",
+  "job_provide_input",
+] as const;
+
+describe("agent tool allowlists", () => {
+  describe("TOOLS_COORDINATOR_ONLY", () => {
+    it("contains the four canonical coord-only verbs", () => {
+      for (const t of COORD_ONLY_TOOLS) {
+        expect(TOOLS_COORDINATOR_ONLY).toContain(t);
+      }
+    });
+
+    it("does NOT leak into TOOLS_ORCHESTRATION (would defeat the isolation)", () => {
+      for (const t of COORD_ONLY_TOOLS) {
+        expect(TOOLS_ORCHESTRATION).not.toContain(t);
+      }
+    });
+  });
+
+  describe("TOOLS_SESSIONS", () => {
+    it("does NOT contain worker-inspection tools (they belong in TOOLS_ORCHESTRATION only)", () => {
+      for (const t of WORKER_INSPECTION_TOOLS) {
+        expect(TOOLS_SESSIONS).not.toContain(t);
+      }
+    });
+  });
+
+  describe("main (MAIN_EXTRA_TOOLS)", () => {
+    it("does NOT have coordinator-only tools", () => {
+      for (const t of COORD_ONLY_TOOLS) {
+        expect(MAIN_EXTRA_TOOLS).not.toContain(t);
+      }
+    });
+
+    it("HAS read-only orchestration tools", () => {
+      for (const t of READ_ONLY_ORCHESTRATION) {
+        expect(MAIN_EXTRA_TOOLS).toContain(t);
+      }
+    });
+
+    it("HAS operator-driven lifecycle tools", () => {
+      for (const t of OPERATOR_LIFECYCLE) {
+        expect(MAIN_EXTRA_TOOLS).toContain(t);
+      }
+    });
+
+    it("HAS worker-inspection tools (heal / job-debugger / flowdown-compile / ui-jobs all use them)", () => {
+      for (const t of WORKER_INSPECTION_TOOLS) {
+        expect(MAIN_EXTRA_TOOLS).toContain(t);
+      }
+    });
+  });
+
+  describe("coordinator (COORDINATOR_TOOLS)", () => {
+    it("HAS the coordinator-only tools", () => {
+      for (const t of COORD_ONLY_TOOLS) {
+        expect(COORDINATOR_TOOLS).toContain(t);
+      }
+    });
+
+    it("HAS worker-inspection tools", () => {
+      for (const t of WORKER_INSPECTION_TOOLS) {
+        expect(COORDINATOR_TOOLS).toContain(t);
+      }
+    });
+
+    it("HAS the read + lifecycle surface", () => {
+      for (const t of [...READ_ONLY_ORCHESTRATION, ...OPERATOR_LIFECYCLE]) {
+        expect(COORDINATOR_TOOLS).toContain(t);
+      }
+    });
+
+    it("HAS the run lifecycle tools", () => {
+      for (const t of ["run_create", "run_start", "run_complete"]) {
+        expect(COORDINATOR_TOOLS).toContain(t);
+      }
+    });
+  });
+
+  describe("worker (WORKER_TOOLS)", () => {
+    it("does NOT have coordinator-only tools", () => {
+      for (const t of COORD_ONLY_TOOLS) {
+        expect(WORKER_TOOLS).not.toContain(t);
+      }
+    });
+
+    it("does NOT have worker-inspection tools (workers don't poke siblings)", () => {
+      for (const t of WORKER_INSPECTION_TOOLS) {
+        expect(WORKER_TOOLS).not.toContain(t);
+      }
+    });
+
+    it("does NOT have orchestration lifecycle tools", () => {
+      for (const t of ["job_create", "job_close", "job_cancel", "job_resume", "run_create", "run_start", "run_complete"]) {
+        expect(WORKER_TOOLS).not.toContain(t);
+      }
+    });
+
+    it("HAS worker-side task verbs (the worker's own lane)", () => {
+      // task_add stays on workers despite being coord-typical: the lane
+      // guard in plugin/src/tools/task-authorise.ts refuses cross-lane
+      // adds server-side, and within-lane no worker skill calls task_add.
+      for (const t of ["task_complete", "task_fail", "task_drop", "task_link_session"]) {
+        expect(WORKER_TOOLS).toContain(t);
+        // Sanity: those tools live in TOOLS_WORKER_TASK as the upstream group.
+        expect(TOOLS_WORKER_TASK).toContain(t);
+      }
+    });
+  });
+
+  describe("support (SUPPORT_TOOLS)", () => {
+    // Support is an EXCLUSIVE allowlist -- only what's in the array is
+    // reachable. We assert none of the orchestration verbs are reachable.
+    it("does NOT have any orchestration verbs", () => {
+      const denied = [
+        ...COORD_ONLY_TOOLS,
+        ...WORKER_INSPECTION_TOOLS,
+        ...READ_ONLY_ORCHESTRATION,
+        ...OPERATOR_LIFECYCLE,
+        "task_spawn_worker",
+        "task_add",
+        "task_complete",
+        "task_fail",
+      ];
+      for (const t of denied) {
+        expect(SUPPORT_TOOLS).not.toContain(t);
+      }
+    });
+  });
+
+  describe("invariants across groups", () => {
+    it("every COORD_ONLY tool appears in coordinator but not main or worker", () => {
+      for (const t of COORD_ONLY_TOOLS) {
+        expect(COORDINATOR_TOOLS).toContain(t);
+        expect(MAIN_EXTRA_TOOLS).not.toContain(t);
+        expect(WORKER_TOOLS).not.toContain(t);
+      }
+    });
+
+    it("every WORKER_INSPECTION tool appears in main and coordinator but not worker", () => {
+      for (const t of WORKER_INSPECTION_TOOLS) {
+        expect(MAIN_EXTRA_TOOLS).toContain(t);
+        expect(COORDINATOR_TOOLS).toContain(t);
+        expect(WORKER_TOOLS).not.toContain(t);
+      }
+    });
+  });
+});
