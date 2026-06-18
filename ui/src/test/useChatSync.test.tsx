@@ -960,4 +960,49 @@ describe("useChatSync", () => {
     const text = (event?.result as { content?: Array<{ text?: string }> })?.content?.[0]?.text;
     expect(text).toContain("https://example.test/__files__/abc/");
   });
+
+  it("propagates isError from the tool result event to onToolComplete", async () => {
+    // Regression: the gateway emits `isError` on the result event (never
+    // `error`), so reading `p.data.error` made every errored tool look like a
+    // success and the preview's `if (info.isError) return` guard never tripped.
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:session-tool-error";
+    const completed: Array<{ toolName: string; isError?: boolean }> = [];
+
+    renderHook(
+      () =>
+        useChatSync(sessionKey, {
+          agentId: "test",
+          onToolComplete: (info) => completed.push({ toolName: info.toolName, isError: info.isError }),
+        }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-err", stream: "lifecycle", data: { phase: "start" } });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-err",
+        stream: "tool",
+        data: { phase: "start", name: "preview_url", toolCallId: "pv-1" },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-err",
+        stream: "tool",
+        data: {
+          phase: "result",
+          name: "preview_url",
+          toolCallId: "pv-1",
+          isError: true,
+          result: { content: [{ type: "text", text: "boom" }] },
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(completed.some((c) => c.toolName === "preview_url")).toBe(true);
+    });
+    expect(completed.find((c) => c.toolName === "preview_url")?.isError).toBe(true);
+  });
 });

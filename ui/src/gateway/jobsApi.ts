@@ -730,6 +730,9 @@ export type SessionIndexRow = {
   deletedAt: string | null;
   handoffFromSessionKey?: string | null;
   handoffFromAgentId?: string | null;
+  /** JSON `{url, mode, workspaceId}` of the wide preview this session last had
+   *  open, or null. Drives the re-open-on-load toast. */
+  currentPreview?: string | null;
 };
 
 export type SessionIndexListParams = {

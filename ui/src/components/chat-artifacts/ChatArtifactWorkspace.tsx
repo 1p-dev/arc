@@ -383,7 +383,7 @@ function ChatArtifactWorkspaceView({
   const gw = useContext(GatewayContext);
   const api = useJobsApi();
   const { forkSession, continueSession } = useSession();
-  const { state, openTool, openLauncher, close, hasWorkspace, previewTarget, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, refreshPreview, flowdownTarget, previewMode, openSeq, forgeDraft, openForge, openForgeGallery, openProviderApproval, forgeMode, forgeFilter, forgeSelectedTemplateId, forgeSelectedTemplate } = useRightPanel();
+  const { state, openTool, openLauncher, close, hasWorkspace, previewTarget, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, refreshPreview, flowdownTarget, previewMode, previewUrl, previewUrlWatchWorkspaceId, openSeq, forgeDraft, openForge, openForgeGallery, openProviderApproval, forgeMode, forgeFilter, forgeSelectedTemplateId, forgeSelectedTemplate } = useRightPanel();
 
   // Open the Forge gallery when the parent marks this as a Forge session.
   // This comes from the bootstrap `?forge=gallery` route or from the
@@ -457,14 +457,79 @@ function ChatArtifactWorkspaceView({
   const forgeBootstrapRequestedRef = useRef(false);
   const [handoffFromAgentId, setHandoffFromAgentId] = useState<string | null>(null);
 
+  // Stable refs so the on-open fetch effect below can read live preview state
+  // and the open action without taking them as deps (it must fire once per
+  // session open, not on every preview change).
+  const openUrlPreviewRef = useRef(openUrlPreview);
+  openUrlPreviewRef.current = openUrlPreview;
+  const previewUrlRef = useRef(previewUrl);
+  previewUrlRef.current = previewUrl;
+
   useEffect(() => {
     if (!sessionKey) { setHandoffFromAgentId(null); return; }
     let cancelled = false;
     api.getSessionIndexEntry(sessionKey).then((entry) => {
-      if (!cancelled) setHandoffFromAgentId(entry?.handoffFromAgentId ?? null);
+      if (cancelled) return;
+      setHandoffFromAgentId(entry?.handoffFromAgentId ?? null);
+      // Re-open-on-load offer: if this session had a wide preview open (persisted
+      // in session_index, cleared on explicit close), offer to re-open it rather
+      // than forcing it back — the operator decides. Fires once per session open
+      // (deps are [sessionKey, api]); skip if the pane is already showing it.
+      const raw = entry?.currentPreview;
+      if (!raw) return;
+      let p: { url?: string; mode?: string; workspaceId?: string | null } | null = null;
+      try { p = JSON.parse(raw); } catch { p = null; }
+      if (!p?.url || previewUrlRef.current === p.url) return;
+      const target = p;
+      toast("This session had a preview open", {
+        description: "Re-open it in the wide preview pane?",
+        action: {
+          label: "Re-open",
+          onClick: () => openUrlPreviewRef.current(
+            target.url!,
+            target.mode === "standard" ? "standard" : "wide",
+            null,
+            target.workspaceId ?? null,
+          ),
+        },
+      });
     }).catch(() => {});
     return () => { cancelled = true; };
   }, [sessionKey, api]);
+
+  // Persist the wide preview the operator currently has open onto the session
+  // (plugin-owned session_index, O(1) write) so a later load can offer to
+  // re-open it. Record while the url-preview pane is active; clear ONLY when it
+  // transitions to closed (an explicit dismiss or a dead-mount auto-close) --
+  // NOT when switching to another canvas tool, and NOT on mount (which would
+  // clobber the stored record before the on-open toast reads it).
+  const previewPersistRef = useRef<string | null | undefined>(undefined);
+  const prevPreviewShownRef = useRef(false);
+  useEffect(() => {
+    // Reset per-session so state never leaks across a session switch.
+    previewPersistRef.current = undefined;
+    prevPreviewShownRef.current = false;
+  }, [sessionKey]);
+  useEffect(() => {
+    if (!gw || !sessionKey) return;
+    const showing = state.mode === "active" && state.tool === "url-preview" && !!previewUrl;
+    const wasShowing = prevPreviewShownRef.current;
+    prevPreviewShownRef.current = showing;
+    if (showing) {
+      if (previewPersistRef.current !== previewUrl) {
+        previewPersistRef.current = previewUrl;
+        gw.request("session_index.setCurrentPreview", {
+          sessionKey,
+          preview: { url: previewUrl, mode: previewMode, workspaceId: previewUrlWatchWorkspaceId },
+        }).catch(() => {});
+      }
+      return;
+    }
+    if (wasShowing && state.mode === "closed" && previewPersistRef.current !== null) {
+      previewPersistRef.current = null;
+      gw.request("session_index.setCurrentPreview", { sessionKey, preview: null }).catch(() => {});
+    }
+  }, [gw, sessionKey, state, previewUrl, previewMode, previewUrlWatchWorkspaceId]);
   // When the route opens a forge gallery, land on Canvas so the template
   // gallery is the first thing the operator sees on mobile (previously the
   // `setTimeout(..., 60)` flip from the bootstrap effect could lose to a

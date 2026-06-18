@@ -30,6 +30,10 @@ export type SessionIndexRow = {
   deletedAt: string | null;
   handoffFromSessionKey: string | null;
   handoffFromAgentId: string | null;
+  /** JSON `{url, mode, workspaceId}` of the wide preview this session last had
+   *  open, or null. Used to offer a re-open on a fresh load. See
+   *  sessionIndexSetCurrentPreview. */
+  currentPreview: string | null;
 };
 
 export type SessionIndexListOptions = {
@@ -268,6 +272,7 @@ function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
     deletedAt: row.deletedAt != null ? String(row.deletedAt) : null,
     handoffFromSessionKey: row.handoffFromSessionKey != null ? String(row.handoffFromSessionKey) : null,
     handoffFromAgentId: row.handoffFromAgentId != null ? String(row.handoffFromAgentId) : null,
+    currentPreview: row.currentPreview != null ? String(row.currentPreview) : null,
   };
 }
 
@@ -555,6 +560,35 @@ export function sessionIndexSetTitle(sessionKey: string, title: string | null): 
   db.prepare(
     `UPDATE session_index SET title = ?, pinLabel = CASE WHEN isPinned = 1 THEN ? ELSE pinLabel END, updatedAt = ? WHERE sessionKey = ?`,
   ).run(...sqlParams(title, title, ts, sessionKey));
+}
+
+/**
+ * Persist (or clear) the wide preview the operator last had open on this
+ * session, so a fresh load can offer to re-open it. `preview` is a small
+ * {url, mode, workspaceId} bag stored as JSON; pass null to clear (operator
+ * closed the pane, or the mount died). O(1) UPDATE on the PK.
+ *
+ * Plain UPDATE (no upsert): the session_start hook always creates the row
+ * first, so a write before that is a harmless no-op rather than resurrecting
+ * a soft-deleted session.
+ */
+export function sessionIndexSetCurrentPreview(
+  sessionKey: string,
+  preview: { url: string; mode?: string | null; workspaceId?: string | null } | null,
+): void {
+  if (!sessionKey) return;
+  const db = getDb();
+  const json =
+    preview && typeof preview.url === "string" && preview.url
+      ? JSON.stringify({
+          url: preview.url,
+          mode: preview.mode ?? null,
+          workspaceId: preview.workspaceId ?? null,
+        })
+      : null;
+  db.prepare(
+    "UPDATE session_index SET currentPreview = ?, updatedAt = ? WHERE sessionKey = ?",
+  ).run(...sqlParams(json, now(), sessionKey));
 }
 
 /** Record a handoff cross-link on the target session. */

@@ -2140,7 +2140,7 @@ export function useChatSync(
             }
             tool.done = true;
             tool.result = result ?? tool.result;
-            tool.isError = Boolean(p.data.error);
+            tool.isError = Boolean(p.data.isError);
             chatDebug.log("state", "tool-done", { sessionKey, runId: p.runId },
               `${name} [${toolCallId.slice(-6)}] isError=${tool.isError}`);
             if (
