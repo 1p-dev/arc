@@ -148,7 +148,7 @@ export default function UrlPreviewPane({
   const isMobile = useIsMobile();
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col bg-card">
+    <div className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-card">
       {/* Floating glass controls. Hidden on mobile -- there the chat/preview
           tab bar carries an inline refresh and the tab itself is the way back,
           so the floating pill is just clutter. */}

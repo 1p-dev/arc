@@ -1715,7 +1715,7 @@ function ChatArtifactWorkspaceView({
                     handoffFromAgentId={handoffFromAgentId}
                   />
                 </TabsContent>
-                <TabsContent value="canvas" className="mt-0 flex-1 min-h-0">
+                <TabsContent value="canvas" className="mt-0 flex-1 min-h-0 min-w-0 w-full overflow-hidden">
                   <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId || propsNamedWorkspaceId} workspacePath={workspaceTarget?.path} workspaceRequestKey={workspaceTarget?.requestKey} />
                 </TabsContent>
               </Tabs>
