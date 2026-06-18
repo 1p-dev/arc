@@ -31,8 +31,12 @@ type ConfigShape = {
   };
 };
 
-/** Resolve an agent's allowlist (allow + alsoAllow, minus deny) from a composed config. */
-function allowlistFromConfig(config: ConfigShape | null, agentId: string): Set<string> | null {
+/** Resolve an agent's allowlist (allow + alsoAllow, minus deny) from a composed config.
+ *  Exported for unit tests (drive it with resolveTools(group) output) so the reader's
+ *  ACTUAL output -- what tools_load / tools_search / the classifier consume -- is pinned,
+ *  including the invariant that main (profile:"full") is NOT treated as unclamped (which
+ *  would over-grant the coordinator-only plugin tools). */
+export function allowlistFromConfig(config: ConfigShape | null, agentId: string): Set<string> | null {
   const list = config?.agents?.list;
   if (!Array.isArray(list)) return null;
   const tools = list.find((a) => a?.id === agentId)?.tools;
