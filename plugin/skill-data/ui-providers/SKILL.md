@@ -22,13 +22,28 @@ The operator already sees the cards, so lead with what they do not show: a plan 
 
 Sign-in and ordering happen in the browser, and you cannot do them for the operator:
 
-- **Connecting / signing in** -- only OAuth / subscription sign-in (Claude, ChatGPT, xAI subs, etc.) is the operator's: that click runs in the browser and no tool can do it. For everything ELSE -- any provider that takes a pasted API key/token -- if the operator gives you the key in chat you CAN connect it yourself with the `providers` tool (`tools_load({ tools: ["providers"] })`):
-  - `available` -- the connectable catalogue (every installed provider type, read live, plus a "custom" option). `connectableByAgent: false` marks the OAuth ones you must hand to the operator.
-  - `connect` a KNOWN provider: pass `provider`=<id from `available`> + the key. Its models come from the curated catalogue. To add a SECOND account for the same provider, pass a distinct `label` (e.g. "work") -- accounts coexist and fail over.
+- **Connecting and removing** -- you own the FULL lifecycle of any API-key / custom provider (connect AND remove) with the `providers` tool (`tools_load({ tools: ["providers"] })`); the only part reserved for the operator is OAuth / subscription sign-in AND sign-out (Claude, ChatGPT, xAI subs, etc.) -- those run in the browser and no tool can do them:
+  - `available` -- the connectable catalogue (every installed provider type, read live, plus a "custom" option). `connectableByAgent: false` marks the OAuth ones: hand BOTH their connect and their removal to the operator.
+  - `connect` a KNOWN provider: pass `provider`=<id from `available`> + the key. Its models come from the curated catalogue. A distinct `label` (e.g. "work") adds a SECOND account -- accounts coexist and fail over.
   - `connect` a CUSTOM OpenAI-compatible / Ollama endpoint: pass `name` + `baseUrl` (+ `apiType`); `discover` first to show the live models, then `connect` (saved with discovery on, so the list stays live).
+  - `disconnect` -- remove a connected provider: pass `provider`=<id from `list`> (built-in or custom). It deletes the provider's row from the providers store, so the card leaves this list and the model picker LIVE. This is the ONLY correct removal: NEVER hand-edit `auth-profiles.json` / `models.json` -- that leaves the store row, so the card lingers through cache flushes and even a gateway restart (the store is what this list mirrors). For an OAuth / subscription provider, `disconnect` drops the card but the browser session stays signed in, so the full sign-out is the operator's via the card's remove control.
 
-  This is the same thing the add screen does by hand. Nobody hand-types model ids. Only ever use a key the operator gave you here -- never invent or fetch one.
+  Connect and disconnect are exactly what the add / remove screen does by hand. Nobody hand-types model ids or edits stores. Only ever use a key the operator gave you here -- never invent or fetch one.
 - **Re-ordering** -- the operator can drag the cards, and you can set the same order yourself with the `routing` tool's `set_provider_order` action. Either way it changes which provider's flagship becomes the implicit default; work out the order from what the operator describes, then apply it.
+
+## Where the credentials actually live
+
+One store, not the config file. Every credential -- a pasted API key and a browser sign-in alike -- lives in the per-agent **auth-profiles** store (`auth-profiles.json`), never in `openclaw.json`. The config's provider entry holds only the CONNECTION (base URL, API type, enabled); the secret sits in auth-profiles and the entry references it. So "where is my key" is always auth-profiles, and a raw key sitting in config is a misconfiguration to flag, not the norm.
+
+Profiles are keyed `provider:label` -- `anthropic:default`, `anthropic:work`, `zai:default`. That one shape covers both "one key site-wide" and "two Claude subscriptions": N named profiles per provider, one picked as the default (the `label` on the `providers` connect tool adds a second account; the same label overwrites). How a profile holds its secret depends on the provider:
+
+- **`api_key`** -- a pasted key, and the only type you can create (via the `providers` tool). The operator's key reaches you as a `vault:` reference so the raw key never lands in the chat transcript; the tool resolves it and stores either the key itself or a `keyRef` pointing at an env var / file.
+- **`token`** -- a static bearer token with no refresh, e.g. an Anthropic `setup-token`. May carry an `expires`.
+- **`oauth`** -- a full subscription sign-in (ChatGPT / Codex, xAI subs): `{ access, refresh, expires, accountId }`. The gateway refreshes it automatically under a file lock and writes the rotated token back. Access tokens are NEVER sent to the browser; only the parsed account (plan, email) is, which is what `providers_info` surfaces.
+
+Why one store (the "token sink"): an OAuth provider can invalidate the previous refresh token when the same account signs in from a second client, so reading from a single file stops OpenClaw and, say, Claude Code logging each other out. The same reason is why the API-key path also lands here rather than in config.
+
+When a provider is authenticated the gateway resolves in order: **auth-profiles -> env var (`<PROVIDER>_API_KEY`) -> inline config -> synthetic local (Ollama)**. A connected profile therefore wins; env and inline keys are legacy sources being folded into the one store, and are exactly the kind of "configured another way" credential `providers_info` exists to surface.
 
 ## Stale models, cooldowns, "Unknown model"
 
