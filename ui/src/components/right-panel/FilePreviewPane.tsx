@@ -5,6 +5,7 @@ import FileViewer from "@/components/workspace/FileViewer";
 import { useGateway } from "@/gateway/hooks";
 import { useJobsApi } from "@/gateway/jobsApi";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
+import { useIsMobile } from "@/hooks/use-mobile";
 import type { PreviewMode, PreviewTarget } from "./RightPanelContext";
 import { buildPreviewRefreshUrl, workspacePreviewPathsMatch } from "./preview-utils";
 
@@ -98,6 +99,7 @@ export default function FilePreviewPane({
 }: FilePreviewPaneProps) {
   const gateway = useGateway();
   const api = useJobsApi();
+  const isMobile = useIsMobile();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -257,14 +259,16 @@ export default function FilePreviewPane({
         >
           <RefreshCw className="h-3.5 w-3.5" />
         </button>
-        <button
-          type="button"
-          onClick={onToggleMode}
-          className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-          title={mode === "wide" ? "Standard view" : "Wide view"}
-        >
-          {mode === "wide" ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-        </button>
+        {!isMobile && (
+          <button
+            type="button"
+            onClick={onToggleMode}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+            title={mode === "wide" ? "Standard view" : "Wide view"}
+          >
+            {mode === "wide" ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          </button>
+        )}
         <button
           type="button"
           onClick={onClose}

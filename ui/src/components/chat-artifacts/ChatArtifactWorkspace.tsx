@@ -25,7 +25,7 @@ import {
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
 import { PanelResizeHandle } from "react-resizable-panels";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import type { ImperativePanelHandle } from "react-resizable-panels";
 import ArtifactPane from "./ArtifactPane";
 import { parseArtifacts } from "./parseArtifacts";
@@ -37,6 +37,7 @@ import {
 } from "./store";
 import type { ArtifactRecord, ArtifactUpsertInput } from "./types";
 import { RightPanel, RightPanelProvider, useRightPanel } from "@/components/right-panel";
+import { setMobilePreviewActive } from "@/lib/mobile-preview-store";
 
 import { ChatModelProvider } from "@/contexts/ChatModelContext";
 import { useGlobalVoiceSession } from "@/contexts/VoiceSessionContext";
@@ -1463,6 +1464,16 @@ function ChatArtifactWorkspaceView({
 
   const rightPanelVisible = state.mode !== "closed";
 
+  // Tell Layout when the mobile layout is showing the Preview tab full-screen
+  // so it can hide the bottom tab bar (and drop its reserved padding). The
+  // effective mobile tab is `rightPanelVisible ? mobileTab : "chat"` -- mirror
+  // that here. Reset to false on unmount so a navigate-away never leaves the
+  // bottom bar hidden.
+  useEffect(() => {
+    setMobilePreviewActive(isMobile && rightPanelVisible && mobileTab === "canvas");
+    return () => setMobilePreviewActive(false);
+  }, [isMobile, rightPanelVisible, mobileTab, setMobilePreviewActive]);
+
   // First-discovery affordance for the edge-anchored Open-panel toggle.
   // The old grey-on-white button was effectively invisible (a user's bug report). We
   // now use a brand-accent fill PLUS a pulse animation while the
@@ -1614,7 +1625,7 @@ function ChatArtifactWorkspaceView({
       <div className={cn("h-full min-h-0 min-w-0 w-full", className)}>
         <div className="h-full min-h-0 min-w-0 w-full">
           {isMobile ? (
-            <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
+            <div className="flex h-full min-h-0 flex-col overflow-hidden border border-border bg-card">
               <Tabs
                 // When the canvas has nothing open (the new-chat surface and any
                 // plain chat) there's nothing to switch to, so we hide the
@@ -1626,16 +1637,29 @@ function ChatArtifactWorkspaceView({
                 className="flex h-full min-h-0 flex-col"
               >
                 {rightPanelVisible && (
-                  <div className="flex items-center justify-end border-b border-border px-3 py-2">
-                    <TabsList className="h-8">
-                      <TabsTrigger value="chat" className="h-7 px-2 text-xs gap-1.5">
-                        <MessageSquareText className="h-3.5 w-3.5" />
-                        Chat
-                      </TabsTrigger>
-                      <TabsTrigger value="canvas" className="h-7 px-2 text-xs">
-                        Preview
-                      </TabsTrigger>
-                    </TabsList>
+                  // Flat underline tabs matching the Settings page (border-b-2,
+                  // not the rounded pill), in a shorter bar (no extra vertical
+                  // padding -- the bar height is the button height).
+                  <div className="flex items-center justify-start border-b border-border">
+                    {([
+                      { value: "chat", label: "Chat", icon: true },
+                      { value: "canvas", label: "Preview", icon: false },
+                    ] as const).map((t) => (
+                      <button
+                        key={t.value}
+                        type="button"
+                        onClick={() => setMobileTab(t.value)}
+                        className={cn(
+                          "shrink-0 flex items-center gap-1.5 px-2.5 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap",
+                          mobileTab === t.value
+                            ? "border-primary text-primary"
+                            : "border-transparent text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {t.icon && <MessageSquareText className="h-3.5 w-3.5" />}
+                        {t.label}
+                      </button>
+                    ))}
                   </div>
                 )}
                 <TabsContent value="chat" className="mt-0 flex-1 min-h-0">

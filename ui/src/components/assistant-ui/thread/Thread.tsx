@@ -558,7 +558,7 @@ const Thread = ({
     <NowProvider>
     <ThreadPrimitive.Root className="flex flex-col h-full">
     <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center border-2 border-transparent data-[dragging]:border-dashed data-[dragging]:border-primary/40 transition-colors">
-      <div className={`w-full ${squeezed ? "px-1 pt-2" : compact ? "px-3 pt-2" : "max-w-[720px] mx-auto pt-2"}`}>
+      <div className={`w-full ${squeezed ? "px-1 pt-2" : compact ? "px-1 pt-2" : "max-w-[720px] mx-auto pt-2"}`}>
         <div className="flex justify-end items-center gap-2">
           {/* Subagent toggle is meaningless until there's an actual conversation
               (no messages -> no subagents). Gating on messageCount covers every
@@ -579,7 +579,20 @@ const Thread = ({
       )}
       <ThreadPrimitive.Viewport
         ref={viewportRef}
-        className={cn("scrollbar-thin [scrollbar-gutter:stable_both-edges] flex flex-col min-h-0 transition-all duration-300 ease-out", centered ? "p-0" : squeezed ? "py-4 px-1 overflow-x-hidden" : "p-4")}
+        className={cn(
+          "scrollbar-thin flex flex-col min-h-0 transition-all duration-300 ease-out",
+          // `scrollbar-gutter: stable both-edges` reserves a scrollbar-width gutter
+          // on BOTH sides (keeps the centered desktop column symmetric). On mobile
+          // that wastes ~15px on the left for nothing, so drop it there -- the
+          // overlay scrollbar takes no space and the stream sits ~4px from the edge.
+          centered
+            ? "p-0 [scrollbar-gutter:stable_both-edges]"
+            : squeezed
+              ? "py-4 px-1 overflow-x-hidden [scrollbar-gutter:stable_both-edges]"
+              : compact
+                ? "py-4 px-1"
+                : "p-4 [scrollbar-gutter:stable_both-edges]",
+        )}
         style={{ flexGrow: centered ? 0 : 1 }}
         autoScroll={!suppressAutoScroll}
         scrollToBottomOnInitialize={!suppressAutoScroll}

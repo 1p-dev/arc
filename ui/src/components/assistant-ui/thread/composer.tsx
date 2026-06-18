@@ -593,7 +593,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   // Sending: audio sent, waiting for transcription / upload
   if (recorderState.phase === "sending") {
     return (
-      <div className={cn("px-3 relative z-30", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
+      <div className={cn("relative z-30", compact ? "px-1 pb-3 w-full" : "px-3 pb-8 w-full max-w-[795px] mx-auto")}>
         <div className="border border-border rounded-lg bg-card">
           <div className="flex items-center justify-center gap-2 px-4 py-4 text-muted-foreground">
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -607,7 +607,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   // Recording: full waveform UI
   if (recorderState.phase === "recording") {
     return (
-      <div className={cn("px-3 relative z-30", compact ? "pb-3 w-full" : "pb-8 w-full max-w-[795px] mx-auto")}>
+      <div className={cn("relative z-30", compact ? "px-1 pb-3 w-full" : "px-3 pb-8 w-full max-w-[795px] mx-auto")}>
         <div className="border border-border rounded-lg bg-card">
           <AudioRecorder
             state={recorderState}
@@ -621,7 +621,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   }
 
   return (
-    <div className={cn("relative z-30 transition-[padding] duration-300 ease-out", flat ? "px-0 w-full" : cn("px-3", compact ? "w-full" : "w-full max-w-[795px] mx-auto"))} style={{ paddingBottom: sidebarHidden ? "0px" : flat ? "env(safe-area-inset-bottom, 0px)" : `calc(${compact ? "0.75rem" : "2rem"} + env(safe-area-inset-bottom, 0px))`, ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
+    <div className={cn("relative z-30 transition-[padding] duration-300 ease-out", flat ? "px-0 w-full" : compact ? "px-1 w-full" : "px-3 w-full max-w-[795px] mx-auto")} style={{ paddingBottom: sidebarHidden ? "0px" : flat ? "env(safe-area-inset-bottom, 0px)" : `calc(${compact ? "0.75rem" : "2rem"} + env(safe-area-inset-bottom, 0px))`, ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
       {/* Composer -- fades out but holds space when voiceMode is on */}
       <div
         style={{
@@ -651,14 +651,22 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
             ? "border-t border-border"
             : cn(
                 "border border-border/80 shadow-[0_2px_8px_-2px_rgba(13,13,18,0.06)] hover:border-border focus-within:border-brand-icon/40 focus-within:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
-                queuedCount > 0 ? "rounded-b-[40px] rounded-t-none" : "rounded-[40px]",
+                // Mobile (compact) squares off the BOTTOM corners so the input
+                // docks against the bottom; the top stays rounded.
+                compact
+                  ? queuedCount > 0
+                    ? "rounded-none"
+                    : "rounded-t-[40px] rounded-b-none"
+                  : queuedCount > 0
+                    ? "rounded-b-[40px] rounded-t-none"
+                    : "rounded-[40px]",
               ),
         )}
       >
         <div className="flex flex-col flex-1 min-w-0">
           <ComposerDraftPersister draftKey={draftKey} />
           <SystemMessageGuard />
-          <div className="flex gap-2 px-3 pt-3 empty:hidden flex-wrap">
+          <div className={cn("flex gap-2 pt-3 empty:hidden flex-wrap", compact ? "px-1.5" : "px-3")}>
             <ComposerPrimitive.Attachments
               components={{
                 Image: ComposerAttachmentItem,
@@ -698,7 +706,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
            * being squeezed into the middle column between the side
            * controls.
            */}
-          <div className="flex flex-col px-3 pt-2.5 pb-2 min-w-0 gap-1">
+          <div className={cn("flex flex-col pt-2.5 pb-2 min-w-0 gap-1", compact ? "px-1.5" : "px-3")}>
             <ComposerPrimitive.Input
               placeholder={placeholder ?? "Ask anything"}
               className="w-full min-w-0 resize-none bg-transparent px-2 py-1 text-base text-foreground placeholder:text-muted-foreground outline-none"

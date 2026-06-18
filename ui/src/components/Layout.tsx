@@ -27,6 +27,7 @@ import { EasyWordmark } from "./EasyWordmark";
 import { AnthropicBurst, OpenAISwirl } from "./icons/ProviderIcons";
 import { ProviderDetailModal, providerStatusUrl } from "./ProviderDetailModal";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useMobilePreviewActive } from "@/lib/mobile-preview-store";
 import BottomTabBar, { BOTTOM_TAB_BAR_HEIGHT_PX } from "./mobile/BottomTabBar";
 import MobileMenuSheet from "./mobile/MobileMenuSheet";
 
@@ -1006,6 +1007,12 @@ export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
   const isMobile = useIsMobile();
+  // When the mobile chat/preview switcher is showing the Preview full-screen,
+  // hide the bottom tab bar and drop its reserved padding so the preview owns
+  // the whole viewport. (Set by ChatArtifactWorkspace via an external store -- it
+  // lives below this Layout's RightPanelProvider, so it can't share that context.)
+  const previewFullscreen = useMobilePreviewActive();
+  const mobilePreviewActive = isMobile && previewFullscreen;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const agents = useAgentList();
@@ -1764,7 +1771,7 @@ export default function Layout() {
           data-assist-surface={info.title}
           className={`flex-1 min-h-0 min-w-0 overflow-hidden relative z-10${assistTransitionCls}`}
           style={{
-            ...(isMobile
+            ...(isMobile && !mobilePreviewActive
               ? { paddingBottom: `calc(env(safe-area-inset-bottom) + ${BOTTOM_TAB_BAR_HEIGHT_PX}px)` }
               : undefined),
             // Site-assist squeeze: only the content area narrows; the
@@ -1796,7 +1803,7 @@ export default function Layout() {
             secondary nav, settings, and recent chats. */}
         {isMobile && (
           <>
-            <BottomTabBar onOpenMenu={() => setMobileMenuOpen(true)} />
+            {!mobilePreviewActive && <BottomTabBar onOpenMenu={() => setMobileMenuOpen(true)} />}
             <MobileMenuSheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen} />
           </>
         )}
