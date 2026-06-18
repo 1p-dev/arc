@@ -27,6 +27,7 @@ import {
   GENERIC_ASSIST_DEFINITION,
   type SiteAssistDefinition,
 } from "./schema";
+import { useIsMobile } from "@/hooks/use-mobile";
 
 export type AssistSurface = "page" | "tab" | "modal";
 export type ResolvedPresentation = "push" | "squeeze" | "overlay";
@@ -263,6 +264,12 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
   sessionKeyRef.current = sessionKey;
   const [userWidthPx, setUserWidthPx] = useState<number | undefined>(() => loadStored().widthPx);
   const [isResizing, setIsResizing] = useState(false);
+  // Site assist is desktop-only for now. The floating button and the panel
+  // already bail on mobile, but the auto-open still flips `isOpen` true and the
+  // squeeze/push offset shoves the page sideways -- leaving cramped content and
+  // a blank gutter where the (hidden) panel would be. Gate the offsets and the
+  // auto-open on this.
+  const isMobile = useIsMobile();
 
   const register = useCallback((def: SiteAssistDefinition, surface: AssistSurface) => {
     const entry: RegistryEntry = { uid: nextUid++, def, surface };
@@ -290,8 +297,8 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
   // Operator-chosen width (drag-resize, persisted) wins over the active
   // definition's preset.
   const widthPx = clampPanelWidth(userWidthPx ?? PANEL_WIDTHS_PX[activeDefinition.panel?.width ?? "md"]);
-  const shellOffsetPx = isOpen && presentation === "push" ? widthPx : 0;
-  const mainOffsetPx = isOpen && presentation === "squeeze" ? widthPx : 0;
+  const shellOffsetPx = !isMobile && isOpen && presentation === "push" ? widthPx : 0;
+  const mainOffsetPx = !isMobile && isOpen && presentation === "squeeze" ? widthPx : 0;
 
   const setPanelWidthPx = useCallback((px: number, opts?: { persist?: boolean }) => {
     const clamped = clampPanelWidth(px);
@@ -334,6 +341,7 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
   }, [open, close]);
 
   useEffect(() => {
+    if (isMobile) return; // assist disabled on mobile -- never auto-open
     if (!autoOpenDefinition) {
       autoOpenSuppressedRef.current = false;
       // An auto-opened panel follows its surface: leaving the area closes it,
@@ -355,7 +363,7 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
     autoOpenedRef.current = true;
     setPanelMode(sessionKeyRef.current ? "chat" : "greeter");
     setIsOpen(true);
-  }, [autoOpenDefinition]);
+  }, [autoOpenDefinition, isMobile]);
 
   const activeDefinitionRef = useRef(activeDefinition);
   activeDefinitionRef.current = activeDefinition;
