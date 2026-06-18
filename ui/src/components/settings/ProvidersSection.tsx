@@ -405,10 +405,18 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
   );
 
   useEffect(() => {
-    if (status === "connected") {
+    if (status !== "connected") return;
+    void loadProviders();
+    // A provider can be connected / removed from OTHER surfaces too: the
+    // add-provider modal, the agent `providers` tool, an auth flush, or a second
+    // browser tab. Those emit `config.changed` (the gateway's catalogue-changed
+    // broadcast). The model picker already listens for it; this list must too,
+    // or it goes stale until a manual reload even though the picker updated.
+    const unsub = gw.on("config.changed", () => {
       void loadProviders();
-    }
-  }, [status, loadProviders]);
+    });
+    return () => unsub();
+  }, [status, gw, loadProviders]);
 
   const confirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
