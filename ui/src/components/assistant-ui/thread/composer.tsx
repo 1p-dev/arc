@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ModelMenuPopover } from "@/components/chat/ModelMenuPopover";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
 import { ContextUsageIndicator } from "@/components/chat/ContextUsageIndicator";
@@ -406,16 +407,21 @@ const SystemMessageGuard = () => {
 export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall, onComposeActivity }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean; onComposeActivity?: () => void }) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const isMobile = useIsMobile();
+  // When the OS keyboard is open on mobile, the bottom safe-area inset (the home
+  // indicator strip) sits behind the keyboard, so reserving for it just leaves a
+  // wasted blank row above the keyboard. Drop the composer's bottom padding then
+  // so the input sits flush on the keyboard. Only non-zero on iOS, so this is a
+  // no-op in a desktop responsive view.
+  const keyboardOpen = useKeyboardOpen();
   // Squeezed side chats (wide preview, the site-assist panel) always use the
   // flat composer -- Thread publishes `squeezed` via CompactLayoutContext.
   const squeezed = useContext(CompactLayoutContext);
-  // On phones, once the conversation has started (the thread has messages), the
-  // composer drops to an edge-to-edge flat bar: no side padding, no radius, top
-  // border only, no gap below. While the thread is still empty (incl. the mobile
-  // homepage, which isn't "centered") it keeps the original rounded card, and
-  // animates down into the flat position when the page populates. (Same flat
-  // treatment the sidebar-hidden embed and squeezed side chats always use.)
-  const flat = sidebarHidden || squeezed || (isMobile && !!started);
+  // On phones the composer is always the edge-to-edge flat bar (no side padding,
+  // no radius, top border only, no gap below). It's docked at the bottom in every
+  // state -- new chat and active stream alike -- so it matches the stream page
+  // rather than switching between a rounded pill and a bar. (Same flat treatment
+  // the sidebar-hidden embed and squeezed side chats always use.)
+  const flat = sidebarHidden || squeezed || isMobile;
   const composerRef = useRef<HTMLFormElement>(null);
   const [recorderState, recorderControls] = useAudioRecorder();
   const audioCtx = useAudioRecording();
@@ -621,7 +627,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   }
 
   return (
-    <div className={cn("relative z-30 transition-[padding] duration-300 ease-out", flat ? "px-0 w-full" : compact ? "px-1 w-full" : "px-3 w-full max-w-[795px] mx-auto")} style={{ paddingBottom: sidebarHidden ? "0px" : flat ? "env(safe-area-inset-bottom, 0px)" : `calc(${compact ? "0.75rem" : "2rem"} + env(safe-area-inset-bottom, 0px))`, ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
+    <div className={cn("relative z-30 transition-[padding] duration-300 ease-out", flat ? "px-0 w-full" : compact ? "px-1 w-full" : "px-3 w-full max-w-[795px] mx-auto")} style={{ paddingBottom: isMobile && keyboardOpen ? "0px" : sidebarHidden ? "0px" : flat ? "0px" : compact ? "0px" : `calc(2rem + env(safe-area-inset-bottom, 0px))`, ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
       {/* Composer -- fades out but holds space when voiceMode is on */}
       <div
         style={{
@@ -651,15 +657,14 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
             ? "border-t border-border"
             : cn(
                 "border border-border/80 shadow-[0_2px_8px_-2px_rgba(13,13,18,0.06)] hover:border-border focus-within:border-brand-icon/40 focus-within:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
-                // Mobile (compact) squares off the BOTTOM corners so the input
-                // docks against the bottom; the top stays rounded.
-                compact
-                  ? queuedCount > 0
-                    ? "rounded-none"
-                    : "rounded-t-[40px] rounded-b-none"
-                  : queuedCount > 0
-                    ? "rounded-b-[40px] rounded-t-none"
-                    : "rounded-[40px]",
+                // Floating pill -- fully rounded. When messages are queued the
+                // panel sits directly above, so square the TOP to butt against
+                // it. Docked mobile chats take the `flat` branch above; this
+                // non-flat path is the not-started homepage composer, which
+                // floats and should stay a clean pill on mobile too.
+                queuedCount > 0
+                  ? "rounded-b-[40px] rounded-t-none"
+                  : "rounded-[40px]",
               ),
         )}
       >

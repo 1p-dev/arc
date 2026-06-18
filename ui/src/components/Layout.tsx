@@ -28,6 +28,7 @@ import { AnthropicBurst, OpenAISwirl } from "./icons/ProviderIcons";
 import { ProviderDetailModal, providerStatusUrl } from "./ProviderDetailModal";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useMobilePreviewActive } from "@/lib/mobile-preview-store";
+import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import BottomTabBar, { BOTTOM_TAB_BAR_HEIGHT_PX } from "./mobile/BottomTabBar";
 import MobileMenuSheet from "./mobile/MobileMenuSheet";
 
@@ -1013,6 +1014,14 @@ export default function Layout() {
   // lives below this Layout's RightPanelProvider, so it can't share that context.)
   const previewFullscreen = useMobilePreviewActive();
   const mobilePreviewActive = isMobile && previewFullscreen;
+  // Hide the bottom tab bar while the OS keyboard is open on mobile (the host
+  // moves the composer up itself; the bar would otherwise float over the
+  // keyboard). keyboardOpen is focus-based, so gate it on isMobile -- desktop
+  // focuses text fields without a keyboard. The <main> padding (below) also
+  // drops its bar reservation and safe-area inset when keyboardOpen, so the
+  // composer sits flush on the keyboard with no empty band.
+  const keyboardOpen = useKeyboardOpen();
+  const hideBottomBar = mobilePreviewActive || (isMobile && keyboardOpen);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const agents = useAgentList();
@@ -1777,17 +1786,20 @@ export default function Layout() {
           data-assist-surface={info.title}
           className={`flex-1 min-h-0 min-w-0 overflow-hidden relative z-10${assistTransitionCls}`}
           style={{
-            // Reserve space for the bottom tab bar on mobile. When the
-            // fullscreen Preview tab is active the bar slides away, so we drop
-            // its 64px reservation (keeping the safe-area inset) -- animated, so
-            // the content expands in sync with the bar sliding down. The inline
-            // transition is mobile-only so it never overrides the desktop
+            // Reserve space for the bottom tab bar on mobile. Drop the 64px
+            // reservation whenever the bar is hidden (fullscreen Preview, or the
+            // keyboard is open). With the keyboard open also drop the safe-area
+            // inset -- the home indicator is behind the keyboard -- so the
+            // composer sits flush on top of the keyboard with no empty band. The
+            // inline transition is mobile-only so it never overrides the desktop
             // assist margin-right transition (assistTransitionCls).
-            paddingBottom: isMobile
-              ? mobilePreviewActive
-                ? "env(safe-area-inset-bottom)"
-                : `calc(env(safe-area-inset-bottom) + ${BOTTOM_TAB_BAR_HEIGHT_PX}px)`
-              : undefined,
+            paddingBottom: !isMobile
+              ? undefined
+              : keyboardOpen
+                ? "0px"
+                : mobilePreviewActive
+                  ? "env(safe-area-inset-bottom)"
+                  : `calc(env(safe-area-inset-bottom) + ${BOTTOM_TAB_BAR_HEIGHT_PX}px)`,
             // Site-assist squeeze: only the content area narrows; the
             // topbar and sidebar keep their full width.
             marginRight: assistMainOffsetPx ? `${assistMainOffsetPx}px` : undefined,
@@ -1822,7 +1834,7 @@ export default function Layout() {
           <>
             {/* Kept mounted while previewing so it can slide down (and bounce
                 back) rather than vanish. */}
-            <BottomTabBar onOpenMenu={() => setMobileMenuOpen(true)} collapsed={mobilePreviewActive} />
+            <BottomTabBar onOpenMenu={() => setMobileMenuOpen(true)} collapsed={hideBottomBar} />
             <MobileMenuSheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen} />
           </>
         )}
