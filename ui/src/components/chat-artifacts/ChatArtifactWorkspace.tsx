@@ -1,6 +1,6 @@
 import { type Dispatch, type ReactNode, useCallback, useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ChevronLeft, ChevronRight, MessageSquareText } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageSquareText, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { useJobsApi, type WorkspaceRef } from "@/gateway/jobsApi";
 import Thread from "@/components/assistant-ui/thread";
@@ -1474,6 +1474,14 @@ function ChatArtifactWorkspaceView({
     return () => setMobilePreviewActive(false);
   }, [isMobile, rightPanelVisible, mobileTab, setMobilePreviewActive]);
 
+  // Mobile preview chrome: when the Preview tab is showing a file/URL preview,
+  // the floating controls pill is hidden (see the panes) and refresh moves to
+  // an inline icon on the right of the tab bar; the container also drops its
+  // border so the preview fills the screen edge-to-edge.
+  const previewTabActive = rightPanelVisible && mobileTab === "canvas";
+  const showInlineRefresh =
+    previewTabActive && state.mode === "active" && (state.tool === "preview" || state.tool === "url-preview");
+
   // First-discovery affordance for the edge-anchored Open-panel toggle.
   // The old grey-on-white button was effectively invisible (a user's bug report). We
   // now use a brand-accent fill PLUS a pulse animation while the
@@ -1625,7 +1633,7 @@ function ChatArtifactWorkspaceView({
       <div className={cn("h-full min-h-0 min-w-0 w-full", className)}>
         <div className="h-full min-h-0 min-w-0 w-full">
           {isMobile ? (
-            <div className="flex h-full min-h-0 flex-col overflow-hidden border border-border bg-card">
+            <div className={cn("flex h-full min-h-0 flex-col overflow-hidden bg-card border", previewTabActive ? "border-transparent" : "border-border")}>
               <Tabs
                 // When the canvas has nothing open (the new-chat surface and any
                 // plain chat) there's nothing to switch to, so we hide the
@@ -1640,26 +1648,42 @@ function ChatArtifactWorkspaceView({
                   // Flat underline tabs matching the Settings page (border-b-2,
                   // not the rounded pill), in a shorter bar (no extra vertical
                   // padding -- the bar height is the button height).
-                  <div className="flex items-center justify-start border-b border-border">
-                    {([
-                      { value: "chat", label: "Chat", icon: true },
-                      { value: "canvas", label: "Preview", icon: false },
-                    ] as const).map((t) => (
+                  <div className="flex items-center justify-between border-b border-border">
+                    <div className="flex items-center">
+                      {([
+                        { value: "chat", label: "Chat", icon: true },
+                        { value: "canvas", label: "Preview", icon: false },
+                      ] as const).map((t) => (
+                        <button
+                          key={t.value}
+                          type="button"
+                          onClick={() => setMobileTab(t.value)}
+                          className={cn(
+                            "shrink-0 flex items-center gap-1.5 px-2.5 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap",
+                            mobileTab === t.value
+                              ? "border-primary text-primary"
+                              : "border-transparent text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          {t.icon && <MessageSquareText className="h-3.5 w-3.5" />}
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+                    {/* Inline refresh -- replaces the floating controls pill on
+                        mobile (the pill is hidden in the panes). Reloads the
+                        active file/URL preview via the shared refresh nonce. */}
+                    {showInlineRefresh && (
                       <button
-                        key={t.value}
                         type="button"
-                        onClick={() => setMobileTab(t.value)}
-                        className={cn(
-                          "shrink-0 flex items-center gap-1.5 px-2.5 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap",
-                          mobileTab === t.value
-                            ? "border-primary text-primary"
-                            : "border-transparent text-muted-foreground hover:text-foreground",
-                        )}
+                        onClick={refreshPreview}
+                        title="Refresh preview"
+                        aria-label="Refresh preview"
+                        className="shrink-0 flex items-center justify-center px-3 py-2.5 text-muted-foreground transition-colors hover:text-foreground"
                       >
-                        {t.icon && <MessageSquareText className="h-3.5 w-3.5" />}
-                        {t.label}
+                        <RefreshCw className="h-4 w-4" />
                       </button>
-                    ))}
+                    )}
                   </div>
                 )}
                 <TabsContent value="chat" className="mt-0 flex-1 min-h-0">

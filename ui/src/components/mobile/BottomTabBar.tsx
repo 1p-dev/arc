@@ -69,9 +69,12 @@ const TABS: TabDef[] = [
 
 export interface BottomTabBarProps {
   onOpenMenu: () => void;
+  /** Slides the bar down out of view (mobile fullscreen preview). Kept mounted
+   *  so the slide animates; pointer events are disabled while hidden. */
+  collapsed?: boolean;
 }
 
-export default function BottomTabBar({ onOpenMenu }: BottomTabBarProps) {
+export default function BottomTabBar({ onOpenMenu, collapsed = false }: BottomTabBarProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const haptic = useHaptic();
@@ -108,7 +111,12 @@ export default function BottomTabBar({ onOpenMenu }: BottomTabBarProps) {
   return (
     <nav
       aria-label="Primary navigation"
-      className="fixed bottom-0 left-0 right-0 z-40 border-t border-border/60 bg-background/80 backdrop-blur-xl supports-[backdrop-filter]:bg-background/70"
+      // Slides down out of view (translate-y-full) when collapsed, with a
+      // back-out easing so it bounces back up on reveal. Matches the topbar,
+      // which slides up at the same time.
+      className={`fixed bottom-0 left-0 right-0 z-40 border-t border-border/60 bg-background/80 backdrop-blur-xl supports-[backdrop-filter]:bg-background/70 transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
+        collapsed ? "translate-y-full pointer-events-none" : ""
+      }`}
       style={{
         paddingBottom: "env(safe-area-inset-bottom)",
       }}

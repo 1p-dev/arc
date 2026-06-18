@@ -1420,7 +1420,13 @@ export default function Layout() {
        * readable on a dark color and flips to dark on a light color.
        */}
       <header
-        className={`${topbarIsDark ? "topbar-dark" : "topbar-light"} relative h-[var(--topbar-height)] shrink-0 border-b border-border flex items-center px-4 md:px-6 gap-3 md:gap-4 z-30`}
+        // On mobile, while the fullscreen Preview tab is active, the topbar
+        // slides up out of view: animating margin-top to minus its own height
+        // moves it off-screen AND reclaims its space in a single transition, so
+        // the content fills in behind it. A back-out easing gives a small
+        // overshoot "bounce" when Chat reveals it again (invisible on the way
+        // out). The bottom tab bar slides down at the same time.
+        className={`${topbarIsDark ? "topbar-dark" : "topbar-light"} relative h-[var(--topbar-height)] shrink-0 border-b border-border flex items-center px-4 md:px-6 gap-3 md:gap-4 z-30 transition-[margin-top] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]${mobilePreviewActive ? " mt-[calc(var(--topbar-height)*-1)]" : ""}`}
         style={{ background: topbarBackground }}
       >
         {/*
@@ -1771,12 +1777,23 @@ export default function Layout() {
           data-assist-surface={info.title}
           className={`flex-1 min-h-0 min-w-0 overflow-hidden relative z-10${assistTransitionCls}`}
           style={{
-            ...(isMobile && !mobilePreviewActive
-              ? { paddingBottom: `calc(env(safe-area-inset-bottom) + ${BOTTOM_TAB_BAR_HEIGHT_PX}px)` }
-              : undefined),
+            // Reserve space for the bottom tab bar on mobile. When the
+            // fullscreen Preview tab is active the bar slides away, so we drop
+            // its 64px reservation (keeping the safe-area inset) -- animated, so
+            // the content expands in sync with the bar sliding down. The inline
+            // transition is mobile-only so it never overrides the desktop
+            // assist margin-right transition (assistTransitionCls).
+            paddingBottom: isMobile
+              ? mobilePreviewActive
+                ? "env(safe-area-inset-bottom)"
+                : `calc(env(safe-area-inset-bottom) + ${BOTTOM_TAB_BAR_HEIGHT_PX}px)`
+              : undefined,
             // Site-assist squeeze: only the content area narrows; the
             // topbar and sidebar keep their full width.
             marginRight: assistMainOffsetPx ? `${assistMainOffsetPx}px` : undefined,
+            ...(isMobile
+              ? { transition: "padding-bottom 300ms cubic-bezier(0.34, 1.56, 0.64, 1)" }
+              : null),
           }}
         >
           <PluginBanner />
@@ -1803,7 +1820,9 @@ export default function Layout() {
             secondary nav, settings, and recent chats. */}
         {isMobile && (
           <>
-            {!mobilePreviewActive && <BottomTabBar onOpenMenu={() => setMobileMenuOpen(true)} />}
+            {/* Kept mounted while previewing so it can slide down (and bounce
+                back) rather than vanish. */}
+            <BottomTabBar onOpenMenu={() => setMobileMenuOpen(true)} collapsed={mobilePreviewActive} />
             <MobileMenuSheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen} />
           </>
         )}
