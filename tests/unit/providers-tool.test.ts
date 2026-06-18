@@ -140,4 +140,20 @@ describe("providers tool", () => {
     )?.baseUrl;
     expect(base).toBe("https://api.z.ai/api/paas/v4");
   });
+
+  it("disconnect removes a connected provider via providers.delete (not by editing files)", async () => {
+    const res = await run({ action: "disconnect", provider: "anthropic" });
+    expect(res.status).toBe("ok");
+    expect(res.id).toBe("anthropic");
+    const del = requests.find((r) => r.method === "providers.delete");
+    expect(del, "must call providers.delete").toBeTruthy();
+    expect(del?.params.id).toBe("anthropic");
+  });
+
+  it("disconnect errors (and never deletes) when the id isn't connected", async () => {
+    const res = await run({ action: "disconnect", provider: "ghost-id" });
+    expect(res.status).toBe("error");
+    expect(res.error).toBe("not_found");
+    expect(requests.find((r) => r.method === "providers.delete")).toBeUndefined();
+  });
 });

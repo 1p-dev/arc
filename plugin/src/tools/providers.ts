@@ -106,19 +106,19 @@ export function createProvidersTool() {
     name: "providers",
     label: "Connect AI providers (discover models + connect with a key)",
     description:
-      "Connect an AI provider for the operator using a key THEY supply in this chat (never invent or look up a key). action=list (default): the providers already connected. action=available: the connectable provider CATALOGUE -- every installed provider type (incl. not-yet-connected) + a 'custom' OpenAI-compatible/Ollama option; check this first to choose. action=discover: given baseUrl (+ apiKey, apiType), fetch a CUSTOM endpoint's live model list (writes nothing) so you can show it. action=connect: connect a provider with the operator's key. TWO connect shapes: (a) a KNOWN provider -- pass `provider` (an id from available, e.g. 'anthropic', 'xai', 'zai'); its models come from the curated catalogue. (b) a CUSTOM endpoint -- pass `name` + `baseUrl` (+ apiType); discover first, then connect. The key is stored in auth-profiles, never in config. MULTIPLE ACCOUNTS of one provider: pass a distinct `label` per account (e.g. 'work', 'personal') -- they coexist and fail over; same label overwrites. OAuth/subscription providers (browser sign-in) can't be connected here -- tell the operator to use Settings -> Providers. Main/owner only.",
+      "Connect an AI provider for the operator using a key THEY supply in this chat (never invent or look up a key). action=list (default): the providers already connected. action=available: the connectable provider CATALOGUE -- every installed provider type (incl. not-yet-connected) + a 'custom' OpenAI-compatible/Ollama option; check this first to choose. action=discover: given baseUrl (+ apiKey, apiType), fetch a CUSTOM endpoint's live model list (writes nothing) so you can show it. action=connect: connect a provider with the operator's key. TWO connect shapes: (a) a KNOWN provider -- pass `provider` (an id from available, e.g. 'anthropic', 'xai', 'zai'); its models come from the curated catalogue. (b) a CUSTOM endpoint -- pass `name` + `baseUrl` (+ apiType); discover first, then connect. The key is stored in auth-profiles, never in config. MULTIPLE ACCOUNTS of one provider: pass a distinct `label` per account (e.g. 'work', 'personal') -- they coexist and fail over; same label overwrites. action=disconnect: remove a connected provider -- pass `provider`=<id> (any id shown by action=list, including custom ones); it's removed from the providers store and drops off the providers list + model picker live. Use this instead of editing config/profile files by hand. OAuth/subscription providers (browser sign-in) can't be connected here -- tell the operator to use Settings -> Providers. Main/owner only.",
     parameters: {
       type: "object",
       properties: {
         action: {
           type: "string",
-          enum: ["list", "available", "discover", "connect"],
+          enum: ["list", "available", "discover", "connect", "disconnect"],
           description: "What to do. Defaults to 'list'.",
         },
         provider: {
           type: "string",
           description:
-            "connect (known provider): the provider id from `available` (e.g. 'anthropic', 'xai', 'zai', 'openrouter'). Connects that brand with the operator's key; its models come from the curated catalogue. Omit for a custom endpoint (use name+baseUrl instead).",
+            "connect (known provider): the provider id from `available` (e.g. 'anthropic', 'xai', 'zai', 'openrouter'). Connects that brand with the operator's key; its models come from the curated catalogue. Omit for a custom endpoint (use name+baseUrl instead). disconnect: the id of the provider to remove (any id from action=list, custom ids included).",
         },
         label: {
           type: "string",
@@ -297,6 +297,43 @@ export function createProvidersTool() {
               baseUrl: conn.baseUrl,
               api: conn.api,
               note: "Connected. The model list is discovered live and appears within seconds.",
+            });
+          }
+          case "disconnect": {
+            // Remove a connected provider the SAME way the Settings UI does --
+            // delete its providers-store row (providers.delete). That makes it
+            // drop off the providers list + model picker live (the gateway
+            // broadcasts the catalogue-changed signal). Never hand-edit the
+            // profile/config stores for this. The id is whatever action=list
+            // shows (built-in or custom).
+            const targetId =
+              (typeof params.provider === "string" ? params.provider.trim() : "") ||
+              (typeof params.name === "string" ? params.name.trim() : "");
+            if (!targetId) {
+              return err(
+                "invalid_params",
+                "disconnect needs `provider` -- the id of the provider to remove (see action=list).",
+              );
+            }
+            const outcome = await withLoopbackGateway(async (client) => {
+              const listed = await client.request<{ providers?: Array<Record<string, unknown>> }>(
+                "providers.list",
+                {},
+              );
+              const exists = (listed?.providers ?? []).some((p) => String(p.id) === targetId);
+              if (!exists) return { found: false as const };
+              await client.request("providers.delete", { id: targetId });
+              return { found: true as const };
+            });
+            if (!outcome.found) {
+              return err(
+                "not_found",
+                `No connected provider with id "${targetId}". Use action=list to see the exact ids.`,
+              );
+            }
+            return ok({
+              id: targetId,
+              note: "Disconnected: removed from the providers store, so it drops off the providers list and model picker live (no reload). The operator's stored key is left inert in auth-profiles -- a re-connect overwrites it, or the operator can clear it in Settings -> Providers.",
             });
           }
           default:
