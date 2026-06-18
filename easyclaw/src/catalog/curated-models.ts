@@ -32,9 +32,9 @@
 // picker) and description (expandable detail in the model adder). These flow
 // through the injected config rows / catalog hooks onto the gateway model
 // catalogue and out over the wire, so the UI no longer needs a hand-synced
-// id-keyed metadata map for curated models (ui/src/components/modelMeta.ts
-// remains only as a fallback for uncurated providers, e.g. Google discovery
-// rows and the dev echo provider).
+// id-keyed metadata map for curated models (the old ui/src/components/modelMeta.ts
+// was deleted on 2026-06-18 -- uncurated / discovery / dev-fake rows simply show
+// name + context, which is the intended behaviour).
 //
 // `capabilities` grades a model per routing role (see the gateway's
 // src/agents/routing/roles.ts). Absent role = unknown = allowed without
@@ -329,7 +329,7 @@ const ANTHROPIC: CuratedModel[] = [
     tokenUsage: "average",
     tagline: "Flagship-class quality at mid-tier cost",
     description:
-      "Sonnet 4.6 (17 Feb 2026): matches older Opus-class quality on long-horizon coding, with a big computer-use jump (72.5% OSWorld-Verified). 1M-token context (beta), priced from $3/$15. Often preferred over the previous Opus.",
+      "Sonnet 4.6 (17 Feb 2026): matches older Opus-class quality on long-horizon coding, with a big computer-use jump (72.5% OSWorld-Verified). 1M-token context, priced from $3/$15. Often preferred over the previous Opus.",
   },
   {
     id: "claude-haiku-4-5-20251001",

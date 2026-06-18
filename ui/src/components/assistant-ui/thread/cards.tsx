@@ -17,7 +17,6 @@ import {
 import { useAgentList, useConnectedModels, type ModelChoice } from "@/monitors/hooks";
 import { useChatModelOptional, useChatModelSendRef } from "@/contexts/ChatModelContext";
 import { groupModelsByFamily, resolveProviderFamily, compareOllamaModels, compareModelsByRelease } from "@/components/modelProviders";
-import { getModelMeta } from "@/components/modelMeta";
 import { isModelFresh } from "@/components/ModelPickerModal";
 import { classifyLLMError, describeLLMError, isProviderSideFailure } from "@/lib/llm-error-classifier";
 import { EasyGatewayOkHeader } from "@/components/chat/EasyGatewayOkHeader";
@@ -339,9 +338,7 @@ function pickSwitchTargets(
   failedProvider: string | undefined,
 ): ModelChoice[] {
   const failedFamily = failedProvider ? resolveProviderFamily(failedProvider).id : undefined;
-  const enriched = models
-    .filter(isModelFresh)
-    .map((m) => (m.releasedAt ? m : { ...m, releasedAt: getModelMeta(m)?.releasedAt }));
+  const enriched = models.filter(isModelFresh);
   const out: ModelChoice[] = [];
   for (const { family, models: famModels } of groupModelsByFamily(enriched)) {
     if (failedFamily && family.id === failedFamily) continue;

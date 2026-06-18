@@ -3,8 +3,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X, Search, Check, Brain, Shield, Globe, Key, Plus, AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
-import { groupModelsByFamily, resolveProviderFamily, displayModelName, compareOllamaModels, isSubscriptionServed } from "@/components/modelProviders";
-import { getModelMeta, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelMeta";
+import { groupModelsByFamily, resolveProviderFamily, displayModelName, compareOllamaModels, isSubscriptionServed, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelProviders";
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ProviderLogo } from "@/components/ProviderLogo";
@@ -696,7 +695,7 @@ export function ModelPickerModal({
                       // "+" column is disabled -- row click (info) still works.
                       const notChat = m.capabilities?.chat === "unsupported";
                       const subscription = isSubscriptionServed(m.provider, providerMetaMap.get(m.provider)?.type);
-                      const meta = getModelMeta(m);
+                      const meta = m;
                       return (
                         <div
                           key={m.id}

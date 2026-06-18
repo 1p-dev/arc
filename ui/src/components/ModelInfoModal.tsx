@@ -2,8 +2,7 @@ import { createPortal } from "react-dom";
 import { useEffect } from "react";
 import { Info, X } from "lucide-react";
 import { ModelCapabilityBadges, describeModelCapabilities } from "@/components/ModelCapabilityBadges";
-import { getModelMeta, formatReleaseDate } from "@/components/modelMeta";
-import { displayModelName } from "@/components/modelProviders";
+import { displayModelName, formatReleaseDate } from "@/components/modelProviders";
 import { formatContextWindow } from "@/components/ModelPickerModal";
 import type { ModelChoice } from "@/monitors/hooks";
 
@@ -54,7 +53,7 @@ export function ModelInfoModal({
   subscription?: boolean;
   onClose: () => void;
 }) {
-  const meta = getModelMeta(model);
+  const meta = model;
   const details = describeModelCapabilities({
     capabilities: model.capabilities,
     tokenUsage: model.tokenUsage,

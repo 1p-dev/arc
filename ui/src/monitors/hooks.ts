@@ -300,11 +300,11 @@ export interface ModelChoice {
    *  Absent role = unknown = allowed without a badge. Drives the red
    *  "may be unsuitable" warnings in routing chain editors. */
   capabilities?: Record<string, "native" | "limited" | "unsupported">;
-  /** One-liner from the curated catalogue, shown under the model in pickers.
-   *  Falls back to the local modelMeta map when absent. */
+  /** One-liner from the curated catalogue, over the wire, shown under the model
+   *  in pickers. Sole source now (the local modelMeta fallback was deleted). */
   tagline?: string;
-  /** Longer detail from the curated catalogue, shown in the model adder.
-   *  Falls back to the local modelMeta map when absent. */
+  /** Longer detail from the curated catalogue, over the wire, shown in the model
+   *  adder. Sole source now (the local modelMeta fallback was deleted). */
   description?: string;
   /** The provider's default pick; routing leads with it when nothing is set. */
   recommended?: boolean;

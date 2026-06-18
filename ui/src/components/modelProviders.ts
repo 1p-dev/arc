@@ -251,3 +251,33 @@ export function compareModelsByRelease(
   if (diff !== 0) return diff;
   return 0; // stable
 }
+
+// ---------------------------------------------------------------------------
+// Model display helpers (relocated from the deleted modelMeta.ts). The gateway
+// catalogue is now the sole source of per-model metadata -- tagline /
+// description / releasedAt arrive over the wire on each ModelChoice. These are
+// the remaining pure presentation helpers that aren't data.
+// ---------------------------------------------------------------------------
+
+// Shown on models whose catalogue entry has `reasoning === false`. These lack a
+// thinking/reasoning mode, so they are a poor fit for general agentic work
+// (planning, long tool-use loops) even when capable on narrow coding tasks.
+export const NON_REASONING_AGENTIC_WARNING =
+  "No reasoning mode -- weak for general agentic use. Best kept for specific coding or single-shot tasks.";
+
+/**
+ * Format an ISO release date for display.
+ *  - "long"  -> "28 May 2026"  (adder detail)
+ *  - "short" -> "May 2026"      (compact chip)
+ * Returns "" for a missing/unparseable date. Uses UTC so the day doesn't shift.
+ */
+export function formatReleaseDate(iso: string | undefined, style: "long" | "short" = "long"): string {
+  if (!iso) return "";
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return "";
+  const [, y, mo, d] = m;
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const month = months[Number(mo) - 1] ?? "";
+  if (style === "short") return `${month} ${y}`;
+  return `${Number(d)} ${month} ${y}`;
+}
