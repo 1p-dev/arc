@@ -32,6 +32,12 @@ interface ProviderDef {
   /** For api-key providers: the env var to inject via config.patch. */
   envVar?: string;
   placeholder?: string;
+  /** For api-key providers: a caveat shown in the enter-key modal, rendered in a
+   *  warning box like CostWarning (e.g. a per-key usage limit). */
+  apiKeyWarning?: string;
+  /** For api-key providers: a "where to get your key" link + guidance shown in
+   *  the enter-key modal (where to create an account and find the API key). */
+  apiKeyHelp?: { url: string; linkText: string; hint?: string };
   /** For paste-token providers: the auth provider name for onboard.auth.token. */
   tokenProvider?: string;
   tokenHint?: string;
@@ -220,6 +226,13 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     placeholder: "Z.AI API key",
     defaultModel: "zai/glm-5",
     connect: { type: "openai_compat" },
+    apiKeyWarning:
+      "Each Z.AI API key can be used on one instance only. Use a separate key for each instance you connect.",
+    apiKeyHelp: {
+      url: "https://z.ai",
+      linkText: "Create a Z.AI account",
+      hint: "then click the API link in the top right of the page to create your key.",
+    },
   },
 ];
 
@@ -1210,6 +1223,30 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                     className={inputCls + " font-mono"}
                   />
                 </div>
+              )}
+
+              {selected.apiKeyWarning && (
+                <div className="flex gap-2.5 rounded-lg border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] px-3.5 py-3">
+                  <AlertTriangle className="w-4 h-4 text-[hsl(var(--status-warn))] shrink-0 mt-0.5" />
+                  <p className="text-xs text-amber-900 dark:text-amber-200/80 leading-relaxed">
+                    {selected.apiKeyWarning}
+                  </p>
+                </div>
+              )}
+
+              {selected.apiKeyHelp && (
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  <a
+                    href={selected.apiKeyHelp.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                  >
+                    {selected.apiKeyHelp.linkText}
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                  {selected.apiKeyHelp.hint && <>{" "}{selected.apiKeyHelp.hint}</>}
+                </p>
               )}
 
               <div className="space-y-2">
