@@ -8,6 +8,7 @@ import {
   discoverOpenAICompatibleLocalModels,
 } from "../models-config.providers.discovery.js";
 import { resolvePiCredentialMapFromStore } from "../pi-auth-credentials.js";
+import { emitCatalogChanged } from "./events.js";
 import { type ProviderRecord, readProviders } from "./store.js";
 
 const log = createSubsystemLogger("providers-discovery");
@@ -189,6 +190,12 @@ export function refreshProviderDiscovery(opts?: {
       } catch {
         // best-effort: a failed invalidation just defers to the next flush.
       }
+      // A discovery=true provider's live model list just landed -- tell connected
+      // UIs to refetch so the new models appear without a page reload. The connect
+      // already emitted once, but discovery is async and usually lands a beat
+      // later (or after a cold-cache retry), so this is the follow-up that makes
+      // custom OpenAI-compatible endpoints show their models live.
+      emitCatalogChanged("discovery");
     }
   })();
   const done = refreshInFlight;

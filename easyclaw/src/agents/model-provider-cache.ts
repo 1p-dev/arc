@@ -17,6 +17,7 @@
 // alongside this (see plugin easy-models cache + UI invalidateProvider*).
 
 import { clearRuntimeAuthProfileStoreSnapshots } from "./auth-profiles/store.js";
+import { emitCatalogChanged } from "./providers/events.js";
 import { resetModelCatalogCache } from "./model-catalog.js";
 import { clearChutesModelCache } from "./chutes-models.js";
 import { clearOpencodeZenModelCache } from "./opencode-zen-models.js";
@@ -55,6 +56,13 @@ export function flushModelProviderCaches(): ModelProviderCacheFlushResult {
   run("model-pricing", clearGatewayModelPricingCache);
   run("chutes-models", clearChutesModelCache);
   run("opencode-zen-models", clearOpencodeZenModelCache);
+
+  // The model/provider lists the UI pickers read just changed -- tell connected
+  // clients to refetch without a page reload. Covers the models.flushCaches RPC +
+  // agent tool (SIGUSR2) and any other flush caller; the config.patch / hot-reload
+  // callers also broadcast config.changed themselves, but a duplicate is harmless
+  // (the client dedups the refetch).
+  emitCatalogChanged("flush");
 
   return { cleared, failed };
 }

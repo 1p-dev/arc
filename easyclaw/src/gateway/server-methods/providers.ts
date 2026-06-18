@@ -8,6 +8,7 @@ import {
   refreshProviderDiscovery,
   resolveProviderApiKeyFromAuthStore,
 } from "../../agents/providers/discovery-cache.js";
+import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { getKnownProvider } from "../../agents/providers/known-providers.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
@@ -181,6 +182,11 @@ export const providersHandlers: GatewayRequestHandlers = {
       if (discovery) {
         void refreshProviderDiscovery().catch(() => {});
       }
+      // Tell connected UIs to refetch their model/provider lists (the store is
+      // separate from openclaw.json, so this write emits no config.changed of its
+      // own). For a discovery provider the refresh above lands the live list a
+      // beat later and emits again, so the new models appear without a reload.
+      emitCatalogChanged("providers.set");
       respond(true, { ok: true }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -204,6 +210,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     const { id } = params as { id: string };
     try {
       deleteProvider(id);
+      emitCatalogChanged("providers.delete");
       respond(true, { ok: true }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -227,6 +234,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     const { id, enabled } = params as { id: string; enabled: boolean };
     try {
       setProviderEnabled(id, enabled);
+      emitCatalogChanged("providers.setEnabled");
       respond(true, { ok: true }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -250,6 +258,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     const { ids } = params as { ids: string[] };
     try {
       setProviderOrder(ids);
+      emitCatalogChanged("providers.setOrder");
       respond(true, { ok: true }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
@@ -402,6 +411,10 @@ export const providersHandlers: GatewayRequestHandlers = {
       if (discovery) {
         void refreshProviderDiscovery().catch(() => {});
       }
+      // Refetch model/provider lists on every connected UI (this modal, the agent
+      // `providers` tool, a second tab). Curated built-ins show immediately;
+      // discovery providers reappear when the refresh above lands their live list.
+      emitCatalogChanged("providers.connect");
       respond(true, { ok: true, profileId: `${providerId}:${label}`, provider: providerId }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));

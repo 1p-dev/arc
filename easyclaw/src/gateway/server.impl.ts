@@ -1,6 +1,7 @@
 import path from "node:path";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
+import { setCatalogChangedSink } from "../agents/providers/events.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
@@ -870,6 +871,15 @@ export async function startGatewayServer(
   // Routing tab and debug surfaces subscribe to it.
   setRouteEventSink((event) => {
     broadcast("routing.event", event, { dropIfSlow: true });
+  });
+
+  // Model/provider catalogue changes (a providers-store write, a discovery
+  // provider's live list landing, a cache flush) have no config.changed of their
+  // own -- bridge them to one so connected pickers refetch without a page reload.
+  // config.changed is exactly the "model/provider lists may have changed" signal
+  // the UI's connected-models store already listens for.
+  setCatalogChangedSink((reason) => {
+    broadcast("config.changed", { reasons: [`catalog:${reason}`] });
   });
 
   const noopInterval = () => setInterval(() => {}, 1 << 30);
