@@ -29,6 +29,26 @@ class MockGatewayClient {
         return { ok: true, payload: { aborted: true } };
       case "chat.history":
         return { ok: true, payload: this.historyPayload };
+      // Production fetchHistory() (since the paged refactor) calls chat.history.page
+      // for messages + chat.activity for run-state, and only falls back to the
+      // legacy chat.history above when the paged call is NOT ok. Mock both off the
+      // same historyPayload so tests that seed history/activity exercise the real
+      // path instead of getting the empty default payload.
+      case "chat.history.page":
+        return { ok: true, payload: { messages: (this.historyPayload.messages as unknown[]) ?? [] } };
+      case "chat.activity":
+        return {
+          ok: true,
+          payload: {
+            status: this.historyPayload.status ?? null,
+            activeRunId: this.historyPayload.activeRunId ?? null,
+            queuedRunPending: this.historyPayload.queuedRunPending ?? false,
+            autoContinuationPending: this.historyPayload.autoContinuationPending ?? null,
+            sessionActivity: this.historyPayload.sessionActivity ?? null,
+            providerOverride: this.historyPayload.providerOverride ?? null,
+            modelOverride: this.historyPayload.modelOverride ?? null,
+          },
+        };
       case "orchestration.events.cursor":
         return { ok: true, payload: { cursor: this.orchestrationCursor } };
       case "orchestration.events.since": {
