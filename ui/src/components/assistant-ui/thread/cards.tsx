@@ -6,7 +6,6 @@ import { useContext, useMemo, useState } from "react";
 import {
   Activity,
   Bell,
-  Check,
   CheckCircle,
   ChevronDown,
   ChevronRight,
@@ -21,6 +20,7 @@ import { groupModelsByFamily, resolveProviderFamily, compareOllamaModels, compar
 import { getModelMeta } from "@/components/modelMeta";
 import { isModelFresh } from "@/components/ModelPickerModal";
 import { classifyLLMError, describeLLMError, isProviderSideFailure } from "@/lib/llm-error-classifier";
+import { EasyGatewayOkHeader } from "@/components/chat/EasyGatewayOkHeader";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { MessageCallbacksContext } from "./contexts";
 import { AnimatedCollapse, CopyablePre, useCardExpanded, useStableToggle } from "./disclosure";
@@ -408,23 +408,6 @@ function stripLeadingWarningEmoji(text: string): string {
   return text.slice(i);
 }
 
-/** Reassurance shown on provider-side failures: a filled green circle with a
- *  white check, telling the user the Easy gateway itself is fine and the fault
- *  is upstream at their model/LLM provider. Only rendered when
- *  `isProviderSideFailure` is true, so it never claims "provider problem" for an
- *  Easy/session-side fault (corrupt transcript), an intentional stop, or an
- *  unattributable intermittent failure. */
-const GatewayOperationalNote = () => (
-  <div className="mt-2 flex items-center gap-1.5">
-    <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500">
-      <Check className="h-3 w-3 text-white" strokeWidth={3} aria-hidden="true" />
-    </span>
-    <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
-      The Easy gateway is operational. This is a problem with your intelligence provider.
-    </span>
-  </div>
-);
-
 const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }) => {
   const [dismissed, setDismissed] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -477,6 +460,14 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
 
   return (
     <div className="my-3 rounded-xl border border-border bg-card shadow-md border-l-4 border-l-amber-400 dark:border-l-amber-500 px-4 py-3">
+      {/* Provider-side failures lead with the green "Easy gateway is working"
+          header, a divider, then the error -- all in this one container. */}
+      {providerSide && (
+        <>
+          <EasyGatewayOkHeader />
+          <div className="my-3 border-t border-border" />
+        </>
+      )}
       <div className="flex items-start gap-3">
         <WarningSign className="w-9 h-9 shrink-0 -mt-1" />
         <div className="min-w-0 flex-1">
@@ -503,7 +494,6 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
               </AnimatedCollapse>
             </div>
           )}
-          {providerSide && <GatewayOperationalNote />}
           {canReset && (
             <div className="mt-2">
               <button
