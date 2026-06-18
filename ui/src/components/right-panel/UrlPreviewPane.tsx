@@ -66,7 +66,25 @@ export default function UrlPreviewPane({
         if (/^file not found/i.test(text)) {
           onClose();
         }
+      } else if (doc) {
+        // Same-origin (host_site) previews of agent-written HTML. iOS Safari
+        // lays out a page that has NO <meta viewport> at ~980px CSS width, so it
+        // overflows the narrow preview pane and the operator can pan it
+        // left/right (the "wobble"; doesn't happen on desktop, which renders the
+        // iframe at its real width). Inject a device-width viewport so the page
+        // lays out at the pane width -- but only if the page didn't set its own.
+        if (doc.head && !doc.querySelector('meta[name="viewport"]')) {
+          const meta = doc.createElement("meta");
+          meta.setAttribute("name", "viewport");
+          meta.setAttribute("content", "width=device-width, initial-scale=1");
+          doc.head.appendChild(meta);
+        }
+        // Belt-and-braces: suppress any residual horizontal scroll on the page.
+        if (doc.documentElement) doc.documentElement.style.overflowX = "hidden";
+        if (doc.body) doc.body.style.overflowX = "hidden";
       }
+      // Cross-origin frames throw on contentDocument access (caught below) and
+      // keep their native viewport/scrolling -- we can't style another origin.
     } catch {
       /* cross-origin frame -- cannot inspect, nothing to do */
     }
