@@ -273,11 +273,48 @@ const ANTHROPIC: CuratedModel[] = [
     description:
       "Anthropic's flagship and the recommended default (28 May 2026). Adds effort controls (defaults to high), a dynamic-workflow tool, and a fast mode up to 2.5x faster output at premium pricing, with better honesty and substantially lower misaligned behaviour. 1M-token context. Best value for complex reasoning and agentic coding.",
   },
+  // Older Opus tiers, kept as SELECTABLE + ROUTABLE (not cheaper -- all three
+  // Opus versions are $5/$25 in/out; the cheaper tiers are Sonnet/Haiku below).
+  // recommended:false + tokenUsage:"high" so neither is auto-picked as a default
+  // or a budget model (RoutingDefaultsStep) -- they exist for fallback chains
+  // (4.8 rate-limited -> 4.7/4.6, same capability tier) and version pinning.
+  {
+    id: "claude-opus-4-7",
+    name: "Claude Opus 4.7",
+    provider: "anthropic",
+    api: "anthropic-messages",
+    reasoning: true,
+    input: ["text", "image", "document"],
+    cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+    releasedAt: "2026-04-16",
+    tokenUsage: "high",
+    tagline: "Strong coding, vision and self-verifying outputs",
+    description:
+      "Opus 4.7 (16 Apr 2026): 87.6% on SWE-bench Verified, 3x higher image resolution, and verifies its own outputs with cleaner code. 1M-token context. Strong on difficult professional knowledge work.",
+  },
+  {
+    id: "claude-opus-4-6",
+    name: "Claude Opus 4.6",
+    provider: "anthropic",
+    api: "anthropic-messages",
+    reasoning: true,
+    input: ["text", "image", "document"],
+    cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+    // releasedAt intentionally omitted: 4.6's exact ship date isn't verified
+    // here, and a guessed date is worse than none (an undated row sorts oldest
+    // in the picker, which is correct for the oldest Opus). Fill in when known.
+    tokenUsage: "high",
+    tagline: "Earlier Opus; adaptive thinking, 1M context",
+    description:
+      "Claude Opus 4.6: an earlier Opus-tier model with adaptive thinking, a 1M-token context and up to 128K output tokens. Same $5/$25 in/out pricing as Opus 4.7 and 4.8 (not a cheaper tier); superseded by them. Useful as a routing fallback or a pinned older Opus.",
+  },
   // Claude Fable 5 is currently in DISABLED (see below) -- temporarily pulled
   // from the lists; its full definition is preserved there for a clean
   // re-enable. Do NOT add it back here without moving it out of DISABLED.
-  // (Opus 4.7 was retired from the curated set on 2026-06-18 -- superseded by
-  // 4.8; the anthropic extension still recognises the id for any pinned config.)
   {
     id: "claude-sonnet-4-6",
     name: "Claude Sonnet 4.6",
