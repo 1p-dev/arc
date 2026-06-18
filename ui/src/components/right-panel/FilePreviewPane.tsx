@@ -6,6 +6,7 @@ import { useGateway } from "@/gateway/hooks";
 import { useJobsApi } from "@/gateway/jobsApi";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { usePillPosition, savePillPos } from "./preview-pill-position";
 import type { PreviewMode, PreviewTarget } from "./RightPanelContext";
 import { buildPreviewRefreshUrl, workspacePreviewPathsMatch } from "./preview-utils";
 
@@ -213,16 +214,16 @@ export default function FilePreviewPane({
 
   // Draggable floating controls
   const controlsRef = useRef<HTMLDivElement>(null);
-  const dragState = useRef<{ startX: number; startRight: number } | null>(null);
-  const [rightOffset, setRightOffset] = useState(12);
+  const dragState = useRef<{ startX: number; startY: number; startRight: number; startTop: number } | null>(null);
+  const [pillPos, setPillPos] = usePillPosition();
 
   const onPointerDown = useCallback((e: React.PointerEvent) => {
     // Only drag from the pill background, not the buttons
     if ((e.target as HTMLElement).closest("button")) return;
     e.preventDefault();
-    dragState.current = { startX: e.clientX, startRight: rightOffset };
+    dragState.current = { startX: e.clientX, startY: e.clientY, startRight: pillPos.right, startTop: pillPos.top };
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
-  }, [rightOffset]);
+  }, [pillPos.right, pillPos.top]);
 
   const onPointerMove = useCallback((e: React.PointerEvent) => {
     if (!dragState.current || !controlsRef.current) return;
@@ -230,36 +231,44 @@ export default function FilePreviewPane({
     if (!parent) return;
     const parentWidth = parent.clientWidth;
     const pillWidth = controlsRef.current.offsetWidth;
-    const delta = dragState.current.startX - e.clientX;
-    const next = Math.max(4, Math.min(parentWidth - pillWidth - 4, dragState.current.startRight + delta));
-    setRightOffset(next);
-  }, []);
+    const deltaX = dragState.current.startX - e.clientX;
+    const right = Math.max(4, Math.min(parentWidth - pillWidth - 4, dragState.current.startRight + deltaX));
+    const top = Math.max(4, dragState.current.startTop + (e.clientY - dragState.current.startY));
+    setPillPos({ right, top });
+  }, [setPillPos]);
 
   const onPointerUp = useCallback(() => {
     dragState.current = null;
-  }, []);
+    // Persist the final position once (not on every pointermove).
+    setPillPos((p) => {
+      savePillPos(p);
+      return p;
+    });
+  }, [setPillPos]);
 
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-card">
-      {/* Floating glass controls */}
-      <div
-        ref={controlsRef}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        className="absolute z-20 flex items-center gap-0.5 rounded-full border border-white/10 bg-gray-900/80 backdrop-blur-md shadow-sm px-1 py-0.5 cursor-grab active:cursor-grabbing select-none"
-        style={{ top: 8, right: rightOffset }}
-      >
-        <GripVertical className="h-3.5 w-3.5 text-white/50" />
-        <button
-          type="button"
-          onClick={handleRefresh}
-          className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-          title="Refresh"
+      {/* Floating glass controls. Hidden on mobile -- there the chat/preview
+          tab bar carries an inline refresh and the tab itself is the way back,
+          so the floating pill is just clutter. */}
+      {!isMobile && (
+        <div
+          ref={controlsRef}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          className="absolute z-20 flex items-center gap-0.5 rounded-full border border-white/10 bg-gray-900/80 backdrop-blur-md shadow-sm px-1 py-0.5 cursor-grab active:cursor-grabbing select-none"
+          style={{ top: pillPos.top, right: pillPos.right }}
         >
-          <RefreshCw className="h-3.5 w-3.5" />
-        </button>
-        {!isMobile && (
+          <GripVertical className="h-3.5 w-3.5 text-white/50" />
+          <button
+            type="button"
+            onClick={handleRefresh}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+            title="Refresh"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+          </button>
           <button
             type="button"
             onClick={onToggleMode}
@@ -268,16 +277,16 @@ export default function FilePreviewPane({
           >
             {mode === "wide" ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
           </button>
-        )}
-        <button
-          type="button"
-          onClick={onClose}
-          className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-          title="Close preview"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+            title="Close preview"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Content */}
       <div className="flex-1 min-h-0">

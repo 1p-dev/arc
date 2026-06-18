@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, GripVertical, Loader2, RefreshCw, ShieldAlert, X } from "lucide-react";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { usePillPosition, savePillPos } from "./preview-pill-position";
 
 const FILE_EVENT_DEBOUNCE_MS = 300;
 
@@ -110,8 +112,7 @@ export default function UrlPreviewPane({
   // Draggable controls (same pattern as FilePreviewPane)
   const controlsRef = useRef<HTMLDivElement>(null);
   const dragState = useRef<{ startX: number; startY: number; startRight: number; startTop: number } | null>(null);
-  const [rightOffset, setRightOffset] = useState(12);
-  const [topOffset, setTopOffset] = useState(8);
+  const [pillPos, setPillPos] = usePillPosition();
 
   const onPointerDown = useCallback((e: React.PointerEvent) => {
     // Only initiate a drag when the pointerdown lands on the pill background
@@ -122,52 +123,65 @@ export default function UrlPreviewPane({
     const el = controlsRef.current;
     if (!el) return;
     el.setPointerCapture(e.pointerId);
-    dragState.current = { startX: e.clientX, startY: e.clientY, startRight: rightOffset, startTop: topOffset };
-  }, [rightOffset, topOffset]);
+    dragState.current = { startX: e.clientX, startY: e.clientY, startRight: pillPos.right, startTop: pillPos.top };
+  }, [pillPos.right, pillPos.top]);
 
   const onPointerMove = useCallback((e: React.PointerEvent) => {
     if (!dragState.current) return;
     const dx = e.clientX - dragState.current.startX;
     const dy = e.clientY - dragState.current.startY;
-    setRightOffset(Math.max(4, dragState.current.startRight - dx));
-    setTopOffset(Math.max(4, dragState.current.startTop + dy));
-  }, []);
+    setPillPos({
+      right: Math.max(4, dragState.current.startRight - dx),
+      top: Math.max(4, dragState.current.startTop + dy),
+    });
+  }, [setPillPos]);
 
   const onPointerUp = useCallback(() => {
     dragState.current = null;
-  }, []);
+    // Persist the final position once (not on every pointermove).
+    setPillPos((p) => {
+      savePillPos(p);
+      return p;
+    });
+  }, [setPillPos]);
+
+  const isMobile = useIsMobile();
 
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-card">
-      {/* Floating glass controls */}
-      <div
-        ref={controlsRef}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        className="absolute z-20 flex items-center gap-0.5 rounded-full border border-white/10 bg-gray-900/80 backdrop-blur-md shadow-sm px-1 py-0.5 cursor-grab active:cursor-grabbing select-none"
-        style={{ top: topOffset, right: rightOffset }}
-      >
-        <GripVertical className="h-3.5 w-3.5 text-white/50" />
-        {!block && (
+      {/* Floating glass controls. Hidden on mobile -- there the chat/preview
+          tab bar carries an inline refresh and the tab itself is the way back,
+          so the floating pill is just clutter. */}
+      {!isMobile && (
+        <div
+          ref={controlsRef}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          className="absolute z-20 flex items-center gap-0.5 rounded-full border border-white/10 bg-gray-900/80 backdrop-blur-md shadow-sm px-1 py-0.5 cursor-grab active:cursor-grabbing select-none"
+          style={{ top: pillPos.top, right: pillPos.right }}
+        >
+          <GripVertical className="h-3.5 w-3.5 text-white/50" />
+          {!block && (
+            <button
+              type="button"
+              onClick={handleRefresh}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+              title="Refresh"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </button>
+          )}
           <button
             type="button"
-            onClick={handleRefresh}
+            onClick={onClose}
             className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-            title="Refresh"
+            title="Close preview"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <X className="h-3.5 w-3.5" />
           </button>
-        )}
-        <button
-          type="button"
-          onClick={onClose}
-          className="inline-flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-          title="Close preview"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
-      </div>
+        </div>
+      )}
 
       {block ? (
         <BlockedCard url={url} block={block} />
