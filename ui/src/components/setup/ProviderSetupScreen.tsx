@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { refreshConnectedModels } from "@/monitors/hooks";
 
 // ---------------------------------------------------------------------------
 // Provider definitions
@@ -863,6 +864,21 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       recheckIntervalRef.current = null;
     }
   }, [gwStatus, phase, embedded, recheck]);
+
+  // Force the SHARED connected-models store (chat composer + settings pickers) to
+  // refetch once a provider has just been added, so its models appear WITHOUT a
+  // page reload. Every save path funnels to "restarting"; the hot store paths
+  // (providers.connect / providers.set) emit no config.changed and don't reconnect,
+  // so the picker's usual refresh triggers never fire for them. Gated on connected
+  // and keyed on gwStatus, so for restart/OAuth paths it (re)fires after reconnect
+  // too. Two passes: one once the gateway has settled, a follow-up to catch
+  // discovery=true providers whose live model list lands a beat after the connect.
+  useEffect(() => {
+    if (phase !== "restarting" || gwStatus !== "connected") return;
+    const t1 = setTimeout(() => refreshConnectedModels(gw), 600);
+    const t2 = setTimeout(() => refreshConnectedModels(gw), 2500);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, [phase, gwStatus, gw]);
 
   const oauthProviderName =
     selected?.oauthProvider === "anthropic"
