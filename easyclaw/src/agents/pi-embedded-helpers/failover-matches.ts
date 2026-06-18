@@ -3,6 +3,14 @@ type ErrorPattern = RegExp | string;
 const PERIODIC_USAGE_LIMIT_RE =
   /\b(?:daily|weekly|monthly)(?:\/(?:daily|weekly|monthly))* (?:usage )?limit(?:s)?(?: (?:exhausted|reached|exceeded))?\b/i;
 
+// Hallmarks of a *genuine* rate/usage limit (the caller actually hit a ceiling):
+// the message says the limit was "exceeded"/"reached", or carries throughput /
+// quota specifics (per-minute, TPM/RPM, a numeric quota, a retry-after). The
+// transient provider throttle below has none of these -- it is a bare "rate
+// limited" with no detail. Used to tell the two apart.
+const GENUINE_RATE_LIMIT_SPECIFICS_RE =
+  /exceed(?:ed|s)?|reached|per[- ](?:minute|second|day|hour)|(?:requests?|tokens?)\s+per|\btpm\b|\brpm\b|\bitpm\b|\botpm\b|limit:\s*\d|retry[-_ ]?after|\bquota\b|\b\d+\s*\/\s*(?:min|sec|day|hour)/i;
+
 const ERROR_PATTERNS = {
   rateLimit: [
     /rate[_ ]limit|too many requests|429/,
@@ -24,6 +32,14 @@ const ERROR_PATTERNS = {
     // provider-overload (#32828).
     /service[_ ]unavailable.*(?:overload|capacity|high[_ ]demand)|(?:overload|capacity|high[_ ]demand).*service[_ ]unavailable/i,
     "high demand",
+    // Anthropic applies a temporary, server-side request throttle during high
+    // load that is explicitly NOT the caller's usage/rate limit ("Server is
+    // temporarily limiting requests (not your usage limit)"). Treat the explicit
+    // phrasings as overload so they never get mislabelled as the user's own
+    // limit — and so the canonical transient-throttle copy we emit (which uses
+    // this wording) classifies as overloaded everywhere downstream.
+    "not your usage limit",
+    "temporarily limiting requests",
   ],
   timeout: [
     "timeout",
@@ -174,4 +190,37 @@ export function isAuthErrorMessage(raw: string): boolean {
 
 export function isOverloadedErrorMessage(raw: string): boolean {
   return matchesErrorPatterns(raw, ERROR_PATTERNS.overloaded);
+}
+
+/**
+ * A *transient provider throttle* masquerading as a rate limit: the provider is
+ * briefly limiting requests on its side (high demand), not the caller hitting
+ * their own usage/quota limit.
+ *
+ * Anthropic is the motivating case. During load it returns a bare, detail-less
+ * `rate_limit_error` whose message is just "Rate limited" (no per-minute / TPM /
+ * quota / retry-after, details:null) — especially on the OAuth/subscription
+ * path. Reporting that as "API rate limit reached" wrongly tells the user they
+ * exhausted a limit they never hit. A genuine limit always carries one of the
+ * `GENUINE_RATE_LIMIT_SPECIFICS_RE` hallmarks (exceeded/reached, a throughput
+ * figure, a retry-after), so a rate-limit signal WITHOUT any of them is the
+ * transient throttle.
+ *
+ * Also matches Anthropic's explicit "(not your usage limit)" / "temporarily
+ * limiting requests" phrasings outright.
+ */
+export function isTransientProviderLimitMessage(raw: string): boolean {
+  if (!raw) {
+    return false;
+  }
+  const lower = raw.toLowerCase();
+  if (
+    lower.includes("not your usage limit") ||
+    lower.includes("temporarily limiting requests")
+  ) {
+    return true;
+  }
+  const looksRateLimited =
+    lower.includes("rate_limit_error") || /\brate[ _]?limited\b/.test(lower);
+  return looksRateLimited && !GENUINE_RATE_LIMIT_SPECIFICS_RE.test(lower);
 }

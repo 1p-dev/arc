@@ -31,7 +31,7 @@ export const EasyGatewayOkHeader = () => (
   <div className="flex items-start gap-3">
     <GatewayOkSign className="w-9 h-9 shrink-0 -mt-1" />
     <div className="min-w-0 flex-1">
-      <div className="text-sm font-semibold text-foreground break-words">Easy gateway is working</div>
+      <div className="text-sm font-semibold text-foreground break-words">Easy is working</div>
       <div className="mt-1 text-[12px] text-muted-foreground break-words">
         This is a problem with your intelligence provider.
       </div>

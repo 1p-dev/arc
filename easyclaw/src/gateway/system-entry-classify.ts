@@ -5,6 +5,7 @@ import {
   isPeriodicUsageLimitErrorMessage,
   isRateLimitErrorMessage,
   isTimeoutErrorMessage,
+  isTransientProviderLimitMessage,
 } from "../agents/pi-embedded-helpers/failover-matches.js";
 import {
   extractLeadingHttpStatus,
@@ -50,7 +51,11 @@ export function classifyErrorToSystemEntry(
     // unavailable (HTTP 50x)" message (the upstream formatter strips the raw
     // HTML signature before we see it) -- both are infrastructure/transport.
     type = "transport";
-  } else if (isOverloadedErrorMessage(raw)) {
+  } else if (isOverloadedErrorMessage(raw) || isTransientProviderLimitMessage(raw)) {
+    // A genuine provider overload, or a transient "rate limited" throttle that is
+    // really a server-side capacity limit (not the caller's usage limit) — both
+    // are retryable provider-side conditions, checked before rate-limit so the
+    // bare "rate limited" throttle isn't mislabelled as the user hitting a limit.
     type = "overloaded";
   } else if (isRateLimitErrorMessage(raw)) {
     type = "rate-limit";

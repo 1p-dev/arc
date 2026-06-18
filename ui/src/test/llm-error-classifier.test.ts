@@ -59,6 +59,17 @@ describe("classifyLLMError — overloaded", () => {
       .toBe("rate_limit");
   });
 
+  it("classifies the gateway's transient-throttle copy as overloaded (provider-side)", () => {
+    // The gateway rewrites Anthropic's bare "Rate limited" throttle to this copy;
+    // the UI must read it as an overload (provider busy), not the user's limit, so
+    // the "Easy is working" reassurance and a calm retry treatment apply.
+    const msg =
+      "⚠️ The provider is temporarily limiting requests (not your usage limit). Please try again in a moment.";
+    const cat = classifyLLMError(msg);
+    expect(cat?.type).toBe("overloaded");
+    expect(isProviderSideFailure(cat)).toBe(true);
+  });
+
   it("describeLLMError gives friendly, non-blaming copy and detects the provider", () => {
     const cat = classifyLLMError("Anthropic is temporarily overloaded, try again shortly.")!;
     expect(cat.type === "overloaded" && cat.provider).toBe("anthropic");

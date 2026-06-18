@@ -9,6 +9,7 @@ import {
   isRawApiErrorPayload,
 } from "./pi-embedded-helpers.js";
 import { makeAssistantMessageFixture } from "./test-helpers/assistant-message-fixtures.js";
+import { isTransientProviderLimitMessage } from "./pi-embedded-helpers/failover-matches.js";
 
 describe("formatAssistantErrorText", () => {
   const makeAssistantError = (errorMessage: string): AssistantMessage =>
@@ -121,6 +122,33 @@ describe("formatAssistantErrorText", () => {
     expect(formatAssistantErrorText(msg)).toContain("rate limit reached");
   });
 
+  it("reports Anthropic's bare rate_limit_error / 'Rate limited' as a transient throttle, not the user's limit", () => {
+    // The exact raw Anthropic returned during a high-demand throttle on the
+    // OAuth path: a bare rate_limit_error, message just "Rate limited",
+    // details:null, no retry-after and no per-minute/quota numbers. It is NOT the
+    // caller hitting their usage limit, so we must not say "rate limit reached".
+    const msg = makeAssistantError(
+      '{"type":"error","error":{"details":null,"type":"rate_limit_error","message":"Rate limited"},"request_id":"sha256:a6810d8f03ce"}',
+    );
+    const result = formatAssistantErrorText(msg);
+    expect(result).toContain("temporarily limiting requests");
+    expect(result).toContain("not your usage limit");
+    expect(result).not.toContain("rate limit reached");
+  });
+
+  it("still reports a genuine rate limit (exceeded / per-minute specifics) as a rate limit", () => {
+    expect(formatAssistantErrorText(makeAssistantError("429 Rate limit exceeded"))).toContain(
+      "rate limit reached",
+    );
+    expect(
+      formatAssistantErrorText(
+        makeAssistantError(
+          "Rate limit reached for gpt-4.1-mini on requests per min. Limit: 3 / min. Current: 3 / min.",
+        ),
+      ),
+    ).toContain("rate limit reached");
+  });
+
   it("returns a friendly message for empty stream chunk errors", () => {
     const msg = makeAssistantError("request ended without sending any chunks");
     expect(formatAssistantErrorText(msg)).toBe("LLM request timed out.");
@@ -145,6 +173,43 @@ describe("formatAssistantErrorText", () => {
     expect(formatAssistantErrorText(msg)).toBe(
       "LLM request failed: network connection was interrupted.",
     );
+  });
+});
+
+describe("isTransientProviderLimitMessage", () => {
+  it("is true for the bare, detail-less throttle (no exceeded/reached/specifics)", () => {
+    expect(
+      isTransientProviderLimitMessage(
+        '{"type":"error","error":{"details":null,"type":"rate_limit_error","message":"Rate limited"},"request_id":"sha256:a6810d8f03ce"}',
+      ),
+    ).toBe(true);
+    expect(isTransientProviderLimitMessage("Rate limited")).toBe(true);
+    expect(
+      isTransientProviderLimitMessage(
+        "Server is temporarily limiting requests (not your usage limit)",
+      ),
+    ).toBe(true);
+  });
+
+  it("is false for a genuine usage/rate limit that the caller actually hit", () => {
+    expect(isTransientProviderLimitMessage("429 Rate limit exceeded")).toBe(false);
+    expect(isTransientProviderLimitMessage("429 Rate limit reached")).toBe(false);
+    expect(
+      isTransientProviderLimitMessage(
+        "Rate limit reached for gpt-4.1-mini on requests per min. Limit: 3 / min. Current: 3 / min.",
+      ),
+    ).toBe(false);
+    expect(
+      isTransientProviderLimitMessage(
+        '{"type":"rate_limit_error","message":"This request would exceed your account\'s rate limit."}',
+      ),
+    ).toBe(false);
+  });
+
+  it("does not fire on unrelated errors", () => {
+    expect(isTransientProviderLimitMessage("")).toBe(false);
+    expect(isTransientProviderLimitMessage("overloaded_error")).toBe(false);
+    expect(isTransientProviderLimitMessage("401 unauthorized")).toBe(false);
   });
 });
 

@@ -421,6 +421,11 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
   // Detail-less, usually-intermittent run failure: switching model doesn't help
   // (the model isn't the fault); continuing the chat almost always resumes it.
   const isIncomplete = category?.type === "run_incomplete";
+  // Provider overload / transient throttle ("temporarily limiting requests",
+  // 529, etc.): the gateway usually retries and recovers, and so does a manual
+  // continue. Offer Continue here too (alongside switch-model), so the user can
+  // just resume rather than only switching provider.
+  const isOverloaded = category?.type === "overloaded";
   // Whether to reassure the user that Easy itself is fine and the fault is at
   // their provider. Centralised in the classifier so the policy lives in one
   // place across every error surface that reuses this card.
@@ -440,7 +445,7 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
   const cleanMessage = stripLeadingWarningEmoji(message);
   const canSwitch = !isCorrupt && !isIncomplete && !!chatModel && switchTargets.length > 0;
   const canReset = isCorrupt && !!chatModel;
-  const canContinue = isIncomplete && !!chatModel;
+  const canContinue = (isIncomplete || isOverloaded) && !!chatModel;
   const headline = copy?.title ?? cleanMessage;
 
   const startNewChat = () => {

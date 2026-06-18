@@ -24,6 +24,7 @@ import {
   isPeriodicUsageLimitErrorMessage,
   isRateLimitErrorMessage,
   isTimeoutErrorMessage,
+  isTransientProviderLimitMessage,
   matchesFormatErrorPattern,
 } from "./failover-matches.js";
 import type { FailoverReason } from "./types.js";
@@ -35,6 +36,7 @@ export {
   isOverloadedErrorMessage,
   isRateLimitErrorMessage,
   isTimeoutErrorMessage,
+  isTransientProviderLimitMessage,
 } from "./failover-matches.js";
 
 const log = createSubsystemLogger("errors");
@@ -55,13 +57,29 @@ export const BILLING_ERROR_USER_MESSAGE = formatBillingErrorMessage();
 const RATE_LIMIT_ERROR_USER_MESSAGE = "⚠️ API rate limit reached. Please try again later.";
 const OVERLOADED_ERROR_USER_MESSAGE =
   "The AI service is temporarily overloaded. Please try again in a moment.";
+// Anthropic's bare `rate_limit_error`/"Rate limited" is usually a transient
+// server-side throttle, not the caller's usage limit (see
+// isTransientProviderLimitMessage). Say so plainly — the "(not your usage limit)"
+// wording also makes this copy classify as overloaded downstream (system entry +
+// UI), so it gets the calm "provider is busy, try again" treatment, not a
+// "you hit your limit" one.
+const TRANSIENT_LIMIT_ERROR_USER_MESSAGE =
+  "⚠️ The provider is temporarily limiting requests (not your usage limit). Please try again in a moment.";
 
 function formatRateLimitOrOverloadedErrorCopy(raw: string): string | undefined {
-  if (isRateLimitErrorMessage(raw)) {
-    return RATE_LIMIT_ERROR_USER_MESSAGE;
+  // Order matters. The transient throttle must be matched before the generic
+  // rate-limit copy, because its raw form ("rate_limit_error" / "Rate limited")
+  // also satisfies isRateLimitErrorMessage. Overloaded is checked before
+  // rate-limit too, mirroring classifyErrorToSystemEntry, so an overload that
+  // happens to carry a "rate limited" tag isn't mislabelled as the user's limit.
+  if (isTransientProviderLimitMessage(raw)) {
+    return TRANSIENT_LIMIT_ERROR_USER_MESSAGE;
   }
   if (isOverloadedErrorMessage(raw)) {
     return OVERLOADED_ERROR_USER_MESSAGE;
+  }
+  if (isRateLimitErrorMessage(raw)) {
+    return RATE_LIMIT_ERROR_USER_MESSAGE;
   }
   return undefined;
 }
