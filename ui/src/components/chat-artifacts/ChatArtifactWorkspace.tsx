@@ -462,8 +462,12 @@ function ChatArtifactWorkspaceView({
   // session open, not on every preview change).
   const openUrlPreviewRef = useRef(openUrlPreview);
   openUrlPreviewRef.current = openUrlPreview;
+  const openPreviewRef = useRef(openPreview);
+  openPreviewRef.current = openPreview;
   const previewUrlRef = useRef(previewUrl);
   previewUrlRef.current = previewUrl;
+  const previewTargetRef = useRef(previewTarget);
+  previewTargetRef.current = previewTarget;
 
   useEffect(() => {
     if (!sessionKey) { setHandoffFromAgentId(null); return; }
@@ -475,23 +479,33 @@ function ChatArtifactWorkspaceView({
       // in session_index, cleared on explicit close), offer to re-open it rather
       // than forcing it back — the operator decides. Fires once per session open
       // (deps are [sessionKey, api]); skip if the pane is already showing it.
+      // Covers both kinds: a hosted-URL preview (preview_url/host_site) and a
+      // workspace-file preview (workspace_preview). `kind` is inferred for
+      // legacy records written before the field existed.
       const raw = entry?.currentPreview;
       if (!raw) return;
-      let p: { url?: string; mode?: string; workspaceId?: string | null } | null = null;
+      let p: { kind?: string; url?: string; mode?: string; workspaceId?: string | null; path?: string } | null = null;
       try { p = JSON.parse(raw); } catch { p = null; }
-      if (!p?.url || previewUrlRef.current === p.url) return;
-      const target = p;
+      if (!p) return;
+      const kind = p.kind ?? (p.url ? "url" : p.path ? "file" : null);
+      const mode: "standard" | "wide" = p.mode === "standard" ? "standard" : "wide";
+      let reopen: (() => void) | null = null;
+      if (kind === "url" && p.url) {
+        if (previewUrlRef.current === p.url) return; // already showing it
+        const url = p.url;
+        const ws = p.workspaceId ?? null;
+        reopen = () => openUrlPreviewRef.current(url, mode, null, ws);
+      } else if (kind === "file" && p.workspaceId && p.path) {
+        const cur = previewTargetRef.current;
+        if (cur && cur.workspaceId === p.workspaceId && cur.path === p.path) return; // already showing it
+        const ws = p.workspaceId;
+        const path = p.path;
+        reopen = () => openPreviewRef.current({ workspaceId: ws, path }, mode);
+      }
+      if (!reopen) return;
       toast("This session had a preview open", {
         description: "Re-open it in the wide preview pane?",
-        action: {
-          label: "Re-open",
-          onClick: () => openUrlPreviewRef.current(
-            target.url!,
-            target.mode === "standard" ? "standard" : "wide",
-            null,
-            target.workspaceId ?? null,
-          ),
-        },
+        action: { label: "Re-open", onClick: reopen },
       });
     }).catch(() => {});
     return () => { cancelled = true; };
@@ -512,24 +526,33 @@ function ChatArtifactWorkspaceView({
   }, [sessionKey]);
   useEffect(() => {
     if (!gw || !sessionKey) return;
-    const showing = state.mode === "active" && state.tool === "url-preview" && !!previewUrl;
+    const active = state.mode === "active" ? state.tool : null;
+    // Capture whichever wide-preview kind is showing: hosted-URL (url-preview,
+    // from preview_url/host_site) or workspace-file (preview, from
+    // workspace_preview). Other panes (workspace/flowdown/forge) are not previews.
+    let desired: Record<string, unknown> | null = null;
+    if (active === "url-preview" && previewUrl) {
+      desired = { kind: "url", url: previewUrl, mode: previewMode, workspaceId: previewUrlWatchWorkspaceId };
+    } else if (active === "preview" && previewTarget) {
+      desired = { kind: "file", workspaceId: previewTarget.workspaceId, path: previewTarget.path, mode: previewMode };
+    }
     const wasShowing = prevPreviewShownRef.current;
-    prevPreviewShownRef.current = showing;
-    if (showing) {
-      if (previewPersistRef.current !== previewUrl) {
-        previewPersistRef.current = previewUrl;
-        gw.request("session_index.setCurrentPreview", {
-          sessionKey,
-          preview: { url: previewUrl, mode: previewMode, workspaceId: previewUrlWatchWorkspaceId },
-        }).catch(() => {});
+    prevPreviewShownRef.current = desired !== null;
+    if (desired) {
+      const key = desired.kind === "url" ? `u:${desired.url}` : `f:${desired.workspaceId}/${desired.path}`;
+      if (previewPersistRef.current !== key) {
+        previewPersistRef.current = key;
+        gw.request("session_index.setCurrentPreview", { sessionKey, preview: desired }).catch(() => {});
       }
       return;
     }
+    // Stopped showing a preview. Clear ONLY on an explicit close (transition to
+    // closed) — not on a switch to another canvas tool, and not on mount.
     if (wasShowing && state.mode === "closed" && previewPersistRef.current !== null) {
       previewPersistRef.current = null;
       gw.request("session_index.setCurrentPreview", { sessionKey, preview: null }).catch(() => {});
     }
-  }, [gw, sessionKey, state, previewUrl, previewMode, previewUrlWatchWorkspaceId]);
+  }, [gw, sessionKey, state, previewUrl, previewMode, previewUrlWatchWorkspaceId, previewTarget]);
   // When the route opens a forge gallery, land on Canvas so the template
   // gallery is the first thing the operator sees on mobile (previously the
   // `setTimeout(..., 60)` flip from the bootstrap effect could lose to a

@@ -564,9 +564,12 @@ export function sessionIndexSetTitle(sessionKey: string, title: string | null): 
 
 /**
  * Persist (or clear) the wide preview the operator last had open on this
- * session, so a fresh load can offer to re-open it. `preview` is a small
- * {url, mode, workspaceId} bag stored as JSON; pass null to clear (operator
- * closed the pane, or the mount died). O(1) UPDATE on the PK.
+ * session, so a fresh load can offer to re-open it. `preview` is a small bag
+ * stored verbatim as JSON — either a hosted-URL preview
+ * ({kind:"url", url, mode, workspaceId}, from preview_url/host_site) or a
+ * workspace-file preview ({kind:"file", workspaceId, path, mode}, from
+ * workspace_preview). Anything without a `url` or `path` is treated as a clear
+ * (operator closed the pane, or the mount died). O(1) UPDATE on the PK.
  *
  * Plain UPDATE (no upsert): the session_start hook always creates the row
  * first, so a write before that is a harmless no-op rather than resurrecting
@@ -574,18 +577,16 @@ export function sessionIndexSetTitle(sessionKey: string, title: string | null): 
  */
 export function sessionIndexSetCurrentPreview(
   sessionKey: string,
-  preview: { url: string; mode?: string | null; workspaceId?: string | null } | null,
+  preview: Record<string, unknown> | null,
 ): void {
   if (!sessionKey) return;
   const db = getDb();
-  const json =
-    preview && typeof preview.url === "string" && preview.url
-      ? JSON.stringify({
-          url: preview.url,
-          mode: preview.mode ?? null,
-          workspaceId: preview.workspaceId ?? null,
-        })
-      : null;
+  const hasTarget =
+    !!preview &&
+    typeof preview === "object" &&
+    ((typeof preview.url === "string" && preview.url.length > 0) ||
+      (typeof preview.path === "string" && preview.path.length > 0));
+  const json = hasTarget ? JSON.stringify(preview) : null;
   db.prepare(
     "UPDATE session_index SET currentPreview = ?, updatedAt = ? WHERE sessionKey = ?",
   ).run(...sqlParams(json, now(), sessionKey));
