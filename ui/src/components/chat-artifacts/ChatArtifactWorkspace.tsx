@@ -506,6 +506,16 @@ function ChatArtifactWorkspaceView({
       toast("This session had a preview open", {
         description: "Re-open it in the wide preview pane?",
         action: { label: "Re-open", onClick: reopen },
+        // Explicit "no": clear the persisted preview so it isn't re-offered on
+        // every reload. (The agent re-recording on a fresh preview still works.)
+        cancel: {
+          label: "Dismiss",
+          onClick: () => {
+            if (gw && sessionKey) {
+              gw.request("session_index.setCurrentPreview", { sessionKey, preview: null }).catch(() => {});
+            }
+          },
+        },
       });
     }).catch(() => {});
     return () => { cancelled = true; };
@@ -574,6 +584,16 @@ function ChatArtifactWorkspaceView({
     lastSyncedSessionRef.current = sessionKey;
     setMobileTab(isForgeBootstrap ? "canvas" : "chat");
   }, [sessionKey, isMobile, isForgeBootstrap]);
+  // On mobile, surface the preview the moment one opens (incl. via the toast's
+  // Re-open action). Keyed on openSeq so every explicit open intent flips the
+  // tab even when the preview-pane state object didn't otherwise change.
+  useEffect(() => {
+    if (!isMobile) return;
+    if (state.mode === "active" && (state.tool === "url-preview" || state.tool === "preview")) {
+      setMobileTab("canvas");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMobile, openSeq]);
   const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
   const panelGroupRef = useRef<HTMLDivElement | null>(null);
   const deferExpandRef = useRef(false);
@@ -1603,12 +1623,12 @@ function ChatArtifactWorkspaceView({
                 {rightPanelVisible && (
                   <div className="flex items-center justify-end border-b border-border px-3 py-2">
                     <TabsList className="h-8">
-                      <TabsTrigger value="chat" className="h-7 px-2 text-xs">
+                      <TabsTrigger value="chat" className="h-7 px-2 text-xs gap-1.5">
                         <MessageSquareText className="h-3.5 w-3.5" />
                         Chat
                       </TabsTrigger>
                       <TabsTrigger value="canvas" className="h-7 px-2 text-xs">
-                        Canvas
+                        Preview
                       </TabsTrigger>
                     </TabsList>
                   </div>
