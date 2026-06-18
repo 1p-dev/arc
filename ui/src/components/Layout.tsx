@@ -893,7 +893,7 @@ function ProviderUsageDropdown({
                 setOpen(false);
                 setPendingChatPrompt(EXPLAIN_GATEWAY_CLIENTS_PROMPT);
                 resetChat();
-                if (location.pathname !== "/") navigate("/");
+                if (location.pathname !== "/" || location.search) navigate("/");
               }}
               className="flex w-full items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               title="Open a chat that explains this"
@@ -1426,7 +1426,7 @@ export default function Layout() {
          */}
         <button
           type="button"
-          onClick={() => { resetChat(); if (location.pathname !== "/") navigate("/"); }}
+          onClick={() => { resetChat(); if (location.pathname !== "/" || location.search) navigate("/"); }}
           className="shrink-0 mr-2 md:mr-4 flex items-center cursor-pointer rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring h-full overflow-hidden"
           title="Home"
         >
@@ -1472,7 +1472,7 @@ export default function Layout() {
             <SidebarRestoreButton />
             {showBackButton && (
               <button
-                onClick={() => { resetChat(); if (location.pathname !== "/") navigate("/"); }}
+                onClick={() => { resetChat(); if (location.pathname !== "/" || location.search) navigate("/"); }}
                 className="flex items-center justify-center w-7 h-7 rounded-xl hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
                 title="New chat"
               >
