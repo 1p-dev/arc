@@ -1441,7 +1441,8 @@ export default function Layout() {
               // gateway (the dataURLs are no longer sent on the wire).
               src={topbarLogoUrl ?? siteLogoUrl ?? siteSettings.topbarLogoDataUrl ?? siteSettings.siteLogoDataUrl}
               alt={siteSettings.siteName}
-              className="max-h-[28px] md:max-h-[40px] max-w-[160px] md:max-w-[260px] w-auto h-auto object-contain animate-logo-pop"
+              style={{ "--logo-scale": String(siteSettings.logoScale ?? 1) } as React.CSSProperties}
+              className="max-h-[calc(28px*var(--logo-scale))] md:max-h-[calc(40px*var(--logo-scale))] max-w-[calc(160px*var(--logo-scale))] md:max-w-[calc(260px*var(--logo-scale))] w-auto h-auto object-contain animate-logo-pop"
               draggable={false}
               onError={(e) => {
                 // Forward-only fallback chain: topbar wordmark → hosted site logo →
@@ -1457,6 +1458,11 @@ export default function Layout() {
                 if (next && abs(next) !== cur) e.currentTarget.src = next;
               }}
             />
+          ) : siteSettings.siteName.trim().toLowerCase() !== "easy" ? (
+            /* No logo but a company name is set — show the name as the wordmark. */
+            <span className="text-[18px] md:text-[24px] font-extrabold tracking-tight text-white truncate max-w-[160px] md:max-w-[260px]">
+              {siteSettings.siteName}
+            </span>
           ) : (
             /* Text fallback at the same visual scale as a real wordmark. */
             <EasyWordmark className="text-[18px] md:text-[24px]" />

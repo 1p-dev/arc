@@ -151,6 +151,7 @@ export function BrandingSettingsForm({
   // worse, clobbering — the existing logo when it wasn't edited).
   const [logoDataUrl, setLogoDataUrl] = useState<string | undefined>(undefined);
   const [logoTouched, setLogoTouched] = useState(false);
+  const [logoScale, setLogoScale] = useState<number>(settings.logoScale ?? 1);
   // Topbar wordmark + avatar are now hosted assets (their dataURLs are stripped
   // from the wire), so local state starts empty and the CURRENT asset is shown
   // from the hosted `topbarLogoUrl` / `userAvatarUrl` (via context). Like the
@@ -175,6 +176,7 @@ export function BrandingSettingsForm({
     setDescription(settings.siteDescription || "AI agent orchestration platform");
     setLogoDataUrl(undefined);
     setLogoTouched(false);
+    setLogoScale(settings.logoScale ?? 1);
     setTopbarLogoDataUrl(undefined);
     setTopbarLogoTouched(false);
     setTopbarColor(settings.topbarColor);
@@ -191,7 +193,7 @@ export function BrandingSettingsForm({
   }, [
     settings.siteName, settings.siteDescription, settings.hasSiteLogo, settings.hasTopbarLogo, settings.hasUserAvatar,
     settings.topbarColor, settings.accentColor, settings.topbarIconColor,
-    settings.userName, settings.userRole,
+    settings.userName, settings.userRole, settings.logoScale,
   ]);
 
   const validateAndStart = useCallback((file: File, target: "site" | "topbar" | "user") => {
@@ -232,6 +234,7 @@ export function BrandingSettingsForm({
         topbarIconColor: topbarIconColor ?? null,
         userName: nextUserName,
         userRole: nextUserRole,
+        logoScale,
         brandingCompletedAt: settings.brandingCompletedAt || new Date().toISOString(),
       };
       // Only write the image assets (logo, topbar wordmark, avatar) when the
@@ -250,7 +253,7 @@ export function BrandingSettingsForm({
       setSaving(false);
     }
   }, [
-    companyName, description, logoDataUrl, logoTouched, topbarLogoDataUrl, topbarLogoTouched, topbarColor, accentColor, topbarIconColor,
+    companyName, description, logoDataUrl, logoTouched, logoScale, topbarLogoDataUrl, topbarLogoTouched, topbarColor, accentColor, topbarIconColor,
     userName, userRole, userAvatarDataUrl, userAvatarTouched,
     onComplete, settings.brandingCompletedAt, update,
   ]);
@@ -337,6 +340,39 @@ export function BrandingSettingsForm({
               ) : null}
             </div>
           </div>
+
+          {(logoDataUrl ?? siteLogoUrl) ? (
+            <div className="mt-4 max-w-[360px] space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-medium text-muted-foreground">Logo size</label>
+                <span className="text-[11px] tabular-nums text-muted-foreground">{Math.round(logoScale * 100)}%</span>
+              </div>
+              {/* Live topbar preview — mirrors the real topbar sizing so the
+                  operator can dial in a comfortable scale before saving. */}
+              <div
+                className="flex h-[56px] items-center overflow-hidden rounded-lg border border-border px-4"
+                style={{ background: topbarColor || "hsl(var(--brand-950))" }}
+              >
+                <img
+                  src={logoDataUrl ?? siteLogoUrl}
+                  alt=""
+                  style={{ "--logo-scale": String(logoScale) } as React.CSSProperties}
+                  className="max-h-[calc(40px*var(--logo-scale))] max-w-[280px] w-auto h-auto object-contain"
+                  draggable={false}
+                />
+              </div>
+              <input
+                type="range"
+                min={0.5}
+                max={2}
+                step={0.1}
+                value={logoScale}
+                onChange={(event) => setLogoScale(Number(event.target.value))}
+                className="w-full accent-[hsl(var(--brand-icon))]"
+              />
+              <p className="text-[11px] text-muted-foreground">Drag to resize your logo in the topbar — the preview updates live.</p>
+            </div>
+          ) : null}
         </div>
 
         {/* Right: your profile (sidebar user card) */}

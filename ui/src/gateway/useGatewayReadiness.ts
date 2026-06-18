@@ -21,28 +21,40 @@ export interface GatewayReadiness {
 // providers" blocking spinner on page reload when credentials haven't changed.
 // ---------------------------------------------------------------------------
 
-const READINESS_CACHE_KEY = "oc:readiness";
+export const READINESS_CACHE_KEY = "oc:readiness";
+// Bump when the cache semantics change so old entries are discarded on load.
+export const READINESS_CACHE_VERSION = 2;
+// Stale entries past this age are ignored and re-probed live. An upgrade can
+// change what onboard.status reports (e.g. a provider migration); a cache older
+// than this should never silently drive the gate. See agency-agent#103.
+const READINESS_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24h
 
 interface ReadinessCache {
+  v?: number;
   hasModels: boolean;
   hasPlugin: boolean;
   ts: number;
 }
 
-function loadReadinessCache(): ReadinessCache | null {
+// Exported for regression tests (agency-agent#103 item 2). Internal otherwise.
+export function loadReadinessCache(): ReadinessCache | null {
   try {
     const raw = localStorage.getItem(READINESS_CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ReadinessCache;
-    if (typeof parsed.hasModels === "boolean" && typeof parsed.ts === "number") {
-      return parsed;
-    }
+    if (typeof parsed.hasModels !== "boolean" || typeof parsed.ts !== "number") return null;
+    // Discard entries from an older cache version or past the TTL. This is the
+    // upgrade-safety guard: a stale {hasModels:false} from before an upgrade must
+    // not survive to pin the onboarding/provider-setup page (agency-agent#103).
+    if (parsed.v !== READINESS_CACHE_VERSION) return null;
+    if (Date.now() - parsed.ts > READINESS_CACHE_TTL_MS) return null;
+    return parsed;
   } catch { /* ignore corrupt data */ }
   return null;
 }
 
-function saveReadinessCache(hasModels: boolean, hasPlugin: boolean): void {
-  const entry: ReadinessCache = { hasModels, hasPlugin, ts: Date.now() };
+export function saveReadinessCache(hasModels: boolean, hasPlugin: boolean): void {
+  const entry: ReadinessCache = { v: READINESS_CACHE_VERSION, hasModels, hasPlugin, ts: Date.now() };
   try {
     localStorage.setItem(READINESS_CACHE_KEY, JSON.stringify(entry));
   } catch { /* best-effort */ }
@@ -63,10 +75,19 @@ export function useGatewayReadiness(): GatewayReadiness {
   const gw = useGateway();
   const { status } = useGatewayStatus();
 
-  // Seed from cache so the gate opens instantly on reload.
+  // Seed from cache so the gate opens instantly on reload -- but ASYMMETRICALLY.
+  // A cached `true` (configured) fast-paths past the spinner: the safe, common
+  // case. A cached `false` is NOT trusted to drive the gate -- we seed null and
+  // force a live onboard.status before showing the provider-setup page. This is
+  // the upgrade-safety guard for agency-agent#103: a stale "not configured" from
+  // a transient pre-credential/boot window at upgrade can otherwise pin the
+  // onboarding screen even after the backend reports configured. Worst case for a
+  // genuinely-unconfigured tenant is a brief spinner; we never wrongly assert
+  // "configured" from cache (that would skip onboarding into a chat that can't run).
   const cached = useRef(loadReadinessCache()).current;
-  const [loading, setLoading] = useState(cached ? false : true);
-  const [hasModels, setHasModels] = useState<boolean | null>(cached?.hasModels ?? null);
+  const seedHasModels = cached?.hasModels === true ? true : null;
+  const [loading, setLoading] = useState(seedHasModels === true ? false : true);
+  const [hasModels, setHasModels] = useState<boolean | null>(seedHasModels);
   const [hasPlugin, setHasPlugin] = useState<boolean | null>(cached?.hasPlugin ?? null);
   const [error, setError] = useState<string | null>(null);
 
