@@ -244,7 +244,7 @@ export function toModelDefinition(m: CuratedModel): CuratedModelDefinition {
 }
 
 // ── Anthropic ───────────────────────────────────────────────────────────────
-// Opus 4.8 / 4.7: same pricing + context as 4.6 (cloned from pi-ai's bundled
+// Opus 4.8: same pricing + context as 4.6 (cloned from pi-ai's bundled
 // 4-6 row). Sonnet 4.6 and Haiku 4.5 use their published values
 // (https://platform.claude.com/docs/en/about-claude/models/overview). Fable 5
 // (Mythos-class, the tier above Opus) is published at $10/$50 in/out; cache
@@ -264,7 +264,11 @@ const ANTHROPIC: CuratedModel[] = [
     contextWindow: 1_000_000,
     maxTokens: 128_000,
     releasedAt: "2026-05-28",
-    tokenUsage: "average",
+    // "high", not "average": Opus is the priciest active Anthropic tier, so the
+    // budget picker (cheapest AGENTIC model -- see RoutingDefaultsStep) ranks
+    // Sonnet ("average") below it. Grading Opus "average" alongside Sonnet made
+    // "Keep costs low" resolve to the flagship. Do not flatten back to "average".
+    tokenUsage: "high",
     tagline: "Flagship Claude: top reasoning and agentic coding at half Fable's price",
     description:
       "Anthropic's flagship and the recommended default (28 May 2026). Adds effort controls (defaults to high), a dynamic-workflow tool, and a fast mode up to 2.5x faster output at premium pricing, with better honesty and substantially lower misaligned behaviour. 1M-token context. Best value for complex reasoning and agentic coding.",
@@ -272,22 +276,8 @@ const ANTHROPIC: CuratedModel[] = [
   // Claude Fable 5 is currently in DISABLED (see below) -- temporarily pulled
   // from the lists; its full definition is preserved there for a clean
   // re-enable. Do NOT add it back here without moving it out of DISABLED.
-  {
-    id: "claude-opus-4-7",
-    name: "Claude Opus 4.7",
-    provider: "anthropic",
-    api: "anthropic-messages",
-    reasoning: true,
-    input: ["text", "image", "document"],
-    cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
-    contextWindow: 1_000_000,
-    maxTokens: 128_000,
-    releasedAt: "2026-04-16",
-    tokenUsage: "average",
-    tagline: "Strong coding, vision and self-verifying outputs",
-    description:
-      "Opus 4.7 (16 Apr 2026): 87.6% on SWE-bench Verified, 3x higher image resolution, and verifies its own outputs with cleaner code. 1M-token context. Strong on difficult professional knowledge work.",
-  },
+  // (Opus 4.7 was retired from the curated set on 2026-06-18 -- superseded by
+  // 4.8; the anthropic extension still recognises the id for any pinned config.)
   {
     id: "claude-sonnet-4-6",
     name: "Claude Sonnet 4.6",
