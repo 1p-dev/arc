@@ -46,6 +46,9 @@ interface AgentEventPayload {
     delta?: string;
     phase?: string;
     error?: unknown;
+    /** Tool result/end frames carry `isError` (boolean); the gateway never
+     *  emits `error` on these, so the tool-completion handler reads this. */
+    isError?: boolean;
     name?: string;
     toolCallId?: string;
     args?: Record<string, unknown>;
