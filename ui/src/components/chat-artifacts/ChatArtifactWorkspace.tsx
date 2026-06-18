@@ -504,7 +504,12 @@ function ChatArtifactWorkspaceView({
       }
       if (!reopen) return;
       toast("This session had a preview open", {
+        // Stable per-session id so a re-fire (effect re-run / remount) REPLACES
+        // the toast instead of stacking duplicates.
+        id: `preview-reopen:${sessionKey}`,
         description: "Re-open it in the wide preview pane?",
+        // Persist until the operator acts (Re-open / Dismiss); don't auto-close.
+        duration: Infinity,
         action: { label: "Re-open", onClick: reopen },
         // Explicit "no": clear the persisted preview so it isn't re-offered on
         // every reload. (The agent re-recording on a fresh preview still works.)
