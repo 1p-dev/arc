@@ -719,7 +719,11 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
               // composer cap most chat apps settle on; further text
               // scrolls inside the textarea itself.
               maxRows={8}
-              autoFocus
+              // Don't autofocus on mobile -- it pops the OS keyboard every time
+              // the chat surface mounts (entering chat, or switching back from
+              // the preview tab), which is intrusive on a phone. Desktop keeps
+              // autofocus so you can just start typing.
+              autoFocus={!isMobile}
               enterKeyHint="send"
               onFocus={onComposeActivity}
               onKeyDown={handleComposerKeyDown}
