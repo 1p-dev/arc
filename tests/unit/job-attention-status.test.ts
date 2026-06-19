@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { clearJobs, getJob, listJobsView, saveJob, saveRuns, saveTasks } from "../../plugin/src/registry.js";
+import { createJobCloseTool } from "../../plugin/src/tools/job-close.js";
 import { createJobResumeTool } from "../../plugin/src/tools/job-resume.js";
 import { createJobStatusTool } from "../../plugin/src/tools/job-status.js";
 import type { Job, Run, Task } from "../../plugin/src/types.js";
@@ -62,6 +63,77 @@ describe("job attention status", () => {
       needsOperatorAt: now,
       needsOperatorReason: "Job finished with failed runs; awaiting operator review.",
     });
+  });
+
+  it("job_close clears bailedOutAt / needsOperatorAt / pendingReview so the UI badge resolves", async () => {
+    // A coordinator that bailed or parked the job in pending-review
+    // leaves bailedOutAt / needsOperatorAt / pendingReview on the row.
+    // Per ui/src/lib/jobState.ts those flags outrank the wire status,
+    // so a closed job that still has them set keeps showing as
+    // "Needs attention" or "Needs input" in every list view. job_close
+    // must clear them when the operator chooses to close.
+    const job = fixtureJob({
+      status: "active",
+      orchestrator: {
+        needsOperatorAt: "2026-06-19T14:00:00.000Z",
+        needsOperatorReason: "Coordinator bailed out before completion.",
+        bailedOutAt: "2026-06-19T14:00:01.000Z",
+        pendingReview: {
+          summary: "stuck on a roster choice",
+          questions: ["use list_main or create a new list?"],
+          requestedAt: "2026-06-19T13:59:00.000Z",
+          callingSession: "agent:main:aa:test",
+        },
+        needsResume: true,
+        needsResumeReason: "Operator answer pending",
+      },
+    });
+    await saveJob(job);
+    await saveRuns(job.id, [fixtureRun(job.id, "done")]);
+    await saveTasks(job.id, [fixtureTask(job.id, "done")]);
+
+    const result = await createJobCloseTool().execute("tool", {
+      jobId: job.id,
+      summary: "Operator decided to close.",
+    });
+    const payload = JSON.parse(result.content[0].text);
+    expect(payload.closed).toBe(true);
+
+    const after = await getJob(job.id);
+    expect(after?.status).toBe("completed");
+    // Every operator-action flag the UI uses to surface "Needs attention" or
+    // "Needs input" must be cleared so the badge resolves to "Completed".
+    expect(after?.orchestrator?.bailedOutAt).toBeUndefined();
+    expect(after?.orchestrator?.needsOperatorAt).toBeUndefined();
+    expect(after?.orchestrator?.needsOperatorReason).toBeUndefined();
+    expect(after?.orchestrator?.pendingReview).toBeUndefined();
+    expect(after?.orchestrator?.needsResume).toBe(false);
+    expect(after?.orchestrator?.needsResumeReason).toBeUndefined();
+    expect(after?.orchestrator?.needsResumeSince).toBeUndefined();
+  });
+
+  it("job_close on a clean active job leaves the orchestrator state minimally touched", async () => {
+    // Smoke check: when there's nothing to clear, job_close still works
+    // and doesn't accidentally wipe completionNotifiedAt or other
+    // book-keeping fields that aren't operator-action flags.
+    const job = fixtureJob({
+      status: "active",
+      orchestrator: {
+        completionNotifiedAt: "2026-06-19T14:50:00.000Z",
+        resumeAttempts: 1,
+        lastResumedAt: "2026-06-19T14:52:00.000Z",
+      },
+    });
+    await saveJob(job);
+    await saveRuns(job.id, [fixtureRun(job.id, "done")]);
+    await saveTasks(job.id, [fixtureTask(job.id, "done")]);
+
+    await createJobCloseTool().execute("tool", { jobId: job.id, summary: "ok" });
+
+    const after = await getJob(job.id);
+    expect(after?.status).toBe("completed");
+    expect(after?.orchestrator?.completionNotifiedAt).toBe("2026-06-19T14:50:00.000Z");
+    expect(after?.orchestrator?.resumeAttempts).toBe(1);
   });
 
   it("lets job_resume clear attention flags and reactivate an attention-parked completed job", async () => {

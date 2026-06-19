@@ -33,6 +33,10 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/curated-models.js"),
       },
       {
+        find: /^openclaw\/plugin-sdk\/config-runtime$/,
+        replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/config-runtime.js"),
+      },
+      {
         find: /^openclaw\/plugin-sdk$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/index.js"),
       },

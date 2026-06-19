@@ -53,6 +53,23 @@ export function createJobCloseTool() {
       }
 
       job.status = "completed";
+      // Clear every operator-action flag. The UI's deriveJobState
+      // (ui/src/lib/jobState.ts) treats bailedOutAt / needsOperatorAt /
+      // pendingReview as ranking ABOVE the wire status -- a closed job
+      // that still has any of these set keeps showing as "Needs attention"
+      // or "Needs input" in the list and detail views. job_cancel already
+      // does this; job_close has to as well or the operator can never
+      // make the badge go away short of archive.
+      job.orchestrator = {
+        ...job.orchestrator,
+        needsResume: false,
+        needsResumeReason: undefined,
+        needsResumeSince: undefined,
+        bailedOutAt: undefined,
+        needsOperatorAt: undefined,
+        needsOperatorReason: undefined,
+        pendingReview: undefined,
+      };
       job.updatedAt = new Date().toISOString();
       await saveJob(job);
       emitJobUpdated(jobId, { field: "status", status: "completed" });
