@@ -951,6 +951,23 @@ const CLOUD_OLLAMA: CuratedModel[] = [
     { agentic: "limited", vision: "native" },
   ),
   ollamaRow(
+    "glm-5.2",
+    "GLM 5.2",
+    1_000_000,
+    32_768,
+    true,
+    T,
+    {
+      releasedAt: "2026-05-26",
+      tokenUsage: "average",
+      tagline: "Z.ai's 1M-context flagship for agentic coding",
+      description:
+        "GLM-5.2 (26 May 2026): Z.ai's 756B-parameter flagship, now with a usable ~1M-token context for project-scale engineering from requirements through deployment. Roughly between Claude Opus 4.7 and 4.8; strongest open-source model on Terminal-Bench 2.1 (81.0) and 62.1% on SWE-bench Pro. Served on Ollama Cloud at a ~1M context.",
+    },
+    // Tuned for agentic software engineering (full thinking mode -- info).
+    { coding: "native" },
+  ),
+  ollamaRow(
     "glm-5.1",
     "GLM 5.1",
     202_752,
@@ -1036,12 +1053,12 @@ const ZAI: CuratedModel[] = [
     { ...ZAI_DEFAULT_COST },
     true,
   ),
-  zaiRow("glm-5.2", "GLM-5.2", 202_800, 131_100, {
+  zaiRow("glm-5.2", "GLM-5.2", 1_000_000, 131_100, {
     releasedAt: "2026-05-26",
     tokenUsage: "average",
-    tagline: "Latest GLM-5-series flagship from Z.ai",
+    tagline: "Z.ai flagship with a usable 1M-token context",
     description:
-      "GLM-5.2: the newest GLM-5-series flagship, refining GLM-5.1's agentic coding and reasoning over the same ~200k-token context.",
+      "GLM-5.2 (26 May 2026): Z.ai's 756B-parameter flagship and the first GLM with a usable ~1M-token context (5x GLM-5.1's ~200k), built for project-scale engineering. Roughly between Claude Opus 4.7 and 4.8; strongest open-source model on Terminal-Bench 2.1 (81.0) and 62.1% on SWE-bench Pro. 131k-token output cap.",
   }),
   zaiRow("glm-5.1", "GLM-5.1", 202_800, 131_100, {
     releasedAt: "2026-04-07",
