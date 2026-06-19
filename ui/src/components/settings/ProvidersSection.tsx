@@ -849,13 +849,6 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
                               </span>
                             )}
                           </div>
-                          {(p.account.orgName || p.account.rateTier) && (
-                            <div className="text-[10px] text-muted-foreground/70 truncate">
-                              {[p.account.orgName, p.account.rateTier ? `rate: ${p.account.rateTier}` : null]
-                                .filter(Boolean)
-                                .join(" \u00b7 ")}
-                            </div>
-                          )}
                         </div>
                       )}
                     </div>
