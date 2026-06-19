@@ -24,6 +24,7 @@ import { NotesButton } from "./notes/NotesButton";
 import { NewStickerCorner, STICKER_CORNER_ENABLED } from "./notes/NewStickerCorner";
 import { PluginBanner } from "./setup/PluginBanner";
 import Sidebar, { SidebarRestoreButton } from "./Sidebar";
+import { SessionTree } from "./chat/SessionTree";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 import { EasyWordmark } from "./EasyWordmark";
 import { AnthropicBurst, OpenAISwirl } from "./icons/ProviderIcons";
@@ -1793,6 +1794,9 @@ export default function Layout() {
         <div className="flex flex-1 min-h-0 overflow-hidden">
           {!isMobile && <Sidebar />}
           <div className="flex-1 flex flex-col min-w-0 relative">
+            {isChatRoute && activeSession && (
+              <SessionTree sessionKey={activeSession.key} />
+            )}
         {isOnSearch && (
           <div className="shrink-0 border-b border-border bg-card z-20 flex justify-center px-6 py-2 overflow-x-auto scrollbar-none">
             <div className="flex gap-1.5 shrink-0">

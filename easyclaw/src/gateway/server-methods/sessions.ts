@@ -36,6 +36,7 @@ import {
   validateSessionsListParams,
   validateSessionsMessagesSubscribeParams,
   validateSessionsCacheStatusParams,
+  validateSessionGroupGetParams,
   validateSessionsMessagesUnsubscribeParams,
   validateSessionsPatchParams,
   validateSessionsPreviewParams,
@@ -61,6 +62,7 @@ import {
   listSessionsFromStore,
   loadCombinedSessionStoreForGateway,
   loadGatewaySessionRow,
+  loadSessionGroup,
   loadSessionEntry,
   migrateAndPruneGatewaySessionStoreKey,
   readSessionPreviewItemsFromTranscript,
@@ -1217,6 +1219,18 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     const allMessages = readSessionMessages(entry.sessionId, storePath, entry.sessionFile);
     const messages = limit < allMessages.length ? allMessages.slice(-limit) : allMessages;
     respond(true, { messages }, undefined);
+  },
+  "session_group.get": ({ params, respond }) => {
+    if (!assertValidParams(params, validateSessionGroupGetParams, "session_group.get", respond)) {
+      return;
+    }
+    const p = params;
+    const key = requireSessionKey(p.key, respond);
+    if (!key) {
+      return;
+    }
+    const group = loadSessionGroup(key);
+    respond(true, group ?? { rootKey: key, activeKey: key, members: [] }, undefined);
   },
   "sessions.compact": async ({ params, respond, context }) => {
     if (!assertValidParams(params, validateSessionsCompactParams, "sessions.compact", respond)) {

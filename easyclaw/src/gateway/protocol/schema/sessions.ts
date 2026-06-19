@@ -127,6 +127,8 @@ export const SessionsPatchParamsSchema = Type.Object(
     execNode: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     model: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     spawnedBy: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
+    /** Append a child session key to this session's forward children index. */
+    appendChildSessionKey: Type.Optional(NonEmptyString),
     spawnedWorkspaceDir: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     spawnDepth: Type.Optional(Type.Union([Type.Integer({ minimum: 0 }), Type.Null()])),
     subagentRole: Type.Optional(
@@ -191,6 +193,11 @@ export const SessionsReloadParamsSchema = Type.Object({}, { additionalProperties
 // see if it's filling up or under-performing without grepping logs. Returns
 // size + maxSize, hits/misses/evictions, hit rate.
 export const SessionsCacheStatusParamsSchema = Type.Object({}, { additionalProperties: false });
+
+export const SessionGroupGetParamsSchema = Type.Object(
+  { key: NonEmptyString },
+  { additionalProperties: false },
+);
 
 export const SessionsDeleteParamsSchema = Type.Object(
   {

@@ -709,6 +709,99 @@ export function useSessionContextUsage(
 }
 
 // ---------------------------------------------------------------------------
+// Session group (parent <-> spawned-children tree) for the floating session
+// tree. One read of `session_group.get` (the stored parent/child links) plus a
+// batch `session_index.counts` for the badge, refreshed on session_index.updated.
+// ---------------------------------------------------------------------------
+
+export interface SessionGroupMemberRow {
+  key: string;
+  agentId: string;
+  parentKey?: string;
+  childKeys: string[];
+  role: "root" | "child";
+  depth: number;
+  label?: string;
+  displayName?: string;
+  task?: string;
+  status?: string;
+  startedAt?: number;
+  endedAt?: number;
+  /** Message/event count from session_index, merged in for the badge. */
+  count?: number;
+}
+
+export interface SessionGroupData {
+  rootKey: string;
+  activeKey: string;
+  members: SessionGroupMemberRow[];
+}
+
+export function useSessionGroup(
+  sessionKey: string | null | undefined,
+): SessionGroupData | null {
+  const gw = useContext(GatewayContext);
+  const [group, setGroup] = useState<SessionGroupData | null>(null);
+  const memberKeysRef = useRef<Set<string>>(new Set());
+
+  const doFetch = useCallback(() => {
+    if (!sessionKey || gw.status !== "connected") return;
+    gw.request("session_group.get", { key: sessionKey }).then(
+      async (res) => {
+        if (!res.ok) return;
+        const payload = res.payload as SessionGroupData;
+        const members = Array.isArray(payload?.members) ? payload.members : [];
+        memberKeysRef.current = new Set(members.map((m) => m.key));
+        let counts: Record<string, number> = {};
+        if (members.length > 0) {
+          try {
+            const cres = await gw.request("session_index.counts", {
+              sessionKeys: members.map((m) => m.key),
+            });
+            if (cres.ok) {
+              counts = ((cres.payload as { counts?: Record<string, number> })?.counts ??
+                {}) as Record<string, number>;
+            }
+          } catch {
+            // counts are best-effort; the tree still renders without badges
+          }
+        }
+        setGroup({
+          rootKey: payload.rootKey,
+          activeKey: payload.activeKey ?? sessionKey,
+          members: members.map((m) => ({ ...m, count: counts[m.key] })),
+        });
+      },
+      () => {},
+    );
+  }, [gw, sessionKey]);
+
+  useEffect(() => {
+    setGroup(null);
+    memberKeysRef.current = new Set();
+    if (!sessionKey) return;
+    doFetch();
+  }, [sessionKey, doFetch]);
+
+  // Refresh when a member's index row changes (new spawn, count tick, status
+  // change). entityId is the session key; refetch only for the active session
+  // or a known member to avoid storms from unrelated sessions.
+  useOrchestrationEvents(
+    useCallback(
+      (event) => {
+        if (event.type !== "session_index.updated") return;
+        const id = event.entityId;
+        if (id && id !== sessionKey && !memberKeysRef.current.has(id)) return;
+        doFetch();
+      },
+      [sessionKey, doFetch],
+    ),
+  );
+
+  return group;
+}
+
+// ---------------------------------------------------------------------------
 // Agent sessions (on-demand fetch via gateway)
 // ---------------------------------------------------------------------------
 

@@ -47,6 +47,7 @@ export type SessionsMessagesSubscribeParams = SchemaType<"SessionsMessagesSubscr
 export type SessionsMessagesUnsubscribeParams = SchemaType<"SessionsMessagesUnsubscribeParams">;
 export type SessionsAbortParams = SchemaType<"SessionsAbortParams">;
 export type SessionsCacheStatusParams = SchemaType<"SessionsCacheStatusParams">;
+export type SessionGroupGetParams = SchemaType<"SessionGroupGetParams">;
 export type SessionsPatchParams = SchemaType<"SessionsPatchParams">;
 export type SessionsReloadParams = SchemaType<"SessionsReloadParams">;
 export type SessionsRepointParams = SchemaType<"SessionsRepointParams">;

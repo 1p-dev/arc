@@ -1252,6 +1252,137 @@ export function loadGatewaySessionRow(
   });
 }
 
+export interface SessionGroupMember {
+  key: string;
+  agentId: string;
+  parentKey?: string;
+  childKeys: string[];
+  role: "root" | "child";
+  depth: number;
+  label?: string;
+  displayName?: string;
+  task?: string;
+  status?: string;
+  startedAt?: number;
+  endedAt?: number;
+}
+
+export interface SessionGroupResult {
+  rootKey: string;
+  activeKey: string;
+  members: SessionGroupMember[];
+}
+
+/** Children of `key`: the forward index on the entry, unioned with the
+ *  registry + store-scan backstop (so legacy/raced spawns still resolve). */
+function resolveGroupChildKeys(
+  key: string,
+  store: Record<string, SessionEntry>,
+): string[] {
+  const set = new Set<string>();
+  const entry = store[key];
+  if (entry && Array.isArray(entry.childSessionKeys)) {
+    for (const ck of entry.childSessionKeys) {
+      if (typeof ck === "string" && ck.trim().length > 0) set.add(ck);
+    }
+  }
+  const derived = resolveChildSessionKeys(key, store);
+  if (derived) {
+    for (const ck of derived) set.add(ck);
+  }
+  set.delete(key);
+  return Array.from(set);
+}
+
+function buildSessionGroupMember(params: {
+  key: string;
+  depth: number;
+  parentKey: string | undefined;
+  childKeys: string[];
+  store: Record<string, SessionEntry>;
+  cfg: OpenClawConfig;
+}): SessionGroupMember {
+  const { key, depth, parentKey, childKeys, store, cfg } = params;
+  const entry = store[key];
+  const run = getSubagentRunByChildSessionKey(key);
+  const agentId = normalizeAgentId(
+    parseAgentSessionKey(key)?.agentId ?? resolveDefaultAgentId(cfg),
+  );
+  return {
+    key,
+    agentId,
+    parentKey,
+    childKeys,
+    role: depth === 0 ? "root" : "child",
+    depth,
+    label: entry?.label ?? run?.label,
+    displayName: entry?.displayName,
+    task: run?.task,
+    status: run ? resolveSubagentSessionStatus(run) : entry?.status,
+    startedAt: run ? getSubagentSessionStartedAt(run) : entry?.startedAt,
+    endedAt: run ? run.endedAt : entry?.endedAt,
+  };
+}
+
+/**
+ * Resolve the session-group tree for a key: walk up the parent link to the
+ * root, then walk down through each node's forward children index (with the
+ * subagent registry as backstop). Returns every node in the group with its
+ * parent/child links so the UI can render the tree relative to `activeKey`.
+ * Reads stored links only -- never scans transcripts.
+ */
+export function loadSessionGroup(sessionKey: string): SessionGroupResult | null {
+  const requested = loadGatewaySessionRow(sessionKey);
+  if (!requested) {
+    return null;
+  }
+  const activeKey = requested.key;
+
+  // Walk up to the group root via the child-side parent link.
+  let rootKey = activeKey;
+  let parentOf = requested.spawnedBy ?? requested.parentSessionKey;
+  const ancestorSeen = new Set<string>([activeKey]);
+  while (parentOf && !ancestorSeen.has(parentOf)) {
+    ancestorSeen.add(parentOf);
+    rootKey = parentOf;
+    const parentRow = loadGatewaySessionRow(parentOf);
+    parentOf = parentRow?.spawnedBy ?? parentRow?.parentSessionKey;
+  }
+
+  // Walk down from the root, collecting the full descendant tree.
+  const cfg = loadConfig();
+  const { store } = loadCombinedSessionStoreForGateway(cfg);
+  const members: SessionGroupMember[] = [];
+  const visited = new Set<string>();
+  const queue: Array<{ key: string; depth: number; parentKey?: string }> = [
+    { key: rootKey, depth: 0 },
+  ];
+  while (queue.length > 0) {
+    const node = queue.shift()!;
+    if (visited.has(node.key)) {
+      continue;
+    }
+    visited.add(node.key);
+    const childKeys = resolveGroupChildKeys(node.key, store);
+    members.push(
+      buildSessionGroupMember({
+        key: node.key,
+        depth: node.depth,
+        parentKey: node.parentKey,
+        childKeys,
+        store,
+        cfg,
+      }),
+    );
+    for (const ck of childKeys) {
+      if (!visited.has(ck)) {
+        queue.push({ key: ck, depth: node.depth + 1, parentKey: node.key });
+      }
+    }
+  }
+  return { rootKey, activeKey, members };
+}
+
 export function listSessionsFromStore(params: {
   cfg: OpenClawConfig;
   storePath: string;

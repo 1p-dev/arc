@@ -662,6 +662,21 @@ export async function spawnSubagentDirect(
     };
   }
 
+  // Record this child on the spawner's own session record (forward index), so a
+  // session's spawned children can be read in one place -- by the UI tree and
+  // by the agent -- without scanning its transcript. Atomic append under the
+  // store lock; the subagent registry is the backstop, so a failure here is
+  // non-fatal to the spawn.
+  try {
+    await callGateway({
+      method: "sessions.patch",
+      params: { key: spawnedByKey, appendChildSessionKey: childSessionKey },
+      timeoutMs: 10_000,
+    });
+  } catch {
+    // non-fatal: registry + the child-side spawnedBy still record the link
+  }
+
   const childIdem = crypto.randomUUID();
   let childRunId: string = childIdem;
   try {

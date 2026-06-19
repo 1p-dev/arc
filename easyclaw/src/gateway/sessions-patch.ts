@@ -129,6 +129,24 @@ export async function applySessionsPatchToStore(params: {
     }
   }
 
+  // Forward children index, maintained on the spawner's own record. Appended
+  // atomically here because applySessionsPatchToStore runs inside the store
+  // lock, so concurrent spawns from the same parent serialise correctly.
+  if ("appendChildSessionKey" in patch) {
+    const raw = patch.appendChildSessionKey;
+    if (raw !== undefined && raw !== null) {
+      const trimmed = String(raw).trim();
+      if (trimmed) {
+        const existingChildren = Array.isArray(existing?.childSessionKeys)
+          ? existing.childSessionKeys.filter((k): k is string => typeof k === "string")
+          : [];
+        next.childSessionKeys = existingChildren.includes(trimmed)
+          ? existingChildren
+          : [...existingChildren, trimmed];
+      }
+    }
+  }
+
   if ("spawnedWorkspaceDir" in patch) {
     const raw = patch.spawnedWorkspaceDir;
     if (raw === null) {

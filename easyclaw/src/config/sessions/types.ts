@@ -82,6 +82,14 @@ export type SessionEntry = {
   spawnedWorkspaceDir?: string;
   /** Explicit parent session linkage for dashboard-created child sessions. */
   parentSessionKey?: string;
+  /**
+   * Forward index of the child sessions this session spawned (sub-agents),
+   * kept on the spawner's own record so a session's children can be read in one
+   * place without scanning its transcript. Appended atomically at spawn time
+   * via the `appendChildSessionKey` patch; the in-memory subagent registry is
+   * the backstop, and `session_group.get` reconciles both into the tree.
+   */
+  childSessionKeys?: string[];
   /** True after a thread/topic session has been forked from its parent transcript once. */
   forkedFromParent?: boolean;
   /** Subagent spawn depth (0 = main, 1 = sub-agent, 2 = sub-sub-agent). */

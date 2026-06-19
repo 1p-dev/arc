@@ -807,6 +807,17 @@ export async function spawnAcpDirect(
       timeoutMs: 10_000,
     });
     sessionCreated = true;
+    // Forward children index on the spawner's own record (see subagent-spawn).
+    // Non-fatal: the registry + child-side spawnedBy still record the link.
+    try {
+      await callGateway({
+        method: "sessions.patch",
+        params: { key: requesterInternalKey, appendChildSessionKey: sessionKey },
+        timeoutMs: 10_000,
+      });
+    } catch {
+      // ignore; backstops cover it
+    }
     const initializedSession = await initializeAcpSpawnRuntime({
       cfg,
       sessionKey,
