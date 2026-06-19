@@ -103,6 +103,17 @@
   --accent-purple: 258 90% 66%;   /* violet-500 #8B5CF6 */
 
   /* -----------------------------------------------------------
+   * Automation type colours -- one hue per job type, used to
+   * colour-code flows / jobs / scheduled tasks across the site
+   * (spines, rings, the rotating active border). Defined here so
+   * any surface can adopt them; currently applied on the
+   * Automations Hub. Stored as HSL triplets like the rest.
+   * --------------------------------------------------------- */
+  --flow: 0 84% 60%;    /* red-500   #EF4444 -- flows           */
+  --job:  217 91% 60%;  /* blue-500  #3B82F6 -- jobs            */
+  --cron: 38 92% 50%;   /* amber-500 #F59E0B -- scheduled tasks */
+
+  /* -----------------------------------------------------------
    * Radius scale
    * 8px (rounded-md) is the dominant card radius in Figma;
    * the pill search bar is rounded-full.

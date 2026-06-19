@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckCircle2, XCircle, AlertTriangle, ChevronDown, ChevronUp,
   Clock, Zap, ArrowLeft,
@@ -21,6 +21,8 @@ type Props = {
     sortDir?: "asc" | "desc";
   }) => Promise<{ entries: CronRunLogEntry[]; total: number; hasMore: boolean }>;
   onBack: () => void;
+  /** Run (by `ts`) to auto-expand, highlight, and scroll to -- set when deep-linked. */
+  highlightTs?: number;
 };
 
 function RunStatusIcon({ status }: { status?: string }) {
@@ -60,13 +62,14 @@ function TokenSummary({ usage }: { usage?: CronRunLogEntry["usage"] }) {
   return <span className="text-[10px] text-muted-foreground">{parts.join(" / ")}</span>;
 }
 
-export default function CronRunHistory({ jobId, jobName, loadRuns, onBack }: Props) {
+export default function CronRunHistory({ jobId, jobName, loadRuns, onBack, highlightTs }: Props) {
   const [entries, setEntries] = useState<CronRunLogEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  const highlightRef = useRef<HTMLDivElement | null>(null);
 
   const fetchRuns = useCallback(
     async (offset = 0, append = false) => {
@@ -94,6 +97,20 @@ export default function CronRunHistory({ jobId, jobName, loadRuns, onBack }: Pro
   useEffect(() => {
     fetchRuns();
   }, [fetchRuns]);
+
+  // Auto-expand + scroll to the deep-linked run. If it's past the loaded page,
+  // keep loading more (this re-runs as entries grow) until it appears or the
+  // history is exhausted, so a deep link to an older run still lands on it.
+  useEffect(() => {
+    if (highlightTs == null) return;
+    const idx = entries.findIndex((e) => e.ts === highlightTs);
+    if (idx < 0) {
+      if (hasMore && !loading) void fetchRuns(entries.length, true);
+      return;
+    }
+    setExpandedIdx(idx);
+    requestAnimationFrame(() => highlightRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }));
+  }, [entries, highlightTs, hasMore, loading, fetchRuns]);
 
   return (
     <div className="space-y-4">
@@ -130,8 +147,13 @@ export default function CronRunHistory({ jobId, jobName, loadRuns, onBack }: Pro
         <div className="space-y-1">
           {entries.map((entry, idx) => {
             const expanded = expandedIdx === idx;
+            const isHighlight = highlightTs != null && entry.ts === highlightTs;
             return (
-              <div key={`${entry.ts}-${idx}`} className="border rounded-lg">
+              <div
+                key={`${entry.ts}-${idx}`}
+                ref={isHighlight ? highlightRef : undefined}
+                className={`border rounded-lg ${isHighlight ? "ring-2 ring-primary" : ""}`}
+              >
                 <button
                   onClick={() => setExpandedIdx(expanded ? null : idx)}
                   className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-muted/50 transition-colors rounded-lg"

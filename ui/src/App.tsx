@@ -130,6 +130,8 @@ const App = () => (
                     <Route path="/workspaces" element={<WorkspaceSelector />} />
                     <Route path="/workspaces/:workspaceId" element={<WorkspaceFiles />} />
                     <Route path="/cron" element={<CronJobs />} />
+                    <Route path="/cron/:jobId" element={<CronJobs />} />
+                    <Route path="/cron/:jobId/:runTs" element={<CronJobs />} />
                     <Route path="/manage/flows" element={<FlowRuns />} />
                     <Route path="/manage/flows/library" element={<FlowRuns />} />
                     <Route path="/manage/flows/runs" element={<FlowRuns />} />

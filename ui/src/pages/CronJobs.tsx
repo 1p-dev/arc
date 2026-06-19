@@ -1,4 +1,5 @@
-import { useCallback, useState, useMemo } from "react";
+import { useCallback, useEffect, useState, useMemo } from "react";
+import { useParams } from "react-router-dom";
 import {
   Plus, RefreshCw, Search, Clock, SlidersHorizontal,
 } from "lucide-react";
@@ -96,6 +97,21 @@ export default function CronJobs() {
   const [view, setView] = useState<View>("list");
   const [runsJobId, setRunsJobId] = useState<string | null>(null);
   const [runsJobName, setRunsJobName] = useState<string | undefined>();
+
+  // Deep link from the Automations Hub: /cron/<jobId> opens that job's run
+  // history and /cron/<jobId>/<runTs> highlights the specific run, so a
+  // scheduled-task card lands on the run event rather than the index.
+  const { jobId: deepLinkJob, runTs: deepLinkRunTs } = useParams();
+  useEffect(() => {
+    if (!deepLinkJob) return;
+    setRunsJobId(deepLinkJob);
+    setView("runs");
+  }, [deepLinkJob]);
+  useEffect(() => {
+    if (!deepLinkJob) return;
+    const j = jobs.find((x) => x.id === deepLinkJob);
+    if (j) setRunsJobName(j.name);
+  }, [deepLinkJob, jobs]);
 
   // Subtitle
   const enabledCount = status?.enabledCount ?? jobs.filter((j) => j.enabled).length;
@@ -461,6 +477,7 @@ export default function CronJobs() {
           jobName={runsJobName}
           loadRuns={loadRuns}
           onBack={() => setView("list")}
+          highlightTs={deepLinkRunTs ? Number(deepLinkRunTs) : undefined}
         />
       )}
 

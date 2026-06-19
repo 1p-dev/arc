@@ -388,6 +388,61 @@
 }
 
 /*
+ * Automation card active border — overlay rotating glow in the card's
+ * type colour. Mirrors .search-border-glow (no layout shift, masked to a
+ * ring, follows the host radius) but the hue is a full HSL triplet
+ * (`--auto-glow`, set per card to --flow / --job / --cron) so flows /
+ * jobs / cron each spin in their own colour. Reuses the shared
+ * --border-angle @property + border-rotate keyframe. Only active-bucket
+ * cards get this class; terminal cards keep a plain static border.
+ */
+.automation-glow {
+  position: relative;
+}
+.automation-glow::after {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--border-angle),
+    transparent 25%,
+    hsl(var(--auto-glow, var(--info)) / 0.3) 40%,
+    hsl(var(--auto-glow, var(--info))) 50%,
+    hsl(var(--auto-glow, var(--info)) / 0.3) 60%,
+    transparent 75%
+  );
+  animation: border-rotate 3s linear infinite;
+  z-index: 0;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  padding: 1.5px;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .automation-glow::after { animation: none; }
+}
+
+/*
+ * Working-state timer: the little top nub orbits OUTSIDE the clock face while
+ * the face + hand stay still. The orbiting <g> rotates around the face centre
+ * (12,14 in lucide's 24x24 grid) via transform-box: view-box, so the nub
+ * travels around the rim. Self-contained keyframe so it never depends on
+ * Tailwind emitting `spin`.
+ */
+@keyframes automation-spin { to { transform: rotate(360deg); } }
+.automation-timer-orbit {
+  transform-box: view-box;
+  transform-origin: 12px 13px;
+  animation: automation-spin 4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .automation-timer-orbit { animation: none; }
+}
+
+/*
  * AI message bubble — lightning border running around each chat
  * bubble. Hue is parameterised via `--glow-hue` so each message can
  * carry its own colour (hashed from the message id in JS). Slightly

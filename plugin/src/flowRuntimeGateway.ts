@@ -249,6 +249,7 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
         ...filter,
         limit: params.limit == null ? undefined : numberParam(params.limit, "limit"),
         offset: params.offset == null ? undefined : numberParam(params.offset, "offset"),
+        order: params.order === "active-order" ? "active-order" : undefined,
       }),
       total: countRuns(filter),
     };

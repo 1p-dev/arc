@@ -197,6 +197,13 @@ export interface ListRunsParams {
   status?: FlowRunStatus | FlowRunStatus[];
   limit?: number;
   offset?: number;
+  /**
+   * Ordering. Default is startedAt DESC (newest first). "active-order" puts
+   * live runs (NON_TERMINAL_RUN_STATUSES) first, then startedAt DESC -- the
+   * server-owned ordering the Automations Hub aggregates across sources, so a
+   * long-running run can never be paged below freshly-started terminal runs.
+   */
+  order?: "active-order";
 }
 
 function buildListRunsWhere(params: ListRunsParams): { where: string; args: SQLInputValue[] } {
@@ -223,8 +230,16 @@ export function listRuns(params: ListRunsParams = {}): FlowRun[] {
   const { where, args } = buildListRunsWhere(params);
   const limit = Math.min(Math.max(params.limit ?? 50, 1), 500);
   const offset = Math.max(params.offset ?? 0, 0);
+  // active-order: live runs first (CASE on the status column), then startedAt
+  // DESC. The status list is the same fixed set used everywhere else, inlined
+  // as safe literals.
+  const liveList = NON_TERMINAL_RUN_STATUSES.map((s) => `'${s}'`).join(",");
+  const orderBy =
+    params.order === "active-order"
+      ? `ORDER BY (CASE WHEN status IN (${liveList}) THEN 0 ELSE 1 END), startedAt DESC`
+      : "ORDER BY startedAt DESC";
   const rows = db
-    .prepare(`SELECT * FROM flow_runs ${where} ORDER BY startedAt DESC LIMIT ${limit} OFFSET ${offset}`)
+    .prepare(`SELECT * FROM flow_runs ${where} ${orderBy} LIMIT ${limit} OFFSET ${offset}`)
     .all(...args) as Record<string, unknown>[];
   return rows.map(rowToRun);
 }
