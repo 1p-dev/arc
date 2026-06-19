@@ -758,6 +758,28 @@ export function sessionIndexGet(sessionKey: string): SessionIndexRow | null {
   return row ? rowToSessionIndex(row) : null;
 }
 
+/**
+ * Fast batch message-count lookup keyed by sessionKey. Returns only the keys
+ * that have an index row; callers default missing keys to 0. Selects two
+ * columns against the `sessionKey` primary-key index, so it stays O(k) and
+ * never touches a transcript -- this backs the session-card count badge, which
+ * renders for a small group of keys (a parent + its spawned helpers) and
+ * refreshes live. Do NOT route this through `sessionIndexList` slim/micro mode:
+ * those projections drop `messageCount`.
+ */
+export function sessionIndexCountsByKeys(keys: string[]): Record<string, number> {
+  const db = getDb();
+  const clean = [...new Set(keys.map((k) => k.trim()).filter(Boolean))];
+  if (clean.length === 0) return {};
+  const placeholders = clean.map(() => "?").join(",");
+  const rows = db.prepare(
+    `SELECT sessionKey, messageCount FROM session_index WHERE sessionKey IN (${placeholders})`,
+  ).all(...sqlParams(...clean)) as { sessionKey: string; messageCount: number }[];
+  const out: Record<string, number> = {};
+  for (const r of rows) out[r.sessionKey] = Number(r.messageCount ?? 0);
+  return out;
+}
+
 /** Count sessions matching filter. */
 export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId" | "excludeAgentIds" | "excludeSessionKeyContains" | "isPinned" | "includeDeleted">): number {
   const db = getDb();
