@@ -55,6 +55,7 @@ const BASE_METHODS = [
   "providers.delete",
   "providers.setEnabled",
   "providers.setOrder",
+  "providers.setAccountOrder",
   "providers.test",
   "providers.discover",
   "providers.connect",

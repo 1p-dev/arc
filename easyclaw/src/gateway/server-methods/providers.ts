@@ -1,5 +1,5 @@
 import { resolveOpenClawAgentDir } from "../../agents/agent-paths.js";
-import { upsertAuthProfile } from "../../agents/auth-profiles.js";
+import { setAuthProfileOrder, upsertAuthProfile } from "../../agents/auth-profiles.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
 import { loadConfig } from "../../config/config.js";
 import { resolvePluginProviders } from "../../plugins/providers.runtime.js";
@@ -30,6 +30,7 @@ import {
   validateProvidersListParams,
   validateProvidersSetEnabledParams,
   validateProvidersSetOrderParams,
+  validateProvidersSetAccountOrderParams,
   validateProvidersSetParams,
   validateProvidersTestParams,
   validateProvidersDiscoverParams,
@@ -259,6 +260,36 @@ export const providersHandlers: GatewayRequestHandlers = {
     try {
       setProviderOrder(ids);
       emitCatalogChanged("providers.setOrder");
+      respond(true, { ok: true }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  // Per-provider ACCOUNT (auth-profile) failover order. `order` is the ordered
+  // list of profile ids for ONE provider (e.g. anthropic:default before
+  // anthropic:work). This is what resolveAuthProfileOrder reads, so the
+  // model-fallback engine tries the operator's preferred account first, then
+  // falls over (cooldown-aware) to the next. An empty `order` clears the explicit
+  // order (back to round-robin). Distinct from providers.setOrder (provider-level).
+  "providers.setAccountOrder": async ({ params, respond }) => {
+    if (!validateProvidersSetAccountOrderParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid providers.setAccountOrder params: ${formatValidationErrors(
+            validateProvidersSetAccountOrderParams.errors,
+          )}`,
+        ),
+      );
+      return;
+    }
+    const { provider, order } = params as { provider: string; order: string[] };
+    try {
+      await setAuthProfileOrder({ provider, order, agentDir: resolveOpenClawAgentDir() });
+      emitCatalogChanged("providers.setAccountOrder");
       respond(true, { ok: true }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));

@@ -171,6 +171,8 @@ import {
   ProvidersSetEnabledParamsSchema,
   type ProvidersSetOrderParams,
   ProvidersSetOrderParamsSchema,
+  type ProvidersSetAccountOrderParams,
+  ProvidersSetAccountOrderParamsSchema,
   type ProvidersTestParams,
   ProvidersTestParamsSchema,
   type ProvidersDiscoverParams,
@@ -473,6 +475,9 @@ export const validateProvidersSetEnabledParams = ajv.compile<ProvidersSetEnabled
 );
 export const validateProvidersSetOrderParams = ajv.compile<ProvidersSetOrderParams>(
   ProvidersSetOrderParamsSchema,
+);
+export const validateProvidersSetAccountOrderParams = ajv.compile<ProvidersSetAccountOrderParams>(
+  ProvidersSetAccountOrderParamsSchema,
 );
 export const validateProvidersTestParams =
   ajv.compile<ProvidersTestParams>(ProvidersTestParamsSchema);

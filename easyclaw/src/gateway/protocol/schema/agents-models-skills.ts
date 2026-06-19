@@ -293,6 +293,19 @@ export const ProvidersSetOrderParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+// Per-provider ACCOUNT (auth-profile) failover order: `order` is the ordered
+// list of profile ids (e.g. ["anthropic:default", "anthropic:work"]) for one
+// provider. Drives resolveAuthProfileOrder -> the model-fallback engine's
+// credential rotation. An empty `order` clears the explicit order (back to the
+// default round-robin). Distinct from ProvidersSetOrder, which is provider-level.
+export const ProvidersSetAccountOrderParamsSchema = Type.Object(
+  {
+    provider: NonEmptyString,
+    order: Type.Array(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
+
 export const ProvidersTestParamsSchema = Type.Object(
   {
     /** Probe a stored provider by id, or pass an unsaved `provider` to test. */

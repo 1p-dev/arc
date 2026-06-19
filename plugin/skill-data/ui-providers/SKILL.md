@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Settings → Providers
 
-Where the operator connects the AI services their agents run on. One card per connected provider: how it is signed in (a subscription account or an API key), its default model, the signed-in account and plan, and per-card test / refresh / remove controls. The cards are drag-ordered, and that order matters: the first provider's flagship is the model everything falls back to when no rule or default chain applies (the `config-routing` skill has the precedence).
+Where the operator connects the AI services their agents run on. One card per connected ACCOUNT (a provider with two subscriptions shows two cards), each showing how it is signed in (a subscription account or an API key), its default model, the signed-in account and plan, and per-card test / refresh / remove controls. The cards are drag-ordered, and that order matters on two levels: cross-provider, the first provider's flagship is the model everything falls back to when no rule or default chain applies (the `config-routing` skill has the precedence); within one provider, dragging its account cards sets the account FAILOVER order -- the order the fallback engine tries the accounts when one is rate-limited or on cooldown.
 
 ## Acting on this tab
 
@@ -24,12 +24,15 @@ Sign-in and ordering happen in the browser, and you cannot do them for the opera
 
 - **Connecting and removing** -- you own the FULL lifecycle of any API-key / custom provider (connect AND remove) with the `providers` tool (`tools_load({ tools: ["providers"] })`); the only part reserved for the operator is OAuth / subscription sign-in AND sign-out (Claude, ChatGPT, xAI subs, etc.) -- those run in the browser and no tool can do them:
   - `available` -- the connectable catalogue (every installed provider type, read live, plus a "custom" option). `connectableByAgent: false` marks the OAuth ones: hand BOTH their connect and their removal to the operator.
-  - `connect` a KNOWN provider: pass `provider`=<id from `available`> + the key. Its models come from the curated catalogue. A distinct `label` (e.g. "work") adds a SECOND account -- accounts coexist and fail over.
+  - `connect` a KNOWN provider: pass `provider`=<id from `available`> + the key. Its models come from the curated catalogue. A distinct `label` (e.g. "work") adds a SECOND account -- accounts coexist and fail over in the account order (see `set_order`).
+  - `set_order` -- reorder a provider's accounts (the failover order). Pass `provider`=<id> + `order`=its account ids (`<provider>:<label>`, seen in `list`'s `accounts`) in the priority you want; first is tried first. Omit `order` to just read the current accounts + order. This writes the same auth-profiles order the fallback engine reads, so it is exactly what dragging the account cards does. Provider-level order (which brand is default) is the `routing` tool's `set_provider_order`, NOT this.
   - `connect` a CUSTOM OpenAI-compatible / Ollama endpoint: pass `name` + `baseUrl` (+ `apiType`); `discover` first to show the live models, then `connect` (saved with discovery on, so the list stays live).
   - `disconnect` -- remove a connected provider: pass `provider`=<id from `list`> (built-in or custom). It deletes the provider's row from the providers store, so the card leaves this list and the model picker LIVE. This is the ONLY correct removal: NEVER hand-edit `auth-profiles.json` / `models.json` -- that leaves the store row, so the card lingers through cache flushes and even a gateway restart (the store is what this list mirrors). For an OAuth / subscription provider, `disconnect` drops the card but the browser session stays signed in, so the full sign-out is the operator's via the card's remove control.
 
   Connect and disconnect are exactly what the add / remove screen does by hand. Nobody hand-types model ids or edits stores. Only ever use a key the operator gave you here -- never invent or fetch one.
-- **Re-ordering** -- the operator can drag the cards, and you can set the same order yourself with the `routing` tool's `set_provider_order` action. Either way it changes which provider's flagship becomes the implicit default; work out the order from what the operator describes, then apply it.
+- **Re-ordering** -- two levels, both drag-driven, both yours to set via a tool:
+  - **Provider order** (which brand's flagship is the implicit default): drag a card to a different provider's position, or use the `routing` tool's `set_provider_order`.
+  - **Account order** (failover order within one provider that has several accounts): drag its account cards among themselves, or use the `providers` tool's `set_order`. The fallback engine tries the accounts in this order, so it decides which subscription/key carries the load and which is the backup. Work out the order from what the operator describes (e.g. "use the Max account first, the Pro one as backup"), then apply it.
 
 ## Where the credentials actually live
 

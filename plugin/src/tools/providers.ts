@@ -106,19 +106,25 @@ export function createProvidersTool() {
     name: "providers",
     label: "Connect AI providers (discover models + connect with a key)",
     description:
-      "Connect an AI provider for the operator using a key THEY supply in this chat (never invent or look up a key). action=list (default): the providers already connected. action=available: the connectable provider CATALOGUE -- every installed provider type (incl. not-yet-connected) + a 'custom' OpenAI-compatible/Ollama option; check this first to choose. action=discover: given baseUrl (+ apiKey, apiType), fetch a CUSTOM endpoint's live model list (writes nothing) so you can show it. action=connect: connect a provider with the operator's key. TWO connect shapes: (a) a KNOWN provider -- pass `provider` (an id from available, e.g. 'anthropic', 'xai', 'zai'); its models come from the curated catalogue. (b) a CUSTOM endpoint -- pass `name` + `baseUrl` (+ apiType); discover first, then connect. The key is stored in auth-profiles, never in config. MULTIPLE ACCOUNTS of one provider: pass a distinct `label` per account (e.g. 'work', 'personal') -- they coexist and fail over; same label overwrites. action=disconnect: remove a connected provider -- pass `provider`=<id> (any id shown by action=list, including custom ones); it's removed from the providers store and drops off the providers list + model picker live. Use this instead of editing config/profile files by hand. OAuth/subscription providers (browser sign-in) can't be connected here -- tell the operator to use Settings -> Providers. Main/owner only.",
+      "Connect an AI provider for the operator using a key THEY supply in this chat (never invent or look up a key). action=list (default): the providers already connected, plus `accounts` (individual credentials/auth profiles, id '<provider>:<label>') and `accountOrder` (per-provider failover order). action=available: the connectable provider CATALOGUE -- every installed provider type (incl. not-yet-connected) + a 'custom' OpenAI-compatible/Ollama option; check this first to choose. action=discover: given baseUrl (+ apiKey, apiType), fetch a CUSTOM endpoint's live model list (writes nothing) so you can show it. action=connect: connect a provider with the operator's key. TWO connect shapes: (a) a KNOWN provider -- pass `provider` (an id from available, e.g. 'anthropic', 'xai', 'zai'); its models come from the curated catalogue. (b) a CUSTOM endpoint -- pass `name` + `baseUrl` (+ apiType); discover first, then connect. The key is stored in auth-profiles, never in config. MULTIPLE ACCOUNTS of one provider: pass a distinct `label` per account (e.g. 'work', 'personal') -- they coexist and fail over; same label overwrites. action=set_order: change the failover ORDER of a provider's accounts -- pass `provider`=<id> and `order`=its account ids ('<provider>:<label>') in the new priority (first = tried first by the model router/fallback engine). Call with just `provider` (no order) first to see the current accounts + order. action=disconnect: remove a connected provider -- pass `provider`=<id> (any id shown by action=list, including custom ones); it's removed from the providers store and drops off the providers list + model picker live. Use this instead of editing config/profile files by hand. action=cooldowns: list providers currently on COOLDOWN (over their usage limit, or genuinely rate-limited too often) and when each lifts -- the model router routes around these until they recover. action=clear_cooldown: lift a provider's cooldown now -- pass `provider`=<id>; the router will use it again immediately (it re-cools on its own if the provider is still over its limit). OAuth/subscription providers (browser sign-in) can't be connected here -- tell the operator to use Settings -> Providers. Main/owner only.",
     parameters: {
       type: "object",
       properties: {
         action: {
           type: "string",
-          enum: ["list", "available", "discover", "connect", "disconnect"],
+          enum: ["list", "available", "discover", "connect", "set_order", "disconnect", "cooldowns", "clear_cooldown"],
           description: "What to do. Defaults to 'list'.",
         },
         provider: {
           type: "string",
           description:
-            "connect (known provider): the provider id from `available` (e.g. 'anthropic', 'xai', 'zai', 'openrouter'). Connects that brand with the operator's key; its models come from the curated catalogue. Omit for a custom endpoint (use name+baseUrl instead). disconnect: the id of the provider to remove (any id from action=list, custom ids included).",
+            "connect (known provider): the provider id from `available` (e.g. 'anthropic', 'xai', 'zai', 'openrouter'). Connects that brand with the operator's key; its models come from the curated catalogue. Omit for a custom endpoint (use name+baseUrl instead). set_order/disconnect: the id of the provider to act on (any id from action=list, custom ids included).",
+        },
+        order: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "set_order: the provider's account/profile ids ('<provider>:<label>') in the new priority order (e.g. ['anthropic:default','anthropic:work']); first is tried first. Any omitted account is appended in its current order. Omit `order` entirely to just view the current accounts + order.",
         },
         label: {
           type: "string",
@@ -158,11 +164,26 @@ export function createProvidersTool() {
       try {
         switch (action) {
           case "list": {
-            const providers = await withLoopbackGateway(async (client) => {
+            // providers.list is the connection store (per-provider rows);
+            // onboard.status carries the per-ACCOUNT view (auth profiles, id
+            // '<provider>:<label>') + the failover order the engine uses. Surface
+            // both so the agent can see accounts and reorder them (action=set_order).
+            const result = await withLoopbackGateway(async (client) => {
               const payload = await client.request<{ providers?: unknown[] }>("providers.list", {});
-              return payload?.providers ?? [];
+              const onboard = await client.request<{
+                providers?: Array<Record<string, unknown>>;
+                accountOrder?: Record<string, string[]>;
+              }>("onboard.status", {});
+              return {
+                providers: payload?.providers ?? [],
+                accounts: onboard?.providers ?? [],
+                accountOrder: onboard?.accountOrder ?? {},
+              };
             });
-            return ok({ providers });
+            return ok({
+              ...result,
+              note: "`providers` = connected provider rows. `accounts` = individual credentials (auth profiles), id '<provider>:<label>'. A provider with >1 account fails over in `accountOrder`; change that with action=set_order.",
+            });
           }
           case "available": {
             // The connectable catalogue: every installed provider type + a
@@ -299,6 +320,72 @@ export function createProvidersTool() {
               note: "Connected. The model list is discovered live and appears within seconds.",
             });
           }
+          case "set_order": {
+            // Reorder a provider's ACCOUNTS (auth-profile failover order) the
+            // same way the Settings UI drag does -- providers.setAccountOrder,
+            // which writes auth-profiles store.order. resolveAuthProfileOrder +
+            // the model-fallback engine read exactly this, so the new order is
+            // the order accounts are tried. Account ids come from onboard.status
+            // (the per-account view), id '<provider>:<label>'.
+            const provider = typeof params.provider === "string" ? params.provider.trim() : "";
+            if (!provider) {
+              return err(
+                "invalid_params",
+                "set_order needs `provider` -- the provider whose accounts to reorder (see action=list).",
+              );
+            }
+            const { accounts, accountOrder } = await withLoopbackGateway(async (client) => {
+              const payload = await client.request<{
+                providers?: Array<Record<string, unknown>>;
+                accountOrder?: Record<string, string[]>;
+              }>("onboard.status", {});
+              return {
+                accounts: payload?.providers ?? [],
+                accountOrder: payload?.accountOrder ?? {},
+              };
+            });
+            const providerAccounts = accounts.filter(
+              (a) => String(a.provider).toLowerCase() === provider.toLowerCase(),
+            );
+            const accountIds = providerAccounts.map((a) => String(a.id));
+            if (accountIds.length === 0) {
+              return err(
+                "not_found",
+                `No accounts found for provider "${provider}". Use action=list to see providers + accounts.`,
+              );
+            }
+            const requested = Array.isArray(params.order)
+              ? params.order.map((x) => String(x).trim()).filter(Boolean)
+              : null;
+            if (!requested || requested.length === 0) {
+              return ok({
+                provider,
+                accounts: providerAccounts,
+                currentOrder: accountOrder[provider] ?? accountIds,
+                note: "These are the provider's accounts. Call set_order again with `order` = the account ids in the priority you want (first = tried first by the router/fallback engine). One account = nothing to reorder.",
+              });
+            }
+            // Reject unknown ids rather than silently dropping them (a typo would
+            // otherwise quietly truncate the failover order).
+            const unknown = requested.filter((id) => !accountIds.includes(id));
+            if (unknown.length > 0) {
+              return err(
+                "invalid_params",
+                `Unknown account id(s) for ${provider}: ${unknown.join(", ")}. Valid ids: ${accountIds.join(", ")}.`,
+              );
+            }
+            // Append any account the caller omitted, in its current order, so a
+            // partial order never drops an account from failover.
+            const full = [...requested, ...accountIds.filter((id) => !requested.includes(id))];
+            await withLoopbackGateway(async (client) =>
+              client.request("providers.setAccountOrder", { provider, order: full }),
+            );
+            return ok({
+              provider,
+              order: full,
+              note: "Account order saved. The model router + fallback engine now try these accounts in this order. It shows live in Settings -> Providers (no reload).",
+            });
+          }
           case "disconnect": {
             // Remove a connected provider the SAME way the Settings UI does --
             // delete its providers-store row (providers.delete). That makes it
@@ -334,6 +421,32 @@ export function createProvidersTool() {
             return ok({
               id: targetId,
               note: "Disconnected: removed from the providers store, so it drops off the providers list and model picker live (no reload). The operator's stored key is left inert in auth-profiles -- a re-connect overwrites it, or the operator can clear it in Settings -> Providers.",
+            });
+          }
+          case "cooldowns": {
+            const cooldowns = await withLoopbackGateway(async (client) => {
+              const payload = await client.request<{ cooldowns?: unknown[] }>("cooldowns.list", {});
+              return payload?.cooldowns ?? [];
+            });
+            return ok({
+              cooldowns,
+              note: "Providers currently on cooldown (over their usage limit, or rate-limited too often). The router routes around them until each `until` passes; lift one early with action=clear_cooldown.",
+            });
+          }
+          case "clear_cooldown": {
+            const targetId = typeof params.provider === "string" ? params.provider.trim() : "";
+            if (!targetId) {
+              return err(
+                "invalid_params",
+                "clear_cooldown needs `provider` -- the id to lift (see action=cooldowns).",
+              );
+            }
+            await withLoopbackGateway(async (client) =>
+              client.request("cooldowns.clear", { provider: targetId }),
+            );
+            return ok({
+              provider: targetId,
+              note: "Cooldown lifted. The router will route to it again; it re-cools automatically if it is still over its limit.",
             });
           }
           default:

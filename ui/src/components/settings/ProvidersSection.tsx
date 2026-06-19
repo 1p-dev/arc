@@ -289,6 +289,11 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
   // the routing store (read-modify-write so rules/lists are preserved).
   const routingApi = useRoutingApi();
   const [providerOrder, setProviderOrder] = useState<string[]>([]);
+  // Per-provider account (auth-profile) failover order, keyed by provider id ->
+  // ordered profile ids (e.g. anthropic -> ["anthropic:default", "anthropic:23a..."]).
+  // The same order resolveAuthProfileOrder + the model-fallback engine consume,
+  // so reordering accounts here changes which account the engine tries first.
+  const [accountOrder, setAccountOrder] = useState<Record<string, string[]>>({});
   const dragProviderRef = useRef<number | null>(null);
   const [dragOverProvider, setDragOverProvider] = useState<number | null>(null);
 
@@ -327,6 +332,9 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
       const list = statusRes.ok
         ? (statusRes.payload as { providers?: ProviderInfo[] }).providers ?? []
         : [];
+      const statusAccountOrder = statusRes.ok
+        ? (statusRes.payload as { accountOrder?: Record<string, string[]> }).accountOrder ?? {}
+        : {};
 
       // Detect custom models.providers entries not in onboard.status.
       // WORKAROUND: gateway doesn't report env-var-only provider plugins
@@ -355,6 +363,7 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
       }
 
       setProviders(list);
+      setAccountOrder(statusAccountOrder);
       try {
         const table = await routingApi.getTable();
         setProviderOrder(table.providerOrder ?? []);
@@ -366,15 +375,28 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
     }
   }, [gw, routingApi]);
 
-  /** Providers sorted by the saved priority (unlisted ones keep load order, after). */
+  /**
+   * Account cards sorted by (1) provider priority then (2) per-provider account
+   * order. Unlisted providers / accounts keep load order, after the ranked ones.
+   * Both levels matter: the flat list is grouped by provider, and within a
+   * provider the accounts read top-to-bottom in the fallback order the engine
+   * uses. The sort is stable, so equal-rank cards keep their load order.
+   */
   const orderedProviders = (() => {
-    if (providerOrder.length === 0) return providers;
-    const rank = new Map(providerOrder.map((id, i) => [id, i]));
-    return [...providers].sort(
-      (a, b) =>
-        (rank.get(a.provider) ?? providerOrder.length) -
-        (rank.get(b.provider) ?? providerOrder.length),
-    );
+    const providerRank = new Map(providerOrder.map((id, i) => [id, i]));
+    const rankProvider = (p: ProviderInfo) =>
+      providerRank.get(p.provider) ?? providerOrder.length;
+    const rankAccount = (p: ProviderInfo) => {
+      const order = accountOrder[p.provider];
+      if (!order) return Number.MAX_SAFE_INTEGER;
+      const idx = order.indexOf(p.id);
+      return idx === -1 ? Number.MAX_SAFE_INTEGER : idx;
+    };
+    return [...providers].sort((a, b) => {
+      const byProvider = rankProvider(a) - rankProvider(b);
+      if (byProvider !== 0) return byProvider;
+      return rankAccount(a) - rankAccount(b);
+    });
   })();
 
   const handleProviderDrop = useCallback(
@@ -383,11 +405,38 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
       dragProviderRef.current = null;
       setDragOverProvider(null);
       if (srcIdx === null || srcIdx === targetIdx) return;
-      // Reorder by unique provider id in current display order.
+      const src = orderedProviders[srcIdx];
+      const tgt = orderedProviders[targetIdx];
+      if (!src || !tgt) return;
+
+      // Same provider, different account cards -> reorder ACCOUNTS within that
+      // provider (auth-profile failover order). This is what the engine reads
+      // first, so dragging account A above account B makes A the first try.
+      if (src.provider === tgt.provider) {
+        const provider = src.provider;
+        const ids = orderedProviders.filter((p) => p.provider === provider).map((p) => p.id);
+        const from = ids.indexOf(src.id);
+        const to = ids.indexOf(tgt.id);
+        if (from === -1 || to === -1 || from === to) return;
+        const next = ids.filter((id) => id !== src.id);
+        next.splice(next.indexOf(tgt.id) + (from < to ? 1 : 0), 0, src.id);
+        setAccountOrder((prev) => ({ ...prev, [provider]: next }));
+        try {
+          const res = await gw.request("providers.setAccountOrder", { provider, order: next });
+          if (!res.ok) throw new Error(res.error?.message ?? "request failed");
+          toast.success("Account order saved.");
+        } catch (err) {
+          toast.error(
+            `Couldn't save account order: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+        return;
+      }
+
+      // Different providers -> reorder by unique provider id (provider priority).
       const uniqueIds = [...new Set(orderedProviders.map((p) => p.provider))];
-      const fromId = orderedProviders[srcIdx]?.provider;
-      const toId = orderedProviders[targetIdx]?.provider;
-      if (!fromId || !toId || fromId === toId) return;
+      const fromId = src.provider;
+      const toId = tgt.provider;
       const next = uniqueIds.filter((id) => id !== fromId);
       next.splice(next.indexOf(toId) + (srcIdx < targetIdx ? 1 : 0), 0, fromId);
       setProviderOrder(next);
@@ -401,7 +450,7 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
         );
       }
     },
-    [orderedProviders, routingApi],
+    [orderedProviders, routingApi, gw],
   );
 
   useEffect(() => {
