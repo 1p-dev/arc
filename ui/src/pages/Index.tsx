@@ -16,8 +16,7 @@ import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
 import { useJobsApi } from "@/gateway/jobsApi";
 import { useGatewayStatus } from "@/gateway/hooks";
 import type { AgentEntry } from "@/monitors/agents";
-import { ChatHomeTabs } from "@/components/chat-home/ChatHomeTabs";
-import { ChatSuggestionsRow } from "@/components/chat-home/ChatSuggestionsRow";
+import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
 import HomeAnnouncementModal from "@/components/HomeAnnouncementModal";
 
 
@@ -559,6 +558,183 @@ function AgentSelector({
 
 
 // ---------------------------------------------------------------------------
+// Agent picker panel — the searchable, ranked agent list shared by the hero
+// name picker below. (AgentSelector predates this and still inlines its own
+// copy; it can adopt this panel later.)
+// ---------------------------------------------------------------------------
+
+function AgentPickerPanel({
+  agents,
+  selectedIndex,
+  onSelect,
+  usage,
+  isMobile,
+}: {
+  agents: AgentEntry[];
+  selectedIndex: number;
+  onSelect: (index: number) => void;
+  usage: AgentUsageMap;
+  isMobile: boolean;
+}) {
+  const [search, setSearch] = useState("");
+  // Whether the list is scrolled away from the top -- drives the search box's
+  // lower shadow so it only appears once content slides under it.
+  const [scrolled, setScrolled] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const filtered = useMemo(() => {
+    const q = search.toLowerCase();
+    const matched = agents
+      .map((a, i) => ({ agent: a, index: i }))
+      .filter(
+        ({ agent }) =>
+          agentDisplayName(agent).toLowerCase().includes(q) ||
+          agentSubtitle(agent).toLowerCase().includes(q) ||
+          (agent.profile?.strengths ?? "").toLowerCase().includes(q) ||
+          false,
+      );
+    const order = rankAgentsByUsage(matched.map((m) => m.agent), usage, ["main", "general", "passthrough"]);
+    const rank = new Map(order.map((a, i) => [a.id, i]));
+    return matched.sort((x, y) => (rank.get(x.agent.id) ?? 0) - (rank.get(y.agent.id) ?? 0));
+  }, [agents, search, usage]);
+
+  // Auto-focus the search on open (desktop only -- on mobile it opens the
+  // keyboard). The panel only mounts while its popover/drawer is open.
+  useEffect(() => {
+    if (!isMobile) setTimeout(() => inputRef.current?.focus(), 50);
+  }, [isMobile]);
+
+  return (
+    <>
+      <div className={cn("relative z-10 rounded-t-xl bg-popover transition-shadow", scrolled && "shadow-[0_5px_8px_-4px_rgba(0,0,0,0.18)]")}>
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+        <input
+          ref={inputRef}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search agents..."
+          className="w-full bg-transparent rounded-t-xl pl-9 pr-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground outline-none"
+        />
+      </div>
+      <div
+        className={cn("overflow-y-auto", isMobile ? "pb-[env(safe-area-inset-bottom)]" : "max-h-72 rounded-b-xl")}
+        onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
+      >
+        <div className="py-1">
+          {filtered.map(({ agent, index }) => {
+            const aName = agentDisplayName(agent);
+            const isSelected = index === selectedIndex;
+            const profile = agent.profile;
+            return (
+              <button
+                type="button"
+                key={agent.id}
+                onClick={() => onSelect(index)}
+                className={cn(
+                  "w-full flex items-center gap-2 px-2.5 min-h-[3rem] py-1.5 text-left transition-colors",
+                  isSelected ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
+                )}
+              >
+                <img src={getAgentAvatarUrl(agent)} alt={aName} className="w-7 h-7 rounded-full object-cover shrink-0" />
+                <div className={cn("min-w-0 flex-1 text-[11px] leading-snug line-clamp-2", isSelected ? "text-white/70" : "text-muted-foreground")}>
+                  <span className={cn("text-[13px] font-medium", isSelected ? "text-white" : "text-foreground")}>{aName}</span>
+                  {isSelected && (
+                    <span className="inline-block align-middle mx-1.5 w-1.5 h-1.5 rounded-full bg-white" />
+                  )}
+                  {" "}
+                  {profile ? profile.strengths : agentSubtitle(agent)}
+                </div>
+              </button>
+            );
+          })}
+          {filtered.length === 0 && (
+            <div className="px-3 py-4 text-xs text-muted-foreground text-center">No agents found</div>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+
+// ---------------------------------------------------------------------------
+// Agent name picker — the underlined, clickable agent name in the home hero
+// ("How can {agent} help today?"). Opens the same list as the composer
+// selector; at rest it just shows the current agent's name, underlined.
+// ---------------------------------------------------------------------------
+
+function AgentNamePicker({
+  agents,
+  selectedIndex,
+  onSelect,
+  usage,
+  name,
+}: {
+  agents: AgentEntry[];
+  selectedIndex: number;
+  onSelect: (index: number) => void;
+  usage: AgentUsageMap;
+  name: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const isMobile = useIsMobile();
+
+  // Solo-agent setups: the name isn't switchable, so render it emphasised but
+  // with no affordance to open an empty list.
+  if (agents.length <= 1) {
+    return <span className="text-foreground">{name}</span>;
+  }
+
+  const handleSelect = (index: number) => {
+    onSelect(index);
+    setOpen(false);
+  };
+
+  // The name reads as a link inside the serif heading: a soft underline that
+  // brightens to brand-indigo on hover so it's clearly clickable.
+  const trigger = (
+    <button
+      type="button"
+      className="text-foreground underline decoration-2 decoration-foreground/25 underline-offset-[6px] transition-colors hover:text-brand-icon hover:decoration-brand-icon focus:outline-none"
+      title="Switch agent"
+    >
+      {name}
+    </button>
+  );
+
+  if (isMobile) {
+    return (
+      <Drawer open={open} onOpenChange={setOpen}>
+        <DrawerTrigger asChild>{trigger}</DrawerTrigger>
+        <DrawerContent className="max-h-[85vh]">
+          <DrawerHeader className="pb-2 text-left">
+            <DrawerTitle>Switch agent</DrawerTitle>
+            <DrawerDescription>Choose which agent to chat with.</DrawerDescription>
+          </DrawerHeader>
+          <AgentPickerPanel agents={agents} selectedIndex={selectedIndex} onSelect={handleSelect} usage={usage} isMobile />
+        </DrawerContent>
+      </Drawer>
+    );
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent
+        align="center"
+        side="bottom"
+        arrow
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        className={cn("w-72 p-0", selectorPanelMotion)}
+      >
+        <AgentPickerPanel agents={agents} selectedIndex={selectedIndex} onSelect={handleSelect} usage={usage} isMobile={false} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+
+// ---------------------------------------------------------------------------
 // Dashboard
 // ---------------------------------------------------------------------------
 
@@ -988,10 +1164,23 @@ export default function Dashboard() {
                     window.setTimeout(() => handleAgentSelect(idx), 100);
                   }}
                 />
-                {/* Phrase sits tight under the tabs (paired), while the gaps to
-                    the cards above and the composer below stay equidistant. */}
-                <div className="space-y-3">
-                  <ChatHomeTabs activeKey="all" />
+                {/* Hero: big serif greeting with the current agent's name as a
+                    clickable, underlined picker; the rotating blurb sits just
+                    beneath it (paired). */}
+                <div className="space-y-4">
+                  <div className="w-full max-w-[795px] mx-auto px-3 text-center">
+                    <h1 className="font-serif font-normal tracking-[-0.01em] text-foreground text-[2.85rem] leading-[1.08] sm:text-[4rem] sm:leading-[1.04]">
+                      How can{" "}
+                      <AgentNamePicker
+                        agents={agents}
+                        selectedIndex={safeIndex}
+                        onSelect={handleAgentSelect}
+                        usage={usage}
+                        name={name}
+                      />{" "}
+                      help today?
+                    </h1>
+                  </div>
                   <div className="w-full max-w-[795px] mx-auto px-3 text-center">
                     <h2 className="text-sm font-medium text-muted-foreground">
                       <RotatingPhrase />
@@ -1004,21 +1193,19 @@ export default function Dashboard() {
           centerFooter={
             selected && !isForgeSession && !flowEditTarget ? (
               /*
-               * Figma `Homepage - chat` empty state below composer:
-               *   3. ChatSuggestionsRow — 3 starter prompt cards
-               *   4. RecentChatsGrid    — "Chat history" with 3 cards
+               * Empty-state row below the composer: a single "try this" box
+               * with an animated wand that rotates through example prompts the
+               * gateway serves for this agent (its own example-prompts.md, else
+               * main's default). Clicking a prompt drops it into the composer.
                *
-               * Previously this slot also rendered `<DashboardHome />`
-               * (Agents row + Recent Messages + Recent Jobs), but the
-               * combined centerFooter became tall enough that the
-               * "center on empty" math pushed the COMPOSER above the
-               * viewport on tall screens — operator literally couldn't
-               * see where to type. Dashboard content already lives at
-               * `/dashboard`; the new-chat surface stays focused on
-               * suggestions + recent chats per the Figma.
+               * This slot stays deliberately light: it previously rendered the
+               * 3 suggestion cards (and before that `<DashboardHome />`), but a
+               * tall centerFooter pushed the COMPOSER above the viewport on tall
+               * screens via the "center on empty" math. Dashboard content lives
+               * at `/dashboard`; the new-chat surface stays focused.
                */
               <div className="w-full space-y-8 mt-6 mb-4 relative z-30">
-                <ChatSuggestionsRow />
+                <ExamplePromptBox agentId={effectiveAgentId} />
               </div>
             ) : selected ? (
               <div className="w-full max-w-[795px] mx-auto px-3 mt-1 md:-mt-6 flex justify-end relative z-30">

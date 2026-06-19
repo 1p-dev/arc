@@ -80,6 +80,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "tools.catalog",
     "agents.list",
     "agent.identity.get",
+    // Homepage prompt rotator -- a read of the agent's example-prompts file
+    // (or main's default). Plugin-style read; classify so read-only operator
+    // clients can fetch it instead of falling through to the WRITE default.
+    "agent.examplePrompts",
     "skills.status",
     "voicewake.get",
     "sessions.list",

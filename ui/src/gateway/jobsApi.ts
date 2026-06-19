@@ -855,6 +855,24 @@ export function useJobsApi() {
       };
     },
 
+    /**
+     * Example prompts for the homepage "try this" rotator. The gateway picks
+     * the source (the agent's own example-prompts.md, else main's default, else
+     * a builtin set) and returns a shuffled batch; the UI just rotates through
+     * them. Returns an empty list on failure so the box quietly hides.
+     */
+    getExamplePrompts: (
+      agentId?: string,
+      limit = 20,
+    ): Promise<{ agentId: string; source: "agent" | "default" | "builtin"; prompts: string[] }> =>
+      gw
+        .request("agent.examplePrompts", { agentId, limit })
+        .then((r) =>
+          r.ok
+            ? (r.payload as { agentId: string; source: "agent" | "default" | "builtin"; prompts: string[] })
+            : { agentId: agentId ?? "main", source: "builtin" as const, prompts: [] },
+        ),
+
     // `summary: true` drops each job's full description/plan (loaded on demand
     // via job.get); the list/dashboard only ever render summary fields.
     listJobs: (): Promise<JobSummary[]> =>

@@ -20,6 +20,10 @@ export default {
        * which matches the SiGMA Figma typography exactly. */
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif'],
+        /* Display serif for the homepage hero ("How can {agent} help today?").
+         * Instrument Serif is an elegant single-weight editorial face -- swap
+         * this one line (and the index.html font link) to change the look. */
+        serif: ['"Instrument Serif"', 'ui-serif', 'Georgia', 'Cambria', '"Times New Roman"', 'Times', 'serif'],
       },
       letterSpacing: {
         /* Figma applies a subtle negative tracking on Inter (~-0.02em across the
@@ -132,6 +136,34 @@ export default {
           "75%": { transform: "scale(0.96)" },
           "100%": { opacity: "1", transform: "scale(1)" },
         },
+        // Slides the gradient on the centred example-prompt card's border.
+        // Second background layer (the border gradient) pans; the first (the
+        // card fill) stays put.
+        "border-pan": {
+          from: { backgroundPosition: "0% 0%, 0% 50%" },
+          to: { backgroundPosition: "0% 0%, 200% 50%" },
+        },
+        // Gentle magical wiggle for the example-prompt box's wand icon.
+        "wand-wiggle": {
+          "0%, 100%": { transform: "rotate(-7deg) translateY(0)" },
+          "25%": { transform: "rotate(7deg) translateY(-1px)" },
+          "50%": { transform: "rotate(-5deg) translateY(0)" },
+          "75%": { transform: "rotate(7deg) translateY(-1px)" },
+        },
+        // Continuous upward stream of chevrons (hover hint above the prompt
+        // card). Translates by exactly one chevron step (icon 16px minus the
+        // 8px overlap from -space-y-2) so the marquee loop is seamless.
+        "chevron-stream": {
+          from: { transform: "translateY(0)" },
+          to: { transform: "translateY(-8px)" },
+        },
+        // The hand/pointer icon "taps" — a quick press down + release on a
+        // loop, with a rest between taps.
+        "pointer-tap": {
+          "0%, 65%, 100%": { transform: "translateY(0) scale(1)" },
+          "75%": { transform: "translateY(1.5px) scale(0.86)" },
+          "85%": { transform: "translateY(0) scale(1)" },
+        },
         // Bounce + slight twist for the gateway connection modal as it enters.
         "gateway-bounce-twist": {
           "0%": { opacity: "0", transform: "scale(0.85) rotate(-8deg)" },
@@ -149,6 +181,10 @@ export default {
         // Fade + slight overshoot bounce when the brand logo first paints.
         "logo-pop": "logo-pop 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) both",
         "card-bounce-in": "card-bounce-in 0.42s ease-out both",
+        "border-pan": "border-pan 3s linear infinite",
+        "wand-wiggle": "wand-wiggle 2.6s ease-in-out infinite",
+        "chevron-stream": "chevron-stream 0.4s linear infinite",
+        "pointer-tap": "pointer-tap 1.5s ease-in-out infinite",
         "gateway-bounce-twist": "gateway-bounce-twist 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both",
       },
     },

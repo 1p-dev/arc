@@ -656,7 +656,10 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
             // Phones / sidebar-hidden embed: flat bar, top border only.
             ? "border-t border-border"
             : cn(
-                "border border-border/80 shadow-[0_2px_8px_-2px_rgba(13,13,18,0.06)] hover:border-border focus-within:border-brand-icon/40 focus-within:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
+                // On focus the static border goes transparent so only the
+                // focus ring shows (otherwise the 1px border + ring read as a
+                // doubled border). The border width stays reserved → no shift.
+                "border border-border/80 shadow-[0_2px_8px_-2px_rgba(13,13,18,0.06)] hover:border-border focus-within:border-transparent focus-within:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
                 // Floating pill -- fully rounded. When messages are queued the
                 // panel sits directly above, so square the TOP to butt against
                 // it. Docked mobile chats take the `flat` branch above; this
