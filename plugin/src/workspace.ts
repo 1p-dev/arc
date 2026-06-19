@@ -570,7 +570,7 @@ const AGENT_PROTECTED_PATHS = [
   "CREDENTIALS.md",
   "ENGRAM.md",
   "engram",
-  "VOICE-SETUP.md",
+  "VOICE-dev-skills/setup/SKILL.md",
   "AUDIO.md",
 ];
 

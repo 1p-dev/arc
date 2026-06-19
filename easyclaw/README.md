@@ -50,4 +50,4 @@ pnpm gateway:watch    # run from source with watch/restart
 ```
 
 The production gateway image is built by the repository root `Dockerfile`,
-which compiles this directory from source. See [BUILD.md](../BUILD.md).
+which compiles this directory from source. See [dev-skills/build/SKILL.md](../dev-skills/build/SKILL.md).

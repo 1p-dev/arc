@@ -308,4 +308,4 @@ Three places to look when a webhook didn't fire:
 
 ## Operator-facing reference
 
-For the operator: webhooks let flows say "call this URL when you're done" and have the flow resume on its own. They cost nothing to use. The only deployment requirement is that the gateway knows its own public URL — the operator sets `OPENCLAW_PUBLIC_URL` once per deployment (see `OPERATIONS.md` → Public URL configuration). After that, any flow that needs a callback works.
+For the operator: webhooks let flows say "call this URL when you're done" and have the flow resume on its own. They cost nothing to use. The only deployment requirement is that the gateway knows its own public URL — the operator sets `OPENCLAW_PUBLIC_URL` once per deployment (see `dev-skills/operations/SKILL.md` → Public URL configuration). After that, any flow that needs a callback works.

@@ -58,7 +58,7 @@ function computeWebhooksCapability(): FeatureStatus {
       "OPENCLAW_PUBLIC_URL is not configured on this gateway. " +
       "Set it to the gateway's externally-reachable base URL " +
       "(e.g. https://your.host) so webhook URLs can be minted. " +
-      "See OPERATIONS.md → Public URL configuration.",
+      "See dev-skills/operations/SKILL.md → Public URL configuration.",
   };
 }
 

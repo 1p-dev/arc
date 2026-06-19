@@ -212,7 +212,7 @@ Webhook trigger (persistent URL — `${OPENCLAW_PUBLIC_URL}/webhooks/<name>`, pa
 
 `name` is the path segment after `/webhooks/`. Two flows with the same name both fire on each delivery (intentional). When `signingSecretEnv` is set the gateway verifies `${signingAlgorithm}(secret, body)` against `signingHeader` (default `x-webhook-signature`). Provider-specific signing schemes (Stripe's prefix-and-timestamp etc.) need verification IN the artifact — the gateway only does plain HMAC. Without `signingSecretEnv` the URL is path-as-secret only.
 
-**Capability gate**: BEFORE emitting any `eventType:"webhook.fired"`, query `flow.runtime.capabilities`. If `webhooks.available === false`, refuse the compile and tell the operator to set `OPENCLAW_PUBLIC_URL` (see OPERATIONS.md → Public URL configuration). Otherwise the trigger row gets created but the URL is unreachable.
+**Capability gate**: BEFORE emitting any `eventType:"webhook.fired"`, query `flow.runtime.capabilities`. If `webhooks.available === false`, refuse the compile and tell the operator to set `OPENCLAW_PUBLIC_URL` (see dev-skills/operations/SKILL.md → Public URL configuration). Otherwise the trigger row gets created but the URL is unreachable.
 
 Cron + provider triggers: `flowdown-compiler-providers`.
 

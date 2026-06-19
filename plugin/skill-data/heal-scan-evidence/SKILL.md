@@ -105,7 +105,7 @@ JSONL: first line is the `type: "session"` header (with `id` and `createdAt`), t
 $OPENCLAW_STATE_DIR/agents/<agentId>/sessions/sessions.json
 ```
 
-JSON object keyed by sessionKey, holds `sessionId`, `sessionFile`, `updatedAt`, `skillsSnapshot`, telemetry. The gateway resolves sessionKey → JSONL through this. **`skillsSnapshot` here is the cause of stale skill lists after a deploy** — see OPERATIONS.md.
+JSON object keyed by sessionKey, holds `sessionId`, `sessionFile`, `updatedAt`, `skillsSnapshot`, telemetry. The gateway resolves sessionKey → JSONL through this. **`skillsSnapshot` here is the cause of stale skill lists after a deploy** — see dev-skills/operations/SKILL.md.
 
 **State-dir sanity check:**
 
@@ -194,7 +194,7 @@ curl -s -H "Authorization: Bearer $ADMIN_API_KEY" \
 
 **Gateway (port 18789):**
 
-The WS endpoint — call it via a WS RPC client (e.g. `ws-rpc.cjs`) to reach the `debug.*` RPCs above. CLI-token auth gets `operator.read`; write-scope RPCs need a paired Ed25519 device identity. See OPERATIONS.md for that path.
+The WS endpoint — call it via a WS RPC client (e.g. `ws-rpc.cjs`) to reach the `debug.*` RPCs above. CLI-token auth gets `operator.read`; write-scope RPCs need a paired Ed25519 device identity. See dev-skills/operations/SKILL.md for that path.
 
 ## Scheduled jobs (cron)
 
@@ -237,7 +237,7 @@ To confirm what the LLM actually saw on a given cron run:
   - `systemPromptReport.injectedWorkspaceFiles` — confirms whether `lightContext` was on (empty list) or off (AGENTS.md, ROLE.md, etc.).
   - `systemPromptReport.tools.entries` — exactly which tools the LLM had access to. Compare against the agent's configured `tools.allow` list to spot tool-clamp surprises.
 - The workspace dir for that session also contains a `.prompt-capture.json` written after the run — the literal system prompt + tool definitions the LLM received. Use this when `systemPromptReport` isn't enough and you want the verbatim prompt text.
-- `sessions.json[<sessionKey>].skillsSnapshot` holds the cached skill *catalogue* (which skills exist for this agent), not which ones were loaded into the prompt. A stale snapshot here is the "my new skill isn't being picked up" cause (OPERATIONS.md "stale skill snapshots") — separate from the "cron didn't bother to load any skill" case above.
+- `sessions.json[<sessionKey>].skillsSnapshot` holds the cached skill *catalogue* (which skills exist for this agent), not which ones were loaded into the prompt. A stale snapshot here is the "my new skill isn't being picked up" cause (dev-skills/operations/SKILL.md "stale skill snapshots") — separate from the "cron didn't bother to load any skill" case above.
 
 **Triggering a cron manually (to test it end-to-end):**
 
@@ -289,7 +289,7 @@ A rough router — pick the smallest surface that can answer the question, then 
 | "Unknown model: `<provider>/<id>`" / retired model still in picker / refreshed token not taking effect / catalogue edit not showing | `openclaw.json` `models.providers` + `agents.defaults.model` (group 3) for stale rows/pins; the in-memory + `easy-models` disk caches for staleness. Flush is the non-destructive fix; remove stale config rows first if the truth itself is wrong. See `heal-models-providers`. |
 | "Fold not indexing" | fold log + `/providers/embedding` (group 1 + 5) |
 | "Session spawn fails 1006 but other RPCs work" | workspace attachments size (group 3); event-loop blockage during the spawn (group 1 + 2) |
-| "Skill list is stale after a deploy" | `sessions.json.skillsSnapshot` (group 3); see OPERATIONS.md "stale skill snapshots" |
+| "Skill list is stale after a deploy" | `sessions.json.skillsSnapshot` (group 3); see dev-skills/operations/SKILL.md "stale skill snapshots" |
 | "Scheduled task didn't fire" | `jobs.json` (enabled? next fire? stagger?) + cron service log lines (group 1). Cross-check `openclaw doctor --fix` parse output if the cron expression is suspect. |
 | "Scheduled task fired but ran wrong / no answer / wrong tools" | `runs/<jobId>.jsonl` for `sessionKey` and `status` / `error`; then `debug_session_read(sessionKey: ...)` for the actual transcript and `.prompt-capture.json` for the literal prompt + tool list. See `cron-scheduling`. |
 | "Scheduled task ran as a 'limited' / generic agent" | `jobs.json[<jobId>].agentId` (correct? exists in `openclaw.json`?) and `payload.lightContext` (true skips workspace bootstrap). |

@@ -142,7 +142,7 @@ services:
       # that mints a publicly-reachable URL — webhooks today, OAuth callback
       # receivers later. Optional; if unset the gateway logs a warning at
       # boot and `flow.runtime.capabilities` reports those features as
-      # unavailable so callers degrade gracefully. See OPERATIONS.md.
+      # unavailable so callers degrade gracefully. See dev-skills/operations/SKILL.md.
       OPENCLAW_PUBLIC_URL: ${OPENCLAW_PUBLIC_URL:-}
 
       # Sidecar config

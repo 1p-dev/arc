@@ -86,7 +86,7 @@ decision or just defaulted.
    BEFORE emitting a `webhook.fired` trigger subscription — if
    `webhooks.available === false`, fall back to polling OR refuse the
    compile and tell the operator to set the env var (see
-   `OPERATIONS.md` → Public URL configuration).
+   `dev-skills/operations/SKILL.md` → Public URL configuration).
 
 ## Programmatic webhook registration — exact recipes
 

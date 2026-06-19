@@ -200,7 +200,7 @@ export function buildXaiModelDefinition(): ModelDefinitionConfig {
 // Grok models the picker shows) is owned by the agency-agent plugin's
 // `easy-models` catalogue (CURATED_XAI + suppressBuiltInModel), matching how
 // Anthropic/OpenAI/Codex are curated -- a single source of truth in the plugin,
-// not here in the fork. See MODELS-RUNBOOK.md.
+// not here in the fork. See dev-skills/models-runbook/SKILL.md.
 export function buildXaiCatalogModels(): ModelDefinitionConfig[] {
   return XAI_MODEL_CATALOG.map((entry) => toModelDefinition(entry));
 }

@@ -70,7 +70,7 @@ const WORKSPACE_FILES = [
 ] as const;
 
 /** Files shared across all roles, loaded from main/ templates (no interpolation). */
-const SHARED_FILES = ["VOICE-SETUP.md"] as const;
+const SHARED_FILES = ["VOICE-dev-skills/setup/SKILL.md"] as const;
 
 /**
  * Deprecated EasyClaw core files. Core's ensureAgentWorkspace seeds these via
