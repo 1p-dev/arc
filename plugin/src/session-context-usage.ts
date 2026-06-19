@@ -46,6 +46,15 @@ export interface SessionContextUsage {
   /** Per-session provider override, set alongside `modelOverride`. */
   providerOverride: string | null;
   /**
+   * The auth-profile id (e.g. `anthropic:default`) this session resolved to --
+   * `sessionEntry.authProfileOverride`, set by resolveSessionAuthProfileOverride
+   * when the session picks an account. For a provider with multiple accounts this
+   * is the one THIS session is on, so whoami can name the live account rather than
+   * guessing the first-listed one. `null` for single-account providers / sessions
+   * that have not resolved an account yet.
+   */
+  authProfileId: string | null;
+  /**
    * Context window for the active model in tokens, as resolved by EasyClaw
    * when the session last ran. `null` when the session entry has no model
    * pinned yet (very new sessions) or the catalogue omitted the field.
@@ -89,6 +98,7 @@ export async function getSessionContextUsage(
   let modelProvider: string | null = null;
   let modelOverride: string | null = null;
   let providerOverride: string | null = null;
+  let authProfileId: string | null = null;
   let contextWindow: number | null = null;
   let hasSessionEntry = false;
   try {
@@ -102,6 +112,10 @@ export async function getSessionContextUsage(
       providerOverride =
         typeof meta.providerOverride === "string" && meta.providerOverride
           ? meta.providerOverride
+          : null;
+      authProfileId =
+        typeof meta.authProfileOverride === "string" && meta.authProfileOverride
+          ? meta.authProfileOverride
           : null;
       if (typeof meta.contextTokens === "number" && meta.contextTokens > 0) {
         contextWindow = meta.contextTokens;
@@ -148,6 +162,7 @@ export async function getSessionContextUsage(
     modelProvider,
     modelOverride,
     providerOverride,
+    authProfileId,
     contextWindow,
     lastTurnPromptTokens: lastTurn,
     inputTokens: cumulative,

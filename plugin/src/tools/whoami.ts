@@ -58,6 +58,12 @@ function findProvider(status: OnboardStatus, provider: string | null): ProviderI
   );
 }
 
+/** The exact account (auth profile) by its id, e.g. "anthropic:default". */
+function findProviderById(status: OnboardStatus, profileId: string | null): ProviderInfo | undefined {
+  if (!profileId) return undefined;
+  return status.providers.find((x) => x.id === profileId);
+}
+
 export function createWhoamiTool(registrationCtx?: { sessionKey?: string }) {
   const registrationSessionKey =
     typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
@@ -85,8 +91,34 @@ export function createWhoamiTool(registrationCtx?: { sessionKey?: string }) {
           null;
         const switchPending = !!usage?.modelOverride && usage.modelOverride !== lastRunModel;
 
-        const match = findProvider(status, provider);
+        // Which ACCOUNT (auth profile) under this provider is live? A provider can
+        // hold several accounts (e.g. two Claude subscriptions), and the fallback
+        // engine picks one. Resolve to the specific profile id instead of grabbing
+        // the first-listed account (which is arbitrary):
+        //   1. the session's resolved account (authProfileId) -- the one THIS
+        //      session is on; the most accurate, per-session signal.
+        //   2. else the provider's last-good account -- the profile that actually
+        //      served the most recent successful request for this provider.
+        //   3. else the first matching provider entry (single-account, or nothing
+        //      resolved yet) -- the legacy behaviour, now only a last resort.
+        const lastGoodId = provider ? (status.lastGood?.[provider.toLowerCase()] ?? null) : null;
+        const resolvedProfileId = usage?.authProfileId ?? lastGoodId;
+        let match = findProviderById(status, resolvedProfileId);
+        let accountSource: "session" | "last-served" | "first-match" | null = match
+          ? usage?.authProfileId
+            ? "session"
+            : "last-served"
+          : null;
+        if (!match) {
+          match = findProvider(status, provider);
+          accountSource = match ? "first-match" : null;
+        }
         const account = match?.account ?? null;
+        const providerAccountCount = provider
+          ? status.providers.filter(
+              (x) => x.provider.toLowerCase() === provider.toLowerCase() && x.source === "profile",
+            ).length
+          : 0;
 
         const notes: string[] = [];
         if (!model) {
@@ -98,6 +130,12 @@ export function createWhoamiTool(registrationCtx?: { sessionKey?: string }) {
             match.type === "oauth"
               ? "OAuth provider, but no account captured yet -- re-sign-in to populate it."
               : "No per-user account behind this credential (API key / env var).",
+          );
+        }
+        if (providerAccountCount > 1 && accountSource === "first-match") {
+          notes.push(
+            `${provider} has ${providerAccountCount} accounts and this session hasn't resolved one yet, ` +
+              `so the account shown is the first listed, not necessarily the live one.`,
           );
         }
         if (switchPending) {
@@ -120,6 +158,14 @@ export function createWhoamiTool(registrationCtx?: { sessionKey?: string }) {
           contextBucket: usage?.bucket ?? null,
           providerType: match?.type ?? match?.source ?? null,
           account,
+          // The specific account this resolved to, so multi-account providers are
+          // unambiguous: the profile id (e.g. "anthropic:default"), its label, and
+          // how it was resolved ("session" = this session's account, "last-served"
+          // = the provider's last successful account, "first-match" = a guess).
+          accountId: match?.id ?? null,
+          accountLabel: match?.id?.includes(":") ? match.id.slice(match.id.indexOf(":") + 1) : null,
+          accountSource,
+          providerAccountCount,
           note: notes.length > 0 ? notes.join(" ") : undefined,
         });
       } catch (e) {
@@ -144,14 +190,23 @@ export function createProvidersInfoTool() {
         // to it -- "Claude" vs "Anthropic" vs "Claude Code".
         const providers = status.providers.map((p) => {
           const d = resolveProviderDisplay(p.provider);
+          // Mark the account that most recently served this provider (store.lastGood)
+          // so a multi-account provider shows WHICH account is live, not just the list.
+          const current = status.lastGood?.[p.provider.toLowerCase()] === p.id;
           return {
             ...p,
             name: d.name, // brand, e.g. "Claude"
             vendor: d.vendor ?? null, // company, e.g. "Anthropic"
             productTitle: d.productTitle ?? null, // product, e.g. "Claude Code"
+            current, // true = the last account that served a request for this provider
           };
         });
-        return ok({ hasCredentials: status.hasCredentials, providers });
+        return ok({
+          hasCredentials: status.hasCredentials,
+          providers,
+          note: "`current: true` marks the account that most recently served a request for its provider (the live one for a multi-account provider). `accountOrder` is the failover order.",
+          accountOrder: status.accountOrder ?? {},
+        });
       } catch (e) {
         return err("providers_info_failed", e instanceof Error ? e.message : String(e));
       }
