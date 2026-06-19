@@ -65,6 +65,8 @@ export const PROVIDER_STATUS_URL: Record<string, string> = {
   deepseek: "https://status.deepseek.com/",
   groq: "https://groqstatus.com/",
   xai: "https://status.x.ai/",
+  zai: "https://status.hellozai.com/",
+  "z-ai": "https://status.hellozai.com/",
 };
 
 /** Status page URL for a gateway provider id, or undefined if none is published. */
