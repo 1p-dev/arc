@@ -122,6 +122,60 @@ describe("provider-usage.load", () => {
     }
   });
 
+  it("returns one stamped snapshot per account for two profiles of one provider", async () => {
+    const mockFetch = createProviderUsageFetch(async () => makeResponse(404, "not found"));
+    const summary = await loadUsageWithAuth(
+      loadProviderUsageSummary,
+      [
+        {
+          provider: "anthropic",
+          token: "tkn-default",
+          profileId: "anthropic:default",
+          account: { email: "primary@example.com", planLabel: "Claude Max 20x" },
+        },
+        {
+          provider: "anthropic",
+          token: "tkn-work",
+          profileId: "anthropic:work",
+          account: { email: "work@acme.io", planLabel: "Claude Pro" },
+        },
+      ] as unknown as ProviderAuth[],
+      mockFetch,
+    );
+
+    // Two anthropic entries survive, each distinguished + labelled by its profile.
+    const anthropic = summary.providers.filter((p) => p.provider === "anthropic");
+    expect(anthropic).toHaveLength(2);
+    const byId = Object.fromEntries(anthropic.map((p) => [p.profileId, p]));
+    expect(byId["anthropic:default"]?.accountLabel).toBe("primary@example.com");
+    expect(byId["anthropic:work"]?.accountLabel).toBe("work@acme.io");
+  });
+
+  it("renders a signed-out chip for a known account with no resolvable token", async () => {
+    const mockFetch = createProviderUsageFetch(async () => makeResponse(404, "not found"));
+    const summary = await loadUsageWithAuth(
+      loadProviderUsageSummary,
+      [
+        {
+          provider: "anthropic",
+          token: "",
+          profileId: "anthropic:work",
+          account: { email: "work@acme.io" },
+        },
+      ] as unknown as ProviderAuth[],
+      mockFetch,
+    );
+
+    // Kept despite empty windows (it carries a profileId), labelled, no fetch.
+    expect(summary.providers).toHaveLength(1);
+    expect(summary.providers[0]).toMatchObject({
+      provider: "anthropic",
+      profileId: "anthropic:work",
+      accountLabel: "work@acme.io",
+      error: "Signed out",
+    });
+  });
+
   it("throws when fetch is unavailable", async () => {
     const previousFetch = globalThis.fetch;
     vi.stubGlobal("fetch", undefined);

@@ -7,6 +7,9 @@ import type { GatewayClient } from "./client";
  */
 export type ProviderAccount = {
   provider: string;
+  /** Stable auth-profile id (`provider:default` / `provider:<slug>`), from
+   *  onboard.status. Distinguishes two accounts of the same provider. */
+  profileId?: string;
   profileSource: "oauth" | "api_key";
   email?: string;
   name?: string;
@@ -18,6 +21,18 @@ export type ProviderAccount = {
   fetchedAt: number;
   /** Raw provider-specific fields (subscription status, billing type, etc.). */
   details?: Record<string, unknown>;
+};
+
+/**
+ * Signed-in accounts from onboard.status, in two views:
+ *  - `byProvider`: one account per provider id (LAST wins) -- back-compat for
+ *    callers that only ever expected one account per provider.
+ *  - `byProfile`: one account per auth-profile id -- preserves EVERY connected
+ *    account so the header can render one chip per account.
+ */
+export type ProviderAccountsMap = {
+  byProvider: Record<string, ProviderAccount>;
+  byProfile: Record<string, ProviderAccount>;
 };
 
 type OnboardProvider = {
@@ -33,8 +48,8 @@ type OnboardProvider = {
 // each want the same map.
 const ACCOUNTS_CACHE_TTL_MS = 60_000;
 
-let cache: { byProvider: Record<string, ProviderAccount>; fetchedAt: number } | null = null;
-let inflight: Promise<Record<string, ProviderAccount>> | null = null;
+let cache: { data: ProviderAccountsMap; fetchedAt: number } | null = null;
+let inflight: Promise<ProviderAccountsMap> | null = null;
 
 const refreshListeners = new Set<() => void>();
 
@@ -55,40 +70,52 @@ export function invalidateProviderAccounts(): void {
   for (const fn of refreshListeners) fn();
 }
 
-export function getCachedProviderAccounts(): Record<string, ProviderAccount> | null {
-  return cache?.byProvider ?? null;
+export function getCachedProviderAccounts(): ProviderAccountsMap | null {
+  return cache?.data ?? null;
 }
 
-/** Fetch onboard.status and reduce it to a provider -> account map. Returns the
- *  last good cache on failure so the header never flickers an empty state. */
+const EMPTY_ACCOUNTS: ProviderAccountsMap = { byProvider: {}, byProfile: {} };
+
+/** Fetch onboard.status and reduce it to per-provider AND per-profile account
+ *  maps. Returns the last good cache on failure so the header never flickers an
+ *  empty state. */
 export async function loadProviderAccounts(
   gw: GatewayClient,
   opts: { force?: boolean } = {},
-): Promise<Record<string, ProviderAccount> | null> {
+): Promise<ProviderAccountsMap | null> {
   if (gw.status !== "connected") return null;
 
   if (!opts.force && cache && Date.now() - cache.fetchedAt < ACCOUNTS_CACHE_TTL_MS) {
-    return cache.byProvider;
+    return cache.data;
   }
 
   if (!inflight) {
     inflight = gw.request("onboard.status", {}).then(
       (res) => {
         inflight = null;
-        if (!res || !("ok" in res) || !res.ok || !res.payload) return cache?.byProvider ?? {};
+        if (!res || !("ok" in res) || !res.ok || !res.payload) return cache?.data ?? EMPTY_ACCOUNTS;
         const providers = (res.payload as { providers?: OnboardProvider[] }).providers ?? [];
         const byProvider: Record<string, ProviderAccount> = {};
+        const byProfile: Record<string, ProviderAccount> = {};
         for (const p of providers) {
-          if (p.account && (p.account.email || p.account.planLabel)) {
-            byProvider[p.provider] = p.account;
+          if (!p.account) continue;
+          // Tag the account with its profile id (onboard's per-profile entry id)
+          // and provider so a chip can be matched back to it.
+          const account: ProviderAccount = { ...p.account, provider: p.provider, profileId: p.id };
+          // byProfile keeps EVERY account (the per-chip join source).
+          byProfile[p.id] = account;
+          // byProvider keeps the labelled compat view (last account wins).
+          if (account.email || account.planLabel) {
+            byProvider[p.provider] = account;
           }
         }
-        cache = { byProvider, fetchedAt: Date.now() };
-        return byProvider;
+        const data: ProviderAccountsMap = { byProvider, byProfile };
+        cache = { data, fetchedAt: Date.now() };
+        return data;
       },
       () => {
         inflight = null;
-        return cache?.byProvider ?? {};
+        return cache?.data ?? EMPTY_ACCOUNTS;
       },
     );
   }

@@ -10,6 +10,21 @@ export type ProviderUsageSnapshot = {
   windows: UsageWindow[];
   plan?: string;
   error?: string;
+  /**
+   * Per-account identity, present when the provider has account-scoped auth
+   * profiles (the OAuth subscription providers). Two accounts of the same
+   * provider produce two snapshots distinguished by `profileId`, which is the
+   * stable chip key the UI renders one chip per. Single-account/legacy
+   * providers leave these undefined and render exactly as before.
+   */
+  profileId?: string;
+  /** Account label for the chip (email or display name). Masked client-side. */
+  accountLabel?: string;
+  /** Provider account id (e.g. the ChatGPT account id), when known. */
+  accountId?: string;
+  // Per-account cooldown is NOT carried here: it is owned by the cooldown
+  // subsystem and reaches the header via the cooldown RPCs (keyed by profileId).
+  // The chip joins cooldown to this snapshot by `profileId`.
 };
 
 export type UsageSummary = {

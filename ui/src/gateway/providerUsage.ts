@@ -12,24 +12,34 @@ export type ProviderUsageSnapshot = {
   windows: ProviderUsageWindow[];
   plan?: string;
   error?: string;
+  /** Stable per-account profile id (e.g. "anthropic:work"). When a provider has
+   *  more than one connected account the gateway emits one snapshot per account,
+   *  each with its own profileId -- the chip key the header renders one chip per. */
+  profileId?: string;
+  /** Account label (email / display name) for the chip; masked before display. */
+  accountLabel?: string;
+  /** Provider account id, when known. */
+  accountId?: string;
 };
 
-/** One provider currently on cooldown. Rides along on usage.status so the
- *  header meter can show the cooled state without a dedicated fetch. */
-export type ProviderCooldown = {
-  providerId: string;
+/** One ACCOUNT currently on cooldown, from the per-account `cooldowns.list` RPC.
+ *  Keyed by `profileId` so a cooled `anthropic:work` greys only the `:work` chip
+ *  (the provider-level cooldown layer was removed -- cooldown is one account's
+ *  fact now). The Model Router falls back to another model only when EVERY
+ *  account of a provider is cooled; the chips just reflect each account. */
+export type ProviderAccountCooldown = {
+  profileId: string;
+  provider: string;
+  /** Account label (the part after the provider prefix), e.g. "work". */
+  label: string;
   /** epoch ms when the cooldown ends. */
   until: number;
   reason: string;
-  scope: string;
-  setAt?: number;
 };
 
 export type ProviderUsageSummary = {
   updatedAt: number;
   providers: ProviderUsageSnapshot[];
-  /** Active provider cooldowns (absent on older gateways). */
-  cooldowns?: ProviderCooldown[];
 };
 
 const USAGE_CACHE_TTL_MS = 30_000;
@@ -101,7 +111,9 @@ export async function loadProviderUsage(
     const startedAt = Date.now();
     dbg("firing usage.status RPC", new Error("caller trace").stack?.split("\n").slice(1, 4).join(" <- "));
     usageInflight = Promise.race([
-      gw.request("usage.status"),
+      // `force` rides through to the gateway so it bypasses ITS short-lived
+      // server cache too (e.g. right after a credential change), not just ours.
+      gw.request("usage.status", opts.force ? { force: true } : {}),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), USAGE_TIMEOUT_MS)),
     ]).then(
       (res) => {
@@ -130,4 +142,37 @@ export async function loadProviderUsage(
   }
 
   return await usageInflight;
+}
+
+// --- Per-account cooldowns (cooldowns.list) ----------------------------------
+// Cooldown moved off the usage.status piggyback to its own per-account RPC. It
+// is a cheap, bounded read of the auth store (never a provider-API call), so it
+// polls independently of the rate-limit-sensitive usage endpoints.
+
+export async function loadProviderCooldowns(
+  gw: GatewayClient,
+): Promise<ProviderAccountCooldown[]> {
+  if (gw.status !== "connected") return [];
+  const res = await gw.request("cooldowns.list", {});
+  if (!res || !("ok" in res) || !res.ok || !res.payload) return [];
+  return (res.payload as { cooldowns?: ProviderAccountCooldown[] }).cooldowns ?? [];
+}
+
+/** Index active cooldowns by profileId, dropping any already expired. */
+export function indexAccountCooldowns(
+  list: ProviderAccountCooldown[],
+  now: number = Date.now(),
+): Record<string, ProviderAccountCooldown> {
+  const map: Record<string, ProviderAccountCooldown> = {};
+  for (const c of list) {
+    if (c.until > now) map[c.profileId] = c;
+  }
+  return map;
+}
+
+/** Lift the cooldown for ONE account. Always send `profileId`: passing it as
+ *  `provider` would fall into the clear-by-provider branch and wipe EVERY
+ *  account of that provider, not the one the operator clicked. */
+export async function clearAccountCooldown(gw: GatewayClient, profileId: string): Promise<void> {
+  await gw.request("cooldowns.clear", { profileId });
 }

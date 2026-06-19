@@ -6,7 +6,7 @@ import {
 } from "../../config/sessions/paths.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { getClientUsageStats } from "../client-usage-store.js";
-import { loadProviderUsageSummary } from "../../infra/provider-usage.js";
+import { loadProviderUsageSummaryCached } from "../../infra/provider-usage.js";
 import type {
   CostUsageSummary,
   SessionDailyModelUsage,
@@ -350,7 +350,7 @@ export const __test = {
 export type { SessionUsageEntry, SessionsUsageAggregates, SessionsUsageResult };
 
 export const usageHandlers: GatewayRequestHandlers = {
-  "usage.status": async ({ respond }) => {
+  "usage.status": async ({ respond, params }) => {
     // [G1 patch] Skip on first boot. loadProviderUsageSummary() triggers
     // synchronous Jiti plugin compilation (vertex-sdk, provider plugins)
     // which blocks the event loop for 26-211s. Return empty so the UI
@@ -362,8 +362,14 @@ export const usageHandlers: GatewayRequestHandlers = {
       respond(true, { updatedAt: Date.now(), providers: [] }, undefined);
       return;
     }
-    const summary = await loadProviderUsageSummary();
-    respond(true, { ...summary }, undefined);
+    // Served from a short-lived server cache (with concurrent-load dedup) so the
+    // rate-limit-sensitive usage APIs are hit at most once per account per
+    // window, regardless of how many clients poll. `force` bypasses the cache
+    // after a credential change so a freshly connected account appears at once.
+    const summary = await loadProviderUsageSummaryCached({
+      force: (params as { force?: boolean } | undefined)?.force === true,
+    });
+    respond(true, summary, undefined);
   },
   "usage.clients": async ({ respond }) => {
     // Per-client call/token counters for external callers of the OpenAI-compat

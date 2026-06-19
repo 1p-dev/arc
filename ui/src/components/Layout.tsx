@@ -6,8 +6,8 @@ import { EasyLoader } from "./EasyLoader";
 import { useAgentList, usePinnedSessions, renameSession } from "@/monitors/hooks";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { formatAge, cleanTitle } from "@/components/session-helpers";
-import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useProviderAccounts, useProviderCooldowns, useSessionUsage, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot, type ProviderAccount } from "@/gateway/jobsApi";
-import type { ProviderCooldown } from "@/gateway/providerUsage";
+import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useProviderAccounts, useProviderCooldowns, clearAccountCooldown, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot, type ProviderAccount, type ProviderAccountsMap } from "@/gateway/jobsApi";
+import type { ProviderAccountCooldown } from "@/gateway/providerUsage";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { toast } from "sonner";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
@@ -83,14 +83,6 @@ function getMaxUsagePercent(providers: { windows: { label: string; usedPercent: 
     }
   }
   return max5hr ?? maxAny;
-}
-
-/** Short provider name for inline header display. */
-function shortProviderName(displayName: string): string {
-  // Remap legacy gateway labels
-  if (displayName === "Codex") return "ChatGPT";
-  // Strip trailing " API" or similar suffixes for brevity
-  return displayName.replace(/\s+API$/i, "");
 }
 
 /** Friendly label for the usage-panel header. The gateway reports the ChatGPT
@@ -253,18 +245,6 @@ function pickHeaderWindows(windows: { label: string; usedPercent: number }[]): n
     for (const w of windows.slice(0, 2)) result.push(clamp(w));
   }
   return result;
-}
-
-/** Build per-provider percentage strings for the header. */
-function getProviderUsageSummaries(
-  providers: { displayName: string; windows: { label: string; usedPercent: number }[] }[],
-): { name: string; percents: number[]; max: number }[] {
-  return providers
-    .filter((p) => p.windows.length > 0)
-    .map((p) => {
-      const percents = pickHeaderWindows(p.windows);
-      return { name: shortProviderName(p.displayName), percents, max: Math.max(...percents) };
-    });
 }
 
 function usageColor(percent: number): string {
@@ -551,106 +531,135 @@ const CHIP_PROVIDER_IDS: Record<string, string[]> = {
   ChatGPT: ["openai-codex", "openai"],
 };
 
-/** The active cooldown for a chip, if any of its provider ids is cooling down. */
-function cooldownForChip(
-  chipName: string,
-  cooldowns: Record<string, ProviderCooldown>,
-): ProviderCooldown | null {
-  for (const id of CHIP_PROVIDER_IDS[chipName] ?? []) {
-    const c = cooldowns[id];
-    if (c) return c;
-  }
-  return null;
+/** The active cooldown for a chip. Cooldown is per-ACCOUNT now (keyed by
+ *  profileId in `cooldowns.list`), so a chip greys only when its own account is
+ *  cooled; a placeholder chip with no profileId never greys. When every account
+ *  of a provider is cooled, each of its chips greys individually. */
+export function cooldownForChip(
+  cooldowns: Record<string, ProviderAccountCooldown>,
+  profileId?: string,
+): ProviderAccountCooldown | null {
+  return profileId ? (cooldowns[profileId] ?? null) : null;
+}
+
+/** Mask an email for the topbar chip: keep the first character + domain, e.g.
+ *  `dave@gmail.com` -> `d•••@gmail.com`. Falls back to the raw value if it
+ *  isn't an email (so a plan label / org name still shows). */
+export function maskEmail(value?: string | null): string | undefined {
+  if (!value) return undefined;
+  const at = value.indexOf("@");
+  if (at <= 0) return value;
+  return `${value.slice(0, 1)}•••${value.slice(at)}`;
+}
+
+export type HeaderChip = {
+  key: string;
+  /** Provider-family name -- drives the glyph, status link and cooldown lookup. */
+  family: "Claude" | "ChatGPT" | "Ollama" | "Grok";
+  /** Masked account label, shown only when a family has more than one account. */
+  accountLabel?: string;
+  profileId?: string;
+  provider: ProviderUsageSnapshot | null;
+  percents: number[];
+  max: number;
+  tokenUsage: SessionTokenUsage | null;
+  account: ProviderAccount | null;
+};
+
+/**
+ * Build the header usage chips: one per connected account for the OAuth
+ * subscription families (Claude / ChatGPT) -- the gateway emits one usage
+ * snapshot per account, each carrying a `profileId`. Each becomes a chip,
+ * labelled by masked email ONLY when a family has more than one account (a
+ * single account keeps the clean, unlabelled look). A family with no snapshot
+ * yet gets one placeholder chip so the topbar shape stays stable before usage
+ * loads. Ollama / Grok aren't rate-limit providers (no snapshot), so they stay a
+ * single token-aggregate chip each with no account concept.
+ *
+ * Pure (no hooks) so the per-account fan-out can be unit-tested directly.
+ */
+export function buildHeaderChips(args: {
+  providers: ProviderUsageSnapshot[];
+  accounts: ProviderAccountsMap | null;
+  ollamaTokens: SessionTokenUsage | null;
+  grokTokens: SessionTokenUsage | null;
+}): HeaderChip[] {
+  const { providers, accounts, ollamaTokens, grokTokens } = args;
+
+  // A family contributes a chip ONLY for the accounts whose usage snapshot has
+  // arrived -- no zero-state placeholder. The chip fades in when it appears.
+  const familyChips = (family: "Claude" | "ChatGPT"): HeaderChip[] => {
+    const ids = CHIP_PROVIDER_IDS[family] ?? [];
+    const snaps = providers.filter((p) => ids.includes(p.provider));
+    const showLabels = snaps.length > 1;
+    return snaps.map((snap) => {
+      const account = snap.profileId
+        ? (accounts?.byProfile[snap.profileId] ?? null)
+        : accountForDropdown(family, accounts?.byProvider ?? null);
+      const percents = snap.windows.length > 0 ? pickHeaderWindows(snap.windows) : [0, 0];
+      return {
+        key: snap.profileId ?? `${family}:${snap.provider}`,
+        family,
+        profileId: snap.profileId,
+        accountLabel: showLabels ? maskEmail(snap.accountLabel ?? account?.email) : undefined,
+        provider: snap,
+        percents,
+        max: percents.length > 0 ? Math.max(...percents) : 0,
+        tokenUsage: null,
+        account,
+      };
+    });
+  };
+
+  // Ollama / Grok appear only once there is actual usage to show (the 24h
+  // headline > 0) -- never a "·" zero-state placeholder.
+  const tokenChip = (family: "Ollama" | "Grok", tokenUsage: SessionTokenUsage | null): HeaderChip[] =>
+    tokenUsage && tokenUsage.day.totalTokens > 0
+      ? [{ key: family, family, provider: null, percents: [0, 0], max: 0, tokenUsage, account: null }]
+      : [];
+
+  return [
+    ...familyChips("Claude"),
+    ...familyChips("ChatGPT"),
+    ...tokenChip("Ollama", ollamaTokens),
+    ...tokenChip("Grok", grokTokens),
+  ];
 }
 
 function HeaderUsageIndicator() {
-  const { data: sessionUsage } = useSessionUsage(5);
   const { data: providerData } = useProviderUsage();
   const { data: accounts } = useProviderAccounts();
-  const cooldowns = useProviderCooldowns(providerData?.cooldowns, providerData?.updatedAt);
+  const cooldowns = useProviderCooldowns();
   const ollamaTokens = useSessionTokenUsage("ollama");
   const grokTokens = useSessionTokenUsage("xai");
   const providers = providerData?.providers ?? [];
-  const summaries = getProviderUsageSummaries(providers);
 
-  const baseline: { name: string; percents: number[]; max: number }[] = [
-    { name: "Claude", percents: [0, 0], max: 0 },
-    { name: "ChatGPT", percents: [0, 0], max: 0 },
-    { name: "Ollama", percents: [0, 0], max: 0 },
-    { name: "Grok", percents: [0, 0], max: 0 },
-  ];
-  const merged = baseline.map((b) => {
-    const live = summaries.find((s) => {
-      if (b.name === "Claude") return /claude|anthrop/i.test(s.name);
-      if (b.name === "ChatGPT") return /chatgpt|openai|codex|gpt/i.test(s.name);
-      if (b.name === "Ollama") return /ollama/i.test(s.name);
-      if (b.name === "Grok") return /grok|xai/i.test(s.name);
-      return false;
-    });
-    return live ?? b;
+  // No pre-data placeholder / session-token panel: each indicator is built only
+  // once its own usage is available, and fades itself in on mount (the chip's
+  // `animate-in fade-in` in ProviderUsageDropdown). Render nothing until then.
+  const chips = buildHeaderChips({
+    providers,
+    accounts: accounts ?? null,
+    ollamaTokens,
+    grokTokens,
   });
-
-  // Hide the indicator entirely on first paint before any usage data is
-  // even attempted — the session-index fallback below covers that case.
-  const hasAnyLive = summaries.length > 0;
-  if (hasAnyLive) {
-    return (
-      <div className="flex items-stretch gap-3">
-        {merged.map((s) => {
-          const exact = providers.find((p) => shortProviderName(p.displayName) === s.name);
-          const loose = exact ?? providers.find((p) => new RegExp(s.name, "i").test(p.displayName));
-          const provider = loose ?? null;
-          // Ollama and Grok don't surface rate-limit windows like Claude/ChatGPT,
-          // so when we have no matching provider for them, fall back to the local
-          // session-token aggregate so the chip still shows a meaningful number.
-          const tokenUsage = !provider
-            ? s.name === "Ollama"
-              ? ollamaTokens
-              : s.name === "Grok"
-                ? grokTokens
-                : null
-            : null;
-          return (
-            <ProviderUsageDropdown
-              key={s.name}
-              name={s.name}
-              percents={s.percents}
-              max={s.max}
-              provider={provider}
-              tokenUsage={tokenUsage}
-              account={accountForDropdown(s.name, accounts)}
-              cooled={cooldownForChip(s.name, cooldowns)}
-            />
-          );
-        })}
-      </div>
-    );
+  if (chips.length === 0) {
+    return null;
   }
 
-  // Instant fallback: show local token counts from session index
-  if (sessionUsage && sessionUsage.total.totalTokens > 0) {
-    return (
-      <div className="text-right">
-        <div className="text-[11px] text-muted-foreground uppercase tracking-wider">5hr tokens</div>
-        <div className="font-semibold text-foreground">{formatTokenCount(sessionUsage.total.totalTokens)}</div>
-      </div>
-    );
-  }
-
-  // Final fallback BEFORE any data lands — render the baseline chips so
-  // the topbar shape stays stable instead of reflowing once usage loads.
   return (
-    <div className="flex items-start gap-3">
-      {merged.map((s) => (
+    <div className="flex items-stretch gap-3">
+      {chips.map((c) => (
         <ProviderUsageDropdown
-          key={s.name}
-          name={s.name}
-          percents={s.percents}
-          max={s.max}
-          provider={null}
-          tokenUsage={s.name === "Ollama" ? ollamaTokens : s.name === "Grok" ? grokTokens : null}
-          account={accountForDropdown(s.name, accounts)}
-          cooled={cooldownForChip(s.name, cooldowns)}
+          key={c.key}
+          name={c.family}
+          accountLabel={c.accountLabel}
+          percents={c.percents}
+          max={c.max}
+          provider={c.provider}
+          tokenUsage={c.tokenUsage}
+          account={c.account}
+          cooled={cooldownForChip(cooldowns, c.profileId)}
         />
       ))}
     </div>
@@ -659,6 +668,7 @@ function HeaderUsageIndicator() {
 
 function ProviderUsageDropdown({
   name,
+  accountLabel,
   percents,
   max,
   provider,
@@ -668,13 +678,17 @@ function ProviderUsageDropdown({
   clients,
 }: {
   name: string;
+  /** Masked per-account label (e.g. `d•••@gmail.com`) shown under the chip when
+   *  a provider family has more than one connected account. Disambiguates the
+   *  two chips; the glyph/status link still key off the family `name`. */
+  accountLabel?: string;
   percents: number[];
   max: number;
   provider: ProviderUsageSnapshot | null;
-  /** Active cooldown for this provider, if any. When set, the chip number goes
+  /** Active cooldown for THIS account, if any. When set, the chip number goes
    *  red and struck-through and the panel shows a "paused until ..." banner --
-   *  the provider is over its limit and the router is routing around it. */
-  cooled?: ProviderCooldown | null;
+   *  the account is over its limit and the router is routing around it. */
+  cooled?: ProviderAccountCooldown | null;
   /** Optional token-aggregate for providers (like Ollama) that don't surface
    *  rate-limit percentages. When present, the chip switches from a
    *  "37-12" percent display to a compact "9.4M" token count, and the
@@ -736,7 +750,9 @@ function ProviderUsageDropdown({
   const isOllama = /ollama/i.test(name);
   const isGrok = /grok|xai/i.test(name);
   return (
-    <div className="relative" ref={triggerRef}>
+    // Each indicator fades itself in (200ms) when it first mounts -- i.e. when
+    // its usage becomes available -- instead of any pre-data placeholder.
+    <div className="relative animate-in fade-in duration-200" ref={triggerRef}>
       <button
         type="button"
         className={`flex flex-col items-center justify-center gap-1 cursor-pointer transition-opacity select-none px-2.5 h-full ${open ? "bg-card text-foreground" : "hover:opacity-80"}`}
@@ -806,6 +822,12 @@ function ProviderUsageDropdown({
               : percents.join("-")}
           </div>
         )}
+        {/* Per-account label (masked email), only when a family has 2+ accounts. */}
+        {accountLabel && (
+          <span className="max-w-[72px] truncate text-[9px] leading-none text-[hsl(var(--topbar-icon-color))] opacity-70">
+            {accountLabel}
+          </span>
+        )}
       </button>
 
       {open && createPortal(
@@ -853,7 +875,9 @@ function ProviderUsageDropdown({
                 type="button"
                 onClick={async () => {
                   try {
-                    await gw.request("cooldowns.clear", { provider: cooled.providerId });
+                    // Clear ONLY this account (by profileId). Sending a profileId
+                    // as `provider` would wipe every account of the provider.
+                    await clearAccountCooldown(gw, cooled.profileId);
                     toast.success(`${name} cooldown cleared`);
                   } catch (e) {
                     toast.error(

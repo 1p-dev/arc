@@ -127,7 +127,29 @@ type UsageSummaryOptions = {
   fetch?: typeof fetch;
 };
 
-async function fetchProviderUsageSnapshot(params: {
+/**
+ * Carry the per-account identity from the resolved auth onto the snapshot so
+ * two same-provider snapshots are distinguishable downstream. The fetchers
+ * themselves stay account-agnostic; identity is stamped here, AFTER the fetch,
+ * for both the plugin and fallback paths.
+ */
+function stampAccountIdentity(
+  snapshot: ProviderUsageSnapshot,
+  auth: ProviderAuth,
+): ProviderUsageSnapshot {
+  if (!auth.profileId && !auth.account) {
+    return snapshot;
+  }
+  return {
+    ...snapshot,
+    profileId: snapshot.profileId ?? auth.profileId,
+    accountLabel: snapshot.accountLabel ?? auth.account?.email ?? auth.account?.name,
+    accountId: snapshot.accountId ?? auth.account?.accountId ?? auth.accountId,
+    plan: snapshot.plan ?? auth.account?.planLabel ?? auth.account?.plan,
+  };
+}
+
+async function resolveProviderUsageSnapshotRaw(params: {
   auth: ProviderAuth;
   config: OpenClawConfig;
   env: NodeJS.ProcessEnv;
@@ -136,6 +158,16 @@ async function fetchProviderUsageSnapshot(params: {
   timeoutMs: number;
   fetchFn: typeof fetch;
 }): Promise<ProviderUsageSnapshot> {
+  // A connected account whose token couldn't be resolved (signed out / broken
+  // refresh) has an empty token -- render a chip, don't hit the network.
+  if (!params.auth.token) {
+    return {
+      provider: params.auth.provider,
+      displayName: PROVIDER_LABELS[params.auth.provider],
+      windows: [],
+      error: "Signed out",
+    };
+  }
   const pluginSnapshot = await resolveProviderUsageSnapshotWithPlugin({
     provider: params.auth.provider,
     config: params.config,
@@ -161,6 +193,18 @@ async function fetchProviderUsageSnapshot(params: {
     timeoutMs: params.timeoutMs,
     fetchFn: params.fetchFn,
   });
+}
+
+async function fetchProviderUsageSnapshot(params: {
+  auth: ProviderAuth;
+  config: OpenClawConfig;
+  env: NodeJS.ProcessEnv;
+  agentDir?: string;
+  workspaceDir?: string;
+  timeoutMs: number;
+  fetchFn: typeof fetch;
+}): Promise<ProviderUsageSnapshot> {
+  return stampAccountIdentity(await resolveProviderUsageSnapshotRaw(params), params.auth);
 }
 
 export async function loadProviderUsageSummary(
@@ -198,17 +242,26 @@ export async function loadProviderUsageSummary(
         fetchFn,
       }),
       timeoutMs + 1000,
-      {
-        provider: auth.provider,
-        displayName: PROVIDER_LABELS[auth.provider],
-        windows: [],
-        error: "Timeout",
-      },
+      stampAccountIdentity(
+        {
+          provider: auth.provider,
+          displayName: PROVIDER_LABELS[auth.provider],
+          windows: [],
+          error: "Timeout",
+        },
+        auth,
+      ),
     ),
   );
 
   const snapshots = await Promise.all(tasks);
   const providers = snapshots.filter((entry) => {
+    // Account-scoped chips (those carrying a profileId) always render, even with
+    // no live usage / an ignored error, so a connected but cooled or signed-out
+    // account stays visible to the operator.
+    if (entry.profileId) {
+      return true;
+    }
     if (entry.windows.length > 0) {
       return true;
     }
@@ -219,4 +272,57 @@ export async function loadProviderUsageSummary(
   });
 
   return { updatedAt: now, providers };
+}
+
+// --- Server-side usage cache -------------------------------------------------
+// The provider usage endpoints (Anthropic / ChatGPT / ...) are rate-limit
+// sensitive, and a single usage.status call now fans out to one API request PER
+// connected account. Without a server cache, every client that polls
+// usage.status (extra browser tabs, the menu bar, reconnect storms) would
+// trigger a fresh N-account sweep. Cache the summary for a short TTL and dedupe
+// concurrent loads so the upstream APIs are hit at most once per account per
+// window, no matter how many callers poll. `force` bypasses the cache so a
+// freshly connected/removed account refreshes immediately after a credential
+// change (the UI passes it on its forced refresh).
+const SERVER_USAGE_CACHE_TTL_MS = 60_000;
+
+let cachedUsageSummary: { at: number; summary: UsageSummary } | null = null;
+let inflightUsageSummary: Promise<UsageSummary> | null = null;
+
+/** Drop the cached summary so the next load refetches (call on credential change). */
+export function invalidateProviderUsageSummaryCache(): void {
+  cachedUsageSummary = null;
+}
+
+export async function loadProviderUsageSummaryCached(
+  opts: {
+    force?: boolean;
+    now?: number;
+    /** Injection seam for tests; defaults to the real loader. */
+    load?: (params: { now: number }) => Promise<UsageSummary>;
+  } = {},
+): Promise<UsageSummary> {
+  const now = opts.now ?? Date.now();
+  const load = opts.load ?? loadProviderUsageSummary;
+
+  if (!opts.force) {
+    if (cachedUsageSummary && now - cachedUsageSummary.at < SERVER_USAGE_CACHE_TTL_MS) {
+      return cachedUsageSummary.summary;
+    }
+    if (inflightUsageSummary) {
+      return inflightUsageSummary;
+    }
+  }
+
+  const pending = (async () => {
+    try {
+      const summary = await load({ now });
+      cachedUsageSummary = { at: now, summary };
+      return summary;
+    } finally {
+      inflightUsageSummary = null;
+    }
+  })();
+  inflightUsageSummary = pending;
+  return pending;
 }

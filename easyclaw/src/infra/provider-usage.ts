@@ -3,7 +3,11 @@ export {
   formatUsageSummaryLine,
   formatUsageWindowSummary,
 } from "./provider-usage.format.js";
-export { loadProviderUsageSummary } from "./provider-usage.load.js";
+export {
+  invalidateProviderUsageSummaryCache,
+  loadProviderUsageSummary,
+  loadProviderUsageSummaryCached,
+} from "./provider-usage.load.js";
 export { resolveUsageProviderId } from "./provider-usage.shared.js";
 export type {
   ProviderUsageSnapshot,

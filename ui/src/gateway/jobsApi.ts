@@ -6,15 +6,19 @@ import { getWorkspaceList, invalidateWorkspaceList } from "./workspaceCache";
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import { toast } from "sonner";
 import {
+  clearAccountCooldown,
   getCachedProviderUsage,
+  indexAccountCooldowns,
+  loadProviderCooldowns,
   loadProviderUsage,
+  type ProviderAccountCooldown,
   subscribeProviderUsageRefresh,
-  type ProviderCooldown,
   type ProviderUsageSnapshot,
   type ProviderUsageSummary,
   type ProviderUsageWindow,
 } from "./providerUsage";
 export type {
+  ProviderAccountCooldown,
   ProviderUsageSnapshot,
   ProviderUsageSummary,
   ProviderUsageWindow,
@@ -22,10 +26,10 @@ export type {
 import {
   getCachedProviderAccounts,
   loadProviderAccounts,
+  type ProviderAccountsMap,
   subscribeProviderAccountsRefresh,
-  type ProviderAccount,
 } from "./providerAccounts";
-export type { ProviderAccount } from "./providerAccounts";
+export type { ProviderAccount, ProviderAccountsMap } from "./providerAccounts";
 
 type ChatContentBlock = {
   type: string;
@@ -2286,15 +2290,11 @@ export function useProviderUsage(): {
 }
 
 // ---------------------------------------------------------------------------
-// Provider cooldowns (seeded by usage.status, kept live by the push event)
+// Provider cooldowns (per-account, from the cooldowns.list RPC)
 // ---------------------------------------------------------------------------
 
-type CooldownChangedEvent =
-  | { type: "cooldown.set"; providerId: string; until: number; reason: string; scope: string }
-  | { type: "cooldown.cleared"; providerId: string };
-
-/** Active provider cooldowns keyed by provider id (e.g. "anthropic"). */
-export type ActiveProviderCooldowns = Record<string, ProviderCooldown>;
+/** Active per-account cooldowns keyed by profileId (e.g. "anthropic:work"). */
+export type ActiveProviderCooldowns = Record<string, ProviderAccountCooldown>;
 
 const COOLDOWN_PROVIDER_LABELS: Record<string, string> = {
   anthropic: "Claude",
@@ -2302,73 +2302,80 @@ const COOLDOWN_PROVIDER_LABELS: Record<string, string> = {
   openai: "ChatGPT",
 };
 
-function cooldownProviderLabel(providerId: string): string {
-  return COOLDOWN_PROVIDER_LABELS[providerId] ?? providerId;
+function cooldownProviderLabel(provider: string): string {
+  return COOLDOWN_PROVIDER_LABELS[provider] ?? provider;
 }
 
 function describeCooldownReason(reason: string): string {
-  if (reason === "rate-limit-burst") return "rate limited repeatedly";
+  if (reason === "rate-limit-burst" || reason === "rate-limit") return "rate limited repeatedly";
   if (reason === "weekly-limit") return "weekly usage limit reached";
   if (reason.endsWith("-limit")) return `${reason.slice(0, -"-limit".length)} usage limit reached`;
   return reason;
 }
 
+/** Lift one account's cooldown (always by profileId -- never provider, which
+ *  would clear every account of the provider). Re-exported for the header chip's
+ *  "Clear cooldown" button. */
+export { clearAccountCooldown };
+
+const COOLDOWN_POLL_INTERVAL_MS = 30_000;
+
 /**
- * Active provider cooldowns for the header meter. No new polling: the caller
- * passes the `cooldowns` that ride along on the usage.status response it already
- * fetches (the seed), and live changes arrive via the `cooldowns.changed` push
- * (a toast fires on a new cooldown). Each fresh usage poll (`seedUpdatedAt`
- * change) is the authoritative baseline, so the push overlay is reset on it and
- * can never grow stale or unbounded.
+ * Active per-account cooldowns for the header meter. Polls the cheap, local
+ * `cooldowns.list` RPC (an auth-store read, never a provider-API call) on a
+ * short visibility-gated cadence and keys the result by profileId, so a cooled
+ * account greys ONLY its own chip. A toast fires when a NEW account cools,
+ * detected by diffing successive polls -- there is no cooldown push event now,
+ * and the first load is adopted silently so pre-existing cooldowns don't toast.
  */
-export function useProviderCooldowns(
-  seed: ProviderCooldown[] | undefined,
-  seedUpdatedAt: number | undefined,
-): ActiveProviderCooldowns {
+export function useProviderCooldowns(): ActiveProviderCooldowns {
   const gw = useGateway();
-  const [overlay, setOverlay] = useState<Record<string, ProviderCooldown | null>>({});
+  const { status } = useGatewayStatus();
+  const [map, setMap] = useState<ActiveProviderCooldowns>({});
+  const fetchRef = useRef(0);
+  // profileIds already announced; `null` until the first successful load so the
+  // initial set of cooldowns is adopted without toasting.
+  const knownRef = useRef<Set<string> | null>(null);
+
+  const doFetch = useCallback(() => {
+    if (status !== "connected") {
+      setMap({});
+      return;
+    }
+    const id = ++fetchRef.current;
+    loadProviderCooldowns(gw).then(
+      (list) => {
+        if (id !== fetchRef.current) return;
+        const next = indexAccountCooldowns(list);
+        if (knownRef.current) {
+          for (const c of Object.values(next)) {
+            if (!knownRef.current.has(c.profileId)) {
+              toast.warning(`${cooldownProviderLabel(c.provider)} (${c.label}) paused`, {
+                description: `${describeCooldownReason(c.reason)}. Back around ${new Date(
+                  c.until,
+                ).toLocaleTimeString()}.`,
+              });
+            }
+          }
+        }
+        knownRef.current = new Set(Object.keys(next));
+        setMap(next);
+      },
+      () => {},
+    );
+  }, [gw, status]);
 
   useEffect(() => {
-    setOverlay({});
-  }, [seedUpdatedAt]);
+    doFetch();
+  }, [doFetch]);
 
-  useEffect(() => {
-    if (!gw) return;
-    return gw.on("cooldowns.changed", (payload: unknown) => {
-      const ev = payload as CooldownChangedEvent;
-      if (ev?.type === "cooldown.set") {
-        setOverlay((o) => ({
-          ...o,
-          [ev.providerId]: {
-            providerId: ev.providerId,
-            until: ev.until,
-            reason: ev.reason,
-            scope: ev.scope,
-          },
-        }));
-        toast.warning(`${cooldownProviderLabel(ev.providerId)} paused`, {
-          description: `${describeCooldownReason(ev.reason)}. Back around ${new Date(
-            ev.until,
-          ).toLocaleTimeString()}.`,
-        });
-      } else if (ev?.type === "cooldown.cleared") {
-        setOverlay((o) => ({ ...o, [ev.providerId]: null }));
-      }
-    });
-  }, [gw]);
+  useVisiblePolling(doFetch, status === "connected", COOLDOWN_POLL_INTERVAL_MS);
 
-  return useMemo(() => {
-    const merged: ActiveProviderCooldowns = {};
-    const now = Date.now();
-    for (const c of seed ?? []) {
-      if (c.until > now) merged[c.providerId] = c;
-    }
-    for (const [id, c] of Object.entries(overlay)) {
-      if (c === null) delete merged[id];
-      else if (c.until > now) merged[id] = c;
-    }
-    return merged;
-  }, [seed, overlay]);
+  // A credential change can clear/alter cooldowns -- refresh on the same signal
+  // the usage chips use.
+  useEffect(() => subscribeProviderUsageRefresh(doFetch), [doFetch]);
+
+  return map;
 }
 
 // ---------------------------------------------------------------------------
@@ -2378,14 +2385,14 @@ export function useProviderCooldowns(
 /** Map of provider id (e.g. "anthropic", "openai-codex") -> signed-in account.
  *  Backs the "signed in as ..." line in the header usage dropdowns. */
 export function useProviderAccounts(): {
-  data: Record<string, ProviderAccount> | null;
+  data: ProviderAccountsMap | null;
   loading: boolean;
   refetch: () => void;
 } {
   const gw = useGateway();
   const { status } = useGatewayStatus();
   const cached = getCachedProviderAccounts();
-  const [data, setData] = useState<Record<string, ProviderAccount> | null>(cached);
+  const [data, setData] = useState<ProviderAccountsMap | null>(cached);
   const [loading, setLoading] = useState(!cached);
   const fetchRef = useRef(0);
   const prevStatusRef = useRef(status);
