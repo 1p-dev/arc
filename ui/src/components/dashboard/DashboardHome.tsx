@@ -1,5 +1,5 @@
 import { AgentRow } from "./AgentRow";
-import { RecentMessagesList } from "./RecentMessagesList";
+import { RecentChatsList } from "./RecentChatsList";
 import { RecentJobsList } from "./RecentJobsList";
 
 /**
@@ -9,9 +9,9 @@ import { RecentJobsList } from "./RecentJobsList";
  *   ┌─────────────────────────────────────────────────────────┐
  *   │  AGENTS (horizontal scrollable strip of agent cards)    │
  *   ├──────────────────────────┬──────────────────────────────┤
- *   │  Recent Messages (n)     │  Recent Jobs (n)             │
- *   │  ─ stacked operator      │  ─ stacked job cards with    │
- *   │    inbox cards           │    Active/Done status pill   │
+ *   │  Recent chats            │  Recent Jobs (n)             │
+ *   │  ─ chat sessions with    │  ─ stacked job cards with    │
+ *   │    last-2-message preview│    Active/Done status pill   │
  *   └──────────────────────────┴──────────────────────────────┘
  *
  * Mounted by `Index.tsx` as the empty-home state so visiting `/`
@@ -27,7 +27,7 @@ export function DashboardHome() {
     <div className="w-full max-w-[1400px] mx-auto px-6 space-y-8 pb-8">
       <AgentRow />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <RecentMessagesList limit={6} />
+        <RecentChatsList limit={6} />
         <RecentJobsList limit={6} />
       </div>
     </div>

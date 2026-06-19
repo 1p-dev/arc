@@ -1006,6 +1006,59 @@ export function useRecentSessions(
   return { sessions, loading, refetch: doFetch };
 }
 
+/** One message in a session's tail preview (mirrors the gateway type). */
+export type SessionPreviewItem = {
+  role: "user" | "assistant" | "tool" | "system" | "other";
+  text: string;
+};
+
+/**
+ * Fetches the last few messages of each given session via `sessions.preview`.
+ * The gateway reads only the TAIL of each transcript (not the whole file) and
+ * batches every key into one round-trip, so the homepage can show a per-chat
+ * preview without pulling full histories. Returns a key -> items map.
+ */
+export function useSessionPreviews(
+  keys: string[],
+  opts?: { limit?: number; maxChars?: number },
+): { previews: Record<string, SessionPreviewItem[]>; loading: boolean } {
+  const gw = useContext(GatewayContext);
+  const [previews, setPreviews] = useState<Record<string, SessionPreviewItem[]>>({});
+  const [loading, setLoading] = useState(false);
+  const fetchRef = useRef(0);
+  // Stable string dep so the effect only refires when the key SET changes.
+  const keyStr = keys.join("|");
+  const limit = opts?.limit ?? 2;
+  const maxChars = opts?.maxChars ?? 280;
+
+  useEffect(() => {
+    const keyList = keyStr ? keyStr.split("|") : [];
+    if (gw.status !== "connected" || keyList.length === 0) {
+      setPreviews({});
+      setLoading(false);
+      return;
+    }
+    const id = ++fetchRef.current;
+    setLoading(true);
+    gw.request("sessions.preview", { keys: keyList, limit, maxChars }).then(
+      (res) => {
+        if (id !== fetchRef.current) return;
+        const payload = res.ok ? (res.payload as { previews?: { key: string; items?: SessionPreviewItem[] }[] }) : null;
+        const map: Record<string, SessionPreviewItem[]> = {};
+        for (const p of payload?.previews ?? []) map[p.key] = p.items ?? [];
+        setPreviews(map);
+        setLoading(false);
+      },
+      () => {
+        if (id !== fetchRef.current) return;
+        setLoading(false);
+      },
+    );
+  }, [gw, keyStr, limit, maxChars]);
+
+  return { previews, loading };
+}
+
 // ---------------------------------------------------------------------------
 // Infinite sessions -- cursor-paginated for virtualized chat history
 // ---------------------------------------------------------------------------
