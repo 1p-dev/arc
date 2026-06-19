@@ -91,6 +91,26 @@ function isActiveUnusableWindow(until: number | undefined, now: number): boolean
 }
 
 /**
+ * True when a DELIBERATE usage cooldown (meter at 100% / genuine rate-limit
+ * burst) is active for the account -- looking ONLY at `usageCooldownUntil`, not
+ * the transient failover backoff in `cooldownUntil`.
+ *
+ * The cooldown coordinator pre-checks with THIS, not `isProfileInCooldown`,
+ * because `markAuthProfileFailure` sets a short transient `cooldownUntil` on the
+ * SAME rate-limit just before the coordinator runs; pre-checking the full
+ * `isProfileInCooldown` would always short-circuit and the usage/burst cooldown
+ * would never be written. This asks the narrower question the coordinator means:
+ * "has a usage cooldown already been set for this account?"
+ */
+export function isProfileInUsageCooldown(
+  store: AuthProfileStore,
+  profileId: string,
+  now?: number,
+): boolean {
+  return isActiveUnusableWindow(store.usageStats?.[profileId]?.usageCooldownUntil, now ?? Date.now());
+}
+
+/**
  * Infer the most likely reason all candidate profiles are currently unavailable.
  *
  * We prefer explicit active `disabledReason` values (for example billing/auth)
@@ -406,6 +426,14 @@ function resetUsageStats(
   existing: ProfileUsageStats | undefined,
   overrides?: Partial<ProfileUsageStats>,
 ): ProfileUsageStats {
+  // NOTE: this does NOT clear `usageCooldownUntil`/`usageCooldownReason`. The
+  // deliberate usage cooldown (meter at 100% / genuine burst) is owned by the
+  // cooldown subsystem and lifts only on its own expiry (clearExpiredCooldowns)
+  // or an explicit clear (clearProfileUsageCooldown / the override below). It
+  // must survive routine use-marking: markAuthProfileUsed fires at run-end for
+  // the run's profile -- on a single-account/pinned run that is the SAME account
+  // that just rate-limited, so resetting it here would wipe the cooldown the
+  // moment it was set. Callers that genuinely want it gone pass the override.
   return {
     ...existing,
     errorCount: 0,
@@ -413,8 +441,6 @@ function resetUsageStats(
     disabledUntil: undefined,
     disabledReason: undefined,
     failureCounts: undefined,
-    usageCooldownUntil: undefined,
-    usageCooldownReason: undefined,
     ...overrides,
   };
 }
@@ -634,7 +660,9 @@ export async function clearAuthProfileCooldown(params: {
         return false;
       }
 
-      updateUsageStatsEntry(freshStore, profileId, (existing) => resetUsageStats(existing));
+      updateUsageStatsEntry(freshStore, profileId, (existing) =>
+        resetUsageStats(existing, { usageCooldownUntil: undefined, usageCooldownReason: undefined }),
+      );
       return true;
     },
   });
@@ -646,7 +674,9 @@ export async function clearAuthProfileCooldown(params: {
     return;
   }
 
-  updateUsageStatsEntry(store, profileId, (existing) => resetUsageStats(existing));
+  updateUsageStatsEntry(store, profileId, (existing) =>
+    resetUsageStats(existing, { usageCooldownUntil: undefined, usageCooldownReason: undefined }),
+  );
   authProfileUsageDeps.saveAuthProfileStore(store, agentDir);
 }
 

@@ -277,6 +277,33 @@ describe("noteProviderRateLimit (per-account trigger)", () => {
     expect(store.usageStats?.["anthropic:work"]?.usageCooldownReason).toBe("rate-limit-burst");
   });
 
+  it("still confirms + cools when a TRANSIENT backoff cooldown was set this same failure", async () => {
+    // run.ts calls maybeMarkAuthProfileFailure (which sets a short transient
+    // `cooldownUntil`) just before the cooldown trigger. The pre-check must look
+    // only at `usageCooldownUntil`, so this transient backoff does NOT suppress
+    // the meter/burst cooldown.
+    const store = makeStore();
+    store.usageStats = { "anthropic:work": { cooldownUntil: NOW + 60_000 } };
+    let reads = 0;
+    setAccountUsageProviderForTests(() => ({
+      getUsageNow: async () => {
+        reads += 1;
+        return maxed;
+      },
+    }));
+
+    await noteProviderRateLimitAsync({
+      provider: "anthropic",
+      profileId: "anthropic:work",
+      store,
+      error: genuine(),
+      now: NOW,
+    });
+
+    expect(reads).toBe(1); // the transient backoff did not short-circuit the confirm
+    expect(store.usageStats?.["anthropic:work"]?.usageCooldownUntil).toBe(WEEK);
+  });
+
   it("makes no usage read when the account is already cooled (pre-check)", async () => {
     const store = makeStore();
     store.usageStats = { "anthropic:work": { usageCooldownUntil: WEEK } };

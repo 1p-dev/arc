@@ -7,6 +7,7 @@ import {
   clearProfileUsageCooldown,
   isProfileInCooldown,
   markAuthProfileFailure,
+  markAuthProfileUsed,
   markProfileUsageCooldown,
   resolveProfilesUnavailableReason,
   resolveProfileUnusableUntil,
@@ -885,6 +886,44 @@ describe("clearProfileUsageCooldown", () => {
     const store = makeStore({ "anthropic:default": { cooldownUntil: Date.now() + 60_000 } });
     await clearProfileUsageCooldown({ store, profileId: "anthropic:default" });
     expect(storeMocks.saveAuthProfileStore).not.toHaveBeenCalled();
+  });
+
+  it("markAuthProfileUsed resets transient state but PRESERVES the usage cooldown", async () => {
+    // Regression: markAuthProfileUsed fires at run-end for the run's profile; on
+    // a single-account/pinned run that is the same account that just rate-limited,
+    // so it must not wipe the usage cooldown the burst just set.
+    const usageUntil = Date.now() + 5 * 60 * 60_000;
+    const store = makeStore({
+      "anthropic:default": {
+        cooldownUntil: Date.now() + 60_000,
+        errorCount: 3,
+        usageCooldownUntil: usageUntil,
+        usageCooldownReason: "weekly-limit",
+      },
+    });
+
+    await markAuthProfileUsed({ store, profileId: "anthropic:default" });
+
+    const stats = store.usageStats?.["anthropic:default"];
+    expect(stats?.cooldownUntil).toBeUndefined(); // transient backoff cleared
+    expect(stats?.errorCount).toBe(0);
+    expect(stats?.usageCooldownUntil).toBe(usageUntil); // usage cooldown SURVIVES
+    expect(stats?.usageCooldownReason).toBe("weekly-limit");
+  });
+
+  it("clearAuthProfileCooldown (full manual reset) DOES lift the usage cooldown", async () => {
+    const store = makeStore({
+      "anthropic:default": {
+        usageCooldownUntil: Date.now() + 5 * 60 * 60_000,
+        usageCooldownReason: "weekly-limit",
+      },
+    });
+
+    await clearAuthProfileCooldown({ store, profileId: "anthropic:default" });
+
+    const stats = store.usageStats?.["anthropic:default"];
+    expect(stats?.usageCooldownUntil).toBeUndefined();
+    expect(stats?.usageCooldownReason).toBeUndefined();
   });
 });
 

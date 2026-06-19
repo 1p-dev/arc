@@ -33,6 +33,7 @@ export {
   resetRateLimitLogForTests,
 } from "./rate-limit-log.js";
 export { isCooldownWorthyRateLimit } from "./failure-signal.js";
+export { type CooldownEvent, emitCooldownEvent, setCooldownEventSink } from "./events.js";
 export { genericStrategy } from "./strategies/generic.js";
 export { usageMeterStrategy } from "./strategies/usage-meter.js";
 export {

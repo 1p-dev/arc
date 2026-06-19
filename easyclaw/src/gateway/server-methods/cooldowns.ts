@@ -1,6 +1,7 @@
 import { normalizeProviderId } from "../../agents/model-selection.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
 import { clearProfileUsageCooldown } from "../../agents/auth-profiles/usage.js";
+import { emitCooldownEvent } from "../../agents/cooldown/events.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -78,6 +79,11 @@ export const cooldownsHandlers: GatewayRequestHandlers = {
           );
       for (const id of targets) {
         await clearProfileUsageCooldown({ store, profileId: id });
+        emitCooldownEvent({
+          type: "cleared",
+          profileId: id,
+          provider: store.profiles[id]?.provider ?? id.split(":")[0] ?? id,
+        });
       }
       respond(true, { ok: true, cleared: targets }, undefined);
     } catch (err) {

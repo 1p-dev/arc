@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import {
@@ -6,6 +6,7 @@ import {
   isProfileInCooldown,
 } from "../auth-profiles/usage.js";
 import { applyProviderCooldownOnFailure } from "./evaluate.js";
+import { type CooldownEvent, setCooldownEventSink } from "./events.js";
 import type { RateLimitEvent, UsageProvider } from "./types.js";
 
 // markProfileUsageCooldown writes through the auth-profile store; with the lock
@@ -201,5 +202,55 @@ describe("applyProviderCooldownOnFailure (per-account)", () => {
     expect(cooled).toBe(true);
     expect(usageReads).toBe(0);
     expect(storeMocks.saveAuthProfileStore).not.toHaveBeenCalled();
+  });
+});
+
+describe("applyProviderCooldownOnFailure — cooldowns.changed emit", () => {
+  afterEach(() => setCooldownEventSink(null));
+
+  it("emits a per-account `set` event when a meter cooldown is written", async () => {
+    const fired: CooldownEvent[] = [];
+    setCooldownEventSink((e) => fired.push(e));
+    await applyProviderCooldownOnFailure(
+      { provider: "anthropic", profileId: "anthropic:work", store: makeStore(), now: NOW },
+      fakeUsage(maxed),
+    );
+    expect(fired).toEqual([
+      { type: "set", profileId: "anthropic:work", provider: "anthropic", until: WEEK, reason: "weekly-limit" },
+    ]);
+  });
+
+  it("emits a `set` event on a generic burst (aggregator account)", async () => {
+    const fired: CooldownEvent[] = [];
+    setCooldownEventSink((e) => fired.push(e));
+    await applyProviderCooldownOnFailure(
+      {
+        provider: "openrouter",
+        profileId: "openrouter:default",
+        store: makeStore(),
+        now: NOW,
+        rateLimitEvents: events(NOW - 60_000, NOW - 30_000, NOW),
+      },
+      null,
+    );
+    expect(fired).toEqual([
+      {
+        type: "set",
+        profileId: "openrouter:default",
+        provider: "openrouter",
+        until: NOW + 60 * 60_000,
+        reason: "rate-limit-burst",
+      },
+    ]);
+  });
+
+  it("emits nothing when no cooldown is set (proven under limit)", async () => {
+    const fired: CooldownEvent[] = [];
+    setCooldownEventSink((e) => fired.push(e));
+    await applyProviderCooldownOnFailure(
+      { provider: "anthropic", profileId: "anthropic:work", store: makeStore(), now: NOW },
+      fakeUsage(underLimit),
+    );
+    expect(fired).toEqual([]);
   });
 });

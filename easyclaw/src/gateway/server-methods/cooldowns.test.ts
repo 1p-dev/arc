@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { type CooldownEvent, setCooldownEventSink } from "../../agents/cooldown/events.js";
 import { cooldownsHandlers } from "./cooldowns.js";
 
 const mocks = vi.hoisted(() => ({
@@ -52,6 +53,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.clearProfileUsageCooldown.mockResolvedValue(undefined);
 });
+
+afterEach(() => setCooldownEventSink(null));
 
 describe("cooldowns RPC handlers (per-account)", () => {
   it("cooldowns.list returns active per-account cooldowns, filtering expired", async () => {
@@ -124,6 +127,18 @@ describe("cooldowns RPC handlers (per-account)", () => {
     const cleared = (res.payload as { cleared: string[] }).cleared;
     expect(cleared.sort()).toEqual(["anthropic:default", "anthropic:work"]);
     expect(mocks.clearProfileUsageCooldown).toHaveBeenCalledTimes(2);
+  });
+
+  it("cooldowns.clear emits a per-account `cleared` event for each cleared account", async () => {
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(
+      makeStore({ "anthropic:work": { usageCooldownUntil: FUTURE } }),
+    );
+    const fired: CooldownEvent[] = [];
+    setCooldownEventSink((e) => fired.push(e));
+    await invoke("cooldowns.clear", { profileId: "anthropic:work" });
+    expect(fired).toEqual([
+      { type: "cleared", profileId: "anthropic:work", provider: "anthropic" },
+    ]);
   });
 
   it("cooldowns.clear rejects when neither profileId nor provider is given", async () => {

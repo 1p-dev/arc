@@ -4,6 +4,7 @@ import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js"
 import { setCatalogChangedSink } from "../agents/providers/events.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
+import { setCooldownEventSink } from "../agents/cooldown/events.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
@@ -871,6 +872,14 @@ export async function startGatewayServer(
   // Routing tab and debug surfaces subscribe to it.
   setRouteEventSink((event) => {
     broadcast("routing.event", event, { dropIfSlow: true });
+  });
+
+  // Per-account cooldown transitions (an account went over its usage limit / was
+  // rate-limited too often, or was cleared). Advisory: the header chip greys /
+  // un-greys and a toast fires; authoritative state is cooldowns.list. dropIfSlow
+  // so it can never back up the gateway; the payload is one account's transition.
+  setCooldownEventSink((event) => {
+    broadcast("cooldowns.changed", event, { dropIfSlow: true });
   });
 
   // Model/provider catalogue changes (a providers-store write, a discovery

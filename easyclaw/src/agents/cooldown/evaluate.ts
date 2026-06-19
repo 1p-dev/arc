@@ -1,7 +1,8 @@
 import type { OpenClawConfig } from "../../config/config.js";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
-import { isProfileInCooldown, markProfileUsageCooldown } from "../auth-profiles/usage.js";
+import { isProfileInUsageCooldown, markProfileUsageCooldown } from "../auth-profiles/usage.js";
+import { emitCooldownEvent } from "./events.js";
 import { genericStrategy } from "./strategies/generic.js";
 import { usageMeterStrategy } from "./strategies/usage-meter.js";
 import type { RateLimitEvent, UsageProvider } from "./types.js";
@@ -74,6 +75,7 @@ async function coolGeneric(input: ProviderCooldownInput): Promise<boolean> {
     reason: decision.reason,
     agentDir,
   });
+  emitCooldownEvent({ type: "set", profileId, provider, until: decision.until, reason: decision.reason });
   return true;
 }
 
@@ -93,9 +95,13 @@ export async function applyProviderCooldownOnFailure(
 ): Promise<boolean> {
   const { provider, profileId, store, now, agentDir } = input;
 
-  // Cheap pre-check: an account already cooled needs no usage call and no
-  // write -- the work the first failing session did stands.
-  if (isProfileInCooldown(store, profileId, now)) {
+  // Cheap pre-check: if a USAGE cooldown is already in force for this account,
+  // the work the first failing session did stands -- no usage call, no write.
+  // Deliberately checks only `usageCooldownUntil`, NOT the transient failover
+  // backoff: `markAuthProfileFailure` sets a short transient `cooldownUntil` on
+  // this same rate-limit just before us, so checking the full isProfileInCooldown
+  // would always short-circuit and we'd never write the usage/burst cooldown.
+  if (isProfileInUsageCooldown(store, profileId, now)) {
     return true;
   }
 
@@ -114,6 +120,13 @@ export async function applyProviderCooldownOnFailure(
         until: decision.until,
         reason: decision.reason,
         agentDir,
+      });
+      emitCooldownEvent({
+        type: "set",
+        profileId,
+        provider,
+        until: decision.until,
+        reason: decision.reason,
       });
       return true;
     }
