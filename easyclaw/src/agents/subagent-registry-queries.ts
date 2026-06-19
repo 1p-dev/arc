@@ -305,3 +305,29 @@ export function listActiveDescendantRunsSinceFromRuns(
   }
   return descendants;
 }
+
+/**
+ * True when a run record was never marked ended AND is so old it must belong to
+ * a dead process: it started before this gateway process booted and has outlived
+ * any plausible run. Used by the registry self-heal reaper to mark cross-restart
+ * orphans ended, so a stale `endedAt:null` record stops counting as an "active
+ * descendant" and wedging finalisers that wait on them.
+ *
+ * A run started by the current process (start >= processStartMs) is never stale
+ * here, so a genuinely live in-process wait can never be reaped. The lifetime cap
+ * is the load-bearing safety: it sits far above any legitimate run, so even a
+ * cross-process record can only be reaped once it is implausibly old.
+ */
+export function isStaleNeverEndedRun(
+  entry: SubagentRunRecord,
+  params: { now: number; processStartMs: number; maxLifetimeMs: number },
+): boolean {
+  if (typeof entry.endedAt === "number") {
+    return false;
+  }
+  const start = typeof entry.startedAt === "number" ? entry.startedAt : entry.createdAt;
+  if (typeof start !== "number" || !Number.isFinite(start)) {
+    return false;
+  }
+  return start < params.processStartMs && params.now - start > params.maxLifetimeMs;
+}

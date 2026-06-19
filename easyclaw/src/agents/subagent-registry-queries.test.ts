@@ -4,6 +4,7 @@ import {
   countActiveRunsForSessionFromRuns,
   countPendingDescendantRunsExcludingRunFromRuns,
   countPendingDescendantRunsFromRuns,
+  isStaleNeverEndedRun,
   listActiveDescendantRunsSinceFromRuns,
   listRunsForRequesterFromRuns,
   resolveRequesterForChildSessionFromRuns,
@@ -481,5 +482,40 @@ describe("run-scoped active descendant queries (zombie exclusion)", () => {
     expect(
       listActiveDescendantRunsSinceFromRuns(runs, cron, runStartedAt).map((r) => r.runId),
     ).toEqual(["run-within-tolerance"]);
+  });
+});
+
+describe("isStaleNeverEndedRun (self-heal reaper predicate)", () => {
+  const processStartMs = 1_000_000_000;
+  const maxLifetimeMs = 24 * 60 * 60_000; // 24h
+
+  it("reaps a never-ended record started before boot and older than the lifetime cap", () => {
+    const entry = makeRun({ runId: "run-zombie", createdAt: 1_000, startedAt: 1_000 });
+    const now = processStartMs + maxLifetimeMs + 1; // start (1_000) is far older than the cap
+    expect(isStaleNeverEndedRun(entry, { now, processStartMs, maxLifetimeMs })).toBe(true);
+  });
+
+  it("never reaps a run started by the current process (start >= boot), however old", () => {
+    const entry = makeRun({ runId: "run-current", createdAt: processStartMs + 50 });
+    const now = processStartMs + 50 + maxLifetimeMs * 10; // implausibly old, but current-process
+    expect(isStaleNeverEndedRun(entry, { now, processStartMs, maxLifetimeMs })).toBe(false);
+  });
+
+  it("does not reap a pre-boot record that has not yet outlived the cap", () => {
+    const entry = makeRun({ runId: "run-young", createdAt: 1_000, startedAt: 1_000 });
+    const now = 1_000 + maxLifetimeMs - 1; // still within the lifetime window
+    expect(isStaleNeverEndedRun(entry, { now, processStartMs, maxLifetimeMs })).toBe(false);
+  });
+
+  it("never reaps an already-ended record", () => {
+    const entry = makeRun({ runId: "run-done", createdAt: 1_000, endedAt: 2_000 });
+    const now = processStartMs + maxLifetimeMs * 100;
+    expect(isStaleNeverEndedRun(entry, { now, processStartMs, maxLifetimeMs })).toBe(false);
+  });
+
+  it("falls back to createdAt when startedAt is absent", () => {
+    const entry = makeRun({ runId: "run-no-started", createdAt: 1_000 });
+    const now = processStartMs + maxLifetimeMs + 1;
+    expect(isStaleNeverEndedRun(entry, { now, processStartMs, maxLifetimeMs })).toBe(true);
   });
 });

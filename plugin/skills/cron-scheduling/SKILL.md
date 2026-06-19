@@ -127,6 +127,8 @@ A run whose agent succeeded but whose message did not land is `status: "ok"` + `
 
 One more invisible case: a run that starts **more than ~3 hours after its scheduled time** (after downtime or a backlog) still runs the agent turn and bills it, then deliberately drops the delivery as stale -- `status: "ok"`, `deliveryStatus: "not-delivered"`, only a log line and no `deliveryError`. When a message goes missing after an outage, check `deliveryStatus` in run history, not just `status`.
 
+A job that fails **every** fire with a timeout (`durationMs` pinned at ~`timeoutSeconds`, `deliveryStatus: unknown`) while its agent actually produces a reply within seconds is not a slow task -- it is a finaliser wedged waiting on a subagent descendant left over from an earlier run. The gateway scopes each run's descendant wait to descendants that run spawned, and reaps stale never-ended records, so this should not recur; if a job is stuck this way, inspect its descendants with `oc_subagent_runs(requesterSessionKey: "agent:<agentId>:cron:<jobId>")` and look for an `ended: false` record flagged `likelyStuck`.
+
 ## Failure alerts
 
 `failureAlert` sends a notification after N consecutive run errors (`after`), throttled by `cooldownMs`. Its `channel` / `to` / `mode` / `accountId` can target an ops channel distinct from the job's normal delivery -- alerts to ops, results to the user. (`delivery.failureDestination` is the per-job equivalent for routing just the alert.) Best-effort jobs (`delivery.bestEffort: true`) do not raise failure alerts.

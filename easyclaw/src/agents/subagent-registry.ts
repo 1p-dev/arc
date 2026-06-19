@@ -47,6 +47,7 @@ import {
   countPendingDescendantRunsExcludingRunFromRuns,
   countPendingDescendantRunsFromRuns,
   findRunIdsByChildSessionKeyFromRuns,
+  isStaleNeverEndedRun,
   listActiveDescendantRunsSinceFromRuns,
   listRunsForControllerFromRuns,
   listDescendantRunsForRequesterFromRuns,
@@ -90,7 +91,21 @@ const ANNOUNCE_EXPIRY_MS = 5 * 60_000; // 5 minutes
  * cap prevents indefinite pending state when descendants never fully settle.
  */
 const ANNOUNCE_COMPLETION_HARD_EXPIRY_MS = 30 * 60_000; // 30 minutes
-type SubagentRunOrphanReason = "missing-session-entry" | "missing-session-id";
+type SubagentRunOrphanReason = "missing-session-entry" | "missing-session-id" | "stale-never-ended";
+
+/**
+ * Self-heal (periodic sweeper only): a never-ended run record that started before
+ * this process booted and has outlived this cap belongs to a dead process (its
+ * in-process waiter died on restart). The 60s sweeper marks it ended so it stops
+ * counting as an "active descendant" and wedging finalisers that wait on them.
+ * 24h is far above the 60-minute agentTurn safety ceiling, so no legitimate run
+ * is ever reaped. Reaping is deliberately kept OUT of the boot restore/resume
+ * path (resolveSubagentRunOrphanReason) so a restart can still resume a genuinely
+ * recent in-flight run; the sweeper picks up anything that never settles. See
+ * isStaleNeverEndedRun.
+ */
+const REGISTRY_PROCESS_START_MS = Date.now();
+const MAX_RUN_LIFETIME_MS = 24 * 60 * 60_000; // 24 hours
 /**
  * Embedded runs can emit transient lifecycle `error` events while provider/model
  * retry is still in progress. Defer terminal error cleanup briefly so a
@@ -244,7 +259,7 @@ function reconcileOrphanedRun(params: {
   runId: string;
   entry: SubagentRunRecord;
   reason: SubagentRunOrphanReason;
-  source: "restore" | "resume";
+  source: "restore" | "resume" | "sweep";
 }) {
   const now = Date.now();
   let changed = false;
@@ -764,7 +779,14 @@ function restoreSubagentRunsOnce() {
     }
     // Resume pending work.
     ensureListener();
-    if ([...subagentRuns.values()].some((entry) => entry.archiveAtMs)) {
+    // Arm the sweeper when anything needs periodic attention: an archive-scheduled
+    // record OR a still-active record (so the self-heal reaper can age out a
+    // never-ended orphan that only crosses the lifetime cap while we run).
+    if (
+      [...subagentRuns.values()].some(
+        (entry) => entry.archiveAtMs || typeof entry.endedAt !== "number",
+      )
+    ) {
       startSweeper();
     }
     for (const runId of subagentRuns.keys()) {
@@ -829,6 +851,21 @@ async function sweepSubagentRuns() {
   const now = Date.now();
   let mutated = false;
   for (const [runId, entry] of subagentRuns.entries()) {
+    // Self-heal: mark a never-ended record from a dead process as ended so it
+    // stops counting as an active descendant. reconcileOrphanedRun only updates
+    // the registry record (no sessions.delete), so no transcript is destroyed.
+    if (
+      isStaleNeverEndedRun(entry, {
+        now,
+        processStartMs: REGISTRY_PROCESS_START_MS,
+        maxLifetimeMs: MAX_RUN_LIFETIME_MS,
+      })
+    ) {
+      if (reconcileOrphanedRun({ runId, entry, reason: "stale-never-ended", source: "sweep" })) {
+        mutated = true;
+      }
+      continue;
+    }
     if (!entry.archiveAtMs || entry.archiveAtMs > now) {
       continue;
     }

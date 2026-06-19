@@ -261,6 +261,12 @@ The manual run goes through the same code path as a scheduled fire — same `run
 4. `debug_session_read(sessionKey: "<from step 3>", fullSystemPrompt: true)` — read what the LLM actually saw and did, plus the literal prompt.
 5. If the run looks "empty-headed" (no skill knowledge, generic-agent behaviour) cross-check `sessions.json[<sessionKey>].systemPromptReport.skills.entries` — an empty array means the cron payload never called `skills_load`. The fix is at the cron config level (`payload.message`), not the runtime.
 
+**Cron times out every fire but the agent finishes fast (stale-descendant wedge):**
+
+A distinctive failure: a job whose run log shows `status: error` / `error: "...timed out"` on **every** fire, each `durationMs` pinned at almost exactly `timeoutSeconds * 1000`, `deliveryStatus: unknown`, and nothing delivered — yet the cron's own session transcript shows the agent produced a complete reply in a few seconds. The agent is fine; the cron *finaliser* is stuck. It waits for any subagent descendants the run spawned before delivering, and a **stale descendant record left by an earlier run** (one that never recorded completion, e.g. a coordinator orphaned by a restart) counts as "still active" forever. The wait blocks until the job timeout, which aborts the run and discards the real reply.
+
+Confirm it with **`oc_subagent_runs`** (read-only): `oc_subagent_runs(requesterSessionKey: "agent:<agentId>:cron:<jobId>")` lists the job's descendant records. A record with `ended: false` and an `ageMs` far larger than a normal run (flagged `likelyStuck`) is the culprit. The gateway scopes each run's descendant wait to descendants started *during that run* and runs a sweeper that reaps never-ended orphans past a max-run-lifetime cap, so a healthy registry trends to empty here; a persistent `likelyStuck` entry on an up-to-date gateway is worth reporting.
+
 **Config knobs worth knowing about during debug:**
 
 - `cron.store` — overrides the `~/.openclaw/cron/jobs.json` path. If `jobs.json` is empty where you expect crons, check `openclaw.json` for an override.
