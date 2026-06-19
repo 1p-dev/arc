@@ -447,12 +447,20 @@ export function sessionIndexSetPinned(
 }
 
 /** Soft-delete a session. */
-export function sessionIndexDelete(sessionKey: string): void {
+/**
+ * Soft-delete a session_index row (set `deletedAt`). Returns `true` when a row
+ * actually matched the key, `false` when nothing matched (e.g. a truncated or
+ * wrong sessionKey). Callers use this to avoid reporting a successful delete for
+ * a key that never existed -- a no-op delete reading as "ok" once silently
+ * deleted nothing while the operator believed throwaway chats were cleared.
+ */
+export function sessionIndexDelete(sessionKey: string): boolean {
   const db = getDb();
   const ts = now();
-  db.prepare(
+  const info = db.prepare(
     "UPDATE session_index SET deletedAt = ?, updatedAt = ? WHERE sessionKey = ?",
   ).run(...sqlParams(ts, ts, sessionKey));
+  return info.changes > 0;
 }
 
 /**

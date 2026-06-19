@@ -180,6 +180,40 @@ interface BatchOpResult {
   sessionId?: string;
   previousSessionId?: string;
   created?: boolean;
+  /** delete ops: true if a row matched in the store and/or the session_index. */
+  deleted?: boolean;
+}
+
+/**
+ * Run a single sessions.delete + session_index.delete pair on an open gateway
+ * connection. Returns the canonical key plus whether anything actually matched
+ * in the store or the index. A delete against a non-existent key (e.g. a
+ * truncated sessionKey) matches neither -- callers must not report that as a
+ * success (that silent no-op once made an operator believe chats were cleared).
+ */
+async function runDeleteOp(
+  c: LoopbackGatewayClient,
+  key: string,
+  deleteTranscript: boolean,
+): Promise<{ canonicalKey: string; storeDeleted: boolean; indexDeleted: boolean }> {
+  const reqParams: Record<string, unknown> = { key };
+  if (deleteTranscript) reqParams.deleteTranscript = true;
+  const delResult = await c.request<{ key?: string; deleted?: boolean }>(
+    "sessions.delete",
+    reqParams,
+  );
+  const canonicalKey = delResult?.key ?? key;
+  const storeDeleted = delResult?.deleted === true;
+  let indexDeleted = false;
+  try {
+    const idx = await c.request<{ deleted?: boolean }>("session_index.delete", {
+      sessionKey: canonicalKey,
+    });
+    indexDeleted = idx?.deleted === true;
+  } catch {
+    /* non-fatal: store row may already be gone; reconcile sweeps the index */
+  }
+  return { canonicalKey, storeDeleted, indexDeleted };
 }
 
 const BATCH_MAX_OPS = 100;
@@ -189,7 +223,7 @@ export function createSessionsBatchTool() {
     name: "oc_sessions_batch",
     label: "Session Recovery Batch",
     description:
-      `Run up to ${BATCH_MAX_OPS} session-recovery operations on a single gateway connection. Vastly faster than calling oc_sessions_repoint / adopt / delete one at a time when reconnecting hundreds of orphaned chats. Pass the \`actions\` array from scan-session-divergence.mjs's JSON output directly. Each op is processed sequentially; failures don't stop the loop -- the response \`results\` array reports per-op success/failure. Supported ops: "repoint" (existing entry, swap sessionId), "adopt" (no entry yet, create from existing JSONL), "delete" (mark deletedAt). For "restore_from_archive" ops use the dedicated rename + repoint flow; this batch tool doesn't move files.`,
+      `Run up to ${BATCH_MAX_OPS} session-recovery operations on a single gateway connection. Vastly faster than calling oc_sessions_repoint / adopt / delete one at a time when reconnecting hundreds of orphaned chats. Pass the \`actions\` array from scan-session-divergence.mjs's JSON output directly. Each op is processed sequentially; failures don't stop the loop -- the response \`results\` array reports per-op success/failure. Supported ops: "repoint" (existing entry, swap sessionId), "adopt" (no entry yet, create from existing JSONL), "delete" (mark deletedAt). A delete op whose key matches nothing comes back \`ok:false\` with a \`not_found\` error -- a wrong/truncated key deletes nothing, it is not a silent success. For "restore_from_archive" ops use the dedicated rename + repoint flow; this batch tool doesn't move files.`,
     parameters: {
       type: "object",
       properties: {
@@ -261,11 +295,21 @@ export function createSessionsBatchTool() {
                   created: r?.created === true,
                 });
               } else if (op.do === "delete") {
-                const reqParams: Record<string, unknown> = { key };
-                if (op.deleteTranscript) reqParams.deleteTranscript = true;
-                const delResult = await c.request<{ key?: string }>("sessions.delete", reqParams);
-                try { await c.request("session_index.delete", { sessionKey: delResult?.key ?? key }); } catch { /* non-fatal */ }
-                out.push({ key, do: "delete", ok: true });
+                const { storeDeleted, indexDeleted } = await runDeleteOp(
+                  c,
+                  key,
+                  op.deleteTranscript === true,
+                );
+                const matched = storeDeleted || indexDeleted;
+                out.push({
+                  key,
+                  do: "delete",
+                  ok: matched,
+                  deleted: matched,
+                  ...(matched
+                    ? {}
+                    : { error: "not_found: no session matched this key (nothing deleted)" }),
+                });
               } else {
                 out.push({
                   key,
@@ -444,11 +488,21 @@ export function createSessionsRecoverAllTool() {
                     created: r?.created === true,
                   });
                 } else if (op.do === "delete") {
-                  const reqParams: Record<string, unknown> = { key };
-                  if (op.deleteTranscript) reqParams.deleteTranscript = true;
-                  const delResult = await c.request<{ key?: string }>("sessions.delete", reqParams);
-                  try { await c.request("session_index.delete", { sessionKey: delResult?.key ?? key }); } catch { /* non-fatal */ }
-                  out.push({ key, do: "delete", ok: true });
+                  const { storeDeleted, indexDeleted } = await runDeleteOp(
+                    c,
+                    key,
+                    op.deleteTranscript === true,
+                  );
+                  const matched = storeDeleted || indexDeleted;
+                  out.push({
+                    key,
+                    do: "delete",
+                    ok: matched,
+                    deleted: matched,
+                    ...(matched
+                      ? {}
+                      : { error: "not_found: no session matched this key (nothing deleted)" }),
+                  });
                 }
               } catch (e) {
                 out.push({
@@ -669,7 +723,7 @@ export function createSessionsDeleteTool() {
     name: "oc_sessions_delete",
     label: "Delete Session (atomic)",
     description:
-      "Atomically mark a session as deleted across both the session store and session_index. Sets `deletedAt`, hides the chat from the UI sidebar, and leaves the transcript JSONL untouched on disk. Use for Class 2 cleanup (chats whose transcript is missing) when the operator has said to tidy them out of the sidebar. NEVER edit the session store or session_index by hand for this purpose -- raw edits race the gateway's live writes and corrupt unrelated active sessions. Pass `deleteTranscript: true` to also archive the JSONL (rare; not for Class 2 cleanup).",
+      "Atomically mark a session as deleted across both the session store and session_index. Sets `deletedAt`, hides the chat from the UI sidebar, and leaves the transcript JSONL untouched on disk. Use for Class 2 cleanup (chats whose transcript is missing) when the operator has said to tidy them out of the sidebar. NEVER edit the session store or session_index by hand for this purpose -- raw edits race the gateway's live writes and corrupt unrelated active sessions. Pass `deleteTranscript: true` to also archive the JSONL (rare; not for Class 2 cleanup). Returns `not_found` (and deletes nothing) when no session matches the key -- treat that as a wrong or truncated sessionKey, NOT a success.",
     parameters: {
       type: "object",
       properties: {
@@ -690,25 +744,23 @@ export function createSessionsDeleteTool() {
       const deleteTranscript = params.deleteTranscript === true;
       if (!key) return err("missing_argument", "Pass `key` (the sessionKey to delete).");
       try {
-        const payload = await withGateway((c) =>
-          c.request<{ ok?: boolean; key?: string }>("sessions.delete", {
-            key,
-            ...(deleteTranscript ? { deleteTranscript: true } : {}),
-          }),
-        );
-        const canonicalKey = payload?.key ?? key;
-        // Also soft-delete from session_index so the sidebar hides the row.
         // sessions.delete only writes to sessions.db; session_index lives in
-        // orchestration.db and is not touched by the gateway handler.
-        try {
-          await withGateway((c) =>
-            c.request("session_index.delete", { sessionKey: canonicalKey }),
+        // orchestration.db and is not touched by the gateway handler, so
+        // runDeleteOp hits both on one connection and reports what matched.
+        const { canonicalKey, storeDeleted, indexDeleted } = await withGateway((c) =>
+          runDeleteOp(c, key, deleteTranscript),
+        );
+        // If neither the store nor the index had a row, the key matched nothing
+        // (commonly a truncated/wrong sessionKey). Surface it instead of
+        // reporting a phantom success -- a no-op delete reading as "ok" once led
+        // an operator to believe throwaway chats were cleared when nothing was.
+        if (!storeDeleted && !indexDeleted) {
+          return err(
+            "not_found",
+            `No session matched key "${key}"; nothing was deleted. Check for a truncated or wrong sessionKey.`,
           );
-        } catch {
-          // Non-fatal: the store row is gone; the index row will be swept by
-          // the next reconcile. Log nothing — the outer ok() still fires.
         }
-        return ok({ key: canonicalKey, deleteTranscript });
+        return ok({ key: canonicalKey, deleteTranscript, storeDeleted, indexDeleted });
       } catch (e) {
         return err("gateway_error", e instanceof Error ? e.message : String(e));
       }

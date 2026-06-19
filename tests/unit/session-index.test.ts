@@ -5,6 +5,7 @@ import * as nodePath from "node:path";
 
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import {
+  sessionIndexDelete,
   sessionIndexList,
   sessionIndexRepairSessionIds,
 } from "../../plugin/src/session-index.js";
@@ -78,6 +79,29 @@ describe("sessionIndexList", () => {
     });
 
     expect(rows.map((r) => r.sessionKey)).toEqual(["agent:main:aa:old-real-chat"]);
+  });
+});
+
+describe("sessionIndexDelete", () => {
+  it("returns true when a row matches and soft-deletes it", () => {
+    insertRow({ sessionKey: "agent:main:aa:real-chat", sessionId: "sid-1" });
+
+    expect(sessionIndexDelete("agent:main:aa:real-chat")).toBe(true);
+
+    // The row is now hidden from the default (non-deleted) listing.
+    const visible = sessionIndexList({ agentId: "main", includeDeleted: false });
+    expect(visible.map((r) => r.sessionKey)).not.toContain("agent:main:aa:real-chat");
+  });
+
+  it("returns false for a key that matches nothing (e.g. a truncated key)", () => {
+    insertRow({ sessionKey: "agent:main:aa:real-chat", sessionId: "sid-1" });
+
+    // A truncated/wrong key matches no row -- the bug was this reading as "ok".
+    expect(sessionIndexDelete("agent:main:aa:real-ch")).toBe(false);
+
+    // The real row is untouched.
+    const visible = sessionIndexList({ agentId: "main", includeDeleted: false });
+    expect(visible.map((r) => r.sessionKey)).toContain("agent:main:aa:real-chat");
   });
 });
 
