@@ -136,6 +136,14 @@ export default {
           "75%": { transform: "scale(0.96)" },
           "100%": { opacity: "1", transform: "scale(1)" },
         },
+        // Homepage hero entrance: a slight zoom up with a soft bounce, played
+        // once the serif font has loaded.
+        "hero-pop": {
+          "0%": { opacity: "0", transform: "scale(0.9)" },
+          "55%": { opacity: "1", transform: "scale(1.04)" },
+          "78%": { transform: "scale(0.99)" },
+          "100%": { opacity: "1", transform: "scale(1)" },
+        },
         // Slides the gradient on the centred example-prompt card's border.
         // Second background layer (the border gradient) pans; the first (the
         // card fill) stays put.
@@ -181,6 +189,7 @@ export default {
         // Fade + slight overshoot bounce when the brand logo first paints.
         "logo-pop": "logo-pop 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) both",
         "card-bounce-in": "card-bounce-in 0.42s ease-out both",
+        "hero-pop": "hero-pop 0.5s ease-out both",
         "border-pan": "border-pan 3s linear infinite",
         "wand-wiggle": "wand-wiggle 2.6s ease-in-out infinite",
         "chevron-stream": "chevron-stream 0.4s linear infinite",

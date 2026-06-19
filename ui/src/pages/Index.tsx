@@ -734,6 +734,65 @@ function AgentNamePicker({
 }
 
 
+// Once the serif display font has loaded in this session, stay ready across
+// remounts. The home chat subtree remounts on agent/runtime changes; without a
+// sticky flag the title could flash back to the fallback font each time.
+let SERIF_READY = false;
+
+// Whether the hero's zoom/bounce entrance has already played this page load, so
+// the remount of the chat subtree doesn't replay it.
+let HERO_INTRO_DONE = false;
+
+/**
+ * True once Instrument Serif is genuinely loaded, so the hero can stay hidden
+ * until then and fade in without a fallback-font flash/reflow.
+ *
+ * We poll `fonts.load()` until it returns a non-empty face set rather than
+ * trusting `fonts.check()`: `check()` reports "true" when the @font-face is not
+ * yet registered (the Google Fonts stylesheet still parsing), which is exactly
+ * what let the fallback flash in. `load()` only returns faces once the real
+ * face is registered AND loaded. Fails open after ~2.4s so the title can never
+ * stay hidden (e.g. fonts blocked offline).
+ */
+function useSerifReady(): boolean {
+  const [ready, setReady] = useState(SERIF_READY);
+  useEffect(() => {
+    if (ready) return;
+    const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+    if (!fonts) {
+      SERIF_READY = true;
+      setReady(true);
+      return;
+    }
+    let cancelled = false;
+    let tries = 0;
+    const finish = () => {
+      SERIF_READY = true;
+      if (!cancelled) setReady(true);
+    };
+    const attempt = () => {
+      fonts
+        .load('1em "Instrument Serif"')
+        .then((faces) => {
+          if (cancelled) return;
+          if (faces.length > 0 || ++tries > 60) {
+            finish();
+          } else {
+            // @font-face not registered yet (CSS still loading) — retry shortly.
+            window.setTimeout(attempt, 40);
+          }
+        })
+        .catch(finish);
+    };
+    attempt();
+    return () => {
+      cancelled = true;
+    };
+  }, [ready]);
+  return ready;
+}
+
+
 // ---------------------------------------------------------------------------
 // Dashboard
 // ---------------------------------------------------------------------------
@@ -756,6 +815,16 @@ export default function Dashboard() {
   // Cross-device agent usage (recency + frequency), recorded when a chat is
   // actually started. Ranks the quick-switch row + the agent selector.
   const { usage } = useAgentUsage();
+  // Hold the serif hero hidden until Instrument Serif is loaded, then fade it
+  // in, so the font swap doesn't reflow the heading after first paint.
+  const serifReady = useSerifReady();
+  // Play the hero's zoom/bounce entrance once per page load. The chat subtree
+  // can remount as the agent selection settles, so gate on a module flag to
+  // stop the bounce replaying on the rebuilt hero.
+  const [playHeroIntro] = useState(() => !HERO_INTRO_DONE);
+  useEffect(() => {
+    if (serifReady) HERO_INTRO_DONE = true;
+  }, [serifReady]);
   const api = useJobsApi();
   const { status: gwStatus } = useGatewayStatus();
 
@@ -902,8 +971,30 @@ export default function Dashboard() {
     if (idx >= 0 && idx !== selectedIndex) setSelectedIndex(idx);
   }, [activeSession?.agentId, agents, selectedIndex]);
 
-  // Keep index in bounds when the agent list changes
-  const safeIndex = agents.length === 0 ? -1 : Math.min(selectedIndex, agents.length - 1);
+  // Resolve the composed-for agent at RENDER time (not via a post-render
+  // effect), so the chat subtree mounts ONCE on the right agent instead of
+  // first on the gateway's first-listed agent (often the coordinator) and then
+  // remounting onto main. That double-mount created a throwaway coordinator
+  // session and flashed "How can coordinator help" before snapping to main.
+  //
+  // Once an explicit pick is recorded (`intendedAgentIdRef`), `selectedIndex`
+  // is authoritative. Before that, derive the intended agent from the URL /
+  // active session, defaulting to main — matching what the default-to-main /
+  // deep-link effects below would have set, just a render earlier so the
+  // runtime key is correct from the first paint.
+  const safeIndex = (() => {
+    if (agents.length === 0) return -1;
+    if (!intendedAgentIdRef.current) {
+      const targetId = sessionKeyFromPath
+        ? parseAgentIdFromKey(sessionKeyFromPath)
+        : newChatAgentId && newChatAgentId !== "main"
+          ? newChatAgentId
+          : activeSession?.agentId ?? "main";
+      const idx = targetId ? agents.findIndex((a) => a.id === targetId) : -1;
+      if (idx >= 0) return idx;
+    }
+    return Math.min(selectedIndex, agents.length - 1);
+  })();
   const selected = safeIndex >= 0 ? agents[safeIndex] : undefined;
   const name = selected ? agentDisplayName(selected) : "Agent";
 
@@ -1169,7 +1260,10 @@ export default function Dashboard() {
                     beneath it (paired). */}
                 <div className="space-y-4">
                   <div className="w-full max-w-[795px] mx-auto px-3 text-center">
-                    <h1 className="font-serif font-normal tracking-[-0.01em] text-foreground text-[2.85rem] leading-[1.08] sm:text-[4rem] sm:leading-[1.04]">
+                    <h1 className={cn(
+                      "font-serif font-normal tracking-[-0.01em] text-foreground text-[2.85rem] leading-[1.08] sm:text-[4rem] sm:leading-[1.04]",
+                      !serifReady ? "opacity-0" : playHeroIntro ? "animate-hero-pop" : "opacity-100",
+                    )}>
                       How can{" "}
                       <AgentNamePicker
                         agents={agents}

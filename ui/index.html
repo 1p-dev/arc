@@ -30,7 +30,13 @@
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Instrument+Serif:ital@0;1&family=Roboto:ital,wght@0,100..900;1,100..900&family=Manrope:wght@400..800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Roboto:ital,wght@0,100..900;1,100..900&family=Manrope:wght@400..800&display=swap" rel="stylesheet" />
+    <!-- Instrument Serif (homepage hero) loads with display=block, NOT swap, so
+         the browser never paints a fallback for it: the text stays invisible
+         until the serif itself loads, then the hero fades it in (useSerifReady).
+         Keeping it separate from the swap families above avoids blocking body
+         text (Inter/Roboto/Manrope). -->
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&display=block" rel="stylesheet" />
 
     <meta property="og:title" content="Easy" />
     <meta property="og:description" content="AI agent orchestration platform" />
