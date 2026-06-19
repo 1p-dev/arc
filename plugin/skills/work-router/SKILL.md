@@ -68,6 +68,7 @@ Most requests resolve in this **decision test** -- take the first branch that ap
    - It needs ordering, state across steps, approvals, branching, or multi-party communication -- **or** it is used a lot / loops, where compiling the logic once beats re-running an agent every time -> **FLOW**.
 4. **One-off:**
    - One agent can finish it now -- roughly 1-3 files, a clear deliverable, no coordination -> **INLINE**.
+     - ...but one self-contained slice of it is slow, token-heavy, or runs in parallel, and doing it here would bloat this session -> keep the task INLINE and **DELEGATE** that slice to a background helper. Still you, still no coordinator -- a helper just does the heavy part off your context. See DELEGATE below.
    - Multi-part, needs exploration or several agents, or the scope is unclear -> **JOB**.
 
 **Two tiers genuinely fit and you cannot pick?** Do not guess and do not silently default -- ask the operator with `user_prompt`, framed in plain language (see Step 3). This is different from the mid-work escape hatch: if you start in a light tier and discover the work is bigger, re-classify upward immediately (INLINE -> JOB, CRON -> FLOW) without asking.
@@ -78,6 +79,7 @@ Most requests resolve in this **decision test** -- take the first branch that ap
 |---|---|---|
 | "What does this function do?" | ANSWER | no deliverable |
 | "Add a null check in this file" | INLINE | one file, finished now |
+| "Write this page, and go dig up competitor pricing while you're at it" | INLINE + DELEGATE | you write the page; a helper researches pricing off your context |
 | "Brief me every morning with my day" | CRON | recurs, one prompt, the synthesis is the value |
 | "Check my inbox every 5 min and flag anything urgent" | FLOW | recurs + used a lot; mostly a no-op, deterministic watch |
 | "When an expense arrives, classify it and get my approval" | FLOW | ordering + approval gate + resume on reply |
@@ -158,6 +160,16 @@ A focused piece of work you can handle in this conversation. One agent, no coord
 **Action:** do the work directly. No `job_create`, no flow authoring. Just do it.
 
 **Escape hatch:** if you start working inline and realise it is bigger than expected (touching more files, needing research, requiring architectural decisions), stop and re-classify. It is cheap to escalate. It is expensive to deliver a half-baked result from an approach that was too lightweight.
+
+---
+
+### DELEGATE -- offload a slice to a background helper
+
+INLINE, but with one heavy slice sent off to a sub-agent so it does not bloat this session. You keep the conversation and stay in charge; a helper runs the slow, noisy, or parallel part in its own isolated context and announces the result back when it is done. No coordinator, no plan, no team -- one helper. The rung between INLINE and JOB.
+
+**Make it a first-class default.** Whenever a self-contained slice (deep research, a big generation, a long tool chain, verbose logs) would pollute your context if run here, offshoot it and keep your own thread clean. One or two helpers is DELEGATE; the moment it needs a plan, sequencing, or several coordinated agents, it is a JOB. Moving the *whole* conversation to a specialist is a handoff (`nano-handoff`), not this.
+
+**Action:** read **`delegate`** for the how -- spawning with `oc_sessions_spawn`, briefing a helper that cannot see this chat, checking on it (`oc_sessions_history` / `oc_sessions_send`), and folding in the result it announces back (the announce is a *hint*; check its `Status`).
 
 ---
 
@@ -403,14 +415,14 @@ Operator says "do X"
          v
   [Step 1] Classify
          |
-    +-------+-------+-------+---------+-----------+-----------+
-    |       |       |       |         |           |           |
-   META  ANSWER  INLINE   CRON      JOB         FLOW
-   route respond  do it  schedule  job_create   compile/
-   to    direct   here   (cron     + spawn      accept/run
-   meta-                 tool)     coordinator  artifact
-   skill                                        (execute only;
-                                                authoring=META)
+    +-------+-------+-------+----------+--------+-----------+-----------+
+    |       |       |       |          |        |           |           |
+   META  ANSWER  INLINE  DELEGATE    CRON      JOB         FLOW
+   route respond  do it  do it here  schedule  job_create   compile/
+   to    direct   here   + offload   (cron     + spawn      accept/run
+   meta-                 a slice via  tool)     coordinator  artifact
+   skill                 oc_sessions_           (execute only;
+                         spawn                  authoring=META)
          |
          v
   [Step 2] Check upgrade path
@@ -433,6 +445,7 @@ Operator says "do X"
 | META path (agents) | `agent-ops` |
 | META path (memory) | `agent-memory` |
 | META path (credentials) | `agent-security` |
+| DELEGATE path (offload a slice to a background helper) | `delegate`, then `oc_sessions_spawn` |
 | CRON path (simple recurring task) | `cron-scheduling`, then the `cron` tool |
 | JOB path | `job-coordinator` (how the coordinator works), `job-worker` (how workers execute) |
 | FLOW path execution | `flow-select` → `flow-router`, then `flowdown`; compile/recompile via `flowdown-compile`, then `flow.runs.start` for accepted builds |

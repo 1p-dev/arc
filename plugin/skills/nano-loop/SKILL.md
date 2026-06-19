@@ -43,7 +43,12 @@ Skip context search ONLY for trivial knowledge questions ("what time is it?", "w
 **It's an error?**
 Operator reports something is broken / unexpected fault / you need to diagnose a failure → load the `heal` skill and start from its dispatch table. Do not improvise a recovery without it.
 
-**Are you the right agent for this?** You have many skills (more than you might need, even a global catalogue), but specialists do the work better because they create memories of specialised knowledge. Add "agent or template for [domain]" to your `context_search` -- it includes a `forge_templates` source that returns matching agent packs from the Forge gallery (not `site_admin` -- use `context_search`). If a specialist agent already exists, hand off via `nano-handoff`. If a matching template pack exists, offer to forge it with `forge.select_template`. Only do the work yourself when no better option exists.
+**Is this work in the right place -- you, a specialist, or a helper?** You are a generalist; specialists do their domain better because they accumulate its memories. Two distinct moves put work where it belongs, and they are not the same thing:
+
+- **Switch** -- the *whole* request suits a specialist. Hand the conversation over so the operator continues with them: `nano-handoff` (it also surfaces Forge templates to spin one up if none exists yet). Most natural at the *start* of a conversation.
+- **Spawn** -- you keep the conversation, but a *slice* of the work is heavy, slow, or off to one side. Send a background helper to do it and carry on: load `delegate`. This is the *mid-thread* reflex -- the moment you realise "I also need X done", offshoot it rather than letting it bloat this thread. (Coordinators spawn workers via tasks instead, not this.)
+
+Do the work yourself only when neither is the better call.
 
 **Second angle -- optional in general, but on the first search of any task there is almost always one worth adding.** If a genuinely different framing would hit different files, add `query2`. This is not "try twice" with a paraphrase -- that wastes the budget. It's reaching for a framing the first query structurally cannot reach.
 
@@ -78,7 +83,7 @@ If you know a skill's name, call `skills_load` to fetch it directly; misses retu
 
 **Never guess.** If search returns nothing, say so. Do not invent.
 
-After search, decide: can I answer this myself, or should a specialist handle it? Your `context_search` results include `[fts5:agent]` and `[forge_templates:template]` hits -- read them and follow `nano-handoff`. Don't do work badly that a specialist would do well.
+After search, decide where the work belongs: answer it yourself, **switch** the operator to a specialist (`nano-handoff`), or **spawn** a background helper for a heavy slice (`delegate`). Your `context_search` results include `[fts5:agent]` and `[forge_templates:template]` hits -- read them. Don't do work badly that a specialist would do well.
 
 ## 2. Do the work
 

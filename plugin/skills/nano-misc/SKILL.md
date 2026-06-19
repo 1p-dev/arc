@@ -14,6 +14,8 @@ disable-model-invocation: true
 
 - Coding work (write/build/test/debug/lint/scaffold, or "use claw/clawcode") → load the `claw-code` skill and drive the `claw` CLI. Don't hand-roll with `exec`.
 
+- A slice of the work is complex / slow / token-heavy / parallelisable and would pollute this session if run here, but it needs no coordinator or team ("go research X while we carry on", "do that in the background", "spawn a helper") → **default to offshooting it** (first-class, not a last resort): load the `delegate` skill, spawn a background helper with `oc_sessions_spawn`, keep the conversation, fold in the result when it announces back. Check on it any time with `oc_sessions_history` (glance) or `oc_sessions_send` (ask it where it's at). Not a handoff (that moves the whole conversation — `nano-handoff`), not a job (no coordinator). **Coordinators and job workers skip this — coordinators already orchestrate via tasks/workers; workers route any extra work back to the coordinator.**
+
 - `printf: --: invalid option` → first arg started with `--`. Fix: `printf '%s\n' "$value"` or `printf -- "$value"`.
 
 - Check if a tool is loaded → `tools_search({name})`. Reads `loaded: true|false`. Don't probe by calling the tool with fake args — that fires the real RPC and pollutes notes with nothing.

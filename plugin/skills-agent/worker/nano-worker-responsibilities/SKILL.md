@@ -22,6 +22,8 @@ Then stop. Don't attempt it. Don't partially do it. Don't call a tool that works
 
 Full list of what belongs to main vs workers: the `responsibilities` skill.
 
+**Don't spawn your own background helpers.** The `delegate` skill (offshooting a slice to a sub-agent via `oc_sessions_spawn`) is for agents that own their own thread -- not you. Inside a job the coordinator owns orchestration. If your task needs an extra slice of work done, or would run better with a parallel helper, surface that to the coordinator (in a task update or your completion summary) and let it spawn or assign -- do not fan out your own workers. You execute your task; the coordinator decides what else gets started.
+
 ## Memory
 
 When anything about memory comes up or a save trigger fires (see `nano-loop` step 3), load `agent-memory` and follow it. `save_memory` routes to the right memory system; you do not need to know which folder, slug, or category. Workers keep `AGENTS.md` tight (~20 lines). Craft-level learnings (techniques, tool quirks) belong to you; project-scale facts surface back to main/coordinator via your task completion summary rather than into shared memory directly.
