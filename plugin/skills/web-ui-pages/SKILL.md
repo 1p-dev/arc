@@ -37,7 +37,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/agents` | Agents | Grid of every agent (default team + forged). Click into one to open its detail. |
 | `/agents/new` | Agent Forge | Create a new agent (name, avatar, role, tool profile, initial skills). |
 | `/agents/<name>` | Agent detail (default tab: Info) | Profile, settings, history for one agent. |
-| `/agents/<name>/<tab>` | Agent detail tab | Tabs are: `info`, `skills`, `workspace`, `task`, `chat`, `advance`. |
+| `/agents/<name>/<tab>` | Agent detail tab | Tabs are: `info`, `skills`, `workspace`, `task`, `chat`, `advanced`. |
 | `/jobs` | Jobs list | Browse all jobs. Filters (All / Active / Completed / Archived) and search. |
 | `/jobs/<jobId>` | Job detail | Team, tasks, plan, files, messages, activity for one job. Default tab: Team. |
 | `/jobs/<jobId>/<tab>` | Job detail tab | Tab segment is one of `team` (default), `tasks`, `plan`, `files`, `messages`, `activity`. Lowercase path segments, not querystring. |

@@ -53,9 +53,9 @@ const FILE_TABS = [
 
 // -- Top-level tabs ------------------------------------------------------------
 
-// Figma labels are singular ("Task", "Chat", "Advance") not plural.
+// Figma labels are mostly singular ("Task", "Chat"); the settings tab reads "Advanced".
 // Matches the Agent Detail frame the operator screenshotted.
-const BASE_TABS = ["Info", "Skills", "Workspace", "Task", "Chat", "Advance"] as const;
+const BASE_TABS = ["Info", "Skills", "Workspace", "Task", "Chat", "Advanced"] as const;
 const DEV_TABS = [] as const;
 type AgentTab = (typeof BASE_TABS)[number] | (typeof DEV_TABS)[number];
 
@@ -408,7 +408,7 @@ export default function AgentDetail() {
   // to tabs that prefer maximum vertical space for their content (Chats and
   // Advanced). `chatBody` is narrower: only Chats renders the full-height
   // AgentChatsPage body. All other tabs render the normal constrained body.
-  const compactHeader = topTab === "Chat" || topTab === "Advance";
+  const compactHeader = topTab === "Chat" || topTab === "Advanced";
   const chatBody = topTab === "Chat";
   const compact = compactHeader; // kept for the header JSX branches below
 
@@ -589,7 +589,7 @@ export default function AgentDetail() {
         />
       )}
 
-      {topTab === "Advance" && (
+      {topTab === "Advanced" && (
         <div>
           {/* Sub-tab bar -- pill style */}
           <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-background pt-1 -mt-1 pb-0 mb-6">
@@ -691,7 +691,7 @@ export default function AgentDetail() {
                 </div>
               ) : (
                 <p className="text-sm text-muted-foreground py-12 text-center">
-                  This is the default agent. To make a different agent the default, open that agent's Advance → Dangerous tab.
+                  This is the default agent. To make a different agent the default, open that agent's Advanced → Dangerous tab.
                 </p>
               )}
             </div>
