@@ -35,7 +35,6 @@ import {
   resetRoutingStoreFailure,
   routingStoreRevision,
 } from "./store.js";
-import { readActiveCooldowns } from "../cooldown/store.js";
 
 const log = createSubsystemLogger("model-router");
 
@@ -551,32 +550,6 @@ export function resolveProviderFlagships(cfg: OpenClawConfig): Record<string, st
 
 // ── Resolution ──────────────────────────────────────────────────────────────
 
-/**
- * Drop candidates whose PROVIDER is in cooldown (over its usage limit, or
- * genuinely rate-limited too often). Applied LIVE at resolve time, never baked
- * into the compiled chain, so a cooldown expires the instant `now > until` with
- * no store write or revision bump. Fail-open: if every candidate is cooled we
- * keep the original chain -- a cooled provider beats stranding the run with no
- * model. Reads `cooldowns.db` (fail-open: empty when unavailable).
- */
-function filterChainByCooldown(chain: CompiledChain, now: number): CompiledChain {
-  const active = readActiveCooldowns(now);
-  if (active.length === 0) {
-    return chain;
-  }
-  const cooled = new Set(active.map((c) => c.providerId));
-  const refs: ModelRef[] = [];
-  const raw: string[] = [];
-  chain.refs.forEach((ref, i) => {
-    if (cooled.has(ref.provider)) {
-      return;
-    }
-    refs.push(ref);
-    raw.push(chain.raw[i]);
-  });
-  return refs.length > 0 ? { refs, raw } : chain;
-}
-
 function toResolved(params: {
   /** Guaranteed non-empty by every call site (implicitChain is never empty). */
   chain: CompiledChain;
@@ -585,7 +558,11 @@ function toResolved(params: {
   matchedRuleId?: string;
   sessionId?: string;
 }): ResolvedRoute {
-  const chain = filterChainByCooldown(params.chain, Date.now());
+  // No cooldown filter here: a cooldown is a per-ACCOUNT fact, and the account
+  // is chosen below the router during auth-profile rotation. A cooled account is
+  // skipped there (isProfileInCooldown); the provider is only sidelined to the
+  // next model when EVERY account is cooled. See agents/cooldown + auth-profiles.
+  const chain = params.chain;
   const primary = chain.refs[0];
   const route: ResolvedRoute = {
     primary,
@@ -686,7 +663,6 @@ export function resolveRoute(params: {
 /** @internal -- unit tests only */
 export const _routerInternals = {
   compileRoutes,
-  filterChainByCooldown,
   get compiledCache() {
     return compiledCache;
   },

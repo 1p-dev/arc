@@ -1,16 +1,19 @@
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 
 /**
- * Provider cooldowns -- the gateway puts a provider "on ice" when it is over its
- * usage limit (Claude / ChatGPT meter at 100%) or has been genuinely rate-limited
- * too many times (everyone else). While a provider is cooling down the Model
- * Router does not recommend any of its models; it routes to the next available
- * provider instead. See planning/provider-cooldowns.md.
+ * Per-account cooldowns -- the gateway cools one ACCOUNT (auth profile) when it
+ * is over its usage limit (Claude / ChatGPT meter at 100%) or has been genuinely
+ * rate-limited too many times (everyone else). The cooldown is written to the
+ * existing auth-profile store (`usageStats[profileId].usageCooldownUntil`), so
+ * the existing rotation serves the same model from a sibling account and only
+ * falls back to another model when EVERY account is cooled. The provider itself
+ * is never "cooled". See planning/provider-cooldowns-per-account.md.
  *
- * This is DISTINCT from the per-auth-profile failover cooldown in
- * auth-profiles.json (transient rotation within a provider). That one is
- * per-request and short; this one is provider-level and driven by real usage
- * meters / sustained genuine rate limits.
+ * It composes with the SHORT transient failover backoff already in
+ * auth-profiles.json (`cooldownUntil`): that one is per-request and brief; this
+ * one is the deliberate usage/burst cooldown, longer and driven by real usage
+ * meters / sustained genuine rate limits, and -- unlike the transient backoff --
+ * it also cools the aggregator accounts (openrouter/kilocode).
  *
  * Each provider type cools down differently, so the shape every type shares is a
  * single pure interface -- `CooldownStrategy.evaluate(ctx)`. The strategy reads a
@@ -31,14 +34,13 @@ export interface RateLimitEvent {
   at: number;
 }
 
-/** A strategy's verdict that a provider should stop being recommended. */
+/** A strategy's verdict that an account should stop being recommended. */
 export interface CooldownDecision {
-  /** epoch ms when the cooldown ends and the provider may be recommended again. */
+  /** epoch ms when the cooldown ends and the account may be recommended again. */
   until: number;
-  /** machine reason, for logs/tools: e.g. "weekly-limit" | "5h-limit" | "rate-limit-burst". */
+  /** machine reason, surfaced via usageCooldownReason + the cooldowns RPC:
+   *  e.g. "weekly-limit" | "5h-limit" | "day-limit" | "rate-limit-burst". */
   reason: string;
-  /** the meter/window that tripped it, for display: e.g. "Week" | "5h" | "rate-limit". */
-  scope: string;
 }
 
 /**
@@ -87,13 +89,3 @@ export interface UsageProvider {
   getUsageNow(now: number): Promise<ProviderUsageSnapshot | null>;
 }
 
-/** A persisted, active cooldown row -- the shape surfaced to the UI and tools. */
-export interface ActiveCooldown {
-  providerId: string;
-  /** epoch ms when the cooldown ends. */
-  until: number;
-  reason: string;
-  scope: string;
-  /** epoch ms when the cooldown was set. */
-  setAt: number;
-}

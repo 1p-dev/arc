@@ -28,7 +28,6 @@ describe("genericStrategy", () => {
     expect(decision).toEqual({
       until: NOW + GENERIC_COOLDOWN_MS,
       reason: "rate-limit-burst",
-      scope: "rate-limit",
     });
   });
 

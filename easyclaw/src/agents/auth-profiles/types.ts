@@ -56,6 +56,15 @@ export type ProfileUsageStats = {
   errorCount?: number;
   failureCounts?: Partial<Record<AuthProfileFailureReason, number>>;
   lastFailureAt?: number;
+  /**
+   * Deliberate per-account usage cooldown (meter window at 100% or a genuine
+   * rate-limit burst), distinct from the transient `cooldownUntil` failover
+   * backoff. Unlike `cooldownUntil`, this sidelines the account even for the
+   * aggregator providers (openrouter/kilocode) that bypass transient backoff.
+   */
+  usageCooldownUntil?: number;
+  /** Why the usage cooldown was set (e.g. "meter", "burst") — for the UI/RPC. */
+  usageCooldownReason?: string;
 };
 
 export type AuthProfileStore = {

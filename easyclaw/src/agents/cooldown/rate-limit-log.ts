@@ -8,9 +8,10 @@ import type { RateLimitEvent } from "./types.js";
  * transient throttles never do.
  *
  * Bounded by the generic strategy's own window (older entries are useless to it)
- * and a hard per-provider cap, so it cannot grow without limit. Lives only in
- * memory: a burst that matters happens within minutes, and a restart clearing it
- * is harmless (the persisted cooldown in `cooldowns.db` is what must survive).
+ * and a hard per-key cap, so it cannot grow without limit. Lives only in memory:
+ * a burst that matters happens within minutes, and a restart clearing it is
+ * harmless (the persisted cooldown -- `usageStats[profileId].usageCooldownUntil`
+ * in the auth-profile store -- is what must survive).
  */
 
 const RETAIN_MS = GENERIC_RATE_LIMIT_WINDOW_MS;

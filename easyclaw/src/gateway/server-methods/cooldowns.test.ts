@@ -1,16 +1,36 @@
-import * as fs from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  closeCooldownStore,
-  getActiveCooldown,
-  setCooldown,
-  setCooldownDbPathForTests,
-} from "../../agents/cooldown/store.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { cooldownsHandlers } from "./cooldowns.js";
 
-const NOW = Date.now() + 1_000_000; // safely in the future so rows stay active
+const mocks = vi.hoisted(() => ({
+  loadAuthProfileStoreForRuntime: vi.fn<() => AuthProfileStore>(),
+  clearProfileUsageCooldown: vi.fn(async () => {}),
+}));
+
+vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles/store.js")>()),
+  loadAuthProfileStoreForRuntime: mocks.loadAuthProfileStoreForRuntime,
+}));
+
+vi.mock("../../agents/auth-profiles/usage.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles/usage.js")>()),
+  clearProfileUsageCooldown: mocks.clearProfileUsageCooldown,
+}));
+
+const FUTURE = Date.now() + 5 * 60 * 60_000;
+const PAST = Date.now() - 60_000;
+
+function makeStore(usageStats: AuthProfileStore["usageStats"]): AuthProfileStore {
+  return {
+    version: 1,
+    profiles: {
+      "anthropic:default": { type: "api_key", provider: "anthropic", key: "k" },
+      "anthropic:work": { type: "api_key", provider: "anthropic", key: "k2" },
+      "openai:default": { type: "api_key", provider: "openai", key: "o" },
+    },
+    usageStats,
+  };
+}
 
 type Result = { ok: boolean; payload?: unknown; error?: unknown };
 
@@ -28,43 +48,88 @@ async function invoke(
   return result;
 }
 
-describe("cooldowns RPC handlers", () => {
-  let root: string;
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.clearProfileUsageCooldown.mockResolvedValue(undefined);
+});
 
-  beforeEach(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), "cooldowns-rpc-"));
-    setCooldownDbPathForTests(path.join(root, "cooldowns.db"));
-  });
-
-  afterEach(() => {
-    closeCooldownStore();
-    setCooldownDbPathForTests(null);
-    try {
-      fs.rmSync(root, { recursive: true, force: true });
-    } catch {
-      // best effort
-    }
-  });
-
-  it("cooldowns.list returns the active cooldowns", async () => {
-    setCooldown("anthropic", { until: NOW, reason: "weekly-limit", scope: "Week" }, Date.now());
+describe("cooldowns RPC handlers (per-account)", () => {
+  it("cooldowns.list returns active per-account cooldowns, filtering expired", async () => {
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(
+      makeStore({
+        "anthropic:work": { usageCooldownUntil: FUTURE, usageCooldownReason: "weekly-limit" },
+        "openai:default": { usageCooldownUntil: PAST, usageCooldownReason: "rate-limit-burst" },
+      }),
+    );
     const res = await invoke("cooldowns.list", {});
     expect(res.ok).toBe(true);
-    expect((res.payload as { cooldowns: Array<{ providerId: string }> }).cooldowns).toEqual([
-      expect.objectContaining({ providerId: "anthropic", reason: "weekly-limit" }),
+    const { cooldowns } = res.payload as {
+      cooldowns: Array<{ profileId: string; provider: string; label: string; reason: string }>;
+    };
+    expect(cooldowns).toEqual([
+      {
+        profileId: "anthropic:work",
+        provider: "anthropic",
+        label: "work",
+        until: FUTURE,
+        reason: "weekly-limit",
+      },
     ]);
   });
 
-  it("cooldowns.clear lifts a provider's cooldown", async () => {
-    setCooldown("anthropic", { until: NOW, reason: "weekly-limit", scope: "Week" }, Date.now());
-    const res = await invoke("cooldowns.clear", { provider: "anthropic" });
+  it("cooldowns.list sorts by soonest expiry and defaults a missing reason", async () => {
+    const later = Date.now() + 6 * 60 * 60_000;
+    const sooner = Date.now() + 2 * 60 * 60_000;
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(
+      makeStore({
+        "anthropic:work": { usageCooldownUntil: later, usageCooldownReason: "weekly-limit" },
+        "openai:default": { usageCooldownUntil: sooner }, // no reason recorded
+      }),
+    );
+    const res = await invoke("cooldowns.list", {});
     expect(res.ok).toBe(true);
-    expect(getActiveCooldown("anthropic", Date.now())).toBeNull();
+    const { cooldowns } = res.payload as {
+      cooldowns: Array<{ profileId: string; until: number; reason: string }>;
+    };
+    // Soonest-to-expire first.
+    expect(cooldowns.map((c) => c.profileId)).toEqual(["openai:default", "anthropic:work"]);
+    // Missing usageCooldownReason falls back to a generic label.
+    expect(cooldowns[0].reason).toBe("rate-limit");
+    expect(cooldowns[1].reason).toBe("weekly-limit");
   });
 
-  it("cooldowns.clear rejects a missing provider id", async () => {
+  it("cooldowns.clear lifts one account by profileId", async () => {
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(
+      makeStore({ "anthropic:work": { usageCooldownUntil: FUTURE } }),
+    );
+    const res = await invoke("cooldowns.clear", { profileId: "anthropic:work" });
+    expect(res.ok).toBe(true);
+    expect(mocks.clearProfileUsageCooldown).toHaveBeenCalledTimes(1);
+    expect(mocks.clearProfileUsageCooldown).toHaveBeenCalledWith(
+      expect.objectContaining({ profileId: "anthropic:work" }),
+    );
+    expect((res.payload as { cleared: string[] }).cleared).toEqual(["anthropic:work"]);
+  });
+
+  it("cooldowns.clear lifts every account of a provider", async () => {
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(
+      makeStore({
+        "anthropic:default": { usageCooldownUntil: FUTURE },
+        "anthropic:work": { usageCooldownUntil: FUTURE },
+        "openai:default": { usageCooldownUntil: FUTURE },
+      }),
+    );
+    const res = await invoke("cooldowns.clear", { provider: "anthropic" });
+    expect(res.ok).toBe(true);
+    const cleared = (res.payload as { cleared: string[] }).cleared;
+    expect(cleared.sort()).toEqual(["anthropic:default", "anthropic:work"]);
+    expect(mocks.clearProfileUsageCooldown).toHaveBeenCalledTimes(2);
+  });
+
+  it("cooldowns.clear rejects when neither profileId nor provider is given", async () => {
     const res = await invoke("cooldowns.clear", {});
     expect(res.ok).toBe(false);
     expect(res.error).toBeTruthy();
+    expect(mocks.clearProfileUsageCooldown).not.toHaveBeenCalled();
   });
 });

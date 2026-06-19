@@ -43,7 +43,6 @@ export const usageMeterStrategy: CooldownStrategy = {
         best = {
           until: window.resetAt,
           reason: reasonForWindow(window.label),
-          scope: window.label,
         };
       }
     }

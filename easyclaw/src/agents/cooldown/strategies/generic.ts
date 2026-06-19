@@ -31,7 +31,6 @@ export const genericStrategy: CooldownStrategy = {
     return {
       until: ctx.now + GENERIC_COOLDOWN_MS,
       reason: "rate-limit-burst",
-      scope: "rate-limit",
     };
   },
 };

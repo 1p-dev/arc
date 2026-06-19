@@ -4,7 +4,6 @@ import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js"
 import { setCatalogChangedSink } from "../agents/providers/events.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
-import { setCooldownEventSink } from "../agents/cooldown/events.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
@@ -872,14 +871,6 @@ export async function startGatewayServer(
   // Routing tab and debug surfaces subscribe to it.
   setRouteEventSink((event) => {
     broadcast("routing.event", event, { dropIfSlow: true });
-  });
-
-  // Provider-cooldown transitions (a provider went over its usage limit / was
-  // rate-limited too often, or recovered). Advisory: the header usage meter goes
-  // red/crossed-out and a toast fires. dropIfSlow so it can never back up the
-  // gateway, and the payload is one provider's state (no table, no usage call).
-  setCooldownEventSink((event) => {
-    broadcast("cooldowns.changed", event, { dropIfSlow: true });
   });
 
   // Model/provider catalogue changes (a providers-store write, a discovery

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
 import {
   createUsageProvider,
+  resolveAccountUsageProvider,
   setUsageLoaderForTests,
   USAGE_MIN_INTERVAL_MS,
   type UsageSummaryLoader,
@@ -98,5 +100,97 @@ describe("usageProviderFor (the meter gate)", () => {
     setUsageLoaderForTests(async () => ({ updatedAt: 0, providers: [claude] }));
     const up = usageProviderFor("anthropic");
     expect(await up?.getUsageNow(NOW)).toEqual(claude);
+  });
+});
+
+describe("resolveAccountUsageProvider (per-account meter)", () => {
+  afterEach(() => {
+    setUsageLoaderForTests(null);
+  });
+
+  function makeStore(): AuthProfileStore {
+    return {
+      version: 1,
+      profiles: {
+        "anthropic:default": { type: "api_key", provider: "anthropic", key: "key-default" },
+        "anthropic:work": { type: "api_key", provider: "anthropic", key: "key-work" },
+        "openrouter:default": { type: "api_key", provider: "openrouter", key: "or" },
+      },
+      usageStats: {},
+    };
+  }
+
+  it("returns null for a provider with no usage meter (-> generic burst path)", () => {
+    expect(
+      resolveAccountUsageProvider({
+        provider: "openrouter",
+        profileId: "openrouter:default",
+        store: makeStore(),
+      }),
+    ).toBeNull();
+  });
+
+  it("reads ONLY the failing account, supplying that account's own token as auth", async () => {
+    let capturedAuth: unknown;
+    setUsageLoaderForTests(async (opts) => {
+      capturedAuth = (opts as { auth?: unknown })?.auth;
+      return { updatedAt: 0, providers: [claude] };
+    });
+
+    const up = resolveAccountUsageProvider({
+      provider: "anthropic",
+      profileId: "anthropic:work",
+      store: makeStore(),
+    });
+    expect(await up?.getUsageNow(NOW)).toEqual(claude);
+    // The auth scopes the read to the failing account, with its own resolved token.
+    expect(capturedAuth).toEqual([
+      expect.objectContaining({
+        provider: "anthropic",
+        profileId: "anthropic:work",
+        token: "key-work",
+      }),
+    ]);
+  });
+
+  it("gives each account an INDEPENDENT instance + throttle (no cross-contamination)", async () => {
+    const calls: Record<string, number> = {};
+    setUsageLoaderForTests(async (opts) => {
+      const pid = (opts as { auth?: Array<{ profileId?: string }> })?.auth?.[0]?.profileId ?? "?";
+      calls[pid] = (calls[pid] ?? 0) + 1;
+      return { updatedAt: 0, providers: [claude] };
+    });
+
+    const store = makeStore();
+    const work = resolveAccountUsageProvider({ provider: "anthropic", profileId: "anthropic:work", store });
+    const def = resolveAccountUsageProvider({ provider: "anthropic", profileId: "anthropic:default", store });
+    expect(work).not.toBe(def);
+
+    await work?.getUsageNow(NOW);
+    await def?.getUsageNow(NOW);
+    await work?.getUsageNow(NOW + 30_000); // within the throttle window -> cached, no new call
+
+    expect(calls["anthropic:work"]).toBe(1);
+    expect(calls["anthropic:default"]).toBe(1);
+  });
+
+  it("supplies an empty token when the account has no resolvable credential (fail-open)", async () => {
+    let capturedAuth: unknown;
+    setUsageLoaderForTests(async (opts) => {
+      capturedAuth = (opts as { auth?: unknown })?.auth;
+      return { updatedAt: 0, providers: [] };
+    });
+
+    // A connected-but-unknown profile (no stored credential) -> no token.
+    const up = resolveAccountUsageProvider({
+      provider: "anthropic",
+      profileId: "anthropic:ghost",
+      store: makeStore(),
+    });
+    // No snapshot -> evaluate finds no bounded window -> generic burst path.
+    expect(await up?.getUsageNow(NOW)).toBeNull();
+    expect(capturedAuth).toEqual([
+      expect.objectContaining({ profileId: "anthropic:ghost", token: "" }),
+    ]);
   });
 });

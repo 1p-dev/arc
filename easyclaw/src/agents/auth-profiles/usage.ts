@@ -45,9 +45,9 @@ function isAuthCooldownBypassedForProvider(provider: string | undefined): boolea
 }
 
 export function resolveProfileUnusableUntil(
-  stats: Pick<ProfileUsageStats, "cooldownUntil" | "disabledUntil">,
+  stats: Pick<ProfileUsageStats, "cooldownUntil" | "disabledUntil" | "usageCooldownUntil">,
 ): number | null {
-  const values = [stats.cooldownUntil, stats.disabledUntil]
+  const values = [stats.cooldownUntil, stats.disabledUntil, stats.usageCooldownUntil]
     .filter((value): value is number => typeof value === "number")
     .filter((value) => Number.isFinite(value) && value > 0);
   if (values.length === 0) {
@@ -64,15 +64,25 @@ export function isProfileInCooldown(
   profileId: string,
   now?: number,
 ): boolean {
+  const stats = store.usageStats?.[profileId];
+  const ts = now ?? Date.now();
+  // A deliberate usage cooldown (meter window at 100% or a genuine rate-limit
+  // burst) sidelines the account even for the aggregators that bypass the
+  // transient failover backoff (operator decision B).
+  if (
+    typeof stats?.usageCooldownUntil === "number" &&
+    Number.isFinite(stats.usageCooldownUntil) &&
+    ts < stats.usageCooldownUntil
+  ) {
+    return true;
+  }
   if (isAuthCooldownBypassedForProvider(store.profiles[profileId]?.provider)) {
     return false;
   }
-  const stats = store.usageStats?.[profileId];
   if (!stats) {
     return false;
   }
   const unusableUntil = resolveProfileUnusableUntil(stats);
-  const ts = now ?? Date.now();
   return unusableUntil ? ts < unusableUntil : false;
 }
 
@@ -228,6 +238,11 @@ export function clearExpiredCooldowns(store: AuthProfileStore, now?: number): bo
       Number.isFinite(stats.disabledUntil) &&
       stats.disabledUntil > 0 &&
       ts >= stats.disabledUntil;
+    const usageCooldownExpired =
+      typeof stats.usageCooldownUntil === "number" &&
+      Number.isFinite(stats.usageCooldownUntil) &&
+      stats.usageCooldownUntil > 0 &&
+      ts >= stats.usageCooldownUntil;
 
     if (cooldownExpired) {
       stats.cooldownUntil = undefined;
@@ -236,6 +251,11 @@ export function clearExpiredCooldowns(store: AuthProfileStore, now?: number): bo
     if (disabledExpired) {
       stats.disabledUntil = undefined;
       stats.disabledReason = undefined;
+      profileMutated = true;
+    }
+    if (usageCooldownExpired) {
+      stats.usageCooldownUntil = undefined;
+      stats.usageCooldownReason = undefined;
       profileMutated = true;
     }
 
@@ -367,10 +387,15 @@ export function resolveProfileUnusableUntilForDisplay(
   store: AuthProfileStore,
   profileId: string,
 ): number | null {
-  if (isAuthCooldownBypassedForProvider(store.profiles[profileId]?.provider)) {
-    return null;
-  }
   const stats = store.usageStats?.[profileId];
+  if (isAuthCooldownBypassedForProvider(store.profiles[profileId]?.provider)) {
+    // Transient backoff is hidden for aggregators, but a deliberate usage
+    // cooldown still applies to them and should be surfaced.
+    const usageUntil = stats?.usageCooldownUntil;
+    return typeof usageUntil === "number" && Number.isFinite(usageUntil) && usageUntil > 0
+      ? usageUntil
+      : null;
+  }
   if (!stats) {
     return null;
   }
@@ -388,6 +413,8 @@ function resetUsageStats(
     disabledUntil: undefined,
     disabledReason: undefined,
     failureCounts: undefined,
+    usageCooldownUntil: undefined,
+    usageCooldownReason: undefined,
     ...overrides,
   };
 }
@@ -620,5 +647,106 @@ export async function clearAuthProfileCooldown(params: {
   }
 
   updateUsageStatsEntry(store, profileId, (existing) => resetUsageStats(existing));
+  authProfileUsageDeps.saveAuthProfileStore(store, agentDir);
+}
+
+/**
+ * Set a deliberate per-account usage cooldown: a meter window at 100% (cool
+ * until the window resets) or a genuine rate-limit burst (a 1h floor). This is
+ * distinct from the transient failover backoff `markAuthProfileFailure` writes
+ * to `cooldownUntil`:
+ *
+ * - Extend-only: never shrinks a longer window (a short burst cooldown cannot
+ *   undercut a long meter window), so concurrent writers compose idempotently.
+ * - NOT bypassed for aggregators: unlike the transient backoff, a confirmed
+ *   usage cooldown sidelines openrouter/kilocode too (operator decision B —
+ *   see `isProfileInCooldown`).
+ *
+ * Lock-aware: the extend runs inside the cross-process store lock, so a second
+ * process that races past its own in-memory guard still composes to a no-op.
+ */
+export async function markProfileUsageCooldown(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  until: number;
+  reason?: string;
+  agentDir?: string;
+}): Promise<void> {
+  const { store, profileId, until, reason, agentDir } = params;
+  if (typeof until !== "number" || !Number.isFinite(until) || until <= 0) {
+    return;
+  }
+  if (!store.profiles[profileId]) {
+    return;
+  }
+
+  const applyExtend = (existing: ProfileUsageStats | undefined): ProfileUsageStats => {
+    const current = existing?.usageCooldownUntil;
+    // Never shrink a longer window (e.g. a meter reset) with a shorter one.
+    if (typeof current === "number" && Number.isFinite(current) && current >= until) {
+      return existing ?? {};
+    }
+    return {
+      ...existing,
+      usageCooldownUntil: until,
+      usageCooldownReason: reason ?? existing?.usageCooldownReason,
+    };
+  };
+
+  const updated = await authProfileUsageDeps.updateAuthProfileStoreWithLock({
+    agentDir,
+    updater: (freshStore) => {
+      if (!freshStore.profiles[profileId]) {
+        return false;
+      }
+      updateUsageStatsEntry(freshStore, profileId, applyExtend);
+      return true;
+    },
+  });
+  if (updated) {
+    store.usageStats = updated.usageStats;
+    return;
+  }
+  if (!store.profiles[profileId]) {
+    return;
+  }
+  updateUsageStatsEntry(store, profileId, applyExtend);
+  authProfileUsageDeps.saveAuthProfileStore(store, agentDir);
+}
+
+/**
+ * Clear only the deliberate usage cooldown for a profile, leaving the
+ * transient failover backoff (`cooldownUntil`/`disabledUntil`) to expire on
+ * its own. Lock-aware. Use `clearAuthProfileCooldown` for a full reset.
+ */
+export async function clearProfileUsageCooldown(params: {
+  store: AuthProfileStore;
+  profileId: string;
+  agentDir?: string;
+}): Promise<void> {
+  const { store, profileId, agentDir } = params;
+  const clear = (existing: ProfileUsageStats | undefined): ProfileUsageStats => ({
+    ...existing,
+    usageCooldownUntil: undefined,
+    usageCooldownReason: undefined,
+  });
+  const updated = await authProfileUsageDeps.updateAuthProfileStoreWithLock({
+    agentDir,
+    updater: (freshStore) => {
+      if (typeof freshStore.usageStats?.[profileId]?.usageCooldownUntil !== "number") {
+        return false;
+      }
+      updateUsageStatsEntry(freshStore, profileId, clear);
+      return true;
+    },
+  });
+  if (updated) {
+    store.usageStats = updated.usageStats;
+    return;
+  }
+  if (typeof store.usageStats?.[profileId]?.usageCooldownUntil !== "number") {
+    return;
+  }
+  updateUsageStatsEntry(store, profileId, clear);
   authProfileUsageDeps.saveAuthProfileStore(store, agentDir);
 }

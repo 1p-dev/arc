@@ -1,20 +1,53 @@
-import * as fs from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
-import { applyProviderCooldownOnFailure } from "./evaluate.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
 import {
-  closeCooldownStore,
-  getActiveCooldown,
-  setCooldown,
-  setCooldownDbPathForTests,
-} from "./store.js";
+  __testing as authProfileUsageTesting,
+  isProfileInCooldown,
+} from "../auth-profiles/usage.js";
+import { applyProviderCooldownOnFailure } from "./evaluate.js";
 import type { RateLimitEvent, UsageProvider } from "./types.js";
-import { setUsageLoaderForTests } from "./usage-provider.js";
+
+// markProfileUsageCooldown writes through the auth-profile store; with the lock
+// helper mocked to return null the writer takes its fallback save path and
+// mutates the in-memory store, which is what we assert against.
+const storeMocks = vi.hoisted(() => ({
+  saveAuthProfileStore: vi.fn(),
+  updateAuthProfileStoreWithLock: vi.fn().mockResolvedValue(null),
+}));
+
+vi.mock("../auth-profiles/store.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../auth-profiles/store.js")>();
+  return {
+    ...original,
+    updateAuthProfileStoreWithLock: storeMocks.updateAuthProfileStoreWithLock,
+    saveAuthProfileStore: storeMocks.saveAuthProfileStore,
+  };
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  storeMocks.updateAuthProfileStoreWithLock.mockResolvedValue(null);
+  authProfileUsageTesting.setDepsForTest({
+    saveAuthProfileStore: storeMocks.saveAuthProfileStore,
+    updateAuthProfileStoreWithLock: storeMocks.updateAuthProfileStoreWithLock,
+  });
+});
 
 const NOW = 1_700_000_000_000;
 const WEEK = NOW + 5 * 24 * 60 * 60_000;
+
+function makeStore(): AuthProfileStore {
+  return {
+    version: 1,
+    profiles: {
+      "anthropic:default": { type: "api_key", provider: "anthropic", key: "k" },
+      "anthropic:work": { type: "api_key", provider: "anthropic", key: "k2" },
+      "openrouter:default": { type: "api_key", provider: "openrouter", key: "or" },
+    },
+    usageStats: {},
+  };
+}
 
 const maxed: ProviderUsageSnapshot = {
   provider: "anthropic",
@@ -26,130 +59,147 @@ const underLimit: ProviderUsageSnapshot = {
   displayName: "Claude",
   windows: [{ label: "Week", usedPercent: 40, resetAt: WEEK }],
 };
+// 100% but no resetAt (e.g. Claude's per-model share) -> cannot bound -> unreadable.
+const noBoundedWindow: ProviderUsageSnapshot = {
+  provider: "anthropic",
+  displayName: "Claude",
+  windows: [{ label: "Opus", usedPercent: 100 }],
+};
 
-/** A usage provider that returns a fixed snapshot (no throttle in the way). */
 function fakeUsage(snapshot: ProviderUsageSnapshot | null): UsageProvider {
   return { getUsageNow: async () => snapshot };
 }
-
 function events(...ats: number[]): RateLimitEvent[] {
   return ats.map((at) => ({ at }));
 }
 
-describe("applyProviderCooldownOnFailure", () => {
-  let root: string;
-
-  beforeEach(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), "cooldown-evaluate-"));
-    setCooldownDbPathForTests(path.join(root, "cooldowns.db"));
-  });
-
-  afterEach(() => {
-    closeCooldownStore();
-    setCooldownDbPathForTests(null);
-    setUsageLoaderForTests(null);
-    try {
-      fs.rmSync(root, { recursive: true, force: true });
-    } catch {
-      // best effort
-    }
-  });
-
-  it("cools a meter provider ONLY when a fresh read confirms 100%", async () => {
-    const active = await applyProviderCooldownOnFailure(
-      { providerId: "anthropic", providerType: "anthropic", now: NOW },
+describe("applyProviderCooldownOnFailure (per-account)", () => {
+  it("cools the maxed account until the window resets, and only that account", async () => {
+    const store = makeStore();
+    const cooled = await applyProviderCooldownOnFailure(
+      { provider: "anthropic", profileId: "anthropic:work", store, now: NOW },
       fakeUsage(maxed),
     );
-    expect(active).toMatchObject({ providerId: "anthropic", until: WEEK, reason: "weekly-limit" });
-    expect(getActiveCooldown("anthropic", NOW)?.until).toBe(WEEK);
+
+    expect(cooled).toBe(true);
+    expect(store.usageStats?.["anthropic:work"]?.usageCooldownUntil).toBe(WEEK);
+    expect(store.usageStats?.["anthropic:work"]?.usageCooldownReason).toBe("weekly-limit");
+    expect(isProfileInCooldown(store, "anthropic:work", NOW)).toBe(true);
+    // sibling account is untouched
+    expect(isProfileInCooldown(store, "anthropic:default", NOW)).toBe(false);
   });
 
-  it("does NOT cool a meter provider when the fresh read is under the limit", async () => {
-    const active = await applyProviderCooldownOnFailure(
-      { providerId: "anthropic", providerType: "anthropic", now: NOW },
+  it("does NOT cool when a fresh read proves the account is under limit", async () => {
+    const store = makeStore();
+    const cooled = await applyProviderCooldownOnFailure(
+      { provider: "anthropic", profileId: "anthropic:work", store, now: NOW },
       fakeUsage(underLimit),
     );
-    expect(active).toBeNull();
-    expect(getActiveCooldown("anthropic", NOW)).toBeNull();
+    expect(cooled).toBe(false);
+    expect(store.usageStats?.["anthropic:work"]?.usageCooldownUntil).toBeUndefined();
   });
 
-  it("does NOT cool when the fresh read could not be obtained (null snapshot)", async () => {
-    const active = await applyProviderCooldownOnFailure(
-      { providerId: "anthropic", providerType: "anthropic", now: NOW },
-      fakeUsage(null),
-    );
-    expect(active).toBeNull();
-  });
-
-  it("lifts a meter cooldown when a fresh read disproves the limit", async () => {
-    setCooldown("anthropic", { until: WEEK, reason: "weekly-limit", scope: "Week" }, NOW);
-    await applyProviderCooldownOnFailure(
-      { providerId: "anthropic", providerType: "anthropic", now: NOW + 1 },
-      fakeUsage(underLimit),
-    );
-    expect(getActiveCooldown("anthropic", NOW + 1)).toBeNull();
-  });
-
-  it("does NOT lift a generic cooldown on a meter read", async () => {
-    setCooldown(
-      "anthropic",
-      { until: NOW + 60 * 60_000, reason: "rate-limit-burst", scope: "rate-limit" },
-      NOW,
-    );
-    await applyProviderCooldownOnFailure(
-      { providerId: "anthropic", providerType: "anthropic", now: NOW + 1 },
-      fakeUsage(underLimit),
-    );
-    expect(getActiveCooldown("anthropic", NOW + 1)?.reason).toBe("rate-limit-burst");
-  });
-
-  it("does NOT lift a meter cooldown on an inconclusive (null) read", async () => {
-    setCooldown("anthropic", { until: WEEK, reason: "weekly-limit", scope: "Week" }, NOW);
-    await applyProviderCooldownOnFailure(
-      { providerId: "anthropic", providerType: "anthropic", now: NOW + 1 },
-      fakeUsage(null),
-    );
-    expect(getActiveCooldown("anthropic", NOW + 1)?.reason).toBe("weekly-limit");
-  });
-
-  it("cools a non-meter provider on a genuine rate-limit burst", async () => {
-    const active = await applyProviderCooldownOnFailure(
+  it("a proven-under-limit read does NOT fall through to the burst path", async () => {
+    const store = makeStore();
+    // Even with a genuine burst recorded, a healthy meter read wins.
+    const cooled = await applyProviderCooldownOnFailure(
       {
-        providerId: "openrouter",
-        providerType: "openrouter",
+        provider: "anthropic",
+        profileId: "anthropic:work",
+        store,
+        now: NOW,
+        rateLimitEvents: events(NOW - 60_000, NOW - 30_000, NOW),
+      },
+      fakeUsage(underLimit),
+    );
+    expect(cooled).toBe(false);
+    expect(store.usageStats?.["anthropic:work"]?.usageCooldownUntil).toBeUndefined();
+  });
+
+  it("falls through to the generic burst when the meter is UNREADABLE (null)", async () => {
+    const store = makeStore();
+    const cooled = await applyProviderCooldownOnFailure(
+      {
+        provider: "anthropic",
+        profileId: "anthropic:work",
+        store,
+        now: NOW,
+        rateLimitEvents: events(NOW - 60_000, NOW - 30_000, NOW),
+      },
+      fakeUsage(null),
+    );
+    expect(cooled).toBe(true);
+    expect(store.usageStats?.["anthropic:work"]?.usageCooldownReason).toBe("rate-limit-burst");
+  });
+
+  it("falls through to the generic burst when no window is bounded (no resetAt)", async () => {
+    const store = makeStore();
+    const cooled = await applyProviderCooldownOnFailure(
+      {
+        provider: "anthropic",
+        profileId: "anthropic:work",
+        store,
+        now: NOW,
+        rateLimitEvents: events(NOW - 60_000, NOW - 30_000, NOW),
+      },
+      fakeUsage(noBoundedWindow),
+    );
+    expect(cooled).toBe(true);
+    expect(store.usageStats?.["anthropic:work"]?.usageCooldownReason).toBe("rate-limit-burst");
+  });
+
+  it("cools a non-meter account on a genuine rate-limit burst", async () => {
+    const store = makeStore();
+    const cooled = await applyProviderCooldownOnFailure(
+      {
+        provider: "openrouter",
+        profileId: "openrouter:default",
+        store,
         now: NOW,
         rateLimitEvents: events(NOW - 60_000, NOW - 30_000, NOW),
       },
       null,
     );
-    expect(active).toMatchObject({ providerId: "openrouter", reason: "rate-limit-burst" });
+    // decision B: an aggregator account IS cooled on a confirmed burst.
+    expect(cooled).toBe(true);
+    expect(isProfileInCooldown(store, "openrouter:default", NOW)).toBe(true);
+    expect(store.usageStats?.["openrouter:default"]?.usageCooldownReason).toBe("rate-limit-burst");
   });
 
-  it("does not cool a non-meter provider below the burst threshold", async () => {
-    const active = await applyProviderCooldownOnFailure(
-      { providerId: "openrouter", providerType: "openrouter", now: NOW, rateLimitEvents: events(NOW) },
+  it("does not cool a non-meter account below the burst threshold", async () => {
+    const store = makeStore();
+    const cooled = await applyProviderCooldownOnFailure(
+      {
+        provider: "openrouter",
+        profileId: "openrouter:default",
+        store,
+        now: NOW,
+        rateLimitEvents: events(NOW),
+      },
       null,
     );
-    expect(active).toBeNull();
+    expect(cooled).toBe(false);
+    expect(store.usageStats?.["openrouter:default"]?.usageCooldownUntil).toBeUndefined();
   });
 
-  it("resolves the provider's own usage provider when none is injected (meter path)", async () => {
-    setUsageLoaderForTests(async () => ({ updatedAt: 0, providers: [maxed] }));
-    const active = await applyProviderCooldownOnFailure({
-      providerId: "anthropic",
-      providerType: "anthropic",
-      now: NOW,
-    });
-    expect(active?.reason).toBe("weekly-limit");
-  });
+  it("short-circuits an already-cooled account: no usage read, no write", async () => {
+    const store = makeStore();
+    store.usageStats = { "anthropic:work": { usageCooldownUntil: WEEK } };
+    let usageReads = 0;
+    const usage: UsageProvider = {
+      getUsageNow: async () => {
+        usageReads += 1;
+        return maxed;
+      },
+    };
 
-  it("resolves to the generic path for a provider with no usage meter", async () => {
-    const active = await applyProviderCooldownOnFailure({
-      providerId: "openrouter",
-      providerType: "openrouter",
-      now: NOW,
-      rateLimitEvents: events(NOW - 1000, NOW - 500, NOW),
-    });
-    expect(active?.reason).toBe("rate-limit-burst");
+    const cooled = await applyProviderCooldownOnFailure(
+      { provider: "anthropic", profileId: "anthropic:work", store, now: NOW },
+      usage,
+    );
+
+    expect(cooled).toBe(true);
+    expect(usageReads).toBe(0);
+    expect(storeMocks.saveAuthProfileStore).not.toHaveBeenCalled();
   });
 });

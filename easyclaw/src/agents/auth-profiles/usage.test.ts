@@ -4,8 +4,10 @@ import {
   __testing as authProfileUsageTesting,
   clearAuthProfileCooldown,
   clearExpiredCooldowns,
+  clearProfileUsageCooldown,
   isProfileInCooldown,
   markAuthProfileFailure,
+  markProfileUsageCooldown,
   resolveProfilesUnavailableReason,
   resolveProfileUnusableUntil,
   resolveProfileUnusableUntilForDisplay,
@@ -689,4 +691,244 @@ describe("markAuthProfileFailure — active windows do not extend on retry", () 
       expect(testCase.readUntil(stats)).toBe(testCase.expectedUntil(now));
     });
   }
+});
+
+// ---------------------------------------------------------------------------
+// markProfileUsageCooldown / clearProfileUsageCooldown + usageCooldownUntil.
+//
+// These are the per-account usage/burst cooldown (meter at 100% or a genuine
+// rate-limit burst), distinct from the transient failover backoff that
+// markAuthProfileFailure writes to `cooldownUntil`. Per the operator's
+// decision (B), a usage cooldown sidelines the account EVEN for the
+// aggregators (openrouter/kilocode) that bypass the transient backoff.
+// ---------------------------------------------------------------------------
+
+/** Make the lock helper actually run the updater against the given store and
+ *  return it on success, so we exercise the cross-process lock path (not just
+ *  the fallback save path the default `null` mock takes). */
+function lockAppliesAgainst(store: AuthProfileStore) {
+  storeMocks.updateAuthProfileStoreWithLock.mockImplementation(
+    async ({ updater }: { updater: (s: AuthProfileStore) => boolean }) => {
+      const changed = updater(store);
+      return changed ? store : null;
+    },
+  );
+}
+
+describe("markProfileUsageCooldown", () => {
+  it("sets usageCooldownUntil via the fallback save path", async () => {
+    const until = Date.now() + 5 * 60 * 60 * 1000;
+    const store = makeStore({ "anthropic:default": { lastUsed: Date.now() } });
+
+    await markProfileUsageCooldown({ store, profileId: "anthropic:default", until });
+
+    expect(store.usageStats?.["anthropic:default"]?.usageCooldownUntil).toBe(until);
+    expect(storeMocks.saveAuthProfileStore).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies through the cross-process lock when it acquires", async () => {
+    const until = Date.now() + 60 * 60 * 1000;
+    const store = makeStore({ "anthropic:default": {} });
+    lockAppliesAgainst(store);
+
+    await markProfileUsageCooldown({ store, profileId: "anthropic:default", until });
+
+    expect(store.usageStats?.["anthropic:default"]?.usageCooldownUntil).toBe(until);
+    // Lock path persists inside the lock; no separate fallback save.
+    expect(storeMocks.saveAuthProfileStore).not.toHaveBeenCalled();
+  });
+
+  it("extends but never shrinks an existing usage cooldown", async () => {
+    const longer = Date.now() + 5 * 60 * 60 * 1000;
+    const store = makeStore({ "anthropic:default": { usageCooldownUntil: longer } });
+
+    // A shorter (generic 1h) cooldown must not shrink the longer meter window.
+    await markProfileUsageCooldown({
+      store,
+      profileId: "anthropic:default",
+      until: Date.now() + 60 * 60 * 1000,
+    });
+    expect(store.usageStats?.["anthropic:default"]?.usageCooldownUntil).toBe(longer);
+
+    // A later window extends it.
+    const evenLonger = longer + 60 * 60 * 1000;
+    await markProfileUsageCooldown({
+      store,
+      profileId: "anthropic:default",
+      until: evenLonger,
+    });
+    expect(store.usageStats?.["anthropic:default"]?.usageCooldownUntil).toBe(evenLonger);
+  });
+
+  it("records the reason and keeps it when a shorter window is ignored", async () => {
+    const meterUntil = Date.now() + 5 * 60 * 60 * 1000;
+    const store = makeStore({ "anthropic:default": {} });
+
+    await markProfileUsageCooldown({
+      store,
+      profileId: "anthropic:default",
+      until: meterUntil,
+      reason: "meter",
+    });
+    expect(store.usageStats?.["anthropic:default"]?.usageCooldownReason).toBe("meter");
+
+    await markProfileUsageCooldown({
+      store,
+      profileId: "anthropic:default",
+      until: Date.now() + 60 * 60 * 1000,
+      reason: "burst",
+    });
+    // Shorter window ignored -> original reason preserved.
+    expect(store.usageStats?.["anthropic:default"]?.usageCooldownReason).toBe("meter");
+  });
+
+  it("cools an aggregator account (decision B) — not bypassed", async () => {
+    const until = Date.now() + 60 * 60 * 1000;
+    const store = makeStore({ "openrouter:default": {} });
+
+    await markProfileUsageCooldown({ store, profileId: "openrouter:default", until });
+
+    expect(store.usageStats?.["openrouter:default"]?.usageCooldownUntil).toBe(until);
+  });
+
+  it("ignores a non-positive or non-finite until", async () => {
+    const store = makeStore({ "anthropic:default": {} });
+
+    await markProfileUsageCooldown({ store, profileId: "anthropic:default", until: 0 });
+    await markProfileUsageCooldown({ store, profileId: "anthropic:default", until: Number.NaN });
+
+    expect(store.usageStats?.["anthropic:default"]?.usageCooldownUntil).toBeUndefined();
+    expect(storeMocks.saveAuthProfileStore).not.toHaveBeenCalled();
+  });
+
+  it("no-ops for an unknown profile id", async () => {
+    const store = makeStore(undefined);
+    await markProfileUsageCooldown({ store, profileId: "nope:default", until: Date.now() + 1000 });
+    expect(store.usageStats).toBeUndefined();
+    expect(storeMocks.saveAuthProfileStore).not.toHaveBeenCalled();
+  });
+});
+
+describe("isProfileInCooldown — usageCooldownUntil (decision B)", () => {
+  it("returns true while a usage cooldown is active (normal provider)", () => {
+    const store = makeStore({
+      "anthropic:default": { usageCooldownUntil: Date.now() + 60_000 },
+    });
+    expect(isProfileInCooldown(store, "anthropic:default")).toBe(true);
+  });
+
+  it("returns false once the usage cooldown has passed", () => {
+    const store = makeStore({
+      "anthropic:default": { usageCooldownUntil: Date.now() - 1_000 },
+    });
+    expect(isProfileInCooldown(store, "anthropic:default")).toBe(false);
+  });
+
+  it("cools an aggregator on a usage cooldown even though transient backoff is bypassed", () => {
+    const store = makeStore({
+      "openrouter:default": {
+        // transient backoff still bypassed...
+        cooldownUntil: Date.now() + 60_000,
+      },
+    });
+    // ...so a transient cooldown alone does NOT sideline the aggregator,
+    expect(isProfileInCooldown(store, "openrouter:default")).toBe(false);
+
+    // but a deliberate usage cooldown does.
+    const stats = store.usageStats?.["openrouter:default"];
+    if (stats) {
+      stats.usageCooldownUntil = Date.now() + 60_000;
+    }
+    expect(isProfileInCooldown(store, "openrouter:default")).toBe(true);
+  });
+});
+
+describe("resolveProfileUnusableUntil — usageCooldownUntil", () => {
+  it("includes usageCooldownUntil in the latest-active max", () => {
+    expect(
+      resolveProfileUnusableUntil({ cooldownUntil: 100, usageCooldownUntil: 500 }),
+    ).toBe(500);
+    expect(resolveProfileUnusableUntil({ usageCooldownUntil: 300 })).toBe(300);
+  });
+});
+
+describe("resolveProfileUnusableUntilForDisplay — usageCooldownUntil on aggregators", () => {
+  it("shows a usage cooldown for an aggregator even though transient backoff is hidden", () => {
+    const until = Date.now() + 60_000;
+    const store = makeStore({
+      "openrouter:default": { cooldownUntil: until, usageCooldownUntil: until },
+    });
+    expect(resolveProfileUnusableUntilForDisplay(store, "openrouter:default")).toBe(until);
+  });
+});
+
+describe("clearProfileUsageCooldown", () => {
+  it("lifts only the usage cooldown, leaving transient backoff intact", async () => {
+    const transient = Date.now() + 60_000;
+    const store = makeStore({
+      "anthropic:default": {
+        cooldownUntil: transient,
+        usageCooldownUntil: Date.now() + 5 * 60 * 60 * 1000,
+        usageCooldownReason: "meter",
+      },
+    });
+
+    await clearProfileUsageCooldown({ store, profileId: "anthropic:default" });
+
+    const stats = store.usageStats?.["anthropic:default"];
+    expect(stats?.usageCooldownUntil).toBeUndefined();
+    expect(stats?.usageCooldownReason).toBeUndefined();
+    expect(stats?.cooldownUntil).toBe(transient);
+  });
+
+  it("no-ops when no usage cooldown is set", async () => {
+    const store = makeStore({ "anthropic:default": { cooldownUntil: Date.now() + 60_000 } });
+    await clearProfileUsageCooldown({ store, profileId: "anthropic:default" });
+    expect(storeMocks.saveAuthProfileStore).not.toHaveBeenCalled();
+  });
+});
+
+describe("clearExpiredCooldowns — usageCooldownUntil", () => {
+  it("clears an expired usage cooldown and its reason", () => {
+    const store = makeStore({
+      "anthropic:default": {
+        usageCooldownUntil: Date.now() - 1_000,
+        usageCooldownReason: "burst",
+        errorCount: 2,
+      },
+    });
+
+    expect(clearExpiredCooldowns(store)).toBe(true);
+    const stats = store.usageStats?.["anthropic:default"];
+    expect(stats?.usageCooldownUntil).toBeUndefined();
+    expect(stats?.usageCooldownReason).toBeUndefined();
+    expect(stats?.errorCount).toBe(0);
+  });
+
+  it("keeps an active usage cooldown", () => {
+    const future = Date.now() + 300_000;
+    const store = makeStore({
+      "anthropic:default": { usageCooldownUntil: future },
+    });
+    expect(clearExpiredCooldowns(store)).toBe(false);
+    expect(store.usageStats?.["anthropic:default"]?.usageCooldownUntil).toBe(future);
+  });
+
+  it("does not reset counters while the usage cooldown is still active", () => {
+    const future = Date.now() + 300_000;
+    const store = makeStore({
+      "anthropic:default": {
+        cooldownUntil: Date.now() - 1_000,
+        usageCooldownUntil: future,
+        errorCount: 4,
+      },
+    });
+
+    expect(clearExpiredCooldowns(store)).toBe(true);
+    const stats = store.usageStats?.["anthropic:default"];
+    // transient cooldown cleared, but usage cooldown still active -> counters held
+    expect(stats?.cooldownUntil).toBeUndefined();
+    expect(stats?.usageCooldownUntil).toBe(future);
+    expect(stats?.errorCount).toBe(4);
+  });
 });

@@ -1,78 +1,302 @@
-import * as fs from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
-import { noteProviderRateLimitAsync } from "./on-failure.js";
-import { resetRateLimitLogForTests } from "./rate-limit-log.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
 import {
-  closeCooldownStore,
-  getActiveCooldown,
-  setCooldownDbPathForTests,
-} from "./store.js";
-import { setUsageLoaderForTests } from "./usage-provider.js";
+  __testing as authProfileUsageTesting,
+  isProfileInCooldown,
+} from "../auth-profiles/usage.js";
+import { noteProviderRateLimitAsync, resetCooldownCoordinatorForTests } from "./on-failure.js";
+import { resetRateLimitLogForTests } from "./rate-limit-log.js";
+import { setAccountUsageProviderForTests } from "./usage-provider.js";
+
+const storeMocks = vi.hoisted(() => ({
+  saveAuthProfileStore: vi.fn(),
+  updateAuthProfileStoreWithLock: vi.fn().mockResolvedValue(null),
+}));
+
+vi.mock("../auth-profiles/store.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../auth-profiles/store.js")>();
+  return {
+    ...original,
+    updateAuthProfileStoreWithLock: storeMocks.updateAuthProfileStoreWithLock,
+    saveAuthProfileStore: storeMocks.saveAuthProfileStore,
+  };
+});
 
 const NOW = 1_700_000_000_000;
+const WEEK = NOW + 5 * 24 * 60 * 60_000;
 
-function claudeUsage(usedPercent: number): ProviderUsageSnapshot {
+const maxed: ProviderUsageSnapshot = {
+  provider: "anthropic",
+  displayName: "Claude",
+  windows: [{ label: "Week", usedPercent: 100, resetAt: WEEK }],
+};
+const underLimit: ProviderUsageSnapshot = {
+  provider: "anthropic",
+  displayName: "Claude",
+  windows: [{ label: "Week", usedPercent: 40, resetAt: WEEK }],
+};
+
+function makeStore(): AuthProfileStore {
   return {
-    provider: "anthropic",
-    displayName: "Claude",
-    windows: [{ label: "Week", usedPercent, resetAt: NOW + 1_000_000 }],
+    version: 1,
+    profiles: {
+      "anthropic:default": { type: "api_key", provider: "anthropic", key: "k" },
+      "anthropic:work": { type: "api_key", provider: "anthropic", key: "k2" },
+      "openrouter:default": { type: "api_key", provider: "openrouter", key: "or" },
+    },
+    usageStats: {},
   };
 }
 
-describe("noteProviderRateLimit (trigger)", () => {
-  let root: string;
+const genuine = () => new Error("Rate limit exceeded");
 
-  beforeEach(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), "cooldown-onfailure-"));
-    setCooldownDbPathForTests(path.join(root, "cooldowns.db"));
+beforeEach(() => {
+  vi.clearAllMocks();
+  storeMocks.updateAuthProfileStoreWithLock.mockResolvedValue(null);
+  authProfileUsageTesting.setDepsForTest({
+    saveAuthProfileStore: storeMocks.saveAuthProfileStore,
+    updateAuthProfileStoreWithLock: storeMocks.updateAuthProfileStoreWithLock,
   });
+  resetRateLimitLogForTests();
+  resetCooldownCoordinatorForTests();
+});
 
-  afterEach(() => {
-    closeCooldownStore();
-    setCooldownDbPathForTests(null);
-    setUsageLoaderForTests(null);
-    resetRateLimitLogForTests();
-    try {
-      fs.rmSync(root, { recursive: true, force: true });
-    } catch {
-      // best effort
-    }
-  });
+afterEach(() => {
+  setAccountUsageProviderForTests(null);
+});
 
+describe("noteProviderRateLimit (per-account trigger)", () => {
   it("ignores a transient throttle (no cooldown, nothing recorded)", async () => {
-    await noteProviderRateLimitAsync({ provider: "openrouter", error: new Error("Rate limited"), now: NOW });
-    expect(getActiveCooldown("openrouter", NOW)).toBeNull();
+    const store = makeStore();
+    setAccountUsageProviderForTests(() => null);
+    await noteProviderRateLimitAsync({
+      provider: "openrouter",
+      profileId: "openrouter:default",
+      store,
+      error: new Error("Rate limited"),
+      now: NOW,
+    });
+    expect(isProfileInCooldown(store, "openrouter:default", NOW)).toBe(false);
   });
 
   it("ignores non-rate-limit failures (timeout)", async () => {
-    await noteProviderRateLimitAsync({ provider: "openrouter", error: new Error("request timed out"), now: NOW });
-    expect(getActiveCooldown("openrouter", NOW)).toBeNull();
+    const store = makeStore();
+    setAccountUsageProviderForTests(() => null);
+    await noteProviderRateLimitAsync({
+      provider: "openrouter",
+      profileId: "openrouter:default",
+      store,
+      error: new Error("request timed out"),
+      now: NOW,
+    });
+    expect(isProfileInCooldown(store, "openrouter:default", NOW)).toBe(false);
   });
 
-  it("cools a generic provider after a burst of genuine rate-limits", async () => {
+  it("does nothing when no profileId is known", async () => {
+    const store = makeStore();
+    setAccountUsageProviderForTests(() => null);
+    await noteProviderRateLimitAsync({
+      provider: "openrouter",
+      profileId: "",
+      store,
+      error: genuine(),
+      now: NOW,
+    });
+    expect(storeMocks.saveAuthProfileStore).not.toHaveBeenCalled();
+  });
+
+  it("cools a generic account after a burst of genuine rate-limits", async () => {
+    const store = makeStore();
+    setAccountUsageProviderForTests(() => null);
     for (const t of [NOW - 2000, NOW - 1000, NOW]) {
-      await noteProviderRateLimitAsync({ provider: "openrouter", error: new Error("Rate limit exceeded"), now: t });
+      await noteProviderRateLimitAsync({
+        provider: "openrouter",
+        profileId: "openrouter:default",
+        store,
+        error: genuine(),
+        now: t,
+      });
     }
-    expect(getActiveCooldown("openrouter", NOW)?.reason).toBe("rate-limit-burst");
+    expect(isProfileInCooldown(store, "openrouter:default", NOW)).toBe(true);
+    expect(store.usageStats?.["openrouter:default"]?.usageCooldownReason).toBe("rate-limit-burst");
   });
 
-  it("does not cool a generic provider below the burst threshold", async () => {
-    await noteProviderRateLimitAsync({ provider: "openrouter", error: new Error("Rate limit exceeded"), now: NOW });
-    expect(getActiveCooldown("openrouter", NOW)).toBeNull();
+  it("does not cool a generic account below the burst threshold", async () => {
+    const store = makeStore();
+    setAccountUsageProviderForTests(() => null);
+    await noteProviderRateLimitAsync({
+      provider: "openrouter",
+      profileId: "openrouter:default",
+      store,
+      error: genuine(),
+      now: NOW,
+    });
+    expect(isProfileInCooldown(store, "openrouter:default", NOW)).toBe(false);
   });
 
-  it("confirms live usage and cools a meter provider that is maxed", async () => {
-    setUsageLoaderForTests(async () => ({ updatedAt: 0, providers: [claudeUsage(100)] }));
-    await noteProviderRateLimitAsync({ provider: "anthropic", error: new Error("Rate limit exceeded"), now: NOW });
-    expect(getActiveCooldown("anthropic", NOW)?.reason).toBe("weekly-limit");
+  it("confirms live usage and cools a maxed meter account", async () => {
+    const store = makeStore();
+    setAccountUsageProviderForTests(() => ({ getUsageNow: async () => maxed }));
+    await noteProviderRateLimitAsync({
+      provider: "anthropic",
+      profileId: "anthropic:work",
+      store,
+      error: genuine(),
+      now: NOW,
+    });
+    expect(store.usageStats?.["anthropic:work"]?.usageCooldownReason).toBe("weekly-limit");
   });
 
-  it("does not cool a meter provider whose live usage is under the limit", async () => {
-    setUsageLoaderForTests(async () => ({ updatedAt: 0, providers: [claudeUsage(40)] }));
-    await noteProviderRateLimitAsync({ provider: "anthropic", error: new Error("Rate limit exceeded"), now: NOW });
-    expect(getActiveCooldown("anthropic", NOW)).toBeNull();
+  it("does not cool a meter account whose live usage is under the limit", async () => {
+    const store = makeStore();
+    setAccountUsageProviderForTests(() => ({ getUsageNow: async () => underLimit }));
+    await noteProviderRateLimitAsync({
+      provider: "anthropic",
+      profileId: "anthropic:work",
+      store,
+      error: genuine(),
+      now: NOW,
+    });
+    expect(isProfileInCooldown(store, "anthropic:work", NOW)).toBe(false);
+  });
+
+  it("cooling one account leaves its sibling usable", async () => {
+    const store = makeStore();
+    setAccountUsageProviderForTests(() => ({ getUsageNow: async () => maxed }));
+    await noteProviderRateLimitAsync({
+      provider: "anthropic",
+      profileId: "anthropic:work",
+      store,
+      error: genuine(),
+      now: NOW,
+    });
+    expect(isProfileInCooldown(store, "anthropic:work", NOW)).toBe(true);
+    expect(isProfileInCooldown(store, "anthropic:default", NOW)).toBe(false);
+  });
+
+  // ---- concurrency: the operator's core requirement ----
+
+  it("coalesces N concurrent failures on one account into ONE usage read + ONE write", async () => {
+    const store = makeStore();
+    let reads = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    setAccountUsageProviderForTests(() => ({
+      getUsageNow: async () => {
+        reads += 1;
+        await gate;
+        return maxed;
+      },
+    }));
+
+    const all = Promise.all(
+      [0, 1, 2].map(() =>
+        noteProviderRateLimitAsync({
+          provider: "anthropic",
+          profileId: "anthropic:work",
+          store,
+          error: genuine(),
+          now: NOW,
+        }),
+      ),
+    );
+    release();
+    await all;
+
+    expect(reads).toBe(1);
+    expect(store.usageStats?.["anthropic:work"]?.usageCooldownUntil).toBe(WEEK);
+    expect(storeMocks.saveAuthProfileStore).toHaveBeenCalledTimes(1);
+  });
+
+  it("trips a generic (non-meter) burst that arrives CONCURRENTLY, with a single write", async () => {
+    const store = makeStore();
+    setAccountUsageProviderForTests(() => null); // non-meter -> generic burst path
+    // Three genuine rate-limits on one aggregator account, all at once.
+    await Promise.all(
+      [0, 1, 2].map(() =>
+        noteProviderRateLimitAsync({
+          provider: "openrouter",
+          profileId: "openrouter:default",
+          store,
+          error: genuine(),
+          now: NOW,
+        }),
+      ),
+    );
+    // The burst (3 in 2 min) must trip even though the three failures raced --
+    // for an aggregator the generic burst is the ONLY cooldown mechanism.
+    expect(isProfileInCooldown(store, "openrouter:default", NOW)).toBe(true);
+    expect(store.usageStats?.["openrouter:default"]?.usageCooldownReason).toBe("rate-limit-burst");
+    // Coalesced: the leader writes once; the followers short-circuit on the pre-check.
+    expect(storeMocks.saveAuthProfileStore).toHaveBeenCalledTimes(1);
+  });
+
+  it("trips a burst whose threshold is only reached by events that land DURING the leader's in-flight window", async () => {
+    const store = makeStore();
+    let releaseGate: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    let signalEntered: () => void = () => {};
+    const entered = new Promise<void>((resolve) => {
+      signalEntered = resolve;
+    });
+    // A meter account whose live read is gated and returns UNREADABLE (null) so
+    // it falls through to the generic burst path. The leader is held inside
+    // getUsageNow while later failures arrive, so its burst snapshot is stale.
+    setAccountUsageProviderForTests(() => ({
+      getUsageNow: async () => {
+        signalEntered();
+        await gate;
+        return null;
+      },
+    }));
+
+    const note = () =>
+      noteProviderRateLimitAsync({
+        provider: "anthropic",
+        profileId: "anthropic:work",
+        store,
+        error: genuine(),
+        now: NOW,
+      });
+
+    const leader = note(); // event 1; becomes the in-flight leader
+    await entered; // leader is now inside getUsageNow with a count-of-1 snapshot
+    const f1 = note(); // event 2 — lands during the in-flight window
+    const f2 = note(); // event 3 — burst threshold now reached
+    releaseGate();
+    await Promise.all([leader, f1, f2]);
+
+    // The leader saw only 1 event so it did not trip; a follower re-evaluated
+    // after awaiting and tripped the now-complete burst.
+    expect(isProfileInCooldown(store, "anthropic:work", NOW)).toBe(true);
+    expect(store.usageStats?.["anthropic:work"]?.usageCooldownReason).toBe("rate-limit-burst");
+  });
+
+  it("makes no usage read when the account is already cooled (pre-check)", async () => {
+    const store = makeStore();
+    store.usageStats = { "anthropic:work": { usageCooldownUntil: WEEK } };
+    let reads = 0;
+    setAccountUsageProviderForTests(() => ({
+      getUsageNow: async () => {
+        reads += 1;
+        return maxed;
+      },
+    }));
+
+    await noteProviderRateLimitAsync({
+      provider: "anthropic",
+      profileId: "anthropic:work",
+      store,
+      error: genuine(),
+      now: NOW,
+    });
+
+    expect(reads).toBe(0);
+    expect(storeMocks.saveAuthProfileStore).not.toHaveBeenCalled();
   });
 });

@@ -32,7 +32,7 @@ describe("usageMeterStrategy", () => {
           { label: "Week", usedPercent: 40, resetAt: WEEK },
         ]),
       ),
-    ).toEqual({ until: FIVE_H, reason: "5h-limit", scope: "5h" });
+    ).toEqual({ until: FIVE_H, reason: "5h-limit" });
   });
 
   it("cools down until the weekly reset when the weekly window is maxed", () => {
@@ -40,7 +40,7 @@ describe("usageMeterStrategy", () => {
       usageMeterStrategy.evaluate(
         ctx("anthropic", [{ label: "Week", usedPercent: 100, resetAt: WEEK }]),
       ),
-    ).toEqual({ until: WEEK, reason: "weekly-limit", scope: "Week" });
+    ).toEqual({ until: WEEK, reason: "weekly-limit" });
   });
 
   it("picks the latest reset when several windows are maxed", () => {
@@ -51,7 +51,7 @@ describe("usageMeterStrategy", () => {
           { label: "Week", usedPercent: 100, resetAt: WEEK },
         ]),
       ),
-    ).toEqual({ until: WEEK, reason: "weekly-limit", scope: "Week" });
+    ).toEqual({ until: WEEK, reason: "weekly-limit" });
   });
 
   it("works for ChatGPT/Codex windows (Day/Week labels)", () => {
@@ -59,7 +59,7 @@ describe("usageMeterStrategy", () => {
       usageMeterStrategy.evaluate(
         ctx("openai-codex", [{ label: "Day", usedPercent: 100, resetAt: FIVE_H }]),
       ),
-    ).toEqual({ until: FIVE_H, reason: "day-limit", scope: "Day" });
+    ).toEqual({ until: FIVE_H, reason: "day-limit" });
   });
 
   it("ignores maxed windows that have no reset time (e.g. per-model shares)", () => {
