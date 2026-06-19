@@ -6,6 +6,7 @@ import {
 } from "../../config/sessions/paths.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { getClientUsageStats } from "../client-usage-store.js";
+import { readActiveCooldowns } from "../../agents/cooldown/store.js";
 import { loadProviderUsageSummary } from "../../infra/provider-usage.js";
 import type {
   CostUsageSummary,
@@ -357,13 +358,18 @@ export const usageHandlers: GatewayRequestHandlers = {
     // falls back to session_index.usage (instant SQLite). Subsequent
     // calls work normally because Jiti caches are warm from other RPCs.
     const g = globalThis as Record<string, unknown>;
+    // Active provider cooldowns ride along on usage.status (a cheap, bounded
+    // SQLite read -- a few rows, never a usage-API call), so the header meter
+    // can render the red/crossed-out state on first paint without any new poll
+    // or endpoint. Live changes after load arrive via the cooldowns.changed push.
+    const cooldowns = readActiveCooldowns(Date.now());
     if (!g.__usageStatusWarmedUp) {
       g.__usageStatusWarmedUp = true;
-      respond(true, { updatedAt: Date.now(), providers: [] }, undefined);
+      respond(true, { updatedAt: Date.now(), providers: [], cooldowns }, undefined);
       return;
     }
     const summary = await loadProviderUsageSummary();
-    respond(true, summary, undefined);
+    respond(true, { ...summary, cooldowns }, undefined);
   },
   "usage.clients": async ({ respond }) => {
     // Per-client call/token counters for external callers of the OpenAI-compat

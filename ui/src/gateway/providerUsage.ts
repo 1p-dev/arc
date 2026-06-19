@@ -14,9 +14,22 @@ export type ProviderUsageSnapshot = {
   error?: string;
 };
 
+/** One provider currently on cooldown. Rides along on usage.status so the
+ *  header meter can show the cooled state without a dedicated fetch. */
+export type ProviderCooldown = {
+  providerId: string;
+  /** epoch ms when the cooldown ends. */
+  until: number;
+  reason: string;
+  scope: string;
+  setAt?: number;
+};
+
 export type ProviderUsageSummary = {
   updatedAt: number;
   providers: ProviderUsageSnapshot[];
+  /** Active provider cooldowns (absent on older gateways). */
+  cooldowns?: ProviderCooldown[];
 };
 
 const USAGE_CACHE_TTL_MS = 30_000;

@@ -71,6 +71,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "providers.get",
     "providers.available",
     "providers.test",
+    // Active provider cooldowns -- a read of the gateway cooldown store.
+    "cooldowns.list",
     // Side-effect-free model discovery for the add-provider confirm step. READ
     // like providers.test: it persists nothing, and the key it sends only ever
     // goes to the operator-supplied/stored endpoint (no privilege escalation).
@@ -137,6 +139,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "browser.request",
     "push.test",
     "node.pending.enqueue",
+    // Lifting a provider cooldown is an operational, reversible action (the
+    // system re-applies it on the next genuine failure), so it gates like
+    // chat.abort -- WRITE, not the ADMIN gate that durable provider/config
+    // mutations use.
+    "cooldowns.clear",
   ],
   [ADMIN_SCOPE]: [
     "channels.logout",

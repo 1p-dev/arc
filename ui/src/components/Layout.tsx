@@ -6,8 +6,10 @@ import { EasyLoader } from "./EasyLoader";
 import { useAgentList, usePinnedSessions, renameSession } from "@/monitors/hooks";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { formatAge, cleanTitle } from "@/components/session-helpers";
-import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useProviderAccounts, useSessionUsage, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot, type ProviderAccount } from "@/gateway/jobsApi";
+import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useProviderAccounts, useProviderCooldowns, useSessionUsage, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot, type ProviderAccount } from "@/gateway/jobsApi";
+import type { ProviderCooldown } from "@/gateway/providerUsage";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { toast } from "sonner";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
@@ -543,10 +545,29 @@ function accountForDropdown(
   return null;
 }
 
+/** Provider ids (gateway provider strings) that back each header meter chip. */
+const CHIP_PROVIDER_IDS: Record<string, string[]> = {
+  Claude: ["anthropic"],
+  ChatGPT: ["openai-codex", "openai"],
+};
+
+/** The active cooldown for a chip, if any of its provider ids is cooling down. */
+function cooldownForChip(
+  chipName: string,
+  cooldowns: Record<string, ProviderCooldown>,
+): ProviderCooldown | null {
+  for (const id of CHIP_PROVIDER_IDS[chipName] ?? []) {
+    const c = cooldowns[id];
+    if (c) return c;
+  }
+  return null;
+}
+
 function HeaderUsageIndicator() {
   const { data: sessionUsage } = useSessionUsage(5);
   const { data: providerData } = useProviderUsage();
   const { data: accounts } = useProviderAccounts();
+  const cooldowns = useProviderCooldowns(providerData?.cooldowns, providerData?.updatedAt);
   const ollamaTokens = useSessionTokenUsage("ollama");
   const grokTokens = useSessionTokenUsage("xai");
   const providers = providerData?.providers ?? [];
@@ -598,6 +619,7 @@ function HeaderUsageIndicator() {
               provider={provider}
               tokenUsage={tokenUsage}
               account={accountForDropdown(s.name, accounts)}
+              cooled={cooldownForChip(s.name, cooldowns)}
             />
           );
         })}
@@ -628,6 +650,7 @@ function HeaderUsageIndicator() {
           provider={null}
           tokenUsage={s.name === "Ollama" ? ollamaTokens : s.name === "Grok" ? grokTokens : null}
           account={accountForDropdown(s.name, accounts)}
+          cooled={cooldownForChip(s.name, cooldowns)}
         />
       ))}
     </div>
@@ -641,12 +664,17 @@ function ProviderUsageDropdown({
   provider,
   tokenUsage,
   account,
+  cooled,
   clients,
 }: {
   name: string;
   percents: number[];
   max: number;
   provider: ProviderUsageSnapshot | null;
+  /** Active cooldown for this provider, if any. When set, the chip number goes
+   *  red and struck-through and the panel shows a "paused until ..." banner --
+   *  the provider is over its limit and the router is routing around it. */
+  cooled?: ProviderCooldown | null;
   /** Optional token-aggregate for providers (like Ollama) that don't surface
    *  rate-limit percentages. When present, the chip switches from a
    *  "37-12" percent display to a compact "9.4M" token count, and the
@@ -674,6 +702,7 @@ function ProviderUsageDropdown({
   const navigate = useNavigate();
   const location = useLocation();
   const { resetChat } = useSession();
+  const gw = useGateway();
 
   // Close on outside click
   useEffect(() => {
@@ -716,7 +745,7 @@ function ProviderUsageDropdown({
           setAnchor(rect ? { top: rect.bottom, right: window.innerWidth - rect.right } : null);
           setOpen((v) => !v);
         }}
-        title={name}
+        title={cooled ? `${name} paused — over its limit; routing around it until it resets` : name}
       >
         {clients ? (
           // Plug glyph in a neutral-dark square (like the Grok mark) so it stays
@@ -771,7 +800,7 @@ function ProviderUsageDropdown({
             );
           })()
         ) : (
-          <div className={`text-sm font-bold tabular-nums ${tokenUsage && tokenUsage.day.totalTokens > 0 ? (open ? "text-foreground" : "text-[hsl(var(--topbar-icon-color))]") : usageColor(max)}`}>
+          <div className={`text-sm font-bold tabular-nums ${cooled ? "text-red-500 line-through decoration-2" : tokenUsage && tokenUsage.day.totalTokens > 0 ? (open ? "text-foreground" : "text-[hsl(var(--topbar-icon-color))]") : usageColor(max)}`}>
             {tokenUsage && tokenUsage.day.totalTokens > 0
               ? formatTokenCount(tokenUsage.day.totalTokens)
               : percents.join("-")}
@@ -813,6 +842,31 @@ function ProviderUsageDropdown({
           <div className="px-3 pt-3 pb-1.5 pr-8 text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
             {clients ? "Gateway clients" : providerPanelLabel(provider?.displayName ?? name)}
           </div>
+
+          {cooled && (
+            <div className="mx-3 mb-1.5 rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[11px] leading-snug text-red-600 dark:text-red-400">
+              <div>
+                Paused — over its usage limit. The router is routing around it until{" "}
+                {new Date(cooled.until).toLocaleString()}.
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await gw.request("cooldowns.clear", { provider: cooled.providerId });
+                    toast.success(`${name} cooldown cleared`);
+                  } catch (e) {
+                    toast.error(
+                      `Couldn't clear ${name} cooldown: ${e instanceof Error ? e.message : String(e)}`,
+                    );
+                  }
+                }}
+                className="mt-1.5 inline-flex items-center rounded-md border border-red-500/40 px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-red-500/15"
+              >
+                Clear cooldown
+              </button>
+            </div>
+          )}
 
           {/* Signed-in account (Claude / ChatGPT subscriptions). Shows even when
               the email is absent -- some sign-in paths only return a plan. */}
@@ -1286,6 +1340,8 @@ export default function Layout() {
     ? { title: searchTitle }
     : location.pathname.startsWith("/settings")
     ? { title: "Settings", subtitle: "Gateway and platform configuration" }
+    : location.pathname.startsWith("/cron/")
+    ? { title: "Scheduled Jobs", subtitle: "Run history" }
     : dynamicInfo[location.pathname] ?? pageInfo[location.pathname] ?? { title: "Page" };
 
   const showBackButton = isChatRoute && (activeSession !== null || chatActive);

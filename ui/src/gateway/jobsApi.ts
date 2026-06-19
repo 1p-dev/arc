@@ -4,10 +4,12 @@ import { useOrchestrationEvents } from "./useOrchestrationEvents";
 import { useVisiblePolling } from "./useVisiblePolling";
 import { getWorkspaceList, invalidateWorkspaceList } from "./workspaceCache";
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
+import { toast } from "sonner";
 import {
   getCachedProviderUsage,
   loadProviderUsage,
   subscribeProviderUsageRefresh,
+  type ProviderCooldown,
   type ProviderUsageSnapshot,
   type ProviderUsageSummary,
   type ProviderUsageWindow,
@@ -2263,6 +2265,92 @@ export function useProviderUsage(): {
   useEffect(() => subscribeProviderUsageRefresh(() => doFetch(true)), [doFetch]);
 
   return { data, loading, error, refetch: () => doFetch(true) };
+}
+
+// ---------------------------------------------------------------------------
+// Provider cooldowns (seeded by usage.status, kept live by the push event)
+// ---------------------------------------------------------------------------
+
+type CooldownChangedEvent =
+  | { type: "cooldown.set"; providerId: string; until: number; reason: string; scope: string }
+  | { type: "cooldown.cleared"; providerId: string };
+
+/** Active provider cooldowns keyed by provider id (e.g. "anthropic"). */
+export type ActiveProviderCooldowns = Record<string, ProviderCooldown>;
+
+const COOLDOWN_PROVIDER_LABELS: Record<string, string> = {
+  anthropic: "Claude",
+  "openai-codex": "ChatGPT",
+  openai: "ChatGPT",
+};
+
+function cooldownProviderLabel(providerId: string): string {
+  return COOLDOWN_PROVIDER_LABELS[providerId] ?? providerId;
+}
+
+function describeCooldownReason(reason: string): string {
+  if (reason === "rate-limit-burst") return "rate limited repeatedly";
+  if (reason === "weekly-limit") return "weekly usage limit reached";
+  if (reason.endsWith("-limit")) return `${reason.slice(0, -"-limit".length)} usage limit reached`;
+  return reason;
+}
+
+/**
+ * Active provider cooldowns for the header meter. No new polling: the caller
+ * passes the `cooldowns` that ride along on the usage.status response it already
+ * fetches (the seed), and live changes arrive via the `cooldowns.changed` push
+ * (a toast fires on a new cooldown). Each fresh usage poll (`seedUpdatedAt`
+ * change) is the authoritative baseline, so the push overlay is reset on it and
+ * can never grow stale or unbounded.
+ */
+export function useProviderCooldowns(
+  seed: ProviderCooldown[] | undefined,
+  seedUpdatedAt: number | undefined,
+): ActiveProviderCooldowns {
+  const gw = useGateway();
+  const [overlay, setOverlay] = useState<Record<string, ProviderCooldown | null>>({});
+
+  useEffect(() => {
+    setOverlay({});
+  }, [seedUpdatedAt]);
+
+  useEffect(() => {
+    if (!gw) return;
+    return gw.on("cooldowns.changed", (payload: unknown) => {
+      const ev = payload as CooldownChangedEvent;
+      if (ev?.type === "cooldown.set") {
+        setOverlay((o) => ({
+          ...o,
+          [ev.providerId]: {
+            providerId: ev.providerId,
+            until: ev.until,
+            reason: ev.reason,
+            scope: ev.scope,
+          },
+        }));
+        toast.warning(`${cooldownProviderLabel(ev.providerId)} paused`, {
+          description: `${describeCooldownReason(ev.reason)}. Back around ${new Date(
+            ev.until,
+          ).toLocaleTimeString()}.`,
+        });
+      } else if (ev?.type === "cooldown.cleared") {
+        setOverlay((o) => ({ ...o, [ev.providerId]: null }));
+      }
+    });
+  }, [gw]);
+
+  return useMemo(() => {
+    const merged: ActiveProviderCooldowns = {};
+    const now = Date.now();
+    for (const c of seed ?? []) {
+      if (c.until > now) merged[c.providerId] = c;
+    }
+    for (const [id, c] of Object.entries(overlay)) {
+      if (c === null) delete merged[id];
+      else if (c.until > now) merged[id] = c;
+    }
+    return merged;
+  }, [seed, overlay]);
 }
 
 // ---------------------------------------------------------------------------

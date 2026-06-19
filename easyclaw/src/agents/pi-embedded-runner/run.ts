@@ -40,6 +40,7 @@ import {
   resolveFailoverStatus,
 } from "../failover-error.js";
 import { shouldAllowCooldownProbeForReason } from "../failover-policy.js";
+import { noteProviderRateLimit } from "../cooldown/on-failure.js";
 import {
   applyLocalNoAuthHeaderOverride,
   ensureAuthProfileStore,
@@ -1504,6 +1505,15 @@ export async function runEmbeddedPiAgent(
               profileId: lastProfileId,
               reason: promptProfileFailureReason,
             });
+            // Provider-level cooldown trigger (prompt stage). Fires here, beside
+            // the per-profile mark, so it covers the no-fallback "surface_error"
+            // path too -- the model-fallback layer only sees a thrown FailoverError
+            // when fallbacks exist. Gated to genuine rate-limits inside.
+            noteProviderRateLimit({
+              provider,
+              error: normalizedPromptFailover ?? promptError,
+              now: Date.now(),
+            });
             const promptFailoverFailure =
               promptFailoverReason !== null || isFailoverErrorMessage(errorText);
             // Capture the failing profile before auth-profile rotation mutates `lastProfileId`.
@@ -1587,6 +1597,15 @@ export async function runEmbeddedPiAgent(
           const imageDimensionError = parseImageDimensionError(lastAssistant?.errorMessage ?? "");
           // Capture the failing profile before auth-profile rotation mutates `lastProfileId`.
           const failedAssistantProfileId = lastProfileId;
+          // Provider-level cooldown trigger (assistant stage). Placed before the
+          // rotate/fallback/surface branching so it fires on every assistant
+          // failure, including the no-fallback surface path. Gated to genuine
+          // rate-limits inside noteProviderRateLimit.
+          noteProviderRateLimit({
+            provider: activeErrorContext.provider ?? "",
+            error: lastAssistant?.errorMessage ?? "",
+            now: Date.now(),
+          });
           const logAssistantFailoverDecision = createFailoverDecisionLogger({
             stage: "assistant",
             runId: params.runId,
