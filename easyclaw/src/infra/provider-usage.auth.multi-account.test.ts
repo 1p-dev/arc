@@ -129,4 +129,33 @@ describe("resolveProviderAuths multi-account fan-out", () => {
     expect(auths[0]).toMatchObject({ provider: "zai" });
     expect(auths[0]?.profileId).toBeUndefined();
   });
+
+  it("fans out per-account even when a plugin usage-auth handler is present (regression)", async () => {
+    // The plugin auth handler resolves a SINGLE token. For an OAuth-subscription
+    // provider it must NOT short-circuit the per-account fan-out, otherwise two
+    // connected accounts collapse to one chip (the mai bug). Each account's
+    // token still reaches the plugin usage reader in the load layer.
+    resolveProviderUsageAuthWithPluginMock.mockResolvedValue({ token: "plugin-single-token" });
+    seedStore({
+      version: 1,
+      profiles: {
+        "anthropic:default": { type: "token", provider: "anthropic", token: "tkn-default" },
+        "anthropic:work": { type: "token", provider: "anthropic", token: "tkn-work" },
+      },
+      accounts: {
+        "anthropic:default": { email: "primary@example.com" },
+        "anthropic:work": { email: "work@acme.io" },
+      },
+    } as AuthProfileStore);
+
+    const auths = await resolveProviderAuths({
+      providers: ["anthropic"],
+      config: pluginsOff,
+    });
+
+    expect(auths).toHaveLength(2);
+    expect(auths.map((a) => a.profileId).sort()).toEqual(["anthropic:default", "anthropic:work"]);
+    // The plugin's single token never leaks in -- each chip uses its own token.
+    expect(auths.every((a) => a.token !== "plugin-single-token")).toBe(true);
+  });
 });
