@@ -114,7 +114,7 @@ export default function BottomTabBar({ onOpenMenu, collapsed = false }: BottomTa
       // Slides down out of view (translate-y-full) when collapsed, with a
       // back-out easing so it bounces back up on reveal. Matches the topbar,
       // which slides up at the same time.
-      className={`fixed bottom-0 left-0 right-0 z-40 border-t border-border/60 bg-background/80 backdrop-blur-xl supports-[backdrop-filter]:bg-background/70 transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
+      className={`fixed bottom-0 left-0 right-0 z-40 border-t border-border/60 bg-background/80 backdrop-blur-xl supports-[backdrop-filter]:bg-background/70 transition-transform duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] ${
         collapsed ? "translate-y-full pointer-events-none" : ""
       }`}
       style={{

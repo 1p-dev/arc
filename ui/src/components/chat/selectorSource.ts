@@ -20,9 +20,11 @@ export const selectorTriggerOpen =
 
 const SELECTOR_DURATION = "duration-150";
 // Springy overshoot (ease-out-back) for the panel's position bounce.
-const PANEL_EASE = "ease-[cubic-bezier(0.34,1.56,0.64,1)]";
+// Arbitrary-property form (not `ease-[...]`) so Tailwind doesn't flag it as
+// ambiguous between transition- and animation-timing-function.
+const PANEL_EASE = "[transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]";
 // Clean ease-out for the chevron flip -- no overshoot wobble on the glyph.
-const CHEVRON_EASE = "ease-[cubic-bezier(0.22,1,0.36,1)]";
+const CHEVRON_EASE = "[transition-timing-function:cubic-bezier(0.22,1,0.36,1)]";
 
 /**
  * Chevron that flips 180° while the trigger's menu is open. The trigger button

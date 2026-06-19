@@ -1258,7 +1258,7 @@ export default function Sidebar() {
 
 
       {!overrideHidden && <aside
-        className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-full overflow-hidden relative shrink-0 transition-[width,border] duration-[90ms] ${
+        className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border h-full overflow-hidden relative shrink-0 transition-[width,border] [transition-duration:90ms] ${
           collapsed ? "w-[54px]" : ""
         }`}
         style={!collapsed ? { width: sidebarWidth } : undefined}
@@ -1282,7 +1282,7 @@ export default function Sidebar() {
           // The `left` x is the sidebar's right edge (the seam). Expanded: centre
           // the tab on it (-translate-x-1/2). Collapsed: nudge it right so ~3/4
           // sits past the seam (-translate-x-1/4).
-          className={`fixed bottom-20 z-30 hidden md:flex h-10 w-5 ${collapsed ? "-translate-x-1/4" : "-translate-x-1/2"} items-center justify-center rounded-lg bg-card border border-[hsl(var(--brand-icon))] text-[hsl(var(--brand-icon))] shadow-md hover:bg-[hsl(var(--brand-icon))]/10 transition-all duration-[90ms] cursor-pointer`}
+          className={`fixed bottom-20 z-30 hidden md:flex h-10 w-5 ${collapsed ? "-translate-x-1/4" : "-translate-x-1/2"} items-center justify-center rounded-lg bg-card border border-[hsl(var(--brand-icon))] text-[hsl(var(--brand-icon))] shadow-md hover:bg-[hsl(var(--brand-icon))]/10 transition-all [transition-duration:90ms] cursor-pointer`}
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
