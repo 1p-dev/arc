@@ -169,7 +169,7 @@ vi.mock("../../agents/subagent-registry.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../agents/subagent-registry.js")>();
   return {
     ...actual,
-    countActiveDescendantRuns: countActiveDescendantRunsMock,
+    countActiveDescendantRunsSince: countActiveDescendantRunsMock,
     listDescendantRunsForRequester: listDescendantRunsForRequesterMock,
   };
 });

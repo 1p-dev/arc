@@ -42,10 +42,12 @@ import {
 } from "./subagent-registry-completion.js";
 import {
   countActiveDescendantRunsFromRuns,
+  countActiveDescendantRunsSinceFromRuns,
   countActiveRunsForSessionFromRuns,
   countPendingDescendantRunsExcludingRunFromRuns,
   countPendingDescendantRunsFromRuns,
   findRunIdsByChildSessionKeyFromRuns,
+  listActiveDescendantRunsSinceFromRuns,
   listRunsForControllerFromRuns,
   listDescendantRunsForRequesterFromRuns,
   listRunsForRequesterFromRuns,
@@ -1629,6 +1631,32 @@ export function countActiveDescendantRuns(rootSessionKey: string): number {
   return countActiveDescendantRunsFromRuns(
     getSubagentRunsSnapshotForRead(subagentRuns),
     rootSessionKey,
+  );
+}
+
+// Run-scoped variants: count/list only descendants started during the current
+// run (startedAt/createdAt >= runStartedAt). A cron run must never wait on or
+// count a stale `endedAt:null` orphan left by a prior run, which would wedge its
+// finaliser until the job timeout and discard the agent's real reply.
+export function countActiveDescendantRunsSince(
+  rootSessionKey: string,
+  runStartedAt: number,
+): number {
+  return countActiveDescendantRunsSinceFromRuns(
+    getSubagentRunsSnapshotForRead(subagentRuns),
+    rootSessionKey,
+    runStartedAt,
+  );
+}
+
+export function listActiveDescendantRunsSince(
+  rootSessionKey: string,
+  runStartedAt: number,
+): SubagentRunRecord[] {
+  return listActiveDescendantRunsSinceFromRuns(
+    getSubagentRunsSnapshotForRead(subagentRuns),
+    rootSessionKey,
+    runStartedAt,
   );
 }
 

@@ -14,6 +14,7 @@ import {
 
 vi.mock("../../agents/subagent-registry.js", () => ({
   listDescendantRunsForRequester: vi.fn().mockReturnValue([]),
+  listActiveDescendantRunsSince: vi.fn().mockReturnValue([]),
 }));
 
 vi.mock("../../agents/tools/agent-step.js", () => ({
@@ -24,7 +25,9 @@ vi.mock("../../gateway/call.js", () => ({
   callGateway: vi.fn().mockResolvedValue({ status: "ok" }),
 }));
 
-const { listDescendantRunsForRequester } = await import("../../agents/subagent-registry.js");
+const { listDescendantRunsForRequester, listActiveDescendantRunsSince } = await import(
+  "../../agents/subagent-registry.js"
+);
 const { readLatestAssistantReply } = await import("../../agents/tools/agent-step.js");
 const { callGateway } = await import("../../gateway/call.js");
 
@@ -226,10 +229,13 @@ describe("readDescendantSubagentFallbackReply", () => {
 });
 
 describe("waitForDescendantSubagentSummary", () => {
+  const runStartedAt = 1000;
+
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useRealTimers();
     vi.mocked(listDescendantRunsForRequester).mockReturnValue([]);
+    vi.mocked(listActiveDescendantRunsSince).mockReturnValue([]);
     vi.mocked(readLatestAssistantReply).mockResolvedValue(undefined);
     vi.mocked(callGateway).mockResolvedValue({ status: "ok" });
   });
@@ -239,20 +245,46 @@ describe("waitForDescendantSubagentSummary", () => {
   });
 
   it("returns initialReply immediately when no active descendants and observedActiveDescendants=false", async () => {
-    vi.mocked(listDescendantRunsForRequester).mockReturnValue([]);
+    vi.mocked(listActiveDescendantRunsSince).mockReturnValue([]);
     const result = await waitForDescendantSubagentSummary({
       sessionKey: "cron-session",
       initialReply: "on it",
       timeoutMs: 100,
+      runStartedAt,
       observedActiveDescendants: false,
     });
     expect(result).toBe("on it");
     expect(callGateway).not.toHaveBeenCalled();
   });
 
+  it("does not await agent.wait when the run-scoped active list is empty (stale orphan excluded)", async () => {
+    // Regression for the wedged-cron bug: a prior-run orphan (endedAt:null) is
+    // excluded by listActiveDescendantRunsSince, so getActiveRuns() is empty and
+    // the wait loop never spins on it until the deadline — even though
+    // observedActiveDescendants was passed true.
+    vi.useFakeTimers();
+    vi.mocked(listActiveDescendantRunsSince).mockReturnValue([]);
+    vi.mocked(readLatestAssistantReply).mockResolvedValue(undefined);
+
+    const resultPromise = waitForDescendantSubagentSummary({
+      sessionKey: "cron-session",
+      initialReply: "Here is your briefing.",
+      timeoutMs: 600_000,
+      runStartedAt,
+      observedActiveDescendants: true,
+    });
+    const result = await resolveAfterAdvancingTimers(resultPromise);
+
+    const waitCalls = vi
+      .mocked(callGateway)
+      .mock.calls.filter((c) => (c[0] as { method?: string }).method === "agent.wait");
+    expect(waitCalls).toHaveLength(0);
+    expect(result).toBeUndefined();
+  });
+
   it("awaits active descendants via agent.wait and returns synthesis after grace period", async () => {
     // First call: active run; second call (after agent.wait resolves): no active runs
-    vi.mocked(listDescendantRunsForRequester)
+    vi.mocked(listActiveDescendantRunsSince)
       .mockReturnValueOnce([
         {
           runId: "run-abc",
@@ -274,6 +306,7 @@ describe("waitForDescendantSubagentSummary", () => {
       sessionKey: "cron-session",
       initialReply: "on it",
       timeoutMs: 30_000,
+      runStartedAt,
       observedActiveDescendants: true,
     });
 
@@ -290,7 +323,7 @@ describe("waitForDescendantSubagentSummary", () => {
   it("returns undefined when descendants finish but only interim text remains after grace period", async () => {
     vi.useFakeTimers();
     // No active runs at call time, but observedActiveDescendants=true (saw them before)
-    vi.mocked(listDescendantRunsForRequester).mockReturnValue([]);
+    vi.mocked(listActiveDescendantRunsSince).mockReturnValue([]);
     // readLatestAssistantReply keeps returning interim text
     vi.mocked(readLatestAssistantReply).mockResolvedValue("on it");
 
@@ -298,6 +331,7 @@ describe("waitForDescendantSubagentSummary", () => {
       sessionKey: "cron-session",
       initialReply: "on it",
       timeoutMs: 100,
+      runStartedAt,
       observedActiveDescendants: true,
     });
 
@@ -307,7 +341,7 @@ describe("waitForDescendantSubagentSummary", () => {
   });
 
   it("returns synthesis even if initial reply was undefined", async () => {
-    vi.mocked(listDescendantRunsForRequester)
+    vi.mocked(listActiveDescendantRunsSince)
       .mockReturnValueOnce([
         {
           runId: "run-xyz",
@@ -328,6 +362,7 @@ describe("waitForDescendantSubagentSummary", () => {
       sessionKey: "cron-session",
       initialReply: undefined,
       timeoutMs: 30_000,
+      runStartedAt,
       observedActiveDescendants: true,
     });
 
@@ -335,7 +370,7 @@ describe("waitForDescendantSubagentSummary", () => {
   });
 
   it("uses agent.wait for each active run when multiple descendants exist", async () => {
-    vi.mocked(listDescendantRunsForRequester)
+    vi.mocked(listActiveDescendantRunsSince)
       .mockReturnValueOnce([
         {
           runId: "run-1",
@@ -365,6 +400,7 @@ describe("waitForDescendantSubagentSummary", () => {
       sessionKey: "cron-session",
       initialReply: "spawned a subagent",
       timeoutMs: 30_000,
+      runStartedAt,
       observedActiveDescendants: true,
     });
 
@@ -379,7 +415,7 @@ describe("waitForDescendantSubagentSummary", () => {
   });
 
   it("waits for newly discovered active descendants after the first wait round", async () => {
-    vi.mocked(listDescendantRunsForRequester)
+    vi.mocked(listActiveDescendantRunsSince)
       .mockReturnValueOnce([
         {
           runId: "run-1",
@@ -411,6 +447,7 @@ describe("waitForDescendantSubagentSummary", () => {
       sessionKey: "cron-session",
       initialReply: "spawned a subagent",
       timeoutMs: 30_000,
+      runStartedAt,
       observedActiveDescendants: true,
     });
 
@@ -423,7 +460,7 @@ describe("waitForDescendantSubagentSummary", () => {
   });
 
   it("handles agent.wait errors gracefully and still reads the synthesis", async () => {
-    vi.mocked(listDescendantRunsForRequester)
+    vi.mocked(listActiveDescendantRunsSince)
       .mockReturnValueOnce([
         {
           runId: "run-err",
@@ -444,6 +481,7 @@ describe("waitForDescendantSubagentSummary", () => {
       sessionKey: "cron-session",
       initialReply: "on it",
       timeoutMs: 30_000,
+      runStartedAt,
       observedActiveDescendants: true,
     });
 
@@ -452,13 +490,14 @@ describe("waitForDescendantSubagentSummary", () => {
 
   it("skips NO_REPLY synthesis and returns undefined", async () => {
     vi.useFakeTimers();
-    vi.mocked(listDescendantRunsForRequester).mockReturnValue([]);
+    vi.mocked(listActiveDescendantRunsSince).mockReturnValue([]);
     vi.mocked(readLatestAssistantReply).mockResolvedValue("NO_REPLY");
 
     const resultPromise = waitForDescendantSubagentSummary({
       sessionKey: "cron-session",
       initialReply: "on it",
       timeoutMs: 100,
+      runStartedAt,
       observedActiveDescendants: true,
     });
 

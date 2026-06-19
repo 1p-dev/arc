@@ -19,7 +19,7 @@ import { runWithModelFallback } from "../../agents/model-fallback.js";
 import { isCliProvider, resolveThinkingDefault } from "../../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import {
-  countActiveDescendantRuns,
+  countActiveDescendantRunsSince,
   listDescendantRunsForRequester,
 } from "../../agents/subagent-registry.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
@@ -595,7 +595,7 @@ export async function runCronIsolatedAgentTurn(params: {
         !interimRunResult.didSendViaMessagingTool &&
         !interimPayloadHasStructuredContent &&
         !interimPayloads.some((payload) => payload?.isError === true) &&
-        countActiveDescendantRuns(agentSessionKey) === 0 &&
+        countActiveDescendantRunsSince(agentSessionKey, runStartedAt) === 0 &&
         !hasDescendantsSinceRunStart &&
         isLikelyInterimCronMessage(interimText);
 

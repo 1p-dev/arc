@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  countActiveDescendantRunsSinceFromRuns,
   countActiveRunsForSessionFromRuns,
   countPendingDescendantRunsExcludingRunFromRuns,
   countPendingDescendantRunsFromRuns,
+  listActiveDescendantRunsSinceFromRuns,
   listRunsForRequesterFromRuns,
   resolveRequesterForChildSessionFromRuns,
   shouldIgnorePostCompletionAnnounceForSessionFromRuns,
@@ -383,5 +385,101 @@ describe("subagent registry query regressions", () => {
     ]);
 
     expect(shouldIgnorePostCompletionAnnounceForSessionFromRuns(runs, childSessionKey)).toBe(false);
+  });
+});
+
+describe("run-scoped active descendant queries (zombie exclusion)", () => {
+  const cron = "agent:main:cron:d51b7ff4";
+  const runStartedAt = 10_000;
+
+  it("excludes a stale pre-run orphan (endedAt:null) but keeps an in-run active descendant", () => {
+    // This is the reported wedge: a 2-month-old orphan with endedAt:null left by a
+    // prior run. The unscoped count/list would treat it as active and the cron
+    // finaliser would await it until the job timeout. Run-scoping must drop it.
+    const runs = toRunMap([
+      makeRun({
+        runId: "run-zombie",
+        childSessionKey: `${cron}:subagent:zombie`,
+        requesterSessionKey: cron,
+        createdAt: 1, // months before this run; no endedAt → orphan
+      }),
+      makeRun({
+        runId: "run-fresh",
+        childSessionKey: `${cron}:subagent:fresh`,
+        requesterSessionKey: cron,
+        createdAt: runStartedAt + 5, // spawned during this run
+      }),
+    ]);
+
+    expect(countActiveDescendantRunsSinceFromRuns(runs, cron, runStartedAt)).toBe(1);
+    expect(
+      listActiveDescendantRunsSinceFromRuns(runs, cron, runStartedAt).map((r) => r.runId),
+    ).toEqual(["run-fresh"]);
+  });
+
+  it("excludes ended descendants even when they started during this run", () => {
+    const runs = toRunMap([
+      makeRun({
+        runId: "run-done",
+        childSessionKey: `${cron}:subagent:done`,
+        requesterSessionKey: cron,
+        createdAt: runStartedAt + 5,
+        endedAt: runStartedAt + 50,
+      }),
+      makeRun({
+        runId: "run-active",
+        childSessionKey: `${cron}:subagent:active`,
+        requesterSessionKey: cron,
+        createdAt: runStartedAt + 5,
+      }),
+    ]);
+
+    expect(countActiveDescendantRunsSinceFromRuns(runs, cron, runStartedAt)).toBe(1);
+  });
+
+  it("falls back to createdAt when startedAt is absent, and lets startedAt take precedence", () => {
+    const runs = toRunMap([
+      // No startedAt: createdAt (in window) decides → included.
+      makeRun({
+        runId: "run-no-started",
+        childSessionKey: `${cron}:subagent:no-started`,
+        requesterSessionKey: cron,
+        createdAt: runStartedAt + 5,
+      }),
+      // startedAt well before the window even though createdAt is in window:
+      // a resumed/restored zombie. startedAt takes precedence → excluded.
+      makeRun({
+        runId: "run-old-started",
+        childSessionKey: `${cron}:subagent:old-started`,
+        requesterSessionKey: cron,
+        createdAt: runStartedAt + 5,
+        startedAt: 1_000,
+      }),
+    ]);
+
+    expect(
+      listActiveDescendantRunsSinceFromRuns(runs, cron, runStartedAt).map((r) => r.runId),
+    ).toEqual(["run-no-started"]);
+  });
+
+  it("admits a descendant registered just inside the tolerance window but not one before it", () => {
+    const runs = toRunMap([
+      makeRun({
+        runId: "run-within-tolerance",
+        childSessionKey: `${cron}:subagent:within`,
+        requesterSessionKey: cron,
+        createdAt: runStartedAt - 1_000, // within the 2s race tolerance
+      }),
+      makeRun({
+        runId: "run-before-tolerance",
+        childSessionKey: `${cron}:subagent:before`,
+        requesterSessionKey: cron,
+        createdAt: runStartedAt - 5_000, // beyond tolerance → excluded
+      }),
+    ]);
+
+    expect(
+      listActiveDescendantRunsSinceFromRuns(runs, cron, runStartedAt).map((r) => r.runId),
+    ).toEqual(["run-within-tolerance"]);
   });
 });

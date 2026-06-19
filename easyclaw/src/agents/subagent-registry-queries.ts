@@ -251,3 +251,57 @@ export function listDescendantRunsForRequesterFromRuns(
   }
   return descendants;
 }
+
+// A small tolerance absorbs registration/clock races: a genuine descendant is
+// registered (createdAt/startedAt = Date.now()) just after the run captured its
+// own runStartedAt, but could land marginally before it. 2s is far below any
+// stale-orphan age, so the window can never re-admit a prior-run zombie.
+const RUN_SCOPE_TOLERANCE_MS = 2_000;
+
+/**
+ * True when this descendant run was started at/after the current run began.
+ * `startedAt` is optional on the record, so fall back to `createdAt` (the same
+ * idiom the cron interim-ack guard uses in cron/isolated-agent/run.ts). Used to
+ * exclude orphaned records left by PRIOR runs so a stale `endedAt:null` zombie
+ * cannot wedge a new run's active-descendant wait/count.
+ */
+function descendantStartedSince(entry: SubagentRunRecord, runStartedAt: number): boolean {
+  const start = typeof entry.startedAt === "number" ? entry.startedAt : entry.createdAt;
+  return typeof start === "number" && start >= runStartedAt - RUN_SCOPE_TOLERANCE_MS;
+}
+
+export function countActiveDescendantRunsSinceFromRuns(
+  runs: Map<string, SubagentRunRecord>,
+  rootSessionKey: string,
+  runStartedAt: number,
+): number {
+  let count = 0;
+  if (
+    !forEachDescendantRun(runs, rootSessionKey, (_runId, entry) => {
+      if (typeof entry.endedAt !== "number" && descendantStartedSince(entry, runStartedAt)) {
+        count += 1;
+      }
+    })
+  ) {
+    return 0;
+  }
+  return count;
+}
+
+export function listActiveDescendantRunsSinceFromRuns(
+  runs: Map<string, SubagentRunRecord>,
+  rootSessionKey: string,
+  runStartedAt: number,
+): SubagentRunRecord[] {
+  const descendants: SubagentRunRecord[] = [];
+  if (
+    !forEachDescendantRun(runs, rootSessionKey, (_runId, entry) => {
+      if (typeof entry.endedAt !== "number" && descendantStartedSince(entry, runStartedAt)) {
+        descendants.push(entry);
+      }
+    })
+  ) {
+    return [];
+  }
+  return descendants;
+}

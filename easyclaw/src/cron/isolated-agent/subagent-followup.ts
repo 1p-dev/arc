@@ -1,4 +1,7 @@
-import { listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
+import {
+  listActiveDescendantRunsSince,
+  listDescendantRunsForRequester,
+} from "../../agents/subagent-registry.js";
 import { readLatestAssistantReply } from "../../agents/tools/agent-step.js";
 import { SILENT_REPLY_TOKEN } from "../../auto-reply/tokens.js";
 import { callGateway } from "../../gateway/call.js";
@@ -122,17 +125,19 @@ export async function waitForDescendantSubagentSummary(params: {
   sessionKey: string;
   initialReply?: string;
   timeoutMs: number;
+  runStartedAt: number;
   observedActiveDescendants?: boolean;
 }): Promise<string | undefined> {
   const timings = resolveCronSubagentTimings();
   const initialReply = params.initialReply?.trim();
   const deadline = Date.now() + Math.max(timings.waitMinMs, Math.floor(params.timeoutMs));
 
-  // Snapshot the currently active descendant run IDs.
+  // Snapshot the currently active descendant run IDs. Run-scoped on purpose: a
+  // stale `endedAt:null` orphan left by a PRIOR run must not be treated as
+  // active, or the wait below spins until the deadline and the agent's real
+  // reply is discarded. Mirrors the run-scoped read path above.
   const getActiveRuns = () =>
-    listDescendantRunsForRequester(params.sessionKey).filter(
-      (entry) => typeof entry.endedAt !== "number",
-    );
+    listActiveDescendantRunsSince(params.sessionKey, params.runStartedAt);
 
   const initialActiveRuns = getActiveRuns();
   const sawActiveDescendants =

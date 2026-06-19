@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // --- Module mocks (must be hoisted before imports) ---
 
 vi.mock("../../agents/subagent-registry.js", () => ({
-  countActiveDescendantRuns: vi.fn().mockReturnValue(0),
+  countActiveDescendantRunsSince: vi.fn().mockReturnValue(0),
 }));
 
 vi.mock("../../infra/outbound/deliver.js", () => ({
@@ -46,7 +46,7 @@ vi.mock("./subagent-followup.js", () => ({
 }));
 
 // Import after mocks
-import { countActiveDescendantRuns } from "../../agents/subagent-registry.js";
+import { countActiveDescendantRunsSince } from "../../agents/subagent-registry.js";
 import { deliverOutboundPayloads } from "../../infra/outbound/deliver.js";
 import { shouldEnqueueCronMainSummary } from "../heartbeat-policy.js";
 import {
@@ -135,7 +135,7 @@ describe("dispatchCronDelivery — double-announce guard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetCompletedDirectCronDeliveriesForTests();
-    vi.mocked(countActiveDescendantRuns).mockReturnValue(0);
+    vi.mocked(countActiveDescendantRunsSince).mockReturnValue(0);
     vi.mocked(expectsSubagentFollowup).mockReturnValue(false);
     vi.mocked(isLikelyInterimCronMessage).mockReturnValue(false);
     vi.mocked(readDescendantSubagentFallbackReply).mockResolvedValue(undefined);
@@ -148,8 +148,8 @@ describe("dispatchCronDelivery — double-announce guard", () => {
   });
 
   it("early return (active subagent) sets deliveryAttempted=true so timer skips enqueueSystemEvent", async () => {
-    // countActiveDescendantRuns returns >0 → enters wait block; still >0 after wait → early return
-    vi.mocked(countActiveDescendantRuns).mockReturnValue(2);
+    // countActiveDescendantRunsSince returns >0 → enters wait block; still >0 after wait → early return
+    vi.mocked(countActiveDescendantRunsSince).mockReturnValue(2);
     vi.mocked(waitForDescendantSubagentSummary).mockResolvedValue(undefined);
     vi.mocked(readDescendantSubagentFallbackReply).mockResolvedValue(undefined);
 
@@ -176,8 +176,8 @@ describe("dispatchCronDelivery — double-announce guard", () => {
   });
 
   it("early return (stale interim suppression) sets deliveryAttempted=true so timer skips enqueueSystemEvent", async () => {
-    // First countActiveDescendantRuns call returns >0 (had descendants), second returns 0
-    vi.mocked(countActiveDescendantRuns)
+    // First countActiveDescendantRunsSince call returns >0 (had descendants), second returns 0
+    vi.mocked(countActiveDescendantRunsSince)
       .mockReturnValueOnce(2) // initial check → hadDescendants=true, enters wait block
       .mockReturnValueOnce(0); // second check after wait → activeSubagentRuns=0
     vi.mocked(waitForDescendantSubagentSummary).mockResolvedValue(undefined);
@@ -208,7 +208,7 @@ describe("dispatchCronDelivery — double-announce guard", () => {
   });
 
   it("consolidates descendant output into the final direct delivery", async () => {
-    vi.mocked(countActiveDescendantRuns).mockReturnValue(0);
+    vi.mocked(countActiveDescendantRunsSince).mockReturnValue(0);
     vi.mocked(isLikelyInterimCronMessage).mockReturnValue(true);
     vi.mocked(readDescendantSubagentFallbackReply).mockResolvedValue(
       "Detailed child result, everything finished successfully.",
@@ -233,7 +233,7 @@ describe("dispatchCronDelivery — double-announce guard", () => {
   });
 
   it("normal text delivery sends exactly once and sets deliveryAttempted=true", async () => {
-    vi.mocked(countActiveDescendantRuns).mockReturnValue(0);
+    vi.mocked(countActiveDescendantRunsSince).mockReturnValue(0);
     vi.mocked(isLikelyInterimCronMessage).mockReturnValue(false);
 
     const params = makeBaseParams({ synthesizedText: "Morning briefing complete." });
@@ -259,7 +259,7 @@ describe("dispatchCronDelivery — double-announce guard", () => {
   it("skips stale cron deliveries while still suppressing fallback main summary", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-03-18T17:00:00.000Z"));
-    vi.mocked(countActiveDescendantRuns).mockReturnValue(0);
+    vi.mocked(countActiveDescendantRunsSince).mockReturnValue(0);
     vi.mocked(isLikelyInterimCronMessage).mockReturnValue(false);
 
     const params = makeBaseParams({ synthesizedText: "Yesterday's morning briefing." });
@@ -292,7 +292,7 @@ describe("dispatchCronDelivery — double-announce guard", () => {
   it("still delivers when the run started on time but finished more than three hours later", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-03-18T17:00:00.000Z"));
-    vi.mocked(countActiveDescendantRuns).mockReturnValue(0);
+    vi.mocked(countActiveDescendantRunsSince).mockReturnValue(0);
     vi.mocked(isLikelyInterimCronMessage).mockReturnValue(false);
     vi.mocked(deliverOutboundPayloads).mockResolvedValue([{ ok: true } as never]);
 
@@ -310,7 +310,7 @@ describe("dispatchCronDelivery — double-announce guard", () => {
   });
 
   it("text delivery fires exactly once (no double-deliver)", async () => {
-    vi.mocked(countActiveDescendantRuns).mockReturnValue(0);
+    vi.mocked(countActiveDescendantRunsSince).mockReturnValue(0);
     vi.mocked(isLikelyInterimCronMessage).mockReturnValue(false);
     vi.mocked(deliverOutboundPayloads).mockResolvedValue([{ ok: true } as never]);
 
@@ -326,7 +326,7 @@ describe("dispatchCronDelivery — double-announce guard", () => {
 
   it("retries transient direct announce failures before succeeding", async () => {
     vi.stubEnv("OPENCLAW_TEST_FAST", "1");
-    vi.mocked(countActiveDescendantRuns).mockReturnValue(0);
+    vi.mocked(countActiveDescendantRunsSince).mockReturnValue(0);
     vi.mocked(isLikelyInterimCronMessage).mockReturnValue(false);
     vi.mocked(deliverOutboundPayloads)
       .mockRejectedValueOnce(new Error("ECONNRESET while sending"))
@@ -342,7 +342,7 @@ describe("dispatchCronDelivery — double-announce guard", () => {
   });
 
   it("keeps direct announce delivery idempotent across replay for the same run session", async () => {
-    vi.mocked(countActiveDescendantRuns).mockReturnValue(0);
+    vi.mocked(countActiveDescendantRunsSince).mockReturnValue(0);
     vi.mocked(isLikelyInterimCronMessage).mockReturnValue(false);
     vi.mocked(deliverOutboundPayloads).mockResolvedValue([{ ok: true } as never]);
 
@@ -357,7 +357,7 @@ describe("dispatchCronDelivery — double-announce guard", () => {
   });
 
   it("prunes the completed-delivery cache back to the entry cap", async () => {
-    vi.mocked(countActiveDescendantRuns).mockReturnValue(0);
+    vi.mocked(countActiveDescendantRunsSince).mockReturnValue(0);
     vi.mocked(isLikelyInterimCronMessage).mockReturnValue(false);
     vi.mocked(deliverOutboundPayloads).mockResolvedValue([{ ok: true } as never]);
 
@@ -375,7 +375,7 @@ describe("dispatchCronDelivery — double-announce guard", () => {
 
   it("does not retry permanent direct announce failures", async () => {
     vi.stubEnv("OPENCLAW_TEST_FAST", "1");
-    vi.mocked(countActiveDescendantRuns).mockReturnValue(0);
+    vi.mocked(countActiveDescendantRunsSince).mockReturnValue(0);
     vi.mocked(isLikelyInterimCronMessage).mockReturnValue(false);
     vi.mocked(deliverOutboundPayloads).mockRejectedValue(new Error("chat not found"));
 
@@ -404,7 +404,7 @@ describe("dispatchCronDelivery — double-announce guard", () => {
   });
 
   it("text delivery always bypasses the write-ahead queue", async () => {
-    vi.mocked(countActiveDescendantRuns).mockReturnValue(0);
+    vi.mocked(countActiveDescendantRunsSince).mockReturnValue(0);
     vi.mocked(isLikelyInterimCronMessage).mockReturnValue(false);
     vi.mocked(deliverOutboundPayloads).mockResolvedValue([{ ok: true } as never]);
 
@@ -426,7 +426,7 @@ describe("dispatchCronDelivery — double-announce guard", () => {
   });
 
   it("structured/thread delivery also bypasses the write-ahead queue", async () => {
-    vi.mocked(countActiveDescendantRuns).mockReturnValue(0);
+    vi.mocked(countActiveDescendantRunsSince).mockReturnValue(0);
     vi.mocked(isLikelyInterimCronMessage).mockReturnValue(false);
     vi.mocked(deliverOutboundPayloads).mockResolvedValue([{ ok: true } as never]);
 
@@ -442,7 +442,7 @@ describe("dispatchCronDelivery — double-announce guard", () => {
   });
 
   it("transient retry delivers exactly once with skipQueue on both attempts", async () => {
-    vi.mocked(countActiveDescendantRuns).mockReturnValue(0);
+    vi.mocked(countActiveDescendantRunsSince).mockReturnValue(0);
     vi.mocked(isLikelyInterimCronMessage).mockReturnValue(false);
 
     // First call throws a transient error, second call succeeds.
