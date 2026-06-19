@@ -111,6 +111,8 @@ export function createJobCancelTool(callerSessionKey?: string, subagentRun?: Sub
         bailedOutAt: undefined,
         needsOperatorAt: undefined,
         needsOperatorReason: undefined,
+        operatorAlertedAt: undefined,
+        operatorBubbleAt: undefined,
         pendingReview: undefined,
       };
       job.updatedAt = now;

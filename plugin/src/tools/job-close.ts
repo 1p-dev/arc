@@ -68,6 +68,8 @@ export function createJobCloseTool() {
         bailedOutAt: undefined,
         needsOperatorAt: undefined,
         needsOperatorReason: undefined,
+        operatorAlertedAt: undefined,
+        operatorBubbleAt: undefined,
         pendingReview: undefined,
       };
       job.updatedAt = new Date().toISOString();

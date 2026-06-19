@@ -118,6 +118,77 @@ async function alertOperator(job: Job, message: string): Promise<void> {
   await saveMessages(job.id, msgs);
 }
 
+/**
+ * Bubble a "Needs attention" notification into the job's originating
+ * chat session (`job.createdBySession`). Mirrors the `job_request_input`
+ * pattern: same `[[e:job-needs-input]]` marker (so the UI's existing
+ * JobNeedsInputCard renders it, `SYNTHETIC_USER_MESSAGE_PREFIXES`
+ * already includes it, and main's prompt-skill already knows it). Uses
+ * `deliver: true` because the attention state is *not* a question the
+ * operator is actively waiting for -- main needs to wake up and surface
+ * the situation in chat, otherwise the operator only sees the badge by
+ * chance.
+ *
+ * Idempotency: caller is expected to gate on `operatorBubbleAt`.
+ * Returns true if the dispatch succeeded; false if it threw or no
+ * calling session was recorded (the in-tray alert via `alertOperator`
+ * is the fallback for the no-calling-session case).
+ */
+async function bubbleAttentionToCaller(
+  job: Job,
+  subagentRun: SubagentRun | undefined,
+  opts: { headline: string; reason: string; recommendedActions: string[] },
+  log: TaggedLogger,
+): Promise<boolean> {
+  const callingSession = job.createdBySession;
+  if (!subagentRun) {
+    log.warn({ evt: "attention-bubble-no-subagent-run", job: job.id }, "subagent runtime not wired");
+    return false;
+  }
+  if (!callingSession) {
+    log.warn({ evt: "attention-bubble-no-calling-session", job: job.id }, "no createdBySession recorded");
+    return false;
+  }
+  const body =
+    `[[e:job-needs-input]] {"jobId":"${job.id}"}\n\n` +
+    `**Job "${job.title}" needs your attention.**\n\n` +
+    `${opts.headline}\n\n` +
+    `Reason: ${opts.reason}\n\n` +
+    opts.recommendedActions.map((a, i) => `${i + 1}. ${a}`).join("\n") +
+    `\n\nExplain the situation to the operator in chat and ask them which option to take. ` +
+    `Call \`job_status({jobId: "${job.id}"})\` first if you need the full attention payload. ` +
+    `Once they decide:\n` +
+    `- "retry" -> call \`job_resume({jobId: "${job.id}", reason: "<what was fixed>"})\` to clear the flags and arm a fresh coordinator run.\n` +
+    `- "close" -> call \`job_close({jobId: "${job.id}", summary: "..."})\` to mark it done and clear the badge.\n` +
+    `- "cancel" -> call \`job_cancel({jobId: "${job.id}", reason: "..."})\` if they want to abandon the work entirely.`;
+  // Mirror the completion-nudge call pattern in drainCompletionDeliveries:
+  // pass neither `deliver` nor `channel`. The runtime default fires a turn
+  // without requiring a channel hint (which is mandatory only when
+  // deliver:true is explicit and the install has more than one channel
+  // configured -- the first cut of this code tripped on that and lost the
+  // bubble entirely with "Channel is required when multiple channels are
+  // configured: telegram, email"). See engram/events/2026/05/15.md for
+  // the decision tree on deliver/channel pairings.
+  try {
+    await subagentRun({
+      sessionKey: callingSession,
+      message: body,
+      idempotencyKey: `job-attention:${job.id}:${randomUUID()}`,
+    });
+    log.info(
+      { evt: "attention-bubbled", job: job.id, session: callingSession },
+      opts.headline,
+    );
+    return true;
+  } catch (err: any) {
+    log.warn(
+      { evt: "attention-bubble-failed", job: job.id, session: callingSession },
+      err?.message ?? String(err),
+    );
+    return false;
+  }
+}
+
 async function pauseForOperatorSteering(
   job: Job,
   sessionKey: string,
@@ -378,12 +449,28 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
   // operator once, and park the job (needsOperatorAt) instead of resuming.
   if (resumeBudgetExhausted(job, MAX_RESUME_ATTEMPTS)) {
     const cap = resolveMaxResumeAttempts(job, MAX_RESUME_ATTEMPTS);
+    const trayMsg =
+      cap === 0
+        ? `Job "${job.title}" needs to resume but its safety config disables automatic resume (maxResumeAttempts=0). Paused for your action.`
+        : `Job "${job.title}" hit its resume limit (${cap}). Paused for your action.`;
     if (!job.orchestrator?.needsOperatorAt && !job.orchestrator?.operatorAlertedAt) {
-      await alertOperator(
+      await alertOperator(job, trayMsg);
+    }
+    let bubbled = false;
+    if (!job.orchestrator?.operatorBubbleAt) {
+      bubbled = await bubbleAttentionToCaller(
         job,
-        cap === 0
-          ? `Job "${job.title}" needs to resume but its safety config disables automatic resume (maxResumeAttempts=0). Paused for your action.`
-          : `Job "${job.title}" hit its resume limit (${cap}). Paused for your action.`,
+        subagentRun,
+        {
+          headline: trayMsg,
+          reason: job.orchestrator?.needsResumeReason || "Coordinator could not resume.",
+          recommendedActions: [
+            "Retry: I'll call job_resume once you tell me what was fixed.",
+            "Close: I'll call job_close to mark it done and clear the badge.",
+            "Cancel: I'll call job_cancel to abandon the work.",
+          ],
+        },
+        log,
       );
     }
     const nowIso = new Date().toISOString();
@@ -396,6 +483,7 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
       needsOperatorReason:
         job.orchestrator?.needsOperatorReason ?? `Resume blocked by maxResumeAttempts=${cap}.`,
       operatorAlertedAt: job.orchestrator?.operatorAlertedAt ?? nowIso,
+      operatorBubbleAt: job.orchestrator?.operatorBubbleAt ?? (bubbled ? nowIso : undefined),
     };
     job.updatedAt = nowIso;
     await saveJob(job);
@@ -612,8 +700,37 @@ export async function checkJob(
     if (term.allTerminal && term.hasFailures) {
       const nowIso = new Date().toISOString();
       const reason = "Job finished with failed runs; not marking complete.";
-      await alertOperator(job, `Job "${job.title}" finished but some runs failed. It needs your review before it can be considered done.`);
-      job.orchestrator = { ...job.orchestrator, needsOperatorAt: nowIso, needsOperatorReason: reason };
+      const trayMsg = `Job "${job.title}" finished but some runs failed. It needs your review before it can be considered done.`;
+      // alertOperator currently re-spams the in-job tray on every tick
+      // (no idempotency check at this site). Gate at least the chat
+      // bubble so main isn't re-prodded every 30s; tray-level dedup is
+      // a separate ticket.
+      if (!job.orchestrator?.needsOperatorAt) {
+        await alertOperator(job, trayMsg);
+      }
+      let bubbled = false;
+      if (!job.orchestrator?.operatorBubbleAt) {
+        bubbled = await bubbleAttentionToCaller(
+          job,
+          subagentRun,
+          {
+            headline: trayMsg,
+            reason,
+            recommendedActions: [
+              "Retry: I'll call job_resume so the coordinator picks the failed runs back up.",
+              "Close: I'll call job_close to accept the partial result and clear the badge.",
+              "Cancel: I'll call job_cancel to abandon what's left.",
+            ],
+          },
+          log,
+        );
+      }
+      job.orchestrator = {
+        ...job.orchestrator,
+        needsOperatorAt: nowIso,
+        needsOperatorReason: reason,
+        operatorBubbleAt: job.orchestrator?.operatorBubbleAt ?? (bubbled ? nowIso : undefined),
+      };
       job.updatedAt = nowIso;
       await saveJob(job);
       log.warn({ evt: "job-dirty-terminal", job: job.id }, reason);
@@ -876,16 +993,30 @@ export async function checkJob(
       const cap = resolveMaxResumeAttempts(job, MAX_RESUME_ATTEMPTS);
       // cap === 0 means the job forbade auto-resume entirely; phrase the alert
       // for that case rather than "failed after 0 attempts".
-      await alertOperator(
-        job,
+      const trayMsg =
         cap === 0
           ? `Job "${job.title}" needs to resume coordinator work, but its safety config disables automatic resume (maxResumeAttempts=0). Paused for operator action: ${resumeReason}`
-          : `Coordinator for job "${job.title}" has failed to resume after ${cap} attempts. Manual intervention required.`,
+          : `Coordinator for job "${job.title}" has failed to resume after ${cap} attempts. Manual intervention required.`;
+      await alertOperator(job, trayMsg);
+      const bubbled = await bubbleAttentionToCaller(
+        job,
+        subagentRun,
+        {
+          headline: trayMsg,
+          reason: resumeReason,
+          recommendedActions: [
+            "Retry: I'll call job_resume once you tell me what was fixed.",
+            "Close: I'll call job_close to mark it done and clear the badge.",
+            "Cancel: I'll call job_cancel to abandon the work.",
+          ],
+        },
+        log,
       );
       const nowIso = new Date().toISOString();
       job.orchestrator = {
         ...job.orchestrator,
         operatorAlertedAt: nowIso,
+        operatorBubbleAt: bubbled ? nowIso : undefined,
         // Bail out for good. Without this gate, the orchestrator keeps
         // logging "idle coordinator" every 30s and any reset of
         // resumeAttempts (e.g. a partially successful coordinator run that

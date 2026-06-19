@@ -62,6 +62,7 @@ export function createJobResumeTool() {
         resumeAttempts: 0,
         bailedOutAt: undefined,
         operatorAlertedAt: undefined,
+        operatorBubbleAt: undefined,
         needsOperatorAt: undefined,
         needsOperatorReason: undefined,
       };

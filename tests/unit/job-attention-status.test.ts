@@ -112,6 +112,28 @@ describe("job attention status", () => {
     expect(after?.orchestrator?.needsResumeSince).toBeUndefined();
   });
 
+  it("job_close also clears operatorAlertedAt and operatorBubbleAt so a future re-bail bubbles again", async () => {
+    const job = fixtureJob({
+      status: "active",
+      orchestrator: {
+        bailedOutAt: "2026-06-19T15:00:00.000Z",
+        operatorAlertedAt: "2026-06-19T15:00:01.000Z",
+        operatorBubbleAt: "2026-06-19T15:00:02.000Z",
+      },
+    });
+    await saveJob(job);
+    await saveRuns(job.id, [fixtureRun(job.id, "done")]);
+    await saveTasks(job.id, [fixtureTask(job.id, "done")]);
+
+    await createJobCloseTool().execute("tool", { jobId: job.id, summary: "ok" });
+
+    const after = await getJob(job.id);
+    expect(after?.status).toBe("completed");
+    expect(after?.orchestrator?.bailedOutAt).toBeUndefined();
+    expect(after?.orchestrator?.operatorAlertedAt).toBeUndefined();
+    expect(after?.orchestrator?.operatorBubbleAt).toBeUndefined();
+  });
+
   it("job_close on a clean active job leaves the orchestrator state minimally touched", async () => {
     // Smoke check: when there's nothing to clear, job_close still works
     // and doesn't accidentally wipe completionNotifiedAt or other

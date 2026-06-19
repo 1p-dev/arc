@@ -188,6 +188,16 @@ export type OrchestratorState = {
    */
   operatorAlertedAt?: string;
   /**
+   * Set when the orchestrator has already dispatched a "Needs attention"
+   * bubble into the job's calling session (`createdBySession`) via
+   * `subagentRun`. Distinct from `operatorAlertedAt` (which only writes
+   * to the in-job message tray) -- this gates the chat-side notification
+   * so main doesn't get re-prodded every 30s tick once it knows the job
+   * is parked. Cleared by `job_resume` / `job_cancel` / `job_close` so a
+   * future re-bail is announced again.
+   */
+  operatorBubbleAt?: string;
+  /**
    * Set when the orchestrator has given up retrying this job after
    * `MAX_RESUME_ATTEMPTS` failures and the operator has been alerted.
    * While set, `checkJob` returns immediately so no further coordinator
