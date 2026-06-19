@@ -19,12 +19,15 @@ import { hasConfiguredModelFallbacks } from "../agent-scope.js";
 import { deriveRoutingContextFromSessionKey } from "../routing/providers.js";
 import { resolveRoute } from "../routing/router.js";
 import {
+  type AccountPreferenceSource,
+  type AccountSelection,
   isProfileInCooldown,
   type AuthProfileFailureReason,
   markAuthProfileFailure,
   markAuthProfileGood,
   markAuthProfileUsed,
   resolveProfilesUnavailableReason,
+  selectAuthProfile,
 } from "../auth-profiles.js";
 import {
   CONTEXT_WINDOW_HARD_MIN_TOKENS,
@@ -48,7 +51,6 @@ import {
   resolveAuthProfileOrder,
   type ResolvedProviderAuth,
 } from "../model-auth.js";
-import { normalizeProviderId } from "../model-selection.js";
 import { ensureOpenClawModelsJson } from "../models-config.js";
 import {
   formatBillingErrorMessage,
@@ -472,32 +474,26 @@ export async function runEmbeddedPiAgent(
       }
 
       const authStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
-      const preferredProfileId = params.authProfileId?.trim();
-      let lockedProfileId = params.authProfileIdSource === "user" ? preferredProfileId : undefined;
-      if (lockedProfileId) {
-        const lockedProfile = authStore.profiles[lockedProfileId];
-        if (
-          !lockedProfile ||
-          normalizeProviderId(lockedProfile.provider) !== normalizeProviderId(provider)
-        ) {
-          lockedProfileId = undefined;
-        }
-      }
-      const profileOrder = resolveAuthProfileOrder({
+      const preferredProfileId = params.authProfileId?.trim() || undefined;
+      // A pin (user or auto) is a PREFERENCE that yields to cooldown, never a
+      // hard lock. `selectAuthProfile` owns the choice: it honours the preference
+      // when the account is healthy, otherwise rotates to a non-cooled sibling
+      // (notifying when a user pin was passed over), and the pin recovers
+      // automatically once its cooldown lifts.
+      const preferredSource: AccountPreferenceSource =
+        params.authProfileIdSource === "user" ? "user" : "auto";
+      // The cooldown-aware candidate order (available first, cooled last). Used
+      // for the retry-cap scale and the all-cooled failover reason; the per-pick
+      // account choice goes through `selectAuthProfile` below.
+      const profileCandidates = resolveAuthProfileOrder({
         cfg: params.config,
         store: authStore,
         provider,
-        preferredProfile: preferredProfileId,
       });
-      if (lockedProfileId && !profileOrder.includes(lockedProfileId)) {
-        throw new Error(`Auth profile "${lockedProfileId}" is not configured for ${provider}.`);
-      }
-      const profileCandidates = lockedProfileId
-        ? [lockedProfileId]
-        : profileOrder.length > 0
-          ? profileOrder
-          : [undefined];
-      let profileIndex = 0;
+      const hasAuthProfiles = profileCandidates.length > 0;
+      // Accounts already tried this run -- `selectAuthProfile` excludes these so a
+      // failed/rotated-off account is never re-picked within the same run.
+      const triedProfiles = new Set<string>();
 
       const initialThinkLevel = params.thinkLevel ?? "off";
       let thinkLevel = initialThinkLevel;
@@ -760,85 +756,144 @@ export async function runEmbeddedPiAgent(
         lastProfileId = apiKeyInfo.profileId;
       };
 
-      const advanceAuthProfile = async (): Promise<boolean> => {
-        if (lockedProfileId) {
-          return false;
-        }
-        let nextIndex = profileIndex + 1;
-        while (nextIndex < profileCandidates.length) {
-          const candidate = profileCandidates[nextIndex];
-          if (candidate && isProfileInCooldown(authStore, candidate)) {
-            nextIndex += 1;
-            continue;
-          }
-          try {
-            await applyApiKeyInfo(candidate);
-            profileIndex = nextIndex;
-            thinkLevel = initialThinkLevel;
-            attemptedThinking.clear();
-            return true;
-          } catch (err) {
-            if (candidate && candidate === lockedProfileId) {
-              throw err;
-            }
-            nextIndex += 1;
-          }
-        }
-        return false;
+      // The account-level last-resort probe: when EVERY eligible account is
+      // cooled, allow ONE best-effort attempt on a cooled account -- for
+      // transient reasons only, a deliberate usage cooldown is never probed away
+      // here -- instead of hard-failing. Reason-gated + one-shot, as before.
+      const allCandidatesCooled =
+        hasAuthProfiles && profileCandidates.every((id) => isProfileInCooldown(authStore, id));
+      const unavailableReason = allCandidatesCooled
+        ? (resolveProfilesUnavailableReason({
+            store: authStore,
+            profileIds: profileCandidates,
+          }) ?? "unknown")
+        : null;
+      let cooldownProbeAvailable =
+        params.allowTransientCooldownProbe === true &&
+        allCandidatesCooled &&
+        shouldAllowCooldownProbeForReason(unavailableReason);
+
+      // Surface a one-line notice when a USER pin is passed over because it is
+      // cooled (or rotated off mid-run) and a healthy sibling is used instead.
+      const notifyPinYield = (pinnedProfileId: string, servedProfileId: string | undefined) => {
+        log.warn(
+          `auth profile "${pinnedProfileId}" is rate-limited or temporarily unavailable for ${provider}/${modelId}; using "${
+            servedProfileId ?? "fallback"
+          }" until it recovers`,
+        );
       };
 
-      try {
-        const autoProfileCandidates = profileCandidates.filter(
-          (candidate): candidate is string =>
-            typeof candidate === "string" && candidate.length > 0 && candidate !== lockedProfileId,
-        );
-        const allAutoProfilesInCooldown =
-          autoProfileCandidates.length > 0 &&
-          autoProfileCandidates.every((candidate) => isProfileInCooldown(authStore, candidate));
-        const unavailableReason = allAutoProfilesInCooldown
-          ? (resolveProfilesUnavailableReason({
-              store: authStore,
-              profileIds: autoProfileCandidates,
-            }) ?? "unknown")
-          : null;
-        const allowTransientCooldownProbe =
-          params.allowTransientCooldownProbe === true &&
-          allAutoProfilesInCooldown &&
-          shouldAllowCooldownProbeForReason(unavailableReason);
-        let didTransientCooldownProbe = false;
-
-        while (profileIndex < profileCandidates.length) {
-          const candidate = profileCandidates[profileIndex];
-          const inCooldown =
-            candidate && candidate !== lockedProfileId && isProfileInCooldown(authStore, candidate);
-          if (inCooldown) {
-            if (allowTransientCooldownProbe && !didTransientCooldownProbe) {
-              didTransientCooldownProbe = true;
-              log.warn(
-                `probing cooldowned auth profile for ${provider}/${modelId} due to ${unavailableReason ?? "transient"} unavailability`,
-              );
-            } else {
-              profileIndex += 1;
-              continue;
+      // The single account picker for this run: choose via the seam, resolve the
+      // credential, and on a credential-resolution failure (not cooldown) exclude
+      // that account and try the next. Returns the applied selection, or null when
+      // no account could be used (every account excluded, or all cooled with no
+      // probe allowed).
+      let lastSelectError: unknown;
+      const resolveUsableProfile = async (): Promise<AccountSelection | null> => {
+        if (!hasAuthProfiles) {
+          // Provider has no configured auth profiles -> env / inline key path.
+          // Funnel a resolution failure through throwAuthProfileFailover so it is
+          // classified (FailoverError) for the outer model-fallback loop, exactly
+          // as the has-profiles path does; a FailoverError still propagates raw.
+          try {
+            await applyApiKeyInfo(undefined);
+          } catch (err) {
+            if (err instanceof FailoverError) {
+              throw err;
+            }
+            throwAuthProfileFailover({ allInCooldown: false, error: err });
+          }
+          return { profileId: undefined, allInCooldown: false, isProbe: false, order: [] };
+        }
+        for (;;) {
+          const sel = selectAuthProfile({
+            cfg: params.config,
+            store: authStore,
+            provider,
+            preferredProfile: preferredProfileId,
+            preferredSource,
+            exclude: triedProfiles,
+            allowCooldownProbe: cooldownProbeAvailable,
+          });
+          if (sel.profileId === undefined) {
+            return null; // exhausted: every account excluded
+          }
+          if (sel.allInCooldown && !sel.isProbe) {
+            return null; // every remaining account cooled and probing not allowed
+          }
+          if (sel.isProbe) {
+            cooldownProbeAvailable = false; // one-shot
+            log.warn(
+              `probing cooldowned auth profile "${sel.profileId}" for ${provider}/${modelId} due to ${
+                unavailableReason ?? "transient"
+              } unavailability`,
+            );
+          }
+          try {
+            await applyApiKeyInfo(sel.profileId);
+            return sel;
+          } catch (err) {
+            if (err instanceof FailoverError) {
+              throw err;
+            }
+            triedProfiles.add(sel.profileId);
+            // Keep the FIRST resolution error so an exhaustion failover surfaces
+            // the same account's error the pre-seam code did.
+            if (lastSelectError === undefined) {
+              lastSelectError = err;
             }
           }
-          await applyApiKeyInfo(profileCandidates[profileIndex]);
-          break;
         }
-        if (profileIndex >= profileCandidates.length) {
-          throwAuthProfileFailover({ allInCooldown: true });
+      };
+
+      // In-run failover: exclude the current account and rotate to the next
+      // usable one. A genuine rate-limit on the current account therefore moves
+      // off it immediately (no same-account retry). Returns false when nothing
+      // else is usable, so the caller falls through to model fallback / surface.
+      const advanceAuthProfile = async (): Promise<boolean> => {
+        const rotatingOffPin =
+          preferredSource === "user" &&
+          typeof lastProfileId === "string" &&
+          lastProfileId === preferredProfileId;
+        // A user pin is honoured until its OWN account is actually benched (in
+        // cooldown -- a genuine rate-limit or a transient failover backoff have
+        // already marked it by the time we get here). For failures that do NOT
+        // bench the account (notably a timeout, which is model/network-specific
+        // and deliberately not cooled), keep the pre-seam behaviour: don't burn a
+        // sibling, fall through to model fallback. Cooldown/rate-limit yield is
+        // the only case that rotates a pin off its account (operator decision).
+        if (rotatingOffPin && !isProfileInCooldown(authStore, preferredProfileId as string)) {
+          return false;
         }
-      } catch (err) {
-        if (err instanceof FailoverError) {
-          throw err;
+        if (typeof lastProfileId === "string") {
+          triedProfiles.add(lastProfileId);
         }
-        if (profileCandidates[profileIndex] === lockedProfileId) {
-          throwAuthProfileFailover({ allInCooldown: false, error: err });
+        const sel = await resolveUsableProfile();
+        if (!sel || sel.profileId === undefined) {
+          return false;
         }
-        const advanced = await advanceAuthProfile();
-        if (!advanced) {
-          throwAuthProfileFailover({ allInCooldown: false, error: err });
+        thinkLevel = initialThinkLevel;
+        attemptedThinking.clear();
+        if (rotatingOffPin && preferredProfileId) {
+          notifyPinYield(preferredProfileId, sel.profileId);
+        } else if (sel.yieldedFromPin) {
+          notifyPinYield(sel.yieldedFromPin, sel.profileId);
         }
+        return true;
+      };
+
+      const initialSelection = await resolveUsableProfile();
+      if (!initialSelection) {
+        // A captured credential-resolution error always wins over the generic
+        // "all in cooldown" classification: lastSelectError is only set when
+        // applyApiKeyInfo actually threw (incl. the probe path), so a real error
+        // is surfaced with its own reason/cause rather than mislabelled.
+        if (lastSelectError) {
+          throwAuthProfileFailover({ allInCooldown: false, error: lastSelectError });
+        }
+        throwAuthProfileFailover({ allInCooldown: true });
+      } else if (initialSelection.yieldedFromPin) {
+        notifyPinYield(initialSelection.yieldedFromPin, initialSelection.profileId);
       }
 
       const maybeRefreshRuntimeAuthForAuthError = async (
@@ -1020,7 +1075,8 @@ export async function runEmbeddedPiAgent(
             modelId,
             model: applyLocalNoAuthHeaderOverride(effectiveModel, apiKeyInfo),
             authProfileId: lastProfileId,
-            authProfileIdSource: lockedProfileId ? "user" : "auto",
+            authProfileIdSource:
+              preferredSource === "user" && lastProfileId === preferredProfileId ? "user" : "auto",
             authStorage,
             modelRegistry,
             agentId: workspaceResolution.agentId,

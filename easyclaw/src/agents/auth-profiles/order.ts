@@ -140,8 +140,14 @@ export function resolveAuthProfileOrder(params: {
 
     const ordered = [...available, ...cooldownSorted];
 
-    // Still put preferredProfile first if specified
-    if (preferredProfile && ordered.includes(preferredProfile)) {
+    // Still put preferredProfile first if specified -- but only when it is NOT
+    // itself in cooldown, so a stale preference can never outrank a healthy
+    // account. (A cooled preference stays in its cooldown-sorted position.)
+    if (
+      preferredProfile &&
+      ordered.includes(preferredProfile) &&
+      !isProfileInCooldown(store, preferredProfile)
+    ) {
       return [preferredProfile, ...ordered.filter((e) => e !== preferredProfile)];
     }
     return ordered;
@@ -152,7 +158,14 @@ export function resolveAuthProfileOrder(params: {
   // lastGood is NOT prioritized - that would defeat round-robin
   const sorted = orderProfilesByMode(deduped, store);
 
-  if (preferredProfile && sorted.includes(preferredProfile)) {
+  // Only front-load an explicit preference that is not itself cooled, so a
+  // cooled pin cannot outrank a healthy account (it keeps its cooldown-sorted
+  // place in `sorted`).
+  if (
+    preferredProfile &&
+    sorted.includes(preferredProfile) &&
+    !isProfileInCooldown(store, preferredProfile)
+  ) {
     return [preferredProfile, ...sorted.filter((e) => e !== preferredProfile)];
   }
 

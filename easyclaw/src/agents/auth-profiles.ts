@@ -9,6 +9,12 @@ export { formatAuthDoctorHint } from "./auth-profiles/doctor.js";
 export { resolveApiKeyForProfile } from "./auth-profiles/oauth.js";
 export { resolveAuthProfileEligibility, resolveAuthProfileOrder } from "./auth-profiles/order.js";
 export { resolveAuthStorePathForDisplay } from "./auth-profiles/paths.js";
+export type {
+  AccountPreferenceSource,
+  AccountSelection,
+  SelectAuthProfileParams,
+} from "./auth-profiles/select.js";
+export { selectAuthProfile } from "./auth-profiles/select.js";
 export {
   dedupeProfileIds,
   listProfilesForProvider,

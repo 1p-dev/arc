@@ -1,0 +1,133 @@
+import { describe, expect, it } from "vitest";
+import { selectAuthProfile } from "./select.js";
+import type { AuthProfileStore } from "./types.js";
+
+const HOUR = 60 * 60 * 1000;
+
+/**
+ * Two anthropic accounts in an explicit order so the test controls which is
+ * "first". `cooled` lists the accounts whose `usageCooldownUntil` is set an hour
+ * out, so `isProfileInCooldown` benches them without touching eligibility.
+ */
+function makeStore(cooled: string[] = []): AuthProfileStore {
+  const now = Date.now();
+  const usageStats: NonNullable<AuthProfileStore["usageStats"]> = {};
+  for (const id of cooled) {
+    usageStats[id] = { usageCooldownUntil: now + HOUR, usageCooldownReason: "rate-limit-burst" };
+  }
+  return {
+    version: 1,
+    profiles: {
+      "anthropic:default": { type: "api_key", provider: "anthropic", key: "sk-a" },
+      "anthropic:work": { type: "api_key", provider: "anthropic", key: "sk-b" },
+    },
+    order: { anthropic: ["anthropic:default", "anthropic:work"] },
+    usageStats,
+  };
+}
+
+describe("selectAuthProfile", () => {
+  it("picks the first available account when there is no preference", () => {
+    const sel = selectAuthProfile({ store: makeStore(), provider: "anthropic" });
+    expect(sel.profileId).toBe("anthropic:default");
+    expect(sel.allInCooldown).toBe(false);
+    expect(sel.isProbe).toBe(false);
+    expect(sel.yieldedFromPin).toBeUndefined();
+  });
+
+  it("honours a healthy preferred account", () => {
+    const sel = selectAuthProfile({
+      store: makeStore(),
+      provider: "anthropic",
+      preferredProfile: "anthropic:work",
+      preferredSource: "user",
+    });
+    expect(sel.profileId).toBe("anthropic:work");
+    expect(sel.yieldedFromPin).toBeUndefined();
+  });
+
+  it("YIELDS a cooled user pin to a healthy sibling and records the yield", () => {
+    const sel = selectAuthProfile({
+      store: makeStore(["anthropic:work"]),
+      provider: "anthropic",
+      preferredProfile: "anthropic:work",
+      preferredSource: "user",
+    });
+    expect(sel.profileId).toBe("anthropic:default");
+    expect(sel.yieldedFromPin).toBe("anthropic:work");
+    expect(sel.allInCooldown).toBe(false);
+  });
+
+  it("yields a cooled AUTO preference without recording a pin-yield (no user notice)", () => {
+    const sel = selectAuthProfile({
+      store: makeStore(["anthropic:work"]),
+      provider: "anthropic",
+      preferredProfile: "anthropic:work",
+      preferredSource: "auto",
+    });
+    expect(sel.profileId).toBe("anthropic:default");
+    expect(sel.yieldedFromPin).toBeUndefined();
+  });
+
+  it("skips an account in the exclude set (rotation)", () => {
+    const sel = selectAuthProfile({
+      store: makeStore(),
+      provider: "anthropic",
+      exclude: new Set(["anthropic:default"]),
+    });
+    expect(sel.profileId).toBe("anthropic:work");
+  });
+
+  it("signals all-in-cooldown without a probe when probing is not allowed", () => {
+    const sel = selectAuthProfile({
+      store: makeStore(["anthropic:default", "anthropic:work"]),
+      provider: "anthropic",
+      preferredProfile: "anthropic:work",
+      preferredSource: "user",
+    });
+    expect(sel.allInCooldown).toBe(true);
+    expect(sel.isProbe).toBe(false);
+    // The probe target stays on the user's pin even though it is cooled.
+    expect(sel.profileId).toBe("anthropic:work");
+  });
+
+  it("returns the pinned account as a one-shot probe when all are cooled and probing is allowed", () => {
+    const sel = selectAuthProfile({
+      store: makeStore(["anthropic:default", "anthropic:work"]),
+      provider: "anthropic",
+      preferredProfile: "anthropic:work",
+      preferredSource: "user",
+      allowCooldownProbe: true,
+    });
+    expect(sel.allInCooldown).toBe(true);
+    expect(sel.isProbe).toBe(true);
+    expect(sel.profileId).toBe("anthropic:work");
+  });
+
+  it("returns no account when the provider has no eligible profiles", () => {
+    const sel = selectAuthProfile({ store: makeStore(), provider: "groq" });
+    expect(sel.profileId).toBeUndefined();
+    expect(sel.order).toEqual([]);
+  });
+
+  it("returns no account when the exclude set covers every candidate (exhausted)", () => {
+    const sel = selectAuthProfile({
+      store: makeStore(),
+      provider: "anthropic",
+      exclude: new Set(["anthropic:default", "anthropic:work"]),
+    });
+    expect(sel.profileId).toBeUndefined();
+    expect(sel.allInCooldown).toBe(false);
+  });
+
+  it("ignores a preferred account that does not belong to the provider", () => {
+    const sel = selectAuthProfile({
+      store: makeStore(),
+      provider: "anthropic",
+      preferredProfile: "openai:default",
+      preferredSource: "user",
+    });
+    expect(sel.profileId).toBe("anthropic:default");
+    expect(sel.yieldedFromPin).toBeUndefined();
+  });
+});

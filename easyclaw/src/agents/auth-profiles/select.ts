@@ -1,0 +1,134 @@
+import type { OpenClawConfig } from "../../config/config.js";
+import { resolveAuthProfileOrder } from "./order.js";
+import type { AuthProfileStore } from "./types.js";
+import { isProfileInCooldown } from "./usage.js";
+
+/**
+ * Where the preferred account came from. A `"user"` preference is an explicit
+ * pin (e.g. `/model`); an `"auto"` preference is the rotation's own sticky
+ * choice. Neither is a hard lock -- both YIELD to cooldown (operator decision:
+ * a pinned-but-cooled account rotates to a healthy sibling and recovers when its
+ * cooldown expires).
+ */
+export type AccountPreferenceSource = "user" | "auto";
+
+export interface AccountSelection {
+  /** The chosen account, or `undefined` when the provider has no eligible profiles. */
+  profileId: string | undefined;
+  /**
+   * True when every eligible (non-excluded) account is in cooldown. The caller
+   * decides what to do: probe the chosen account (`isProbe`) or fail over to
+   * another model.
+   */
+  allInCooldown: boolean;
+  /**
+   * True only when `allInCooldown` AND the caller allowed a last-resort probe:
+   * `profileId` is a cooled account returned deliberately as a single best-effort
+   * attempt rather than hard-failing. Never set unless `allowCooldownProbe`.
+   */
+  isProbe: boolean;
+  /**
+   * Set to the preferred account when a `"user"` pin was passed over because it
+   * was cooled and a healthy sibling was used instead. Drives the rotate notice.
+   * Only ever set for a `"user"` preference, never `"auto"`.
+   */
+  yieldedFromPin?: string;
+  /**
+   * The full cooldown-aware candidate order this decision was taken from
+   * (available first, cooled last), minus any excluded accounts.
+   */
+  order: string[];
+}
+
+export interface SelectAuthProfileParams {
+  cfg?: OpenClawConfig;
+  store: AuthProfileStore;
+  provider: string;
+  /**
+   * The session/user preferred account. A PREFERENCE that yields to cooldown,
+   * never a hard lock.
+   */
+  preferredProfile?: string;
+  /** Where `preferredProfile` came from. Defaults to `"auto"`. */
+  preferredSource?: AccountPreferenceSource;
+  /**
+   * Accounts already tried this run, excluded from selection (rotation). The
+   * selector picks the next eligible account not in this set.
+   */
+  exclude?: ReadonlySet<string>;
+  /**
+   * When every eligible account is cooled, allow returning ONE cooled account as
+   * a best-effort probe (`isProbe`) instead of signalling hard failure. The
+   * caller is responsible for the reason-gating + once-per-run throttle (see
+   * `failover-policy.ts`); this flag is the already-gated verdict.
+   */
+  allowCooldownProbe?: boolean;
+  now?: number;
+}
+
+/**
+ * THE single cooldown-aware account selector. Every place that chooses which
+ * auth profile (account) of a provider to dispatch on funnels through here:
+ * the runner's initial pick + in-run rotation, the session sticky-pin resolver,
+ * and the model-fallback availability gate. Centralising it means the cooldown
+ * rule -- and the "pin is a preference, not a bypass" rule -- live in exactly
+ * one place instead of being re-implemented (and drifting) per caller.
+ *
+ * Pure: reads the in-memory store, returns a decision, performs no I/O and reads
+ * no wall clock beyond the injectable `now`. (`resolveAuthProfileOrder` clears
+ * expired cooldowns on the store as a benign, idempotent side effect.)
+ */
+export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelection {
+  const {
+    cfg,
+    store,
+    provider,
+    preferredProfile,
+    preferredSource = "auto",
+    exclude,
+    allowCooldownProbe = false,
+    now,
+  } = params;
+  const ts = now ?? Date.now();
+
+  // Cooldown-aware order: available accounts first, cooled ones last. We do NOT
+  // pass `preferredProfile` to the ordering primitive -- preference is applied
+  // here, cooldown-aware, so a cooled pin can never jump ahead of a healthy
+  // account (closes the order.ts preferred-to-front leak for this path).
+  const fullOrder = resolveAuthProfileOrder({ cfg, store, provider });
+  const order =
+    exclude && exclude.size > 0 ? fullOrder.filter((id) => !exclude.has(id)) : fullOrder;
+
+  if (order.length === 0) {
+    return { profileId: undefined, allInCooldown: false, isProbe: false, order };
+  }
+
+  const available = order.filter((id) => !isProfileInCooldown(store, id, ts));
+  const preferredEligible = Boolean(preferredProfile && order.includes(preferredProfile));
+
+  // 1. Preferred account is healthy -> honour the preference.
+  if (preferredEligible && available.includes(preferredProfile as string)) {
+    return { profileId: preferredProfile, allInCooldown: false, isProbe: false, order };
+  }
+
+  // 2. A healthy account exists -> use the best one. If we passed over a cooled
+  //    USER pin to get here, record the yield so the runner can surface a notice.
+  if (available.length > 0) {
+    const chosen = available[0];
+    const yieldedFromPin =
+      preferredEligible && preferredSource === "user" && preferredProfile !== chosen
+        ? preferredProfile
+        : undefined;
+    return { profileId: chosen, allInCooldown: false, isProbe: false, yieldedFromPin, order };
+  }
+
+  // 3. Every eligible account is cooled. Prefer the pinned one as the probe
+  //    target so a best-effort attempt stays on the user's choice.
+  const probeTarget = preferredEligible ? (preferredProfile as string) : order[0];
+  return {
+    profileId: probeTarget,
+    allInCooldown: true,
+    isProbe: allowCooldownProbe,
+    order,
+  };
+}
