@@ -6,7 +6,7 @@ import {
   indexAccountCooldowns,
   loadProviderCooldowns,
 } from "@/gateway/providerUsage";
-import { buildHeaderChips, cooldownForChip, maskEmail } from "./Layout";
+import { buildHeaderChips, cooldownForChip } from "./Layout";
 
 const z = () => ({ totalTokens: 0, sessionCount: 0 });
 
@@ -18,18 +18,10 @@ const claudeSnap = (over: Partial<ProviderUsageSnapshot>): ProviderUsageSnapshot
 });
 
 describe("buildHeaderChips (per-account header fan-out)", () => {
-  it("renders one Claude chip per account, masked labels, profileId keys", () => {
+  it("renders one Claude chip per account, keyed by profileId (no email labels)", () => {
     const providers = [
-      claudeSnap({
-        profileId: "anthropic:default",
-        accountLabel: "primary@example.com",
-        windows: [{ label: "5h", usedPercent: 42 }],
-      }),
-      claudeSnap({
-        profileId: "anthropic:work",
-        accountLabel: "work@acme.io",
-        windows: [{ label: "5h", usedPercent: 7 }],
-      }),
+      claudeSnap({ profileId: "anthropic:default", windows: [{ label: "5h", usedPercent: 42 }] }),
+      claudeSnap({ profileId: "anthropic:work", windows: [{ label: "5h", usedPercent: 7 }] }),
     ];
     const accounts: ProviderAccountsMap = {
       byProvider: {},
@@ -42,28 +34,18 @@ describe("buildHeaderChips (per-account header fan-out)", () => {
     const chips = buildHeaderChips({ providers, accounts, ollamaTokens: null, grokTokens: null });
     const claude = chips.filter((c) => c.family === "Claude");
 
+    // Two chips, one per account, distinguished by profileId (the React key) --
+    // the account itself is carried for the dropdown, but no email is shown on
+    // the chip.
     expect(claude).toHaveLength(2);
     expect(claude.map((c) => c.key).sort()).toEqual(["anthropic:default", "anthropic:work"]);
-    expect(claude.find((c) => c.profileId === "anthropic:default")?.accountLabel).toBe("p•••@example.com");
-    expect(claude.find((c) => c.profileId === "anthropic:work")?.accountLabel).toBe("w•••@acme.io");
+    expect(claude.find((c) => c.profileId === "anthropic:work")?.account?.email).toBe("work@acme.io");
 
     // No zero-state placeholders: families/providers with no usage yet (ChatGPT,
-    // Ollama, Grok here) contribute NO chips -- they fade in only when available.
+    // Ollama, Grok here) contribute NO chips -- they bounce in only when available.
     expect(chips.filter((c) => c.family === "ChatGPT")).toHaveLength(0);
     expect(chips.filter((c) => c.family === "Ollama")).toHaveLength(0);
     expect(chips.filter((c) => c.family === "Grok")).toHaveLength(0);
-  });
-
-  it("a single account keeps the clean, unlabelled look", () => {
-    const chips = buildHeaderChips({
-      providers: [claudeSnap({ profileId: "anthropic:default", accountLabel: "solo@example.com" })],
-      accounts: null,
-      ollamaTokens: null,
-      grokTokens: null,
-    });
-    const claude = chips.filter((c) => c.family === "Claude");
-    expect(claude).toHaveLength(1);
-    expect(claude[0]?.accountLabel).toBeUndefined();
   });
 
   it("no usage yet -> NO chips (nothing renders until indicators are available)", () => {
@@ -130,13 +112,5 @@ describe("per-account cooldown (driven through the cooldowns.list RPC)", () => {
     await clearAccountCooldown(gw, "anthropic:work");
 
     expect(calls).toEqual([{ method: "cooldowns.clear", params: { profileId: "anthropic:work" } }]);
-  });
-});
-
-describe("maskEmail", () => {
-  it("masks the local part, leaves non-emails and empties alone", () => {
-    expect(maskEmail("dave@gmail.com")).toBe("d•••@gmail.com");
-    expect(maskEmail(undefined)).toBeUndefined();
-    expect(maskEmail("Claude Pro")).toBe("Claude Pro");
   });
 });

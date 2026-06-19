@@ -542,22 +542,10 @@ export function cooldownForChip(
   return profileId ? (cooldowns[profileId] ?? null) : null;
 }
 
-/** Mask an email for the topbar chip: keep the first character + domain, e.g.
- *  `dave@gmail.com` -> `d•••@gmail.com`. Falls back to the raw value if it
- *  isn't an email (so a plan label / org name still shows). */
-export function maskEmail(value?: string | null): string | undefined {
-  if (!value) return undefined;
-  const at = value.indexOf("@");
-  if (at <= 0) return value;
-  return `${value.slice(0, 1)}•••${value.slice(at)}`;
-}
-
 export type HeaderChip = {
   key: string;
   /** Provider-family name -- drives the glyph, status link and cooldown lookup. */
   family: "Claude" | "ChatGPT" | "Ollama" | "Grok";
-  /** Masked account label, shown only when a family has more than one account. */
-  accountLabel?: string;
   profileId?: string;
   provider: ProviderUsageSnapshot | null;
   percents: number[];
@@ -569,12 +557,12 @@ export type HeaderChip = {
 /**
  * Build the header usage chips: one per connected account for the OAuth
  * subscription families (Claude / ChatGPT) -- the gateway emits one usage
- * snapshot per account, each carrying a `profileId`. Each becomes a chip,
- * labelled by masked email ONLY when a family has more than one account (a
- * single account keeps the clean, unlabelled look). A family with no snapshot
- * yet gets one placeholder chip so the topbar shape stays stable before usage
- * loads. Ollama / Grok aren't rate-limit providers (no snapshot), so they stay a
- * single token-aggregate chip each with no account concept.
+ * snapshot per account, each carrying a `profileId`. Each becomes a chip; the
+ * chips are deliberately unlabelled (the account is shown in the dropdown), so
+ * multiple accounts of one provider read as a tight cluster of usage numbers.
+ * A family with no snapshot contributes no chip. Ollama / Grok aren't rate-limit
+ * providers (no snapshot), so they stay a single token-aggregate chip each with
+ * no account concept.
  *
  * Pure (no hooks) so the per-account fan-out can be unit-tested directly.
  */
@@ -587,11 +575,10 @@ export function buildHeaderChips(args: {
   const { providers, accounts, ollamaTokens, grokTokens } = args;
 
   // A family contributes a chip ONLY for the accounts whose usage snapshot has
-  // arrived -- no zero-state placeholder. The chip fades in when it appears.
+  // arrived -- no zero-state placeholder. The chip zooms in when it appears.
   const familyChips = (family: "Claude" | "ChatGPT"): HeaderChip[] => {
     const ids = CHIP_PROVIDER_IDS[family] ?? [];
     const snaps = providers.filter((p) => ids.includes(p.provider));
-    const showLabels = snaps.length > 1;
     return snaps.map((snap) => {
       const account = snap.profileId
         ? (accounts?.byProfile[snap.profileId] ?? null)
@@ -601,7 +588,6 @@ export function buildHeaderChips(args: {
         key: snap.profileId ?? `${family}:${snap.provider}`,
         family,
         profileId: snap.profileId,
-        accountLabel: showLabels ? maskEmail(snap.accountLabel ?? account?.email) : undefined,
         provider: snap,
         percents,
         max: percents.length > 0 ? Math.max(...percents) : 0,
@@ -635,8 +621,8 @@ function HeaderUsageIndicator() {
   const providers = providerData?.providers ?? [];
 
   // No pre-data placeholder / session-token panel: each indicator is built only
-  // once its own usage is available, and fades itself in on mount (the chip's
-  // `animate-in fade-in` in ProviderUsageDropdown). Render nothing until then.
+  // once its own usage is available, and zooms itself in on mount (the chip's
+  // zoom-in animation in ProviderUsageDropdown). Render nothing until then.
   const chips = buildHeaderChips({
     providers,
     accounts: accounts ?? null,
@@ -648,12 +634,11 @@ function HeaderUsageIndicator() {
   }
 
   return (
-    <div className="flex items-stretch gap-3">
+    <div className="flex items-stretch gap-0.5">
       {chips.map((c) => (
         <ProviderUsageDropdown
           key={c.key}
           name={c.family}
-          accountLabel={c.accountLabel}
           percents={c.percents}
           max={c.max}
           provider={c.provider}
@@ -668,7 +653,6 @@ function HeaderUsageIndicator() {
 
 function ProviderUsageDropdown({
   name,
-  accountLabel,
   percents,
   max,
   provider,
@@ -678,10 +662,6 @@ function ProviderUsageDropdown({
   clients,
 }: {
   name: string;
-  /** Masked per-account label (e.g. `d•••@gmail.com`) shown under the chip when
-   *  a provider family has more than one connected account. Disambiguates the
-   *  two chips; the glyph/status link still key off the family `name`. */
-  accountLabel?: string;
   percents: number[];
   max: number;
   provider: ProviderUsageSnapshot | null;
@@ -750,15 +730,27 @@ function ProviderUsageDropdown({
   const isOllama = /ollama/i.test(name);
   const isGrok = /grok|xai/i.test(name);
   return (
-    // Each indicator fades itself in (200ms) when it first mounts -- i.e. when
-    // its usage becomes available -- instead of any pre-data placeholder.
-    <div className="relative animate-in fade-in duration-200" ref={triggerRef}>
+    // Each indicator zooms itself in when it first mounts -- i.e. when its usage
+    // becomes available -- instead of any pre-data placeholder.
+    <div className="relative animate-in fade-in zoom-in-90 duration-200" ref={triggerRef}>
       <button
         type="button"
-        className={`flex flex-col items-center justify-center gap-1 cursor-pointer transition-opacity select-none px-2.5 h-full ${open ? "bg-card text-foreground" : "hover:opacity-80"}`}
+        className={`flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-opacity select-none px-1.5 h-full ${open ? "bg-card text-foreground" : "hover:opacity-80"}`}
         onClick={() => {
           const rect = triggerRef.current?.getBoundingClientRect();
-          setAnchor(rect ? { top: rect.bottom, right: window.innerWidth - rect.right } : null);
+          // Lock the panel to the HEADER's actual bottom edge, not the chip's.
+          // The chip stretches to the header CONTENT box, so its rect.bottom sits
+          // a pixel above the topbar's border-b -- anchoring there left the border
+          // showing as a seam. The header element's border-box bottom is the true
+          // visual bottom, so the panel's borderless top tucks flush against it.
+          const headerBottom = triggerRef.current
+            ?.closest("header")
+            ?.getBoundingClientRect().bottom;
+          setAnchor(
+            rect
+              ? { top: Math.round(headerBottom ?? rect.bottom), right: window.innerWidth - rect.right }
+              : null,
+          );
           setOpen((v) => !v);
         }}
         title={cooled ? `${name} paused — over its limit; routing around it until it resets` : name}
@@ -809,24 +801,18 @@ function ProviderUsageDropdown({
             // not by recolouring the number (brand colour can clash with the bar).
             return (
               <div
-                className={`text-sm font-bold tabular-nums ${open ? "text-foreground" : "text-[hsl(var(--topbar-icon-color))]"}`}
+                className={`text-xs font-bold tabular-nums tracking-tight leading-none ${open ? "text-foreground" : "text-[hsl(var(--topbar-icon-color))]"}`}
               >
                 {dayTokens > 0 ? formatTokenCount(dayTokens) : "·"}
               </div>
             );
           })()
         ) : (
-          <div className={`text-sm font-bold tabular-nums ${cooled ? "text-red-500 line-through decoration-2" : tokenUsage && tokenUsage.day.totalTokens > 0 ? (open ? "text-foreground" : "text-[hsl(var(--topbar-icon-color))]") : usageColor(max)}`}>
+          <div className={`text-xs font-bold tabular-nums tracking-tight leading-none ${cooled ? "text-red-500 line-through decoration-2" : tokenUsage && tokenUsage.day.totalTokens > 0 ? (open ? "text-foreground" : "text-[hsl(var(--topbar-icon-color))]") : usageColor(max)}`}>
             {tokenUsage && tokenUsage.day.totalTokens > 0
               ? formatTokenCount(tokenUsage.day.totalTokens)
               : percents.join("-")}
           </div>
-        )}
-        {/* Per-account label (masked email), only when a family has 2+ accounts. */}
-        {accountLabel && (
-          <span className="max-w-[72px] truncate text-[9px] leading-none text-[hsl(var(--topbar-icon-color))] opacity-70">
-            {accountLabel}
-          </span>
         )}
       </button>
 
@@ -1797,7 +1783,7 @@ export default function Layout() {
            * stacked text since the numbers themselves are the content, not
            * a badge on an icon button.
            */}
-          <div className="hidden md:flex items-stretch self-stretch gap-5 text-sm">
+          <div className="hidden md:flex items-stretch self-stretch gap-0.5 text-sm">
             <HeaderUsageIndicator />
             <GatewayClientsChip />
           </div>
