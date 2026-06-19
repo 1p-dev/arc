@@ -335,6 +335,15 @@ no further activity for 15 min), then `task_retry` is the right move
 - **Never assign worker tasks to `main`.** `main` is the operator chat agent;
   it loads tools and chats instead of producing the deliverable. Excluded
   from worker routing entirely.
+- **Never assign worker tasks to a sandboxed / customer-facing agent.**
+  These show up in `agent_inspect` with `sandbox: true` -- they are
+  public/jailed (concierge, support, channel-only bots) and run with a
+  tight exclusive allowlist (no shell, no workspace browse, no agent
+  control). Assigning them to internal work produces an immediate fail
+  with no tools to do anything. `context_search` action=`agents` already
+  filters them out of routing results; `agent_inspect`'s full list still
+  shows them so you can recognise them -- check the `sandbox` flag before
+  picking.
 - Call `skills_search` for the work; include the matching skill in the spawn
   prompt: "Read the `<skill>` skill before starting." Skills compound; skip
   them and the worker spends tokens rediscovering basics.

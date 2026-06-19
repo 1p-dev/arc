@@ -920,6 +920,7 @@ async function searchAgentsProvider(
   keywords: string,
 ): Promise<UnifiedResult[]> {
   const { tokenise, SYNONYMS } = await import("../forge-templates.js");
+  const { isAgentSandboxed } = await import("../agent-sandbox.js");
   const profiles = getAllAgentProfiles();
   if (profiles.length === 0) return [];
 
@@ -928,7 +929,15 @@ async function searchAgentsProvider(
 
   const scored: Array<{ profile: AgentProfile; score: number }> = [];
   for (const p of profiles) {
+    // Don't surface coordinators/orchestrators as work targets.
     if (p.role === "coordinator" || p.role === "orchestrator") continue;
+    // Don't surface sandboxed (public/customer-facing) agents as work
+    // targets either. They run with a tight exclusive allowlist (no
+    // shell, no workspace browse) -- assigning them produces an
+    // immediate fail. The signal is still visible in `agent_inspect`
+    // (full profile) so the operator can configure them, but routing
+    // searches treat them as "not an option".
+    if (isAgentSandboxed(p.agentId)) continue;
     const score = scoreAgent(p, tokens, SYNONYMS);
     if (score > 0) scored.push({ profile: p, score });
   }
