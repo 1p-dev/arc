@@ -53,6 +53,11 @@ function collectTopLevelPublicSurfaceEntries(pluginDir) {
       if (
         normalizedName.endsWith(".d.ts") ||
         normalizedName.includes(".test.") ||
+        // ".test-helpers.ts" does not contain ".test." (it is ".test-"), so it
+        // would otherwise slip through and ship as a build entry (the leaked
+        // extensions/google/google-shared.test-helpers.js). Catch the helper
+        // naming explicitly.
+        normalizedName.includes("test-helper") ||
         normalizedName.includes(".spec.") ||
         normalizedName.includes(".fixture.") ||
         normalizedName.includes(".snap")

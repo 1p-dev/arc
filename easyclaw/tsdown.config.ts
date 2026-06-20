@@ -76,6 +76,12 @@ function nodeBuildConfig(config: UserConfig): UserConfig {
     env,
     fixedExtension: false,
     platform: "node",
+    // Minify the shipped bundle: strip whitespace/comments, drop dead code, and
+    // mangle identifiers. rolldown/oxc exposes no keep-names option, so function
+    // and class identifiers are mangled too (stack traces show mangled names).
+    // This is for IP protection, not size. Set EASY_NO_MINIFY=1 for a readable
+    // build when you need to debug a production stack trace.
+    minify: process.env.EASY_NO_MINIFY === "1" ? false : true,
     inputOptions: buildInputOptions,
   };
 }
@@ -113,7 +119,10 @@ function buildCoreDistEntries(): Record<string, string> {
   return {
     index: "src/index.ts",
     entry: "src/entry.ts",
-    // Ensure this module is bundled as an entry so legacy CLI shims can resolve its exports.
+    // Stable named entry for the legacy daemon CLI surface. External / self-update
+    // consumers import dist/cli/daemon-cli.js by path and rely on these named
+    // exports. An entry preserves the real export names even under minify (unlike a
+    // shared chunk's short aliases), so no post-build name reconstruction is needed.
     "cli/daemon-cli": "src/cli/daemon-cli.ts",
     // Ensure memory-cli is a stable entry so the runtime tools plugin can import
     // it by a deterministic path instead of a content-hashed chunk name.
