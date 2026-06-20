@@ -8,7 +8,9 @@ export type EntityType =
   | "workspace"
   | "session"
   | "job"
-  | "cron";
+  | "cron"
+  | "flow"
+  | "flowProvider";
 
 export interface Selection {
   agents?: "all" | string[];
@@ -18,6 +20,8 @@ export interface Selection {
   sessions?: "all" | string[];
   jobs?: "all" | string[];
   crons?: "all" | string[];
+  flows?: "all" | string[];
+  flowProviders?: "all" | string[];
 }
 
 export interface ExportFlags {

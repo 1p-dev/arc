@@ -31,6 +31,33 @@ describe("method scope resolution", () => {
   it("returns empty scopes for unknown methods", () => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod("totally.unknown.method")).toEqual([]);
   });
+
+  it.each([
+    ["backup.export.status", ["operator.read"]],
+    ["backup.export.list", ["operator.read"]],
+    ["backup.import.status", ["operator.read"]],
+    ["backup.audit.list", ["operator.read"]],
+    ["backup.export.start", ["operator.write"]],
+    ["backup.export.delete", ["operator.write"]],
+    ["backup.export.rerun", ["operator.write"]],
+    ["backup.import.create", ["operator.write"]],
+    // import.preview is a WRITE: it extracts the archive to disk + flips status.
+    ["backup.import.preview", ["operator.write"]],
+    ["backup.import.apply", ["operator.write"]],
+    ["backup.import.cancel", ["operator.write"]],
+  ])("classifies backup method %s", (method, expected) => {
+    expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(expected);
+  });
+
+  it("allows a read-only operator to read backups but not write them", () => {
+    expect(authorizeOperatorScopesForMethod("backup.export.list", ["operator.read"])).toEqual({
+      allowed: true,
+    });
+    expect(authorizeOperatorScopesForMethod("backup.import.preview", ["operator.read"])).toEqual({
+      allowed: false,
+      missingScope: "operator.write",
+    });
+  });
 });
 
 describe("operator scope authorization", () => {

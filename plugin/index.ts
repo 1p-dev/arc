@@ -133,6 +133,16 @@ import { registerSiteSettingsRpc } from "./src/site-settings.js";
 import { registerAgentUsageRpc } from "./src/rpc/agent-usage.js";
 import { getBuildInfo } from "./src/build-info.js";
 import { bootTime, bootTimeSync, bootRun } from "./src/boot/boot-profiler.js";
+// Backup / Restore — selective export/import. Static imports so the gateway
+// methods register SYNCHRONOUSLY inside register() (see the registration block
+// below). Registering them via a deferred bootRun lost the race against the
+// gateway's one-time handler-map snapshot, which is why backup.* surfaced as
+// "unknown method". Keep these eager.
+import { configureSkillRoots } from "./src/backup/pack.js";
+import { configureSkillApplyRoot } from "./src/backup/apply.js";
+import { registerBackupGatewayMethods } from "./src/backup/gateway.js";
+import { startBackupTtlCleaner } from "./src/backup/ttl-cleaner.js";
+import { resolveSkillsDirCandidates } from "./src/skills-sync.js";
 const teamOrchestration = {
   id: "team-orchestration",
   name: "Job Orchestration",
@@ -461,29 +471,20 @@ const teamOrchestration = {
     registerOnboardRpcs(api, stateDir);
 
     // --- Backup / Restore ---
-    // Guarded: the backup gateway methods land in the shared gateway registry
-    // (re-registration is a deduped no-op warning) and startBackupTtlCleaner is
-    // a process-global timer, so wiring once per process is correct. Without the
-    // guard the 5 dynamic imports + wiring repeated on every re-register.
-    if (!(globalThis as any).__backupWired) {
-      (globalThis as any).__backupWired = true;
-      void bootRun("backup:wire", async () => {
+    // Gateway methods register SYNCHRONOUSLY in the rpc-registration block below
+    // (next to registerJobRpcs) so they land in the shared handler map BEFORE the
+    // gateway snapshots it. Registering them via a deferred bootRun is what caused
+    // backup.* to surface as "unknown method": the snapshot was taken first.
+    // Only the process-global TTL reaper timer is deferred here — it is not a
+    // gateway handler, so it has no ordering constraint against that snapshot.
+    if (!(globalThis as any).__backupTtlStarted) {
+      (globalThis as any).__backupTtlStarted = true;
+      void bootRun("backup:ttl", async () => {
         try {
-          const { configureSkillRoots } = await import("./src/backup/pack.js");
-          const { configureSkillApplyRoot } = await import("./src/backup/apply.js");
-          const { registerBackupGatewayMethods } = await import("./src/backup/gateway.js");
-          const { startBackupTtlCleaner } = await import("./src/backup/ttl-cleaner.js");
-          const { resolveSkillsDirCandidates } = await import("./src/skills-sync.js");
-          const syncedSkillsDir = nodePath.join(os.homedir(), ".openclaw", "skills");
-          const bundledSkillDirs = resolveSkillsDirCandidates();
-          configureSkillRoots([syncedSkillsDir, ...bundledSkillDirs]);
-          configureSkillApplyRoot(syncedSkillsDir);
-          registerBackupGatewayMethods(api, { platformVersion: getBuildInfo().commit });
           startBackupTtlCleaner();
-          api.logger?.info?.("[backup] gateway methods registered, TTL cleaner started");
         } catch (err) {
-          api.logger?.warn?.(
-            `backup module wiring failed: ${err instanceof Error ? err.message : String(err)}`,
+          api.logger?.error?.(
+            `[backup] TTL cleaner start failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
           );
         }
       });
@@ -549,6 +550,22 @@ const teamOrchestration = {
     // observe.* — trace viewer surface over the prompt-capture data already
     // written to disk by hooks/llm-capture.ts. Powers the /observe UI page.
     registerObserveRpcs(api);
+
+    // backup.* — selective export/import. MUST be synchronous (here, not in a
+    // deferred bootRun) so the handlers land in the registry before the gateway
+    // takes its one-time handler-map snapshot. registerGatewayMethod dedups a
+    // re-register, so running this on every register() pass is safe.
+    try {
+      const syncedSkillsDir = nodePath.join(os.homedir(), ".openclaw", "skills");
+      configureSkillRoots([syncedSkillsDir, ...resolveSkillsDirCandidates()]);
+      configureSkillApplyRoot(syncedSkillsDir);
+      registerBackupGatewayMethods(api, { platformVersion: getBuildInfo().commit });
+      api.logger?.info?.("[backup] gateway methods registered");
+    } catch (err) {
+      api.logger?.error?.(
+        `[backup] gateway method registration failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
+      );
+    }
     });
   },
 };

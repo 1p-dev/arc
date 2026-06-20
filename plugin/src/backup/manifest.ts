@@ -13,7 +13,9 @@ export type EntityType =
   | "workspace"
   | "session"
   | "job"
-  | "cron";
+  | "cron"
+  | "flow"
+  | "flowProvider";
 
 export interface Selection {
   agents?: "all" | string[];
@@ -23,7 +25,26 @@ export interface Selection {
   sessions?: "all" | string[];
   jobs?: "all" | string[];
   crons?: "all" | string[];
+  flows?: "all" | string[];
+  flowProviders?: "all" | string[];
 }
+
+/**
+ * The single source of truth mapping each entity type to its `Selection` key.
+ * deps.ts drives selection expansion from this (so a new type can't be silently
+ * dropped) and validates that every key in an incoming selection is known.
+ */
+export const SELECTION_KEY_BY_TYPE = {
+  agent: "agents",
+  skill: "skills",
+  settings: "settings",
+  workspace: "workspaces",
+  session: "sessions",
+  job: "jobs",
+  cron: "crons",
+  flow: "flows",
+  flowProvider: "flowProviders",
+} as const satisfies Record<EntityType, keyof Selection>;
 
 export interface ExportFlags {
   includeDependencies: boolean;

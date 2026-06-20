@@ -13,11 +13,15 @@
 
 import { readdirSync, statSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { getDb, sqlParams } from "../db.js";
 import type { EntityType, ManifestEntity } from "./manifest.js";
 import { depId } from "./manifest.js";
+import { redactSecrets } from "./redact.js";
 import { sha256Buffer, type ZipPartWriter } from "./zip-stream.js";
+import { listFlows, type FlowSummary } from "../flowList.js";
+import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
+import { getFlowProvider, listFlowProviders } from "../flowProviderRegistry.js";
 
 /** Yield control to the event loop so we don't block for seconds. */
 const yieldTick = () => new Promise<void>((r) => setImmediate(r));
@@ -35,10 +39,11 @@ export interface ListedEntity {
 
 export interface EntityPacker {
   readonly type: EntityType;
-  /** Enumerate entities for this type. `"all"` returns everything. */
-  list(selection: "all" | string[]): ListedEntity[];
+  /** Enumerate entities for this type. `"all"` returns everything. May be
+   *  async (flows enumerate from disk). */
+  list(selection: "all" | string[]): ListedEntity[] | Promise<ListedEntity[]>;
   /** Compute direct dependency ids for the given entity (type-prefixed). */
-  deps(id: string): string[];
+  deps(id: string): string[] | Promise<string[]>;
   /**
    * Write the entity's files into the zip via ctx.writer and return a
    * manifest entry for its primary file. Additional supporting files may
@@ -117,8 +122,6 @@ export async function* walkFilesAsync(
 // Skill packer: pure file copy from plugin/skills/<id>/ and skill-data/<id>/
 // ---------------------------------------------------------------------------
 
-import { homedir } from "node:os";
-
 const PLUGIN_SKILLS_DIRS = [
   // Both locations are searched; the first hit wins for listing/deps.
   // Runtime path of the built plugin is not known here, so we probe
@@ -190,6 +193,9 @@ export const skillPacker: EntityPacker = {
     let primaryBytes = 0;
     let anyFile = false;
     for await (const f of walkFilesAsync(dir)) {
+      // Same redaction gate every other file-tree packer applies: never ship a
+      // secret-named file (.env, *.pem, credentials, ...) without includeSecrets.
+      if (!ctx.includeSecrets && isSecretPath(f.relPath)) continue;
       const entryName = `${basePath}/${f.relPath}`;
       await ctx.writer.appendFile(f.absPath, entryName);
       anyFile = true;
@@ -298,8 +304,8 @@ export const jobPacker: EntityPacker = {
     if (!bundle) {
       throw new Error(`job not found: ${id}`);
     }
-    const json = JSON.stringify(bundle, null, 2);
-    const buf = Buffer.from(json, "utf-8");
+    const payload = ctx.includeSecrets ? bundle : redactSecrets(bundle);
+    const buf = Buffer.from(JSON.stringify(payload, null, 2), "utf-8");
     const path = `jobs/${id}/bundle.json`;
     await ctx.writer.append(path, buf);
     return {
@@ -309,7 +315,7 @@ export const jobPacker: EntityPacker = {
       path,
       sha256: sha256Buffer(buf),
       bytes: buf.length,
-      deps: this.deps(id),
+      deps: await this.deps(id),
       partNumber: ctx.writer.openPartNumber,
     };
   },
@@ -368,8 +374,8 @@ export const workspacePacker: EntityPacker = {
       throw new Error(`workspace not found: ${id}`);
     }
     // 1. Metadata row.
-    const metaJson = JSON.stringify(ws, null, 2);
-    const metaBuf = Buffer.from(metaJson, "utf-8");
+    const metaPayload = ctx.includeSecrets ? ws : redactSecrets(ws);
+    const metaBuf = Buffer.from(JSON.stringify(metaPayload, null, 2), "utf-8");
     const metaPath = `workspaces/${id}/metadata.json`;
     await ctx.writer.append(metaPath, metaBuf);
 
@@ -393,7 +399,7 @@ export const workspacePacker: EntityPacker = {
       path: metaPath,
       sha256: sha256Buffer(metaBuf),
       bytes: metaBuf.length,
-      deps: this.deps(id),
+      deps: await this.deps(id),
       partNumber: ctx.writer.openPartNumber,
     };
   },
@@ -401,12 +407,21 @@ export const workspacePacker: EntityPacker = {
 
 function isSecretPath(relPath: string): boolean {
   const lower = relPath.toLowerCase();
+  const base = lower.split("/").pop() ?? lower;
   return (
     lower.endsWith(".env") ||
+    base.startsWith(".env") || // .env.local, .env.production, ...
     lower.includes("/credentials") ||
     lower.includes("/.credentials") ||
     lower.endsWith("credentials.json") ||
-    lower.endsWith("secrets.json")
+    lower.endsWith("secrets.json") ||
+    lower.endsWith(".pem") ||
+    lower.endsWith(".key") ||
+    base === "id_rsa" ||
+    base === "id_ed25519" ||
+    base === ".npmrc" ||
+    base === ".git-credentials" ||
+    base === ".netrc"
   );
 }
 
@@ -416,9 +431,8 @@ function isSecretPath(relPath: string): boolean {
 // ---------------------------------------------------------------------------
 
 import { readFileSync } from "node:fs";
-
-const OPENCLAW_DIR = join(homedir(), ".openclaw");
-const OPENCLAW_CONFIG = join(OPENCLAW_DIR, "openclaw.json");
+import { getConfigPath } from "../openclaw-paths.js";
+import { composeAgentsIntoConfig } from "../config-write.js";
 
 interface OpenClawAgentEntry {
   id: string;
@@ -429,10 +443,19 @@ interface OpenClawAgentEntry {
   [k: string]: unknown;
 }
 
+// Read agents EXACTLY as the gateway/applier does: resolve the config path via
+// getConfigPath() (honours OPENCLAW_CONFIG_PATH / OPENCLAW_STATE_DIR on k8s
+// tenants) and compose the per-agent mirror files in. In the default "only"
+// mode openclaw.json carries no agents.list — the agents live in
+// <state>/agents/<id>/agent.json, and only composeAgentsIntoConfig surfaces
+// them. Reading ~/.openclaw/openclaw.json raw (the old behaviour) returned an
+// empty list in production and the wrong file on k8s, breaking agent export.
 function readOpenClawAgents(): OpenClawAgentEntry[] {
   try {
-    const raw = readFileSync(OPENCLAW_CONFIG, "utf-8");
-    const config = JSON.parse(raw) as Record<string, unknown>;
+    const raw = readFileSync(getConfigPath(), "utf-8");
+    const config = composeAgentsIntoConfig(
+      JSON.parse(raw) as Record<string, unknown>,
+    ) as Record<string, unknown>;
     const agents = (config.agents as Record<string, unknown> | undefined) ?? {};
     const list = (agents.list as OpenClawAgentEntry[] | undefined) ?? [];
     return Array.isArray(list) ? list : [];
@@ -474,14 +497,20 @@ export const agentPacker: EntityPacker = {
     }
     const base = `agents/${id}`;
 
-    // 1. Agent config entry.
-    const entryJson = JSON.stringify(agent, null, 2);
-    const entryBuf = Buffer.from(entryJson, "utf-8");
+    // 1. Agent config entry. Redact secret-named fields (model/provider API
+    //    keys, MCP tokens, env) unless secrets were explicitly requested.
+    const entryPayload = ctx.includeSecrets ? agent : redactSecrets(agent);
+    const entryBuf = Buffer.from(JSON.stringify(entryPayload, null, 2), "utf-8");
     const entryPath = `${base}/config.json`;
     await ctx.writer.append(entryPath, entryBuf);
 
-    // 2. Agent workspace directory (ROLE.md, AGENTS.md, etc).
-    if (agent.workspace) {
+    // 2. Agent workspace directory (ROLE.md, AGENTS.md, etc). An active agent's
+    //    workspace can be huge (downloads, generated files, per-flow vendored
+    //    runtimes), so gate the file tree behind includeWorkspaceFiles exactly
+    //    like the workspace packer. Without the flag we ship only the agent's
+    //    config + workspace row, not its files — otherwise an unselected agent
+    //    drags its whole tree into the archive (the "113 parts" bloat).
+    if (agent.workspace && ctx.includeWorkspaceFiles) {
       try {
         for await (const f of walkFilesAsync(agent.workspace)) {
           if (!ctx.includeSecrets && isSecretPath(f.relPath)) continue;
@@ -498,8 +527,8 @@ export const agentPacker: EntityPacker = {
       .prepare(`SELECT * FROM workspaces WHERE agentId = ?`)
       .get(...sqlParams(id)) as Record<string, unknown> | undefined;
     if (wsRow) {
-      const wsJson = JSON.stringify(wsRow, null, 2);
-      const wsBuf = Buffer.from(wsJson, "utf-8");
+      const wsPayload = ctx.includeSecrets ? wsRow : redactSecrets(wsRow);
+      const wsBuf = Buffer.from(JSON.stringify(wsPayload, null, 2), "utf-8");
       await ctx.writer.append(`${base}/workspace-row.json`, wsBuf);
     }
 
@@ -510,7 +539,230 @@ export const agentPacker: EntityPacker = {
       path: entryPath,
       sha256: sha256Buffer(entryBuf),
       bytes: entryBuf.length,
-      deps: this.deps(id),
+      deps: await this.deps(id),
+      partNumber: ctx.writer.openPartNumber,
+    };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Flow packer: authored flow source dir (FLOW.md + siblings + vendored runtime)
+// + the latest successful build row. Run history is intentionally excluded.
+// ---------------------------------------------------------------------------
+
+// A flow's id is `<workspaceId>::<flowName>` — flowName is only unique per
+// workspace. parseDepId splits on the FIRST ":", so `flow:ws::name` parses back
+// to type="flow", id="ws::name" correctly.
+const FLOW_ID_SEP = "::";
+
+function makeFlowId(workspaceId: string, flowName: string): string {
+  return `${workspaceId}${FLOW_ID_SEP}${flowName}`;
+}
+
+export function splitFlowId(id: string): { workspaceId: string; flowName: string } {
+  const i = id.indexOf(FLOW_ID_SEP);
+  if (i < 0) return { workspaceId: "", flowName: id };
+  return {
+    workspaceId: id.slice(0, i),
+    flowName: id.slice(i + FLOW_ID_SEP.length),
+  };
+}
+
+/**
+ * A flow id (`<workspaceId>::<flowName>`) is NOT a safe path segment — flowName
+ * can contain spaces and ":" (illegal in Windows filenames). Map it to a single
+ * filesystem-safe segment, suffixed with a hash of the full id so distinct ids
+ * never collide. pack and apply both call this, so the path always matches.
+ */
+export function flowArchiveSegment(id: string): string {
+  const safe = id.replace(/[^A-Za-z0-9._-]/g, "_");
+  return `${safe}.${sha256Buffer(id).slice(0, 8)}`;
+}
+
+// Short-lived memo so a single export doesn't re-walk every workspace's flows
+// dir for each flow's list()/deps()/pack() call.
+let flowCache: { at: number; flows: FlowSummary[] } | null = null;
+
+async function allFlows(): Promise<FlowSummary[]> {
+  const now = Date.now();
+  if (flowCache && now - flowCache.at < 10_000) return flowCache.flows;
+  const flows = await listFlows();
+  flowCache = { at: now, flows };
+  return flows;
+}
+
+async function findFlow(id: string): Promise<FlowSummary | null> {
+  const { workspaceId, flowName } = splitFlowId(id);
+  const flows = await allFlows();
+  return (
+    flows.find((f) => f.workspaceId === workspaceId && f.name === flowName) ?? null
+  );
+}
+
+export const flowPacker: EntityPacker = {
+  type: "flow",
+  async list(selection) {
+    const flows = await allFlows();
+    if (selection === "all") {
+      return flows.map((f) => ({
+        id: makeFlowId(f.workspaceId, f.name),
+        name: f.name,
+      }));
+    }
+    return selection.map((id) => ({ id, name: splitFlowId(id).flowName }));
+  },
+  async deps(id) {
+    const flow = await findFlow(id);
+    if (!flow) return [];
+    const { workspaceId } = splitFlowId(id);
+    const deps = new Set<string>();
+    deps.add(depId("workspace", workspaceId));
+    for (const step of flow.steps) {
+      for (const skill of step.runSkills) if (skill) deps.add(depId("skill", skill));
+      for (const sub of step.runFlows) {
+        if (sub) deps.add(depId("flow", makeFlowId(workspaceId, sub)));
+      }
+    }
+    // Trigger providers this flow references (by name, same workspace).
+    const providerNames = new Set<string>();
+    for (const trig of flow.triggers) {
+      const p = (trig.declaration as Record<string, unknown> | undefined)?.provider;
+      if (typeof p === "string" && p.trim()) providerNames.add(p.trim());
+    }
+    if (providerNames.size > 0) {
+      for (const prov of listFlowProviders({ workspaceId })) {
+        // Channel-adapter / workspace-agnostic ("*") providers are reconciled
+        // from openclaw.json on the target — not portable, and their
+        // "workspace:*" dep is unpackable (would fail the whole export). Skip.
+        if (prov.managedBy === "channel-adapter" || prov.workspaceId === "*") continue;
+        if (providerNames.has(prov.name)) deps.add(depId("flowProvider", prov.id));
+      }
+    }
+    return [...deps];
+  },
+  async pack(id, ctx) {
+    const flow = await findFlow(id);
+    if (!flow) throw new Error(`flow not found: ${id}`);
+    const { workspaceId, flowName } = splitFlowId(id);
+    const ws = loadWorkspace(workspaceId);
+    if (!ws?.localPath) {
+      throw new Error(`flow workspace has no localPath: ${workspaceId}`);
+    }
+    const flowDir = dirname(flow.path);
+    const toPosix = (p: string) => p.split("\\").join("/");
+    const flowPathRel = toPosix(relative(ws.localPath, flow.path));
+    const flowDirRel = toPosix(relative(ws.localPath, flowDir));
+    const base = `flows/${flowArchiveSegment(id)}`;
+
+    // 1. Source tree byte-exact (FLOW.md + siblings + vendored runtime). The
+    //    sourceHash check on import relies on byte equality, so no re-encoding.
+    for await (const f of walkFilesAsync(flowDir)) {
+      if (!ctx.includeSecrets && isSecretPath(f.relPath)) continue;
+      await ctx.writer.appendFile(f.absPath, `${base}/source/${f.relPath}`);
+    }
+
+    // 2. Latest successful build row (raw, re-pathed on import). artifact.env is
+    //    stripped unless secrets were requested.
+    const build = getLatestSuccessfulFlowBuild({ workspaceId, flowName });
+    if (build) {
+      const db = getDb();
+      const rawBuild = db
+        .prepare(`SELECT * FROM flow_builds WHERE id = ?`)
+        .get(...sqlParams(build.id)) as Record<string, unknown> | undefined;
+      if (rawBuild) {
+        if (!ctx.includeSecrets && typeof rawBuild.artifact === "string") {
+          try {
+            const art = JSON.parse(rawBuild.artifact) as Record<string, unknown>;
+            delete art.env;
+            rawBuild.artifact = JSON.stringify(art);
+          } catch {
+            // leave artifact as-is if it doesn't parse
+          }
+        }
+        await ctx.writer.append(
+          `${base}/build.json`,
+          Buffer.from(JSON.stringify(rawBuild, null, 2), "utf-8"),
+        );
+      }
+    }
+
+    // 3. Primary meta file (the manifest-indexed entry).
+    const meta = {
+      workspaceId,
+      flowName,
+      flowPathRel,
+      flowDirRel,
+      description: flow.description,
+      shape: flow.shape,
+    };
+    const buf = Buffer.from(JSON.stringify(meta, null, 2), "utf-8");
+    const path = `${base}/flow.json`;
+    await ctx.writer.append(path, buf);
+
+    return {
+      type: "flow",
+      id,
+      name: flowName,
+      path,
+      sha256: sha256Buffer(buf),
+      bytes: buf.length,
+      deps: await this.deps(id),
+      partNumber: ctx.writer.openPartNumber,
+    };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Flow-provider packer: dump the flow_providers row. Imported as draft so the
+// operator re-approves on the target (see apply.ts). Run history excluded.
+// ---------------------------------------------------------------------------
+
+export const flowProviderPacker: EntityPacker = {
+  type: "flowProvider",
+  list(selection) {
+    if (selection === "all") {
+      return listFlowProviders({}).map((p) => ({ id: p.id, name: p.name }));
+    }
+    return selection.map((id) => {
+      const p = getFlowProvider(id);
+      return { id, name: p?.name ?? id };
+    });
+  },
+  deps(id) {
+    const p = getFlowProvider(id);
+    // No "workspace:*" dep for workspace-agnostic channel-adapter providers —
+    // there is no such workspace row to pack.
+    return p && p.workspaceId !== "*" ? [depId("workspace", p.workspaceId)] : [];
+  },
+  async pack(id, ctx) {
+    const db = getDb();
+    const row = db
+      .prepare(`SELECT * FROM flow_providers WHERE id = ?`)
+      .get(...sqlParams(id)) as Record<string, unknown> | undefined;
+    if (!row) throw new Error(`flow provider not found: ${id}`);
+    if (!ctx.includeSecrets) {
+      for (const col of ["manifestJson", "artifactJson"]) {
+        const v = row[col];
+        if (typeof v === "string" && v) {
+          try {
+            row[col] = JSON.stringify(redactSecrets(JSON.parse(v)));
+          } catch {
+            // leave column as-is if it doesn't parse
+          }
+        }
+      }
+    }
+    const buf = Buffer.from(JSON.stringify(row, null, 2), "utf-8");
+    const path = `flowProviders/${id}.json`;
+    await ctx.writer.append(path, buf);
+    return {
+      type: "flowProvider",
+      id,
+      name: String(row.name ?? id),
+      path,
+      sha256: sha256Buffer(buf),
+      bytes: buf.length,
+      deps: await this.deps(id),
       partNumber: ctx.writer.openPartNumber,
     };
   },
@@ -528,6 +780,8 @@ const packers: Record<EntityType, EntityPacker | null> = {
   session: null, // TODO: session_index row + transcript .jsonl file
   job: jobPacker,
   cron: null, // TODO: location in EasyClaw config to be confirmed
+  flow: flowPacker,
+  flowProvider: flowProviderPacker,
 };
 
 export function getPacker(type: EntityType): EntityPacker {

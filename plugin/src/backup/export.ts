@@ -12,7 +12,6 @@ import {
   BACKUP_SCHEMA_VERSION,
   type ExportFlags,
   type ManifestEntity,
-  type ManifestPart,
   type MasterManifest,
   type PartManifest,
   type Selection,
@@ -96,7 +95,7 @@ async function runExport(
   const outDir = join(backupsDir(), exportId);
   mkdirSync(outDir, { recursive: true });
 
-  const resolved = resolveSelection(
+  const resolved = await resolveSelection(
     options.selection,
     options.flags.includeDependencies,
   );
@@ -124,31 +123,28 @@ async function runExport(
     }
   }
 
-  // Write the master manifest as the final entry of whichever part is
-  // currently open. We fill in `parts` with placeholders now and write a
-  // corrected sidecar manifest after close (see below).
-  const partsSoFar = writer.openPartNumber;
-  const placeholderParts: ManifestPart[] = [];
-  for (let i = 1; i <= partsSoFar; i++) {
-    placeholderParts.push({
-      partNumber: i,
-      filename: partFilenameFor(exportId, i),
-      sha256: "",
-      bytes: 0,
-    });
-  }
+  // Write the master manifest as the final entry. Force-open the part it will
+  // live in BEFORE snapshotting `partCount`, so the in-zip manifest is
+  // self-consistent even when the last entity triggered a rollover (otherwise
+  // the manifest lands in a part the count omits — an off-by-one). We do NOT
+  // embed per-part checksums in `parts[]`: they are unknowable before finalize,
+  // and the import path validates integrity from the physically-present parts
+  // plus per-entity checksums instead. The corrected sidecar below carries real
+  // checksums for any external tooling.
+  await writer.ensureOpen();
+  const partCount = writer.openPartNumber;
   const master: MasterManifest = {
     schemaVersion: BACKUP_SCHEMA_VERSION,
     exportId,
     partNumber: 1,
-    partCount: partsSoFar,
+    partCount,
     platformVersion: options.platformVersion,
     createdAt: new Date().toISOString(),
     createdBy: { user: options.actor },
     selection: options.selection,
     flags: options.flags,
     entities,
-    parts: placeholderParts,
+    parts: [],
   };
   await writer.append("manifest.json", JSON.stringify(master, null, 2));
 
@@ -174,10 +170,10 @@ async function runExport(
     });
   }
 
-  // Write an authoritative sidecar manifest next to the parts. Readers
-  // that want the correct parts[] checksums should prefer this file over
-  // the in-zip copy (which has placeholder checksums because it's written
-  // before the zips are finalized).
+  // Write an authoritative sidecar manifest next to the parts, carrying the
+  // real per-part checksums (the in-zip copy leaves parts[] empty because the
+  // checksums aren't known until the zips are finalized). External tooling can
+  // prefer this file; the import path doesn't need it.
   const finalMaster: MasterManifest = {
     ...master,
     partCount: writtenParts.length,
@@ -227,8 +223,4 @@ async function runExport(
       ttlExpiresAt,
     });
   }
-}
-
-function partFilenameFor(exportId: string, partNumber: number): string {
-  return `export-${exportId}-part-${String(partNumber).padStart(3, "0")}.zip`;
 }

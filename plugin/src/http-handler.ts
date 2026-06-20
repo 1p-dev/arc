@@ -42,6 +42,14 @@ const UPLOAD_STALE_MS = 24 * 60 * 60 * 1000;
 const MAX_UPLOAD_FILE_SIZE = 1_000_000_000;
 const MAX_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
 
+// Backup-import upload allowlists. importId is an exportId-shaped token; the
+// filenames are exactly what plugin/src/backup/export.ts produces. Anything
+// else (path separators, traversal, unexpected extensions) is rejected so an
+// authenticated client cannot write outside the import staging directory.
+const BACKUP_IMPORT_ID_RE = /^[0-9a-z]{1,64}$/i;
+const BACKUP_PART_FILE_RE = /^export-[0-9a-z]+-part-\d{3,}\.zip$/i;
+const BACKUP_SIDECAR_FILE_RE = /^export-[0-9a-z]+\.master-manifest\.json$/i;
+
 const MIME: Record<string, string> = {
   ".html": "text/html",
   ".js": "application/javascript",
@@ -924,12 +932,25 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
           json(res, 400, { error: "invalid_request", message: "Missing importId or filename" });
           return;
         }
+        // Allowlist both identifiers: they are attacker-controlled and feed
+        // filesystem paths (importStagingDir(importId) and the staged part
+        // file). Only accept the exact shapes the exporter produces and reject
+        // anything with path separators or traversal.
+        const safeName = basename(filename);
+        if (
+          !BACKUP_IMPORT_ID_RE.test(importId) ||
+          safeName !== filename ||
+          !(BACKUP_PART_FILE_RE.test(safeName) || BACKUP_SIDECAR_FILE_RE.test(safeName))
+        ) {
+          json(res, 400, { error: "invalid_request", message: "Invalid backup import target" });
+          return;
+        }
         const uploadId = randomUUID();
         const nowIso = new Date().toISOString();
         const meta: UploadSessionMeta = {
           uploadId,
           workspaceId: "",
-          path: filename,
+          path: safeName,
           totalBytes,
           overwrite: true,
           receivedBytes: 0,
@@ -1070,15 +1091,34 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
           json(res, 400, { error: "invalid_request", message: "Missing importId on upload session" });
           return;
         }
-        const { importStagingDir, bumpPartsReceived, onPartUploaded } = await import("./backup/import.js");
+        const { importStagingDir, onPartUploaded } = await import("./backup/import.js");
         const stagingDir = importStagingDir(meta.importId);
+        // Backstop the /start allowlist: re-derive the basename and confirm the
+        // resolved destination stays inside the staging dir before writing.
+        const safeName = basename(meta.path);
+        const destPath = resolve(stagingDir, safeName);
+        const rootPrefix = `${resolve(stagingDir)}${sep}`;
+        if (destPath !== resolve(stagingDir) && !destPath.startsWith(rootPrefix)) {
+          await removeUploadSession(uploadId);
+          json(res, 400, { error: "invalid_request", message: "Invalid backup part path" });
+          return;
+        }
         const { copyFile } = await import("node:fs/promises");
-        const destPath = resolve(stagingDir, meta.path);
         await copyFile(uploadDataPath(uploadId), destPath);
         await removeUploadSession(uploadId);
-        bumpPartsReceived(meta.importId);
-        onPartUploaded(meta.importId, destPath, meta.path);
-        json(res, 200, { ok: true, importId: meta.importId, filename: meta.path });
+        // onPartUploaded counts staged parts idempotently and promotes the
+        // import to "staged" once all parts have arrived; await it so the 200
+        // reflects the final state and a manifest-read failure surfaces.
+        try {
+          await onPartUploaded(meta.importId, destPath, safeName);
+        } catch (err) {
+          json(res, 500, {
+            error: "import_part_failed",
+            message: err instanceof Error ? err.message : String(err),
+          });
+          return;
+        }
+        json(res, 200, { ok: true, importId: meta.importId, filename: safeName });
         return;
       }
 

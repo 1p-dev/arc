@@ -32,7 +32,13 @@ export interface WrittenPart {
   sha256: string;
 }
 
-const DEFAULT_THRESHOLD = 10 * 1024 * 1024;
+// Parts exist only to stay under the chunked-upload size cap on re-import
+// (http-handler MAX_UPLOAD_FILE_SIZE ~1 GB); the writer streams to disk, so part
+// size is NOT a memory bound. A 10 MB cap fragmented real exports into dozens of
+// files (one operator hit 113), each needing its own browser download. Keep
+// parts well under the upload cap so a typical export is a single file and only
+// genuinely multi-hundred-MB exports split.
+const DEFAULT_THRESHOLD = 512 * 1024 * 1024;
 
 export class ZipPartWriter {
   private readonly outDir: string;
@@ -46,6 +52,12 @@ export class ZipPartWriter {
   private currentPath: string = "";
   private currentFilename: string = "";
   private currentHasEntries = false;
+  // Uncompressed bytes appended to the currently open part. We track this
+  // ourselves because archiver.pointer() reports bytes already flushed to the
+  // output stream, which lags far behind appended-but-not-yet-deflated entries
+  // on archiver's concurrency-1 queue — so a pointer()-based threshold check
+  // never fires mid-stream and the multi-part rollover silently never happens.
+  private currentAppendedBytes = 0;
 
   private readonly parts: WrittenPart[] = [];
 
@@ -61,27 +73,70 @@ export class ZipPartWriter {
     return this.currentPart;
   }
 
-  /** Bytes written to the currently open part so far. */
+  /** Uncompressed bytes appended to the currently open part so far. */
   get currentBytes(): number {
-    return this.archive?.pointer() ?? 0;
+    return this.currentAppendedBytes;
+  }
+
+  /**
+   * Ensure a part is open so the next read of `openPartNumber` counts it. Used
+   * by the export orchestrator to guarantee the master manifest's own part is
+   * counted before it snapshots `partCount` (otherwise a final-entity rollover
+   * leaves the manifest in an uncounted part).
+   */
+  async ensureOpen(): Promise<void> {
+    await this.ensurePartOpen();
   }
 
   /** Append an in-memory buffer as an entry named `name` in the zip. */
   async append(name: string, data: Buffer | string): Promise<void> {
     await this.ensurePartOpen();
-    const archive = this.archive!;
-    archive.append(data, { name });
+    const size = Buffer.isBuffer(data) ? data.length : Buffer.byteLength(data);
+    await this.appendEntry(data, name);
     this.currentHasEntries = true;
+    this.currentAppendedBytes += size;
     await this.rolloverIfNeeded();
   }
 
   /** Append a file from disk as `name` in the zip (streaming). */
   async appendFile(sourcePath: string, name: string): Promise<void> {
     await this.ensurePartOpen();
-    const archive = this.archive!;
-    archive.append(createReadStream(sourcePath), { name });
+    const size = statSync(sourcePath).size;
+    await this.appendEntry(createReadStream(sourcePath), name);
     this.currentHasEntries = true;
+    this.currentAppendedBytes += size;
     await this.rolloverIfNeeded();
+  }
+
+  /**
+   * Append one source and resolve only once archiver has fully consumed it
+   * (the per-entry `entry` event). The packers append strictly sequentially
+   * (each call is awaited), so exactly one append is ever in flight and the
+   * next `entry` event always corresponds to this source — giving real
+   * backpressure (one open file descriptor at a time) and bounding memory.
+   */
+  private appendEntry(
+    source: Buffer | string | NodeJS.ReadableStream,
+    name: string,
+  ): Promise<void> {
+    const archive = this.archive!;
+    return new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const finish = (err?: Error): void => {
+        if (settled) return;
+        settled = true;
+        archive.removeListener("entry", onEntry);
+        archive.removeListener("error", onError);
+        if (err) reject(err);
+        else resolve();
+      };
+      const onEntry = (): void => finish();
+      const onError = (err: Error): void => finish(err);
+      archive.on("entry", onEntry);
+      archive.on("error", onError);
+      // archiver's append() accepts Buffer | string | Readable.
+      archive.append(source as Buffer, { name });
+    });
   }
 
   /**
@@ -133,11 +188,12 @@ export class ZipPartWriter {
     });
     this.archive.pipe(this.out);
     this.currentHasEntries = false;
+    this.currentAppendedBytes = 0;
   }
 
   private async rolloverIfNeeded(): Promise<void> {
     if (!this.archive) return;
-    if (this.archive.pointer() >= this.threshold) {
+    if (this.currentAppendedBytes >= this.threshold) {
       await this.finalizeCurrent();
     }
   }
@@ -171,6 +227,7 @@ export class ZipPartWriter {
     this.archive = null;
     this.out = null;
     this.currentHasEntries = false;
+    this.currentAppendedBytes = 0;
   }
 }
 

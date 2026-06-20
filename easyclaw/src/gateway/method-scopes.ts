@@ -120,6 +120,13 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "talk.config",
     "agents.files.list",
     "agents.files.get",
+    // Backup/restore reads (plugin-registered). Without these they fall through
+    // to the WRITE_SCOPE default, blocking read-only operator clients from
+    // listing exports / checking status.
+    "backup.export.status",
+    "backup.export.list",
+    "backup.import.status",
+    "backup.audit.list",
   ],
   [WRITE_SCOPE]: [
     "send",
@@ -149,6 +156,15 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // chat.abort -- WRITE, not the ADMIN gate that durable provider/config
     // mutations use.
     "cooldowns.clear",
+    // Backup/restore writes (plugin-registered). import.preview is a WRITE: it
+    // extracts the staged archive to disk, validates it, and flips import state.
+    "backup.export.start",
+    "backup.export.delete",
+    "backup.export.rerun",
+    "backup.import.create",
+    "backup.import.preview",
+    "backup.import.apply",
+    "backup.import.cancel",
   ],
   [ADMIN_SCOPE]: [
     "channels.logout",

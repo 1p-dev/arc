@@ -10,12 +10,26 @@
 // preserved — the import never wipes live credentials.
 
 import { composeAgentsIntoConfig } from "../config-write.js";
-import { readdirSync, readFileSync, statSync, mkdirSync, copyFileSync, existsSync } from "node:fs";
+import {
+  readdirSync,
+  readFileSync,
+  statSync,
+  mkdirSync,
+  copyFileSync,
+  existsSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { randomUUID } from "node:crypto";
 import { writeConfigAtomicSync } from "../config-atomic-write.js";
-import { dirname, join, relative } from "node:path";
-import { getConfigPath } from "../openclaw-paths.js";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { getConfigPath, statePath } from "../openclaw-paths.js";
 import { getDb, sqlParams } from "../db.js";
 import type { EntityType, ManifestEntity } from "./manifest.js";
+import { restoreRedacted } from "./redact.js";
+import { splitFlowId, flowArchiveSegment } from "./pack.js";
+import { getFlowProvider } from "../flowProviderRegistry.js";
 
 export type CollisionResolution = "overwrite" | "skip" | "clone";
 
@@ -26,6 +40,15 @@ export interface ApplyContext {
   resolution: CollisionResolution;
   /** Whether secret fields were included in the export. */
   includeSecrets: boolean;
+  /**
+   * Filesystem undo closures, run in reverse by the import orchestrator if the
+   * apply transaction fails. The SQLite transaction covers DB rows; these cover
+   * file writes (which it can't). Optional: callers that don't need rollback
+   * (e.g. unit tests) may omit it, and writes then happen without snapshots.
+   */
+  fsUndo?: Array<() => void>;
+  /** Cleanup closures, run after a successful commit (e.g. drop snapshots). */
+  fsCleanup?: Array<() => void>;
 }
 
 export interface EntityApplier {
@@ -67,6 +90,161 @@ function readJsonFromStaging<T>(stagingDir: string, relPath: string): T {
   return JSON.parse(readFileSync(abs, "utf-8")) as T;
 }
 
+/**
+ * Resolve `relPath` under `baseDir` and assert it cannot escape — a path
+ * traversal guard for manifest-supplied relative paths used as fs destinations.
+ */
+function assertUnder(baseDir: string, relPath: string): string {
+  const root = resolve(baseDir);
+  const abs = resolve(root, relPath);
+  if (abs !== root && !abs.startsWith(root + sep)) {
+    throw new Error(`path escapes target dir: ${relPath}`);
+  }
+  return abs;
+}
+
+/** List regular files under `root` as posix-style relative paths (sync). */
+function listFilesRel(root: string): string[] {
+  const out: string[] = [];
+  if (!existsSync(root)) return out;
+  const stack = [root];
+  while (stack.length > 0) {
+    const dir = stack.pop()!;
+    for (const name of readdirSync(dir)) {
+      const abs = join(dir, name);
+      const st = statSync(abs);
+      if (st.isDirectory()) stack.push(abs);
+      else if (st.isFile()) out.push(relative(root, abs).split("\\").join("/"));
+    }
+  }
+  return out;
+}
+
+/**
+ * Copy `srcDir` over `destDir` (merge semantics: existing files survive unless
+ * overwritten), registering a filesystem-undo closure on `ctx` so the import
+ * can roll the directory back if a later entity fails. When `ctx.fsUndo` is
+ * absent the snapshot is skipped and this behaves like a plain merge copy.
+ */
+function mergeDirWithUndo(
+  ctx: ApplyContext,
+  destDir: string,
+  srcDir: string,
+): void {
+  if (!ctx.fsUndo) {
+    mkdirSync(destDir, { recursive: true });
+    copyTreeInto(srcDir, destDir);
+    return;
+  }
+  if (existsSync(destDir)) {
+    // Snapshot the live dir by renaming it aside, restore the original content,
+    // then merge the import on top.
+    const backup = `${destDir}.preimport-${randomUUID().slice(0, 8)}`;
+    renameSync(destDir, backup);
+    ctx.fsUndo.push(() => {
+      // Atomic-ish swap: move the merged dir aside (reversible) BEFORE deleting
+      // anything, restore the snapshot, then delete the merged copy last — so a
+      // failing rename can never leave destDir empty with the snapshot gone.
+      const merged = `${destDir}.failed-${randomUUID().slice(0, 8)}`;
+      let movedMerged = false;
+      if (existsSync(destDir)) {
+        renameSync(destDir, merged);
+        movedMerged = true;
+      }
+      try {
+        renameSync(backup, destDir);
+      } catch (err) {
+        if (movedMerged) {
+          try {
+            renameSync(merged, destDir);
+          } catch {
+            // both copies remain on disk for manual recovery
+          }
+        }
+        throw err;
+      }
+      try {
+        rmSync(merged, { recursive: true, force: true });
+      } catch {
+        // ignore
+      }
+    });
+    ctx.fsCleanup?.push(() => {
+      try {
+        rmSync(backup, { recursive: true, force: true });
+      } catch {
+        // ignore
+      }
+    });
+    mkdirSync(destDir, { recursive: true });
+    copyTreeInto(backup, destDir);
+  } else {
+    ctx.fsUndo.push(() => {
+      try {
+        rmSync(destDir, { recursive: true, force: true });
+      } catch {
+        // ignore
+      }
+    });
+    mkdirSync(destDir, { recursive: true });
+  }
+  copyTreeInto(srcDir, destDir);
+}
+
+/**
+ * Capture the current agent store and return an undo closure that restores it.
+ * The agent applier writes openclaw.json via the production writer, which in the
+ * default "only" mode strips agents.list and mirrors each agent to
+ * <state>/agents/<id>/agent.json (upsert-only — it never restores prior bytes).
+ * So snapshotting openclaw.json alone is NOT enough: we must also snapshot the
+ * mirror files, or a failed import leaves the imported/overwritten agent live.
+ * The import pushes this once so an agent apply can roll back atomically with
+ * the DB transaction.
+ */
+export function snapshotOpenClawConfigUndo(): () => void {
+  const cfgPath = getConfigPath();
+  const cfgPrior = existsSync(cfgPath) ? readFileSync(cfgPath) : null;
+
+  const agentsDir = statePath("agents");
+  const priorAgentFiles = new Map<string, Buffer>();
+  for (const rel of listFilesRel(agentsDir)) {
+    try {
+      priorAgentFiles.set(rel, readFileSync(join(agentsDir, rel)));
+    } catch {
+      // ignore unreadable file
+    }
+  }
+
+  return () => {
+    try {
+      if (cfgPrior == null) rmSync(cfgPath, { force: true });
+      else writeFileSync(cfgPath, cfgPrior);
+    } catch {
+      // best-effort
+    }
+    try {
+      const nowFiles = new Set(listFilesRel(agentsDir));
+      for (const [rel, bytes] of priorAgentFiles) {
+        const abs = join(agentsDir, rel);
+        mkdirSync(dirname(abs), { recursive: true });
+        writeFileSync(abs, bytes);
+      }
+      // Remove any mirror file the import newly created.
+      for (const rel of nowFiles) {
+        if (!priorAgentFiles.has(rel)) {
+          try {
+            rmSync(join(agentsDir, rel), { force: true });
+          } catch {
+            // ignore
+          }
+        }
+      }
+    } catch {
+      // best-effort
+    }
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Skill applier
 // ---------------------------------------------------------------------------
@@ -96,10 +274,11 @@ export const skillApplier: EntityApplier = {
     if (ctx.resolution === "clone") {
       throw new Error("skill clone resolution not yet supported");
     }
-    const srcDir = join(ctx.stagingDir, "skills", entity.id);
-    const destDir = join(skillApplyRoot, entity.id);
-    mkdirSync(destDir, { recursive: true });
-    copyTreeInto(srcDir, destDir);
+    // entity.id comes from a (possibly hostile) manifest and is used as a path
+    // segment — guard against traversal out of staging or the skills root.
+    const srcDir = assertUnder(join(ctx.stagingDir, "skills"), entity.id);
+    const destDir = assertUnder(skillApplyRoot, entity.id);
+    mergeDirWithUndo(ctx, destDir, srcDir);
     return true;
   },
 };
@@ -154,27 +333,26 @@ export const jobApplier: EntityApplier = {
       `jobs/${entity.id}/bundle.json`,
     );
     const db = getDb();
-    db.exec("BEGIN");
-    try {
-      upsertRow("jobs", bundle.job);
-      // Clear dependents then reinsert to match the exported state exactly.
-      db.prepare(`DELETE FROM runs WHERE jobId = ?`).run(...sqlParams(entity.id));
-      db.prepare(`DELETE FROM tasks WHERE jobId = ?`).run(...sqlParams(entity.id));
-      db.prepare(`DELETE FROM activities WHERE jobId = ?`).run(
-        ...sqlParams(entity.id),
-      );
-      db.prepare(`DELETE FROM messages WHERE jobId = ?`).run(
-        ...sqlParams(entity.id),
-      );
-      for (const r of bundle.runs) upsertRow("runs", r);
-      for (const t of bundle.tasks) upsertRow("tasks", t);
-      for (const a of bundle.activities) upsertRow("activities", a);
-      for (const m of bundle.messages) upsertRow("messages", m);
-      db.exec("COMMIT");
-    } catch (err) {
-      db.exec("ROLLBACK");
-      throw err;
-    }
+    // No inner transaction: applyImport wraps the whole import in a single
+    // SQLite transaction and node:sqlite cannot nest BEGIN — an inner BEGIN
+    // would throw "cannot start a transaction within a transaction".
+    const existingJob = db
+      .prepare(`SELECT * FROM jobs WHERE id = ?`)
+      .get(...sqlParams(entity.id)) as Record<string, unknown> | undefined;
+    const clean = (row: Record<string, unknown>, existing: Record<string, unknown> | null) =>
+      ctx.includeSecrets
+        ? row
+        : (restoreRedacted(row, existing) as Record<string, unknown>);
+    upsertRow("jobs", clean(bundle.job, existingJob ?? null));
+    // Clear dependents then reinsert to match the exported state exactly.
+    db.prepare(`DELETE FROM runs WHERE jobId = ?`).run(...sqlParams(entity.id));
+    db.prepare(`DELETE FROM tasks WHERE jobId = ?`).run(...sqlParams(entity.id));
+    db.prepare(`DELETE FROM activities WHERE jobId = ?`).run(...sqlParams(entity.id));
+    db.prepare(`DELETE FROM messages WHERE jobId = ?`).run(...sqlParams(entity.id));
+    for (const r of bundle.runs) upsertRow("runs", clean(r, null));
+    for (const t of bundle.tasks) upsertRow("tasks", clean(t, null));
+    for (const a of bundle.activities) upsertRow("activities", clean(a, null));
+    for (const m of bundle.messages) upsertRow("messages", clean(m, null));
     return true;
   },
 };
@@ -197,18 +375,24 @@ export const workspaceApplier: EntityApplier = {
     if (ctx.resolution === "clone") {
       throw new Error("workspace clone resolution not yet supported");
     }
-    const meta = readJsonFromStaging<Record<string, unknown>>(
+    const incoming = readJsonFromStaging<Record<string, unknown>>(
       ctx.stagingDir,
       `workspaces/${entity.id}/metadata.json`,
     );
+    const db = getDb();
+    const existing = db
+      .prepare(`SELECT * FROM workspaces WHERE id = ?`)
+      .get(...sqlParams(entity.id)) as Record<string, unknown> | undefined;
+    const meta = ctx.includeSecrets
+      ? incoming
+      : (restoreRedacted(incoming, existing ?? null) as Record<string, unknown>);
     upsertRow("workspaces", meta);
 
     // Restore file tree if it was included in the export.
     const filesDir = join(ctx.stagingDir, "workspaces", entity.id, "files");
     const localPath = meta.localPath as string | undefined;
     if (localPath && existsSync(filesDir)) {
-      mkdirSync(localPath, { recursive: true });
-      copyTreeInto(filesDir, localPath);
+      mergeDirWithUndo(ctx, localPath, filesDir);
     }
     return true;
   },
@@ -259,7 +443,7 @@ export const agentApplier: EntityApplier = {
       throw new Error("agent clone resolution not yet supported");
     }
 
-    const incoming = readJsonFromStaging<OpenClawAgentEntry>(
+    const rawIncoming = readJsonFromStaging<OpenClawAgentEntry>(
       ctx.stagingDir,
       `agents/${entity.id}/config.json`,
     );
@@ -272,11 +456,15 @@ export const agentApplier: EntityApplier = {
     const list = agents.list as OpenClawAgentEntry[];
     const existingIdx = list.findIndex((a) => a.id === entity.id);
 
-    // Preserve existing secret fields if not in the incoming export.
-    if (existingIdx >= 0 && !ctx.includeSecrets) {
-      const existing = list[existingIdx];
-      mergePreservingSecrets(existing, incoming);
-    }
+    // When the export carried no secrets, restore redacted fields from the live
+    // entry (or drop them) so we never overwrite a live credential with the
+    // sentinel and never persist the literal sentinel.
+    const incoming = ctx.includeSecrets
+      ? rawIncoming
+      : (restoreRedacted(
+          rawIncoming,
+          existingIdx >= 0 ? list[existingIdx] : null,
+        ) as OpenClawAgentEntry);
 
     if (existingIdx >= 0) {
       list[existingIdx] = incoming;
@@ -289,8 +477,7 @@ export const agentApplier: EntityApplier = {
     const workspaceSrc = join(ctx.stagingDir, "agents", entity.id, "workspace");
     const workspacePath = incoming.workspace as string | undefined;
     if (workspacePath && existsSync(workspaceSrc)) {
-      mkdirSync(workspacePath, { recursive: true });
-      copyTreeInto(workspaceSrc, workspacePath);
+      mergeDirWithUndo(ctx, workspacePath, workspaceSrc);
     }
 
     // 3. Upsert workspaces table row.
@@ -301,10 +488,19 @@ export const agentApplier: EntityApplier = {
       "workspace-row.json",
     );
     if (existsSync(wsRowPath)) {
-      const wsRow = JSON.parse(readFileSync(wsRowPath, "utf-8")) as Record<
+      const rawWsRow = JSON.parse(readFileSync(wsRowPath, "utf-8")) as Record<
         string,
         unknown
       >;
+      const db = getDb();
+      const existingWs = db
+        .prepare(`SELECT * FROM workspaces WHERE id = ?`)
+        .get(...sqlParams(rawWsRow.id as string)) as
+        | Record<string, unknown>
+        | undefined;
+      const wsRow = ctx.includeSecrets
+        ? rawWsRow
+        : (restoreRedacted(rawWsRow, existingWs ?? null) as Record<string, unknown>);
       upsertRow("workspaces", wsRow);
     }
 
@@ -312,18 +508,165 @@ export const agentApplier: EntityApplier = {
   },
 };
 
-/** When secrets were stripped, copy the relevant fields from existing -> incoming. */
-function mergePreservingSecrets(
-  existing: OpenClawAgentEntry,
-  incoming: OpenClawAgentEntry,
-): void {
-  const SECRET_KEYS = ["credentials", "apiKeys", "secrets", "tokens"];
-  for (const key of SECRET_KEYS) {
-    if (incoming[key] === undefined && existing[key] !== undefined) {
-      incoming[key] = existing[key];
-    }
+// ---------------------------------------------------------------------------
+// Flow applier: restore the source dir byte-exact (so sourceHash matches and
+// triggers survive) and re-path the build row to the target host.
+// ---------------------------------------------------------------------------
+
+function safeParse(s: string): unknown {
+  try {
+    return JSON.parse(s);
+  } catch {
+    return s;
   }
 }
+
+/** Collision proxy: a flow is "live" if it has any build row in this workspace. */
+function flowExistsLive(workspaceId: string, flowName: string): boolean {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT 1 FROM flow_builds WHERE workspaceId = ? AND flowName = ? LIMIT 1`,
+    )
+    .get(...sqlParams(workspaceId, flowName));
+  return !!row;
+}
+
+export const flowApplier: EntityApplier = {
+  type: "flow",
+  exists(id) {
+    const { workspaceId, flowName } = splitFlowId(id);
+    return flowExistsLive(workspaceId, flowName);
+  },
+  async apply(entity, ctx) {
+    if (ctx.resolution === "skip" && this.exists(entity.id)) return false;
+    if (ctx.resolution === "clone") {
+      throw new Error("flow clone resolution not yet supported");
+    }
+    const { workspaceId } = splitFlowId(entity.id);
+    const seg = flowArchiveSegment(entity.id);
+    const meta = readJsonFromStaging<{ flowPathRel: string; flowDirRel: string }>(
+      ctx.stagingDir,
+      `flows/${seg}/flow.json`,
+    );
+    const ws = getDb()
+      .prepare(`SELECT localPath FROM workspaces WHERE id = ?`)
+      .get(...sqlParams(workspaceId)) as { localPath?: string } | undefined;
+    if (!ws?.localPath) {
+      throw new Error(
+        `flow target workspace missing or has no localPath: ${workspaceId}`,
+      );
+    }
+    // flowDirRel / flowPathRel come from a (possibly hostile) manifest and are
+    // used as fs destinations — assert they stay inside the workspace dir.
+    const destFlowDir = assertUnder(ws.localPath, meta.flowDirRel);
+    const srcDir = join(ctx.stagingDir, "flows", seg, "source");
+    mergeDirWithUndo(ctx, destFlowDir, srcDir);
+
+    // Restore the build row, re-pathed from the old host's flow dir to this one.
+    const buildPath = join(ctx.stagingDir, "flows", seg, "build.json");
+    if (existsSync(buildPath)) {
+      const build = JSON.parse(readFileSync(buildPath, "utf-8")) as Record<
+        string,
+        unknown
+      >;
+      const newFlowPath = assertUnder(ws.localPath, meta.flowPathRel);
+      const toPosix = (p: string) => p.split("\\").join("/");
+      const oldFlowPath = typeof build.flowPath === "string" ? build.flowPath : "";
+      // Normalise to posix for the prefix match so a Windows<->Linux restore
+      // still re-paths absolute artifact references (dirname() is platform-bound).
+      const oldFlowDirPosix = oldFlowPath
+        ? toPosix(oldFlowPath).split("/").slice(0, -1).join("/")
+        : "";
+      const destFlowDirPosix = toPosix(destFlowDir);
+      build.flowPath = newFlowPath;
+      if (typeof build.artifact === "string") {
+        try {
+          const art = JSON.parse(build.artifact) as Record<string, unknown>;
+          const rePath = (s: unknown): unknown => {
+            if (typeof s !== "string" || !oldFlowDirPosix) return s;
+            const sp = toPosix(s);
+            return sp.startsWith(oldFlowDirPosix)
+              ? destFlowDirPosix + sp.slice(oldFlowDirPosix.length)
+              : s;
+          };
+          art.cwd = destFlowDir;
+          if (typeof art.command === "string") art.command = rePath(art.command);
+          if (Array.isArray(art.args)) art.args = art.args.map(rePath);
+          // Restore the live build's artifact.env when the no-secrets export
+          // deleted it, so an overwrite import never wipes live runtime env.
+          if (
+            !ctx.includeSecrets &&
+            art.env === undefined &&
+            typeof build.id === "string"
+          ) {
+            const live = getDb()
+              .prepare(`SELECT artifact FROM flow_builds WHERE id = ?`)
+              .get(...sqlParams(build.id)) as { artifact?: string } | undefined;
+            if (live?.artifact) {
+              try {
+                const liveArt = JSON.parse(live.artifact) as Record<string, unknown>;
+                if (liveArt.env !== undefined) art.env = liveArt.env;
+              } catch {
+                // leave env absent
+              }
+            }
+          }
+          build.artifact = JSON.stringify(art);
+        } catch {
+          // leave artifact as-is if it doesn't parse
+        }
+      }
+      upsertRow("flow_builds", build);
+    }
+    return true;
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Flow-provider applier: upsert the row, but force it back to a non-running
+// "draft" state so the operator re-approves on the target (providers execute
+// code and carry their own approval lifecycle).
+// ---------------------------------------------------------------------------
+
+export const flowProviderApplier: EntityApplier = {
+  type: "flowProvider",
+  exists(id) {
+    return getFlowProvider(id) != null;
+  },
+  async apply(entity, ctx) {
+    if (ctx.resolution === "skip" && this.exists(entity.id)) return false;
+    if (ctx.resolution === "clone") {
+      throw new Error("flow provider clone resolution not yet supported");
+    }
+    const rawRow = readJsonFromStaging<Record<string, unknown>>(
+      ctx.stagingDir,
+      `flowProviders/${entity.id}.json`,
+    );
+    const row: Record<string, unknown> = { ...rawRow };
+    if (!ctx.includeSecrets) {
+      const existing = getDb()
+        .prepare(`SELECT * FROM flow_providers WHERE id = ?`)
+        .get(...sqlParams(entity.id)) as Record<string, unknown> | undefined;
+      for (const col of ["manifestJson", "artifactJson"]) {
+        if (typeof row[col] !== "string") continue;
+        const incoming = safeParse(row[col] as string);
+        const live =
+          existing && typeof existing[col] === "string"
+            ? safeParse(existing[col] as string)
+            : null;
+        row[col] = JSON.stringify(restoreRedacted(incoming, live));
+      }
+    }
+    // Always import in a non-running state pending operator re-approval.
+    row.state = "draft";
+    row.approvedAt = null;
+    row.approvedBy = null;
+    row.lastError = null;
+    upsertRow("flow_providers", row);
+    return true;
+  },
+};
 
 // ---------------------------------------------------------------------------
 // Registry
@@ -337,6 +680,8 @@ const appliers: Record<EntityType, EntityApplier | null> = {
   session: null,
   job: jobApplier,
   cron: null,
+  flow: flowApplier,
+  flowProvider: flowProviderApplier,
 };
 
 export function getApplier(type: EntityType): EntityApplier {
