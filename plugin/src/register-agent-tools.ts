@@ -3,6 +3,7 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
 import { createJobCloseTool } from "./tools/job-close.js";
 import { createJobCancelTool } from "./tools/job-cancel.js";
+import { createJobDeleteTool } from "./tools/job-delete.js";
 import { createJobCreateTool } from "./tools/job-create.js";
 import { createJobListTool } from "./tools/job-list.js";
 import { createJobResumeTool } from "./tools/job-resume.js";
@@ -156,6 +157,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   // --- Agent tools ---
   api.registerTool((_ctx: any) => createJobCloseTool());
   api.registerTool((ctx: any) => createJobCancelTool(ctx.sessionKey, subagentRunForWake));
+  api.registerTool((_ctx: any) => createJobDeleteTool());
   api.registerTool((ctx: any) => createJobCreateTool(ctx.agentId, ctx.sessionKey, ctx.config?.agents?.defaults?.subagents?.maxSpawnDepth));
   api.registerTool((_ctx: any) => createJobListTool());
   api.registerTool((_ctx: any) => createJobResumeTool());

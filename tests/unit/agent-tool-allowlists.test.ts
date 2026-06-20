@@ -60,7 +60,8 @@ const READ_ONLY_ORCHESTRATION = [
   "debug_job_trace",
 ] as const;
 
-// Operator-driven lifecycle: create, cancel, close, resume, provide answer.
+// Operator-driven lifecycle: create, cancel, close, resume, provide answer,
+// delete (destructive removal of completed/cancelled rows for cleanup).
 // Main and coordinator have these.
 const OPERATOR_LIFECYCLE = [
   "job_create",
@@ -68,6 +69,7 @@ const OPERATOR_LIFECYCLE = [
   "job_close",
   "job_resume",
   "job_provide_input",
+  "job_delete",
 ] as const;
 
 describe("agent tool allowlists", () => {
@@ -159,7 +161,7 @@ describe("agent tool allowlists", () => {
     });
 
     it("does NOT have orchestration lifecycle tools", () => {
-      for (const t of ["job_create", "job_close", "job_cancel", "job_resume", "run_create", "run_start", "run_complete"]) {
+      for (const t of ["job_create", "job_close", "job_cancel", "job_resume", "job_delete", "run_create", "run_start", "run_complete"]) {
         expect(WORKER_TOOLS).not.toContain(t);
       }
     });

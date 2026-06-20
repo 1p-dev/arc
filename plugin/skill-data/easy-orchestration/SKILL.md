@@ -84,6 +84,7 @@ Tools agents invoke to participate in orchestration:
 | `job_status` | Any | Summary of a job plus task states |
 | `job_cancel` | Main / coordinator | Cancels a live job and sends cooperative stop messages to known workers |
 | `job_resume` | Main / coordinator | Requests a coordinator resume for an active job |
+| `job_delete` | Main / coordinator | **Destructive.** Hard-deletes one or more jobs + their tasks/runs/messages/activity. Refuses `active` jobs (close or cancel first). Batches via `jobIds: string[]`. Use for test cleanup or removing aborted jobs from history; `job_close` is what you want for "objective met, mark done". |
 | `job_provide_input` | Main | Delivers the operator's answer to a job in `pending-review` |
 | `job_request_input` | **Coordinator only** | Coord asks the calling thread for an operator decision; parks the job in `pending-review` |
 | `task_add` | **Coordinator only** | Adds a task to a job |
