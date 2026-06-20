@@ -25,4 +25,6 @@ delve, foster, underscore, pivotal, showcase, landscape, robust, leverage, syner
 - **Excessive hedging**: don't stack should, might, could, probably, maybe in every sentence. Pick a position.
 - **Grandiose claims**: paradigm shift, game changer, revolutionary, groundbreaking. Prefer understatement.
 
-Use colons and parentheses instead of em dashes.
+## And very importantly ...
+
+Use colons and parentheses instead of em dashes!
