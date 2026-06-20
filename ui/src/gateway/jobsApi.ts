@@ -887,8 +887,15 @@ export function useJobsApi() {
     deleteJob: (jobId: string) =>
       gw.request("job.delete", { jobId }).then((r) => r.ok && Boolean((r.payload as { deleted?: boolean })?.deleted)),
 
-    closeJob: (jobId: string) =>
-      gw.request("job.close", { jobId }).then((r) => r.ok && Boolean((r.payload as { ok?: boolean })?.ok)),
+    closeJob: (jobId: string): Promise<{ ok: true } | { ok: false; error: string; message?: string }> =>
+      gw.request("job.close", { jobId }).then((r) => {
+        if (r.ok && (r.payload as { ok?: boolean })?.ok) return { ok: true } as const;
+        // Surface the server's error so callers can show a useful message
+        // instead of the previous silent boolean-false (operator clicked
+        // Close and saw nothing happen because the rejection was swallowed).
+        const p = (r.payload ?? {}) as { error?: string; message?: string };
+        return { ok: false, error: p.error ?? "close_failed", message: p.message } as const;
+      }),
 
     // Raw server-paged list (filter by raw status). summary:true so each row is
     // a lean JobSummary. Used by callers that just want N recent/active jobs.

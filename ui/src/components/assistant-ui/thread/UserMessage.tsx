@@ -38,6 +38,7 @@ import {
   UserImagePart,
 } from "./message-parts";
 import { SmartText, isSystemOriginatedMessage, smartTextComponents } from "./smart-text";
+import { shouldSuppressTaskEvent, useJobAttentionState } from "@/hooks/useJobAttentionState";
 
 export const UserMessage = memo(function UserMessage() {
   const message = useMessage();
@@ -54,6 +55,17 @@ export const UserMessage = memo(function UserMessage() {
   const rawText = typeof message.content === "string"
     ? message.content
     : extractMessageText(getUserContentParts(message.content));
+
+  // Hoisted ABOVE the early-return cascade so the hook fires
+  // unconditionally on every render (Rules of Hooks). The same parsed
+  // value is reused in the task-event branch below; useJobAttentionState
+  // no-ops when jobId is null. When a task_complete / task_fail / task_drop
+  // card lands on a job that the coordinator has since escalated, the
+  // attention state is "needs_input" / "attention" with an attentionSince
+  // timestamp -- shouldSuppressTaskEvent hides cards that arrived
+  // AT OR AFTER that point so the historical per-task trail is preserved.
+  const taskEvent = parseTaskEventMarker(rawText);
+  const taskEventJobAttention = useJobAttentionState(taskEvent?.jobId ?? null);
 
   if (/^\s*\/model(\s+\S+)?\s*$/.test(rawText)) {
     return null;
@@ -116,8 +128,16 @@ export const UserMessage = memo(function UserMessage() {
   // status pill with a deep-link back to the task. The guidance text
   // that follows the JSON line is intentionally hidden -- that's the
   // coordinator's own recovery-ladder reminder, not operator content.
-  const taskEvent = parseTaskEventMarker(rawText);
+  //
+  // Suppress (return null) when the job has already raised a louder
+  // operator-attention card (JobNeedsInputCard / red banner) AND this
+  // task-event arrived during the attention window. Earlier task-events
+  // -- the historical "task A done, task B done" trail leading up to
+  // the park -- stay visible. See useJobAttentionState for the policy.
   if (taskEvent) {
+    if (shouldSuppressTaskEvent(taskEventJobAttention, message.createdAt)) {
+      return null;
+    }
     return (
       <MessagePrimitive.Root>
         <TaskEventCard

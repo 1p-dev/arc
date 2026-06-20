@@ -216,18 +216,43 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
         respond(false, { error: "invalid_status", message: `Job is already ${job.status}` });
         return;
       }
+      // Operator-driven close from the UI must always succeed. Mirror the
+      // job_close tool's clear-flags behaviour AND end any in-flight runs so
+      // the close isn't refused by an active run (the previous "active_runs"
+      // refusal showed up as a silently-failing button in JobDotsMenu --
+      // user-reported, 2026-06-20). Planned / pending runs get marked done
+      // with a "skipped" summary; active runs get marked failed with a
+      // "closed by operator" reason. Workers tied to those runs stop on the
+      // next task_log / heartbeat via the orchestrator's stale-run path.
+      const nowIso = new Date().toISOString();
       const runs = await listRuns(jobId);
-      const activeRuns = runs.filter((run) => run.status === "active");
-      if (activeRuns.length > 0) {
-        respond(false, {
-          error: "active_runs",
-          message: "job.close refuses active runs. Use job_cancel/job.cancel semantics to stop active work.",
-          activeRunIds: activeRuns.map((run) => run.id),
-        });
-        return;
+      for (const run of runs) {
+        if (run.status === "planned" || run.status === "pending") {
+          await updateRun(run.id, { status: "done", summary: "Skipped -- job closed before this run started." });
+        } else if (run.status === "active") {
+          await updateRun(run.id, { status: "failed", summary: "Closed by operator while still active." });
+        }
       }
       job.status = "completed";
-      job.updatedAt = new Date().toISOString();
+      // Clear every operator-action flag. ui/src/lib/jobState.ts treats
+      // bailedOutAt / needsOperatorAt / pendingReview as ranking above the
+      // wire status, so a closed job that still has them set keeps showing
+      // "Needs attention" / "Needs input" in the UI. Engram 2026-06-19
+      // documents the rule (job_close tool got this same fix yesterday;
+      // RPC was the diverged duplicate).
+      job.orchestrator = {
+        ...job.orchestrator,
+        needsResume: false,
+        needsResumeReason: undefined,
+        needsResumeSince: undefined,
+        bailedOutAt: undefined,
+        needsOperatorAt: undefined,
+        needsOperatorReason: undefined,
+        operatorAlertedAt: undefined,
+        operatorBubbleAt: undefined,
+        pendingReview: undefined,
+      };
+      job.updatedAt = nowIso;
       await saveJob(job);
       emitJobUpdated(jobId, { field: "status", status: "completed" });
       respond(true, { ok: true, status: "completed" });

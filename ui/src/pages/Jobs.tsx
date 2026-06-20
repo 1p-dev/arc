@@ -611,10 +611,16 @@ export default function Jobs() {
           <JobDotsMenu
             job={job}
             onClose={async () => {
-              const confirmed = window.confirm(`Close job "${job.title}"?\n\nThis marks the job as completed. Active runs will not be stopped.`);
+              const confirmed = window.confirm(
+                `Close job "${job.title}"?\n\nThis marks the job as completed and clears any "Needs attention" / "Needs input" state. Any active runs will be marked failed with "closed by operator".`,
+              );
               if (!confirmed) return;
-              const ok = await api.closeJob(job.id);
-              if (ok) refresh();
+              const result = await api.closeJob(job.id);
+              if (result.ok) { refresh(); return; }
+              // Show the server's error reason so the operator knows why the
+              // Close didn't go through, instead of the previous silent fail.
+              const detail = result.message ? `\n\n${result.message}` : "";
+              window.alert(`Couldn't close "${job.title}".${detail}\n\n(error: ${result.error})`);
             }}
             onDelete={async () => {
               const confirmed = window.confirm(`Delete job "${job.title}"?\n\nThis removes the job and all its tasks, runs, messages, and activity.`);
