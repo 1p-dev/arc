@@ -15,14 +15,25 @@ re-install needed.
 
 ## What the pre-commit hook does
 
-It runs `scripts/secret-scan.mjs` against your **staged added lines** and blocks
-the commit if it finds a likely secret, access key, private key, credentialed
-URL, or an email address. It only looks at the lines you are adding, so the
-existing codebase never trips it and there is no baseline to maintain.
+The hook is a single gate that runs two steps in order:
 
-Detectors include: AWS, Google, GitHub, Slack, Stripe, Anthropic (`sk-ant-`),
-OpenAI, npm and SendGrid keys; private-key blocks; JWTs; URLs with embedded
-credentials; a generic `keyword = high-entropy-value` rule; and emails (PII).
+1. **Secret / PII scan** (`scripts/secret-scan.mjs`) against your **staged added
+   lines**. Blocks the commit on a likely secret, access key, private key,
+   credentialed URL, or email address. It only looks at the lines you are
+   adding, so the existing codebase never trips it and there is no baseline to
+   maintain.
+2. **Lint + format** by delegating to `easyclaw/git-hooks/pre-commit`. This step
+   runs only once its helper scripts (`scripts/pre-commit/*`) are present, so a
+   half-landed setup never blocks commits; it activates automatically when those
+   land.
+
+Both steps run from one `core.hooksPath` (this folder), so the secret scan and
+the lint/format checks coexist instead of fighting over the hook path.
+
+Secret detectors include: AWS, Google, GitHub, Slack, Stripe, Anthropic
+(`sk-ant-`), OpenAI, npm and SendGrid keys; private-key blocks; JWTs; URLs with
+embedded credentials; a generic `keyword = high-entropy-value` rule; and emails
+(PII).
 
 Run it by hand:
 
