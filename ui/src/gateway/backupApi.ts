@@ -3,23 +3,19 @@ import { useGateway } from "./hooks";
 
 export type EntityType =
   | "agent"
-  | "skill"
-  | "settings"
+  | "skill" // shared custom skills
+  | "systemNote" // NOTES.md refinements on bundled system skills
   | "workspace"
-  | "session"
   | "job"
-  | "cron"
   | "flow"
   | "flowProvider";
 
 export interface Selection {
   agents?: "all" | string[];
   skills?: "all" | string[];
-  settings?: "all" | string[];
+  systemNotes?: "all" | string[];
   workspaces?: "all" | string[];
-  sessions?: "all" | string[];
   jobs?: "all" | string[];
-  crons?: "all" | string[];
   flows?: "all" | string[];
   flowProviders?: "all" | string[];
 }
@@ -28,7 +24,14 @@ export interface ExportFlags {
   includeDependencies: boolean;
   includeWorkspaceFiles: boolean;
   includeSecrets: boolean;
+  /** Include an agent's per-agent skills (`<workspace>/skills/`). */
+  includeAgentSkills?: boolean;
   skipOnError?: boolean;
+}
+
+export interface Candidate {
+  id: string;
+  name: string;
 }
 
 export type ExportStatus = "building" | "ready" | "failed" | "expired";
@@ -143,6 +146,12 @@ export function useBackupApi() {
         const res = await gw.request("backup.export.list", { limit, offset });
         if (!res.ok) return [];
         return (res.payload as { exports: ExportRecord[] }).exports;
+      },
+
+      listCandidates: async (type: EntityType): Promise<Candidate[]> => {
+        const res = await gw.request("backup.export.candidates", { type });
+        if (!res.ok) return [];
+        return (res.payload as { items: Candidate[] }).items;
       },
 
       deleteExport: async (exportId: string) => {

@@ -284,6 +284,73 @@ export const skillApplier: EntityApplier = {
 };
 
 // ---------------------------------------------------------------------------
+// System-note applier: restore an operator NOTES.md onto the matching BUNDLED
+// system skill (only if that skill is present on this instance). Never creates
+// or modifies the skill itself.
+// ---------------------------------------------------------------------------
+
+let systemNoteApplyRoots: string[] = [];
+
+/** Directories holding bundled system skills, where NOTES.md are restored
+ *  (e.g. ~/.openclaw/skills and ~/.openclaw/skill-data). */
+export function configureSystemNoteApplyRoots(roots: string[]): void {
+  systemNoteApplyRoots = roots.slice();
+}
+
+/** The system-skill dir for `id` across the apply roots, or null if absent. */
+function findSystemSkillDirForApply(id: string): string | null {
+  for (const root of systemNoteApplyRoots) {
+    const dir = join(root, id);
+    try {
+      if (statSync(dir).isDirectory()) return dir;
+    } catch {
+      // try next root
+    }
+  }
+  return null;
+}
+
+export const systemNoteApplier: EntityApplier = {
+  type: "systemNote",
+  exists(id) {
+    const dir = findSystemSkillDirForApply(id);
+    if (!dir) return false;
+    try {
+      return statSync(join(dir, "NOTES.md")).isFile();
+    } catch {
+      return false;
+    }
+  },
+  async apply(entity, ctx) {
+    if (ctx.resolution === "skip" && this.exists(entity.id)) return false;
+    if (ctx.resolution === "clone") {
+      throw new Error("system note clone resolution not yet supported");
+    }
+    // assertUnder validates the (untrusted) id can't escape the staging dir.
+    const srcFile = join(
+      assertUnder(join(ctx.stagingDir, "system-notes"), entity.id),
+      "NOTES.md",
+    );
+    if (!existsSync(srcFile)) return false;
+    // Only attach to a system skill that actually exists on this instance.
+    const destDir = findSystemSkillDirForApply(entity.id);
+    if (!destDir) return false;
+    const destFile = join(destDir, "NOTES.md");
+    const prior = existsSync(destFile) ? readFileSync(destFile) : null;
+    ctx.fsUndo?.push(() => {
+      try {
+        if (prior == null) rmSync(destFile, { force: true });
+        else writeFileSync(destFile, prior);
+      } catch {
+        // best effort
+      }
+    });
+    copyFileSync(srcFile, destFile);
+    return true;
+  },
+};
+
+// ---------------------------------------------------------------------------
 // Job applier
 // ---------------------------------------------------------------------------
 
@@ -473,11 +540,18 @@ export const agentApplier: EntityApplier = {
     }
     writeOpenClawConfig(config);
 
-    // 2. Restore workspace dir.
+    // 2. Restore workspace dir (working files; the skills/ subdir was excluded
+    //    on pack and is restored separately below).
     const workspaceSrc = join(ctx.stagingDir, "agents", entity.id, "workspace");
     const workspacePath = incoming.workspace as string | undefined;
     if (workspacePath && existsSync(workspaceSrc)) {
       mergeDirWithUndo(ctx, workspacePath, workspaceSrc);
+    }
+
+    // 2b. Restore per-agent skills into <workspace>/skills/.
+    const skillsSrc = join(ctx.stagingDir, "agents", entity.id, "skills");
+    if (workspacePath && existsSync(skillsSrc)) {
+      mergeDirWithUndo(ctx, join(workspacePath, "skills"), skillsSrc);
     }
 
     // 3. Upsert workspaces table row.
@@ -674,12 +748,10 @@ export const flowProviderApplier: EntityApplier = {
 
 const appliers: Record<EntityType, EntityApplier | null> = {
   agent: agentApplier,
-  skill: skillApplier,
-  settings: null,
+  skill: skillApplier, // shared custom skills
+  systemNote: systemNoteApplier,
   workspace: workspaceApplier,
-  session: null,
   job: jobApplier,
-  cron: null,
   flow: flowApplier,
   flowProvider: flowProviderApplier,
 };

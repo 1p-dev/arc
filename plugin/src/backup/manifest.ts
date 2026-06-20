@@ -8,23 +8,25 @@ export const BACKUP_SCHEMA_VERSION = 1;
 
 export type EntityType =
   | "agent"
+  // "skill" = a SHARED custom skill (~/.openclaw/custom-skills). Bundled system
+  // skills (~/.openclaw/skills, skill-data, skills-<role>) are NEVER exported;
+  // only their operator refinements travel, as the "systemNote" type below.
   | "skill"
-  | "settings"
+  // "systemNote" = a NOTES.md refinement saved onto a bundled system skill.
+  | "systemNote"
   | "workspace"
-  | "session"
   | "job"
-  | "cron"
   | "flow"
   | "flowProvider";
 
 export interface Selection {
   agents?: "all" | string[];
+  /** Shared custom skills. */
   skills?: "all" | string[];
-  settings?: "all" | string[];
+  /** NOTES.md refinements on bundled system skills. */
+  systemNotes?: "all" | string[];
   workspaces?: "all" | string[];
-  sessions?: "all" | string[];
   jobs?: "all" | string[];
-  crons?: "all" | string[];
   flows?: "all" | string[];
   flowProviders?: "all" | string[];
 }
@@ -37,11 +39,9 @@ export interface Selection {
 export const SELECTION_KEY_BY_TYPE = {
   agent: "agents",
   skill: "skills",
-  settings: "settings",
+  systemNote: "systemNotes",
   workspace: "workspaces",
-  session: "sessions",
   job: "jobs",
-  cron: "crons",
   flow: "flows",
   flowProvider: "flowProviders",
 } as const satisfies Record<EntityType, keyof Selection>;
@@ -50,6 +50,12 @@ export interface ExportFlags {
   includeDependencies: boolean;
   includeWorkspaceFiles: boolean;
   includeSecrets: boolean;
+  /**
+   * Include an agent's per-agent skills (`<workspace>/skills/`) in an agent
+   * export. Separate from includeWorkspaceFiles so you can grab an agent's
+   * unique skills without its whole working tree.
+   */
+  includeAgentSkills?: boolean;
   /**
    * When true, entities that fail to pack (e.g. an agent referenced by a
    * job is no longer present in openclaw.json) are skipped with a warning

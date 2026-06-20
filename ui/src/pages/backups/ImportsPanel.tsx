@@ -111,10 +111,12 @@ export default function ImportsPanel() {
     try {
       const d = await api.previewImport(importId);
       setDiff(d);
-      // Pre-populate resolutions: default overwrite for all collisions.
+      // Merge, never destroy: default every COLLISION to "skip" so an import
+      // leaves existing items untouched. New items are created regardless;
+      // overwriting an existing item is an explicit per-item opt-in.
       const res: Record<string, CollisionResolution> = {};
       for (const e of d.entities) {
-        res[`${e.type}:${e.id}`] = e.action === "collision" ? "overwrite" : "overwrite";
+        res[`${e.type}:${e.id}`] = "skip";
       }
       setResolutions(res);
     } catch (err) {
@@ -124,11 +126,20 @@ export default function ImportsPanel() {
 
   const runApply = async () => {
     if (!importId || !diff) return;
-    const nWrite = diff.entities.filter((e) => {
-      const r = resolutions[`${e.type}:${e.id}`];
-      return r !== "skip";
-    }).length;
-    if (!window.confirm(`Apply import? This will write ${nWrite} entities.`)) return;
+    // What the apply will actually write: every NEW item is created; an EXISTING
+    // (collision) item is written only if you chose "overwrite". Missing-dep
+    // items are skipped. This mirrors the merge-by-default behaviour.
+    const created = diff.entities.filter((e) => e.action === "new").length;
+    const overwritten = diff.entities.filter(
+      (e) => e.action === "collision" && resolutions[`${e.type}:${e.id}`] === "overwrite",
+    ).length;
+    const skipped = diff.entities.length - created - overwritten;
+    if (
+      !window.confirm(
+        `Apply import?\n\n• ${created} new item(s) created\n• ${overwritten} existing item(s) overwritten\n• ${skipped} left untouched\n\nNothing else is changed or deleted.`,
+      )
+    )
+      return;
     setApplying(true);
     try {
       const result = await api.applyImport(importId, {
@@ -284,14 +295,20 @@ function DiffTable({
                 e.action
               )}
             </span>
-            <select
-              value={resolutions[key] ?? "overwrite"}
-              onChange={(ev) => setRes(key, ev.target.value as CollisionResolution)}
-              className="text-xs border border-border rounded px-1.5 py-1 bg-background"
-            >
-              <option value="overwrite">overwrite</option>
-              <option value="skip">skip</option>
-            </select>
+            {e.action === "collision" ? (
+              <select
+                value={resolutions[key] ?? "skip"}
+                onChange={(ev) => setRes(key, ev.target.value as CollisionResolution)}
+                className="text-xs border border-border rounded px-1.5 py-1 bg-background"
+              >
+                <option value="skip">keep existing</option>
+                <option value="overwrite">overwrite</option>
+              </select>
+            ) : (
+              <span className="text-xs text-muted-foreground w-28 text-right">
+                {e.action === "new" ? "will create" : "skipped"}
+              </span>
+            )}
           </div>
         );
       })}

@@ -30,6 +30,8 @@ export interface PackContext {
   writer: ZipPartWriter;
   includeWorkspaceFiles: boolean;
   includeSecrets: boolean;
+  /** Include an agent's per-agent skills (`<workspace>/skills/`). */
+  includeAgentSkills: boolean;
 }
 
 export interface ListedEntity {
@@ -119,21 +121,23 @@ export async function* walkFilesAsync(
 }
 
 // ---------------------------------------------------------------------------
-// Skill packer: pure file copy from plugin/skills/<id>/ and skill-data/<id>/
+// Shared-skill packer: copies a SHARED custom skill dir verbatim. Its roots are
+// the custom-skills dir(s) only — bundled system skills are NEVER exported. The
+// one exception is their operator refinements, handled by the systemNote packer.
 // ---------------------------------------------------------------------------
 
-const PLUGIN_SKILLS_DIRS = [
-  // Both locations are searched; the first hit wins for listing/deps.
-  // Runtime path of the built plugin is not known here, so we probe
-  // relative to ~/.openclaw/plugins/* -- in dev the paths differ.
-  // A runtime-provided path is preferred; see configureSkillRoots().
-];
-
 let skillRoots: string[] = [];
+let systemSkillRoots: string[] = [];
 
-/** Provide runtime skill root directories (called once at plugin init). */
+/** Roots for SHARED custom skills (the "skill" entity). Called at plugin init. */
 export function configureSkillRoots(roots: string[]): void {
   skillRoots = roots.slice();
+}
+
+/** Roots for BUNDLED system skills — used ONLY to harvest NOTES.md refinements
+ *  (the "systemNote" entity). The skills themselves are never exported. */
+export function configureSystemSkillRoots(roots: string[]): void {
+  systemSkillRoots = roots.slice();
 }
 
 function findSkillDir(id: string): string | null {
@@ -163,6 +167,44 @@ function listAllSkills(): ListedEntity[] {
       const abs = join(root, name);
       try {
         if (!statSync(abs).isDirectory()) continue;
+      } catch {
+        continue;
+      }
+      seen.add(name);
+      out.push({ id: name, name });
+    }
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** Locate a bundled system skill's NOTES.md across the system roots. */
+function findSystemNoteFile(id: string): string | null {
+  for (const root of systemSkillRoots) {
+    const candidate = join(root, id, "NOTES.md");
+    try {
+      if (statSync(candidate).isFile()) return candidate;
+    } catch {
+      // not here, try next
+    }
+  }
+  return null;
+}
+
+/** List bundled system skills that carry an operator NOTES.md refinement. */
+function listSkillsWithNotes(): ListedEntity[] {
+  const seen = new Set<string>();
+  const out: ListedEntity[] = [];
+  for (const root of systemSkillRoots) {
+    let entries: string[];
+    try {
+      entries = readdirSync(root);
+    } catch {
+      continue;
+    }
+    for (const name of entries) {
+      if (seen.has(name)) continue;
+      try {
+        if (!statSync(join(root, name, "NOTES.md")).isFile()) continue;
       } catch {
         continue;
       }
@@ -219,6 +261,43 @@ export const skillPacker: EntityPacker = {
       path: primaryPath,
       sha256: primarySha,
       bytes: primaryBytes,
+      deps: [],
+      partNumber: ctx.writer.openPartNumber,
+    };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// System-note packer: an operator NOTES.md refinement saved onto a BUNDLED
+// system skill. The skill itself is never exported — only the NOTES.md travels.
+// id = the system skill's name.
+// ---------------------------------------------------------------------------
+
+export const systemNotePacker: EntityPacker = {
+  type: "systemNote",
+  list(selection) {
+    if (selection === "all") return listSkillsWithNotes();
+    return selection.map((id) => ({ id, name: id }));
+  },
+  deps() {
+    return [];
+  },
+  async pack(id, ctx) {
+    const file = findSystemNoteFile(id);
+    if (!file) {
+      throw new Error(`system note (NOTES.md) not found for skill: ${id}`);
+    }
+    const { readFile } = await import("node:fs/promises");
+    const buf = await readFile(file);
+    const path = `system-notes/${id}/NOTES.md`;
+    await ctx.writer.append(path, buf);
+    return {
+      type: "systemNote",
+      id,
+      name: id,
+      path,
+      sha256: sha256Buffer(buf),
+      bytes: buf.length,
       deps: [],
       partNumber: ctx.writer.openPartNumber,
     };
@@ -481,14 +560,12 @@ export const agentPacker: EntityPacker = {
       return { id, name: a?.name ?? id };
     });
   },
-  deps(id) {
-    const agent = findOpenClawAgent(id);
-    if (!agent) return [];
-    const deps = new Set<string>();
-    for (const skill of agent.skills ?? []) {
-      deps.add(depId("skill", skill));
-    }
-    return [...deps];
+  deps() {
+    // Self-contained: an agent's config + workspace row travel inline, its own
+    // files/skills via the includeWorkspaceFiles/includeAgentSkills flags.
+    // Bundled system skills are never exported, and shared custom skills are
+    // their own selectable entity — so an agent has no pack-time deps.
+    return [];
   },
   async pack(id, ctx) {
     const agent = findOpenClawAgent(id);
@@ -504,15 +581,15 @@ export const agentPacker: EntityPacker = {
     const entryPath = `${base}/config.json`;
     await ctx.writer.append(entryPath, entryBuf);
 
-    // 2. Agent workspace directory (ROLE.md, AGENTS.md, etc). An active agent's
-    //    workspace can be huge (downloads, generated files, per-flow vendored
-    //    runtimes), so gate the file tree behind includeWorkspaceFiles exactly
-    //    like the workspace packer. Without the flag we ship only the agent's
-    //    config + workspace row, not its files — otherwise an unselected agent
-    //    drags its whole tree into the archive (the "113 parts" bloat).
+    // 2. Agent workspace directory (ROLE.md, AGENTS.md, working files). Gated
+    //    behind includeWorkspaceFiles (an active workspace can be huge). The
+    //    per-agent skills subdir is packed separately (step 3) so "workspace
+    //    files" and "agent skills" stay independently selectable — exclude it
+    //    here to avoid double-packing.
     if (agent.workspace && ctx.includeWorkspaceFiles) {
       try {
         for await (const f of walkFilesAsync(agent.workspace)) {
+          if (f.relPath === "skills" || f.relPath.startsWith("skills/")) continue;
           if (!ctx.includeSecrets && isSecretPath(f.relPath)) continue;
           await ctx.writer.appendFile(f.absPath, `${base}/workspace/${f.relPath}`);
         }
@@ -521,7 +598,20 @@ export const agentPacker: EntityPacker = {
       }
     }
 
-    // 3. Workspaces table row for this agent.
+    // 3. Per-agent skills (`<workspace>/skills/`) — the agent's UNIQUE skills,
+    //    independent of includeWorkspaceFiles.
+    if (agent.workspace && ctx.includeAgentSkills) {
+      try {
+        for await (const f of walkFilesAsync(join(agent.workspace, "skills"))) {
+          if (!ctx.includeSecrets && isSecretPath(f.relPath)) continue;
+          await ctx.writer.appendFile(f.absPath, `${base}/skills/${f.relPath}`);
+        }
+      } catch {
+        // no per-agent skills
+      }
+    }
+
+    // 4. Workspaces table row for this agent.
     const db = getDb();
     const wsRow = db
       .prepare(`SELECT * FROM workspaces WHERE agentId = ?`)
@@ -618,7 +708,8 @@ export const flowPacker: EntityPacker = {
     const deps = new Set<string>();
     deps.add(depId("workspace", workspaceId));
     for (const step of flow.steps) {
-      for (const skill of step.runSkills) if (skill) deps.add(depId("skill", skill));
+      // Skills are exported via the Shared skills tab (and bundled system skills
+      // are never exported), so flows don't pull skill deps.
       for (const sub of step.runFlows) {
         if (sub) deps.add(depId("flow", makeFlowId(workspaceId, sub)));
       }
@@ -774,12 +865,10 @@ export const flowProviderPacker: EntityPacker = {
 
 const packers: Record<EntityType, EntityPacker | null> = {
   agent: agentPacker,
-  skill: skillPacker,
-  settings: null, // TODO: plugin-state.json + prompt-config.json per agent
+  skill: skillPacker, // shared custom skills (~/.openclaw/custom-skills)
+  systemNote: systemNotePacker,
   workspace: workspacePacker,
-  session: null, // TODO: session_index row + transcript .jsonl file
   job: jobPacker,
-  cron: null, // TODO: location in EasyClaw config to be confirmed
   flow: flowPacker,
   flowProvider: flowProviderPacker,
 };
@@ -794,4 +883,12 @@ export function getPacker(type: EntityType): EntityPacker {
 
 export function hasPacker(type: EntityType): boolean {
   return packers[type] !== null;
+}
+
+/** Enumerate the selectable items of a type for the export UI's pickers. */
+export async function listEntityCandidates(
+  type: EntityType,
+): Promise<ListedEntity[]> {
+  if (!hasPacker(type)) return [];
+  return await getPacker(type).list("all");
 }

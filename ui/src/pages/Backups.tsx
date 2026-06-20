@@ -5,7 +5,9 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import ExportsPanel from "./backups/ExportsPanel";
+import AgentExportPanel from "./backups/AgentExportPanel";
+import SharedSkillsPanel from "./backups/SharedSkillsPanel";
+import FlowsJobsPanel from "./backups/FlowsJobsPanel";
 import ImportsPanel from "./backups/ImportsPanel";
 import AuditPanel from "./backups/AuditPanel";
 
@@ -32,24 +34,32 @@ const BACKUPS_ASSIST_DEF = defineAssist({
 
 export default function Backups() {
   useAssistDefinition(BACKUPS_ASSIST_DEF, "page");
-  const [tab, setTab] = useState("exports");
+  const [tab, setTab] = useState("agents");
 
   return (
     <PageShell maxWidth="full">
       <div className="w-full space-y-6">
         <PageHeader
           icon={Archive}
-          title="Backups"
-          description="Export and restore agents, skills, workspaces, sessions, and jobs as zip archives."
+          title="Export / Import"
+          description="Export and restore agents, shared skills, flows and jobs as zip archives. Imports merge and show a pre-flight before anything is written."
         />
         <Tabs value={tab} onValueChange={setTab} className="w-full">
           <TabsList>
-            <TabsTrigger value="exports">Exports</TabsTrigger>
-            <TabsTrigger value="imports">Imports</TabsTrigger>
+            <TabsTrigger value="agents">Agents</TabsTrigger>
+            <TabsTrigger value="skills">Shared skills</TabsTrigger>
+            <TabsTrigger value="flowsJobs">Flows &amp; Jobs</TabsTrigger>
+            <TabsTrigger value="imports">Import</TabsTrigger>
             <TabsTrigger value="audit">Audit Log</TabsTrigger>
           </TabsList>
-          <TabsContent value="exports" className="mt-6">
-            <ExportsPanel />
+          <TabsContent value="agents" className="mt-6">
+            <AgentExportPanel />
+          </TabsContent>
+          <TabsContent value="skills" className="mt-6">
+            <SharedSkillsPanel />
+          </TabsContent>
+          <TabsContent value="flowsJobs" className="mt-6">
+            <FlowsJobsPanel />
           </TabsContent>
           <TabsContent value="imports" className="mt-6">
             <ImportsPanel />

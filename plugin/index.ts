@@ -138,11 +138,10 @@ import { bootTime, bootTimeSync, bootRun } from "./src/boot/boot-profiler.js";
 // below). Registering them via a deferred bootRun lost the race against the
 // gateway's one-time handler-map snapshot, which is why backup.* surfaced as
 // "unknown method". Keep these eager.
-import { configureSkillRoots } from "./src/backup/pack.js";
-import { configureSkillApplyRoot } from "./src/backup/apply.js";
+import { configureSkillRoots, configureSystemSkillRoots } from "./src/backup/pack.js";
+import { configureSkillApplyRoot, configureSystemNoteApplyRoots } from "./src/backup/apply.js";
 import { registerBackupGatewayMethods } from "./src/backup/gateway.js";
 import { startBackupTtlCleaner } from "./src/backup/ttl-cleaner.js";
-import { resolveSkillsDirCandidates } from "./src/skills-sync.js";
 const teamOrchestration = {
   id: "team-orchestration",
   name: "Job Orchestration",
@@ -556,9 +555,19 @@ const teamOrchestration = {
     // takes its one-time handler-map snapshot. registerGatewayMethod dedups a
     // re-register, so running this on every register() pass is safe.
     try {
-      const syncedSkillsDir = nodePath.join(os.homedir(), ".openclaw", "skills");
-      configureSkillRoots([syncedSkillsDir, ...resolveSkillsDirCandidates()]);
-      configureSkillApplyRoot(syncedSkillsDir);
+      const ocDir = nodePath.join(os.homedir(), ".openclaw");
+      const customSkillsDir = nodePath.join(ocDir, "custom-skills");
+      const systemSkillDirs = [
+        nodePath.join(ocDir, "skills"),
+        nodePath.join(ocDir, "skill-data"),
+      ];
+      // Shared-skill export/import targets custom-skills ONLY — bundled system
+      // skills are never exported. System notes (NOTES.md) are harvested from /
+      // restored onto the bundled system skill dirs.
+      configureSkillRoots([customSkillsDir]);
+      configureSkillApplyRoot(customSkillsDir);
+      configureSystemSkillRoots(systemSkillDirs);
+      configureSystemNoteApplyRoots(systemSkillDirs);
       registerBackupGatewayMethods(api, { platformVersion: getBuildInfo().commit });
       api.logger?.info?.("[backup] gateway methods registered");
     } catch (err) {

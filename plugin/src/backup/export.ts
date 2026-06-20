@@ -111,6 +111,7 @@ async function runExport(
         writer,
         includeWorkspaceFiles: options.flags.includeWorkspaceFiles,
         includeSecrets: options.flags.includeSecrets,
+        includeAgentSkills: options.flags.includeAgentSkills ?? false,
       });
       entities.push(entity);
     } catch (err) {

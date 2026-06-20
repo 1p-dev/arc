@@ -13,7 +13,7 @@ import {
   previewImport,
   type ImportResolution,
 } from "./import.js";
-import type { ExportFlags, Selection } from "./manifest.js";
+import type { EntityType, ExportFlags, Selection } from "./manifest.js";
 import {
   deleteExport,
   getExport,
@@ -99,6 +99,21 @@ export function registerBackupGatewayMethods(
     const limit = Number(params?.limit ?? 50);
     const offset = Number(params?.offset ?? 0);
     respond(true, { exports: listExports(limit, offset) });
+  });
+
+  // Enumerate selectable items of a type for the export pickers (agents,
+  // shared skills, system notes, jobs, flows, flow providers).
+  api.registerGatewayMethod("backup.export.candidates", async ({ params, respond }) => {
+    const type = String(params?.type ?? "") as EntityType;
+    try {
+      const { listEntityCandidates } = await import("./pack.js");
+      respond(true, { items: await listEntityCandidates(type) });
+    } catch (err) {
+      respond(false, undefined, {
+        code: "candidates_failed",
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
   });
 
   api.registerGatewayMethod("backup.export.delete", async ({ params, respond, connection }) => {

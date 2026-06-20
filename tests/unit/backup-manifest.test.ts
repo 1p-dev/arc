@@ -37,22 +37,21 @@ describe("backup manifest helpers", () => {
     expect(isMasterManifest(part1NoEntities as unknown as MasterManifest)).toBe(false);
   });
 
-  it("maps every EntityType to a Selection key (incl. flow + flowProvider)", () => {
+  it("maps every EntityType to a Selection key", () => {
     const types: EntityType[] = [
       "agent",
       "skill",
-      "settings",
+      "systemNote",
       "workspace",
-      "session",
       "job",
-      "cron",
       "flow",
       "flowProvider",
     ];
     for (const t of types) {
       expect(SELECTION_KEY_BY_TYPE[t]).toBeTruthy();
     }
-    expect(SELECTION_KEY_BY_TYPE.flow).toBe("flows");
+    expect(SELECTION_KEY_BY_TYPE.skill).toBe("skills");
+    expect(SELECTION_KEY_BY_TYPE.systemNote).toBe("systemNotes");
     expect(SELECTION_KEY_BY_TYPE.flowProvider).toBe("flowProviders");
   });
 });
