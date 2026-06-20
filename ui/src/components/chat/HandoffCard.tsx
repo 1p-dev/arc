@@ -6,6 +6,7 @@ import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { GatewayContext } from "@/gateway/store";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { EasyLoader } from "@/components/EasyLoader";
+import { MarkdownText } from "@/components/assistant-ui/thread/markdown";
 
 interface HandoffCardProps {
   targetAgentId: string;
@@ -561,7 +562,7 @@ export function SubagentInlineTranscript({
                       <span className="inline-flex w-1.5 h-1.5 rounded-full bg-brand-icon animate-pulse" aria-label="working" />
                     )}
                   </div>
-                  <p className="text-foreground pb-3 text-base whitespace-pre-wrap leading-relaxed">{seg.text}</p>
+                  <div className="pb-3"><MarkdownText text={seg.text} /></div>
                 </div>
               </div>
             );
