@@ -13,6 +13,7 @@ import { isNonSecretApiKeyMarker } from "./model-auth-markers.js";
 import { OLLAMA_DEFAULT_BASE_URL } from "./ollama-defaults.js";
 import {
   buildAssistantMessage as buildStreamAssistantMessage,
+  buildStreamAbortedAssistantMessage,
   buildStreamErrorAssistantMessage,
   buildUsageWithNoCost,
 } from "./stream-message-shared.js";
@@ -565,15 +566,35 @@ export function createOllamaStreamFn(
           message: assistantMessage,
         });
       } catch (err) {
-        const errorMessage = err instanceof Error ? err.message : String(err);
-        stream.push({
-          type: "error",
-          reason: "error",
-          error: buildStreamErrorAssistantMessage({
-            model,
-            errorMessage,
-          }),
-        });
+        // A run-teardown abort (user stop, sessions_yield tool-load
+        // continuation, timeout, superseded) reaches us as a fetch AbortError
+        // because we forward options.signal into fetch. Terminate the
+        // pi-ai-canonical way for an abort — an `error` event whose reason and
+        // stopReason are "aborted", NOT "error" — so the run records a clean
+        // stop instead of a turn failure. This native adapter was the ONLY
+        // provider that turned a benign abort into a user-facing "This
+        // operation was aborted" card; every other adapter already aborts as an
+        // aborted stop. A genuine API/network failure (no signal abort) keeps
+        // the "error" termination so real problems still surface.
+        const wasAborted =
+          options?.signal?.aborted === true || (err instanceof Error && err.name === "AbortError");
+        if (wasAborted) {
+          stream.push({
+            type: "error",
+            reason: "aborted",
+            error: buildStreamAbortedAssistantMessage({ model }),
+          });
+        } else {
+          const errorMessage = err instanceof Error ? err.message : String(err);
+          stream.push({
+            type: "error",
+            reason: "error",
+            error: buildStreamErrorAssistantMessage({
+              model,
+              errorMessage,
+            }),
+          });
+        }
       } finally {
         stream.end();
       }

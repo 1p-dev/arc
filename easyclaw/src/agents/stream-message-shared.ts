@@ -88,3 +88,25 @@ export function buildStreamErrorAssistantMessage(params: {
     errorMessage: params.errorMessage,
   };
 }
+
+/**
+ * Canonical terminal message for an ABORTED stream. pi-ai's stream protocol
+ * lets a stream terminate with an `error` event whose stopReason is "aborted"
+ * (run teardown: user stop, sessions_yield continuation, timeout, superseded)
+ * rather than "error" (a real failure). Carrying stopReason "aborted" — and no
+ * `errorMessage` — keeps the run from treating a benign abort as a turn failure.
+ */
+export function buildStreamAbortedAssistantMessage(params: {
+  model: StreamModelDescriptor;
+  timestamp?: number;
+}): AssistantMessage & { stopReason: "aborted" } {
+  return {
+    ...buildAssistantMessageWithZeroUsage({
+      model: params.model,
+      content: [],
+      stopReason: "aborted",
+      timestamp: params.timestamp,
+    }),
+    stopReason: "aborted",
+  };
+}

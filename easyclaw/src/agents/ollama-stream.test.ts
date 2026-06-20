@@ -546,6 +546,77 @@ describe("createOllamaStreamFn", () => {
   });
 });
 
+async function withThrowingFetch(
+  makeError: () => unknown,
+  run: () => Promise<void>,
+): Promise<void> {
+  const originalFetch = globalThis.fetch;
+  const fetchMock = vi.fn(async () => {
+    throw makeError();
+  });
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  try {
+    await run();
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+type TerminalEvent = {
+  type: string;
+  reason?: string;
+  error?: { stopReason?: string; errorMessage?: string };
+};
+
+describe("createOllamaStreamFn abort handling", () => {
+  // Regression: native Ollama was the ONLY adapter that turned a run-teardown
+  // abort (e.g. the tools_load sessions_yield continuation) into a user-facing
+  // "This operation was aborted" turn-failure card, because it forwarded
+  // options.signal into fetch and then pushed the resulting AbortError as a
+  // stopReason:"error" event. It must terminate as an "aborted" stop instead.
+  it("terminates an aborted run as an 'aborted' stop, not an error", async () => {
+    const abortError = () => {
+      const e = new Error("This operation was aborted");
+      e.name = "AbortError";
+      return e;
+    };
+    await withThrowingFetch(abortError, async () => {
+      const controller = new AbortController();
+      controller.abort();
+      const stream = await createOllamaTestStream({
+        baseUrl: "http://ollama-host:11434",
+        options: { signal: controller.signal },
+      });
+      const events = await collectStreamEvents(stream);
+      const last = events.at(-1) as TerminalEvent | undefined;
+      expect(last?.type).toBe("error");
+      expect(last?.reason).toBe("aborted");
+      expect(last?.error?.stopReason).toBe("aborted");
+      expect(last?.error?.errorMessage).toBeUndefined();
+    });
+  });
+
+  it("still surfaces a genuine (non-abort) failure as an error", async () => {
+    await withThrowingFetch(
+      () => new Error("connection refused"),
+      async () => {
+        // Signal present but NOT aborted -> a real failure must stay an error.
+        const controller = new AbortController();
+        const stream = await createOllamaTestStream({
+          baseUrl: "http://ollama-host:11434",
+          options: { signal: controller.signal },
+        });
+        const events = await collectStreamEvents(stream);
+        const last = events.at(-1) as TerminalEvent | undefined;
+        expect(last?.type).toBe("error");
+        expect(last?.reason).toBe("error");
+        expect(last?.error?.stopReason).toBe("error");
+        expect(last?.error?.errorMessage).toBe("connection refused");
+      },
+    );
+  });
+});
+
 describe("resolveOllamaBaseUrlForRun", () => {
   it("prefers provider baseUrl over model baseUrl", () => {
     expect(
