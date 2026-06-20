@@ -19,6 +19,7 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Settings (`/settings/*`) | Platform configuration in tabs -- model routing, connected providers, voice, branding, and search/Fold diagnostics; the assist panel auto-opens here | partial | `ui-settings` |
 | Workspaces (`/workspaces`) | The file spaces agents read and write: create, browse, upload, attach cloud or a Fold index | partial | `ui-workspaces` |
 | Jobs (`/jobs`) | Background multi-agent work: a coordinator plans, dispatches workers, reports back; list plus a job's team/tasks/plan/files | partial | `ui-jobs` |
+| Automations (`/automations`) | One feed of everything running by itself -- jobs, flows, scheduled tasks; opens each item, and the work-router skill explains/starts new ones | partial | `ui-automations` |
 | Skills (`/skills`) | The catalogue of skills agents can use: browse, search, enable, install | partial | `ui-skills` |
 | Manage (`/manage/*`, `/cron`) | Messaging, memories, contacts and scheduled jobs (actionable), plus flows, webhooks and alerts (monitoring/config) | partial | `ui-manage` |
 | Usage (`/usage`) | Token and cost usage dashboards (read-only) | info | -- |
