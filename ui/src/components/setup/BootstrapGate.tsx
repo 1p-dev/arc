@@ -6,6 +6,7 @@ import { useGatewayStatus } from "@/gateway/hooks";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import type { RunCompleteInfo } from "@/hooks/useChatSync";
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
+import { isSafeUiPath } from "@/lib/safe-ui-path";
 
 type OnboardingStatusPayload = {
   onboarded?: boolean;
@@ -76,6 +77,22 @@ export function BootstrapGate({ children }: { children: ReactNode }) {
     return () => { cancelled = true; };
   }, [gw]);
 
+  // Soft completion -- called when the bootstrap chat detects onboarding is
+  // done. Drop the overlay and land on the homepage without a full reload:
+  // the providers and live gateway connection above this gate stay mounted,
+  // and the app (rendered as `children`, with its own router) mounts fresh.
+  const handleOnboarded = useCallback((path?: string) => {
+    saveOnboardedHint(true);
+    // Honour the route the agent navigated to (its own session path, via
+    // page.navigate). Set it before flipping so the app's router mounts there
+    // -- resuming this chat in full-access mode, no reload, no reconnect. If no
+    // path came through, leave the URL as-is (it's already this session).
+    if (path && isSafeUiPath(path)) {
+      try { window.history.replaceState(null, "", path); } catch { /* best-effort */ }
+    }
+    setOnboarded(true);
+  }, []);
+
   // Still checking -- brief loading screen.
   if (onboarded === null) {
     return (
@@ -110,7 +127,7 @@ export function BootstrapGate({ children }: { children: ReactNode }) {
   }
 
   // Not onboarded -- full-page bootstrap chat.
-  return <BootstrapChat />;
+  return <BootstrapChat onOnboarded={handleOnboarded} />;
 }
 
 // ---------------------------------------------------------------------------
@@ -131,7 +148,7 @@ export function TestBootstrapChat() {
         welcomeMessage={
           <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
             <h2 className="text-lg font-semibold text-foreground">
-              Welcome to Agency
+              Welcome to Easy
             </h2>
             <p className="text-sm text-muted-foreground mt-1">
               Let's get you set up. (TEST MODE)
@@ -143,30 +160,69 @@ export function TestBootstrapChat() {
   );
 }
 
-function BootstrapChat() {
+function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }) {
+  const gw = useContext(GatewayContext);
   const { status } = useGatewayStatus();
   const sawDisconnect = useRef(false);
+  const transitioned = useRef(false);
+  const handoffArmed = useRef(false);
+  const handoffPath = useRef<string | undefined>(undefined);
   const [providerError, setProviderError] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
 
-  // When the gateway restarts after onboarding completes, the WS drops then
-  // reconnects. On reconnect, reload to "/" so the gate re-checks and renders
-  // the normal app.
+  // Hand off to the app exactly once. No full reload: onboarding completes
+  // while the gateway stays up, so we just drop the overlay (handleOnboarded
+  // sets the URL to the navigated path and flips the gate, so the full app
+  // remounts straight onto that chat); the live connection is reused.
+  const finish = useCallback(() => {
+    if (transitioned.current) return;
+    transitioned.current = true;
+    onOnboarded(handoffPath.current);
+  }, [onOnboarded]);
+
+  // The agent drives the hand-off: when it's done it calls the `page.navigate`
+  // panel command (the same agent-driven navigation Site Assist uses), passing
+  // its own chat URL. We don't move the overlay's router or flip mid-stream --
+  // just record the target and arm it, so the turn (its marker write AND its
+  // "where do you want to begin" opener) finishes first.
+  const handlePageNavigate = useCallback((path: string) => {
+    handoffPath.current = path;
+    handoffArmed.current = true;
+  }, []);
+
+  // On the turn where the agent armed the hand-off, confirm the completion
+  // marker really landed (defence-in-depth -- onboarding_complete sets it
+  // first), give the opener a beat to read, then drop the overlay.
+  const handleRunComplete = useCallback((info: RunCompleteInfo) => {
+    if (!info.success) {
+      if (info.error) setProviderError(info.error);
+      return;
+    }
+    if (!handoffArmed.current) return;
+    gw.request("onboarding.status", {})
+      .then((res) => {
+        const payload = res.payload as OnboardingStatusPayload | undefined;
+        if (res.ok && payload?.onboarded) setTimeout(finish, 1500);
+      })
+      .catch(() => { /* stay on the chat; a manual refresh recovers */ });
+  }, [gw, finish]);
+
+  // Fallback: if the socket drops and reconnects (e.g. the gateway was
+  // restarted for an unrelated reason) once setup is already saved, transition
+  // softly -- still no full reload.
   useEffect(() => {
     if (status === "disconnected" || status === "connecting") {
       sawDisconnect.current = true;
     }
     if (sawDisconnect.current && status === "connected") {
-      window.location.replace("/");
+      gw.request("onboarding.status", {})
+        .then((res) => {
+          const payload = res.payload as OnboardingStatusPayload | undefined;
+          if (res.ok && payload?.onboarded) finish();
+        })
+        .catch(() => { /* stay on the chat; a manual refresh recovers */ });
     }
-  }, [status]);
-
-  // Detect provider errors from the onboarding chat run.
-  const handleRunComplete = useCallback((info: RunCompleteInfo) => {
-    if (!info.success && info.error) {
-      setProviderError(info.error);
-    }
-  }, []);
+  }, [status, gw, finish]);
 
   return (
     <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
@@ -186,10 +242,11 @@ function BootstrapChat() {
         hideAttachments
         hideVoiceCall
         onRunComplete={handleRunComplete}
+        onPageNavigate={handlePageNavigate}
         welcomeMessage={
           <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
             <h2 className="text-lg font-semibold text-foreground">
-              Welcome to Agency
+              Welcome to Easy
             </h2>
             <p className="text-sm text-muted-foreground mt-1">
               Let's get you set up.

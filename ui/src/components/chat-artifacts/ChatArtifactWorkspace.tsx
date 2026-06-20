@@ -110,6 +110,11 @@ interface ChatArtifactWorkspaceProps {
   hideVoiceCall?: boolean;
   /** Fires when a run completes (lifecycle:end). */
   onRunComplete?: (info: RunCompleteInfo) => void;
+  /** When set, the agent's `page.navigate` panel command calls this with the
+   *  requested path instead of routing the local router. Lets a host (e.g. the
+   *  onboarding overlay) intercept an agent-driven navigation and run its own
+   *  transition. */
+  onPageNavigate?: (path: string) => void;
 }
 
 interface InitialHydration {
@@ -336,6 +341,7 @@ function ChatArtifactWorkspaceView({
   hideAttachments,
   hideVoiceCall,
   onRunComplete,
+  onPageNavigate,
   forgeGallery,
   flowEditTarget,
 }: {
@@ -369,6 +375,7 @@ function ChatArtifactWorkspaceView({
   hideAttachments?: boolean;
   hideVoiceCall?: boolean;
   onRunComplete?: (info: RunCompleteInfo) => void;
+  onPageNavigate?: (path: string) => void;
   forgeGallery?: boolean;
   flowEditTarget?: { workspaceId: string; path: string; flowName?: string };
 }) {
@@ -973,8 +980,12 @@ function ChatArtifactWorkspaceView({
         case "page.navigate":
           // Agent-driven page move. Consent is enforced agent-side (the
           // tool description only permits it on an explicit operator ask);
-          // the path check mirrors the plugin-side validator.
-          if (isSafeUiPath(path)) navigate(path);
+          // the path check mirrors the plugin-side validator. A host can
+          // intercept it (the onboarding overlay turns it into a gate switch).
+          if (isSafeUiPath(path)) {
+            if (onPageNavigate) onPageNavigate(path);
+            else navigate(path);
+          }
           break;
         case "panel.close":
           close();
@@ -1060,7 +1071,7 @@ function ChatArtifactWorkspaceView({
     deferExpandRef.current = !isMobile;
     openTool("workspace");
     if (isMobile) setMobileTab("canvas");
-  }, [openTool, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, openProviderApproval, openForgeGallery, close, navigate, isMobile, gw, sessionKey, nextWorkspaceRequestKey, previewTarget, refreshPreview, setWorkspaceTarget, state]);
+  }, [openTool, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, openProviderApproval, openForgeGallery, close, navigate, onPageNavigate, isMobile, gw, sessionKey, nextWorkspaceRequestKey, previewTarget, refreshPreview, setWorkspaceTarget, state]);
 
   // Workspace link click: open the workspace panel and navigate to the path.
   // If the link carries `?preview=standard|wide`, reactivate the preview pane
@@ -1867,6 +1878,7 @@ export default function ChatArtifactWorkspace({
   hideAttachments,
   hideVoiceCall,
   onRunComplete,
+  onPageNavigate,
   forgeGallery,
   flowEditTarget,
 }: ChatArtifactWorkspaceProps) {
@@ -1982,6 +1994,7 @@ export default function ChatArtifactWorkspace({
         hideAttachments={hideAttachments}
         hideVoiceCall={hideVoiceCall}
         onRunComplete={onRunComplete}
+        onPageNavigate={onPageNavigate}
         forgeGallery={forgeGallery}
         flowEditTarget={flowEditTarget}
       />

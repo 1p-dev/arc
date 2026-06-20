@@ -218,7 +218,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((_ctx: any) => createAgentCreateTool());
   api.registerTool(() => createAgentInspectTool());
   api.registerTool((_ctx: any) => createAvatarSetTool());
-  api.registerTool((ctx: any) => createOnboardingCompleteTool(ctx.agentId));
+  api.registerTool((ctx: any) => createOnboardingCompleteTool(ctx.agentId, ctx.sessionKey, ctx.workspaceDir));
 
   // --- Runtime self-identity (model + signed-in provider account) ---
   // Tiered/loadable (not in any always-on group): the models-providers router

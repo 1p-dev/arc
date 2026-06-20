@@ -385,6 +385,27 @@ function applyConfigOp(
   return { ok: true, section, updated: Object.keys(updates) };
 }
 
+/**
+ * Apply agent field updates and persist them through the SAME validated,
+ * locked, backed-up, runtime-refreshing write path the `site_admin` tool uses.
+ * Shared so other tools (e.g. `onboarding_complete`) can set identity without
+ * hand-rolling a config writer. Throws on a missing/invalid config or unknown
+ * agent; returns the changed + rejected field lists.
+ */
+export async function updateAgentFieldsSafely(
+  agentId: string,
+  updates: Record<string, any>,
+): Promise<{ changed: string[]; rejected: string[] }> {
+  const config = await readConfig();
+  if (!config) throw new Error(`config_not_found: ${configPath()}`);
+  const result = applyAgentOp(config, agentId, updates);
+  if (!result.ok) throw new Error(`${result.error}: ${result.message}`);
+  if (result.changed.length > 0) {
+    await writeConfig(config);
+  }
+  return { changed: result.changed, rejected: result.rejected };
+}
+
 function ok(data: any) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
 }
