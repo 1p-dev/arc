@@ -33,6 +33,12 @@ export type ProviderAccount = {
 export type ProviderAccountsMap = {
   byProvider: Record<string, ProviderAccount>;
   byProfile: Record<string, ProviderAccount>;
+  /** Every CONFIGURED provider id from onboard.status (incl. keyless/local ones
+   *  like `ollama`/`cloud-ollama` and api-key ones like `xai`), regardless of
+   *  whether it has a parsed account. Used to decide which standing indicators
+   *  (Ollama/Grok) to show -- they should only appear where the provider is set
+   *  up on that instance. */
+  providerIds: string[];
 };
 
 type OnboardProvider = {
@@ -74,7 +80,7 @@ export function getCachedProviderAccounts(): ProviderAccountsMap | null {
   return cache?.data ?? null;
 }
 
-const EMPTY_ACCOUNTS: ProviderAccountsMap = { byProvider: {}, byProfile: {} };
+const EMPTY_ACCOUNTS: ProviderAccountsMap = { byProvider: {}, byProfile: {}, providerIds: [] };
 
 /** Fetch onboard.status and reduce it to per-provider AND per-profile account
  *  maps. Returns the last good cache on failure so the header never flickers an
@@ -97,7 +103,11 @@ export async function loadProviderAccounts(
         const providers = (res.payload as { providers?: OnboardProvider[] }).providers ?? [];
         const byProvider: Record<string, ProviderAccount> = {};
         const byProfile: Record<string, ProviderAccount> = {};
+        const providerIds: string[] = [];
         for (const p of providers) {
+          // Record EVERY configured provider id (even keyless/account-less ones),
+          // so the header can decide whether a standing indicator is set up here.
+          if (p.provider && !providerIds.includes(p.provider)) providerIds.push(p.provider);
           if (!p.account) continue;
           // Tag the account with its profile id (onboard's per-profile entry id)
           // and provider so a chip can be matched back to it.
@@ -109,7 +119,7 @@ export async function loadProviderAccounts(
             byProvider[p.provider] = account;
           }
         }
-        const data: ProviderAccountsMap = { byProvider, byProfile };
+        const data: ProviderAccountsMap = { byProvider, byProfile, providerIds };
         cache = { data, fetchedAt: Date.now() };
         return data;
       },

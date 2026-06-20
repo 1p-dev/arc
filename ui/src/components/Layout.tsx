@@ -613,19 +613,31 @@ export function buildHeaderChips(args: {
     });
   };
 
-  // Ollama / Grok have no rate-limit windows like Claude/ChatGPT, so unlike the
-  // per-account provider chips they ALWAYS show (operator choice) -- with their
-  // 24h token count, or a "·" when idle. They are local providers the operator
-  // wants visible as a standing indicator, not gated on recent activity.
-  const tokenChip = (family: "Ollama" | "Grok", tokenUsage: SessionTokenUsage | null): HeaderChip[] => [
-    { key: family, family, provider: null, percents: [0, 0], max: 0, tokenUsage, account: null },
-  ];
+  // Ollama / Grok have no rate-limit windows like Claude/ChatGPT. They show as a
+  // standing indicator (24h token count, or "·" when idle) -- NOT gated on recent
+  // activity -- but ONLY where the provider is actually configured on this
+  // instance. "Configured" is matched by the same substring the chip's token
+  // aggregate uses (so `cloud-ollama` counts for Ollama, `xai` for Grok), against
+  // the configured provider ids from onboard.status. Otherwise the chip would
+  // wrongly appear on instances that never set the provider up.
+  const tokenChip = (
+    family: "Ollama" | "Grok",
+    providerMatch: string,
+    tokenUsage: SessionTokenUsage | null,
+  ): HeaderChip[] => {
+    const configured = (accounts?.providerIds ?? []).some((id) =>
+      id.toLowerCase().includes(providerMatch),
+    );
+    return configured
+      ? [{ key: family, family, provider: null, percents: [0, 0], max: 0, tokenUsage, account: null }]
+      : [];
+  };
 
   return [
     ...familyChips("Claude"),
     ...familyChips("ChatGPT"),
-    ...tokenChip("Ollama", ollamaTokens),
-    ...tokenChip("Grok", grokTokens),
+    ...tokenChip("Ollama", "ollama", ollamaTokens),
+    ...tokenChip("Grok", "xai", grokTokens),
   ];
 }
 

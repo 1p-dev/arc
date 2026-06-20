@@ -29,6 +29,7 @@ describe("buildHeaderChips (per-account header fan-out)", () => {
         "anthropic:default": { provider: "anthropic", profileSource: "oauth", email: "primary@example.com", fetchedAt: 0 },
         "anthropic:work": { provider: "anthropic", profileSource: "oauth", email: "work@acme.io", fetchedAt: 0 },
       },
+      providerIds: ["anthropic"],
     };
 
     const chips = buildHeaderChips({ providers, accounts, ollamaTokens: null, grokTokens: null });
@@ -41,30 +42,52 @@ describe("buildHeaderChips (per-account header fan-out)", () => {
     expect(claude.map((c) => c.key).sort()).toEqual(["anthropic:default", "anthropic:work"]);
     expect(claude.find((c) => c.profileId === "anthropic:work")?.account?.email).toBe("work@acme.io");
 
-    // ChatGPT has no snapshot yet -> no placeholder chip. Ollama/Grok always
-    // show (local providers, standing indicators) regardless of usage.
+    // ChatGPT has no snapshot. Ollama/Grok are not configured here -> no chips.
     expect(chips.filter((c) => c.family === "ChatGPT")).toHaveLength(0);
-    expect(chips.filter((c) => c.family === "Ollama")).toHaveLength(1);
-    expect(chips.filter((c) => c.family === "Grok")).toHaveLength(1);
+    expect(chips.filter((c) => c.family === "Ollama")).toHaveLength(0);
+    expect(chips.filter((c) => c.family === "Grok")).toHaveLength(0);
   });
 
-  it("no provider usage -> no Claude/ChatGPT chips, but Ollama/Grok always present", () => {
+  it("no provider data at all -> no chips", () => {
     const chips = buildHeaderChips({ providers: [], accounts: null, ollamaTokens: null, grokTokens: null });
-    expect(chips.filter((c) => c.family === "Claude")).toHaveLength(0);
-    expect(chips.filter((c) => c.family === "ChatGPT")).toHaveLength(0);
-    expect(chips.filter((c) => c.family === "Ollama")).toHaveLength(1);
-    expect(chips.filter((c) => c.family === "Grok")).toHaveLength(1);
+    expect(chips).toHaveLength(0);
   });
 
-  it("Ollama/Grok always render and carry their token aggregate (active or idle)", () => {
+  it("Ollama/Grok show ONLY when configured (onboard.status providerIds), idle or not", () => {
     const idle = { hour: z(), day: z(), week: z() };
     const active = { hour: z(), day: { totalTokens: 1234, sessionCount: 2 }, week: z() };
+    const base = { byProvider: {}, byProfile: {} };
 
-    const chips = buildHeaderChips({ providers: [], accounts: null, ollamaTokens: idle, grokTokens: active });
-    const ollama = chips.find((c) => c.family === "Ollama");
-    const grok = chips.find((c) => c.family === "Grok");
-    expect(ollama?.tokenUsage).toBe(idle);
-    expect(grok?.tokenUsage?.day.totalTokens).toBe(1234);
+    // Configured (cloud-ollama matches "ollama"; xai for Grok) -> show even idle.
+    const shown = buildHeaderChips({
+      providers: [],
+      accounts: { ...base, providerIds: ["cloud-ollama", "xai"] },
+      ollamaTokens: idle,
+      grokTokens: idle,
+    });
+    expect(shown.filter((c) => c.family === "Ollama")).toHaveLength(1);
+    expect(shown.filter((c) => c.family === "Grok")).toHaveLength(1);
+    expect(shown.find((c) => c.family === "Ollama")?.tokenUsage).toBe(idle);
+
+    // Not configured -> hidden, even with live usage (the reported bug).
+    const hidden = buildHeaderChips({
+      providers: [],
+      accounts: { ...base, providerIds: [] },
+      ollamaTokens: active,
+      grokTokens: active,
+    });
+    expect(hidden.filter((c) => c.family === "Ollama")).toHaveLength(0);
+    expect(hidden.filter((c) => c.family === "Grok")).toHaveLength(0);
+
+    // Only Ollama configured -> only Ollama shows.
+    const onlyOllama = buildHeaderChips({
+      providers: [],
+      accounts: { ...base, providerIds: ["ollama"] },
+      ollamaTokens: idle,
+      grokTokens: idle,
+    });
+    expect(onlyOllama.filter((c) => c.family === "Ollama")).toHaveLength(1);
+    expect(onlyOllama.filter((c) => c.family === "Grok")).toHaveLength(0);
   });
 });
 

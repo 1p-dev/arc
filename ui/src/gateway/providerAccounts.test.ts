@@ -40,4 +40,19 @@ describe("loadProviderAccounts per-profile de-collapse", () => {
     // byProvider stays the single-account compat view (last wins).
     expect(Object.keys(data!.byProvider)).toEqual(["anthropic"]);
   });
+
+  it("captures EVERY configured provider id (incl. keyless/account-less) in providerIds", async () => {
+    const gw = fakeGw([
+      { id: "anthropic:default", provider: "anthropic", account: account("solo@example.com", "Pro") },
+      // Keyless / account-less providers: still configured, must be recorded.
+      { id: "cloud-ollama:config", provider: "cloud-ollama", type: "api_key" },
+      { id: "xai:default", provider: "xai", type: "oauth" },
+    ]);
+
+    const data = await loadProviderAccounts(gw, { force: true });
+
+    expect(data!.providerIds.sort()).toEqual(["anthropic", "cloud-ollama", "xai"]);
+    // ...even though only the account-bearing one is in byProfile/byProvider.
+    expect(Object.keys(data!.byProvider)).toEqual(["anthropic"]);
+  });
 });
