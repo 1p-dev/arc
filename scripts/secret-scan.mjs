@@ -1,0 +1,305 @@
+#!/usr/bin/env node
+// Smart secret / PII scanner. No external dependencies.
+//
+// Scans STAGED added lines (git diff --cached) for likely secrets, access keys,
+// private keys, credentialed URLs and email addresses, and blocks the commit if
+// it finds any. Because it only looks at the lines you are adding, the existing
+// codebase never triggers it, so there is no baseline file to maintain.
+//
+// Whitelisting (four layers, see .secret-scan.json):
+//   1. allowFiles      glob paths that are never scanned
+//   2. allowedEmails / allowedEmailDomains
+//   3. allowPatterns / allowStrings / allowFingerprints
+//   4. inline pragma   add `secret-scan-ok` or `pii-ok` to the offending line
+//
+// Usage:
+//   node scripts/secret-scan.mjs            scan staged changes (hook default)
+//   node scripts/secret-scan.mjs --all      audit every tracked file
+//   node scripts/secret-scan.mjs --help
+
+import { execFileSync } from "node:child_process";
+import { readFileSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import path from "node:path";
+
+const args = new Set(process.argv.slice(2));
+if (args.has("--help") || args.has("-h")) {
+  console.log(
+    "secret-scan: block commits that contain secrets, keys or emails.\n" +
+      "  --all   audit every tracked file instead of staged changes\n" +
+      "  bypass: SECRET_SCAN_DISABLE=1 git commit ...  (or git commit --no-verify)",
+  );
+  process.exit(0);
+}
+
+function git(a) {
+  return execFileSync("git", a, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+}
+
+const ROOT = git(["rev-parse", "--show-toplevel"]).trim();
+
+// ---------------------------------------------------------------------------
+// config / allowlist
+// ---------------------------------------------------------------------------
+const DEFAULTS = {
+  allowFiles: [],
+  allowedEmails: [],
+  allowedEmailDomains: ["example.com", "example.org", "example.net"],
+  allowPatterns: [],
+  allowStrings: [],
+  allowFingerprints: [],
+  entropyThreshold: 3.0,
+  minSecretLength: 12,
+  scanEmails: true,
+};
+
+let config = { ...DEFAULTS };
+const CONFIG_PATH = path.join(ROOT, ".secret-scan.json");
+if (existsSync(CONFIG_PATH)) {
+  try {
+    config = { ...DEFAULTS, ...JSON.parse(readFileSync(CONFIG_PATH, "utf8")) };
+  } catch (err) {
+    console.error(`secret-scan: could not parse .secret-scan.json (${err.message}); using defaults`);
+  }
+}
+
+const allowedEmails = new Set(config.allowedEmails.map((e) => e.toLowerCase()));
+const allowedDomains = config.allowedEmailDomains.map((d) => d.toLowerCase());
+const allowStrings = new Set(config.allowStrings);
+const allowFingerprints = new Set(config.allowFingerprints);
+const allowPatterns = config.allowPatterns.map((p) => new RegExp(p));
+
+function globToRe(g) {
+  const re = g
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*\*\//g, " DSS ")
+    .replace(/\*\*/g, " DS ")
+    .replace(/\*/g, "[^/]*")
+    .replace(/\?/g, "[^/]")
+    .replace(/ DSS /g, "(?:.*/)?")
+    .replace(/ DS /g, ".*");
+  return new RegExp("^" + re + "$");
+}
+const DEFAULT_SKIP = [
+  "**/package-lock.json",
+  "**/pnpm-lock.yaml",
+  "**/yarn.lock",
+  "**/*.lock",
+  "**/*.min.js",
+  "**/*.map",
+  "**/*.snap",
+  ".secret-scan.json",
+];
+const skipGlobs = [...DEFAULT_SKIP, ...config.allowFiles].map(globToRe);
+const fileIsAllowed = (rel) => skipGlobs.some((re) => re.test(rel));
+
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
+function shannonEntropy(s) {
+  if (!s) return 0;
+  const freq = Object.create(null);
+  for (const ch of s) freq[ch] = (freq[ch] || 0) + 1;
+  let e = 0;
+  for (const k in freq) {
+    const p = freq[k] / s.length;
+    e -= p * Math.log2(p);
+  }
+  return e;
+}
+
+function mask(s) {
+  if (s.length <= 8) return s[0] + "*".repeat(Math.max(1, s.length - 1));
+  return s.slice(0, 4) + "…" + "****" + s.slice(-2);
+}
+function maskEmail(e) {
+  const [local, domain] = e.split("@");
+  return (local[0] || "") + "***@" + domain;
+}
+function fingerprint(rel, ruleId, secret) {
+  return createHash("sha1").update(`${rel}:${ruleId}:${secret}`).digest("hex").slice(0, 12);
+}
+
+const PLACEHOLDERS = new Set([
+  "changeme", "change_me", "password", "passwd", "secret", "token", "apikey",
+  "api_key", "example", "example_key", "your_key", "yourkey", "your-api-key",
+  "xxx", "xxxx", "redacted", "placeholder", "none", "null", "undefined",
+  "true", "false", "test", "dummy", "sample", "foobar", "123456",
+]);
+function looksLikePlaceholder(v) {
+  const lv = v.toLowerCase();
+  if (PLACEHOLDERS.has(lv)) return true;
+  if (/^\$\{?[a-z0-9_.]+\}?$/i.test(v)) return true; // $VAR / ${VAR}
+  if (/^process\.env\./.test(v)) return true;
+  if (/^<.*>$/.test(v)) return true; // <your-key>
+  if (/^\{\{.*\}\}$/.test(v)) return true; // {{var}}
+  if (/^[xX*.\-_]+$/.test(v)) return true; // xxxx / **** / ----
+  if (/(your|example|placeholder|redacted|dummy|sample|changeme|xxxx)/i.test(v)) return true;
+  if (/^[./@~]/.test(v) && shannonEntropy(v) < 3.5) return true; // ./path, @scope
+  return false;
+}
+
+const NON_TLD = new Set([
+  "png", "jpg", "jpeg", "gif", "svg", "webp", "ico", "css", "scss", "less",
+  "js", "ts", "tsx", "jsx", "mjs", "cjs", "json", "md", "html", "xml", "yml",
+  "yaml", "lock", "map", "go", "py", "rs", "sh", "txt", "csv", "sql",
+]);
+function emailAllowed(email) {
+  const lower = email.toLowerCase();
+  if (allowedEmails.has(lower)) return true;
+  const domain = lower.split("@")[1] || "";
+  const tld = domain.split(".").pop();
+  if (NON_TLD.has(tld)) return true; // e.g. logo@2x.png
+  return allowedDomains.some((d) => domain === d || domain.endsWith("." + d));
+}
+
+// ---------------------------------------------------------------------------
+// rules
+// ---------------------------------------------------------------------------
+// Each rule: { id, label, re (global), group?, validate?(value) }
+const RULES = [
+  { id: "aws-access-key", label: "AWS access key id", re: /\bA(?:KIA|SIA)[0-9A-Z]{16}\b/g },
+  { id: "gcp-api-key", label: "Google API key", re: /\bAIza[0-9A-Za-z_\-]{35}\b/g },
+  { id: "github-token", label: "GitHub token", re: /\b(?:ghp|gho|ghu|ghs|ghr)_[0-9A-Za-z]{36,}\b/g },
+  { id: "github-pat", label: "GitHub fine-grained PAT", re: /\bgithub_pat_[0-9A-Za-z_]{22,}\b/g },
+  { id: "slack-token", label: "Slack token", re: /\bxox[baprs]-[0-9A-Za-z-]{10,}\b/g },
+  { id: "slack-webhook", label: "Slack webhook", re: /https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9\/]+/g },
+  { id: "stripe-key", label: "Stripe key", re: /\b(?:sk|rk)_(?:live|test)_[0-9a-zA-Z]{16,}\b/g },
+  { id: "anthropic-key", label: "Anthropic API key", re: /\bsk-ant-[0-9A-Za-z_\-]{20,}\b/g },
+  { id: "openai-key", label: "OpenAI API key", re: /\bsk-(?!ant-)(?:proj-)?[0-9A-Za-z_\-]{20,}\b/g },
+  { id: "npm-token", label: "npm token", re: /\bnpm_[0-9A-Za-z]{36}\b/g },
+  { id: "sendgrid-key", label: "SendGrid key", re: /\bSG\.[0-9A-Za-z_\-]{22}\.[0-9A-Za-z_\-]{43}\b/g },
+  { id: "private-key", label: "private key block", re: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----/g },
+  {
+    id: "jwt",
+    label: "JSON web token",
+    re: /\beyJ[0-9A-Za-z_\-]{8,}\.eyJ[0-9A-Za-z_\-]{8,}\.[0-9A-Za-z_\-]{8,}\b/g,
+  },
+  {
+    id: "credentialed-url",
+    label: "URL with embedded credentials",
+    re: /\b(?:https?|postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|amqps?|ftp|ssh|smtp):\/\/[^\s:@/]+:([^\s@/]+)@/gi,
+    group: 1,
+    validate: (v) => v.length >= 3 && !looksLikePlaceholder(v),
+  },
+  {
+    id: "generic-secret",
+    label: "hardcoded secret assignment",
+    re: /([A-Za-z0-9_.\-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret|auth[_-]?token|private[_-]?key|credential)s?)\s*[:=]\s*["'`]?([^"'`\s]{6,})["'`]?/gi,
+    group: 2,
+    validate: (v) =>
+      v.length >= config.minSecretLength &&
+      !looksLikePlaceholder(v) &&
+      (shannonEntropy(v) >= config.entropyThreshold || v.length >= 25),
+  },
+];
+
+function scanLine(rel, lineNo, text) {
+  if (text.length > 5000 && !text.includes("PRIVATE KEY-----")) return [];
+  const out = [];
+  for (const rule of RULES) {
+    rule.re.lastIndex = 0;
+    let m;
+    while ((m = rule.re.exec(text)) !== null) {
+      const value = rule.group ? m[rule.group] : m[0];
+      if (!value) continue;
+      if (rule.validate && !rule.validate(value)) continue;
+      const start = m.index;
+      const end = m.index + m[0].length;
+      out.push({ rel, lineNo, ruleId: rule.id, label: rule.label, value, isEmail: false, start, end });
+    }
+  }
+  if (config.scanEmails) {
+    const reEmail = /\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b/g;
+    let m;
+    while ((m = reEmail.exec(text)) !== null) {
+      const email = m[0];
+      if (emailAllowed(email)) continue;
+      const start = m.index;
+      const end = m.index + m[0].length;
+      // Skip an "email" that overlaps a real secret (e.g. user:pass@host in a URL).
+      if (out.some((f) => !f.isEmail && start < f.end && f.start < end)) continue;
+      out.push({ rel, lineNo, ruleId: "email", label: "email address (PII)", value: email, isEmail: true, start, end });
+    }
+  }
+  // line-level + finding-level whitelisting
+  const pragma = /secret-scan-ok|pii-ok/i.test(text);
+  return out.filter((f) => {
+    if (pragma) return false;
+    if (allowStrings.has(f.value)) return false;
+    if (allowPatterns.some((re) => re.test(f.value))) return false;
+    f.fp = fingerprint(f.rel, f.ruleId, f.value);
+    if (allowFingerprints.has(f.fp)) return false;
+    return true;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// sources: staged diff (default) or every tracked file (--all)
+// ---------------------------------------------------------------------------
+function scanStaged() {
+  const diff = git(["diff", "--cached", "-U0", "--no-color", "--diff-filter=ACMR"]);
+  const findings = [];
+  let rel = null;
+  let newLine = 0;
+  for (const raw of diff.split("\n")) {
+    if (raw.startsWith("+++ ")) {
+      const p = raw.slice(4);
+      rel = p === "/dev/null" ? null : p.replace(/^b\//, "");
+      continue;
+    }
+    if (raw.startsWith("@@")) {
+      const mm = /\+(\d+)/.exec(raw);
+      newLine = mm ? parseInt(mm[1], 10) : 0;
+      continue;
+    }
+    if (!rel || fileIsAllowed(rel)) continue;
+    if (raw.startsWith("+") && !raw.startsWith("+++")) {
+      findings.push(...scanLine(rel, newLine, raw.slice(1)));
+      newLine++;
+    } else if (raw.startsWith(" ")) {
+      newLine++;
+    }
+  }
+  return findings;
+}
+
+function scanAll() {
+  const files = git(["ls-files"]).split("\n").filter(Boolean);
+  const findings = [];
+  for (const rel of files) {
+    if (fileIsAllowed(rel)) continue;
+    let content;
+    try {
+      content = readFileSync(path.join(ROOT, rel));
+    } catch {
+      continue;
+    }
+    if (content.includes(0)) continue; // binary (NUL byte)
+    const lines = content.toString("utf8").split("\n");
+    for (let i = 0; i < lines.length; i++) findings.push(...scanLine(rel, i + 1, lines[i]));
+  }
+  return findings;
+}
+
+// ---------------------------------------------------------------------------
+// report
+// ---------------------------------------------------------------------------
+const findings = args.has("--all") ? scanAll() : scanStaged();
+
+if (findings.length === 0) {
+  process.exit(0);
+}
+
+console.error("\nX  secret-scan blocked this commit\n");
+for (const f of findings) {
+  const shown = f.isEmail ? maskEmail(f.value) : mask(f.value);
+  console.error(`  ${f.rel}:${f.lineNo}  [${f.label}]`);
+  console.error(`      ${shown}   fingerprint=${f.fp}`);
+}
+console.error(`\n${findings.length} finding(s). To allow a real false positive, pick one:`);
+console.error("  - add `secret-scan-ok` (or `pii-ok` for emails) to the line");
+console.error("  - add the fingerprint to allowFingerprints in .secret-scan.json");
+console.error("  - add the file glob / email / domain to .secret-scan.json");
+console.error("\nEmergency bypass (avoid): SECRET_SCAN_DISABLE=1 git commit ...  or  git commit --no-verify\n");
+process.exit(1);

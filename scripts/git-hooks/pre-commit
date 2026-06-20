@@ -1,0 +1,18 @@
+#!/bin/sh
+# Pre-commit hook: block commits that contain secrets, access keys or emails.
+# Logic lives in scripts/secret-scan.mjs so it stays version controlled.
+#
+# Emergency bypass (avoid unless you are certain):
+#   SECRET_SCAN_DISABLE=1 git commit ...
+#   git commit --no-verify
+
+[ "$SECRET_SCAN_DISABLE" = "1" ] && exit 0
+
+ROOT="$(git rev-parse --show-toplevel)"
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "secret-scan: node not found on PATH; skipping scan" >&2
+  exit 0
+fi
+
+exec node "$ROOT/scripts/secret-scan.mjs" --staged
