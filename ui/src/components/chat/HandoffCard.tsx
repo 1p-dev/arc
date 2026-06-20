@@ -510,7 +510,7 @@ export function SubagentInlineTranscript({
   // newly spawned child agent, capped at MAX_SUBAGENT_DEPTH.
   let nextSegmentSeq = 0;
   return (
-    <div className="space-y-2 mt-2">
+    <div className="relative space-y-2 mt-2 -ml-1 pl-5 before:content-[''] before:absolute before:left-2 before:top-7 before:bottom-7 before:w-px before:bg-border">
       {renderedTurns.map((message, msgIdx) => {
         const segments = segmentMessage(message);
         const isLiveTurn = msgIdx === assistantTurns.length;
@@ -523,7 +523,7 @@ export function SubagentInlineTranscript({
         // its tool pills.
         const hasTextSegment = segments.some((s) => s.kind === "text");
         const turnHeader = !hasTextSegment ? (
-          <div key={`m${msgIdx}-header`} className="flex items-start gap-3">
+          <div key={`m${msgIdx}-header`} className="relative flex items-start gap-3 before:content-[''] before:absolute before:-left-4 before:top-6 before:w-2 before:h-2 before:rounded-full before:bg-muted-foreground/40 before:ring-[9px] before:ring-background">
             <img
               src={avatarUrl}
               alt={displayName}
@@ -546,7 +546,7 @@ export function SubagentInlineTranscript({
           const isLastOverall = ++nextSegmentSeq === totalSegments;
           if (seg.kind === "text") {
             return (
-              <div key={`m${msgIdx}-s${segIdx}`} className="flex items-start gap-3">
+              <div key={`m${msgIdx}-s${segIdx}`} className="relative flex items-start gap-3 before:content-[''] before:absolute before:-left-4 before:top-6 before:w-2 before:h-2 before:rounded-full before:bg-muted-foreground/40 before:ring-[9px] before:ring-background">
                 <img
                   src={avatarUrl}
                   alt={displayName}
@@ -625,6 +625,14 @@ export function SubagentInlineTranscript({
           </Fragment>
         );
       })}
+      {/* Transparent hit-area over the rail gutter (the line + dots are CSS
+          pseudo-elements and can't carry a title) so hovering the rail tells
+          the operator what it is. */}
+      <span
+        aria-hidden
+        title="subagent chat"
+        className="absolute left-0 top-0 bottom-0 w-5"
+      />
     </div>
   );
 }

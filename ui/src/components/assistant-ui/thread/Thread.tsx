@@ -10,7 +10,6 @@ import { cn } from "@/lib/utils";
 import { useNow } from "@/hooks/useNow";
 import VoiceOrb from "@/components/voice/VoiceOrb";
 import FlowingRope from "@/components/FlowingRope";
-import { SubagentInlineToggle } from "@/components/chat/HandoffCard";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useMessageWindow, useChatLoadingHistory } from "@/components/assistant-ui/AgentRuntimeProvider";
@@ -560,12 +559,6 @@ const Thread = ({
     <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center border-2 border-transparent data-[dragging]:border-dashed data-[dragging]:border-primary/40 transition-colors">
       <div className={`w-full ${squeezed ? "px-1 pt-2" : compact ? "px-1 pt-2" : "max-w-[720px] mx-auto pt-2"}`}>
         <div className="flex justify-end items-center gap-2">
-          {/* Subagent toggle is meaningless until there's an actual conversation
-              (no messages -> no subagents). Gating on messageCount covers every
-              surface, incl. mobile where the landing isn't "centered". Squeezed
-              side chats (wide preview, site assist) drop it -- no room for
-              extra chrome. */}
-          {messageCount > 0 && !squeezed && <SubagentInlineToggle />}
           {topRight}
         </div>
       </div>
